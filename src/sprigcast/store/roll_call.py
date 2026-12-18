@@ -143,6 +143,10 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
             community.say(community.words(str(settings.get("already_words") or ALREADY), name=event.user))
         return "already"
     REWARD.settle(event.ref, True)
+    from sprigcast import chat_bot  # (user 2026-12-17) a check-in also earns Chat Bot points, when Points are on
+
+    chat_bot.reward(f"twitch:{event.user_id or event.user.lower()}", settings.get("chat_points", 10), event.user,
+                    "Roll Call")
     row = BOOK.rows[event.user_id]
     community.say(community.words(str(settings.get("checked_words") or CHECKED), name=event.user,
                                   count=int(row["count"]), checkins=_checkins(int(row["count"])),
@@ -216,17 +220,18 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class RollCallSource(Source):
     label = "Roll Call"
-    defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "cost": 100, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
+    defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "cost": 100, "chat_points": 10, "checked_words": CHECKED, "say_already": True, "already_words": ALREADY,
                 "say_winner": True, "winner_words": WINNER, "names_on_card": 5, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#7ed87a", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {**community.WAIT_LABELS, "reward_id": "Reward"}
-    ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s")}
+    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points"}
+    ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s"),
+              "chat_points": (0, 100_000, 10, "")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Check-In", ("reward_id", "title", "cost", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
+        ("Check-In", ("reward_id", "title", "cost", "chat_points", "names_on_card", "on_screen", "card_seconds", "monthly_reset")),
         ("Chat", ("checked_words", "say_already", "already_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )

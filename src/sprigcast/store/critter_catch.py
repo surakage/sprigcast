@@ -453,6 +453,9 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
             visit.entry_said = True
             say(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
         _queue("throw", jar, "caught", name, now=now)
+        from sprigcast import chat_bot  # (user 2026-12-17) a catch also earns Chat Bot points, when Points are on
+
+        chat_bot.reward(key, settings.get("chat_points", 25), name, "Critter Catch")
         # (Dew, build 18) a new key for build 18's new default: "first_only" was saved off in every older leaf
         if settings.get("first_catch_only", True):
             end(settings, now, "caught")
@@ -1776,7 +1779,7 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
 @register(KIND)
 class CritterCatchSource(Source):
     label = "Critter Catch"
-    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "jar_rewards": True,
+    defaults = {"command": "catch", "chat_throws": True, "twitch_typed": False, "kick_jars": True, "chat_cooldown": 30, "chat_points": 25, "jar_rewards": True,
                 "jar_cost": 500, "honey_cost": 1500, "moon_cost": 4000, "jar_title": "Throw a Basket",
                 "honey_title": "Throw a Honey Basket", "moon_title": "Throw a Moon Basket", "wait_min": 6, "wait_max": 12,
                 "first_catch_only": True, "catch_cap": 90, "guardian_cap": 25, "glimmer_odds": 200,
@@ -1793,11 +1796,12 @@ class CritterCatchSource(Source):
               "guardian_cap": (1, 100, 1, "%"), "glimmer_odds": (0, 100000, 10, ""),
               "common_share": (0, 1000, 1, ""), "uncommon_share": (0, 1000, 1, ""), "rare_share": (0, 1000, 1, ""),
               "guardian_share": (0, 1000, 1, ""), "guardians_per_month": (0, 100, 1, ""),
-              "sound_level": (0, 200, 5, "%")}
+              "sound_level": (0, 200, 5, "%"), "chat_points": (0, 100_000, 5, "")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("On Screen", ("on_screen", "look")),
-        ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only", "catch_again")),
+        ("Catching", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only", "catch_again",
+                      "chat_points")),
         # (user 2026-12-08: plugins never make their own rewards) each basket is a reward picked from Tools > Rewards;
         # their old name and cost boxes sat in the last tab (Sound) as leftovers (Dew's sweep 48)
         ("Channel Point Baskets", ("jar_reward_id", "honey_reward_id", "moon_reward_id", "kick_jars",
@@ -1812,7 +1816,7 @@ class CritterCatchSource(Source):
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
-    labels = {"chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_jars": "Kick Baskets",
+    labels = {"chat_points": "Chat Bot Points", "chat_throws": "YouTube Chat Throws", "twitch_typed": "Twitch Chat Throws Too", "kick_jars": "Kick Baskets",
               "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
               "kick_jar_reward_id": "Kick Basket", "kick_honey_reward_id": "Kick Honey Basket",
               "kick_moon_reward_id": "Kick Moon Basket",

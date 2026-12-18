@@ -49,7 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_extras, chat_sap, chat_unfollows
+from sprigcast import chat_extras, chat_games, chat_sap, chat_unfollows
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -231,7 +231,7 @@ def defaults() -> dict[str, Any]:
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
-            "points": dict(POINT_DEFAULTS)}
+            "points": dict(POINT_DEFAULTS), "games": chat_games.clean({})}
 
 
 def _word(name: Any) -> str:
@@ -384,6 +384,14 @@ def clean(data: dict) -> dict:
             word = out["points"][key]
             if word in used:
                 raise ValueError(f"!{word} is the points command; rename !{used[word]}.")
+    out["games"] = chat_games.clean(data.get("games"))
+    if out["points"]["enabled"]:
+        points_words = {out["points"][k] for k in ("points_word", "top_word", "give_word")}
+        for word, game in chat_games.words(out["games"]).items():
+            if word in used:
+                raise ValueError(f"!{word} is a points game; rename !{used[word]}.")
+            if word in points_words:
+                raise ValueError(f"!{word} is both a points game and a points command.")
     return out
 
 
@@ -487,6 +495,8 @@ def plugin_words(api=None) -> dict[str, str]:
             words[_word((source.settings or {}).get(key) or word)] = name
         for word in PLUGIN_FIXED.get(kind, ()):
             words[word] = name
+        if kind == "chat_walkers" and (source.settings or {}).get("duels"):
+            words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
     return words
 
 
@@ -1014,6 +1024,23 @@ def add_points(key: str, amount: int, name: str = "") -> int:
         return row["points"]
 
 
+def reward(key: str, amount: Any, name: str = "", why: str = "a plugin") -> int:
+    """A store plugin's thank-you in Chat Bot points (user 2026-12-17: First Five, Roll Call, Fan Crown, Critter
+    Catch, Chat Walkers): only while Points are on and the viewer's place is one Points count on. Saved now. What
+    was given (0 for nothing)."""
+    try:
+        amount = int(amount or 0)
+        points = load()["points"]
+    except Exception:  # noqa: BLE001 (no chat bot file yet)
+        return 0
+    if amount <= 0 or not points["enabled"] or key.split(":", 1)[0] not in points["places"] or not _owned(key):
+        return 0
+    add_points(key, amount, name)
+    save_points()
+    log.info("chat bot: %s gave points", why)
+    return amount
+
+
 def spend(key: str, amount: int) -> bool:
     """Take `amount` points if the viewer has them (for a command's cost, or a plugin)."""
     with _LEDGER_LOCK:
@@ -1114,6 +1141,41 @@ def _points_command(word: str, args: list[str], message, data: dict) -> str | No
     return None
 
 
+def _bank() -> "chat_games.Bank":
+    return chat_games.Bank(points_of, add_points, save_points, load()["points"]["name"])
+
+
+def _games_command(word: str, args: list[str], message, data: dict, now: float,
+                   taken: dict[str, str] | None = None) -> str | None:
+    """The points games (chat_games): the answer ("" for a quiet one), or None when the word isn't a game. A
+    store plugin's own word (Chat Walkers' !duel while its duels are on) wins."""
+    points = data["points"]
+    if not points["enabled"] or message.platform not in points["places"]:
+        return None
+    game = chat_games.words(data["games"]).get(word)
+    if game is None or word in (plugin_words() if taken is None else taken):
+        return None
+    if _TRYING.on:
+        return chat_games.describe(game, data["games"], points["name"])
+    key = viewer_key(message)
+    if not _owned(key):
+        return ""  # signed out there: no points to play with
+
+    def find(name: str) -> tuple[str, str]:
+        other = _find_viewer(message.platform, name)
+        return (other, _ledger()["viewers"][other]["name"]) if other else ("", "")
+
+    boss = bool(set(getattr(message, "badges", ()) or ()) & MODS)
+    return chat_games.play(game, args, key, message.user, message.platform, boss, data["games"], _bank(), now,
+                           _live_since() is not None, lambda text: say(text, (message.platform,)), find)
+
+
+def _games_tick(now: float) -> None:
+    if chat_games.TABLE.duels or chat_games.TABLE.pots:
+        chat_games.tick(now, _bank() if load()["points"]["enabled"] else None,
+                        lambda text, place: say(text, (place,)))
+
+
 def _earn(now: float) -> None:
     """Points for the viewers who chatted lately, every `every_min` minutes while live."""
     points = load()["points"]
@@ -1205,6 +1267,7 @@ def commands_for(platform: str, data: dict | None = None) -> list[str]:
     points = data["points"]
     if points["enabled"] and platform in points["places"]:
         words |= {points["points_word"], points["top_word"]}
+        words |= {w for w in chat_games.words(data["games"]) if w != "accept"}
     try:
         words |= set(plugin_words())
     except Exception:  # noqa: BLE001 (no window yet: yours only)
@@ -1389,6 +1452,8 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     parts = text[1:].split() if text.startswith("!") else []
     if parts:
         answer = _points_command(parts[0].lower(), parts[1:], message, data)
+        if answer is None:
+            answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
         if answer is not None:
             if answer:
                 say(answer, (message.platform,))
@@ -1795,6 +1860,7 @@ def tick(now: float | None = None) -> None:
     _wants_info(now)
     timed(now)
     _earn(now)
+    _games_tick(now)
     chat_unfollows.tick(now)
 
 
@@ -1815,6 +1881,7 @@ def _welcome_back(message) -> None:
 
 def _went_live() -> None:
     """A new stream: the Saps a .gained / .start / .high / .low uses are read once now (on a helper thread)."""
+    chat_games.TABLE.reset()  # last stream's cooldowns, duels and pots
     data = load()
     if not data["enabled"] or not data.get("saps"):
         return
@@ -1924,6 +1991,18 @@ def _try_line(text: str, platform: str, who: str, user: str) -> dict[str, Any]:
     if not data["enabled"]:
         out["why"] = "The Chat Bot is off."
         return out
+    parts = message.text[1:].split() if message.text.startswith("!") else []
+    if parts and data["points"]["enabled"]:
+        word = parts[0].lower()
+        if word in plugin_words():
+            pass
+        elif word in chat_games.words(data["games"]):
+            _TRYING.on = True
+            try:
+                out["reply"] = _games_command(word, parts[1:], message, data, time.monotonic()) or ""
+            finally:
+                _TRYING.on = False
+            return out
     found = _match(message.text, data)
     if found is None:
         guess = _typo(message.text, message, data, plugin_words(), time.monotonic()) if \

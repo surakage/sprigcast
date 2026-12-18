@@ -42,7 +42,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
-         ("points", "Points"),
+         ("points", "Points"), ("games", "Games"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
@@ -712,8 +712,8 @@ class ChatBotWindow(CardDialog):
         self._filling = False
 
         self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
-        # (2026-12-16: eight tabs with Sap) a narrow screen's tabs sit closer, so the window still fits 1024 wide
-        tab_pad = "5px 10px" if self.list_w == SNUG_W else "5px 16px"
+        # (2026-12-17: ten tabs with Games) a narrow screen's tabs sit closer, so the window still fits 1024 wide
+        tab_pad = "5px 7px" if self.list_w == SNUG_W else "5px 14px"
         self.tabs.setStyleSheet(
             f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
             f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: {tab_pad};"
@@ -722,12 +722,17 @@ class ChatBotWindow(CardDialog):
         self.tabs.layout().setContentsMargins(4, 4, 4, 4)
         for chip in self.tabs.group.buttons():
             chip.setMinimumHeight(30)
-        title = self.body.itemAt(0).layout()
-        if self.list_w == SNUG_W:  # (2026-12-17: nine tabs with Unfollows) a narrow screen: the tabs get their own line
-            self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
-        else:
-            title.insertSpacing(2, 14)
-            title.insertWidget(3, self.tabs)
+            if self.list_w == SNUG_W:  # room for its bold text at the closer padding, not segmented's wider one
+                from PySide6.QtGui import QFont, QFontMetrics
+
+                from sprigcast.app.segmented import LIT_WEIGHT
+
+                font = QFont(chip.font())
+                font.setWeight(LIT_WEIGHT)
+                chip.setMinimumWidth(QFontMetrics(font).horizontalAdvance(chip.text()) + 2 * 7 + 4)
+        # (2026-12-17: ten tabs with Games) the tabs get their own line under the title on every screen: beside the
+        # title they made the window wider than its cards
+        self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
@@ -739,6 +744,7 @@ class ChatBotWindow(CardDialog):
         self.sap_page = SapPage(self)  # (user 2026-12-16: Sap lives only here, its own tab)
         self.pages.addWidget(self.sap_page)
         self.pages.addWidget(self._points_page())
+        self.pages.addWidget(self._games_page())
         self.pages.addWidget(self._leaders_page())
         self.pages.addWidget(self._ignore_page())
         from sprigcast.app.unfollows_page import UnfollowsPage
@@ -1375,6 +1381,81 @@ class ChatBotWindow(CardDialog):
         row.addWidget(frame, 1)
         return page
 
+    def _games_page(self) -> QWidget:
+        """(user 2026-12-17) points games in chat: roulette, slots, coin flip, duels and pots (chat_games)."""
+        from sprigcast import chat_games
+
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("Games"), 12)
+        self.games_on = _switch_row(box, "Games On", "Viewers bet their points in chat (needs Points On)")
+        self.games_on.toggled.connect(self._settings_changed)
+        self.games_live = _switch_row(box, "Only While Live", "Games open only while you're streaming")
+        self.games_live.toggled.connect(self._settings_changed)
+        bets = QHBoxLayout()
+        bets.setSpacing(6)
+        self.min_bet = _number(10, 1, 1_000_000)
+        self.min_bet.valueChanged.connect(self._settings_changed)
+        self.max_bet = _number(1000, 1, 1_000_000)
+        self.max_bet.valueChanged.connect(self._settings_changed)
+        bets.addLayout(_column("Smallest Bet", self.min_bet))
+        bets.addLayout(_column("Biggest Bet", self.max_bet))
+        bets.addStretch(1)
+        box.addLayout(bets)
+        self.game_wait = _number(30, 0, 3600)
+        self.game_wait.setToolTip(tr("Each viewer can play once this often"))
+        self.game_wait.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Wait Between Plays", self.game_wait, unit="s"))
+        tip = QLabel(tr("Bets can be a number, all, half or 25%."))
+        tip.setStyleSheet(QUIET)
+        box.addWidget(tip)
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+
+        frame, box = section(tt("Chat Words"), 12)
+        self.game_switches: dict[str, Switch] = {}
+        self.game_words: dict[str, QLineEdit] = {}
+        for game in chat_games.GAMES:
+            line = QHBoxLayout()
+            line.setSpacing(8)
+            switch = Switch()
+            switch.setAccessibleName(tr(chat_games.GAME_NAMES[game]))
+            switch.setCursor(Qt.CursorShape.PointingHandCursor)
+            switch.toggled.connect(self._settings_changed)
+            bang = QLabel("!")
+            bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
+            edit = _line(game, 150)
+            edit.setMaxLength(25)
+            edit.textChanged.connect(self._settings_changed)
+            col = _column(chat_games.GAME_NAMES[game], bang, edit)
+            line.addLayout(col, 1)
+            line.addWidget(switch, 0, Qt.AlignmentFlag.AlignBottom)
+            box.addLayout(line)
+            self.game_switches[game], self.game_words[game] = switch, edit
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+
+        frame, box = section(tt("Odds"), 12)
+        self.win_chance = _number(45, 1, 99)
+        self.win_chance.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Roulette Win Chance", self.win_chance, unit="%"))
+        self.pot_open = _number(60, 15, 600)
+        self.pot_open.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Pot Stays Open", self.pot_open, unit="s"))
+        for words in ("Slots: a pair pays 1.5x, three alike 5x, three sloths 15x.",
+                      "Duel and Pot: the winner takes what the others put in.",
+                      "With Chat Walkers duels on, its !duel answers instead."):
+            note = QLabel(tr(words))
+            note.setWordWrap(True)
+            note.setStyleSheet(QUIET)
+            box.addWidget(note)
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        return page
+
     def _leaders_page(self) -> QWidget:
         page = QWidget()
         page.setStyleSheet("background: transparent;")
@@ -1606,6 +1687,17 @@ class ChatBotWindow(CardDialog):
             self.top_count.setValue(points["top_count"])
             for place, switch in self.point_places.items():
                 switch.setChecked(place in points["places"])
+            games = self.data.get("games") or _bot().chat_games.clean({})
+            self.games_on.setChecked(games["enabled"])
+            self.games_live.setChecked(games["live_only"])
+            self.min_bet.setValue(games["min_bet"])
+            self.max_bet.setValue(games["max_bet"])
+            self.game_wait.setValue(games["cooldown_s"])
+            self.win_chance.setValue(games["win_chance"])
+            self.pot_open.setValue(games["pot_join_s"])
+            for game, switch in self.game_switches.items():
+                switch.setChecked(games["on"][game])
+                self.game_words[game].setText(games["words"][game])
             self._name_points()
         finally:
             self._filling = False
@@ -2225,8 +2317,16 @@ class ChatBotWindow(CardDialog):
         unsaved = [i for i in self.data["timed"]["items"] if not i["text"].strip()]
         streak = {**(self.data.get("streak") or {}), "enabled": self.streak_on.isChecked(),
                   "text": self.streak_text.text().strip() or _bot().STREAK_TEXT}
+        old = self.data.get("games") or {}
+        games = {**old, "enabled": self.games_on.isChecked(), "live_only": self.games_live.isChecked(),
+                 "min_bet": self.min_bet.value(), "max_bet": max(self.min_bet.value(), self.max_bet.value()),
+                 "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
+                 "pot_join_s": self.pot_open.value(),
+                 "on": {g: s.isChecked() for g, s in self.game_switches.items()},
+                 "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
+                           for g, e in self.game_words.items()}}
         if self._keep({**self.data, "timed": timed, "points": points, "typo_help": self.typo_help.isChecked(),
-                       "streak": streak}):
+                       "streak": streak, "games": games}):
             self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
             self._name_points()
             self._say(tr("Saved."))
