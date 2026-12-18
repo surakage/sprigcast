@@ -21,6 +21,12 @@ import kotlin.concurrent.thread
  * thread and queue, so a slow place drops its own frames (to the next keyframe) without holding up the others.
  * Plain RTMP 1.0 publishing: handshake, connect, releaseStream/FCPublish, createStream, publish, @setDataFrame,
  * then audio and video messages. Timestamps are milliseconds from the stream's start.
+ *
+ * Dead zones (user 2026-12-18): once a place has been live it never gives up on a lost connection. With no signal at
+ * all it waits for the signal (no tries used) and reconnects the moment it's back ([NetWatch]); with signal it tries
+ * again after 1, 2, 4 then every 5 s. A new network, or an upload stuck for [STALL_MS], closes the old connection
+ * so the place reconnects instead of waiting minutes for it to time out. A place that never went live keeps its
+ * [MAX_TRIES] (a wrong server or key shouldn't retry for ever), and a refused key always ends it.
  */
 class RtmpOut(
     val name: String,
@@ -43,13 +49,28 @@ class RtmpOut(
     private var worker: Thread? = null
     @Volatile private var socket: Socket? = null
 
+    /** This place has been live at least once this stream: from then on it keeps trying through dead zones. */
+    @Volatile var everLive = false; private set
+
+    /** The phone lost or changed its network: the connection it had is dead, so it reconnects now. */
+    private val netChanged: () -> Unit = { if (live) kick("the phone's network changed") }
+
     fun start() {
         running = true
+        NetWatch.onChange.add(netChanged)
         worker = thread(name = "SprigCastRtmp-$name") { loop() }
+    }
+
+    /** Closes the connection so the worker reconnects (a write stuck in a dead zone ends at once). */
+    fun kick(why: String) {
+        val s = socket ?: return
+        AppLog.i(TAG, "$name: reconnecting ($why)")
+        try { s.close() } catch (_: Exception) {}
     }
 
     fun stop() {
         running = false
+        NetWatch.onChange.remove(netChanged)
         state = "stopped" // Hold to End: closed now, whatever the worker was doing
         try { socket?.close() } catch (_: Exception) {}
         worker?.interrupt()
@@ -96,6 +117,7 @@ class RtmpOut(
                 say("connecting", "Connecting")
                 connect()
                 tries = 0
+                everLive = true
                 say("live", "Live")
                 send()
             } catch (e: Exception) {
@@ -103,8 +125,25 @@ class RtmpOut(
                 if (!running) break
                 val words = refusal(e)
                 AppLog.w(TAG, "$name: $e")
+                if (words.startsWith("Wrong")) {
+                    say("failed", words)
+                    running = false
+                    break
+                }
+                if (everLive) {
+                    // dead zone: keep trying for as long as the streamer stays live
+                    if (!NetWatch.online) {
+                        say("retrying", "No signal. Back on as soon as it returns")
+                        if (!NetWatch.waitForSignal { running }) break
+                        continue
+                    }
+                    tries++
+                    say("retrying", "$words Trying again")
+                    if (!NetWatch.nap(if (tries <= 3) 1_000L shl (tries - 1) else 5_000L)) break
+                    continue
+                }
                 tries++
-                if (tries > MAX_TRIES || words.startsWith("Wrong")) {
+                if (tries > MAX_TRIES) {
                     say("failed", words)
                     running = false
                     break
@@ -364,6 +403,9 @@ class RtmpOut(
         private const val TAG = "RtmpOut"
         private const val MAX_TRIES = 10
         const val BEHIND_MS = 2_000L
+
+        /** An upload stuck this long (nothing leaving, signal bars or not) is a dead zone: reconnect. */
+        const val STALL_MS = 8_000L
     }
 }
 

@@ -117,6 +117,7 @@ object PhoneLive {
     private var lastUpNs = 0L
     private var lastDropped = 0L
     private var weak = false
+    private var watchingNet = false
     private var mostKbps = 0
     private var sumKbps = 0L
     private var kbpsSamples = 0
@@ -199,6 +200,7 @@ object PhoneLive {
         minuteDropped.clear()
         hottest = 0.0
         running = true
+        if (!watchingNet) { NetWatch.start(app); watchingNet = true } // dead zones: places wait for the signal
         try {
             val drawing = LiveGl(this.width, this.height, this.fps)
             gl = drawing
@@ -263,6 +265,7 @@ object PhoneLive {
         locked = false
         ShareService.locked = false
         for (o in outs) o.stop()
+        if (watchingNet) { appContext?.let { NetWatch.stop(it) }; watchingNet = false }
         // the summary's places as they ended (it was read while they were still live)
         val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) })
         outs = emptyList()
@@ -1183,6 +1186,8 @@ object PhoneLive {
                 // user 2026-12-11 (mobile data, dead zones): step down a rung as soon as the upload backs up (not
                 // only once frames are lost), in rungs that also lower the picture (720p -> 480p -> 360p), and climb
                 // back one rung at a time once the network has been calm for 15 s
+                // dead zone with signal bars but nothing leaving: a place stuck this long reconnects
+                for (o in outs) if (o.state == "live" && o.behindMs() > RtmpOut.STALL_MS) o.kick("upload stuck ${o.behindMs() / 1000} s")
                 val placesDown = outs.any { it.state == "retrying" || it.state == "connecting" }
                 if (outs.any { it.state == "live" }) wasLive = true
                 slowTicks = if (behind > 700) slowTicks + 1 else 0
