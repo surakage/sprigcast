@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../log.dart';
 import 'camera_link.dart';
+import '../i18n.dart';
 
 enum Sending { off, starting, waiting, live, retrying, failed }
 
@@ -29,7 +30,7 @@ class CameraSender extends ChangeNotifier {
   int screenLongSide = 0;
   final RTCVideoRenderer preview = RTCVideoRenderer();
   Sending state = Sending.off;
-  String note = 'Not sending';
+  String note = t('Not sending');
 
   /// When this share first went live in SprigCast (kept through reconnects), for the timer on the Camera/Screen tab.
   DateTime? liveSince;
@@ -88,7 +89,7 @@ class CameraSender extends ChangeNotifier {
       _pc = null;
       _soundSender = null;
       _meter?.cancel();
-      await _set(Sending.starting, 'Reconnecting the screen share…');
+      await _set(Sending.starting, t('Reconnecting the screen share…'));
       await _connect();
       return;
     }
@@ -96,7 +97,7 @@ class CameraSender extends ChangeNotifier {
     lost = false;
     _again?.cancel();
     _beat?.cancel();
-    await _set(Sending.starting, screen ? 'Starting the screen share…' : 'Starting the camera…');
+    await _set(Sending.starting, screen ? t('Starting the screen share…') : t('Starting the camera…'));
     // the leaf first, before the screen or camera is captured: a SprigCast that was reset or a deleted leaf stops
     // here with "link it again", instead of capturing and retrying against a leaf that isn't there
     if (!again) {
@@ -128,9 +129,9 @@ class CameraSender extends ChangeNotifier {
         Sending.failed,
         screen
             ? (iPhone
-                  ? "Screen sharing didn't start. Tap Start Broadcast when your iPhone asks."
-                  : "Screen sharing didn't start. Press Start Now when Android asks.")
-            : "The camera couldn't start. Allow the camera (and mic) for SprigCast.",
+                  ? t("Screen sharing didn't start. Tap Start Broadcast when your iPhone asks.")
+                  : t("Screen sharing didn't start. Press Start Now when Android asks."))
+            : t("The camera couldn't start. Allow the camera (and mic) for SprigCast."),
       );
       return;
     }
@@ -235,7 +236,7 @@ class CameraSender extends ChangeNotifier {
       return false;
     }
     direct = true;
-    await _set(Sending.waiting, 'Tap Start Broadcast when your iPhone asks.');
+    await _set(Sending.waiting, t('Tap Start Broadcast when your iPhone asks.'));
     _watch?.cancel();
     _watch = Timer.periodic(const Duration(seconds: 1), (_) => _directStatus());
     return true;
@@ -255,7 +256,7 @@ class CameraSender extends ChangeNotifier {
         if (state != Sending.waiting || this.note != note) await _set(Sending.waiting, note);
       } else if (sharing) {
         _wasSharing = true;
-        if (state != Sending.live) await _set(Sending.live, 'Live in SprigCast');
+        if (state != Sending.live) await _set(Sending.live, t('Live in SprigCast'));
       } else if (status['state'] == 'ended' || _wasSharing) {
         _watch?.cancel();
         direct = false;
@@ -265,9 +266,9 @@ class CameraSender extends ChangeNotifier {
         if (status['forget'] == true) lost = true; // the extension got 401/404: the link is dead
         if (status['cancelled'] == true) {
           // the Start Broadcast sheet was closed without starting: a quiet stop, not a failure
-          await _set(Sending.off, 'Not sending');
+          await _set(Sending.off, t('Not sending'));
         } else {
-          await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+          await _set(Sending.failed, note.isEmpty ? t('The screen share ended.') : note);
         }
       }
     } catch (_) {}
@@ -316,7 +317,7 @@ class CameraSender extends ChangeNotifier {
       return false;
     }
     cameraDirect = true;
-    await _set(Sending.waiting, 'Waiting for SprigCast…');
+    await _set(Sending.waiting, t('Waiting for SprigCast…'));
     return true;
   }
 
@@ -335,7 +336,7 @@ class CameraSender extends ChangeNotifier {
         }
       case 'live':
         // a note while live says why sharing is lighter (hot phone, Battery Saver)
-        await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
+        await _set(Sending.live, note.isEmpty ? t('Live in SprigCast') : note);
       case 'retrying':
         await _set(Sending.retrying, note);
       case 'waiting':
@@ -343,13 +344,13 @@ class CameraSender extends ChangeNotifier {
         await _set(Sending.waiting, note);
       case 'paused':
         // the phone stopped the camera in the background; SprigCast keeps the last picture until it's back
-        await _set(Sending.waiting, note.isEmpty ? 'The camera paused while the app is in the background.' : note);
+        await _set(Sending.waiting, note.isEmpty ? t('The camera paused while the app is in the background.') : note);
       case 'ended':
         cameraDirect = false;
         previewTexture = null;
         _running = false;
         if (args['forget'] == true) lost = true;
-        await _set(Sending.failed, note.isEmpty ? 'The camera stopped.' : note);
+        await _set(Sending.failed, note.isEmpty ? t('The camera stopped.') : note);
     }
   }
 
@@ -397,12 +398,12 @@ class CameraSender extends ChangeNotifier {
       debugPrint('CameraSender: direct Android share did not start: $e');
       _running = false;
       await _background(false);
-      await _set(Sending.failed, "Screen sharing didn't start. Press Start Now when Android asks.");
+      await _set(Sending.failed, t("Screen sharing didn't start. Press Start Now when Android asks."));
       return true;
     }
     androidDirect = true;
     phoneSound = mic;
-    await _set(Sending.waiting, 'Waiting for SprigCast…');
+    await _set(Sending.waiting, t('Waiting for SprigCast…'));
     return true;
   }
 
@@ -415,7 +416,7 @@ class CameraSender extends ChangeNotifier {
         heard(double.tryParse(note));
       case 'live':
         // a note while live says why sharing is lighter (hot phone, Battery Saver)
-        await _set(Sending.live, note.isEmpty ? 'Live in SprigCast' : note);
+        await _set(Sending.live, note.isEmpty ? t('Live in SprigCast') : note);
       case 'retrying':
         await _set(Sending.retrying, note);
       case 'waiting':
@@ -428,9 +429,9 @@ class CameraSender extends ChangeNotifier {
         if (args['forget'] == true) lost = true;
         // stopped from Android's own controls (status bar chip, Quick Settings): a stop, not a failure
         if (args['stopped'] == true) {
-          await _set(Sending.off, 'Screen sharing stopped.');
+          await _set(Sending.off, t('Screen sharing stopped.'));
         } else {
-          await _set(Sending.failed, note.isEmpty ? 'The screen share ended.' : note);
+          await _set(Sending.failed, note.isEmpty ? t('The screen share ended.') : note);
         }
     }
   }
@@ -487,10 +488,10 @@ class CameraSender extends ChangeNotifier {
 
   Map<String, Object> _serviceWords() => {
     'line': state == Sending.live
-        ? 'Phone Screen · Live in SprigCast'
+        ? t('Phone Screen · Live in SprigCast')
         : state == Sending.retrying
-        ? 'Phone Screen · Reconnecting'
-        : 'Phone Screen',
+        ? t('Phone Screen · Reconnecting')
+        : t('Phone Screen'),
     'liveSince': liveSince?.millisecondsSinceEpoch ?? 0,
     'sound': mic && canMute,
     'muted': muted,
@@ -563,7 +564,7 @@ class CameraSender extends ChangeNotifier {
     pc.onConnectionState = (s) {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _tries = 0;
-        _set(Sending.live, 'Live in SprigCast');
+        _set(Sending.live, t('Live in SprigCast'));
         signal.state('live');
         // SprigCast's leaf counts the phone as there only while it hears "live" every few seconds (6 s), like the
         // browser page's 2 s check-in; without it the leaf said "Waiting for your phone" while showing the screen
@@ -576,7 +577,7 @@ class CameraSender extends ChangeNotifier {
           s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
         _beat?.cancel();
         signal.state('ended');
-        _retry('Lost SprigCast. Trying again…');
+        _retry(t('Lost SprigCast. Trying again…'));
       }
     };
     final gathered = Completer<void>();
@@ -585,7 +586,7 @@ class CameraSender extends ChangeNotifier {
     };
     await pc.setLocalDescription(await pc.createOffer());
     await gathered.future.timeout(const Duration(milliseconds: 2500), onTimeout: () {});
-    await _set(Sending.waiting, 'Waiting for SprigCast…');
+    await _set(Sending.waiting, t('Waiting for SprigCast…'));
     try {
       final local = await pc.getLocalDescription();
       final mine = _offer = await signal.offer(local!.sdp!);
@@ -597,7 +598,7 @@ class CameraSender extends ChangeNotifier {
         }
         await Future.delayed(const Duration(milliseconds: 500));
       }
-      if (_running && mine == _offer) _retry("SprigCast didn't answer. Is the Phone Camera leaf in a bloom?");
+      if (_running && mine == _offer) _retry(t("SprigCast didn't answer. Is the Phone Camera leaf in a bloom?"));
     } on CameraError catch (e) {
       if (e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone') {
         // SprigCast was reset, the leaf deleted, or the PC forgot this phone: stop for good and drop the old link
@@ -626,7 +627,9 @@ class CameraSender extends ChangeNotifier {
       stop(quiet: true).then(
         (_) => _set(
           Sending.failed,
-          "SprigCast hasn't answered for a minute, so sharing stopped. Tap ${screen ? 'Share' : 'Send'} Again to try again.",
+          screen
+              ? t("SprigCast hasn't answered for a minute, so sharing stopped. Tap Share Again to try again.")
+              : t("SprigCast hasn't answered for a minute, so sharing stopped. Tap Send Again to try again."),
         ),
       );
       return;
@@ -658,7 +661,7 @@ class CameraSender extends ChangeNotifier {
       previewTexture = null;
       _running = false;
       await _camera.invokeMethod('stop').catchError((_) => null);
-      await _set(Sending.off, 'Not sending');
+      await _set(Sending.off, t('Not sending'));
       return;
     }
     if (androidDirect) {
@@ -666,7 +669,7 @@ class CameraSender extends ChangeNotifier {
       _running = false;
       await _direct.invokeMethod('stop').catchError((_) => null);
       await _background(false);
-      await _set(Sending.off, 'Not sending');
+      await _set(Sending.off, t('Not sending'));
       return;
     }
     if (direct) {
@@ -675,7 +678,7 @@ class CameraSender extends ChangeNotifier {
       _wasSharing = false;
       _running = false;
       await _share.invokeMethod('stop').catchError((_) => null);
-      await _set(Sending.off, 'Not sending');
+      await _set(Sending.off, t('Not sending'));
       return;
     }
     _running = false;
@@ -685,7 +688,7 @@ class CameraSender extends ChangeNotifier {
     await _background(false);
     if (_ready) preview.srcObject = null;
     if (!quiet) await signal.state('ended');
-    await _set(Sending.off, 'Not sending');
+    await _set(Sending.off, t('Not sending'));
   }
 
   /// SprigCast's engine just opened this leaf's stream: a keyframe now (direct shares only; WebRTC asks by itself).

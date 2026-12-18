@@ -14,14 +14,15 @@ import '../log.dart';
 import 'privacy_card.dart';
 import 'sign_in.dart';
 import 'stand_by.dart';
+import '../i18n.dart';
 
 /// A place the phone can stream to. The servers are the same ones the PC app uses.
 class GoPlace {
-  const GoPlace(this.id, this.name, this.server);
+  GoPlace(this.id, this.name, this.server);
   final String id, name, server;
 }
 
-const goPlaces = [
+final goPlaces = [
   // RTMPS (Twitch's global ingest, url_template_secure in ingest.twitch.tv/ingests): keys and video stay encrypted
   GoPlace('twitch', 'Twitch', 'rtmps://ingest.global-contribute.live-video.net:443/app'),
   GoPlace('youtube', 'YouTube', 'rtmps://a.rtmps.youtube.com:443/live2'),
@@ -32,14 +33,14 @@ GoPlace goPlace(String id) => goPlaces.firstWhere((p) => p.id == id, orElse: () 
 
 /// A stream size and speed. The long side follows how the phone is held when you go live.
 class GoQuality {
-  const GoQuality(this.id, this.label, this.fps, this.long, this.short, this.kbps);
+  GoQuality(this.id, this.label, this.fps, this.long, this.short, this.kbps);
   final String id, label;
   final int fps, long, short, kbps;
 }
 
 /// Lightest first (bestFor keeps the last that fits). 480p and 360p (user 2026-12-15: "since its mobile is it a good
 /// idea to add lower resolution options") match the network steps' own 480p 1.5 Mbps and 360p 0.8 Mbps.
-const goQualities = [
+final goQualities = [
   GoQuality('360p30', '360p', 30, 640, 360, 800),
   GoQuality('480p30', '480p', 30, 854, 480, 1500),
   GoQuality('720p30', '720p', 30, 1280, 720, 3000),
@@ -48,7 +49,7 @@ const goQualities = [
 ];
 
 /// New setups start at 720p 30 fps; a kept pick stays.
-const goDefaultQuality = '720p30';
+final goDefaultQuality = '720p30';
 
 GoQuality goQuality(String id) =>
     goQualities.firstWhere((q) => q.id == id, orElse: () => goQualities.firstWhere((q) => q.id == goDefaultQuality));
@@ -58,7 +59,7 @@ int needsMbps(int kbps, int places) => (kbps * (places < 1 ? 1 : places) * 1.3 /
 
 /// What's picked, kept on the phone. Keys live in the Android Keystore / iOS Keychain (flutter_secure_storage).
 class GoSetup extends ChangeNotifier {
-  GoSetup({FlutterSecureStorage? store}) : _store = store ?? const FlutterSecureStorage();
+  GoSetup({FlutterSecureStorage? store}) : _store = store ?? FlutterSecureStorage();
   final FlutterSecureStorage _store;
 
   /// 'pc' (the PC streams, the phone is a remote) or 'phone' (Go Live On Phone).
@@ -168,7 +169,7 @@ class GoSetup extends ChangeNotifier {
   static Future<void> checkTwoCameras() async {
     if (kIsWeb || !Platform.isAndroid) return;
     try {
-      twoCameras = await const MethodChannel('sprigcast/phoneLive').invokeMethod<bool>('twoCameras') ?? false;
+      twoCameras = await MethodChannel('sprigcast/phoneLive').invokeMethod<bool>('twoCameras') ?? false;
     } catch (_) {
       twoCameras = false;
     }
@@ -208,7 +209,7 @@ class GoSetup extends ChangeNotifier {
         if (c != null && c.isNotEmpty) chatNames[p.id] = c;
       }
       youtubeSignIn = all['golive.youtube.signin'];
-      for (final p in const ['twitch', 'kick']) {
+      for (final p in ['twitch', 'kick']) {
         final r = all['golive.signin.$p'];
         if (r != null && r.isNotEmpty && keys.containsKey(p)) signIns[p] = r;
       }
@@ -224,7 +225,7 @@ class GoSetup extends ChangeNotifier {
       final style = all['golive.standby.style'] ?? surprise;
       standByStyle = style == surprise || standByStyles.contains(style) ? style : surprise;
       final line = all['golive.standby.line'] ?? 'joke';
-      standByLine = const ['joke', 'own', 'none'].contains(line) ? line : 'joke';
+      standByLine = ['joke', 'own', 'none'].contains(line) ? line : 'joke';
       standByOwn = all['golive.standby.own'] ?? '';
       screenWarned = all['golive.screen.warned'] == 'yes';
     } catch (_) {}
@@ -386,7 +387,7 @@ class GoSetup extends ChangeNotifier {
 
 /// One place while live: its state from the phone's sender.
 class PlaceNow {
-  PlaceNow(this.name, {this.state = 'connecting', this.words = 'Connecting'});
+  PlaceNow(this.name, {this.state = 'connecting', String? words}) : words = words ?? t('Connecting');
   final String name;
   String state; // connecting | live | retrying | failed | stopped
   String words;
@@ -409,12 +410,12 @@ class PhoneStatus {
 
   /// Battery heat the phone itself starts slowing down at is ~40 °C; past 43 °C it gets hot to hold.
   String get heatWord => heatC <= 0
-      ? 'Unknown'
+      ? t('Unknown')
       : heatC >= 43
-      ? 'Hot'
+      ? t('Hot')
       : heatC >= 40
-      ? 'Warm'
-      : 'Normal';
+      ? t('Warm')
+      : t('Normal');
 }
 
 /// The live stream: talks to the phone's encoder, keeps the numbers the live screen shows.
@@ -541,7 +542,7 @@ class PhoneLive extends ChangeNotifier {
         final label = '${e['label'] ?? '${(targetKbps / 1000).toStringAsFixed(1)} Mbps'}';
         PhoneLog.add('go live: stepped ${up ? 'up' : 'down'} to $label (${e['why'] ?? 'slow upload'})');
         // user 2026-12-11: on mobile data it lowers the picture until the network settles, then climbs back
-        _say(up ? 'Network Better · Back Up To $label' : 'Network Slow · $label Until It Recovers');
+        _say(up ? t('Network Better · Back Up To {0}', [label]) : t('Network Slow · {0} Until It Recovers', [label]));
       case 'deadZone':
         final on = e['on'] == true;
         if (on != deadZone) {
@@ -552,13 +553,13 @@ class PhoneLive extends ChangeNotifier {
             PhoneLog.add('go live: dead zone, lost signal card shown${others ? ', $deadZoneMain first' : ''}');
             _say(
               others
-                  ? 'Lost Signal · Viewers See Back Soon · $deadZoneMain First'
-                  : 'Lost Signal · Viewers See Back Soon',
+                  ? t('Lost Signal · Viewers See Back Soon · {0} First', [deadZoneMain])
+                  : t('Lost Signal · Viewers See Back Soon'),
             );
           } else {
             final secs = (e['seconds'] as num?)?.toInt() ?? 0;
             PhoneLog.add('go live: dead zone over after $secs s');
-            _say('Signal Back · Live Picture Again');
+            _say(t('Signal Back · Live Picture Again'));
             unawaited(_readyDeadZoneCard()); // a fresh joke for the next one
           }
         }
@@ -570,13 +571,13 @@ class PhoneLive extends ChangeNotifier {
         if (s != null) {
           s['keptCopies'] = ((s['keptCopies'] as num?)?.toInt() ?? 0) + 1;
         } else {
-          _say('Dead Zone Saved To ${e['where'] ?? 'Movies/SprigCast'}');
+          _say(t('Dead Zone Saved To {0}', [e['where'] ?? 'Movies/SprigCast']));
         }
       case 'cameraFps':
         // a 60 fps pick on a camera without a 60 fps mode runs at 30, at the 30 fps rate (S26 2026-12-13)
         cameraFps = (e['fps'] as num?)?.toInt();
         PhoneLog.add('go live: camera runs at ${cameraFps ?? '?'} fps');
-        _say('This Camera Runs At 30 fps');
+        _say(t('This Camera Runs At 30 fps'));
       case 'lighter':
         final next = e['on'] == true ? '${e['why'] ?? 'saver'}' : '';
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
@@ -616,11 +617,11 @@ class PhoneLive extends ChangeNotifier {
   Future<String?> allow(String source) async {
     try {
       final r = await _ch.invokeMapMethod<String, dynamic>('allow', {'camera': source != 'screen'});
-      if (source != 'screen' && r?['camera'] != true) return 'The camera isn\'t allowed for SprigCast Companion.';
-      if (r?['mic'] != true) return 'The microphone isn\'t allowed, so the stream would have no voice.';
+      if (source != 'screen' && r?['camera'] != true) return t('The camera isn\'t allowed for SprigCast Companion.');
+      if (r?['mic'] != true) return t('The microphone isn\'t allowed, so the stream would have no voice.');
       return null;
     } on PlatformException catch (e) {
-      return e.message ?? 'Couldn\'t ask for the camera and microphone.';
+      return e.message ?? t('Couldn\'t ask for the camera and microphone.');
     }
   }
 
@@ -675,7 +676,9 @@ class PhoneLive extends ChangeNotifier {
         if (st != null && st['allowed'] == false) {
           _askedFace = true;
           await _bubble.invokeMethod('allow').catchError((_) => null);
-          throw 'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.';
+          throw t(
+            'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.',
+          );
         }
       }
       if (!GoSetup.camerasOnly(source) && !GoSetup.iPhone) {
@@ -684,7 +687,7 @@ class PhoneLive extends ChangeNotifier {
         await _ch.invokeMethod('prestart', {'source': source}).catchError((_) => null);
         // Android's own "Start now" for the screen; the phone's sound comes with it
         final yes = await _direct.invokeMethod<bool>('consent', {'sound': true});
-        if (yes != true) throw 'The screen share wasn\'t allowed, so nothing went live.';
+        if (yes != true) throw t('The screen share wasn\'t allowed, so nothing went live.');
       }
       PhoneLog.add(
         'go live: start ${setup.source} ${setup.quality} ${upright ? 'upright' : 'sideways'}, '
@@ -705,7 +708,7 @@ class PhoneLive extends ChangeNotifier {
         'mic': !muted,
         'longStream': setup.longStream,
         'keepDeadZones': setup.keepDeadZones,
-        'line': 'Live on ${setup.picked.map((p) => p.name).join(', ')}',
+        'line': t('Live on {0}', [setup.picked.map((p) => p.name).join(', ')]),
         'places': [
           for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keys[p.id]!},
         ],
@@ -753,7 +756,7 @@ class PhoneLive extends ChangeNotifier {
         resumeScreen(Map<String, dynamic>.from(e.details as Map));
         return;
       }
-      throw e.message ?? 'The stream didn\'t start.';
+      throw e.message ?? t('The stream didn\'t start.');
     } finally {
       starting = false;
       notifyListeners();
@@ -782,10 +785,10 @@ class PhoneLive extends ChangeNotifier {
           )
           .timeout(const Duration(seconds: 20));
       PhoneLog.add('go live: youtube $did');
-      return did == 'made' ? 'YouTube Stream Set Up' : null;
+      return did == 'made' ? t('YouTube Stream Set Up') : null;
     } catch (e) {
       PhoneLog.add('go live: youtube not set up: $e');
-      return e is SignInProblem ? 'YouTube: $e' : 'YouTube Didn\'t Answer: Check Studio If It Stays Off';
+      return e is SignInProblem ? t('YouTube: {0}', [e]) : t('YouTube Didn\'t Answer: Check Studio If It Stays Off');
     }
   }
 
@@ -814,7 +817,7 @@ class PhoneLive extends ChangeNotifier {
       } else {
         // never reached live (iPhone build 19: Twitch retried the whole stream, yet ended "cleanly")
         PhoneLog.add('go live: ${p.name} never went live (${p.words})');
-        p.words = 'Never Went Live: ${p.words}';
+        p.words = t('Never Went Live: {0}', [p.words]);
         p.state = 'failed';
       }
     }
@@ -839,7 +842,7 @@ class PhoneLive extends ChangeNotifier {
     muted = on;
     PhoneLog.add('go live: mic ${on ? 'off' : 'on'}');
     if (on) micLevel.value = 0;
-    tell(on ? 'Mic Off' : 'Mic On');
+    tell(on ? t('Mic Off') : t('Mic On'));
     if (live && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard()); // its mic line follows
     // a phone without its own lock is held silent by a mute: Mic On waits for the unlock
     if (locked && !_nativeLock) return;
@@ -861,7 +864,7 @@ class PhoneLive extends ChangeNotifier {
     if (!live || locked) return;
     _lockOn();
     PhoneLog.add('go live: privacy lock on');
-    tell('Privacy Lock On');
+    tell(t('Privacy Lock On'));
     try {
       await _ch.invokeMethod('lock', {'on': true});
       _nativeLock = true;
@@ -878,7 +881,7 @@ class PhoneLive extends ChangeNotifier {
     final restorePause = _pausedBeforeLock;
     _lockOff();
     PhoneLog.add('go live: privacy lock off${restorePause ? ', still on stand by' : ''}');
-    tell(restorePause ? 'Unlocked · Still On Stand By' : 'Unlocked');
+    tell(restorePause ? t('Unlocked · Still On Stand By') : t('Unlocked'));
     if (_nativeLock) {
       await _ch.invokeMethod('lock', {'on': false}).catchError((_) => null);
     } else {
@@ -1099,14 +1102,14 @@ class PhoneLive extends ChangeNotifier {
     backIn = 0;
     _backRun++;
     PhoneLog.add('go live: Stay Paused');
-    tell('Still Paused');
+    tell(t('Still Paused'));
     notifyListeners();
   }
 
   Future<void> flip() async {
     front = !front;
     PhoneLog.add('go live: ${front ? 'front' : 'back'} camera');
-    tell(front ? 'Front Camera' : 'Back Camera');
+    tell(front ? t('Front Camera') : t('Back Camera'));
     await _ch.invokeMethod('flip').catchError((_) => null);
   }
 

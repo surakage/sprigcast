@@ -11,6 +11,7 @@ import '../api/client.dart' show ApiError;
 import '../golive/setup.dart' show GoPick, PlaceLogo;
 import '../log.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 typedef Ask = Future<Map<String, dynamic>> Function(String action, [Map<String, dynamic> data]);
 
@@ -136,11 +137,11 @@ class DetailsSheetState extends State<DetailsSheet> {
   static String words(Object e, String name) {
     if (e is ApiError) {
       if (e.extra['reason'] == 'not_signed_in') {
-        return 'Sign In to $name on Your PC First: SprigCast > Settings > Accounts.';
+        return t('Sign In to {0} on Your PC First: SprigCast > Settings > Accounts.', [name]);
       }
       return e.message;
     }
-    if (e is TimeoutException) return "Your PC Didn't Answer. Check SprigCast Is Open.";
+    if (e is TimeoutException) return t("Your PC Didn't Answer. Check SprigCast Is Open.");
     return '$e';
   }
 
@@ -221,13 +222,13 @@ class DetailsSheetState extends State<DetailsSheet> {
 
   /// A tag as the PC cleans it: no #, no spaces at the ends, cut to the letter limit.
   String? _tagProblem(StreamDetails d, String tag) {
-    if (d.tagsMax != null && d.tags.length >= d.tagsMax!) return 'Up to ${d.tagsMax} Tags';
-    if (d.tagLength != null && tag.length > d.tagLength!) return 'Tags Are Up to ${d.tagLength} Letters';
+    if (d.tagsMax != null && d.tags.length >= d.tagsMax!) return t('Up to {0} Tags', [d.tagsMax]);
+    if (d.tagLength != null && tag.length > d.tagLength!) return t('Tags Are Up to {0} Letters', [d.tagLength]);
     if (d.tagLetters != null) {
       final used = [...d.tags, tag].fold<int>(0, (n, t) => n + t.length);
-      if (used > d.tagLetters!) return 'Tags Are Up to ${d.tagLetters} Letters in All';
+      if (used > d.tagLetters!) return t('Tags Are Up to {0} Letters in All', [d.tagLetters]);
     }
-    if (d.tags.any((t) => t.toLowerCase() == tag.toLowerCase())) return 'Already Added';
+    if (d.tags.any((t) => t.toLowerCase() == tag.toLowerCase())) return t('Already Added');
     return null;
   }
 
@@ -249,7 +250,7 @@ class DetailsSheetState extends State<DetailsSheet> {
   Future<void> _save(StreamDetails d) async {
     final changes = d.changes();
     if (changes.isEmpty) {
-      setState(() => result = (ok: true, words: 'Nothing Changed'));
+      setState(() => result = (ok: true, words: t('Nothing Changed')));
       return;
     }
     HapticFeedback.lightImpact();
@@ -266,12 +267,12 @@ class DetailsSheetState extends State<DetailsSheet> {
       loaded.remove(which)?.dispose();
       loaded[which] = StreamDetails({'platform': which, ...r});
       HapticFeedback.mediumImpact();
-      result = (ok: true, words: 'Saved on $_name');
+      result = (ok: true, words: t('Saved on {0}', [_name]));
       PhoneLog.add('details: saved on $platform (${changes.keys.join(', ')})');
     } catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
-      result = (ok: false, words: "Couldn't Save: ${words(e, _name)}");
+      result = (ok: false, words: t("Couldn't Save: {0}", [words(e, _name)]));
       PhoneLog.add('details: not saved on $platform: ${words(e, _name)}');
     }
     if (mounted) setState(() => saving = false);
@@ -361,13 +362,13 @@ class DetailsSheetState extends State<DetailsSheet> {
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Stream Details',
+                      t('Stream Details'),
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
                     ),
                   ),
                   if (widget.onNext == null)
                     IconButton(
-                      tooltip: 'Close',
+                      tooltip: t('Close'),
                       onPressed: () => Navigator.pop(context),
                       icon: Icon(Icons.close_rounded, color: Canopy.text),
                     ),
@@ -378,7 +379,7 @@ class DetailsSheetState extends State<DetailsSheet> {
               if (why != null) ...[
                 _note(why, bad: true, key: const Key('detailsProblem')),
                 SizedBox(height: 10),
-                CanopyButton(label: 'Try Again', onTap: () => _load(platform, again: true)),
+                CanopyButton(label: t('Try Again'), onTap: () => _load(platform, again: true)),
               ] else if (d == null || loading && d.raw['platform'] != platform)
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
@@ -392,7 +393,7 @@ class DetailsSheetState extends State<DetailsSheet> {
                   Canopy.apply,
                   key: const Key('detailsNext'),
                   icon: Icons.arrow_forward_rounded,
-                  label: nexting ? 'Saving…' : 'Next: Ready Check',
+                  label: nexting ? t('Saving…') : t('Next: Ready Check'),
                   onTap: nexting || saving ? null : _next,
                 ),
               ],
@@ -408,7 +409,7 @@ class DetailsSheetState extends State<DetailsSheet> {
       children: [
         PlaceLogo(platform, size: 24),
         SizedBox(width: 8),
-        Expanded(child: _label('Title')),
+        Expanded(child: _label(t('Title'))),
       ],
     ),
     TextField(
@@ -418,12 +419,12 @@ class DetailsSheetState extends State<DetailsSheet> {
       minLines: 1,
       maxLines: 3,
       style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
-      decoration: _box(hint: 'What are you streaming?', counter: '${d.title.text.length}/${d.titleMax}'),
+      decoration: _box(hint: t('What are you streaming?'), counter: '${d.title.text.length}/${d.titleMax}'),
       onChanged: (_) => setState(() => result = null),
     ),
     if (d.canCategory && !d.youtube) ...[
       gap,
-      _label('Category'),
+      _label(t('Category')),
       if (d.category != null)
         Container(
           key: const Key('detailsCategory'),
@@ -442,7 +443,7 @@ class DetailsSheetState extends State<DetailsSheet> {
                 ),
               ),
               IconButton(
-                tooltip: 'No Category',
+                tooltip: t('No Category'),
                 icon: Icon(Icons.close_rounded, color: Canopy.pickText),
                 onPressed: () => setState(() {
                   d.category = null;
@@ -458,7 +459,7 @@ class DetailsSheetState extends State<DetailsSheet> {
         controller: search,
         style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
         decoration: _box(
-          hint: d.category == null ? 'Search for a category' : 'Search to change it',
+          hint: d.category == null ? t('Search for a category') : t('Search to change it'),
           suffix: searching
               ? Padding(
                   padding: EdgeInsets.all(12),
@@ -493,7 +494,7 @@ class DetailsSheetState extends State<DetailsSheet> {
     ],
     if (d.youtube && d.raw['videoCategories'] is List) ...[
       gap,
-      _label('Category'),
+      _label(t('Category')),
       Container(
         padding: EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
@@ -529,10 +530,10 @@ class DetailsSheetState extends State<DetailsSheet> {
       gap,
       _label(
         d.tagsMax != null
-            ? 'Tags (${d.tags.length} of ${d.tagsMax})'
+            ? t('Tags ({0} of {1})', [d.tags.length, d.tagsMax])
             : d.tagLetters != null
-            ? 'Tags (${d.tags.fold<int>(0, (n, t) => n + t.length)} of ${d.tagLetters} Letters)'
-            : 'Tags',
+            ? t('Tags ({0} of {1} Letters)', [d.tags.fold<int>(0, (n, t) => n + t.length), d.tagLetters])
+            : t('Tags'),
       ),
       if (d.tags.isNotEmpty) ...[
         Wrap(
@@ -564,11 +565,11 @@ class DetailsSheetState extends State<DetailsSheet> {
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _addTag(d),
         decoration: _box(
-          hint: 'Add a tag',
+          hint: t('Add a tag'),
           counter: '',
           suffix: IconButton(
             key: const Key('detailsAddTag'),
-            tooltip: 'Add Tag',
+            tooltip: t('Add Tag'),
             icon: Icon(Icons.add_circle_rounded, color: Canopy.add),
             onPressed: () => _addTag(d),
           ),
@@ -577,26 +578,26 @@ class DetailsSheetState extends State<DetailsSheet> {
     ] else if (!d.youtube && platform == 'kick') ...[
       gap,
       Text(
-        'Kick has no tags.',
+        t('Kick has no tags.'),
         style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
       ),
     ],
     if (d.youtube) ...[
       gap,
-      _label('Description'),
+      _label(t('Description')),
       TextField(
         key: const Key('detailsDescription'),
         controller: d.description,
         minLines: 2,
         maxLines: 5,
         style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w600),
-        decoration: _box(hint: 'Tell viewers about the stream'),
+        decoration: _box(hint: t('Tell viewers about the stream')),
         onChanged: (_) => setState(() => result = null),
       ),
       gap,
-      _label('Who Can Watch'),
+      _label(t('Who Can Watch')),
       GoPick(
-        options: const [('public', 'Public'), ('unlisted', 'Unlisted'), ('private', 'Private')],
+        options: [('public', t('Public')), ('unlisted', t('Unlisted')), ('private', t('Private'))],
         value: d.privacy,
         onChanged: (v) => setState(() {
           d.privacy = v;
@@ -605,10 +606,10 @@ class DetailsSheetState extends State<DetailsSheet> {
       ),
       if (d.kids != null) ...[
         gap,
-        _label('Made for Kids'),
+        _label(t('Made for Kids')),
         GoPick(
           key: const Key('detailsKids'),
-          options: const [('no', 'No'), ('yes', 'Yes')],
+          options: [('no', t('No')), ('yes', t('Yes'))],
           value: d.kids! ? 'yes' : 'no',
           onChanged: (v) => setState(() {
             d.kids = v == 'yes';
@@ -618,17 +619,17 @@ class DetailsSheetState extends State<DetailsSheet> {
         if (d.kids!) ...[
           SizedBox(height: 6),
           Text(
-            'YouTube turns off chat and comments on streams made for kids.',
+            t('YouTube turns off chat and comments on streams made for kids.'),
             style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
           ),
         ],
       ],
       if (d.latency != null) ...[
         gap,
-        _label('Stream Delay'),
+        _label(t('Stream Delay')),
         GoPick(
           key: const Key('detailsLatency'),
-          options: const [('normal', 'Normal'), ('low', 'Low'), ('ultraLow', 'Ultra Low')],
+          options: [('normal', t('Normal')), ('low', t('Low')), ('ultraLow', t('Ultra Low'))],
           value: d.latency!,
           onChanged: (v) => setState(() {
             d.latency = v;
@@ -637,17 +638,17 @@ class DetailsSheetState extends State<DetailsSheet> {
         ),
         SizedBox(height: 6),
         Text(switch (d.latency) {
-          'normal' => 'Best picture and fewest stalls. Chat sees you the latest.',
-          'low' => 'Chat sees you sooner, with a little more risk of stalls.',
-          _ => 'Talk with chat almost live. Most likely to stall on slow mobile data.',
+          'normal' => t('Best picture and fewest stalls. Chat sees you the latest.'),
+          'low' => t('Chat sees you sooner, with a little more risk of stalls.'),
+          _ => t('Talk with chat almost live. Most likely to stall on slow mobile data.'),
         }, style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700)),
       ],
       if (d.dvr != null) ...[
         gap,
-        _label('Let Viewers Rewind'),
+        _label(t('Let Viewers Rewind')),
         GoPick(
           key: const Key('detailsDvr'),
-          options: const [('on', 'On'), ('off', 'Off')],
+          options: [('on', t('On')), ('off', t('Off'))],
           value: d.dvr! ? 'on' : 'off',
           onChanged: (v) => setState(() {
             d.dvr = v == 'on';
@@ -658,7 +659,7 @@ class DetailsSheetState extends State<DetailsSheet> {
       if (d.raw['waiting'] == false) ...[
         SizedBox(height: 10),
         Text(
-          'No YouTube stream is scheduled yet. Save makes one.',
+          t('No YouTube stream is scheduled yet. Save makes one.'),
           style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
         ),
       ],
@@ -675,7 +676,7 @@ class DetailsSheetState extends State<DetailsSheet> {
       Canopy.save,
       key: const Key('detailsSave'),
       icon: Icons.check_rounded,
-      label: saving ? 'Saving…' : 'Save to $_name',
+      label: saving ? t('Saving…') : t('Save to {0}', [_name]),
       onTap: saving ? null : () => _save(d),
     ),
     if (result case final r?) ...[SizedBox(height: 8), _note(r.words, bad: !r.ok, key: const Key('detailsResult'))],

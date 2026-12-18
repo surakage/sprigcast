@@ -26,6 +26,7 @@ import 'phone_details.dart';
 import 'phone_live.dart';
 import 'read_aloud.dart';
 import 'setup.dart';
+import '../i18n.dart';
 
 const _anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
 
@@ -62,14 +63,14 @@ class GoHeader extends StatelessWidget {
           if (back && Navigator.of(context).canPop())
             Semantics(
               button: true,
-              label: 'Back',
+              label: t('Back'),
               excludeSemantics: true,
               child: SizedBox(
                 width: 44,
                 height: 44,
                 child: IconButton(
                   key: const Key('goBack'),
-                  tooltip: 'Back',
+                  tooltip: t('Back'),
                   padding: EdgeInsets.zero,
                   icon: Icon(Icons.arrow_back_ios_new_rounded, color: Canopy.bright, size: 22),
                   onPressed: () {
@@ -98,7 +99,7 @@ class GoHeader extends StatelessWidget {
           if (model == null) const TipButton(),
           if (model != null)
             IconButton(
-              tooltip: 'Menu',
+              tooltip: t('Menu'),
               padding: EdgeInsets.symmetric(horizontal: 4),
               onPressed: () => showMenuSheet(context, model!, () {
                 Navigator.of(context).popUntil((r) => r.isFirst);
@@ -123,7 +124,7 @@ class GoLivePage extends StatelessWidget {
       body: SafeArea(
         child: Column(
           children: [
-            GoHeader('Go Live On Phone', model: model),
+            GoHeader(t('Go Live On Phone'), model: model),
             Expanded(
               child: ListView(
                 padding: readablePadding(
@@ -185,7 +186,7 @@ class DetailsStep extends StatelessWidget {
     body: SafeArea(
       child: Column(
         children: [
-          GoHeader('Go Live On Phone', model: model),
+          GoHeader(t('Go Live On Phone'), model: model),
           Expanded(
             child: Align(
               alignment: Alignment.topCenter,
@@ -211,14 +212,14 @@ class DetailsStep extends StatelessWidget {
 String _places(List<GoPlace> places) => switch (places.length) {
   0 => '',
   1 => places[0].name,
-  2 => '${places[0].name} and ${places[1].name}',
-  _ => '${places.length} Places',
+  2 => t('{0} and {1}', [places[0].name, places[1].name]),
+  _ => t('{0} Places', [places.length]),
 };
 
 String _sourceWords(String source) => switch (source) {
-  'screen' => 'Screen',
-  'both' => 'Screen And Face Bubble',
-  _ => 'Front Camera',
+  'screen' => t('Screen'),
+  'both' => t('Screen And Face Bubble'),
+  _ => t('Front Camera'),
 };
 
 IconData _sourceIcon(String source) => switch (source) {
@@ -359,38 +360,38 @@ class ReadyCheckState extends State<ReadyCheck> {
             : upload! >= need * 0.75
             ? _Mark.warn
             : _Mark.bad,
-        'Upload',
+        t('Upload'),
         !uploadDone
-            ? 'Checking…'
+            ? t('Checking…')
             : upload == null
-            ? 'Couldn\'t Check'
-            : '${upload!.toStringAsFixed(1)} Mbps',
+            ? t('Couldn\'t Check')
+            : t('{0} Mbps', [upload!.toStringAsFixed(1)]),
       ),
-      for (final p in s.picked) (_Mark.good, '${p.name} Key', 'Saved'),
+      for (final p in s.picked) (_Mark.good, t('{0} Key', [p.name]), t('Saved')),
       if (st != null) ...[
         (
-          switch (st.heatWord) {
-            'Hot' => _Mark.bad,
-            'Warm' || 'Unknown' => _Mark.warn,
-            _ => _Mark.good,
-          },
-          'Phone Heat',
+          st.heatC >= 43
+              ? _Mark.bad
+              : st.heatC <= 0 || st.heatC >= 40
+              ? _Mark.warn
+              : _Mark.good,
+          t('Phone Heat'),
           st.heatWord,
         ),
         (
           st.saver || (!st.charging && st.battery >= 0 && st.battery < 30) || (!st.charging && st.battery < 70)
               ? _Mark.warn
               : _Mark.good,
-          'Battery',
+          t('Battery'),
           st.saver
-              ? '$saverName On · Lowers Quality'
+              ? t('{0} On · Lowers Quality', [saverName])
               : st.battery < 0
-              ? (st.charging ? 'Charging' : 'Unknown')
-              : '${st.battery}% · ${st.charging ? 'Charging' : 'Not Charging'}',
+              ? (st.charging ? t('Charging') : t('Unknown'))
+              : '${st.battery}% · ${st.charging ? t('Charging') : t('Not Charging')}',
         ),
       ],
       if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
-        (hidePopups ? _Mark.good : _Mark.warn, 'Pop-ups', hidePopups ? 'Hidden' : 'Shown'),
+        (hidePopups ? _Mark.good : _Mark.warn, t('Pop-ups'), hidePopups ? t('Hidden') : t('Shown')),
       // Read Chat Aloud: only into headphones, never the speaker the mic would hear (user 2026-12-11)
       (
         !readAloud.on
@@ -398,23 +399,23 @@ class ReadyCheckState extends State<ReadyCheck> {
             : readAloud.headphones && !readAloud.silent
             ? _Mark.good
             : _Mark.warn,
-        'Read Chat Aloud',
+        t('Read Chat Aloud'),
         !readAloud.on
-            ? 'Off'
+            ? t('Off')
             : !readAloud.headphones
-            ? 'On · Connect Headphones'
+            ? t('On · Connect Headphones')
             : readAloud.silent
-            ? 'On · Phone Volume Is At 0'
-            : 'On · Headphones',
+            ? t('On · Phone Volume Is At 0')
+            : t('On · Headphones'),
       ),
       // the iPhone's broadcast sheet starts with its Microphone off
-      if (s.source == 'screen' && GoSetup.iPhone) (_Mark.warn, 'Microphone', 'Turn On in the Sheet'),
+      if (s.source == 'screen' && GoSetup.iPhone) (_Mark.warn, t('Microphone'), t('Turn On in the Sheet')),
     ];
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            GoHeader('Ready Check', model: widget.model, backBlocked: () => widget.live.starting),
+            GoHeader(t('Ready Check'), model: widget.model, backBlocked: () => widget.live.starting),
             Expanded(
               child: ListView(
                 padding: readablePadding(
@@ -439,16 +440,16 @@ class ReadyCheckState extends State<ReadyCheck> {
                             mark,
                             name,
                             value,
-                            onTap: switch (name) {
-                              'Pop-ups' => _togglePopups,
-                              'Read Chat Aloud' => readAloud.toggle,
-                              _ => null,
-                            },
-                            on: switch (name) {
-                              'Pop-ups' => hidePopups,
-                              'Read Chat Aloud' => readAloud.on,
-                              _ => null,
-                            },
+                            onTap: name == t('Pop-ups')
+                                ? _togglePopups
+                                : name == t('Read Chat Aloud')
+                                ? readAloud.toggle
+                                : null,
+                            on: name == t('Pop-ups')
+                                ? hidePopups
+                                : name == t('Read Chat Aloud')
+                                ? readAloud.on
+                                : null,
                           ),
                         ],
                       ],
@@ -466,7 +467,7 @@ class ReadyCheckState extends State<ReadyCheck> {
                   ListenableBuilder(
                     listenable: widget.live,
                     builder: (context, _) => GoLiveButton(
-                      label: 'Go Live on ${_places(s.picked)}',
+                      label: t('Go Live on {0}', [_places(s.picked)]),
                       busy: widget.live.starting,
                       onTap: widget.live.starting || s.picked.isEmpty ? null : _go,
                     ),
@@ -476,7 +477,7 @@ class ReadyCheckState extends State<ReadyCheck> {
                     TextButton(
                       onPressed: () => Navigator.pop(context),
                       child: Text(
-                        'Back',
+                        t('Back'),
                         style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800, fontSize: 16),
                       ),
                     ),
@@ -625,7 +626,7 @@ class GoLiveButton extends StatelessWidget {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      busy ? 'Starting…' : label,
+                      busy ? t('Starting…') : label,
                       maxLines: 1,
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.pearlText),
                     ),
@@ -817,7 +818,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
             setup: widget.setup,
             live: live,
             model: widget.model,
-            problem: live.endedWhy ?? 'Screen sharing didn\'t start.',
+            problem: live.endedWhy ?? t('Screen sharing didn\'t start.'),
           ),
         ),
       );
@@ -960,8 +961,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                     children: [
                       Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.fill),
                       const SizedBox(width: 8),
-                      const Text(
-                        'Chat',
+                      Text(
+                        t('Chat'),
                         style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
                       ),
                     ],
@@ -1066,12 +1067,12 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Camera Back In ${live.backIn}',
+              t('Camera Back In {0}', [live.backIn]),
               style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 2),
             Text(
-              'Move anything private out of view',
+              t('Move anything private out of view'),
               style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
@@ -1083,7 +1084,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 shape: const StadiumBorder(),
               ),
               onPressed: live.stayPaused,
-              child: const Text('Stay Paused', style: TextStyle(fontWeight: FontWeight.w800)),
+              child: Text(t('Stay Paused'), style: TextStyle(fontWeight: FontWeight.w800)),
             ),
           ],
         ),
@@ -1093,10 +1094,10 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       child: _chip(
         Text(
           live.awayPaused
-              ? 'Viewers See Your Privacy Break Card'
+              ? t('Viewers See Your Privacy Break Card')
               : live.muted
-              ? 'Paused · Viewers See Your Stand By Card'
-              : 'Paused · Stand By Card On · Mic Still On',
+              ? t('Paused · Viewers See Your Stand By Card')
+              : t('Paused · Stand By Card On · Mic Still On'),
           key: const Key('pausedNote'),
           style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
         ),
@@ -1211,7 +1212,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
             Icon(_sourceIcon(live.source), size: 56, color: Canopy.camera),
             SizedBox(height: 10),
             Text(
-              'Your Screen Is Live',
+              t('Your Screen Is Live'),
               style: TextStyle(color: nightCanopy.bright, fontWeight: FontWeight.w800, fontSize: 20),
             ),
             SizedBox(height: 6),
@@ -1219,8 +1220,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
               fit: BoxFit.scaleDown,
               child: Text(
                 live.faceOverlay
-                    ? 'Drag Your Face Bubble Anywhere · Use Home to Leave'
-                    : 'Use Home to Leave · Come Back to End',
+                    ? t('Drag Your Face Bubble Anywhere · Use Home to Leave')
+                    : t('Use Home to Leave · Come Back to End'),
                 maxLines: 1,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: nightCanopy.muted, fontWeight: FontWeight.w600, fontSize: 14.5),
@@ -1276,7 +1277,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
         for (final p in widget.setup.picked)
           (p.name, ownChat.viewers[p.id] == null ? '—' : shortCount(ownChat.viewers[p.id]!))
       else
-        ('All Places, From SprigCast', widget.model?.viewers == null ? '—' : shortCount(widget.model!.viewers!)),
+        (t('All Places, From SprigCast'), widget.model?.viewers == null ? '—' : shortCount(widget.model!.viewers!)),
     ];
     showModalBottomSheet<void>(
       context: context,
@@ -1290,7 +1291,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Watching Now',
+                t('Watching Now'),
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Canopy.bright),
               ),
               const SizedBox(height: 10),
@@ -1314,7 +1315,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 ),
               if (own && widget.setup.signInFor('twitch') == null && widget.setup.picked.any((p) => p.id == 'twitch'))
                 Text(
-                  'Twitch shares its count once you sign in to Twitch under Places.',
+                  t('Twitch shares its count once you sign in to Twitch under Places.'),
                   style: TextStyle(fontSize: 13, color: Canopy.muted),
                 ),
             ],
@@ -1340,7 +1341,9 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           children: [
             // small phones: the pill shows only the timer (Petal)
             OnAirPill(
-              label: tight ? clock(Duration(seconds: live.seconds)) : 'LIVE ${clock(Duration(seconds: live.seconds))}',
+              label: tight
+                  ? clock(Duration(seconds: live.seconds))
+                  : t('LIVE {0}', [clock(Duration(seconds: live.seconds))]),
               filled: true,
             ),
             _chip(
@@ -1358,8 +1361,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   SizedBox(width: 6),
                   Text(
                     dead
-                        ? 'Lost Signal · Viewers See Back Soon'
-                        : '${weak ? 'Weak' : 'Good'} · ${(live.kbps / 1000).toStringAsFixed(1)} Mbps',
+                        ? t('Lost Signal · Viewers See Back Soon')
+                        : t('{0} · {1} Mbps', [weak ? t('Weak') : t('Good'), (live.kbps / 1000).toStringAsFixed(1)]),
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                   ),
                 ],
@@ -1383,15 +1386,15 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                     SizedBox(width: 4),
                     Text(
                       !readAloud.on
-                          ? (tight ? 'Read Off' : 'Read Chat Aloud · Off')
+                          ? (tight ? t('Read Off') : t('Read Chat Aloud · Off'))
                           : !readAloud.headphones
-                          ? (tight ? 'Paused' : 'Reading Paused · Connect Headphones')
+                          ? (tight ? t('Paused') : t('Reading Paused · Connect Headphones'))
                           : readAloud.silent
-                          ? (tight ? 'Volume 0' : 'Reading · Phone Volume Is At 0')
+                          ? (tight ? t('Volume 0') : t('Reading · Phone Volume Is At 0'))
                           : GoSetup.iPhone && widget.setup.source == 'screen'
                           // ReplayKit's app sound would carry the voice to viewers (Hawthorn): iOS stays quiet
-                          ? (tight ? 'Paused' : 'Reading Paused While Sharing The Screen')
-                          : (tight ? 'Reading' : 'Reading Chat'),
+                          ? (tight ? t('Paused') : t('Reading Paused While Sharing The Screen'))
+                          : (tight ? t('Reading') : t('Reading Chat')),
                       key: const Key('readAloudChip'),
                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                     ),
@@ -1414,13 +1417,13 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                     Text(
                       live.lighter == 'hot'
                           ? (tight
-                                ? 'Warm'
+                                ? t('Warm')
                                 : live.lighterFps > 0
-                                ? 'Phone Warm · ${live.lighterFps} fps'
-                                : 'Phone Warm · Lower Quality')
+                                ? t('Phone Warm · {0} fps', [live.lighterFps])
+                                : t('Phone Warm · Lower Quality'))
                           : live.lighter == 'battery'
-                          ? (tight ? 'Low' : 'Battery Low · Lower Quality')
-                          : (tight ? 'Saver' : '$saverName · Lower Quality'),
+                          ? (tight ? t('Low') : t('Battery Low · Lower Quality'))
+                          : (tight ? t('Saver') : t('{0} · Lower Quality', [saverName])),
                       key: const Key('lighterChip'),
                       style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                     ),
@@ -1467,7 +1470,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                 SizedBox(width: 4),
                 Flexible(
                   child: Text(
-                    tight ? 'Quality Lowered' : live.toast!,
+                    tight ? t('Quality Lowered') : live.toast!,
                     style: TextStyle(color: Canopy.pearlText, fontWeight: FontWeight.w800, fontSize: 13.5),
                   ),
                 ),
@@ -1494,7 +1497,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     final items = <Widget>[
       _LiveButton(
         key: const Key('liveMic'),
-        label: live.muted ? 'Muted' : 'Mic',
+        label: live.muted ? t('Muted') : t('Mic'),
         icon: live.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
         fill: live.muted ? Canopy.remove.fill : Canopy.pearl,
         ink: live.muted ? Colors.white : Canopy.save.edge,
@@ -1505,13 +1508,13 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       if (live.source == 'both' || live.source == 'cameras')
         _LiveButton(
           key: const Key('liveBubble'),
-          label: 'Bubble',
+          label: t('Bubble'),
           icon: live.bubbleOn ? Icons.face_rounded : Icons.face_retouching_off_rounded,
           fill: live.bubbleOn ? Canopy.camera : Canopy.button,
           ink: live.bubbleOn ? Colors.white : Canopy.bright,
           onTap: () {
             live.bubble(show: !live.bubbleOn);
-            live.tell(live.bubbleOn ? 'Bubble Shown' : 'Bubble Hidden');
+            live.tell(live.bubbleOn ? t('Bubble Shown') : t('Bubble Hidden'));
           },
           small: sideways,
         ),
@@ -1519,7 +1522,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       if (!live.locked)
         _LiveButton(
           key: const Key('liveLock'),
-          label: 'Lock',
+          label: t('Lock'),
           icon: Icons.lock_rounded,
           fill: Canopy.privacy,
           ink: Colors.white,
@@ -1533,13 +1536,13 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
         _LiveButton(
           key: const Key('liveCamera'),
           // Stand By (amber): the stream shows the Stand By card; tap again to come back (green)
-          label: cameraPaused ? 'Resume' : 'Stand By',
+          label: cameraPaused ? t('Resume') : t('Stand By'),
           icon: cameraPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
           fill: cameraPaused ? Canopy.save.fill : Canopy.standBy,
           ink: cameraPaused ? Canopy.save.ink : Colors.white,
           onTap: () {
             final on = !cameraPaused;
-            live.tell(on ? 'Camera Paused' : 'Camera On');
+            live.tell(on ? t('Camera Paused') : t('Camera On'));
             live.pause(on);
           },
           small: sideways,
@@ -1548,7 +1551,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
         _LiveButton(
           key: const Key('liveFlip'),
           // Two Cameras: the bubble's camera and the big one change places
-          label: live.source == 'cameras' ? 'Swap' : 'Flip',
+          label: live.source == 'cameras' ? t('Swap') : t('Flip'),
           icon: Icons.cameraswitch_rounded,
           fill: Canopy.camera,
           ink: Colors.white,
@@ -1558,18 +1561,18 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       if (_hasChat)
         _LiveButton(
           key: const Key('liveChat'),
-          label: 'Chat',
+          label: t('Chat'),
           icon: _chatShown ? Icons.chat_rounded : Icons.speaker_notes_off_rounded,
           fill: _chatShown ? Canopy.chat.fill : Canopy.button,
           ink: _chatShown ? Canopy.chat.ink : Canopy.bright,
           onTap: () {
             if (_viewSwitch) {
               setState(() => _chatPicked = !_chatPicked);
-              live.tell(_chatPicked ? 'Chat' : 'Picture');
+              live.tell(_chatPicked ? t('Chat') : t('Picture'));
               return;
             }
             setState(() => chatOn = !chatOn);
-            live.tell(chatOn ? 'Chat Shown' : 'Chat Hidden');
+            live.tell(chatOn ? t('Chat Shown') : t('Chat Hidden'));
           },
           small: sideways,
         ),
@@ -1747,19 +1750,19 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
         children: [
           const Icon(Icons.lock_rounded, color: Colors.white, size: 30),
           const SizedBox(height: 6),
-          const Text(
-            'Privacy Lock On',
+          Text(
+            t('Privacy Lock On'),
             style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 2),
-          const Text(
-            'Viewers Can\'t See Or Hear You',
+          Text(
+            t('Viewers Can\'t See Or Hear You'),
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 2),
-          const Text(
-            'Chat keeps going · The stream stays up',
+          Text(
+            t('Chat keeps going · The stream stays up'),
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
           ),
@@ -1794,12 +1797,18 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                         children: [
                           Icon(Icons.lock_open_rounded, color: held ? Canopy.save.ink : Colors.white, size: 19),
                           const SizedBox(width: 8),
-                          Text(
-                            held ? 'Keep Holding…' : 'Hold To Unlock',
-                            style: TextStyle(
-                              color: held ? Canopy.save.ink : Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                held ? t('Keep Holding…') : t('Hold To Unlock'),
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: held ? Canopy.save.ink : Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -1860,7 +1869,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Icon(Icons.stop_outlined, color: Colors.white, size: 20),
                   SizedBox(width: 8),
                   Text(
-                    held ? 'Keep Holding… $left s' : 'Hold to End',
+                    held ? t('Keep Holding… {0} s', [left]) : t('Hold to End'),
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17),
                   ),
                 ],
@@ -2034,11 +2043,14 @@ String? deadZoneLine(Map<String, dynamic> summary) {
   final shown = zones.take(5).map((z) => clock(Duration(seconds: z.$1))).toList();
   final at = shown.length == 1
       ? shown.first
-      : '${shown.sublist(0, shown.length - 1).join(', ')} and ${shown.last}${zones.length > 5 ? ' (first 5)' : ''}';
-  String len(int s) => s < 60 ? '$s s' : '${s ~/ 60} min ${s % 60} s';
+      : t('{0} and {1}', [shown.sublist(0, shown.length - 1).join(', '), shown.last]) +
+            (zones.length > 5 ? t(' (first 5)') : '');
+  String len(int s) => s < 60 ? t('{0} s', [s]) : t('{0} min {1} s', [s ~/ 60, s % 60]);
   final kept = (summary['keptCopies'] as num?)?.toInt() ?? 0;
-  return '${zones.length} Dead Zone${zones.length == 1 ? '' : 's'} · Longest ${len(longest)} · At $at'
-      '${kept > 0 ? '\nKept On This Phone In Movies/SprigCast' : ''}';
+  final head = zones.length == 1
+      ? t('1 Dead Zone · Longest {0} · At {1}', [len(longest), at])
+      : t('{0} Dead Zones · Longest {1} · At {2}', [zones.length, len(longest), at]);
+  return head + (kept > 0 ? '\n${t('Kept On This Phone In Movies/SprigCast')}' : '');
 }
 
 /// Stream Ended (golend): each place's result and how the stream went.
@@ -2069,18 +2081,18 @@ class StreamEnded extends StatelessWidget {
     final avg = (summary['averageKbps'] as num?)?.toInt() ?? 0;
     final hottest = (summary['hottest'] as num?)?.toDouble() ?? 0;
     final stats = <(String, String)>[
-      (clock(Duration(seconds: seconds)), 'Time Live'),
-      if (mostViewers != null) ('$mostViewers', 'Most Viewers'),
-      if (chatLines != null) ('$chatLines', 'Chat Lines'),
-      ('${(dropped * 100 / frames).toStringAsFixed(1)}%', 'Frames Dropped'),
-      ('${(avg / 1000).toStringAsFixed(1)} Mbps', 'Average Speed'),
-      if (hottest > 0) ('${hottest.round()}°C', 'Hottest'),
+      (clock(Duration(seconds: seconds)), t('Time Live')),
+      if (mostViewers != null) ('$mostViewers', t('Most Viewers')),
+      if (chatLines != null) ('$chatLines', t('Chat Lines')),
+      ('${(dropped * 100 / frames).toStringAsFixed(1)}%', t('Frames Dropped')),
+      (t('{0} Mbps', [(avg / 1000).toStringAsFixed(1)]), t('Average Speed')),
+      if (hottest > 0) ('${hottest.round()}°C', t('Hottest')),
     ];
     return Scaffold(
       body: SafeArea(
         child: Column(
           children: [
-            GoHeader('Stream Ended', model: model, back: false),
+            GoHeader(t('Stream Ended'), model: model, back: false),
             Expanded(
               child: ListView(
                 padding: readablePadding(
@@ -2122,7 +2134,7 @@ class StreamEnded extends StatelessWidget {
                   CanopyButton.job(
                     Canopy.save,
                     key: const Key('endedDone'),
-                    label: 'Done',
+                    label: t('Done'),
                     big: true,
                     onTap: () => Navigator.of(context).pop(),
                   ),
@@ -2158,7 +2170,7 @@ class StreamEnded extends StatelessWidget {
                   style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 16.5),
                 ),
                 Text(
-                  clean ? 'Ended Cleanly' : p.words,
+                  clean ? t('Ended Cleanly') : p.words,
                   style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w600, fontSize: 13.5),
                 ),
               ],
@@ -2193,9 +2205,15 @@ class StreamEnded extends StatelessWidget {
             style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 21),
           ),
         ),
-        Text(
-          small,
-          style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w600, fontSize: 13),
+        // one line in every language: a longer name (Spanish, French) shrinks a little instead of wrapping
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            small,
+            maxLines: 1,
+            style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w600, fontSize: 13),
+          ),
         ),
       ],
     ),
@@ -2203,7 +2221,7 @@ class StreamEnded extends StatelessWidget {
 }
 
 /// What the phone calls its battery saver: Low Power Mode on iPhone, Battery Saver on Android.
-String get saverName => GoSetup.iPhone ? 'Low Power Mode' : 'Battery Saver';
+String get saverName => GoSetup.iPhone ? t('Low Power Mode') : t('Battery Saver');
 
 /// Before a Screen or Both stream: viewers see everything on the screen (user 2026-12-15 "do all"). Answers true for
 /// Go Live; Don't Show Again keeps it away from the next starts.
@@ -2240,18 +2258,18 @@ Future<bool> showScreenWarning(BuildContext context, GoSetup setup) async {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Viewers See Your Whole Screen',
+                  t('Viewers See Your Whole Screen'),
                   style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Everything that shows on it goes on stream, so check before you open:',
+                  t('Everything that shows on it goes on stream, so check before you open:'),
                   style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 14),
-                line(Icons.sms_rounded, 'Messages and pop-ups'),
-                line(Icons.home_rounded, 'Addresses, maps and receipts'),
-                line(Icons.account_balance_rounded, 'Passwords, bank and shopping apps'),
+                line(Icons.sms_rounded, t('Messages and pop-ups')),
+                line(Icons.home_rounded, t('Addresses, maps and receipts')),
+                line(Icons.account_balance_rounded, t('Passwords, bank and shopping apps')),
                 const SizedBox(height: 6),
                 Container(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -2264,8 +2282,8 @@ Future<bool> showScreenWarning(BuildContext context, GoSetup setup) async {
                         child: Text(
                           // iPhone has no notification buttons (Hawthorn 1866)
                           GoSetup.iPhone
-                              ? 'Tap Lock to hide it all at once'
-                              : 'Tap Lock (or Privacy Lock in the notification) to hide it all at once',
+                              ? t('Tap Lock to hide it all at once')
+                              : t('Tap Lock (or Privacy Lock in the notification) to hide it all at once'),
                           style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -2281,7 +2299,7 @@ Future<bool> showScreenWarning(BuildContext context, GoSetup setup) async {
                     children: [
                       Checkbox(value: never, onChanged: (v) => setSheet(() => never = v == true)),
                       Text(
-                        'Don\'t Show Again',
+                        t('Don\'t Show Again'),
                         style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w700),
                       ),
                     ],
@@ -2291,14 +2309,14 @@ Future<bool> showScreenWarning(BuildContext context, GoSetup setup) async {
                 CanopyButton.job(
                   Canopy.save,
                   key: const Key('screenWarningGo'),
-                  label: 'Go Live',
+                  label: t('Go Live'),
                   big: true,
                   onTap: () => Navigator.of(context).pop(true),
                 ),
                 const SizedBox(height: 8),
                 CanopyButton(
                   key: const Key('screenWarningNo'),
-                  label: 'Not Yet',
+                  label: t('Not Yet'),
                   onTap: () => Navigator.of(context).pop(false),
                 ),
               ],

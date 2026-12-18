@@ -14,6 +14,7 @@ import 'chat_bubble.dart' show chatPieces;
 import 'chat_tab.dart' show PlatformMark;
 import 'event_look.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 enum DeckChatSize { off, mini, small, big }
 
@@ -125,8 +126,8 @@ class DeckChat extends StatelessWidget {
                           key: const Key('deckChatSmall'),
                           padding: const EdgeInsets.fromLTRB(5, 2, 5, 2),
                           child: lines.isEmpty
-                              ? const Text(
-                                  'Chat shows here',
+                              ? Text(
+                                  t('Chat shows here'),
                                   textDirection: TextDirection.ltr,
                                   style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w700),
                                 )
@@ -151,14 +152,14 @@ class DeckChat extends StatelessWidget {
                         _Round(
                           key: const Key('deckChatBigger'),
                           icon: Icons.open_in_full_rounded,
-                          tip: 'Bigger Chat',
+                          tip: t('Bigger Chat'),
                           onTap: () => deckChat.set(DeckChatSize.big),
                         ),
                         const SizedBox(height: 5),
                         _Round(
                           key: const Key('deckChatMinimize'),
                           icon: Icons.remove_rounded,
-                          tip: 'Minimize Chat',
+                          tip: t('Minimize Chat'),
                           onTap: () => deckChat.set(DeckChatSize.mini, chat: model.chat),
                         ),
                       ],
@@ -187,7 +188,7 @@ class DeckChat extends StatelessWidget {
               _Round(
                 key: const Key('deckChatMini'),
                 icon: Icons.chat_bubble_rounded,
-                tip: count == 0 ? 'Show Chat' : 'Show Chat, $count New',
+                tip: count == 0 ? t('Show Chat') : t('Show Chat, {0} New', [count]),
                 onTap: () => deckChat.set(DeckChatSize.small),
               ),
               if (count > 0)
@@ -249,19 +250,19 @@ class DeckChatPanel extends StatelessWidget {
                   const SizedBox(width: 7),
                   Expanded(
                     child: Text(
-                      'Chat',
+                      t('Chat'),
                       style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 16),
                     ),
                   ),
                   IconButton(
                     key: const Key('deckChatSide'),
-                    tooltip: deckChat.left ? 'Move To The Right' : 'Move To The Left',
+                    tooltip: deckChat.left ? t('Move To The Right') : t('Move To The Left'),
                     onPressed: deckChat.swapSide,
                     icon: Icon(Icons.swap_horiz_rounded, color: Canopy.text),
                   ),
                   IconButton(
                     key: const Key('deckChatSmaller'),
-                    tooltip: 'Smaller Chat',
+                    tooltip: t('Smaller Chat'),
                     onPressed: () => deckChat.set(DeckChatSize.small),
                     icon: Icon(Icons.close_fullscreen_rounded, color: Canopy.text),
                   ),
@@ -272,7 +273,7 @@ class DeckChatPanel extends StatelessWidget {
             Expanded(
               child: lines.isEmpty
                   ? Center(
-                      child: Text('No chat yet.', style: TextStyle(color: Canopy.muted, fontSize: 15)),
+                      child: Text(t('No chat yet.'), style: TextStyle(color: Canopy.muted, fontSize: 15)),
                     )
                   : ListView.builder(
                       reverse: true, // newest at the bottom, like the Chat tab

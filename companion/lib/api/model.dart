@@ -14,6 +14,7 @@ import '../golive/extra_emotes.dart' show withExtras;
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
+import '../i18n.dart';
 
 /// One piece of a chat line: words, or an emote picture (chat.parts, Linden PR 1654; sized at [h] tall).
 class ChatPart {
@@ -495,7 +496,7 @@ class CompanionModel extends ChangeNotifier {
   Future<String> runBot(BotCommand c, {String? args}) async {
     try {
       final r = await client.ask('chatbot.run', {'command': c.name, if (args != null && args.isNotEmpty) 'args': args});
-      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : 'Sent ${c.name}';
+      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : t('Sent {0}', [c.name]);
     } on ApiError catch (e) {
       return e.message;
     }

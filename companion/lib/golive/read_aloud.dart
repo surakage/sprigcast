@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart' show ChangeNotifier, visibleForTes
 
 import '../api/model.dart' show ChatLine;
 import '../log.dart';
+import '../i18n.dart';
 
 class ReadAloud extends ChangeNotifier {
   ReadAloud({MethodChannel? channel, FlutterSecureStorage? store})
@@ -87,7 +88,7 @@ class ReadAloud extends ChangeNotifier {
   Future<String> heard(bool yes) async {
     if (yes) {
       PhoneLog.add('read aloud: test heard ($route)');
-      return 'Good. Chat Will Sound Like That';
+      return t('Good. Chat Will Sound Like That');
     }
     route = route == 'direct' ? 'engine' : 'direct';
     PhoneLog.add('read aloud: test not heard; trying $route');
@@ -95,28 +96,28 @@ class ReadAloud extends ChangeNotifier {
     await _ch.invokeMethod('route', {'mode': route}).catchError((_) {});
     notifyListeners();
     final words = await test();
-    return words == 'Playing A Test Line' ? 'Trying Another Way. Listen Again' : words;
+    return words == t('Playing A Test Line') ? t('Trying Another Way. Listen Again') : words;
   }
 
   /// "Test Voice" on the switch: one line said now, so the streamer knows it works before going live.
   Future<String> test() async {
     await checkVolume();
-    if (!headphones) return 'Connect Headphones First';
-    if (silent) return 'Phone Volume Is At 0. Turn It Up';
+    if (!headphones) return t('Connect Headphones First');
+    if (silent) return t('Phone Volume Is At 0. Turn It Up');
     PhoneLog.add('read aloud: test line (volume ${volume ?? '?'}%, $route)');
     _hush();
     _speaking = true;
     final mine = ++_line;
     try {
-      await _ch.invokeMethod('say', {'text': 'Read Chat Aloud is on. Chat sounds like this.', 'log': true});
+      await _ch.invokeMethod('say', {'text': t('Read Chat Aloud is on. Chat sounds like this.'), 'log': true});
     } catch (_) {
       _speaking = false;
-      return 'This Phone Could Not Speak';
+      return t('This Phone Could Not Speak');
     }
     Future<void>.delayed(stuckAfter, () {
       if (_speaking && mine == _line) _speaking = false;
     });
-    return 'Playing A Test Line';
+    return t('Playing A Test Line');
   }
 
   /// Speaking right now (switch on and headphones in).

@@ -48,7 +48,7 @@ class SignInService : Service() {
                 val nm = context.getSystemService(NotificationManager::class.java) ?: return
                 if (Build.VERSION.SDK_INT >= 26) {
                     nm.createNotificationChannel(
-                        NotificationChannel(DONE_CHANNEL, "Signed In", NotificationManager.IMPORTANCE_HIGH).apply {
+                        NotificationChannel(DONE_CHANNEL, Tr.t("Signed In"), NotificationManager.IMPORTANCE_HIGH).apply {
                             setShowBadge(false)
                         },
                     )
@@ -63,8 +63,8 @@ class SignInService : Service() {
                 val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, DONE_CHANNEL)
                 else @Suppress("DEPRECATION") Notification.Builder(context)
                 b.setSmallIcon(R.drawable.ic_share_screen)
-                    .setContentTitle("Signed In to $place")
-                    .setContentText("Tap to go back to SprigCast Companion. Your key is saved.")
+                    .setContentTitle(Tr.t("Signed In to {0}", place))
+                    .setContentText(Tr.t("Tap to go back to SprigCast Companion. Your key is saved."))
                     .setContentIntent(open)
                     .setAutoCancel(true)
                 if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(60_000)
@@ -89,7 +89,7 @@ class SignInService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Signing In", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL, Tr.t("Signing In"), NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                 },
             )
@@ -97,8 +97,8 @@ class SignInService : Service() {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
         else @Suppress("DEPRECATION") Notification.Builder(this)
         val n = b.setSmallIcon(R.drawable.ic_share_screen)
-            .setContentTitle("Signing In to $place")
-            .setContentText("Finish in the browser, then come back to SprigCast Companion.")
+            .setContentTitle(Tr.t("Signing In to {0}", place))
+            .setContentText(Tr.t("Finish in the browser, then come back to SprigCast Companion."))
             .setOngoing(true)
             .build()
         try {

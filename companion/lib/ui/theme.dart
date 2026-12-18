@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n.dart';
+
 /// One of the main app's two looks: Night Canopy (Dark) or its Light twin, Morning Canopy. Values come from
 /// theme.palette("slothbloom") and theme.palette("morning") in src/sprigcast/app/theme.py.
 class CanopyColors {
@@ -204,7 +206,7 @@ class Canopy {
     'youtube' => 'YouTube',
     'kick' => 'Kick',
     'tiktok' => 'TikTok',
-    'all' => 'All',
+    'all' => t('All'),
     _ => platform,
   };
 }
@@ -535,7 +537,7 @@ String shortCount(int n) {
 }
 
 /// What a screen reader says for a count: "1 Viewer", "42 Viewers".
-String viewerWords(int n) => n == 1 ? '1 Viewer' : '$n Viewers';
+String viewerWords(int n) => n == 1 ? t('1 Viewer') : t('{0} Viewers', [n]);
 
 /// A pill-shaped pick (grey when picked, never green).
 class Chip2 extends StatelessWidget {
@@ -684,15 +686,15 @@ class SoundMeter extends StatelessWidget {
                 ),
               ),
               Text(
-                muted ? 'Muted' : 'On',
+                muted ? t('Muted') : t('On'),
                 style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w800),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Semantics(
-            label: '$label level',
-            value: '${(fill * 100).round()} percent',
+            label: t('{0} level', [label]),
+            value: t('{0} percent', [(fill * 100).round()]),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(3),
               child: SizedBox(height: 5, child: CustomPaint(painter: _MeterPainter(fill, Canopy.bg))),
@@ -705,7 +707,7 @@ class SoundMeter extends StatelessWidget {
     return Semantics(
       button: true,
       toggled: muted,
-      label: muted ? 'Unmute $label' : 'Mute $label',
+      label: muted ? t('Unmute {0}', [label]) : t('Mute {0}', [label]),
       child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: card),
     );
   }

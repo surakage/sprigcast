@@ -8,15 +8,16 @@ import 'package:material_ui/material_ui.dart';
 
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
+import '../i18n.dart';
 
 enum ChatStyle { classic, bubbles, compact, big }
 
 extension ChatStyleName on ChatStyle {
   String get title => switch (this) {
-    ChatStyle.classic => 'Classic',
-    ChatStyle.bubbles => 'Bubbles',
-    ChatStyle.compact => 'Compact',
-    ChatStyle.big => 'Big Text',
+    ChatStyle.classic => t('Classic'),
+    ChatStyle.bubbles => t('Bubbles'),
+    ChatStyle.compact => t('Compact'),
+    ChatStyle.big => t('Big Text'),
   };
 }
 
@@ -145,7 +146,7 @@ class _LookSheetState extends State<_LookSheet> {
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: TextStyle(color: Canopy.muted),
-            helperText: 'Split them with commas',
+            helperText: t('Split them with commas'),
             helperStyle: TextStyle(color: Canopy.muted),
           ),
         ),
@@ -153,14 +154,14 @@ class _LookSheetState extends State<_LookSheet> {
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
-              'Cancel',
+              t('Cancel'),
               style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, box.text),
             child: Text(
-              'Save',
+              t('Save'),
               style: TextStyle(color: Canopy.save.fill, fontWeight: FontWeight.w800),
             ),
           ),
@@ -195,7 +196,7 @@ class _LookSheetState extends State<_LookSheet> {
             ),
             SizedBox(height: 12),
             Text(
-              'Chat Look',
+              t('Chat Look'),
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.bright),
             ),
             SizedBox(height: 12),
@@ -216,7 +217,7 @@ class _LookSheetState extends State<_LookSheet> {
             SizedBox(height: 16),
             Row(
               children: [
-                Text('Text Size', style: label),
+                Text(t('Text Size'), style: label),
                 Expanded(
                   child: Slider(
                     value: look.size,
@@ -238,14 +239,14 @@ class _LookSheetState extends State<_LookSheet> {
             SizedBox(height: 4),
             Semantics(
               toggled: look.emotes,
-              label: 'Show Emotes',
+              label: t('Show Emotes'),
               child: InkWell(
                 onTap: () => setState(() => look = look.copy(emotes: !look.emotes)),
                 child: Padding(
                   padding: EdgeInsets.symmetric(vertical: 6),
                   child: Row(
                     children: [
-                      Expanded(child: Text('Show Emotes', style: label)),
+                      Expanded(child: Text(t('Show Emotes'), style: label)),
                       CanopyToggle(value: look.emotes),
                     ],
                   ),
@@ -253,29 +254,29 @@ class _LookSheetState extends State<_LookSheet> {
               ),
             ),
             _ListRow(
-              title: 'Highlight Words',
+              title: t('Highlight Words'),
               now: look.words,
-              empty: 'None',
+              empty: t('None'),
               onTap: () => _editList(
                 'Highlight Words',
-                'giveaway, sloth',
+                t('giveaway, sloth'),
                 look.words,
                 (w) => setState(() => look = look.copy(words: w)),
               ),
             ),
             _ListRow(
-              title: 'Quick Replies',
+              title: t('Quick Replies'),
               now: look.quick,
-              empty: 'None',
+              empty: t('None'),
               onTap: () => _editList(
                 'Quick Replies',
-                '!discord, !socials, BRB',
+                t('!discord, !socials, BRB'),
                 look.quick,
                 (w) => setState(() => look = look.copy(quick: w)),
               ),
             ),
             SizedBox(height: 14),
-            CanopyButton.job(Canopy.save, label: 'Done', onTap: () => Navigator.pop(context, look)),
+            CanopyButton.job(Canopy.save, label: t('Done'), onTap: () => Navigator.pop(context, look)),
           ],
         ),
       ),

@@ -136,7 +136,7 @@ object FaceBubble {
 
                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
             }
-            contentDescription = "Your face bubble. Drag to move."
+            contentDescription = Tr.t("Your face bubble. Drag to move.")
         }
         frame.addView(camera, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         // the white rim, like the stream's

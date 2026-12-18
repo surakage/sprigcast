@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'theme.dart';
+import '../i18n.dart';
 
 final tipUrl = Uri.parse('https://slothbloom.com/tip');
 
@@ -53,7 +54,7 @@ class _TipButtonState extends State<TipButton> {
           ? Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Tooltip(
-                message: 'Tip',
+                message: t('Tip'),
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),

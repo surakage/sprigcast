@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
+import '../i18n.dart';
 
 class FirstRunSeen {
   const FirstRunSeen();
@@ -29,10 +30,10 @@ class FirstRunSeen {
 
 enum IntroJob { live, phone, chat }
 
-const intros = [
-  (IntroJob.live, 'Run Your Stream', 'Go Live, Record and switch blooms from your phone.'),
-  (IntroJob.phone, 'Your Phone, on Stream', 'Send your camera or screen to a SprigCast leaf.'),
-  (IntroJob.chat, 'Read Chat Anywhere', 'Twitch, YouTube and Kick chat in one place.'),
+List<(IntroJob, String, String)> get intros => [
+  (IntroJob.live, t('Run Your Stream'), t('Go Live, Record and switch blooms from your phone.')),
+  (IntroJob.phone, t('Your Phone, on Stream'), t('Send your camera or screen to a SprigCast leaf.')),
+  (IntroJob.chat, t('Read Chat Anywhere'), t('Twitch, YouTube and Kick chat in one place.')),
 ];
 
 Future<void> showFirstRun(BuildContext context) =>
@@ -109,7 +110,7 @@ class _FirstRunState extends State<FirstRun> {
                 child: CanopyButton.job(
                   Canopy.save,
                   big: true,
-                  label: last ? 'Start' : 'Next',
+                  label: last ? t('Start') : t('Next'),
                   onTap: last
                       ? _done
                       : () => pages.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
@@ -163,7 +164,7 @@ class _Card extends StatelessWidget {
                           border: Border.all(color: Canopy.buttonEdge, width: 1.5),
                         ),
                         child: Text(
-                          'Skip',
+                          t('Skip'),
                           style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800, fontSize: 15),
                         ),
                       ),

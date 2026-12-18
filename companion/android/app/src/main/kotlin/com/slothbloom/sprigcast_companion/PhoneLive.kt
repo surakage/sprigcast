@@ -788,10 +788,10 @@ object PhoneLive {
     // Screen ---------------------------------------------------------------------------------------------------
 
     private fun openScreen(context: Context) {
-        val data = DirectScreen.consentData ?: throw IllegalStateException("Android didn't allow screen sharing.")
+        val data = DirectScreen.consentData ?: throw IllegalStateException(Tr.t("Android didn't allow screen sharing."))
         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val p = manager.getMediaProjection(DirectScreen.consentCode, data)
-            ?: throw IllegalStateException("Android didn't allow screen sharing.")
+            ?: throw IllegalStateException(Tr.t("Android didn't allow screen sharing."))
         DirectScreen.consentData = null // each yes is good for one share
         projection = p
         contentSize = null
@@ -814,7 +814,7 @@ object PhoneLive {
             override fun onStop() {
                 if (running) main.post {
                     val s = stop()
-                    onEvent?.invoke("ended", s + mapOf("why" to "Android stopped the screen share."))
+                    onEvent?.invoke("ended", s + mapOf("why" to Tr.t("Android stopped the screen share.")))
                 }
             }
         }, main)
@@ -930,7 +930,7 @@ object PhoneLive {
 
     private fun openCamera(context: Context) {
         if (source == "cameras") {
-            val pair = twoCameras(context) ?: throw IllegalStateException("This phone can't run two cameras at once.")
+            val pair = twoCameras(context) ?: throw IllegalStateException(Tr.t("This phone can't run two cameras at once."))
             val (back, frontId) = pair
             openCamera(context, if (front) frontId else back, bubble = false)
             openCamera(context, if (front) back else frontId, bubble = true)
@@ -939,7 +939,7 @@ object PhoneLive {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val want = if (front) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
         val id = manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == want }
-            ?: manager.cameraIdList.firstOrNull() ?: throw IllegalStateException("No camera found.")
+            ?: manager.cameraIdList.firstOrNull() ?: throw IllegalStateException(Tr.t("No camera found."))
         openCamera(context, id, bubble = false)
     }
 

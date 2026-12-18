@@ -13,6 +13,7 @@ import '../golive/own_chat.dart' show ownChat;
 import 'chat_tab.dart' show ChatTab;
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
+import '../i18n.dart';
 
 /// What the phone says about the bubble right now.
 class BubbleState {
@@ -202,17 +203,17 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
         final s = f.state;
         if (!f.android || !s.possible) return const SizedBox.shrink();
         final note = !f.wanted
-            ? 'Only you see it. Pick A Single App (your game) when you share.'
+            ? t('Only you see it. Pick A Single App (your game) when you share.')
             : !s.allowed
-            ? 'Allow "Display over other apps" for SprigCast Companion to show it.'
+            ? t('Allow "Display over other apps" for SprigCast Companion to show it.')
             : !s.sharing
-            ? 'Pick A Single App (your game) when you share, so only you see the bubble.'
+            ? t('Pick A Single App (your game) when you share, so only you see the bubble.')
             : s.oneApp
-            ? 'Showing over your game. Viewers never see it.'
-            : 'Hidden: the entire screen is shared, so viewers would see it.';
+            ? t('Showing over your game. Viewers never see it.')
+            : t('Hidden: the entire screen is shared, so viewers would see it.');
         return Semantics(
           toggled: f.wanted,
-          label: 'Chat Bubble Over Games',
+          label: t('Chat Bubble Over Games'),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
             onTap: () => f.setWanted(!f.wanted),
@@ -227,7 +228,7 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Chat Bubble Over Games',
+                          t('Chat Bubble Over Games'),
                           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                         ),
                         Text(

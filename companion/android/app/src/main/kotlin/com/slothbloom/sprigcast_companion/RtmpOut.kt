@@ -136,18 +136,18 @@ class RtmpOut(
         var tries = 0
         while (running) {
             try {
-                say("connecting", "Connecting")
+                say("connecting", Tr.t("Connecting"))
                 connect()
                 tries = 0
                 everLive = true
-                say("live", "Live")
+                say("live", Tr.t("Live"))
                 send()
             } catch (e: Exception) {
                 live = false
                 if (!running) break
                 val words = refusal(e)
                 AppLog.w(TAG, "$name: $e")
-                if (words.startsWith("Wrong")) {
+                if (wrongKey(e)) {
                     say("failed", words)
                     running = false
                     break
@@ -155,12 +155,12 @@ class RtmpOut(
                 if (everLive) {
                     // dead zone: keep trying for as long as the streamer stays live
                     if (!NetWatch.online) {
-                        say("retrying", "No signal. Back on as soon as it returns")
+                        say("retrying", Tr.t("No signal. Back on as soon as it returns"))
                         if (!NetWatch.waitForSignal { running }) break
                         continue
                     }
                     tries++
-                    say("retrying", "$words Trying again")
+                    say("retrying", Tr.t("{0} Trying again", words))
                     if (!NetWatch.nap(if (tries <= 3) 1_000L shl (tries - 1) else 5_000L)) break
                     continue
                 }
@@ -170,7 +170,7 @@ class RtmpOut(
                     running = false
                     break
                 }
-                say("retrying", "$words Trying again ($tries of $MAX_TRIES)")
+                say("retrying", Tr.t("{0} Trying again ({1} of {2})", words, tries, MAX_TRIES))
                 try { Thread.sleep(minOf(30_000L, 2_000L * tries)) } catch (_: InterruptedException) { break }
             } finally {
                 try { socket?.close() } catch (_: Exception) {}
@@ -178,18 +178,19 @@ class RtmpOut(
             }
         }
         live = false
-        if (state != "failed") say("stopped", "Stopped")
+        if (state != "failed") say("stopped", Tr.t("Stopped"))
     }
 
-    private fun refusal(e: Exception): String {
+    private fun wrongKey(e: Exception): Boolean {
         val m = "${e.message}"
-        return when {
-            m.contains("BadName") || m.contains("Publish.Denied") || m.contains("rejected") ->
-                "Wrong key? $name turned the stream away."
-            e is java.net.UnknownHostException -> "No internet, or $name's server can't be found."
-            e is java.net.SocketTimeoutException -> "$name isn't answering."
-            else -> "Lost $name."
-        }
+        return m.contains("BadName") || m.contains("Publish.Denied") || m.contains("rejected")
+    }
+
+    private fun refusal(e: Exception): String = when {
+        wrongKey(e) -> Tr.t("Wrong key? {0} turned the stream away.", name)
+        e is java.net.UnknownHostException -> Tr.t("No internet, or {0}'s server can't be found.", name)
+        e is java.net.SocketTimeoutException -> Tr.t("{0} isn't answering.", name)
+        else -> Tr.t("Lost {0}.", name)
     }
 
     // Connecting ----------------------------------------------------------------------------------------------

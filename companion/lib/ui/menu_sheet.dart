@@ -18,6 +18,7 @@ import 'action_disc.dart';
 import 'guest_screen.dart';
 import 'theme.dart';
 import 'tip.dart';
+import '../i18n.dart';
 
 /// Help: the phone app's page on the SprigCast website.
 final helpUrl = Uri.parse('https://sprigcast.slothbloom.com/companion');
@@ -101,7 +102,7 @@ class _MenuSheetState extends State<MenuSheet> {
       final r = await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'text/plain')],
-          subject: 'SprigCast Companion logs',
+          subject: t('SprigCast Companion logs'),
           sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
         ),
       );
@@ -109,12 +110,12 @@ class _MenuSheetState extends State<MenuSheet> {
       return (
         ok: r.status != ShareResultStatus.unavailable,
         words: r.status == ShareResultStatus.dismissed
-            ? 'Not Connected To Your PC. Logs Not Shared.'
-            : 'Not Connected To Your PC, So The Logs Went Through Share.',
+            ? t('Not Connected To Your PC. Logs Not Shared.')
+            : t('Not Connected To Your PC, So The Logs Went Through Share.'),
       );
     } catch (e) {
       PhoneLog.add('logs not shared: $e');
-      return (ok: false, words: "Couldn't Share The Logs: $e");
+      return (ok: false, words: t("Couldn't Share The Logs: {0}", [e]));
     }
   }
 
@@ -131,7 +132,7 @@ class _MenuSheetState extends State<MenuSheet> {
     if (!mounted) return;
     setState(() {
       looking = false;
-      if (words != null) sent = (ok: words.startsWith('You Have'), words: words);
+      if (words != null) sent = (ok: words == t('You Have The Newest Version.'), words: words);
     });
   }
 
@@ -149,11 +150,11 @@ class _MenuSheetState extends State<MenuSheet> {
     final gap = SizedBox(height: tight ? 10 : 14);
     final link = widget.model.link;
     final linkWords = switch (link) {
-      Link.connected => 'My PC · Connected',
-      Link.connecting => 'My PC · Connecting…',
-      Link.reconnecting => 'My PC · Trying Again…',
-      Link.needsWifi => 'My PC · Needs Wi-Fi',
-      _ => 'No PC Paired',
+      Link.connected => t('My PC · Connected'),
+      Link.connecting => t('My PC · Connecting…'),
+      Link.reconnecting => t('My PC · Trying Again…'),
+      Link.needsWifi => t('My PC · Needs Wi-Fi'),
+      _ => t('No PC Paired'),
     };
     final disc = tight ? 50.0 : 56.0;
     return SafeArea(
@@ -199,10 +200,10 @@ class _MenuSheetState extends State<MenuSheet> {
                   ),
                   Semantics(
                     toggled: _dark,
-                    label: 'Dark Mode',
+                    label: t('Dark Mode'),
                     excludeSemantics: true,
                     child: Tooltip(
-                      message: 'Dark Mode',
+                      message: t('Dark Mode'),
                       child: InkWell(
                         key: const Key('darkMode'),
                         borderRadius: BorderRadius.circular(18),
@@ -238,7 +239,7 @@ class _MenuSheetState extends State<MenuSheet> {
                     ActionDisc(
                       key: const Key('menuGuest'),
                       icon: Icons.group_add_rounded,
-                      label: 'Guest',
+                      label: t('Guest'),
                       color: Canopy.save.edge,
                       size: disc,
                       onTap: () {
@@ -250,7 +251,7 @@ class _MenuSheetState extends State<MenuSheet> {
                     ActionDisc(
                       key: const Key('menuSendLogs'),
                       icon: sending ? Icons.hourglass_top_rounded : Icons.description_rounded,
-                      label: sending ? 'Sending…' : 'Send Logs',
+                      label: sending ? t('Sending…') : t('Send Logs'),
                       color: Canopy.logs,
                       size: disc,
                       onTap: sending ? null : _sendNow,
@@ -258,7 +259,7 @@ class _MenuSheetState extends State<MenuSheet> {
                     ActionDisc(
                       key: const Key('menuWhatsNew'),
                       icon: Icons.auto_awesome_rounded,
-                      label: "What's New",
+                      label: t("What's New"),
                       color: Canopy.menu,
                       size: disc,
                       onTap: () => showWhatsNew(context),
@@ -266,7 +267,7 @@ class _MenuSheetState extends State<MenuSheet> {
                     ActionDisc(
                       key: const Key('menuUpdates'),
                       icon: looking ? Icons.hourglass_top_rounded : Icons.system_update_rounded,
-                      label: looking ? 'Looking…' : 'Updates',
+                      label: looking ? t('Looking…') : t('Updates'),
                       color: Canopy.apply.fill,
                       size: disc,
                       onTap: looking ? null : _checkUpdates,
@@ -275,7 +276,7 @@ class _MenuSheetState extends State<MenuSheet> {
                       ActionDisc(
                         key: const Key('menuTip'),
                         icon: Icons.favorite_rounded,
-                        label: 'Tip',
+                        label: t('Tip'),
                         color: Canopy.tip.$1,
                         size: disc,
                         onTap: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),
@@ -283,7 +284,7 @@ class _MenuSheetState extends State<MenuSheet> {
                     ActionDisc(
                       key: const Key('menuHelp'),
                       icon: Icons.help_rounded,
-                      label: 'Help',
+                      label: t('Help'),
                       color: Canopy.details,
                       size: disc,
                       onTap: () => launchUrl(helpUrl, mode: LaunchMode.externalApplication),
@@ -316,19 +317,21 @@ class _MenuSheetState extends State<MenuSheet> {
               Section(
                 child: _ToggleRow(
                   icon: Icons.upload_file_rounded,
-                  label: 'Send Logs to My PC',
-                  note: 'Helps fix problems. Off unless you turn it on.',
+                  label: t('Send Logs to My PC'),
+                  note: t('Helps fix problems. Off unless you turn it on.'),
                   value: PhoneLog.sendToPc.value,
                   onChanged: _setSendLogs,
                 ),
               ),
+              gap,
+              Section(child: _LanguageRow(onPicked: () => setState(() {}))),
               gap,
               // Forget sits on its own, in red, so it is never hit by mistake
               Center(
                 child: ActionDisc(
                   key: const Key('menuForget'),
                   icon: Icons.link_off_rounded,
-                  label: 'Forget PC',
+                  label: t('Forget PC'),
                   color: Canopy.remove.fill,
                   size: disc,
                   onTap: () => Navigator.pop(context, true),
@@ -349,6 +352,91 @@ class _MenuSheetState extends State<MenuSheet> {
 }
 
 /// An icon, a Title Case label with a short muted line under it, and the brand toggle at the end.
+/// Language: the phone's own (the default, user 2026-12-18) or English, Español, Français. Takes effect at once.
+class _LanguageRow extends StatelessWidget {
+  const _LanguageRow({required this.onPicked});
+  final VoidCallback onPicked;
+
+  static String _name(String pick) => pick == 'system' ? t("Phone's Language") : appLanguages[pick] ?? pick;
+
+  Future<void> _choose(BuildContext context) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Canopy.panel,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final pick in ['system', ...appLanguages.keys])
+              ListTile(
+                key: Key('lang_$pick'),
+                leading: Icon(
+                  pick == langPick ? Icons.check_circle_rounded : Icons.circle_outlined,
+                  color: pick == langPick ? Canopy.add : Canopy.muted,
+                ),
+                title: Text(
+                  _name(pick),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
+                ),
+                subtitle: pick == 'system'
+                    ? Text(
+                        appLanguages[phoneLanguage()] ?? 'English',
+                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
+                      )
+                    : null,
+                onTap: () => Navigator.pop(context, pick),
+              ),
+            SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked == langPick) return;
+    await pickLanguage(picked);
+    onPicked();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '${t('Language')}, ${_name(langPick)}',
+      excludeSemantics: true,
+      child: InkWell(
+        key: const Key('menuLanguage'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _choose(context),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              Icon(Icons.translate_rounded, color: Canopy.bright, size: 24),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t('Language'),
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
+                    ),
+                    Text(
+                      _name(langPick),
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: Canopy.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ToggleRow extends StatelessWidget {
   const _ToggleRow({required this.icon, required this.label, this.note, required this.value, required this.onChanged});
   final IconData icon;
@@ -457,7 +545,7 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    "What's New",
+                    t("What's New"),
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
                   ),
                   SizedBox(height: 4),
@@ -495,7 +583,7 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: CanopyButton.job(Canopy.save, label: 'Got It', onTap: () => Navigator.pop(context)),
+            child: CanopyButton.job(Canopy.save, label: t('Got It'), onTap: () => Navigator.pop(context)),
           ),
         ],
       ),

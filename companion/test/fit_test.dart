@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
@@ -290,139 +291,158 @@ void main() {
     await loadFonts();
   });
 
-  for (final phone in [...iPhones, ...androids, ...sideways, ...tablets]) {
-    for (final dark in [true, false]) {
-      for (final textScale in [1.0, 1.5]) {
-        // the bigger text size only on the smallest and the most common phone, to keep the run short
-        if (textScale > 1 &&
-            !const [
-              'iphone-se-1st',
-              'iphone-14',
-              'android-small',
-              'z-flip-cover',
-              'iphone-se-1st-sideways',
-              'android-small-sideways',
-            ].contains(phone.name)) {
-          continue;
-        }
-        final label = '${phone.name} ${dark ? 'dark' : 'light'} text x$textScale';
-        testWidgets('every tab fits: $label', (tester) async {
-          debugDefaultTargetPlatformOverride = phone.platform;
-          addTearDown(() => debugDefaultTargetPlatformOverride = null);
-          tester.view.physicalSize = phone.size * 3;
-          tester.view.devicePixelRatio = 3;
-          tester.view.padding = FakeViewPadding(
-            left: phone.safe.left * 3,
-            top: phone.safe.top * 3,
-            right: phone.safe.right * 3,
-            bottom: phone.safe.bottom * 3,
-          );
-          tester.view.viewPadding = tester.view.padding;
-          if (phone.name == 'flip-tabletop') {
-            tester.view.displayFeatures = [
-              ui.DisplayFeature(
-                bounds: tabletopFold, // MediaQuery hands these on as they are: screen points
-                type: DisplayFeatureType.fold,
-                state: DisplayFeatureState.postureHalfOpened,
-              ),
-            ];
+  // Spanish and French (user 2026-12-18) run the small and common screens too: their words are longer
+  const langPhones = [
+    'iphone-se-1st',
+    'iphone-14',
+    'android-small',
+    'android-360',
+    'galaxy-s25-ultra',
+    'z-flip-cover',
+    'z-fold-open',
+    'iphone-se-1st-sideways',
+    'android-small-sideways',
+  ];
+  for (final lang in ['en', 'es', 'fr']) {
+    for (final phone in [...iPhones, ...androids, ...sideways, ...tablets]) {
+      if (lang != 'en' && !langPhones.contains(phone.name)) continue;
+      for (final dark in [true, false]) {
+        if (lang != 'en' && !dark) continue;
+        for (final textScale in [1.0, 1.5]) {
+          // the bigger text size only on the smallest and the most common phone, to keep the run short
+          if (textScale > 1 &&
+              !const [
+                'iphone-se-1st',
+                'iphone-14',
+                'android-small',
+                'z-flip-cover',
+                'iphone-se-1st-sideways',
+                'android-small-sideways',
+              ].contains(phone.name)) {
+            continue;
           }
-          tester.platformDispatcher.textScaleFactorTestValue = textScale;
-          addTearDown(tester.view.reset);
-          addTearDown(tester.platformDispatcher.clearAllTestValues);
-
-          // the phone's keep-awake switch has no phone here: answer "done"
-          for (final call in ['toggle', 'isEnabled']) {
-            tester.binding.defaultBinaryMessenger.setMockMessageHandler(
-              'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$call',
-              (_) async => const StandardMessageCodec().encodeMessage(<Object?>[false]),
+          final label = '${lang == 'en' ? '' : '$lang '}${phone.name} ${dark ? 'dark' : 'light'} text x$textScale';
+          testWidgets('every tab fits: $label', (tester) async {
+            appLang.value = lang;
+            addTearDown(() => appLang.value = 'en');
+            debugDefaultTargetPlatformOverride = phone.platform;
+            addTearDown(() => debugDefaultTargetPlatformOverride = null);
+            tester.view.physicalSize = phone.size * 3;
+            tester.view.devicePixelRatio = 3;
+            tester.view.padding = FakeViewPadding(
+              left: phone.safe.left * 3,
+              top: phone.safe.top * 3,
+              right: phone.safe.right * 3,
+              bottom: phone.safe.bottom * 3,
             );
-          }
-          // US App Store, so the Tip heart shows too (the most crowded top bar)
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            const MethodChannel('sprigcast/storefront'),
-            (_) async => 'USA',
-          );
-          final pc = busyPc();
-          final model = CompanionModel(
-            SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
-          );
-          Canopy.use(dark);
-          await tester.pumpWidget(
-            RepaintBoundary(
-              key: const ValueKey('fit-shot'),
-              child: MaterialApp(
-                debugShowCheckedModeBanner: false,
-                theme: Canopy.theme(),
-                builder: fitTextToScreen,
-                home: Home(model: model, onForget: () {}),
+            tester.view.viewPadding = tester.view.padding;
+            if (phone.name == 'flip-tabletop') {
+              tester.view.displayFeatures = [
+                ui.DisplayFeature(
+                  bounds: tabletopFold, // MediaQuery hands these on as they are: screen points
+                  type: DisplayFeatureType.fold,
+                  state: DisplayFeatureState.postureHalfOpened,
+                ),
+              ];
+            }
+            tester.platformDispatcher.textScaleFactorTestValue = textScale;
+            addTearDown(tester.view.reset);
+            addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+            // the phone's keep-awake switch has no phone here: answer "done"
+            for (final call in ['toggle', 'isEnabled']) {
+              tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+                'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$call',
+                (_) async => const StandardMessageCodec().encodeMessage(<Object?>[false]),
+              );
+            }
+            // US App Store, so the Tip heart shows too (the most crowded top bar)
+            tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+              const MethodChannel('sprigcast/storefront'),
+              (_) async => 'USA',
+            );
+            final pc = busyPc();
+            final model = CompanionModel(
+              SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+            );
+            Canopy.use(dark);
+            await tester.pumpWidget(
+              RepaintBoundary(
+                key: const ValueKey('fit-shot'),
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: Canopy.theme(),
+                  builder: fitTextToScreen,
+                  home: Home(model: model, onForget: () {}),
+                ),
               ),
-            ),
-          );
-          model.client.connect();
-          for (var i = 0; i < 5; i++) {
-            await tester.pump(const Duration(milliseconds: 50));
-          }
-          // Chat has its own pane side by side there, not a tab; upright screens (a half-open flip too) keep the tab
-          final tablet = phone.size.shortestSide >= 600;
-          final wide =
-              phone.size.width >= 600 && (!tablet || (phone.size.width >= 720 && phone.size.width > phone.size.height));
-          // a tablet on its side gives Chat room for its full words (user 2026-12-15 iPad: "the chat is still
-          // squeezed in landscape")
-          if (wide && tablet && phone.size.width >= 960 && textScale == 1.0) {
-            expect(find.text('Events Only'), findsOneWidget, reason: '${phone.name}: Chat is narrow');
-          }
-          // the line between the page and Chat drags, stops at 380 for the page and 320 for Chat, and a double tap puts it back
-          if (wide && phone.name == 'ipad-zoomed-sideways' && dark) {
-            final grip = find.byKey(const Key('paneGrip'));
-            final before = tester.getTopLeft(grip).dx;
-            await tester.drag(grip, const Offset(-300, 0));
-            await tester.pump();
-            final moved = tester.getTopLeft(grip).dx;
-            expect(moved, lessThan(before));
-            expect(moved - 92, greaterThanOrEqualTo(379)); // the tablet rail is 92 wide
-            if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-page.png');
-            await tester.drag(grip, const Offset(900, 0));
-            await tester.pump();
-            expect(phone.size.width - tester.getTopRight(grip).dx, greaterThanOrEqualTo(319));
-            if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-chat.png');
-            await tester.tap(grip);
-            await tester.pump(const Duration(milliseconds: 50));
-            await tester.tap(grip);
-            await tester.pump(const Duration(milliseconds: 400));
-            expect(tester.getTopLeft(grip).dx, closeTo(before, 1));
-            expect(tester.takeException(), isNull);
-          }
-          for (final (i, tab) in tabs.indexed) {
-            if (wide && tab == 'Chat') continue;
-            // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree
-            await tester.tap(find.byIcon(tabIcons[i]).last);
-            for (var j = 0; j < 4; j++) {
+            );
+            model.client.connect();
+            for (var i = 0; i < 5; i++) {
               await tester.pump(const Duration(milliseconds: 50));
             }
-            if (sharePicks[tab] case final pick?) {
-              await tester.tap(find.descendant(of: find.byKey(const Key('sharePick')), matching: find.byIcon(pick)));
+            // Chat has its own pane side by side there, not a tab; upright screens (a half-open flip too) keep the tab
+            final tablet = phone.size.shortestSide >= 600;
+            final wide =
+                phone.size.width >= 600 &&
+                (!tablet || (phone.size.width >= 720 && phone.size.width > phone.size.height));
+            // a tablet on its side gives Chat room for its full words (user 2026-12-15 iPad: "the chat is still
+            // squeezed in landscape")
+            if (wide && tablet && phone.size.width >= 960 && textScale == 1.0 && lang == 'en') {
+              expect(find.text('Events Only'), findsOneWidget, reason: '${phone.name}: Chat is narrow');
+            }
+            // the line between the page and Chat drags, stops at 380 for the page and 320 for Chat, and a double tap puts it back
+            if (wide && phone.name == 'ipad-zoomed-sideways' && dark) {
+              final grip = find.byKey(const Key('paneGrip'));
+              final before = tester.getTopLeft(grip).dx;
+              await tester.drag(grip, const Offset(-300, 0));
+              await tester.pump();
+              final moved = tester.getTopLeft(grip).dx;
+              expect(moved, lessThan(before));
+              expect(moved - 92, greaterThanOrEqualTo(379)); // the tablet rail is 92 wide
+              if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-page.png');
+              await tester.drag(grip, const Offset(900, 0));
+              await tester.pump();
+              expect(phone.size.width - tester.getTopRight(grip).dx, greaterThanOrEqualTo(319));
+              if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-chat.png');
+              await tester.tap(grip);
+              await tester.pump(const Duration(milliseconds: 50));
+              await tester.tap(grip);
+              await tester.pump(const Duration(milliseconds: 400));
+              expect(tester.getTopLeft(grip).dx, closeTo(before, 1));
+              expect(tester.takeException(), isNull);
+            }
+            for (final (i, tab) in tabs.indexed) {
+              if (wide && tab == 'Chat') continue;
+              // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree
+              await tester.tap(find.byIcon(tabIcons[i]).last);
               for (var j = 0; j < 4; j++) {
                 await tester.pump(const Duration(milliseconds: 50));
               }
-            }
-            if (shots != null) {
-              await shot(
-                tester,
-                '$shots/${phone.name}-${dark ? 'dark' : 'light'}-x$textScale-${i + 1}-${tab.toLowerCase()}.png',
+              if (sharePicks[tab] case final pick?) {
+                await tester.tap(find.descendant(of: find.byKey(const Key('sharePick')), matching: find.byIcon(pick)));
+                for (var j = 0; j < 4; j++) {
+                  await tester.pump(const Duration(milliseconds: 50));
+                }
+              }
+              if (shots != null) {
+                await shot(
+                  tester,
+                  '$shots/${lang == 'en' ? '' : '$lang-'}${phone.name}-${dark ? 'dark' : 'light'}-x$textScale-${i + 1}-${tab.toLowerCase()}.png',
+                );
+              }
+              final problem = tester.takeException();
+              expect(
+                problem,
+                isNull,
+                reason: '$tab tab on $label: ${problem is FlutterError ? problem.toStringDeep() : problem}',
               );
             }
-            final problem = tester.takeException();
-            expect(
-              problem,
-              isNull,
-              reason: '$tab tab on $label: ${problem is FlutterError ? problem.toStringDeep() : problem}',
-            );
-          }
-          model.client.close();
-          await tester.pumpWidget(const SizedBox());
-          await tester.pump(const Duration(seconds: 6));
-        });
+            model.client.close();
+            await tester.pumpWidget(const SizedBox());
+            await tester.pump(const Duration(seconds: 6));
+          });
+        }
       }
     }
   }
