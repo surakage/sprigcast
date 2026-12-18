@@ -19,6 +19,18 @@ def test_messages_name_a_mac_on_a_mac(monkeypatch):
         " (this Mac can't reach the internet right now)"
 
 
+def test_each_system_has_its_own_word(monkeypatch):
+    from sprigcast.core import systems
+
+    try:
+        for platform, word in (("win32", "PC"), ("darwin", "Mac"), ("linux", "computer")):
+            monkeypatch.setattr(systems.sys, "platform", platform)
+            assert importlib.reload(systems).MACHINE == word
+    finally:
+        monkeypatch.undo()
+        importlib.reload(systems)
+
+
 def test_core_and_output_messages_use_the_machine_word():
     from pathlib import Path
 

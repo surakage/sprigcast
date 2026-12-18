@@ -441,6 +441,8 @@ def test_a_long_freeze_gets_a_report_of_threads_and_where_the_window_was(monkeyp
     """Mikedog151's 14 s freeze (build 39): only "SprigCast used 63.4 s of CPU in 19 s" was logged, not by whom."""
     from sprigcast.core import pacing
 
+    monkeypatch.setattr(pacing, "MACHINE", "PC")  # the Windows words; Mac and Linux: test_platform_words
+
     class Cpu:
         def busiest(self):
             return 97.0, [("SprigCast writer", 180.0), ("MainThread", 95.0), ("sprigcast-render", 0.4)]
