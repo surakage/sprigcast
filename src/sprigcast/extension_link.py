@@ -234,6 +234,12 @@ def bot_commands(data: dict) -> list[list]:
     if points.get("enabled") and "twitch" in (points.get("places") or ()):
         out.append([str(points.get("points_word") or "points")[:25], f"Your {unit} and your place this month", "", 0])
         out.append([str(points.get("top_word") or "top")[:25], f"This month's top {unit}", "", 0])
+        from sprigcast import chat_games  # (user 2026-12-17) the points games show on the Commands list too
+
+        games = chat_games.clean(data.get("games"))
+        for word, game in chat_games.words(games).items():
+            if game != "accept":
+                out.append([word[:25], chat_games.short(game, games, unit), "", 0])
     return sorted(out, key=lambda r: r[0])[:COMMAND_ROWS]
 
 

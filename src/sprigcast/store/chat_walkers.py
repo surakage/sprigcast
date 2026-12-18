@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 22, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 23, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "TikTok chatters walk in too, through the TikFinity app (Chat from → TikTok Through TikFinity)."}
+          "new": "Duel and Battle Royale winners get a Win Bonus in Chat Bot points, on top of the stakes."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -598,11 +598,12 @@ class ChatWalkersSource(Source):
     defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
-                "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
+                "win_bonus": walker_arena.BONUS_DEFAULT, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
     cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
-             ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "chat_replies")),
+             ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "win_bonus",
+                      "chat_replies")),
              ("Twitch Extension", ()))  # Hide Chat Bots and Also Hide, and where it pairs
     # (user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") the code box and
     # Connect / Disconnect are gone from here: the extension pairs in Tools → Twitch Extension only
@@ -610,8 +611,9 @@ class ChatWalkersSource(Source):
     placeholders = {"hidden_accounts": "Names, split by commas"}
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
               "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s"),
+              "win_bonus": (0, 100000, 10, ""),
               "bubble_letters": (5, 200, 5, "letters")}
-    labels = {"royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time",
+    labels = {"royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time", "win_bonus": "Win Bonus",
               "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide"}
     shows_when = {"duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,)),
                   "bubble_letters": ("bubbles", (True,))}

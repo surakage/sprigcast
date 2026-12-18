@@ -313,3 +313,17 @@ def test_apply_remakes_only_the_saved_row(window):
     window.name.setText("lurker")  # a new name moves it: the list is filled again
     window._apply_command()
     assert "lurker" in window.rows and "lurk" not in window.rows
+
+
+def test_the_games_tab_saves_the_points_games(window):
+    """(user 2026-12-17) Tools → Chat Bot → Games: games on, a bet range and a renamed game word are kept."""
+    window.show_page(_page("games"))
+    window.games_on.setChecked(True)
+    window.min_bet.setValue(25)
+    window.max_bet.setValue(500)
+    window.game_words["slots"].setText("!spin")
+    window.game_switches["pot"].setChecked(False)
+    window._keep_settings()
+    games = chat_bot.load()["games"]
+    assert games["enabled"] and games["min_bet"] == 25 and games["max_bet"] == 500
+    assert games["words"]["slots"] == "spin" and not games["on"]["pot"]

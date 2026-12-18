@@ -1,0 +1,156 @@
+"""Points games in chat (chat_games, user 2026-12-17): bets, the house games, duels and pots."""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from sprigcast import chat_games as g
+
+
+class _Bank:
+    def __init__(self, **points):
+        self.points = dict(points)
+        self.saved = 0
+
+    def points_of(self, key):
+        return self.points.get(key, 0)
+
+    def add(self, key, amount, name=""):
+        self.points[key] = max(0, self.points.get(key, 0) + amount)
+        return self.points[key]
+
+    def save(self):
+        self.saved += 1
+
+    def bank(self):
+        return g.Bank(self.points_of, self.add, self.save, "Leaves")
+
+
+@pytest.fixture(autouse=True)
+def table():
+    g.TABLE.reset()
+    yield
+    g.TABLE.reset()
+
+
+def games(**over):
+    return g.clean({"enabled": True, **over})
+
+
+class _Rnd:
+    """random with set answers: random() from `rolls`, choice() picks from `picks` in order."""
+
+    def __init__(self, rolls=(0.0,), picks=()):
+        self.rolls, self.picks = list(rolls), list(picks)
+
+    def random(self):
+        return self.rolls.pop(0) if self.rolls else 0.0
+
+    def choice(self, seq):
+        return self.picks.pop(0) if self.picks else seq[0]
+
+
+def play(game, args, key="twitch:1", name="Fern", bank=None, rnd=None, now=100.0, live=True, settings=None,
+         find=lambda name: ("twitch:2", "Moss")):
+    said = []
+    out = g.play(game, args, key, name, "twitch", False, settings or games(), bank.bank(), now, live, said.append,
+                 find, rnd or _Rnd())
+    return out, said
+
+
+def test_clean_keeps_words_apart_and_bets_in_range():
+    data = g.clean({"enabled": True, "words": {"slots": "roulette"}, "min_bet": 50, "max_bet": 5})
+    assert data["words"]["slots"] == "slots"  # a word used twice falls back
+    assert data["min_bet"] == 50 and data["max_bet"] == 50
+    assert g.words(g.clean({})) == {}  # off by default
+    assert set(g.words(games())) == {"roulette", "slots", "coinflip", "duel", "pot", "accept"}
+
+
+def test_bets_read_numbers_all_half_and_percent():
+    s = games(max_bet=1000)
+    assert g.bet_of("250", 900, s) == 250 and g.bet_of("1,200", 5000, s) == 1000
+    assert g.bet_of("all", 300, s) == 300 and g.bet_of("half", 300, s) == 150 and g.bet_of("10%", 300, s) == 30
+    assert g.bet_of("lots", 300, s) is None
+
+
+def test_roulette_wins_doubles_and_losses_take_the_bet():
+    bank = _Bank(**{"twitch:1": 200})
+    out, _ = play("roulette", ["100"], bank=bank, rnd=_Rnd([0.1]))
+    assert bank.points["twitch:1"] == 300 and "won 100" in out
+    out, _ = play("roulette", ["100"], bank=bank, rnd=_Rnd([0.9]), now=200.0)
+    assert bank.points["twitch:1"] == 200 and "lost 100" in out
+
+
+def test_cooldown_short_and_live_only():
+    bank = _Bank(**{"twitch:1": 50})
+    assert "smallest bet" in play("roulette", ["5"], bank=bank)[0]
+    assert "you have 50" in play("roulette", ["60"], bank=bank)[0]
+    play("roulette", ["20"], bank=bank, rnd=_Rnd([0.9]))
+    assert play("roulette", ["20"], bank=bank, now=110.0)[0] == ""  # the spam gate keeps it quiet
+    assert "when the stream is live" in play("slots", ["20"], bank=bank, now=500.0, live=False)[0]
+
+
+def test_slots_pay_pairs_triples_and_the_jackpot():
+    assert g.spin(_Rnd(picks=["🍃", "🍃", "🌸"]))[1] == g.PAIR_PAYS
+    assert g.spin(_Rnd(picks=["🌸"] * 3))[1] == g.THREE_PAYS
+    assert g.spin(_Rnd(picks=["🦥"] * 3))[1] == g.JACKPOT_PAYS
+    assert g.spin(_Rnd(picks=["🍃", "🌸", "🍯"]))[1] == 0
+    bank = _Bank(**{"twitch:1": 100})
+    out, _ = play("slots", ["100"], bank=bank, rnd=_Rnd(picks=["🦥"] * 3))
+    assert bank.points["twitch:1"] == 1500 and "JACKPOT" in out
+    # over many spins the slots come out about even, so points don't run away
+    rnd = random.Random(7)
+    paid = sum(g.spin(rnd)[1] for _ in range(20000)) / 20000
+    assert 0.9 < paid < 1.1
+
+
+def test_coinflip_needs_a_side():
+    bank = _Bank(**{"twitch:1": 100})
+    assert "heads|tails" in play("coinflip", ["50"], bank=bank)[0]
+    out, _ = play("coinflip", ["tails", "50"], bank=bank, rnd=_Rnd(picks=["tails"]))
+    assert bank.points["twitch:1"] == 150 and "won 50" in out
+
+
+def test_a_duel_waits_for_accept_and_the_winner_takes_the_bet():
+    bank = _Bank(**{"twitch:1": 100, "twitch:2": 80})
+    out, _ = play("duel", ["@Moss", "50"], bank=bank)
+    assert "challenges Moss" in out and bank.points == {"twitch:1": 100, "twitch:2": 80}
+    said = []
+    assert "beats" in g.play("accept", [], "twitch:2", "Moss", "twitch", False, games(), bank.bank(), 105.0, True,
+                             said.append, lambda n: ("", ""), _Rnd([0.1]))
+    assert bank.points == {"twitch:1": 150, "twitch:2": 30}
+
+
+def test_an_unanswered_duel_ends_quietly():
+    bank = _Bank(**{"twitch:1": 100, "twitch:2": 80})
+    play("duel", ["@Moss", "50"], bank=bank)
+    said = []
+    g.tick(100.0 + g.DUEL_ASK_S + 1, bank.bank(), lambda text, place: said.append(text))
+    assert "didn't answer" in said[0] and not g.TABLE.duels and bank.points["twitch:1"] == 100
+
+
+def test_a_pot_pays_one_winner_by_share_and_needs_two():
+    bank = _Bank(**{"twitch:1": 300, "twitch:2": 100, "twitch:3": 100})
+    s = games(pot_join_s=30)
+    assert "opened a pot" in play("pot", ["300"], bank=bank, settings=s)[0]
+    assert "in the pot" in play("pot", ["100"], key="twitch:2", name="Moss", bank=bank, settings=s)[0]
+    said = []
+    g.tick(140.0, bank.bank(), lambda text, place: said.append(text), _Rnd([0.5]))  # 0.5 of 400 = Fern's share
+    assert "Fern wins the pot of 400" in said[0] and "75% chance" in said[0]
+    assert bank.points == {"twitch:1": 400, "twitch:2": 0, "twitch:3": 100}
+    play("pot", ["50"], key="twitch:3", name="Ivy", bank=bank, settings=s, now=300.0)
+    said.clear()
+    g.tick(400.0, bank.bank(), lambda text, place: said.append(text))
+    assert "Nothing was lost" in said[0] and bank.points["twitch:3"] == 100
+
+
+def test_a_player_who_spent_their_points_gives_only_what_is_left():
+    bank = _Bank(**{"twitch:1": 100, "twitch:2": 100})
+    play("pot", ["100"], bank=bank)
+    play("pot", ["100"], key="twitch:2", name="Moss", bank=bank)
+    bank.points["twitch:2"] = 20  # spent on something else meanwhile
+    said = []
+    g.tick(1000.0, bank.bank(), lambda text, place: said.append(text), _Rnd([0.99]))
+    assert bank.points == {"twitch:1": 0, "twitch:2": 120}
