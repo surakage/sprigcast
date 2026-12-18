@@ -16,6 +16,7 @@ import 'deck_chat.dart';
 import 'form.dart';
 import 'theme.dart';
 import '../log.dart';
+import '../i18n.dart';
 
 class DeckTab extends StatefulWidget {
   const DeckTab({super.key, required this.model, this.keeper = const DeckKeeper(), this.turn = true});
@@ -103,7 +104,7 @@ class _DeckTabState extends State<DeckTab> {
   void _title() {
     final scrolling = pager.hasClients && pager.position.isScrollingNotifier.value;
     final at = scrolling ? (pager.page ?? page.toDouble()) : page.toDouble();
-    String name(int i) => i < pages.length ? pages[i].name : 'New Page';
+    String name(int i) => i < pages.length ? pages[i].name : t('New Page');
     final from = at.floor().clamp(0, pages.length);
     final moving = (at - at.round()).abs() > 0.02 && from + 1 <= pages.length;
     deckTitle.value = DeckTitle(
@@ -133,7 +134,7 @@ class _DeckTabState extends State<DeckTab> {
             ListTile(
               leading: Icon(Icons.edit_rounded, color: Canopy.edit),
               title: Text(
-                'Rename Page',
+                t('Rename Page'),
                 style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
               ),
               onTap: () => Navigator.pop(context, 'rename'),
@@ -142,7 +143,7 @@ class _DeckTabState extends State<DeckTab> {
               ListTile(
                 leading: Icon(Icons.delete_outline_rounded, color: Canopy.remove.fill),
                 title: Text(
-                  'Delete Page',
+                  t('Delete Page'),
                   style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
                 ),
                 onTap: () => Navigator.pop(context, 'delete'),
@@ -157,7 +158,12 @@ class _DeckTabState extends State<DeckTab> {
       if (name == null || name.trim().isEmpty) return;
       pages[page].name = name.trim();
     } else if (pages[page].isEmpty ||
-        await _confirm('Delete ${pages[page].name}?', 'Its buttons go with it.', 'Delete', color: Canopy.remove.fill)) {
+        await _confirm(
+          t('Delete {0}?', [pages[page].name]),
+          t('Its buttons go with it.'),
+          t('Delete'),
+          color: Canopy.remove.fill,
+        )) {
       pages.removeAt(page);
       page = page.clamp(0, pages.length - 1);
       panel = null;
@@ -173,7 +179,7 @@ class _DeckTabState extends State<DeckTab> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
-          'Rename Page',
+          t('Rename Page'),
           style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
         ),
         content: TextField(
@@ -187,14 +193,14 @@ class _DeckTabState extends State<DeckTab> {
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: Text(
-              'Cancel',
+              t('Cancel'),
               style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, text.text),
             child: Text(
-              'Save',
+              t('Save'),
               style: TextStyle(color: Canopy.save.fill, fontWeight: FontWeight.w800),
             ),
           ),
@@ -216,7 +222,7 @@ class _DeckTabState extends State<DeckTab> {
     } on ApiError catch (e) {
       if (e.code == 'doctor_warnings' && anyway != null && mounted) {
         final warnings = ((e.extra['warnings'] as List?) ?? []).map((w) => w is Map ? '${w['message'] ?? w}' : '$w');
-        if (await _confirm('Before You Start', warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway)) {
+        if (await _confirm(t('Before You Start'), warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway)) {
           await m.client.ask(action, {...data, 'force': true}).catchError((Object e) {
             _say('$e');
             return <String, dynamic>{};
@@ -241,7 +247,7 @@ class _DeckTabState extends State<DeckTab> {
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: Text(
-              'Cancel',
+              t('Cancel'),
               style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
             ),
           ),
@@ -259,19 +265,19 @@ class _DeckTabState extends State<DeckTab> {
   }
 
   Future<void> _press(DeckKey k) async {
-    if (m.link != Link.connected) return _say('Not connected to SprigCast.');
+    if (m.link != Link.connected) return _say(t('Not connected to SprigCast.'));
     HapticFeedback.lightImpact();
     if (k.holds && !await _hold(k)) return;
     switch (k.kind) {
       case KeyKind.live:
-        await (m.live ? _run('stream.stop') : _run('stream.start', const {}, 'Go Live Anyway'));
+        await (m.live ? _run('stream.stop') : _run('stream.start', const {}, t('Go Live Anyway')));
       case KeyKind.record:
-        await (m.recording ? _run('record.stop') : _run('record.start', const {}, 'Record Anyway'));
+        await (m.recording ? _run('record.stop') : _run('record.start', const {}, t('Record Anyway')));
       case KeyKind.clip:
         await m.client
             .ask('clip.save')
             .then(
-              (r) => _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}'),
+              (r) => _say(r['clip'] == true ? t('Saving a clip.') : '${r['note'] ?? "Couldn't save a clip."}'),
               onError: (Object e) => _say(e is ApiError ? e.message : '$e'),
             );
       case KeyKind.mark:
@@ -279,7 +285,7 @@ class _DeckTabState extends State<DeckTab> {
         await m.client
             .ask(marker ? 'stream.marker' : 'record.chapter')
             .then(
-              (_) => _say(marker ? 'Marked.' : 'Marker added to the recording.'),
+              (_) => _say(marker ? t('Marked.') : t('Marker added to the recording.')),
               onError: (Object e) => _say(e is ApiError ? e.message : '$e'),
             );
       case KeyKind.bloom:
@@ -304,7 +310,7 @@ class _DeckTabState extends State<DeckTab> {
     final held = await showDialog<bool>(
       context: context,
       builder: (context) => _HoldCard(
-        title: k.kind == KeyKind.live ? (ending ? 'End Stream?' : 'Go Live?') : '${k.title}?',
+        title: k.kind == KeyKind.live ? (ending ? t('End Stream?') : t('Go Live?')) : '${k.title}?',
         note: k.kind == KeyKind.live ? places : '',
         color: k.kind == KeyKind.live && !ending ? Canopy.save.fill : Canopy.remove.fill,
       ),
@@ -317,7 +323,7 @@ class _DeckTabState extends State<DeckTab> {
   Future<List<DeckKey>>? _hotkeys;
 
   void _open(int p, int slot, {required bool add}) {
-    if (add && m.link != Link.connected) return _say('Connect to SprigCast to add buttons.');
+    if (add && m.link != Link.connected) return _say(t('Connect to SprigCast to add buttons.'));
     if (!add) HapticFeedback.selectionClick();
     _hotkeys ??= m.client
         .ask('hotkey.list')
@@ -530,7 +536,7 @@ class _NewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    label: 'New Page',
+    label: t('New Page'),
     excludeSemantics: true,
     child: InkWell(
       borderRadius: BorderRadius.circular(18),
@@ -543,7 +549,7 @@ class _NewPage extends StatelessWidget {
             children: [
               Icon(Icons.add_rounded, size: 40, color: Canopy.bright),
               Text(
-                'New Page',
+                t('New Page'),
                 style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w800),
               ),
             ],
@@ -602,7 +608,7 @@ class _Key extends StatelessWidget {
         iconColor = m.recording ? const Color(0xFFE5343E) : Canopy.pearlText;
         if (m.recording) {
           edge = const Color(0xFFE5343E);
-          under = m.recordPaused ? 'Paused' : _clock(m.recordSince!);
+          under = m.recordPaused ? t('Paused') : _clock(m.recordSince!);
         }
       case KeyKind.clip:
         fill = Canopy.clip.fill;
@@ -620,10 +626,10 @@ class _Key extends StatelessWidget {
           edge = Canopy.live;
           ink = Canopy.pickText;
           iconColor = Canopy.pickText;
-          under = 'On Air';
+          under = t('On Air');
           glow = true;
         } else if (b == null && m.blooms.isNotEmpty) {
-          under = 'Not Found';
+          under = t('Not Found');
         }
       case KeyKind.sound:
         final s = m.sound(k.id);
@@ -633,7 +639,7 @@ class _Key extends StatelessWidget {
         icon = muted ? Icons.mic_off_rounded : Icons.volume_up_rounded;
         iconColor = muted ? Canopy.remove.fill : Canopy.add;
         if (muted) edge = Canopy.remove.fill;
-        under = s == null ? null : (muted ? 'Muted' : 'On');
+        under = s == null ? null : (muted ? t('Muted') : t('On'));
       case KeyKind.item:
         icon = Icons.visibility_outlined;
       case KeyKind.action:
@@ -642,7 +648,7 @@ class _Key extends StatelessWidget {
     return Semantics(
       button: true,
       label: [k.title, ?under].join(', '),
-      hint: 'Long press for settings',
+      hint: t('Long press for settings'),
       excludeSemantics: true,
       child: Material(
         color: fill,
@@ -698,7 +704,7 @@ class _EmptySlot extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Add a button here',
+      label: t('Add a button here'),
       excludeSemantics: true,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -776,22 +782,25 @@ class _AddPanelState extends State<_AddPanel> {
     final m = widget.model;
     bool fits(DeckKey k) => find.isEmpty || k.title.toLowerCase().contains(find.toLowerCase());
     final groups = <(String, List<DeckKey>)>[
-      ('Stream', const [DeckKey(KeyKind.live), DeckKey(KeyKind.record), DeckKey(KeyKind.clip), DeckKey(KeyKind.mark)]),
-      ('Blooms', [for (final b in m.blooms) DeckKey(KeyKind.bloom, id: b.id, label: b.name)]),
-      ('Sound', [for (final s in m.sounds) DeckKey(KeyKind.sound, id: s.id, label: s.name)]),
-      ('Actions', widget.hotkeys),
+      (
+        t('Stream'),
+        const [DeckKey(KeyKind.live), DeckKey(KeyKind.record), DeckKey(KeyKind.clip), DeckKey(KeyKind.mark)],
+      ),
+      (t('Blooms'), [for (final b in m.blooms) DeckKey(KeyKind.bloom, id: b.id, label: b.name)]),
+      (t('Sound'), [for (final s in m.sounds) DeckKey(KeyKind.sound, id: s.id, label: s.name)]),
+      (t('Actions'), widget.hotkeys),
     ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 20),
       children: [
-        _PanelTitle(icon: Icons.add_rounded, title: 'Add a Button', onClose: widget.onClose),
+        _PanelTitle(icon: Icons.add_rounded, title: t('Add a Button'), onClose: widget.onClose),
         const SizedBox(height: 8),
         TextField(
           onChanged: (v) => setState(() => find = v.trim()),
           style: TextStyle(color: Canopy.bright, fontSize: 15),
           decoration: InputDecoration(
             isDense: true,
-            hintText: 'Find a button',
+            hintText: t('Find a button'),
             hintStyle: TextStyle(color: Canopy.muted),
             prefixIcon: Icon(Icons.search_rounded, color: Canopy.muted, size: 20),
             filled: true,
@@ -809,7 +818,7 @@ class _AddPanelState extends State<_AddPanel> {
         for (final (name, keys) in groups)
           if (keys.where(fits).isNotEmpty) ...[_head(name), _tiles(keys.where(fits).toList())],
         if (m.blooms.isNotEmpty && find.isEmpty) ...[
-          _head(itemsOf == null ? 'Leaves · Pick a Bloom' : 'Leaves in $itemsOf'),
+          _head(itemsOf == null ? t('Leaves · Pick a Bloom') : t('Leaves in {0}', [itemsOf])),
           if (itemsOf == null)
             Wrap(
               spacing: 8,
@@ -822,7 +831,7 @@ class _AddPanelState extends State<_AddPanel> {
               child: Center(child: CircularProgressIndicator()),
             )
           else if (items!.isEmpty)
-            Text('Nothing in that bloom.', style: TextStyle(color: Canopy.muted))
+            Text(t('Nothing in that bloom.'), style: TextStyle(color: Canopy.muted))
           else
             _tiles(items!),
         ],
@@ -870,7 +879,7 @@ class _PanelTitle extends StatelessWidget {
           style: TextStyle(color: Canopy.bright, fontSize: 18, fontWeight: FontWeight.w800),
         ),
       ),
-      ToolTile(color: Canopy.button, icon: Icons.close_rounded, tip: 'Close', onTap: onClose),
+      ToolTile(color: Canopy.button, icon: Icons.close_rounded, tip: t('Close'), onTap: onClose),
     ],
   );
 }
@@ -909,14 +918,14 @@ class _KeyPanelState extends State<_KeyPanel> {
   }
 
   String get _does => switch (widget.deckKey.kind) {
-    KeyKind.live => 'Go Live / End Stream',
-    KeyKind.record => 'Record / Stop',
-    KeyKind.clip => 'Save a Clip',
-    KeyKind.mark => 'Mark',
-    KeyKind.bloom => 'Show Bloom',
-    KeyKind.sound => 'Mute / Unmute',
-    KeyKind.item => 'Show / Hide a Leaf',
-    KeyKind.action => 'Run Action',
+    KeyKind.live => t('Go Live / End Stream'),
+    KeyKind.record => t('Record / Stop'),
+    KeyKind.clip => t('Save a Clip'),
+    KeyKind.mark => t('Mark'),
+    KeyKind.bloom => t('Show Bloom'),
+    KeyKind.sound => t('Mute / Unmute'),
+    KeyKind.item => t('Show / Hide a Leaf'),
+    KeyKind.action => t('Run Action'),
   };
 
   @override
@@ -929,7 +938,7 @@ class _KeyPanelState extends State<_KeyPanel> {
       children: [
         _PanelTitle(title: k.title, onClose: widget.onClose),
         const SizedBox(height: 10),
-        Text('Does', style: small),
+        Text(t('Does'), style: small),
         const SizedBox(height: 4),
         Material(
           color: Canopy.chrome,
@@ -946,7 +955,7 @@ class _KeyPanelState extends State<_KeyPanel> {
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
             ),
             trailing: Text(
-              'Change',
+              t('Change'),
               style: TextStyle(color: Canopy.apply.fill, fontWeight: FontWeight.w800),
             ),
             onTap: widget.onChange,
@@ -954,7 +963,7 @@ class _KeyPanelState extends State<_KeyPanel> {
         ),
         if (!fixed) ...[
           const SizedBox(height: 10),
-          Text('Label', style: small),
+          Text(t('Label'), style: small),
           const SizedBox(height: 4),
           TextField(
             controller: label,
@@ -982,7 +991,7 @@ class _KeyPanelState extends State<_KeyPanel> {
             value: hold,
             onChanged: (v) => setState(() => hold = v),
             title: Text(
-              'Hold to Confirm',
+              t('Hold to Confirm'),
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
             ),
           ),
@@ -990,11 +999,19 @@ class _KeyPanelState extends State<_KeyPanel> {
           Row(
             children: [
               Expanded(
-                child: Chip2(label: 'Move Left', on: false, onTap: widget.canLeft ? () => widget.onMove!(-1) : () {}),
+                child: Chip2(
+                  label: t('Move Left'),
+                  on: false,
+                  onTap: widget.canLeft ? () => widget.onMove!(-1) : () {},
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Chip2(label: 'Move Right', on: false, onTap: widget.canRight ? () => widget.onMove!(1) : () {}),
+                child: Chip2(
+                  label: t('Move Right'),
+                  on: false,
+                  onTap: widget.canRight ? () => widget.onMove!(1) : () {},
+                ),
               ),
             ],
           ),
@@ -1002,13 +1019,13 @@ class _KeyPanelState extends State<_KeyPanel> {
         Row(
           children: [
             Expanded(
-              child: CanopyButton.job(Canopy.remove, label: 'Remove', onTap: widget.onRemove),
+              child: CanopyButton.job(Canopy.remove, label: t('Remove'), onTap: widget.onRemove),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: CanopyButton.job(
                 Canopy.save,
-                label: 'Save',
+                label: t('Save'),
                 onTap: () => widget.onSave(k.copy(label: fixed ? null : label.text.trim(), hold: hold)),
               ),
             ),
@@ -1056,7 +1073,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
           children: [
             Semantics(
               button: true,
-              label: 'Hold for one second',
+              label: t('Hold for one second'),
               child: GestureDetector(
                 onTapDown: (_) => hold.forward(),
                 onTapUp: (_) => hold.reverse(),
@@ -1080,7 +1097,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                           child: CircularProgressIndicator(value: hold.value, strokeWidth: 5, color: Colors.white),
                         ),
                         Icon(
-                          widget.title == 'Go Live?' ? Icons.sensors_rounded : Icons.stop_rounded,
+                          widget.title == t('Go Live?') ? Icons.sensors_rounded : Icons.stop_rounded,
                           color: Colors.white,
                           size: 34,
                         ),
@@ -1104,7 +1121,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                   AnimatedBuilder(
                     animation: hold,
                     builder: (context, _) => Text(
-                      hold.value > 0 ? 'Keep Holding… 1 s' : 'Hold the Button for 1 s',
+                      hold.value > 0 ? t('Keep Holding… 1 s') : t('Hold the Button for 1 s'),
                       style: TextStyle(color: Canopy.muted, fontSize: 15, fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -1119,7 +1136,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                     onPressed: () => Navigator.pop(context, false),
                     style: TextButton.styleFrom(padding: EdgeInsets.zero),
                     child: Text(
-                      'Cancel',
+                      t('Cancel'),
                       style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
                     ),
                   ),

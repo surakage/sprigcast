@@ -14,6 +14,7 @@ import android.service.quicksettings.TileService
  */
 class ShareTile : TileService() {
     override fun onStartListening() {
+        Tr.load(applicationContext)
         super.onStartListening()
         show()
     }
@@ -39,9 +40,9 @@ class ShareTile : TileService() {
         val tile = qsTile ?: return
         val on = ShareService.running
         tile.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = "SprigCast Share"
+        tile.label = Tr.t("SprigCast Share")
         tile.icon = Icon.createWithResource(this, R.drawable.ic_share_screen)
-        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = if (on) (if (ShareService.muted) "On · Muted" else "On") else "Off"
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = if (on) (if (ShareService.muted) Tr.t("On · Muted") else Tr.t("On")) else Tr.t("Off")
         tile.updateTile()
     }
 }

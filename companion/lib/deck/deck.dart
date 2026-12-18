@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/model.dart';
+import '../i18n.dart';
 
 /// What a key does. [id] names the bloom, sound, item or action; [bloom] is the bloom an item sits in.
 enum KeyKind { live, record, clip, mark, bloom, sound, item, action }
@@ -48,10 +49,10 @@ class DeckKey {
 
   /// The words on the key.
   String get title => switch (kind) {
-    KeyKind.live => 'Go Live',
-    KeyKind.record => 'Record',
-    KeyKind.clip => 'Clip',
-    KeyKind.mark => 'Mark',
+    KeyKind.live => t('Go Live'),
+    KeyKind.record => t('Record'),
+    KeyKind.clip => t('Clip'),
+    KeyKind.mark => t('Mark'),
     _ => label.isEmpty ? id : label,
   };
 }
@@ -82,7 +83,7 @@ const keysAcross = 5;
 /// The first deck, made from the PC (Petal deck-pages): "Main" with Go Live, Record, Clip, the blooms and Mark, and
 /// "Sounds" with a mute for each sound.
 List<DeckPage> starterDeck(List<Bloom> blooms, List<Sound> sounds) => [
-  DeckPage('Main', [
+  DeckPage(t('Main'), [
     const DeckKey(KeyKind.live),
     const DeckKey(KeyKind.record),
     const DeckKey(KeyKind.clip),
@@ -90,13 +91,13 @@ List<DeckPage> starterDeck(List<Bloom> blooms, List<Sound> sounds) => [
     const DeckKey(KeyKind.mark),
   ]),
   if (sounds.isNotEmpty)
-    DeckPage('Sounds', [for (final s in sounds.take(keysPerPage)) DeckKey(KeyKind.sound, id: s.id, label: s.name)]),
+    DeckPage(t('Sounds'), [for (final s in sounds.take(keysPerPage)) DeckKey(KeyKind.sound, id: s.id, label: s.name)]),
 ];
 
 /// A name for a new page that no page has yet: "Page 3".
 String newPageName(List<DeckPage> pages) {
   for (var n = pages.length + 1; ; n++) {
-    if (!pages.any((p) => p.name == 'Page $n')) return 'Page $n';
+    if (!pages.any((p) => p.name == t('Page {0}', [n]))) return t('Page {0}', [n]);
   }
 }
 

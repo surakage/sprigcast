@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'pairing.dart';
+import '../i18n.dart';
 
 /// [needsWifi]: the phone is on mobile data or no network, so the home PC can't be reached; the link waits for Wi-Fi
 /// with a cheap network look every 20 s (no socket) instead of retrying (user 2026-12-17: on the road the "Can't reach
@@ -165,7 +166,7 @@ class SprigCastClient {
     _usbNow = true;
     _sub?.cancel();
     for (final waiting in _waiting.values) {
-      waiting.completeError(ApiError('failed', 'Lost the connection to SprigCast.'));
+      waiting.completeError(ApiError('failed', t('Lost the connection to SprigCast.')));
     }
     _waiting.clear();
     channel?.sink.close();
@@ -213,7 +214,11 @@ class SprigCastClient {
       } else {
         final error = (message['error'] as Map?)?.cast<String, dynamic>() ?? {};
         waiting.completeError(
-          ApiError(error['code'] as String? ?? 'failed', error['message'] as String? ?? 'Something went wrong.', error),
+          ApiError(
+            error['code'] as String? ?? 'failed',
+            error['message'] as String? ?? t('Something went wrong.'),
+            error,
+          ),
         );
       }
     }
@@ -223,7 +228,7 @@ class SprigCastClient {
     _sub?.cancel();
     _channel = null;
     for (final waiting in _waiting.values) {
-      waiting.completeError(ApiError('failed', 'Lost the connection to SprigCast.'));
+      waiting.completeError(ApiError('failed', t('Lost the connection to SprigCast.')));
     }
     _waiting.clear();
     if (_closed) return;
@@ -313,7 +318,7 @@ class SprigCastClient {
   /// Ask SprigCast to do something; answers its result or throws [ApiError].
   Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}]) {
     if (_channel == null || state != Link.connected) {
-      return Future.error(ApiError('failed', 'Not connected to SprigCast.'));
+      return Future.error(ApiError('failed', t('Not connected to SprigCast.')));
     }
     final id = '${++_asked}';
     final waiting = Completer<Map<String, dynamic>>();
@@ -323,7 +328,7 @@ class SprigCastClient {
       const Duration(seconds: 15),
       onTimeout: () {
         _waiting.remove(id);
-        throw ApiError('failed', 'SprigCast took too long to answer.');
+        throw ApiError('failed', t('SprigCast took too long to answer.'));
       },
     );
   }

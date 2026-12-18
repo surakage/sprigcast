@@ -17,6 +17,7 @@ import 'phone_live.dart';
 import 'read_aloud.dart';
 import 'sign_in.dart';
 import 'stand_by.dart';
+import '../i18n.dart';
 
 /// The network test's result and the best settings for it, with Use Best Settings and Test Again.
 class NetworkCard extends StatefulWidget {
@@ -36,11 +37,11 @@ class _NetworkCardState extends State<NetworkCard> {
   }
 
   static (IconData, String) _kind(String network) => switch (network) {
-    'wifi' => (Icons.wifi_rounded, 'Wi-Fi'),
-    'mobile' => (Icons.signal_cellular_alt_rounded, 'Mobile Data'),
-    'ethernet' => (Icons.settings_ethernet_rounded, 'Cable'),
-    'none' => (Icons.wifi_off_rounded, 'No Connection'),
-    _ => (Icons.public_rounded, 'Connection'),
+    'wifi' => (Icons.wifi_rounded, t('Wi-Fi')),
+    'mobile' => (Icons.signal_cellular_alt_rounded, t('Mobile Data')),
+    'ethernet' => (Icons.settings_ethernet_rounded, t('Cable')),
+    'none' => (Icons.wifi_off_rounded, t('No Connection')),
+    _ => (Icons.public_rounded, t('Connection')),
   };
 
   @override
@@ -55,7 +56,7 @@ class _NetworkCardState extends State<NetworkCard> {
       final current = goQuality(setup.quality);
       final words = TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14.5);
       final quiet = TextStyle(color: Canopy.muted, fontWeight: FontWeight.w600, fontSize: 13.5);
-      final placesWord = places == 1 ? '1 place' : '$places places';
+      final placesWord = places == 1 ? t('1 place') : t('{0} places', [places]);
       String label(GoQuality q) => '${q.label} ${q.fps} fps';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -70,11 +71,11 @@ class _NetworkCardState extends State<NetworkCard> {
               Text(
                 key: const Key('netSpeed'),
                 net.running
-                    ? 'Testing…'
+                    ? t('Testing…')
                     : up != null
-                    ? '${up.toStringAsFixed(1)} Mbps up'
+                    ? t('{0} Mbps up', [up.toStringAsFixed(1)])
                     : net.done
-                    ? "Couldn't Test"
+                    ? t("Couldn't Test")
                     : '',
                 style: words,
               ),
@@ -85,22 +86,25 @@ class _NetworkCardState extends State<NetworkCard> {
             Text(
               key: const Key('netBest'),
               best.fits
-                  ? 'Best for $placesWord: ${label(best.quality)}'
-                  : 'Too slow for $placesWord, even at ${label(best.quality)}. Try fewer places'
-                        '${net.network == 'mobile' ? ' or Wi-Fi' : ' or move closer to the router'}.',
+                  ? t('Best for {0}: {1}', [placesWord, label(best.quality)])
+                  : t('Too slow for {0}, even at {1}. Try fewer places{2}.', [
+                      placesWord,
+                      label(best.quality),
+                      net.network == 'mobile' ? t(' or Wi-Fi') : t(' or move closer to the router'),
+                    ]),
               style: words.copyWith(color: best.fits ? Canopy.bright : Canopy.warn),
             ),
             if (net.network == 'mobile')
               Padding(
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
-                  'Mobile data: about ${gbPerHour(best.quality.kbps, places).toStringAsFixed(1)} GB an hour.',
+                  t('Mobile data: about {0} GB an hour.', [gbPerHour(best.quality.kbps, places).toStringAsFixed(1)]),
                   style: quiet,
                 ),
               ),
           ] else if (net.done && !net.running && net.network != 'none') ...[
             SizedBox(height: 8),
-            Text("The upload test didn't finish. You can still go live; Ready Check tests again.", style: quiet),
+            Text(t("The upload test didn't finish. You can still go live; Ready Check tests again."), style: quiet),
           ],
           SizedBox(height: 10),
           Row(
@@ -110,7 +114,7 @@ class _NetworkCardState extends State<NetworkCard> {
                   child: CanopyButton.job(
                     Canopy.apply,
                     key: const Key('netUseBest'),
-                    label: 'Use Best Settings',
+                    label: t('Use Best Settings'),
                     onTap: () {
                       HapticFeedback.selectionClick();
                       setup.setQuality(best.quality.id);
@@ -122,7 +126,7 @@ class _NetworkCardState extends State<NetworkCard> {
               Expanded(
                 child: CanopyButton(
                   key: const Key('netAgain'),
-                  label: net.running ? 'Testing…' : 'Test Again',
+                  label: net.running ? t('Testing…') : t('Test Again'),
                   onTap: net.running ? null : () => net.run(force: true),
                 ),
               ),
@@ -242,7 +246,7 @@ class GoLiveSetup extends StatelessWidget {
             if (setup.picked.isEmpty) ...[
               SizedBox(height: 8),
               Text(
-                'Add a key for at least one place.',
+                t('Add a key for at least one place.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w600),
               ),
@@ -255,13 +259,13 @@ class GoLiveSetup extends StatelessWidget {
 
   Widget _show(BuildContext context, bool tight) {
     final sources = [
-      ('camera', 'Camera', Icons.videocam_rounded),
-      ('screen', 'Screen', Icons.stay_current_portrait_rounded),
-      if (GoSetup.bothAllowed) ('both', 'Both', Icons.picture_in_picture_rounded),
-      if (GoSetup.twoCameras) ('cameras', 'Two Cams', Icons.switch_camera_rounded),
+      ('camera', t('Camera'), Icons.videocam_rounded),
+      ('screen', t('Screen'), Icons.stay_current_portrait_rounded),
+      if (GoSetup.bothAllowed) ('both', t('Both'), Icons.picture_in_picture_rounded),
+      if (GoSetup.twoCameras) ('cameras', t('Two Cams'), Icons.switch_camera_rounded),
     ];
     return Section(
-      title: tight ? null : 'Show',
+      title: tight ? null : t('Show'),
       child: DiscRow(
         children: [
           for (final (id, label, icon) in sources)
@@ -284,13 +288,13 @@ class GoLiveSetup extends StatelessWidget {
 
   Widget _places(BuildContext context, bool tight) {
     return Section(
-      title: tight ? null : 'Places',
+      title: tight ? null : t('Places'),
       actions: [
         ToolTile(
           key: const Key('placeKeys'),
           color: Canopy.add,
           icon: Icons.add_rounded,
-          tip: 'Add Or Change A Key',
+          tip: t('Add Or Change A Key'),
           onTap: () => _pickPlace(context),
         ),
       ],
@@ -317,7 +321,7 @@ class GoLiveSetup extends StatelessWidget {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (context) => _Sheet(
-        title: 'Add Or Change A Key',
+        title: t('Add Or Change A Key'),
         children: [
           for (final p in goPlaces)
             Padding(
@@ -345,7 +349,7 @@ class GoLiveSetup extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          setup.keys.containsKey(p.id) ? 'Key Saved' : 'No Key',
+                          setup.keys.containsKey(p.id) ? t('Key Saved') : t('No Key'),
                           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
                         ),
                         SizedBox(width: 6),
@@ -380,23 +384,23 @@ class GoLiveSetup extends StatelessWidget {
     builder: (context) => ListenableBuilder(
       listenable: setup,
       builder: (context, _) => _Sheet(
-        title: 'Quality',
+        title: t('Quality'),
         children: [
           Section(
-            title: 'Network',
+            title: t('Network'),
             child: NetworkCard(setup: setup, net: _net),
           ),
           SizedBox(height: 12),
-          Section(title: 'Sharpness', child: _sharpness()),
+          Section(title: t('Sharpness'), child: _sharpness()),
           if (GoSetup.camerasOnly(setup.source)) ...[
             SizedBox(height: 12),
             Section(
-              title: 'Stand By Card',
+              title: t('Stand By Card'),
               child: StandByPicker(setup: setup),
             ),
           ],
           SizedBox(height: 14),
-          CanopyButton.job(Canopy.save, label: 'Done', onTap: () => Navigator.pop(context)),
+          CanopyButton.job(Canopy.save, label: t('Done'), onTap: () => Navigator.pop(context)),
         ],
       ),
     ),
@@ -442,19 +446,21 @@ class GoLiveSetup extends StatelessWidget {
         ),
         SizedBox(height: 10),
         Text(
-          '$kbpsText · Needs $need Mbps Upload',
+          t('{0} · Needs {1} Mbps Upload', [kbpsText, need]),
           style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w700),
         ),
         // mobile data per hour, every place's copy counted (each place gets its own)
         Text(
-          'About ${_gb(gbPerHour(q.kbps, setup.picked.length))} Data An Hour'
-          '${setup.picked.length > 1 ? ' · ${setup.picked.length} Places' : ''}',
+          t('About {0} Data An Hour{1}', [
+            _gb(gbPerHour(q.kbps, setup.picked.length)),
+            setup.picked.length > 1 ? t(' · {0} Places', [setup.picked.length]) : '',
+          ]),
           key: const Key('dataPerHour'),
           style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
         ),
         if (q.fps > 30 && setup.source != 'screen')
           Text(
-            '60 fps Only If This Camera Can; Otherwise 30',
+            t('60 fps Only If This Camera Can; Otherwise 30'),
             key: const Key('camera60Note'),
             style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
           ),
@@ -477,12 +483,13 @@ class GoLiveSetup extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Long Stream',
+                          t('Long Stream'),
                           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                         ),
                         Text(
-                          'Eases off sooner when the phone warms up or the battery drops to 20%, so it lasts for '
-                          'hours',
+                          t(
+                            'Eases off sooner when the phone warms up or the battery drops to 20%, so it lasts for hours',
+                          ),
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
                         ),
                       ],
@@ -515,11 +522,13 @@ class GoLiveSetup extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Keep Dead Zones',
+                            t('Keep Dead Zones'),
                             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                           ),
                           Text(
-                            'When the signal drops, the phone saves what viewers missed to Movies/SprigCast for clips',
+                            t(
+                              'When the signal drops, the phone saves what viewers missed to Movies/SprigCast for clips',
+                            ),
                             style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
                           ),
                         ],
@@ -536,7 +545,7 @@ class GoLiveSetup extends StatelessWidget {
     );
   }
 
-  static String _gb(double gb) => gb >= 10 ? '${gb.round()} GB' : '${gb.toStringAsFixed(1)} GB';
+  static String _gb(double gb) => gb >= 10 ? t('{0} GB', [gb.round()]) : t('{0} GB', [gb.toStringAsFixed(1)]);
 
   static TextStyle _tileWords(bool on) =>
       TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: on ? Canopy.pickText : Canopy.bright);
@@ -559,10 +568,10 @@ class _PlaceTile extends StatelessWidget {
     return Semantics(
       button: true,
       toggled: has ? on : null,
-      label: has ? name : '$name, Add Key',
+      label: has ? name : t('{0}, Add Key', [name]),
       excludeSemantics: true,
       child: Tooltip(
-        message: has ? '$name · Tap: On/Off · Hold: Change Key' : '$name · Add Key',
+        message: has ? t('{0} · Tap: On/Off · Hold: Change Key', [name]) : t('{0} · Add Key', [name]),
         child: GestureDetector(
           key: Key(has ? 'on-$place' : 'add-$place'),
           behavior: HitTestBehavior.opaque,
@@ -617,7 +626,7 @@ class _PlaceTile extends StatelessWidget {
                 // (iPhone 2026-12-11: keys from before sign-ins were kept, Details never showed)
                 if (signIn)
                   Text(
-                    'Sign In For Details',
+                    t('Sign In For Details'),
                     key: Key('signInHint-$place'),
                     maxLines: 2,
                     textAlign: TextAlign.center,
@@ -681,10 +690,13 @@ class _QualityLineState extends State<_QualityLine> {
           children: [
             Tooltip(
               message: net.running
-                  ? 'Testing The Network…'
+                  ? t('Testing The Network…')
                   : up == null
-                  ? 'Network Not Tested'
-                  : '${up.toStringAsFixed(1)} Mbps Up${slow ? ' · Needs $need' : ''}',
+                  ? t('Network Not Tested')
+                  : t('{0} Mbps Up{1}', [
+                      up.toStringAsFixed(1),
+                      slow ? t(' · Needs {0}', [need]) : '',
+                    ]),
               child: Icon(icon, size: 22, color: color),
             ),
             SizedBox(width: 8),
@@ -693,7 +705,7 @@ class _QualityLineState extends State<_QualityLine> {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  '${q.label} · ${q.fps} fps · ${(q.kbps / 1000).toStringAsFixed(1)} Mbps',
+                  t('{0} · {1} fps · {2} Mbps', [q.label, q.fps, (q.kbps / 1000).toStringAsFixed(1)]),
                   maxLines: 1,
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: Canopy.bright),
                 ),
@@ -704,7 +716,7 @@ class _QualityLineState extends State<_QualityLine> {
               key: const Key('goEdit'),
               color: Canopy.edit,
               icon: Icons.edit_rounded,
-              tip: 'Title And Tags',
+              tip: t('Title And Tags'),
               onTap: widget.onEdit,
             ),
             SizedBox(width: 8),
@@ -712,7 +724,7 @@ class _QualityLineState extends State<_QualityLine> {
               key: const Key('goQuality'),
               color: Canopy.menu,
               icon: Icons.tune_rounded,
-              tip: 'Quality And Stand By Card',
+              tip: t('Quality And Stand By Card'),
               onTap: widget.onQuality,
             ),
           ],
@@ -743,13 +755,13 @@ class GoLivePill extends StatelessWidget {
                   HapticFeedback.lightImpact();
                   onTap!();
                 },
-          child: const Row(
+          child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(Icons.sensors_rounded, color: Colors.white, size: 28),
               SizedBox(width: 10),
               Text(
-                'Go Live',
+                t('Go Live'),
                 style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 21),
               ),
             ],
@@ -855,19 +867,19 @@ class _FromPcState extends State<_FromPc> {
       var answer = await widget.ask();
       final until = DateTime.now().add(const Duration(seconds: 75));
       while (answer['waiting'] == true && mounted) {
-        if (DateTime.now().isAfter(until)) throw ApiError('declined', 'Not Sent');
+        if (DateTime.now().isAfter(until)) throw ApiError('declined', t('Not Sent'));
         await Future<void>.delayed(const Duration(seconds: 2));
         answer = await widget.ask();
       }
       final got = widget.setup.takeFromPc(answer['places'] as List? ?? const []);
       said = got == 0
-          ? 'No Twitch, YouTube or Kick Keys on Your PC'
+          ? t('No Twitch, YouTube or Kick Keys on Your PC')
           : got == 1
-          ? '1 Key Saved'
-          : '$got Keys Saved';
+          ? t('1 Key Saved')
+          : t('{0} Keys Saved', [got]);
       if (got > 0) HapticFeedback.mediumImpact();
     } on ApiError catch (e) {
-      said = e.code == 'declined' ? 'Not Sent' : e.message;
+      said = e.code == 'declined' ? t('Not Sent') : e.message;
     } catch (e) {
       said = '$e';
     }
@@ -881,7 +893,7 @@ class _FromPcState extends State<_FromPc> {
     return CanopyButton.job(
       Canopy.apply,
       icon: Icons.computer_rounded,
-      label: waiting ? 'Answer on Your PC' : 'Get Keys From My PC',
+      label: waiting ? t('Answer on Your PC') : t('Get Keys From My PC'),
       onTap: waiting ? null : _get,
     );
   }
@@ -903,10 +915,13 @@ Future<void> showKeySheet(BuildContext context, GoSetup setup, String place) {
 bool needsSignIn(GoSetup setup, String place) =>
     keyPages.containsKey(place) && setup.keys.containsKey(place) && setup.signInFor(place) == null;
 
-const keyPages = {
-  'twitch': ('https://dashboard.twitch.tv/settings/stream', 'Tap Copy beside Primary Stream Key, then come back.'),
-  'youtube': ('https://studio.youtube.com/channel/UC/livestreaming', 'Tap Copy beside Stream Key, then come back.'),
-  'kick': ('https://kick.com/dashboard/settings/stream', 'Open Stream URL & Key, tap Copy on the key, then come back.'),
+Map<String, (String, String)> get keyPages => {
+  'twitch': ('https://dashboard.twitch.tv/settings/stream', t('Tap Copy beside Primary Stream Key, then come back.')),
+  'youtube': ('https://studio.youtube.com/channel/UC/livestreaming', t('Tap Copy beside Stream Key, then come back.')),
+  'kick': (
+    'https://kick.com/dashboard/settings/stream',
+    t('Open Stream URL & Key, tap Copy on the key, then come back.'),
+  ),
 };
 
 /// Whether [text] looks like [place]'s stream key (so Get My Key only fills in a real key from the clipboard).
@@ -977,18 +992,18 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
   /// Back from the key page: fills in the copied key, or says what to do.
   Future<void> takeCopiedKey() async {
     fetching = false;
-    String? t;
+    String? copied;
     try {
-      t = (await Clipboard.getData('text/plain'))?.text?.trim();
+      copied = (await Clipboard.getData('text/plain'))?.text?.trim();
     } catch (_) {}
     if (!mounted) return;
     setState(() {
-      if (t != null && looksLikeKey(widget.place, t)) {
-        key.text = t;
-        fetched = (ok: true, words: 'Key Added From Your Copy. Tap Save.');
+      if (copied != null && looksLikeKey(widget.place, copied)) {
+        key.text = copied;
+        fetched = (ok: true, words: t('Key Added From Your Copy. Tap Save.'));
         HapticFeedback.mediumImpact();
       } else {
-        fetched = (ok: false, words: 'No ${p.name} key was copied. Tap Get My Key and copy the key there.');
+        fetched = (ok: false, words: t('No {0} key was copied. Tap Get My Key and copy the key there.', [p.name]));
       }
     });
   }
@@ -1021,7 +1036,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
           ownServer = true;
           server.text = got.server!;
         }
-        fetched = (ok: true, words: 'Signed In As ${got.account}. Key Saved.');
+        fetched = (ok: true, words: t('Signed In As {0}. Key Saved.', [got.account]));
       });
     } catch (e) {
       if (!mounted) return;
@@ -1087,14 +1102,14 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    '${p.name} Key',
+                    t('{0} Key', [p.name]),
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.bright),
                   ),
                 ),
               ],
             ),
             SizedBox(height: 14),
-            _label('Stream Key'),
+            _label(t('Stream Key')),
             TextField(
               key: const Key('keyField'),
               controller: key,
@@ -1103,9 +1118,9 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
               enableSuggestions: false,
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, letterSpacing: show ? 0 : 2),
               decoration: _box(
-                hint: 'Paste or type your key',
+                hint: t('Paste or type your key'),
                 suffix: IconButton(
-                  tooltip: show ? 'Hide The Key' : 'Show The Key',
+                  tooltip: show ? t('Hide The Key') : t('Show The Key'),
                   icon: Icon(show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: Canopy.text),
                   onPressed: () => setState(() => show = !show),
                 ),
@@ -1118,7 +1133,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                 Canopy.apply,
                 key: const Key('signInKey'),
                 icon: Icons.login_rounded,
-                label: signingIn != null ? 'Waiting for ${p.name}…' : 'Sign In and Get My Key',
+                label: signingIn != null ? t('Waiting for {0}…', [p.name]) : t('Sign In and Get My Key'),
                 onTap: signingIn != null ? null : _signIn,
               ),
               if (signingIn != null)
@@ -1127,7 +1142,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                   child: TextButton(
                     onPressed: () => signingIn?.cancel(),
                     child: Text(
-                      'Cancel',
+                      t('Cancel'),
                       style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -1140,7 +1155,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                     onPressed: _getMyKey,
                     style: TextButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 2)),
                     child: Text(
-                      'Or open the ${p.name} key page and copy it',
+                      t('Or open the {0} key page and copy it', [p.name]),
                       style: TextStyle(color: Canopy.accent, fontWeight: FontWeight.w800, fontSize: 14),
                     ),
                   ),
@@ -1176,16 +1191,16 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
             Row(
               children: [
                 Expanded(
-                  child: CanopyButton(label: 'Paste', onTap: _paste),
+                  child: CanopyButton(label: t('Paste'), onTap: _paste),
                 ),
                 SizedBox(width: 9),
                 Expanded(
-                  child: CanopyButton(label: 'Scan QR', onTap: _scan),
+                  child: CanopyButton(label: t('Scan QR'), onTap: _scan),
                 ),
               ],
             ),
             SizedBox(height: 14),
-            _label('Server'),
+            _label(t('Server')),
             GestureDetector(
               key: const Key('serverPick'),
               onTap: () => setState(() => ownServer = !ownServer),
@@ -1200,7 +1215,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                   children: [
                     Expanded(
                       child: Text(
-                        ownServer ? 'My Own Server' : 'Default',
+                        ownServer ? t('My Own Server') : t('Default'),
                         style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -1221,7 +1236,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
             ],
             SizedBox(height: 14),
             // a phone stream reads its own chat from this channel (Sign In fills it in)
-            _label('Channel For Chat'),
+            _label(t('Channel For Chat')),
             TextField(
               key: const Key('chatName'),
               controller: chatName,
@@ -1230,8 +1245,8 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
               decoration: _box(
                 hint: switch (widget.place) {
-                  'youtube' => '@handle (Sign In fills it in)',
-                  _ => 'Your ${p.name} name',
+                  'youtube' => t('@handle (Sign In fills it in)'),
+                  _ => t('Your {0} name', [p.name]),
                 },
               ),
             ),
@@ -1244,7 +1259,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                     Navigator.pop(context);
                   },
                   child: Text(
-                    'Remove This Key',
+                    t('Remove This Key'),
                     style: TextStyle(color: Canopy.remove.fill, fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -1256,7 +1271,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                   child: TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: Text(
-                      'Cancel',
+                      t('Cancel'),
                       style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800, fontSize: 16),
                     ),
                   ),
@@ -1268,7 +1283,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                     builder: (context, _) => CanopyButton.job(
                       Canopy.save,
                       key: const Key('saveKey'),
-                      label: 'Save',
+                      label: t('Save'),
                       onTap: key.text.trim().isEmpty
                           ? null
                           : () {
@@ -1306,7 +1321,7 @@ class _ScanKeyState extends State<_ScanKey> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text('Scan The Key')),
+      appBar: AppBar(title: Text(t('Scan The Key'))),
       body: MobileScanner(
         onDetect: (capture) {
           final v = capture.barcodes.firstOrNull?.rawValue;
@@ -1360,12 +1375,12 @@ class _StandByPickerState extends State<StandByPicker> {
   @override
   Widget build(BuildContext context) {
     final setup = widget.setup;
-    final lines = [('joke', 'Joke'), ('own', 'My Own'), ('none', 'None')];
+    final lines = [('joke', t('Joke')), ('own', t('My Own')), ('none', t('None'))];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Pause the camera and viewers see this. Your mic stays on, so you can keep talking.',
+          t('Pause the camera and viewers see this. Your mic stays on, so you can keep talking.'),
           style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w600),
         ),
         SizedBox(height: 10),
@@ -1415,14 +1430,14 @@ class _StandByPickerState extends State<StandByPicker> {
             controller: _own,
             maxLength: standByLineMost,
             textCapitalization: TextCapitalization.sentences,
-            decoration: goBox(hint: 'Your line, like "Be right back, hiding the mess"'),
+            decoration: goBox(hint: t('Your line, like "Be right back, hiding the mess"')),
             onChanged: (t) => setup.setStandBy(own: t),
           ),
         ] else if (setup.standByLine == 'joke')
           Padding(
             padding: EdgeInsets.only(top: 6),
             child: Text(
-              'A different joke each pause, like "${standByJokes[1]}".',
+              t('A different joke each pause, like "{0}".', [standByJokes[1]]),
               style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
@@ -1521,7 +1536,7 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
     if (!mounted) return;
     setState(() {
       said = words;
-      asking = words == 'Playing A Test Line';
+      asking = words == t('Playing A Test Line');
     });
   }
 
@@ -1531,7 +1546,7 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
     if (!mounted) return;
     setState(() {
       said = words;
-      asking = !yes && words.startsWith('Trying');
+      asking = !yes && words == t('Trying Another Way. Listen Again');
     });
   }
 
@@ -1556,16 +1571,16 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
       final r = readAloud;
       final warn = r.on && (!r.headphones || r.silent);
       final note = !r.on
-          ? 'Off · Chat Read Into Your Headphones'
+          ? t('Off · Chat Read Into Your Headphones')
           : !r.headphones
-          ? 'On · Connect Headphones'
+          ? t('On · Connect Headphones')
           : r.silent
-          ? 'On · Phone Volume Is At 0'
-          : 'On · Headphones Connected';
+          ? t('On · Phone Volume Is At 0')
+          : t('On · Headphones Connected');
       return Section(
         child: Semantics(
           toggled: r.on,
-          label: 'Read Chat Aloud',
+          label: t('Read Chat Aloud'),
           excludeSemantics: true,
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
@@ -1586,7 +1601,7 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Read Chat Aloud',
+                        t('Read Chat Aloud'),
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                       ),
                       Text(
@@ -1602,7 +1617,7 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
                           padding: const EdgeInsets.only(top: 6),
                           child: Row(
                             children: [
-                              _small('Test Voice', _test, key: const Key('readAloudTest')),
+                              _small(t('Test Voice'), _test, key: const Key('readAloudTest')),
                               if (said != null && !r.silent) ...[
                                 const SizedBox(width: 10),
                                 Expanded(
@@ -1624,13 +1639,13 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
                           child: Row(
                             children: [
                               Text(
-                                'Did You Hear It?',
+                                t('Did You Hear It?'),
                                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Canopy.bright),
                               ),
                               const SizedBox(width: 10),
-                              _small('Yes', () => _heard(true), key: const Key('readAloudHeardYes')),
+                              _small(t('Yes'), () => _heard(true), key: const Key('readAloudHeardYes')),
                               const SizedBox(width: 8),
-                              _small('No', () => _heard(false), key: const Key('readAloudHeardNo')),
+                              _small(t('No'), () => _heard(false), key: const Key('readAloudHeardNo')),
                             ],
                           ),
                         ),

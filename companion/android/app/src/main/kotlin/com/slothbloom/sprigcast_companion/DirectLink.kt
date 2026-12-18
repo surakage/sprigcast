@@ -412,7 +412,7 @@ class DirectLink(
                 null
             } catch (e: StopSharing) {
                 if (running) {
-                    tell("ended", e.message ?: "SprigCast stopped taking the $kind.", false, e.forget)
+                    tell("ended", e.message ?: if (kind == "camera") Tr.t("SprigCast stopped taking the camera.") else Tr.t("SprigCast stopped taking the screen."), false, e.forget)
                     ended()
                 }
                 return
@@ -420,23 +420,23 @@ class DirectLink(
                 return
             } catch (e: NobodyWatching) {
                 AppLog.i(tag, "SprigCast isn't showing this leaf: waiting ${e.seconds} s")
-                tell("waiting", "SprigCast isn't showing this leaf right now. Waiting…", false, false)
+                tell("waiting", Tr.t("SprigCast isn't showing this leaf right now. Waiting…"), false, false)
                 tries = 0
                 wait = 1
                 try { Thread.sleep(e.seconds * 1000) } catch (_: InterruptedException) { return }
                 continue
             } catch (e: Exception) {
                 AppLog.w(tag, "link lost: $e")
-                "Lost SprigCast. Trying again…"
+                Tr.t("Lost SprigCast. Trying again…")
             }
             if (!running) return
             if (connectedOnce) { tries = 0; connectedOnce = false }
             if (++tries > 10) {
-                tell("ended", "SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again.", false, false)
+                tell("ended", Tr.t("SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again."), false, false)
                 ended()
                 return
             }
-            tell("retrying", note ?: "Lost SprigCast. Trying again…", false, false)
+            tell("retrying", note ?: Tr.t("Lost SprigCast. Trying again…"), false, false)
             try { Thread.sleep(wait * 1000) } catch (_: InterruptedException) { return }
             wait = min(wait * 2, 8)
         }
@@ -447,8 +447,8 @@ class DirectLink(
             val after = connection?.getHeaderField("Retry-After")?.trim()?.toLongOrNull() ?: 15
             throw NobodyWatching(after.coerceIn(5, 120))
         }
-        if (code == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.", forget = true)
-        if (code == 404) throw StopSharing("This leaf isn't in SprigCast anymore. Link it again.", forget = true)
+        if (code == 401) throw StopSharing(Tr.t("SprigCast forgot this phone. Connect the leaf again."), forget = true)
+        if (code == 404) throw StopSharing(Tr.t("This leaf isn't in SprigCast anymore. Link it again."), forget = true)
     }
 
     private fun send(url: String, key: String, fingerprint: String?) {
@@ -469,7 +469,7 @@ class DirectLink(
             val code = try { connection.responseCode } catch (_: Exception) { 0 }
             refused(code, connection)
             if (e is javax.net.ssl.SSLPeerUnverifiedException || e.cause is java.security.cert.CertificateException) {
-                throw StopSharing("This PC's camera link changed since you connected. Link the leaf again.", forget = true)
+                throw StopSharing(Tr.t("This PC's camera link changed since you connected. Link the leaf again."), forget = true)
             }
             throw e
         }

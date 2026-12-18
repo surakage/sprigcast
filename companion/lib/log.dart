@@ -13,6 +13,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'i18n.dart';
+
 class PhoneLog {
   PhoneLog._();
 
@@ -254,7 +256,7 @@ class LogSender {
     if (!pcTakesLogs) {
       return (
         ok: false,
-        words: "Couldn't Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First.",
+        words: t("Couldn't Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First."),
         lines: 0,
         why: 'this SprigCast is too old for phone logs',
       );
@@ -271,19 +273,21 @@ class LogSender {
       await PhoneLog.clearScreenShare();
       return (
         ok: true,
-        words: 'Logs Sent to Your PC (${lines.length} ${lines.length == 1 ? 'Line' : 'Lines'})',
+        words: lines.length == 1
+            ? t('Logs Sent to Your PC (1 Line)')
+            : t('Logs Sent to Your PC ({0} Lines)', [lines.length]),
         lines: lines.length,
         why: '',
       );
     } on TimeoutException {
       return (
         ok: false,
-        words: "Couldn't Send: Your PC Didn't Answer. Check SprigCast Is Open.",
+        words: t("Couldn't Send: Your PC Didn't Answer. Check SprigCast Is Open."),
         lines: 0,
         why: "the PC didn't answer in ${wait.inSeconds} s",
       );
     } catch (e) {
-      return (ok: false, words: "Couldn't Send: $e", lines: 0, why: '$e');
+      return (ok: false, words: t("Couldn't Send: {0}", [e]), lines: 0, why: '$e');
     }
   }
 

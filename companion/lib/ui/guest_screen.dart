@@ -9,6 +9,7 @@ import '../guest/guest_call.dart';
 import 'scanner_error.dart';
 import 'form.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 class GuestScreen extends StatefulWidget {
   const GuestScreen({super.key, this.room, this.makeCall, this.camera = true});
@@ -73,7 +74,7 @@ class _GuestScreenState extends State<GuestScreen> {
   void _useLink(String text) {
     final room = guestRoom(text);
     if (room == null) {
-      setState(() => linkNote = "That isn't a SprigCast guest link. It looks like guest.slothbloom.com/g/…");
+      setState(() => linkNote = t("That isn't a SprigCast guest link. It looks like guest.slothbloom.com/g/…"));
       return;
     }
     _open(room);
@@ -94,7 +95,7 @@ class _GuestScreenState extends State<GuestScreen> {
         return;
       }
     }
-    setState(() => linkNote = "That code isn't a SprigCast guest link.");
+    setState(() => linkNote = t("That code isn't a SprigCast guest link."));
   }
 
   @override
@@ -119,7 +120,7 @@ class _GuestScreenState extends State<GuestScreen> {
         backgroundColor: Canopy.chrome,
         foregroundColor: Canopy.bright,
         title: Text(
-          'Join As A Guest',
+          t('Join As A Guest'),
           style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
         ),
       ),
@@ -140,8 +141,9 @@ class _GuestScreenState extends State<GuestScreen> {
 
   List<Widget> _askLink() => [
     Text(
-      "Paste the guest link the streamer sent you, or scan its code. Your camera and mic go straight to the "
-      "streamer's SprigCast.",
+      t(
+        "Paste the guest link the streamer sent you, or scan its code. Your camera and mic go straight to the streamer's SprigCast.",
+      ),
       style: TextStyle(color: Canopy.muted, fontSize: 16, height: 1.4),
     ),
     SizedBox(height: 14),
@@ -157,11 +159,11 @@ class _GuestScreenState extends State<GuestScreen> {
     Row(
       children: [
         Expanded(
-          child: CanopyButton.job(Canopy.apply, label: 'Paste', icon: Icons.content_paste_rounded, onTap: _paste),
+          child: CanopyButton.job(Canopy.apply, label: t('Paste'), icon: Icons.content_paste_rounded, onTap: _paste),
         ),
         SizedBox(width: 10),
         Expanded(
-          child: CanopyButton.job(Canopy.save, label: 'Next', onTap: () => _useLink(link.text)),
+          child: CanopyButton.job(Canopy.save, label: t('Next'), onTap: () => _useLink(link.text)),
         ),
       ],
     ),
@@ -181,7 +183,7 @@ class _GuestScreenState extends State<GuestScreen> {
       TextButton(
         onPressed: () => setState(() => scanning = !scanning),
         child: Text(
-          scanning ? 'Stop Scanning' : 'Scan A Code Instead',
+          scanning ? t('Stop Scanning') : t('Scan A Code Instead'),
           style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
         ),
       ),
@@ -232,7 +234,7 @@ class _GuestScreenState extends State<GuestScreen> {
                       padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(color: Canopy.live, borderRadius: BorderRadius.circular(999)),
                       child: Text(
-                        'ON WITH THE STREAMER',
+                        t('ON WITH THE STREAMER'),
                         style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
                       ),
                     ),
@@ -251,7 +253,7 @@ class _GuestScreenState extends State<GuestScreen> {
             SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Turn Your Phone Sideways For A Wide Picture',
+                t('Turn Your Phone Sideways For A Wide Picture'),
                 style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
               ),
             ),
@@ -263,8 +265,8 @@ class _GuestScreenState extends State<GuestScreen> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          Chip2(label: c.back ? 'Back Camera' : 'Front Camera', on: true, onTap: c.flip),
-          Chip2(label: c.mic ? 'Mic On' : 'Mic Off', on: c.mic, onTap: c.toggleMic),
+          Chip2(label: c.back ? t('Back Camera') : t('Front Camera'), on: true, onTap: c.flip),
+          Chip2(label: c.mic ? t('Mic On') : t('Mic Off'), on: c.mic, onTap: c.toggleMic),
         ],
       ),
       SizedBox(height: 12),
@@ -275,7 +277,7 @@ class _GuestScreenState extends State<GuestScreen> {
           maxLength: 40,
           textCapitalization: TextCapitalization.words,
           style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
-          decoration: _box('Your Name'),
+          decoration: _box(t('Your Name')),
         ),
         SizedBox(height: 6),
       ],
@@ -295,17 +297,17 @@ class _GuestScreenState extends State<GuestScreen> {
       ],
       SizedBox(height: 12),
       if (joined)
-        CanopyButton.job(Canopy.remove, label: 'Leave', big: true, onTap: c.leave)
+        CanopyButton.job(Canopy.remove, label: t('Leave'), big: true, onTap: c.leave)
       else
         CanopyButton.job(
           Canopy.save,
-          label: c.state == GuestState.idle ? 'Join' : 'Join Again',
+          label: c.state == GuestState.idle ? t('Join') : t('Join Again'),
           big: true,
           onTap: c.state == GuestState.starting ? null : () => c.join(name.text),
         ),
       SizedBox(height: 10),
       Text(
-        'One guest per link. The streamer sees and hears you; you watch their stream to see them.',
+        t('One guest per link. The streamer sees and hears you; you watch their stream to see them.'),
         textAlign: TextAlign.center,
         style: TextStyle(color: Canopy.muted, fontSize: 13.5),
       ),

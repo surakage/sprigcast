@@ -149,9 +149,9 @@ object DirectScreen {
                 if (running) {
                     // A single-app share ends when that app closes (many games close on Back)
                     val note = if (ChatBubble.singleApp) {
-                        "The shared app closed, so Android ended the share. Leave it with Home, not Back, to keep sharing."
+                        Tr.t("The shared app closed, so Android ended the share. Leave it with Home, not Back, to keep sharing.")
                     } else {
-                        "Android stopped the screen share."
+                        Tr.t("Android stopped the screen share.")
                     }
                     stop()
                     tell("ended", note, stopped = true)
@@ -280,7 +280,7 @@ object DirectScreen {
                 textSize = min(width, height) / 14f
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
             }
-            canvas.drawText("Screen paused", width / 2f, height / 2f, paint)
+            canvas.drawText(Tr.t("Screen paused"), width / 2f, height / 2f, paint)
             surface.unlockCanvasAndPost(canvas)
         } catch (e: Exception) {
             AppLog.w(TAG, "pause card: $e")
@@ -297,7 +297,7 @@ object DirectScreen {
     /** Lighter or back to normal; the note says why while it's lighter. */
     fun lighter(on: Boolean, why: String) {
         stepDown(on)
-        if (running && connected) tell("live", if (on) why else "Live in SprigCast")
+        if (running && connected) tell("live", if (on) why else Tr.t("Live in SprigCast"))
     }
 
     // Video ----------------------------------------------------------------------------------------------------
@@ -673,31 +673,31 @@ object DirectScreen {
                 } catch (e: StopSharing) {
                     if (running) {
                         main.post { stop() }
-                        tell("ended", e.message ?: "SprigCast stopped taking the screen.", forget = e.forget)
+                        tell("ended", e.message ?: Tr.t("SprigCast stopped taking the screen."), forget = e.forget)
                     }
                     return@Thread
                 } catch (e: InterruptedException) {
                     return@Thread
                 } catch (e: NobodyWatching) {
                     AppLog.i(TAG, "SprigCast isn't showing this leaf: waiting ${e.seconds} s")
-                    tell("waiting", "SprigCast isn't showing this leaf right now. Waiting…")
+                    tell("waiting", Tr.t("SprigCast isn't showing this leaf right now. Waiting…"))
                     tries = 0
                     wait = 1
                     try { Thread.sleep(e.seconds * 1000) } catch (_: InterruptedException) { return@Thread }
                     continue
                 } catch (e: Exception) {
                     AppLog.w(TAG, "link lost: $e")
-                    "Lost SprigCast. Trying again…"
+                    Tr.t("Lost SprigCast. Trying again…")
                 }
                 if (!running) return@Thread
                 if (connectedOnce) { tries = 0; connectedOnce = false }
                 // about a minute of no SprigCast: stop capturing the screen for nothing (was retrying forever)
                 if (++tries > 10) {
                     main.post { stop() }
-                    tell("ended", "SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again.")
+                    tell("ended", Tr.t("SprigCast hasn't answered for a minute, so sharing stopped. Tap Start to try again."))
                     return@Thread
                 }
-                tell("retrying", note ?: "Lost SprigCast. Trying again…")
+                tell("retrying", note ?: Tr.t("Lost SprigCast. Trying again…"))
                 try { Thread.sleep(wait * 1000) } catch (_: InterruptedException) { return@Thread }
                 wait = min(wait * 2, 8)
             }
@@ -723,8 +723,8 @@ object DirectScreen {
             val after = connection?.getHeaderField("Retry-After")?.trim()?.toLongOrNull() ?: 15
             throw NobodyWatching(after.coerceIn(5, 120))
         }
-        if (code == 401) throw StopSharing("SprigCast forgot this phone. Connect the leaf again.", forget = true)
-        if (code == 404) throw StopSharing("This leaf isn't in SprigCast anymore. Link it again.", forget = true)
+        if (code == 401) throw StopSharing(Tr.t("SprigCast forgot this phone. Connect the leaf again."), forget = true)
+        if (code == 404) throw StopSharing(Tr.t("This leaf isn't in SprigCast anymore. Link it again."), forget = true)
     }
 
     private fun send(url: String, key: String, fingerprint: String?) {
@@ -746,7 +746,7 @@ object DirectScreen {
             refused(code, connection)
             if (e is javax.net.ssl.SSLPeerUnverifiedException || e.cause is java.security.cert.CertificateException) {
                 // a new certificate: SprigCast was reinstalled or reset, so this link can't be trusted any more
-                throw StopSharing("This PC's camera link changed since you connected. Link the leaf again.", forget = true)
+                throw StopSharing(Tr.t("This PC's camera link changed since you connected. Link the leaf again."), forget = true)
             }
             throw e
         }

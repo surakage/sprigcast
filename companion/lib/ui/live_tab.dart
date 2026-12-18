@@ -16,6 +16,7 @@ import 'my_buttons.dart';
 import 'details_sheet.dart';
 import 'form.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 class LiveTab extends StatefulWidget {
   const LiveTab({super.key, required this.model});
@@ -37,11 +38,11 @@ class _LiveTabState extends State<LiveTab> {
       if (m.features.contains('stream.marker')) {
         final r = await m.client.ask('stream.marker');
         final where = ((r['where'] as List?) ?? const []).map((w) => '$w').toList();
-        final on = [if (where.contains('twitch')) 'Twitch', if (where.contains('recording')) 'the recording'];
-        _say(on.isEmpty ? 'Marked.' : 'Marked on ${on.join(' and ')}.');
+        final on = [if (where.contains('twitch')) 'Twitch', if (where.contains('recording')) t('the recording')];
+        _say(on.isEmpty ? t('Marked.') : t('Marked on {0}.', [on.join(t(' and '))]));
       } else {
         await m.client.ask('record.chapter');
-        _say('Marker added to the recording.');
+        _say(t('Marker added to the recording.'));
       }
     } catch (e) {
       _say('$e');
@@ -60,7 +61,7 @@ class _LiveTabState extends State<LiveTab> {
     } on ApiError catch (e) {
       if (e.code == 'doctor_warnings' && anyway != null && mounted) {
         final warnings = ((e.extra['warnings'] as List?) ?? []).map((w) => w is Map ? '${w['message'] ?? w}' : '$w');
-        final go = await _confirm('Before You Start', warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway);
+        final go = await _confirm(t('Before You Start'), warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway);
         if (go) {
           await m.client.ask(action, {...data, 'force': true}).catchError((Object e) {
             _say('$e');
@@ -88,7 +89,7 @@ class _LiveTabState extends State<LiveTab> {
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: Text(
-              'Cancel',
+              t('Cancel'),
               style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
             ),
           ),
@@ -109,18 +110,22 @@ class _LiveTabState extends State<LiveTab> {
   Future<void> _streamButton() async {
     HapticFeedback.lightImpact();
     if (m.live) {
-      if (await _confirm('End The Stream?', 'Every place goes offline.', 'End Stream')) await _run('stream.stop');
+      if (await _confirm(t('End The Stream?'), t('Every place goes offline.'), t('End Stream'))) {
+        await _run('stream.stop');
+      }
     } else {
-      await _run('stream.start', anyway: 'Go Live Anyway');
+      await _run('stream.start', anyway: t('Go Live Anyway'));
     }
   }
 
   Future<void> _recordButton() async {
     HapticFeedback.lightImpact();
     if (m.recording) {
-      if (await _confirm('Stop Recording?', 'The file is saved and closed.', 'Stop')) await _run('record.stop');
+      if (await _confirm(t('Stop Recording?'), t('The file is saved and closed.'), t('Stop'))) {
+        await _run('record.stop');
+      }
     } else {
-      await _run('record.start', anyway: 'Record Anyway');
+      await _run('record.start', anyway: t('Record Anyway'));
     }
   }
 
@@ -140,7 +145,7 @@ class _LiveTabState extends State<LiveTab> {
               IconPick<String>(
                 key: const Key('modePick'),
                 items: [
-                  ('pc', Icons.desktop_windows_rounded, 'My PC'),
+                  ('pc', Icons.desktop_windows_rounded, t('My PC')),
                   ('phone', bigScreen() ? Icons.tablet_rounded : Icons.smartphone_rounded, thisDevice()),
                 ],
                 value: goSetup.mode,
@@ -168,7 +173,7 @@ class _LiveTabState extends State<LiveTab> {
   }
 
   void _clip() => m.client.ask('clip.save').then((r) {
-    _say(r['clip'] == true ? 'Saving a clip.' : '${r['note'] ?? "Couldn't save a clip."}');
+    _say(r['clip'] == true ? t('Saving a clip.') : '${r['note'] ?? "Couldn't save a clip."}');
   }, onError: (Object e) => _say('$e'));
 
   /// Title, category and tags for Twitch, YouTube and Kick (user 2026-12-11: any time, not only in Go Live On Phone):
@@ -201,7 +206,7 @@ class _LiveTabState extends State<LiveTab> {
             ActionDisc.pearl(
               key: const Key('discRecord'),
               icon: m.recordPaused ? Icons.pause_rounded : Icons.fiber_manual_record_rounded,
-              label: m.recordPaused ? 'Paused' : 'Record',
+              label: m.recordPaused ? t('Paused') : t('Record'),
               iconColor: m.recordPaused ? Canopy.warn : const Color(0xFFE5343E),
               on: m.recording,
               onTap: ready ? _recordButton : null,
@@ -209,20 +214,20 @@ class _LiveTabState extends State<LiveTab> {
             ActionDisc(
               key: const Key('discClip'),
               icon: Icons.content_cut_rounded,
-              label: 'Clip',
+              label: t('Clip'),
               color: Canopy.clip.fill,
               onTap: connected ? _clip : null,
             ),
             ActionDisc.pearl(
               key: const Key('discMark'),
               icon: Icons.flag_rounded,
-              label: 'Mark',
+              label: t('Mark'),
               onTap: canMark ? _mark : null,
             ),
             ActionDisc(
               key: const Key('openDetails'),
               icon: Icons.info_outline_rounded,
-              label: 'Details',
+              label: t('Details'),
               color: Canopy.details,
               onTap: () => _details(connected),
             ),
@@ -253,7 +258,7 @@ class _LiveTabState extends State<LiveTab> {
                     children: [
                       Icon(Icons.sensors_off_rounded, size: 20, color: Canopy.muted),
                       SizedBox(width: 8),
-                      Text('Not Live', style: words),
+                      Text(t('Not Live'), style: words),
                     ],
                   )
                 : Wrap(
@@ -267,7 +272,7 @@ class _LiveTabState extends State<LiveTab> {
             Icon(Icons.speed_rounded, size: 20, color: dropped >= 1 ? Canopy.warn : Canopy.muted),
             SizedBox(width: 4),
             Text(
-              '${dropped.toStringAsFixed(1)}% dropped',
+              t('{0}% dropped', [dropped.toStringAsFixed(1)]),
               style: words.copyWith(color: dropped >= 1 ? Canopy.warn : Canopy.bright),
             ),
           ],
@@ -277,9 +282,9 @@ class _LiveTabState extends State<LiveTab> {
   }
 
   static String _stateWord(String state) => switch (state) {
-    'reconnecting' => 'Reconnecting',
-    'connecting' => 'Connecting',
-    'stopped' => 'Stopped',
+    'reconnecting' => t('Reconnecting'),
+    'connecting' => t('Connecting'),
+    'stopped' => t('Stopped'),
     'live' => 'Live',
     _ => state,
   };
@@ -288,7 +293,7 @@ class _LiveTabState extends State<LiveTab> {
     final hasBoth = m.blooms.any((b) => b.shapes.length > 1);
     final shown = m.blooms.where((b) => shape == 'both' || b.shapes.contains(shape)).toList();
     return Section(
-      title: 'Blooms',
+      title: t('Blooms'),
       actions: [
         if (hasBoth)
           SizedBox(
@@ -296,10 +301,10 @@ class _LiveTabState extends State<LiveTab> {
             child: IconPick<String>(
               key: const Key('shapePick'),
               words: false,
-              items: const [
-                ('both', Icons.dashboard_rounded, 'Both'),
-                ('horizontal', Icons.crop_landscape_rounded, 'Horizontal'),
-                ('vertical', Icons.crop_portrait_rounded, 'Vertical'),
+              items: [
+                ('both', Icons.dashboard_rounded, t('Both')),
+                ('horizontal', Icons.crop_landscape_rounded, t('Horizontal')),
+                ('vertical', Icons.crop_portrait_rounded, t('Vertical')),
               ],
               value: shape,
               onPick: (s) => setState(() => shape = s),
@@ -310,7 +315,7 @@ class _LiveTabState extends State<LiveTab> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (shown.isEmpty)
-            Text('No blooms yet.', style: TextStyle(color: Canopy.muted))
+            Text(t('No blooms yet.'), style: TextStyle(color: Canopy.muted))
           else
             GridView(
               shrinkWrap: true,
@@ -354,19 +359,19 @@ class _BloomTile extends StatelessWidget {
   final String? partly;
 
   String get _badge => partly != null
-      ? (partly == 'vertical' ? 'On Vertical' : 'On Horizontal')
+      ? (partly == 'vertical' ? t('On Vertical') : t('On Horizontal'))
       : bloom.shapes.length > 1
-      ? 'Both'
+      ? t('Both')
       : bloom.shapes.contains('vertical')
-      ? 'Vertical'
-      : 'Horizontal';
+      ? t('Vertical')
+      : t('Horizontal');
 
   @override
   Widget build(BuildContext context) {
     // Petal companion-ui-2: the name on top (two lines, never cut), then the picture spot and the badges. The bloom
     // showing uses the "where you are" pick.
     final ink = onAir ? Canopy.pickText : Canopy.bright;
-    final vertical = _badge == 'Vertical';
+    final vertical = _badge == t('Vertical');
     return Material(
       color: onAir ? Canopy.pick : Canopy.button,
       shape: RoundedRectangleBorder(
@@ -381,10 +386,10 @@ class _BloomTile extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) {
               final narrow = box.maxWidth < 140;
-              final badge = narrow && _badge == 'Horizontal'
-                  ? 'Horiz.'
-                  : narrow && _badge == 'On Horizontal'
-                  ? 'On Horiz.'
+              final badge = narrow && _badge == t('Horizontal')
+                  ? t('Horiz.')
+                  : narrow && _badge == t('On Horizontal')
+                  ? t('On Horiz.')
                   : _badge;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -416,7 +421,9 @@ class _BloomTile extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
                             if (onAir && live) ...[
-                              _Badge(text: 'On Air', fill: Canopy.live, ink: Colors.white),
+                              Flexible(
+                                child: _Badge(text: t('On Air'), fill: Canopy.live, ink: Colors.white),
+                              ),
                               SizedBox(width: 4),
                             ],
                             Flexible(

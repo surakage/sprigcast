@@ -19,6 +19,7 @@ import 'chat_bubble.dart';
 import 'action_disc.dart';
 import 'theme.dart';
 import '../log.dart';
+import '../i18n.dart';
 
 class CameraTab extends StatefulWidget {
   const CameraTab({super.key, required this.model, this.screen = false, this.keeper, this.bubble});
@@ -66,9 +67,9 @@ class _CameraTabState extends State<CameraTab> {
       final hint = wifiHint = w == null
           ? null
           : rssi != 0 && rssi < -70
-          ? 'Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.'
+          ? t('Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.')
           : ghz > 2 && ghz < 3
-          ? 'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.'
+          ? t('Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.')
           : null;
       if (mounted && hint != null) setState(() {});
     } catch (_) {}
@@ -117,7 +118,7 @@ class _CameraTabState extends State<CameraTab> {
         key: '${got['key']}',
         fingerprint: RegExp(r'^[0-9a-f]{64}$').hasMatch(fp) ? fp : null, // pinned from the start (newer PCs)
       );
-      if (!isHomeAddress(l.url.host)) throw ApiError('failed', 'SprigCast has no home network address right now.');
+      if (!isHomeAddress(l.url.host)) throw ApiError('failed', t('SprigCast has no home network address right now.'));
       await keeper.save(l);
       _use(l);
     } on ApiError catch (e) {
@@ -147,7 +148,7 @@ class _CameraTabState extends State<CameraTab> {
     final l = CameraLink.fromQr(text);
     setState(() {
       scanned = l;
-      note = l == null ? "That isn't a Phone Camera leaf's code." : 'Now type the 6-digit code under it.';
+      note = l == null ? t("That isn't a Phone Camera leaf's code.") : t('Now type the 6-digit code under it.');
     });
   }
 
@@ -202,7 +203,7 @@ class _CameraTabState extends State<CameraTab> {
                               Icon(Icons.smartphone_rounded, size: 64, color: Canopy.muted),
                               const SizedBox(height: 10),
                               Text(
-                                sending ? 'Your screen is going to SprigCast' : 'Your phone screen',
+                                sending ? t('Your screen is going to SprigCast') : t('Your phone screen'),
                                 style: TextStyle(color: Canopy.muted, fontSize: 16),
                               ),
                             ],
@@ -231,7 +232,7 @@ class _CameraTabState extends State<CameraTab> {
                           objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                         )
                       : Center(
-                          child: Text('Camera preview', style: TextStyle(color: Canopy.muted, fontSize: 16)),
+                          child: Text(t('Camera preview'), style: TextStyle(color: Canopy.muted, fontSize: 16)),
                         ),
                 ),
                 if (s.paused)
@@ -242,7 +243,7 @@ class _CameraTabState extends State<CameraTab> {
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Text(
-                            'Paused. SprigCast shows a paused picture and hears nothing.',
+                            t('Paused. SprigCast shows a paused picture and hears nothing.'),
                             textAlign: TextAlign.center,
                             style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
                           ),
@@ -278,7 +279,9 @@ class _CameraTabState extends State<CameraTab> {
                     ? Icons.stop_rounded
                     : (s.state == Sending.failed ? Icons.replay_rounded : Icons.play_arrow_rounded),
                 // after a share that ended on its own (Wi-Fi, PC gone, Android stopped it): one tap starts it again
-                label: sending ? 'Stop' : (s.state == Sending.failed ? 'Again' : (screen ? 'Share' : 'Start')),
+                label: sending
+                    ? t('Stop')
+                    : (s.state == Sending.failed ? t('Again') : (screen ? t('Share') : t('Start'))),
                 color: sending ? Canopy.remove.fill : Canopy.save.fill,
                 iconColor: sending ? Canopy.remove.ink : Canopy.save.ink,
                 size: 62,
@@ -288,7 +291,7 @@ class _CameraTabState extends State<CameraTab> {
                 ActionDisc(
                   key: const Key('shareFlip'),
                   icon: Icons.cameraswitch_rounded,
-                  label: s.back ? 'Back' : 'Front',
+                  label: s.back ? t('Back|camera') : t('Front|camera'),
                   color: Canopy.camera,
                   onTap: s.flip,
                 ),
@@ -298,7 +301,7 @@ class _CameraTabState extends State<CameraTab> {
                   icon: screen
                       ? (s.mic ? Icons.volume_up_rounded : Icons.volume_off_rounded)
                       : (s.mic ? Icons.mic_rounded : Icons.mic_off_rounded),
-                  label: screen ? (s.mic ? 'Sound On' : 'Sound Off') : (s.mic ? 'Mic On' : 'Mic Off'),
+                  label: screen ? (s.mic ? t('Sound On') : t('Sound Off')) : (s.mic ? t('Mic On') : t('Mic Off')),
                   iconColor: s.mic ? Canopy.save.edge : Canopy.remove.fill,
                   // picked before the share starts (mute while sharing is on the sound meter)
                   onTap: sending ? null : () => setState(() => s.mic = !s.mic),
@@ -307,7 +310,7 @@ class _CameraTabState extends State<CameraTab> {
                 ActionDisc(
                   key: const Key('shareQuiet'),
                   icon: slot.hidePopups ? Icons.notifications_off_rounded : Icons.notifications_rounded,
-                  label: slot.hidePopups ? 'Pop-ups Off' : 'Pop-ups On',
+                  label: slot.hidePopups ? t('Pop-ups Off') : t('Pop-ups On'),
                   color: slot.hidePopups ? Canopy.apply.fill : Canopy.button,
                   iconColor: slot.hidePopups ? Canopy.apply.ink : Canopy.bright,
                   onTap: () => slot.setHidePopups(!slot.hidePopups),
@@ -317,7 +320,7 @@ class _CameraTabState extends State<CameraTab> {
                 ActionDisc(
                   key: const Key('sharePause'),
                   icon: s.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                  label: s.paused ? 'Resume' : 'Pause',
+                  label: s.paused ? t('Resume') : t('Pause'),
                   color: s.paused ? Canopy.save.fill : Canopy.standBy,
                   iconColor: s.paused ? Canopy.save.ink : Colors.white,
                   onTap: () => s.pause(!s.paused),
@@ -340,7 +343,7 @@ class _CameraTabState extends State<CameraTab> {
               : Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: SoundMeter(
-                    label: screen ? 'Phone Sound' : 'Mic',
+                    label: screen ? t('Phone Sound') : t('Mic'),
                     icon: screen ? Icons.volume_up_rounded : Icons.mic_rounded,
                     mutedIcon: screen ? Icons.volume_off_rounded : Icons.mic_off_rounded,
                     level: level,
@@ -352,11 +355,11 @@ class _CameraTabState extends State<CameraTab> {
         const SizedBox(height: 10),
         Text(
           screen && s.phoneSound == false && sending && s.mic
-              ? "${s.note}\nPhone sound didn't start (it needs Android 10 or later)."
+              ? t("{0}\nPhone sound didn't start (it needs Android 10 or later).", [s.note])
               : s.paused
-              ? 'Paused. Tap Resume when you are ready.'
-              : s.state == Sending.live && s.note == 'Live in SprigCast' && time != null
-              ? 'Live in SprigCast for $time'
+              ? t('Paused. Tap Resume when you are ready.')
+              : s.state == Sending.live && s.note == t('Live in SprigCast') && time != null
+              ? t('Live in SprigCast for {0}', [time])
               : s.note,
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -372,7 +375,7 @@ class _CameraTabState extends State<CameraTab> {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'Phone speaker is muted while you share. Your volume comes back when you stop.',
+              t('Phone speaker is muted while you share. Your volume comes back when you stop.'),
               textAlign: TextAlign.center,
               style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
             ),
@@ -380,8 +383,9 @@ class _CameraTabState extends State<CameraTab> {
         if (s.direct && s.state == Sending.live) ...[
           const SizedBox(height: 6),
           Text(
-            'You can leave the app now. Your screen keeps going to SprigCast. '
-            'Stop from the red bar, Control Center, or here.',
+            t(
+              'You can leave the app now. Your screen keeps going to SprigCast. Stop from the red bar, Control Center, or here.',
+            ),
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
           ),
@@ -402,11 +406,15 @@ class _CameraTabState extends State<CameraTab> {
                 // (said "comes in a later build" before every share: only an older SprigCast without the direct
                 // share really goes without sound)
                 ? (s.direct || !sending
-                      ? "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. "
-                            "Apple Music can't be shared."
-                      : 'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at '
-                            'the top of your iPhone.')
-                : "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
+                      ? t(
+                          "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can't be shared.",
+                        )
+                      : t(
+                          'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at the top of your iPhone.',
+                        ))
+                : t(
+                    "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
+                  ),
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontSize: 13.5),
           ),
@@ -415,7 +423,7 @@ class _CameraTabState extends State<CameraTab> {
         TextButton(
           onPressed: _forget,
           child: Text(
-            'Use Another Leaf',
+            t('Use Another Leaf'),
             style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
           ),
         ),
@@ -474,13 +482,13 @@ class _CameraTabState extends State<CameraTab> {
           const SizedBox(height: 12),
         ],
         Section(
-          title: screen ? 'Pick a Screen Leaf' : 'Pick a Camera Leaf',
+          title: screen ? t('Pick a Screen Leaf') : t('Pick a Camera Leaf'),
           child: Text(
             !screen
-                ? 'Add a Phone Camera leaf in SprigCast.'
+                ? t('Add a Phone Camera leaf in SprigCast.')
                 : kinds
-                ? 'Add a Phone Screen (Wi-Fi) leaf in SprigCast.'
-                : 'Add a Phone Camera leaf named Phone Screen in SprigCast.',
+                ? t('Add a Phone Screen (Wi-Fi) leaf in SprigCast.')
+                : t('Add a Phone Camera leaf named Phone Screen in SprigCast.'),
             style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35),
           ),
         ),
@@ -491,15 +499,15 @@ class _CameraTabState extends State<CameraTab> {
             builder: (context, snap) {
               final cameras = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
               return Section(
-                title: screen ? 'Screen Leaves' : 'Camera Leaves',
+                title: screen ? t('Screen Leaves') : t('Camera Leaves'),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (snap.connectionState != ConnectionState.done)
-                      Text('Looking…', style: TextStyle(color: Canopy.muted))
+                      Text(t('Looking…'), style: TextStyle(color: Canopy.muted))
                     else if (cameras.isEmpty)
                       Text(
-                        screen ? 'No Phone Screen leaf yet.' : 'No Phone Camera leaf yet.',
+                        screen ? t('No Phone Screen leaf yet.') : t('No Phone Camera leaf yet.'),
                         style: TextStyle(color: Canopy.muted),
                       )
                     else
@@ -517,7 +525,11 @@ class _CameraTabState extends State<CameraTab> {
                         ),
                     if (snap.connectionState == ConnectionState.done) ...[
                       const SizedBox(height: 4),
-                      CanopyButton.job(Canopy.apply, label: 'Look Again', onTap: () => setState(() => listed = null)),
+                      CanopyButton.job(
+                        Canopy.apply,
+                        label: t('Look Again'),
+                        onTap: () => setState(() => listed = null),
+                      ),
                     ],
                   ],
                 ),
@@ -526,12 +538,12 @@ class _CameraTabState extends State<CameraTab> {
           )
         else
           Section(
-            title: 'Scan The Leaf',
-            note: 'its pop-up shows the code',
+            title: t('Scan The Leaf'),
+            note: t('its pop-up shows the code'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                CanopyButton(label: scanned == null ? 'Scan Its QR Code' : 'Scanned. Scan Again?', onTap: _scan),
+                CanopyButton(label: scanned == null ? t('Scan Its QR Code') : t('Scanned. Scan Again?'), onTap: _scan),
                 if (scanned != null) ...[
                   const SizedBox(height: 10),
                   TextField(
@@ -541,7 +553,7 @@ class _CameraTabState extends State<CameraTab> {
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     style: TextStyle(color: Canopy.bright, fontSize: 19, fontWeight: FontWeight.w800),
                     decoration: InputDecoration(
-                      hintText: '6-digit code',
+                      hintText: t('6-digit code'),
                       counterText: '',
                       filled: true,
                       fillColor: Canopy.chrome,
@@ -552,7 +564,7 @@ class _CameraTabState extends State<CameraTab> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  CanopyButton.job(Canopy.save, label: 'Connect', onTap: _pair),
+                  CanopyButton.job(Canopy.save, label: t('Connect'), onTap: _pair),
                 ],
               ],
             ),
@@ -651,13 +663,13 @@ class _LeafRow extends StatelessWidget {
                         child: Row(
                           children: [
                             if (onAir) ...[
-                              const OnAirPill(label: 'On Air', filled: true, small: true),
+                              OnAirPill(label: t('On Air'), filled: true, small: true),
                               SizedBox(width: 6),
                             ],
                             if (bloom.isNotEmpty)
                               Flexible(
                                 child: Text(
-                                  'In $bloom',
+                                  t('In {0}', [bloom]),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),

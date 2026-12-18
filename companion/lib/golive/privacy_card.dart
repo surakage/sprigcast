@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import '../i18n.dart';
+
 /// What viewers see during Privacy Lock, and while the streamer is in another app (user 2026-12-15: "make it clear
 /// its not a broken stream but currently locked for privacy reason while still being funny"). Every card has a big
 /// plain title, a status line that is always there ("Stream Is Fine · Back Soon" and the true mic state), and one
@@ -22,40 +24,40 @@ const privacyStyles = [
   'backstage',
   'witness',
 ];
-const privacyNames = {
-  'padlock': 'Cool Padlock',
-  'dnd': 'Do Not Disturb',
-  'curtain': 'Curtain Closed',
-  'secret': 'Top Secret',
-  'vault': 'The Vault',
-  'undercover': 'Undercover Plant',
-  'sloth': 'Sloth Security',
-  'censored': 'Censored',
-  'backstage': 'Backstage',
-  'witness': 'Witness Protection',
+Map<String, String> get privacyNames => {
+  'padlock': t('Cool Padlock'),
+  'dnd': t('Do Not Disturb'),
+  'curtain': t('Curtain Closed'),
+  'secret': t('Top Secret'),
+  'vault': t('The Vault'),
+  'undercover': t('Undercover Plant'),
+  'sloth': t('Sloth Security'),
+  'censored': t('Censored'),
+  'backstage': t('Backstage'),
+  'witness': t('Witness Protection'),
 };
 
-const privacyJokes = [
-  "Nothing's broken. We're just being mysterious.",
-  'This part is above your clearance level.',
-  'The camera signed an NDA.',
-  'Some things are between us and the houseplants.',
-  "Stream's fine. Secrets are happening.",
-  'Our lawyer is a fern, and it said no peeking.',
-  "Protecting someone's privacy. Possibly a sandwich's.",
-  'The camera is in a top secret meeting.',
-  'Classified. Snacks may be involved.',
+List<String> get privacyJokes => [
+  t("Nothing's broken. We're just being mysterious."),
+  t('This part is above your clearance level.'),
+  t('The camera signed an NDA.'),
+  t('Some things are between us and the houseplants.'),
+  t("Stream's fine. Secrets are happening."),
+  t('Our lawyer is a fern, and it said no peeking.'),
+  t("Protecting someone's privacy. Possibly a sandwich's."),
+  t('The camera is in a top secret meeting.'),
+  t('Classified. Snacks may be involved.'),
   // user 2026-12-15: "add a few more for more variations and humor"
-  'Security is on it. Security is a sloth.',
-  'You saw nothing. Good job.',
-  'This scene was cut for being too classified.',
-  "Even we don't know what's behind this card.",
-  'Please enjoy this very professional rectangle.',
-  'Privacy mode: because the internet never forgets.',
-  'The plant in the trench coat will take your questions.',
-  'Authorized plants only beyond this point.',
-  'We blurred it, then hid the blur.',
-  'Nothing to see here, and we worked hard on that.',
+  t('Security is on it. Security is a sloth.'),
+  t('You saw nothing. Good job.'),
+  t('This scene was cut for being too classified.'),
+  t("Even we don't know what's behind this card."),
+  t('Please enjoy this very professional rectangle.'),
+  t('Privacy mode: because the internet never forgets.'),
+  t('The plant in the trench coat will take your questions.'),
+  t('Authorized plants only beyond this point.'),
+  t('We blurred it, then hid the blur.'),
+  t('Nothing to see here, and we worked hard on that.'),
 ];
 
 final _random = math.Random();
@@ -77,15 +79,15 @@ String nextPrivacyJoke({String last = ''}) {
 /// Its own art (signal bars with one left), not the privacy pictures: nothing on it hints at a privacy break.
 const deadZoneStyles = ['signal', 'signalNight'];
 
-const deadZoneJokes = [
-  'The signal took a scenic detour.',
-  'Somewhere between two cell towers.',
-  'Driving through a no-bars zone. Hang tight.',
-  'Even the sloth is faster than this signal.',
-  'Reception went exploring. It will be back.',
-  'Back as soon as the bars are.',
-  'The internet is catching its breath.',
-  'Tunnel, hill, or a very thick tree. Nearly through.',
+List<String> get deadZoneJokes => [
+  t('The signal took a scenic detour.'),
+  t('Somewhere between two cell towers.'),
+  t('Driving through a no-bars zone. Hang tight.'),
+  t('Even the sloth is faster than this signal.'),
+  t('Reception went exploring. It will be back.'),
+  t('Back as soon as the bars are.'),
+  t('The internet is catching its breath.'),
+  t('Tunnel, hill, or a very thick tree. Nearly through.'),
 ];
 
 /// A dead zone joke that isn't [last].
@@ -101,11 +103,11 @@ String nextDeadZoneJoke({String last = ''}) {
   required bool micOn,
   bool deadZone = false,
 }) => deadZone
-    ? ('LOST SIGNAL', 'On The Move · Back Soon', 'Stream Still On')
+    ? (t('LOST SIGNAL'), t('On The Move · Back Soon'), t('Stream Still On'))
     : (
-        locked ? 'PRIVACY LOCK ON' : 'PRIVACY BREAK',
-        'Stream Is Fine · Back Soon',
-        locked || !micOn ? 'Mic Is Off' : 'You Can Still Hear Us',
+        locked ? t('PRIVACY LOCK ON') : t('PRIVACY BREAK'),
+        t('Stream Is Fine · Back Soon'),
+        locked || !micOn ? t('Mic Is Off') : t('You Can Still Hear Us'),
       );
 
 Future<ui.Image> paintPrivacy(
@@ -416,7 +418,7 @@ void _doorSign(Canvas c, Rect r) {
   );
   c.drawRRect(RRect.fromRectAndRadius(sign, Radius.circular(u * 0.05)), _p(const Color(0xffd6424a)));
   c.drawCircle(Offset(sign.center.dx, sign.top + u * 0.09), u * 0.055, _p(const Color(0xff8a5a34)));
-  final words = ['DO NOT', 'DISTURB'];
+  final words = [t('DO NOT'), t('DISTURB')];
   final size = _fit(words, FontWeight.w900, u * 0.11, sign.width * 0.86);
   var y = sign.top + u * 0.22;
   for (final t in words) {
@@ -473,11 +475,11 @@ void _curtainSign(Canvas c, Rect r) {
     RRect.fromRectAndRadius(board.deflate(u * 0.025), Radius.circular(u * 0.05)),
     _stroke(const Color(0xffd9a02e), u * 0.015),
   );
-  final words = ['INTERMISSION'];
+  final words = [t('INTERMISSION')];
   final size = _fit(words, FontWeight.w900, u * 0.13, board.width * 0.84);
   final tp = _text(words[0], FontWeight.w900, size, const Color(0xff8e1b2c));
   tp.paint(c, Offset(board.center.dx - tp.width / 2, board.center.dy - tp.height * 0.75));
-  final sub = _text('The show goes on soon', FontWeight.w700, size * 0.55, const Color(0xff6b4528));
+  final sub = _text(t('The show goes on soon'), FontWeight.w700, size * 0.55, const Color(0xff6b4528));
   sub.paint(c, Offset(board.center.dx - sub.width / 2, board.center.dy + tp.height * 0.2));
 }
 
@@ -504,7 +506,7 @@ void _folder(Canvas c, Rect r) {
   c.save();
   c.translate(front.center.dx, front.center.dy);
   c.rotate(-10 * math.pi / 180);
-  final words = ['TOP SECRET'];
+  final words = [t('TOP SECRET')];
   final size = _fit(words, FontWeight.w900, u * 0.13, front.width * 0.74);
   final tp = _text(words[0], FontWeight.w900, size, const Color(0xffc8303a));
   final box = Rect.fromCenter(center: Offset.zero, width: tp.width + size * 0.8, height: tp.height + size * 0.35);
@@ -754,7 +756,7 @@ void _backstage(Canvas c, Rect r) {
     RRect.fromRectAndRadius(sign.deflate(u * 0.02), Radius.circular(u * 0.03)),
     _stroke(const Color(0xffd9a02e), u * 0.012),
   );
-  final words = ['AUTHORIZED', 'PLANTS ONLY'];
+  final words = [t('AUTHORIZED'), t('PLANTS ONLY')];
   final size = _fit(words, FontWeight.w900, u * 0.1, sign.width * 0.84);
   var y = sign.top + (sign.height - size * 2.3) / 2;
   for (final w in words) {
@@ -838,7 +840,7 @@ void _witness(Canvas c, Rect r) {
     );
   }
   c.drawRRect(RRect.fromRectAndRadius(glass, Radius.circular(u * 0.04)), _stroke(const Color(0xff5d6f82), u * 0.025));
-  final tag = _text('IDENTITY HIDDEN', FontWeight.w900, u * 0.065, const Color(0xffffffff));
+  final tag = _text(t('IDENTITY HIDDEN'), FontWeight.w900, u * 0.065, const Color(0xffffffff));
   final box = Rect.fromCenter(
     center: Offset(cx, glass.bottom + u * 0.06),
     width: tag.width + u * 0.08,
@@ -886,7 +888,7 @@ void _words(Canvas c, Rect r, _Look look, String title, String status, String mi
   final chip = Rect.fromCenter(center: Offset(r.center.dx, y + h3 / 2), width: micText.width + f3 * 1.4, height: h3);
   c.drawRRect(
     RRect.fromRectAndRadius(chip, Radius.circular(h3 / 2)),
-    _p(mic == 'Mic Is Off' ? const Color(0xcc0b0f14) : look.chip),
+    _p(mic == t('Mic Is Off') ? const Color(0xcc0b0f14) : look.chip),
   );
   micText.paint(c, Offset(chip.center.dx - micText.width / 2, chip.center.dy - micText.height / 2));
   y += h3;

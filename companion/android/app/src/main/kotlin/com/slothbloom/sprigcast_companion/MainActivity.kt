@@ -20,7 +20,7 @@ class MainActivity : FlutterActivity() {
         ReadAloud.attach(applicationContext, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/readAloud"))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/signIn").setMethodCallHandler { call, result ->
             when (call.method) {
-                "start" -> { SignInService.start(applicationContext, call.argument<String>("place") ?: "Your Account"); result.success(true) }
+                "start" -> { SignInService.start(applicationContext, call.argument<String>("place") ?: Tr.t("Your Account")); result.success(true) }
                 "stop" -> { SignInService.stop(applicationContext); result.success(true) }
                 // done: the app back over the sign-in page (CLEAR_TOP drops the Custom Tab above it in this task)
                 "front" -> {
@@ -214,7 +214,7 @@ class MainActivity : FlutterActivity() {
                     ShareService.withScreen = true
                     ShareService.withCamera = false
                     ShareService.withMic = false
-                    ShareService.title = "Sharing Your Screen"
+                    ShareService.title = Tr.t("Sharing Your Screen")
                     ShareService.start(applicationContext) { result.success(it) }
                 }
                 "update" -> {
@@ -281,8 +281,8 @@ class MainActivity : FlutterActivity() {
                     ShareService.withScreen = false
                     ShareService.withCamera = cam
                     ShareService.withMic = mic
-                    ShareService.title = "Live From Your Phone"
-                    ShareService.line = "Starting…"
+                    ShareService.title = Tr.t("Live From Your Phone")
+                    ShareService.line = Tr.t("Starting…")
                     ShareService.sound = false
                     ShareService.start(applicationContext) { ok ->
                         AppLog.i("SprigCastLive", "live: service ready before the share picker: $ok")
@@ -293,19 +293,19 @@ class MainActivity : FlutterActivity() {
                     val source = call.argument<String>("source") ?: "camera"
                     val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                     if (source != "screen" && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                        result.error("camera", "The camera isn't allowed for SprigCast Companion.", null)
+                        result.error("camera", Tr.t("The camera isn't allowed for SprigCast Companion."), null)
                         return@setMethodCallHandler
                     }
                     ShareService.withScreen = source != "camera" && source != "cameras"
                     ShareService.withCamera = source != "screen"
                     ShareService.withMic = mic
-                    ShareService.title = "Live From Your Phone"
-                    ShareService.line = call.argument<String>("line") ?: "Live"
+                    ShareService.title = Tr.t("Live From Your Phone")
+                    ShareService.line = call.argument<String>("line") ?: Tr.t("Live")
                     ShareService.liveSince = System.currentTimeMillis()
                     ShareService.sound = false
                     ShareService.start(applicationContext) { ok ->
                         if (!ok) {
-                            result.error("service", "Android didn't let the stream run. Try again.", null)
+                            result.error("service", Tr.t("Android didn't let the stream run. Try again."), null)
                             return@start
                         }
                         val engine = flutterEngine
@@ -326,7 +326,7 @@ class MainActivity : FlutterActivity() {
                             result.success(mapOf("textureId" to id, "faceOverlay" to PhoneLive.faceOverlay))
                         } catch (e: Exception) {
                             ShareService.stop(applicationContext)
-                            result.error("start", e.message ?: "The stream didn't start.", null)
+                            result.error("start", e.message ?: Tr.t("The stream didn't start."), null)
                         }
                     }
                 }
@@ -424,7 +424,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            result.error("camera", "The camera isn't allowed for SprigCast Companion.", null)
+            result.error("camera", Tr.t("The camera isn't allowed for SprigCast Companion."), null)
             return
         }
         val engine = flutterEngine
@@ -474,6 +474,10 @@ class MainActivity : FlutterActivity() {
         }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "language" -> {
+                    Tr.set(applicationContext, call.argument<String>("code") ?: "en")
+                    result.success(null)
+                }
                 "battery" -> {
                     PhoneWatch.battery(applicationContext, call.argument<Boolean>("on") == true)
                     result.success(null)

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
 import 'package:sprigcast_companion/ui/menu_sheet.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -20,6 +21,76 @@ void main() {
   setUpAll(() async {
     FlutterSecureStorage.setMockInitialValues({});
     await loadFonts();
+  });
+
+  // Language (user 2026-12-18): the phone's own by default; a pick changes the words at once and is kept
+  testWidgets('Language picks Español and the menu speaks it at once', (tester) async {
+    tester.view.physicalSize = const Size(320, 568) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(() {
+      langPick = 'system';
+      appLang.value = 'en';
+    });
+    Canopy.use(true);
+    final model = CompanionModel(
+      SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: FakeSprigCast().connect),
+    );
+    final shots = Platform.environment['SHOTS'];
+    Future<void> shot(String what) async {
+      if (shots == null) return;
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+      await tester.runAsync(() async {
+        final png = await (await boundary.toImage(pixelRatio: 2)).toByteData(format: ui.ImageByteFormat.png);
+        await File('$shots/$what.png').writeAsBytes(png!.buffer.asUint8List());
+      });
+    }
+
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('shot'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: Canopy.theme(),
+          builder: fitTextToScreen,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: TextButton(onPressed: () => showMenuSheet(context, model, () {}), child: const Text('open')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('menuLanguage')));
+    await tester.pumpAndSettle();
+    expect(find.text("Phone's Language"), findsOneWidget);
+    await shot('menu-language-en');
+    await tester.tap(find.byKey(const Key('menuLanguage')));
+    await tester.pumpAndSettle();
+    for (final k in ['system', 'en', 'es', 'fr']) {
+      expect(find.byKey(Key('lang_$k')), findsOneWidget);
+    }
+    await shot('menu-language-sheet');
+    await tester.tap(find.byKey(const Key('lang_es')));
+    await tester.pumpAndSettle();
+    expect(appLang.value, 'es');
+    expect(langPick, 'es');
+    expect(find.text('Idioma'), findsOneWidget);
+    expect(find.text('Olvidar PC'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await shot('menu-language-es');
+    await tester.tap(find.byKey(const Key('menuLanguage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('lang_fr')));
+    await tester.pumpAndSettle();
+    expect(find.text('Langue'), findsOneWidget);
+    expect(find.text('Oublier PC'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await shot('menu-language-fr');
   });
 
   for (final (name, size) in [('iphone-se', const Size(320, 568)), ('s25', const Size(412, 892))]) {

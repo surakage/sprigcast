@@ -15,6 +15,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../log.dart';
+import '../i18n.dart';
 
 /// The only place a guest link may point (the app never joins another server).
 const guestHost = 'guest.slothbloom.com';
@@ -35,19 +36,19 @@ String? guestRoom(String text) {
 enum GuestState { idle, starting, waiting, connecting, live, failed, ended }
 
 /// A call that was on dropped and is trying again (up to 30 s).
-const guestTryingAgain = 'Lost the link for a moment. Trying again…';
-const guestFailed = "Couldn't connect: this network blocks direct calls.";
-const guestTips = [
-  'Try another network, like home Wi-Fi instead of work or school.',
-  'Turn off any VPN.',
-  "Use your phone's hotspot.",
+String get guestTryingAgain => t('Lost the link for a moment. Trying again…');
+String get guestFailed => t("Couldn't connect: this network blocks direct calls.");
+List<String> get guestTips => [
+  t('Try another network, like home Wi-Fi instead of work or school.'),
+  t('Turn off any VPN.'),
+  t("Use your phone's hotspot."),
 ];
 
 /// User 2026-12-14: on the same Wi-Fi as the streamer's PC the blocked-network tips fit nothing. The PC's page hides
 /// its home address (a ".local" name this phone can't look up), so the call has to go out and back in through the
 /// router, which many home routers don't allow. Seen as: our public address is the PC's public address.
-const guestSameWifi = "Couldn't connect to the streamer's PC from the same Wi-Fi.";
-const guestSameWifiTips = ['Switch this phone to mobile data and tap Join again.'];
+String get guestSameWifi => t("Couldn't connect to the streamer's PC from the same Wi-Fi.");
+List<String> get guestSameWifiTips => [t('Switch this phone to mobile data and tap Join again.')];
 
 /// What a candidate line says, for counting (types only: addresses never leave this file or reach the log).
 @visibleForTesting
@@ -89,7 +90,7 @@ class GuestCall extends ChangeNotifier {
   final MediaMaker _media;
 
   GuestState state = GuestState.idle;
-  String note = 'Not joined yet.';
+  String note = t('Not joined yet.');
   bool back = false; // front camera first: a guest shows their face
   bool mic = true;
   bool tips = false; // show the network tips (a blocked network)
@@ -150,7 +151,7 @@ class GuestCall extends ChangeNotifier {
       return true;
     } catch (e) {
       debugPrint('GuestCall: no camera or mic: $e');
-      _set(GuestState.failed, 'The camera or mic didn\'t start. Allow both for SprigCast Companion and try again.');
+      _set(GuestState.failed, t('The camera or mic didn\'t start. Allow both for SprigCast Companion and try again.'));
       return false;
     }
   }
@@ -163,7 +164,7 @@ class GuestCall extends ChangeNotifier {
     _lostAt = null;
     _tries = 0;
     _name = name.trim();
-    _set(GuestState.starting, 'Starting…');
+    _set(GuestState.starting, t('Starting…'));
     PhoneLog.add('guest: joining a link');
     if (!await preview()) {
       PhoneLog.add('guest: camera or mic did not start');
@@ -176,7 +177,7 @@ class GuestCall extends ChangeNotifier {
     WakelockPlus.enable().catchError((_) {});
     final ws = _socket(Uri.parse('wss://$guestHost/v1/room/$room?role=guest'));
     _ws = ws;
-    if (!retrying) _set(GuestState.waiting, 'Waiting for the streamer…');
+    if (!retrying) _set(GuestState.waiting, t('Waiting for the streamer…'));
     _sub = ws.stream.listen(
       (m) => _message(m),
       onDone: () {
@@ -217,7 +218,7 @@ class GuestCall extends ChangeNotifier {
       PhoneLog.add('guest: gave up trying again after ${gone ~/ 1000} s ($_tries tries)');
       _done = true;
       _lostAt = null;
-      _set(GuestState.ended, 'Lost the link to the streamer. Tap Join to try again.');
+      _set(GuestState.ended, t('Lost the link to the streamer. Tap Join to try again.'));
       return;
     }
     final wait = [1, 2, 4, 8][_tries.clamp(0, 3)] * 1000;
@@ -259,12 +260,12 @@ class GuestCall extends ChangeNotifier {
         PhoneLog.add('guest: link said ${data['type']}');
         _done = true;
         _drop();
-        _set(GuestState.ended, _sentence('${data['why'] ?? 'This guest link has ended.'}'));
+        _set(GuestState.ended, _sentence('${data['why'] ?? t('This guest link has ended.')}'));
       case 'left':
         PhoneLog.add('guest: the streamer\'s page left');
         _back();
         await _closePeer();
-        _set(GuestState.waiting, 'The streamer stepped away. Waiting for them…');
+        _set(GuestState.waiting, t('The streamer stepped away. Waiting for them…'));
       case 'ready':
         PhoneLog.add('guest: streamer\'s page is here, calling');
         _stun = '${data['stun'] ?? _stun}';
@@ -297,7 +298,7 @@ class GuestCall extends ChangeNotifier {
 
   Future<void> _offer(String stun) async {
     await _closePeer();
-    _set(GuestState.connecting, retrying ? guestTryingAgain : 'Connecting…');
+    _set(GuestState.connecting, retrying ? guestTryingAgain : t('Connecting…'));
     final pc = await _peer({
       'iceServers': [
         {'urls': stun},
@@ -335,7 +336,7 @@ class GuestCall extends ChangeNotifier {
             'guest: on; phone sent ${_counts(_ours)}; PC sent ${_counts(_theirs)} ($_theirHidden hidden as .local)',
           );
         }
-        _set(GuestState.live, "You're on. The streamer can see and hear you.");
+        _set(GuestState.live, t("You're on. The streamer can see and hear you."));
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateFailed) {
         _wasLive ? _reoffer() : _blocked();
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateDisconnected && state == GuestState.live) {
@@ -461,7 +462,7 @@ class GuestCall extends ChangeNotifier {
     _retryTimer?.cancel();
     _iceTimer?.cancel();
     _drop();
-    _set(GuestState.ended, 'You left.');
+    _set(GuestState.ended, t('You left.'));
   }
 
   @override

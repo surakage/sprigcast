@@ -15,6 +15,7 @@ import 'event_look.dart';
 import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
 import 'theme.dart';
 import '../log.dart';
+import '../i18n.dart';
 
 class ChatTab extends StatefulWidget {
   const ChatTab({super.key, required this.model, this.me, this.keeper = const ChatLookKeeper()});
@@ -102,10 +103,10 @@ class _ChatTabState extends State<ChatTab> {
   String? _tooFast(String say) {
     final now = DateTime.now();
     _sent.removeWhere((t) => now.difference(t) > const Duration(seconds: 5));
-    if (say == _lastSaid && _sent.isNotEmpty) return 'Already Sent';
+    if (say == _lastSaid && _sent.isNotEmpty) return t('Already Sent');
     if (_sent.length >= 3) {
       final wait = (const Duration(seconds: 5) - now.difference(_sent.first)).inMilliseconds / 1000;
-      return 'Sending Too Fast · Wait ${wait.ceil()} s';
+      return t('Sending Too Fast · Wait {0} s', [wait.ceil()]);
     }
     return null;
   }
@@ -117,10 +118,11 @@ class _ChatTabState extends State<ChatTab> {
   void _hold(String words) {
     setState(() => _guard = words);
     _guardTimer?.cancel();
-    _guardTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return t.cancel();
-      final again = _guard != null && _guard!.startsWith('Sending') ? _tooFast('') : null;
-      if (again == null || t.tick >= 5) t.cancel();
+    _guardTimer = Timer.periodic(const Duration(seconds: 1), (tick) {
+      if (!mounted) return tick.cancel();
+      final waiting = t('Sending Too Fast · Wait {0} s').split('{0}').first;
+      final again = _guard != null && _guard!.startsWith(waiting) ? _tooFast('') : null;
+      if (again == null || tick.tick >= 5) tick.cancel();
       setState(() => _guard = again);
     });
   }
@@ -183,7 +185,7 @@ class _ChatTabState extends State<ChatTab> {
           Padding(
             padding: EdgeInsets.all(14),
             child: Text(
-              'Chat By Place',
+              t('Chat By Place'),
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
             ),
           ),
@@ -191,7 +193,7 @@ class _ChatTabState extends State<ChatTab> {
             ListTile(
               leading: PlatformMark(platform: p, size: 22),
               title: Text(
-                '${Canopy.platformName(p)}: Chat Connected',
+                t('{0}: Chat Connected', [Canopy.platformName(p)]),
                 style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
               ),
             ),
@@ -283,14 +285,14 @@ class _ChatTabState extends State<ChatTab> {
                 padding: EdgeInsets.fromLTRB(12, 0, 12, 6),
                 child: _Line(line: line, look: look),
               ),
-              act(Icons.reply_rounded, 'Reply', 'reply'),
-              act(Icons.content_copy_rounded, 'Copy', 'copy'),
-              act(Icons.record_voice_over_rounded, 'Read Aloud', 'read'),
-              if (pin) act(Icons.push_pin_outlined, pinnedNow ? 'Unpin From Stream' : 'Pin to Stream', 'pin'),
+              act(Icons.reply_rounded, t('Reply'), 'reply'),
+              act(Icons.content_copy_rounded, t('Copy'), 'copy'),
+              act(Icons.record_voice_over_rounded, t('Read Aloud'), 'read'),
+              if (pin) act(Icons.push_pin_outlined, pinnedNow ? t('Unpin From Stream') : t('Pin to Stream'), 'pin'),
               if (mod) ...[
-                act(Icons.delete_outline_rounded, 'Delete', 'delete', red: true),
-                act(Icons.timer_outlined, 'Timeout ›', 'timeout', red: true),
-                act(Icons.block_rounded, 'Ban', 'ban', red: true),
+                act(Icons.delete_outline_rounded, t('Delete'), 'delete', red: true),
+                act(Icons.timer_outlined, t('Timeout ›'), 'timeout', red: true),
+                act(Icons.block_rounded, t('Ban'), 'ban', red: true),
               ],
             ],
           ),
@@ -301,7 +303,7 @@ class _ChatTabState extends State<ChatTab> {
     switch (picked) {
       case 'reply':
         if (!m.canSendTo(line.platform)) {
-          _say('SprigCast On The PC Can\'t Send To ${Canopy.platformName(line.platform)} Yet');
+          _say(t('SprigCast On The PC Can\'t Send To {0} Yet', [Canopy.platformName(line.platform)]));
           return;
         }
         setState(() => sendTo = line.platform);
@@ -310,21 +312,21 @@ class _ChatTabState extends State<ChatTab> {
         typing.requestFocus();
       case 'copy':
         await Clipboard.setData(ClipboardData(text: line.text));
-        _say('Copied');
+        _say(t('Copied'));
       case 'read':
         // said by SprigCast's Text to Speech on the PC, so it's heard on stream
-        await _ask('tts.say', {'text': '${line.user} says ${line.text}'}, 'Reading It Aloud');
+        await _ask('tts.say', {'text': '${line.user} says ${line.text}'}, t('Reading It Aloud'));
       case 'pin':
         await (pinnedNow
-            ? _ask('chat.unpin', {}, 'Unpinned')
-            : _ask('chat.pin', {'platform': line.platform, 'id': line.id}, 'Pinned to Stream'));
+            ? _ask('chat.unpin', {}, t('Unpinned'))
+            : _ask('chat.pin', {'platform': line.platform, 'id': line.id}, t('Pinned to Stream')));
       case 'delete':
-        await _ask('chat.delete', {'platform': line.platform, 'id': line.id}, 'Deleted');
+        await _ask('chat.delete', {'platform': line.platform, 'id': line.id}, t('Deleted'));
       case 'timeout':
         await _timeout(line);
       case 'ban':
         if (await _confirmBan(line)) {
-          await _ask('chat.ban', {'platform': line.platform, 'userId': line.userId}, '${line.user} Banned');
+          await _ask('chat.ban', {'platform': line.platform, 'userId': line.userId}, t('{0} Banned', [line.user]));
         }
     }
   }
@@ -336,12 +338,12 @@ class _ChatTabState extends State<ChatTab> {
     } on ApiError catch (e) {
       _say(e.message);
     } catch (_) {
-      _say("SprigCast didn't answer. Try again.");
+      _say(t("SprigCast didn't answer. Try again."));
     }
   }
 
   Future<void> _timeout(ChatLine line) async {
-    const lengths = [(60, '1 Minute'), (600, '10 Minutes'), (3600, '1 Hour'), (86400, '1 Day')];
+    final lengths = [(60, t('1 Minute')), (600, t('10 Minutes')), (3600, t('1 Hour')), (86400, t('1 Day'))];
     final seconds = await showModalBottomSheet<int>(
       context: context,
       backgroundColor: Canopy.panel,
@@ -353,7 +355,7 @@ class _ChatTabState extends State<ChatTab> {
             Padding(
               padding: EdgeInsets.all(14),
               child: Text(
-                'Timeout ${_short(line.user)}',
+                t('Timeout {0}', [_short(line.user)]),
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
               ),
             ),
@@ -375,7 +377,7 @@ class _ChatTabState extends State<ChatTab> {
       'platform': line.platform,
       'userId': line.userId,
       'seconds': seconds,
-    }, '${line.user} Timed Out');
+    }, t('{0} Timed Out', [line.user]));
   }
 
   Future<bool> _confirmBan(ChatLine line) async {
@@ -391,23 +393,23 @@ class _ChatTabState extends State<ChatTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Ban ${_short(line.user)}?',
+                t('Ban {0}?', [_short(line.user)]),
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.bright),
               ),
               SizedBox(height: 4),
               Text(
-                "On ${Canopy.platformName(line.platform)}. They can't chat there until you unban them.",
+                t("On {0}. They can't chat there until you unban them.", [Canopy.platformName(line.platform)]),
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: Canopy.muted),
               ),
               SizedBox(height: 14),
               Row(
                 children: [
                   Expanded(
-                    child: CanopyButton(label: 'Cancel', onTap: () => Navigator.pop(context, false)),
+                    child: CanopyButton(label: t('Cancel'), onTap: () => Navigator.pop(context, false)),
                   ),
                   SizedBox(width: 10),
                   Expanded(
-                    child: CanopyButton.job(Canopy.remove, label: 'Ban', onTap: () => Navigator.pop(context, true)),
+                    child: CanopyButton.job(Canopy.remove, label: t('Ban'), onTap: () => Navigator.pop(context, true)),
                   ),
                 ],
               ),
@@ -425,7 +427,7 @@ class _ChatTabState extends State<ChatTab> {
             child: Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                eventsOnly ? 'Follows, subs and raids show here.' : 'Chat shows here as it comes in.',
+                eventsOnly ? t('Follows, subs and raids show here.') : t('Chat shows here as it comes in.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Canopy.muted, fontSize: 16),
               ),
@@ -488,7 +490,11 @@ class _ChatTabState extends State<ChatTab> {
                               child: Row(
                                 children: [
                                   if (m.viewers != null) ...[
-                                    _Pill(icon: Icons.people_alt_outlined, words: _count(m.viewers!), label: 'Viewers'),
+                                    _Pill(
+                                      icon: Icons.people_alt_outlined,
+                                      words: _count(m.viewers!),
+                                      label: t('Viewers'),
+                                    ),
                                     SizedBox(width: 6),
                                   ],
                                   if (m.liveSince != null) _Uptime(since: m.liveSince!, narrow: narrow),
@@ -502,11 +508,11 @@ class _ChatTabState extends State<ChatTab> {
                           Semantics(
                             button: true,
                             selected: eventsOnly,
-                            label: 'Events Only',
+                            label: t('Events Only'),
                             excludeSemantics: true,
                             child: _Pill(
                               icon: narrow ? null : Icons.filter_alt_outlined,
-                              words: narrow ? 'Events' : 'Events Only',
+                              words: narrow ? t('Events') : t('Events Only'),
                               on: eventsOnly,
                               onTap: () => setState(() {
                                 eventsOnly = !eventsOnly;
@@ -516,7 +522,7 @@ class _ChatTabState extends State<ChatTab> {
                           ),
                           Semantics(
                             button: true,
-                            label: 'Chat Look',
+                            label: t('Chat Look'),
                             excludeSemantics: true,
                             child: InkResponse(
                               onTap: _changeLook,
@@ -536,7 +542,7 @@ class _ChatTabState extends State<ChatTab> {
                   _StatusLine(
                     children: [
                       TextSpan(
-                        text: "Not connected to SprigCast. New chat shows once it's back.",
+                        text: t("Not connected to SprigCast. New chat shows once it's back."),
                         style: TextStyle(color: Canopy.bad),
                       ),
                     ],
@@ -574,12 +580,12 @@ class _ChatTabState extends State<ChatTab> {
                     ],
                   ),
                 if (pinned != null)
-                  _Pinned(pinned: pinned, look: look, onUnpin: () => _ask('chat.unpin', {}, 'Unpinned')),
+                  _Pinned(pinned: pinned, look: look, onUnpin: () => _ask('chat.unpin', {}, t('Unpinned'))),
                 if (held != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: Text(
-                      'Paused · Scroll Down to Resume',
+                      t('Paused · Scroll Down to Resume'),
                       style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -595,7 +601,9 @@ class _ChatTabState extends State<ChatTab> {
                           child: Center(
                             child: Semantics(
                               button: true,
-                              label: '$fresh new chat ${fresh == 1 ? 'line' : 'lines'}, go to newest',
+                              label: fresh == 1
+                                  ? t('1 new chat line, go to newest')
+                                  : t('{0} new chat lines, go to newest', [fresh]),
                               child: GestureDetector(
                                 onTap: _backDown,
                                 child: Container(
@@ -609,7 +617,7 @@ class _ChatTabState extends State<ChatTab> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        '${fresh > 99 ? '99+' : fresh} New',
+                                        t('{0} New', [fresh > 99 ? '99+' : fresh]),
                                         style: TextStyle(
                                           color: Canopy.pickText,
                                           fontSize: 15,
@@ -661,7 +669,7 @@ class _ChatTabState extends State<ChatTab> {
                             padding: const EdgeInsets.only(right: 7),
                             child: Semantics(
                               button: true,
-                              label: 'Run ${c.name}',
+                              label: t('Run {0}', [c.name]),
                               excludeSemantics: true,
                               child: _BotPill(
                                 words: c.name,
@@ -676,7 +684,7 @@ class _ChatTabState extends State<ChatTab> {
                               padding: const EdgeInsets.only(right: 7),
                               child: Semantics(
                                 button: true,
-                                label: 'Send $q',
+                                label: t('Send {0}', [q]),
                                 excludeSemantics: true,
                                 child: _Pill(words: q, onTap: () => _send(q)),
                               ),
@@ -715,7 +723,7 @@ class _ChatTabState extends State<ChatTab> {
                           padding: EdgeInsets.symmetric(horizontal: 6, vertical: 11),
                           child: Semantics(
                             button: true,
-                            label: 'Send to ${Canopy.platformName(sendTo)}',
+                            label: t('Send to {0}', [Canopy.platformName(sendTo)]),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -741,7 +749,7 @@ class _ChatTabState extends State<ChatTab> {
                           decoration: InputDecoration(
                             isDense: true,
                             counterText: '',
-                            hintText: 'Say something…',
+                            hintText: t('Say something…'),
                             hintStyle: TextStyle(color: Canopy.muted),
                             filled: true,
                             fillColor: Canopy.chrome,
@@ -897,7 +905,7 @@ class _UptimeState extends State<_Uptime> {
   @override
   Widget build(BuildContext context) {
     final up = clock(DateTime.now().difference(widget.since));
-    return _Pill(icon: widget.narrow ? null : Icons.schedule_rounded, words: up, label: 'Live for');
+    return _Pill(icon: widget.narrow ? null : Icons.schedule_rounded, words: up, label: t('Live for'));
   }
 }
 
@@ -911,7 +919,7 @@ class _PlaceChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Showing ${Canopy.platformName(show)}',
+      label: t('Showing {0}', [Canopy.platformName(show)]),
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
@@ -927,7 +935,7 @@ class _PlaceChip extends StatelessWidget {
             children: [
               if (show == 'all')
                 Text(
-                  'All',
+                  t('All'),
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.pickText),
                 )
               else
@@ -1020,7 +1028,7 @@ class _Line extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             decoration: BoxDecoration(color: Canopy.add, borderRadius: BorderRadius.circular(6)),
             child: Text(
-              'First Chat',
+              t('First Chat'),
               style: TextStyle(fontSize: size * 0.72, fontWeight: FontWeight.w900, color: Canopy.save.ink),
             ),
           ),
@@ -1207,7 +1215,7 @@ class _Pinned extends StatelessWidget {
                     Icon(Icons.push_pin_outlined, size: 15, color: Canopy.muted),
                     SizedBox(width: 4),
                     Text(
-                      'Pinned to Stream',
+                      t('Pinned to Stream'),
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Canopy.muted),
                     ),
                   ],
@@ -1221,7 +1229,7 @@ class _Pinned extends StatelessWidget {
                   )
                 else
                   Text(
-                    'A chat line',
+                    t('A chat line'),
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Canopy.text),
                   ),
               ],
@@ -1229,7 +1237,7 @@ class _Pinned extends StatelessWidget {
           ),
           Semantics(
             button: true,
-            label: 'Unpin From Stream',
+            label: t('Unpin From Stream'),
             excludeSemantics: true,
             child: IconButton(
               onPressed: onUnpin,
@@ -1297,14 +1305,16 @@ class ChatHealth {
   /// The few words beside the logos: only while a place is off or connecting, never the long help (that sits
   /// behind a tap).
   String? get short {
-    if (anyBad) return 'Chat Off On ${other.where((o) => o.$3).map((o) => Canopy.platformName(o.$1)).join(', ')}';
-    if (other.any((o) => o.$2.endsWith('Connecting…'))) return 'Connecting…';
+    if (anyBad) {
+      return t('Chat Off On {0}', [other.where((o) => o.$3).map((o) => Canopy.platformName(o.$1)).join(', ')]);
+    }
+    if (other.any((o) => o.$2.endsWith(t('Connecting…')))) return t('Connecting…');
     return null;
   }
 
   /// The whole line as words (screen readers, tests).
   String get words => [
-    if (live.isNotEmpty) 'Chat Connected · ${live.map(Canopy.platformName).join(', ')}',
+    if (live.isNotEmpty) t('Chat Connected · {0}', [live.map(Canopy.platformName).join(', ')]),
     for (final o in other) o.$2,
   ].join(' · ');
 }
@@ -1319,11 +1329,11 @@ ChatHealth chatHealth(Map<String, dynamic> reading) {
     if (state == 'live') {
       live.add(p);
     } else if (state == 'connecting') {
-      other.add((p, '$name Connecting…', false));
+      other.add((p, t('{0} Connecting…', [name]), false));
     } else if (state.startsWith('waiting:')) {
       other.add((p, '$name: ${state.substring(8).trim()}', false));
     } else if (state.startsWith('unset:')) {
-      other.add((p, '$name: Add Your Channel On The PC (Chat, Names)', false));
+      other.add((p, t('{0}: Add Your Channel On The PC (Chat, Names)', [name]), false));
     } else if (state.startsWith('offline:')) {
       other.add((p, '$name: ${state.substring(8).trim()}', true));
     } else {

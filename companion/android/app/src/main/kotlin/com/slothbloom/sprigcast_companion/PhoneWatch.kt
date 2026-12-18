@@ -25,7 +25,7 @@ import android.os.PowerManager
 object PhoneWatch {
     private const val TAG = "PhoneWatch"
     private const val LEFT_WIFI_MS = 3000L
-    const val LEFT_WIFI_NOTE = "Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again."
+    val LEFT_WIFI_NOTE get() = Tr.t("Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again.")
 
     /** Step down (true) or back up (false); [why] for the note. */
     var onStepDown: ((Boolean, String) -> Unit)? = null
@@ -122,9 +122,9 @@ object PhoneWatch {
         if (now == stepped) return
         stepped = now
         val why = when {
-            hot -> "Your phone is warm, so sharing is lighter until it cools down."
-            saver -> "Battery Saver is on, so sharing is lighter."
-            low -> "Your battery is low, so the stream is lighter to last longer."
+            hot -> Tr.t("Your phone is warm, so sharing is lighter until it cools down.")
+            saver -> Tr.t("Battery Saver is on, so sharing is lighter.")
+            low -> Tr.t("Your battery is low, so the stream is lighter to last longer.")
             else -> ""
         }
         AppLog.i(TAG, "step down $now (hot $hot, saver $saver, low battery $low, long stream $longStream)")

@@ -15,6 +15,7 @@ import '../api/model.dart';
 import 'chat_tab.dart' show PlatformMark;
 import 'menu_sheet.dart' show CanopyToggle;
 import 'theme.dart';
+import '../i18n.dart';
 
 /// A key's colour says its job, like every button in SprigCast (colour sheet: one colour, one job): Chat lime for a
 /// command that sends chat, Clip magenta when it also makes a clip. Not picked per key, so colours never mix jobs.
@@ -49,7 +50,7 @@ Future<String?> _askArgs(BuildContext context, BotCommand c) {
     context: context,
     builder: (context) => AlertDialog(
       title: Text(
-        who ? '${c.name}: Who?' : '${c.name}: What Words?',
+        who ? t('{0}: Who?', [c.name]) : t('{0}: What Words?', [c.name]),
         style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
       ),
       content: TextField(
@@ -58,11 +59,11 @@ Future<String?> _askArgs(BuildContext context, BotCommand c) {
         autofocus: true,
         textInputAction: TextInputAction.send,
         onSubmitted: (v) => Navigator.pop(context, v),
-        decoration: InputDecoration(hintText: who ? 'Their name' : 'Words to add'),
+        decoration: InputDecoration(hintText: who ? t('Their name') : t('Words to add')),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        CanopyButton.job(Canopy.chat, label: 'Send', onTap: () => Navigator.pop(context, words.text)),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(t('Cancel'))),
+        CanopyButton.job(Canopy.chat, label: t('Send'), onTap: () => Navigator.pop(context, words.text)),
       ],
     ),
   );
@@ -101,8 +102,8 @@ class _BotTabState extends State<BotTab> {
           Padding(
             padding: EdgeInsets.fromLTRB(pad, pad, pad, 0),
             child: _Halves(
-              left: 'Commands',
-              right: 'Mod',
+              left: t('Commands'),
+              right: t('Mod'),
               rightPicked: mod,
               onPick: (r) => setState(() {
                 mod = r;
@@ -146,7 +147,7 @@ class _BotTabState extends State<BotTab> {
                       key: const Key('botTimerList'),
                       color: Canopy.menu,
                       icon: Icons.list_rounded,
-                      tip: 'Timed Messages',
+                      tip: t('Timed Messages'),
                       onTap: () => _timerSheet(bot),
                     ),
                   ],
@@ -155,14 +156,14 @@ class _BotTabState extends State<BotTab> {
                       ? CanopyButton.job(
                           Canopy.save,
                           key: const Key('botDone'),
-                          label: 'Done',
+                          label: t('Done'),
                           onTap: () => setState(() => organize = false),
                         )
                       : ToolTile(
                           key: const Key('botOrganize'),
                           color: Canopy.edit,
                           icon: Icons.edit_rounded,
-                          tip: 'Organize',
+                          tip: t('Organize'),
                           onTap: all.isEmpty ? null : () => setState(() => organize = true),
                         ),
                 ],
@@ -170,7 +171,7 @@ class _BotTabState extends State<BotTab> {
               if (organize) ...[
                 const SizedBox(height: 10),
                 Text(
-                  'Hold a key and drag it to move it. Tap a key to star it for the Chat page or hide it.',
+                  t('Hold a key and drag it to move it. Tap a key to star it for the Chat page or hide it.'),
                   style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
                 ),
               ],
@@ -185,7 +186,7 @@ class _BotTabState extends State<BotTab> {
                         Padding(
                           padding: const EdgeInsets.only(right: 7),
                           child: Chip2(
-                            label: g.isEmpty ? 'All' : g,
+                            label: g.isEmpty ? t('All') : g,
                             on: group == g,
                             onTap: () => setState(() => group = g),
                           ),
@@ -201,7 +202,7 @@ class _BotTabState extends State<BotTab> {
                   onChanged: (v) => setState(() => find = v),
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: 'Find a command',
+                    hintText: t('Find a command'),
                     prefixIcon: const Icon(Icons.search_rounded),
                     filled: true,
                     fillColor: Canopy.card,
@@ -212,11 +213,11 @@ class _BotTabState extends State<BotTab> {
               const SizedBox(height: 12),
               if (all.isEmpty)
                 Text(
-                  'No commands yet. Make them in SprigCast under Tools > Chat Bot, and they show here.',
+                  t('No commands yet. Make them in SprigCast under Tools > Chat Bot, and they show here.'),
                   style: TextStyle(color: Canopy.muted, fontSize: 15),
                 )
               else if (shown.isEmpty)
-                Text('Nothing called that.', style: TextStyle(color: Canopy.muted, fontSize: 15)),
+                Text(t('Nothing called that.'), style: TextStyle(color: Canopy.muted, fontSize: 15)),
             ],
           ),
         ),
@@ -260,18 +261,18 @@ class _BotTabState extends State<BotTab> {
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
           children: [
             Text(
-              'Timed Messages',
+              t('Timed Messages'),
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
             ),
             const SizedBox(height: 4),
             Text(
-              bot.timersPaused ? 'All paused right now.' : 'Each is said only where you are live.',
+              bot.timersPaused ? t('All paused right now.') : t('Each is said only where you are live.'),
               style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 10),
-            for (final t in bot.timerList) BotTimerRow(t: t, paused: bot.timersPaused),
+            for (final t in bot.timerList) BotTimerRow(timer: t, paused: bot.timersPaused),
             Text(
-              'Change them in SprigCast under Tools > Chat Bot.',
+              t('Change them in SprigCast under Tools > Chat Bot.'),
               style: TextStyle(color: Canopy.muted, fontSize: 13),
             ),
           ],
@@ -284,12 +285,12 @@ class _BotTabState extends State<BotTab> {
     key: const Key('botTimers'),
     icon: bot.timersPaused ? Icons.pause_circle_rounded : Icons.schedule_rounded,
     iconColor: bot.timersPaused ? Canopy.standBy : Canopy.muted,
-    label: 'Timers',
+    label: t('Timers'),
     sub: bot.timers == 0
-        ? 'None set'
+        ? t('None set')
         : bot.timersPaused
-        ? 'Paused'
-        : '${bot.timers} running',
+        ? t('Paused')
+        : t('{0} running', [bot.timers]),
     value: !bot.timersPaused,
     onTap: connected && bot.timers > 0 ? () => _flipTimers(bot) : null,
   );
@@ -493,18 +494,18 @@ class BotKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tag = switch (c.level) {
-      'mods' => 'Mods',
-      'subs' => 'Subs',
+      'mods' => t('Mods'),
+      'subs' => t('Subs'),
       _ => null,
     };
     return Semantics(
       button: true,
       label: [
-        organizing ? 'Change ${c.name}' : 'Send ${c.name}',
-        if (tag != null) '$tag only',
-        if (c.places.isNotEmpty) 'says it on ${c.places.map(Canopy.platformName).join(', ')}',
-        if (c.alsoDoes.isNotEmpty) 'also ${c.alsoDoes.join(', ')}',
-        if (starred) 'on the Chat page',
+        organizing ? t('Change {0}', [c.name]) : t('Send {0}', [c.name]),
+        if (tag != null) t('{0} only', [tag]),
+        if (c.places.isNotEmpty) t('says it on {0}', [c.places.map(Canopy.platformName).join(', ')]),
+        if (c.alsoDoes.isNotEmpty) t('also {0}', [c.alsoDoes.join(', ')]),
+        if (starred) t('on the Chat page'),
         if (hidden) 'hidden',
       ].join(', '),
       excludeSemantics: true,
@@ -632,8 +633,10 @@ class _KeySheetState extends State<_KeySheet> {
               key: const Key('botStar'),
               icon: starred ? Icons.star_rounded : Icons.star_outline_rounded,
               iconColor: starred ? Canopy.edit : Canopy.muted,
-              label: 'Show On Chat',
-              sub: starred ? 'Above the chat box' : '${layout.quick.length} of ${BotLayout.mostQuick} picked',
+              label: t('Show On Chat'),
+              sub: starred
+                  ? t('Above the chat box')
+                  : t('{0} of {1} picked', [layout.quick.length, BotLayout.mostQuick]),
               value: starred,
               onTap: () {
                 if (starred) {
@@ -648,7 +651,7 @@ class _KeySheetState extends State<_KeySheet> {
             if (swapping && full) ...[
               const SizedBox(height: 10),
               Text(
-                'The Chat page holds ${BotLayout.mostQuick}. Tap one to swap out for ${c.name}:',
+                t('The Chat page holds {0}. Tap one to swap out for {1}:', [BotLayout.mostQuick, c.name]),
                 style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14),
               ),
               const SizedBox(height: 8),
@@ -673,13 +676,13 @@ class _KeySheetState extends State<_KeySheet> {
               key: const Key('botHide'),
               icon: Icons.visibility_off_rounded,
               iconColor: Canopy.muted,
-              label: 'Hide This Key',
-              sub: layout.hidden.contains(c.name) ? 'Hidden until you show it again' : 'Shown',
+              label: t('Hide This Key'),
+              sub: layout.hidden.contains(c.name) ? t('Hidden until you show it again') : t('Shown'),
               value: layout.hidden.contains(c.name),
               onTap: () => _save((l) => l.hidden.contains(c.name) ? l.hidden.remove(c.name) : l.hidden.add(c.name)),
             ),
             const SizedBox(height: 16),
-            CanopyButton.job(Canopy.save, label: 'Done', onTap: () => Navigator.pop(context)),
+            CanopyButton.job(Canopy.save, label: t('Done'), onTap: () => Navigator.pop(context)),
           ],
         ),
       ),
@@ -742,7 +745,7 @@ class _ModSideState extends State<ModSide> {
     } on ApiError catch (e) {
       _say(e.message);
     } catch (_) {
-      _say("SprigCast didn't answer. Try again.");
+      _say(t("SprigCast didn't answer. Try again."));
     }
     if (mounted) setState(() {});
   }
@@ -755,7 +758,7 @@ class _ModSideState extends State<ModSide> {
     } on ApiError catch (e) {
       _say(e.message);
     } catch (_) {
-      _say("SprigCast didn't answer. Try again.");
+      _say(t("SprigCast didn't answer. Try again."));
     }
     return false;
   }
@@ -770,7 +773,7 @@ class _ModSideState extends State<ModSide> {
       children: [
         Wrap(
           spacing: 8,
-          children: [for (final p in parts) Chip2(label: p, on: part == p, onTap: () => _pick(p))],
+          children: [for (final p in parts) Chip2(label: t(p), on: part == p, onTap: () => _pick(p))],
         ),
         const SizedBox(height: 12),
         ...switch (part) {
@@ -788,7 +791,7 @@ class _ModSideState extends State<ModSide> {
   List<Widget> _modes() {
     final places = m.chatModes.keys.toList();
     if (places.isEmpty) {
-      return [Text('No chat is connected on the PC yet.', style: TextStyle(color: Canopy.muted, fontSize: 15))];
+      return [Text(t('No chat is connected on the PC yet.'), style: TextStyle(color: Canopy.muted, fontSize: 15))];
     }
     if (!places.contains(place)) place = places.first;
     final now = m.chatModes[place]!;
@@ -810,9 +813,11 @@ class _ModSideState extends State<ModSide> {
           icon: icon,
           iconColor: isOn ? Canopy.warn : Canopy.muted,
           label: label,
-          sub: isOn ? onWords : 'Off',
+          sub: isOn ? onWords : t('Off'),
           value: isOn,
-          onTap: connected ? () => set({key: isOn ? off : on}, isOn ? '$label Off' : '$label On') : null,
+          onTap: connected
+              ? () => set({key: isOn ? off : on}, isOn ? t('{0} Off', [label]) : t('{0} On', [label]))
+              : null,
         ),
       );
     }
@@ -831,8 +836,8 @@ class _ModSideState extends State<ModSide> {
       if (now.containsKey('slow'))
         flip(
           'slow',
-          'Slow Mode',
-          '${now['slow']} seconds between messages',
+          t('Slow Mode'),
+          t('{0} seconds between messages', [now['slow']]),
           Icons.hourglass_bottom_rounded,
           on: 30,
           off: 0,
@@ -840,19 +845,23 @@ class _ModSideState extends State<ModSide> {
       if (now.containsKey('followersOnly'))
         flip(
           'followersOnly',
-          'Followers Only',
-          (now['followersOnly'] as num? ?? 0) > 0 ? 'Followed ${now['followersOnly']} minutes or more' : 'Any follower',
+          t('Followers Only'),
+          (now['followersOnly'] as num? ?? 0) > 0
+              ? t('Followed {0} minutes or more', [now['followersOnly']])
+              : t('Any follower'),
           Icons.favorite_rounded,
           on: 10,
           off: -1,
         ),
-      if (now.containsKey('subsOnly')) flip('subsOnly', 'Subs Only', 'Only subscribers can chat', Icons.star_rounded),
-      if (now.containsKey('emoteOnly')) flip('emoteOnly', 'Emotes Only', 'Only emotes in chat', Icons.mood_rounded),
+      if (now.containsKey('subsOnly'))
+        flip('subsOnly', t('Subs Only'), t('Only subscribers can chat'), Icons.star_rounded),
+      if (now.containsKey('emoteOnly'))
+        flip('emoteOnly', t('Emotes Only'), t('Only emotes in chat'), Icons.mood_rounded),
       if (now.containsKey('shield')) ...[
         const SizedBox(height: 6),
         _Shield(
           on: now['shield'] == true,
-          onChange: connected ? (v) => set({'shield': v}, v ? 'Shield Mode On' : 'Shield Mode Off') : null,
+          onChange: connected ? (v) => set({'shield': v}, v ? t('Shield Mode On') : t('Shield Mode Off')) : null,
         ),
       ],
     ];
@@ -870,26 +879,26 @@ class _ModSideState extends State<ModSide> {
           key: const Key('botAutoMod'),
           icon: Icons.shield_rounded,
           iconColor: bot.automodOn ? Canopy.save.fill : Canopy.muted,
-          label: 'Auto Mod',
-          sub: bot.automodOn ? 'On: spam and bots are handled for you' : 'Off',
+          label: t('Auto Mod'),
+          sub: bot.automodOn ? t('On: spam and bots are handled for you') : t('Off'),
           value: bot.automodOn,
           onTap: connected ? () => _flipAutomod(bot) : null,
         ),
       if (m.features.contains('automod.bans')) ...[
         const SizedBox(height: 16),
         Text(
-          'Recent Bans',
+          t('Recent Bans'),
           style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 17),
         ),
         const SizedBox(height: 8),
         if (bansRead && open.isEmpty)
-          Text('Nobody banned by Auto Mod lately.', style: TextStyle(color: Canopy.muted, fontSize: 15)),
+          Text(t('Nobody banned by Auto Mod lately.'), style: TextStyle(color: Canopy.muted, fontSize: 15)),
         for (final b in open.take(20))
           _Row(
             platform: '${b['platform'] ?? ''}',
             name: '${b['user'] ?? ''}',
             why: '${b['rule'] ?? ''}',
-            action: 'Undo',
+            action: t('Undo'),
             onTap: connected ? () => _undo(b) : null,
           ),
       ],
@@ -911,7 +920,7 @@ class _ModSideState extends State<ModSide> {
   }
 
   Future<void> _undo(Map<String, dynamic> ban) async {
-    if (await _ask('automod.unban', {'ban': '${ban['id']}'}, '${ban['user']} Unbanned')) await _readBans();
+    if (await _ask('automod.unban', {'ban': '${ban['id']}'}, t('{0} Unbanned', [ban['user']]))) await _readBans();
   }
 
   // ---- Find A Chatter: the people who chatted lately, newest first ----
@@ -926,7 +935,7 @@ class _ModSideState extends State<ModSide> {
     }
     final connected = m.link == Link.connected;
     if (people.isEmpty) {
-      return [Text('Nobody has chatted yet.', style: TextStyle(color: Canopy.muted, fontSize: 15))];
+      return [Text(t('Nobody has chatted yet.'), style: TextStyle(color: Canopy.muted, fontSize: 15))];
     }
     return [
       for (final p in people)
@@ -934,7 +943,7 @@ class _ModSideState extends State<ModSide> {
           platform: p.platform,
           name: p.user,
           why: p.text,
-          action: 'Act',
+          action: t('Act'),
           // (TikTok's chat is read through TikFinity: nothing can be done to a chatter there)
           onTap: connected && p.platform != 'tiktok' ? () => _chatter(p) : null,
         ),
@@ -947,18 +956,22 @@ class _ModSideState extends State<ModSide> {
     final u = m.unfollows;
     final connected = m.link == Link.connected;
     if (u == null) {
-      return [Text('Reading…', style: TextStyle(color: Canopy.muted, fontSize: 15))];
+      return [Text(t('Reading…'), style: TextStyle(color: Canopy.muted, fontSize: 15))];
     }
     final checked = u.checked == 0
-        ? (u.on ? 'First look in about a minute.' : 'Not tracking yet.')
-        : 'Looked ${ago(u.checked)}${u.login.isEmpty ? '' : ' at ${u.login}'}: ${u.followers} followers.';
+        ? (u.on ? t('First look in about a minute.') : t('Not tracking yet.'))
+        : t('Looked {0}{1}: {2} followers.', [
+            ago(u.checked),
+            u.login.isEmpty ? '' : t(' at {0}', [u.login]),
+            u.followers,
+          ]);
     return [
       BotSwitch(
         key: const Key('unfollowTrack'),
         icon: Icons.person_remove_rounded,
         iconColor: Canopy.platform('twitch'),
-        label: 'Track Unfollows',
-        sub: 'Twitch only, kept private on your PC',
+        label: t('Track Unfollows'),
+        sub: t('Twitch only, kept private on your PC'),
         value: u.on,
         onTap: connected ? () => _readUnfollows({'track': !u.on}) : null,
       ),
@@ -975,11 +988,11 @@ class _ModSideState extends State<ModSide> {
           CanopyButton.job(
             Canopy.apply,
             key: const Key('unfollowCheck'),
-            label: 'Check Now',
+            label: t('Check Now'),
             onTap: connected && u.on
                 ? () async {
                     await _readUnfollows({'checkNow': true});
-                    _say('Looking at your followers now…');
+                    _say(t('Looking at your followers now…'));
                   }
                 : null,
           ),
@@ -995,7 +1008,7 @@ class _ModSideState extends State<ModSide> {
       const SizedBox(height: 12),
       if (u.lines.isEmpty)
         Text(
-          u.on ? 'Nobody has unfollowed since tracking started.' : 'Turn it on to see who stops following.',
+          u.on ? t('Nobody has unfollowed since tracking started.') : t('Turn it on to see who stops following.'),
           style: TextStyle(color: Canopy.muted, fontSize: 15),
         )
       else ...[
@@ -1003,9 +1016,11 @@ class _ModSideState extends State<ModSide> {
           _Row(
             platform: 'twitch',
             name: l.name,
-            why: l.back > 0 ? 'Left ${ago(l.left)}, followed again ${ago(l.back)}' : 'Left ${ago(l.left)}',
-            tag: l.back > 0 ? 'Came Back' : null,
-            action: 'Forget',
+            why: l.back > 0
+                ? t('Left {0}, followed again {1}', [ago(l.left), ago(l.back)])
+                : t('Left {0}', [ago(l.left)]),
+            tag: l.back > 0 ? t('Came Back') : null,
+            action: t('Forget'),
             onTap: connected ? () => _readUnfollows({'forget': l.id}) : null,
           ),
         Align(
@@ -1014,7 +1029,7 @@ class _ModSideState extends State<ModSide> {
             key: const Key('unfollowForgetAll'),
             onPressed: connected ? _forgetAll : null,
             child: Text(
-              'Forget All',
+              t('Forget All'),
               style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800),
             ),
           ),
@@ -1027,11 +1042,11 @@ class _ModSideState extends State<ModSide> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Forget every unfollow?'),
-        content: const Text('The list empties. Tracking stays on.'),
+        title: Text(t('Forget every unfollow?')),
+        content: Text(t('The list empties. Tracking stays on.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          CanopyButton.job(Canopy.remove, label: 'Forget All', onTap: () => Navigator.pop(context, true)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('Cancel'))),
+          CanopyButton.job(Canopy.remove, label: t('Forget All'), onTap: () => Navigator.pop(context, true)),
         ],
       ),
     );
@@ -1039,7 +1054,7 @@ class _ModSideState extends State<ModSide> {
   }
 
   Future<void> _chatter(ChatLine p) async {
-    const lengths = [(60, 'Timeout 1 Minute'), (600, 'Timeout 10 Minutes'), (3600, 'Timeout 1 Hour')];
+    final lengths = [(60, t('Timeout 1 Minute')), (600, t('Timeout 10 Minutes')), (3600, t('Timeout 1 Hour'))];
     final picked = await showModalBottomSheet<int>(
       context: context,
       backgroundColor: Canopy.panel,
@@ -1066,7 +1081,7 @@ class _ModSideState extends State<ModSide> {
             ListTile(
               leading: Icon(Icons.block_rounded, color: Canopy.bad),
               title: Text(
-                'Ban…',
+                t('Ban…'),
                 style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bad),
               ),
               onTap: () => Navigator.pop(context, -1),
@@ -1081,24 +1096,24 @@ class _ModSideState extends State<ModSide> {
         'platform': p.platform,
         'userId': p.userId,
         'seconds': picked,
-      }, '${p.user} Timed Out');
+      }, t('{0} Timed Out', [p.user]));
       return;
     }
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
-          'Ban ${p.user}?',
+          t('Ban {0}?', [p.user]),
           style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
         ),
-        content: Text("On ${Canopy.platformName(p.platform)}. They can't chat there until you unban them."),
+        content: Text(t("On {0}. They can't chat there until you unban them.", [Canopy.platformName(p.platform)])),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          CanopyButton.job(Canopy.remove, label: 'Ban', onTap: () => Navigator.pop(context, true)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(t('Cancel'))),
+          CanopyButton.job(Canopy.remove, label: t('Ban'), onTap: () => Navigator.pop(context, true)),
         ],
       ),
     );
-    if (yes == true) await _ask('chat.ban', {'platform': p.platform, 'userId': p.userId}, '${p.user} Banned');
+    if (yes == true) await _ask('chat.ban', {'platform': p.platform, 'userId': p.userId}, t('{0} Banned', [p.user]));
   }
 }
 
@@ -1214,7 +1229,7 @@ class _ShieldState extends State<_Shield> with SingleTickerProviderStateMixin {
     return Semantics(
       button: true,
       toggled: widget.on,
-      label: widget.on ? 'Shield Mode on. Tap to turn off' : 'Shield Mode. Hold for one second to turn on',
+      label: widget.on ? t('Shield Mode on. Tap to turn off') : t('Shield Mode. Hold for one second to turn on'),
       excludeSemantics: true,
       child: Opacity(
         opacity: can ? 1 : 0.55,
@@ -1246,7 +1261,7 @@ class _ShieldState extends State<_Shield> with SingleTickerProviderStateMixin {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.on ? 'Shield Mode Is On' : 'Shield Mode',
+                            widget.on ? t('Shield Mode Is On') : t('Shield Mode'),
                             style: TextStyle(
                               color: widget.on ? Canopy.remove.ink : Canopy.bright,
                               fontWeight: FontWeight.w800,
@@ -1254,7 +1269,7 @@ class _ShieldState extends State<_Shield> with SingleTickerProviderStateMixin {
                             ),
                           ),
                           Text(
-                            widget.on ? 'Tap to turn it off' : 'For raids or hate. Hold 1 second to turn on',
+                            widget.on ? t('Tap to turn it off') : t('For raids or hate. Hold 1 second to turn on'),
                             style: TextStyle(
                               color: widget.on ? Canopy.remove.ink.withValues(alpha: 0.85) : Canopy.muted,
                               fontWeight: FontWeight.w700,
@@ -1278,12 +1293,12 @@ class _ShieldState extends State<_Shield> with SingleTickerProviderStateMixin {
 /// Modes that are on, in short words for the Chat page ("Subs Only on Twitch"), so none is forgotten.
 List<String> modesOn(CompanionModel m) => [
   for (final e in m.chatModes.entries)
-    for (final (key, words) in const [
-      ('shield', 'Shield Mode'),
-      ('subsOnly', 'Subs Only'),
-      ('emoteOnly', 'Emotes Only'),
-      ('followersOnly', 'Followers Only'),
-      ('slow', 'Slow Mode'),
+    for (final (key, words) in [
+      ('shield', t('Shield Mode')),
+      ('subsOnly', t('Subs Only')),
+      ('emoteOnly', t('Emotes Only')),
+      ('followersOnly', t('Followers Only')),
+      ('slow', t('Slow Mode')),
     ])
       if (e.value[key] == true || (e.value[key] is num && (e.value[key] as num) > 0))
         '$words on ${Canopy.platformName(e.key)}',
@@ -1292,22 +1307,22 @@ List<String> modesOn(CompanionModel m) => [
 /// "5 min ago", "3 h ago", "2 days ago" from the PC's epoch seconds.
 String ago(int epoch, {DateTime? now}) {
   final d = (now ?? DateTime.now()).difference(DateTime.fromMillisecondsSinceEpoch(epoch * 1000));
-  if (d.inMinutes < 1) return 'just now';
-  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
-  if (d.inHours < 24) return '${d.inHours} h ago';
+  if (d.inMinutes < 1) return t('just now');
+  if (d.inMinutes < 60) return t('{0} min ago', [d.inMinutes]);
+  if (d.inHours < 24) return t('{0} h ago', [d.inHours]);
   final days = d.inDays;
-  return days == 1 ? 'yesterday' : '$days days ago';
+  return days == 1 ? t('yesterday') : t('{0} days ago', [days]);
 }
 
 /// One timed message in the Timed Messages sheet: words, every N minutes, place tiles, on or off.
 class BotTimerRow extends StatelessWidget {
-  const BotTimerRow({super.key, required this.t, required this.paused});
-  final BotTimer t;
+  const BotTimerRow({super.key, required this.timer, required this.paused});
+  final BotTimer timer;
   final bool paused;
 
   @override
   Widget build(BuildContext context) {
-    final running = t.on && !paused;
+    final running = timer.on && !paused;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Container(
@@ -1330,20 +1345,23 @@ class BotTimerRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    t.name,
+                    timer.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
                   ),
-                  if (t.everyMin > 0 || !t.on)
+                  if (timer.everyMin > 0 || !timer.on)
                     Text(
-                      [if (t.everyMin > 0) 'Every ${t.everyMin} min', if (!t.on) 'Off'].join(' · '),
+                      [
+                        if (timer.everyMin > 0) t('Every {0} min', [timer.everyMin]),
+                        if (!timer.on) t('Off'),
+                      ].join(' · '),
                       style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 13),
                     ),
                 ],
               ),
             ),
-            for (final p in t.places)
+            for (final p in timer.places)
               Padding(
                 padding: const EdgeInsets.only(left: 3),
                 child: PlatformMark(platform: p, size: 18),
