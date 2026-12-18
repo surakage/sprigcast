@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 22, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 23, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "TikTok chatters walk in too, through the TikFinity app (Chat from → TikTok Through TikFinity)."}
+          "new": "Duel and Battle Royale winners get a Win Bonus in Chat Bot points, on top of the stakes."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does

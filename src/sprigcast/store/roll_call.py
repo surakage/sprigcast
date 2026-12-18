@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 19, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 20, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "On Screen can be Chat Message Only: the card never shows, chat still says it (for when there's no room for the card)."}
+          "new": "A check-in also gives Chat Bot points (Chat Bot Points box), while the Chat Bot"s Points are on."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

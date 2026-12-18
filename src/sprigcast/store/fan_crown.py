@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 19, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 20, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "On Screen can be Chat Message Only: the card never shows, chat still says it (for when there's no room for the card)."}
+          "new": "Taking the crown also gives Chat Bot points (Chat Bot Points box), while the Chat Bot"s Points are on."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

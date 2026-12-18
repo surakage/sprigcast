@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 21, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 22, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Only the first catch counts is now on in every Critter Catch leaf, older ones too: a caught critter leaves right away. Turn it off to let every viewer catch it once a visit."}
+          "new": "A catch also gives Chat Bot points (Chat Bot Points box), while the Chat Bot"s Points are on."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
