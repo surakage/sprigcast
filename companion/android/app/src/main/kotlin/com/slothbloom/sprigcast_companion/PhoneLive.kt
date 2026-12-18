@@ -73,7 +73,10 @@ object PhoneLive {
     private var cameraThread: HandlerThread? = null
     private var preview: TextureRegistry.SurfaceProducer? = null
     private var mic: AudioRecord? = null
-    private var phoneSound: AudioRecord? = null
+    @Volatile private var phoneSound: AudioRecord? = null
+
+    /** The phone's own sound goes into this stream now (Read Chat Aloud then never ducks it). */
+    fun sharesSound(): Boolean = phoneSound != null
     private var soundThread: Thread? = null
     private var videoThread: Thread? = null
     private var statsTimer: Runnable? = null
@@ -121,6 +124,12 @@ object PhoneLive {
     private var lastFrames = 0L
     private var hottest = 0.0
     private var lastMinuteLog = 0
+
+    /** Bytes sent and pictures made at the last minute line: that line gives the minute's averages, not one second's. */
+    private var minuteSent = 0L
+    private var minuteFrames = 0L
+    private var minuteNs = 0L
+    private val minuteDropped = HashMap<String, Long>()
 
     /**
      * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
@@ -184,6 +193,10 @@ object PhoneLive {
         kbpsSamples = 0
         lastSent = 0
         lastFrames = 0
+        minuteSent = 0
+        minuteFrames = 0
+        minuteNs = 0
+        minuteDropped.clear()
         hottest = 0.0
         running = true
         try {
@@ -1206,7 +1219,22 @@ object PhoneLive {
                 val secs = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
                 if (secs > 0 && secs % 60 == 0 && secs != lastMinuteLog) {
                     lastMinuteLog = secs
-                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $shownFps fps, sending $placeKbps of $kbps kbps, dropped $dropped")
+                    // the minute's averages (one second's swung 200-950 with keyframes and pauses), and the target
+                    // is the picture's alone: the sound's 128 kbps and the stream's wrapping go on top of it
+                    val spanS = if (minuteNs > 0) (now - minuteNs) / 1e9 else 60.0
+                    val avgFps = if (spanS > 0) ((frames - minuteFrames) / spanS).roundToInt() else shownFps
+                    val avgKbps = if (spanS > 0 && outs.isNotEmpty()) ((sent - minuteSent) * 8 / 1000 / outs.size / spanS).roundToInt() else placeKbps
+                    minuteSent = sent
+                    minuteFrames = frames
+                    minuteNs = now
+                    // log 2026-12-17: "dropped 148" on every line hid when they went; say this minute's, by place
+                    val fresh = outs.mapNotNull { o ->
+                        val d = o.dropped - (minuteDropped[o.name] ?: 0L)
+                        minuteDropped[o.name] = o.dropped
+                        if (d > 0) "${o.name} $d" else null
+                    }
+                    val dropNote = if (fresh.isEmpty()) "none dropped this minute" else "dropped this minute: ${fresh.joinToString(", ")}"
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound 128), $dropNote (stream total $dropped)${if (gl?.paused == true) ", camera paused" else ""}")
                 }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),

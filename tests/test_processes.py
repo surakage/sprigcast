@@ -65,3 +65,19 @@ def test_a_macs_list_comes_from_one_ps_run():
     assert [(p.pid, p.parent, p.name) for p in found] == [(1, 0, "launchd"), (812, 1, "Google Chrome"),
                                                            (900, 812, "clang")]
     assert found[0].cpu_s == 723.45 and found[1].cpu_s == 1.5 and found[2].cpu_s == 86400 + 7200
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")
+def test_run_light_spawns_without_forking_sprigcast(monkeypatch):
+    """Maple, build 18: ioreg every 3 s forked the big app and froze its frames each time."""
+    import subprocess
+
+    if not subprocess._USE_POSIX_SPAWN:
+        pytest.skip("this system's subprocess can't posix_spawn")
+
+    def no_fork(*_a, **_k):
+        raise AssertionError("forked")
+
+    monkeypatch.setattr(subprocess, "_fork_exec", no_fork)
+    done = processes.run_light(["echo", "spawned"], capture_output=True, text=True, timeout=5)
+    assert done.stdout.strip() == "spawned"

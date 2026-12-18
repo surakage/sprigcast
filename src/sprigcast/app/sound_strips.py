@@ -47,10 +47,12 @@ from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
+STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
 # (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
 # a shorter fader and the where-it-plays line in the tooltip, so Sound stays open and the canvas gets the height
 SHORT_STRIP_H = 150
+SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
 STRIPS_AT_ONCE = 4  # new strips made in one turn of the event loop (a garden switch makes them all)
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
@@ -150,6 +152,25 @@ class _NameButton(QPushButton):
     """A strip's name: a click opens its controls, a double-click renames it there and then."""
 
     rename_wanted = Signal()
+    full = ""
+
+    def set_full(self, text: str) -> None:
+        """The whole name: shown whole when it fits, else cut with "…" to the button's own room (its width less
+        the icon and its gap), worked out again whenever the button changes size."""
+        self.full = text
+        self._fit()
+
+    def _fit(self) -> None:
+        room = (self.width() if self.width() > 0 else STRIP_W - 2 * STRIP_SIDE)
+        room -= (self.iconSize().width() + 8) if not self.icon().isNull() else 0
+        metrics = QFontMetrics(_bold(self.font()))
+        text = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, max(1, room))
+        if text != self.text():
+            self.setText(text)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
@@ -254,7 +275,7 @@ class Strip(QFrame):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(lambda pos: self.on_menu(self.sound_id, self.mapToGlobal(pos)))
         col = self.col = QVBoxLayout(self)
-        col.setContentsMargins(8, 10, 8, 10)
+        col.setContentsMargins(STRIP_SIDE, 10, STRIP_SIDE, 10)
         col.setSpacing(4)
         self.compact = False
         self.name = _NameButton()
@@ -445,7 +466,7 @@ class Strip(QFrame):
             return
         self.compact = on
         self.setFixedSize(STRIP_W, SHORT_STRIP_H if on else STRIP_H)
-        self.col.setContentsMargins(8, 6, 8, 6) if on else self.col.setContentsMargins(8, 10, 8, 10)
+        self.col.setContentsMargins(STRIP_SIDE, 6 if on else 10, STRIP_SIDE, 6 if on else 10)
         self.col.setSpacing(2 if on else 4)
         self.chip_row.setContentsMargins(0, 0 if on else 2, 0, 0)
         self.tag.setVisible(not on)
@@ -510,8 +531,9 @@ class Strip(QFrame):
             return  # nothing to redo: every change used to reset every strip's labels and icons
         self._shown = shown
         self.full_name = sound.name
-        metrics = QFontMetrics(_bold(self.name.font()))
-        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 48))  # its button less the icon and padding
+        # cut to the button's own room: at a fixed STRIP_W - 48 it gave up 14 px, and "Desktop audio" showed as
+        # "Desktop a…" with room beside it (Lichen, build 19)
+        self.name.set_full(sound.name)
         self._tip = tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group)))  # the type in words too
         self._name_tip()
         if self.fader.db != sound.volume_db:
@@ -672,6 +694,7 @@ class SoundStrips(QFrame):
                                   f" border-radius: 12px; padding: 0px 6px; color: {theme.TEXT_BRIGHT}; }}"
                                   f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         self.search.textChanged.connect(lambda _t: self._filter())
+        self.search.setMinimumWidth(self._search_whole())  # its words whole, never "Find a so…"
         find.addWidget(self.search, 1)
         pill = QFrame()
         pill.setObjectName("soundShow")
@@ -810,18 +833,50 @@ class SoundStrips(QFrame):
 
         self._kind_up(False)
         self._wrap(False)
+        self._snug(False)
         self.where.setVisible(bool(words))
         if needs() <= room:
             return
         self.where.hide()
         if needs() <= room:
             return
+        if self.short:
+            # (user 2026-12-17, build 19: the Vertical canvas still small in a short window) one line is a line of
+            # height for the canvas: a narrower search and closer gaps before the search takes a line of its own
+            self._snug(True)
+            edge = self.layout().contentsMargins()
+            if needs() <= self.width() - edge.left() - edge.right():  # (the short card's margins: 24 px, not 32)
+                return
+            self._snug(False)
         self._wrap(True)
         if second() > room:
             self._kind_up(True)
         self.where.setVisible(bool(words))
         if needs() > room:
             self.where.hide()
+
+    def _snug(self, on: bool) -> None:
+        """The title's row a little tighter: the search down to SNUG_SEARCH wide (its words still whole) and closer
+        gaps, so a short window keeps Sound's search on the title's line."""
+        if on == getattr(self, "_snugged", False):
+            return
+        self._snugged = on
+        whole = self._search_whole()
+        self.search.setMinimumWidth(whole)
+        self.search.setMaximumWidth(max(SNUG_SEARCH, whole) if on else max(172, whole))
+        self.head.setSpacing(6 if on else 8)
+        self.finder.layout().setSpacing(6 if on else 8)
+        for widget in (self.search, self.finder):  # measured as they are now, not as remembered
+            widget.updateGeometry()
+
+    def _search_whole(self) -> int:
+        """How wide the search must be for "Find a sound" to show whole in its font as styled: Lichen's Ubuntu
+        (build 19) showed "Find a so…" at the fixed SNUG_SEARCH. The box's own edges, icon and clear button are its
+        least width less the widest letter it allows for."""
+        box = self.search
+        box.ensurePolished()
+        metrics = box.fontMetrics()
+        return box.minimumSizeHint().width() - metrics.maxWidth() + metrics.horizontalAdvance(box.placeholderText()) + 4
 
     def _kind_up(self, on: bool) -> None:
         find = self.finder.layout()
@@ -875,6 +930,7 @@ class SoundStrips(QFrame):
         self.empty.setFixedHeight(high)
         for strip in self.strips.values():
             strip.set_compact(on)
+        self._fit_head()  # short or not, the title's row may fit on one line now (_snug)
 
     def set_open(self, on: bool) -> None:
         self.is_open = on

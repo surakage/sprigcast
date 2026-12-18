@@ -63,6 +63,10 @@ class SourceInfo:
     # alert"): Build shows their samples there. Only "ok" ones were marked idle before, so Alerts, Chat Walkers,
     # Critter Catch, Emote Wall and Punishments showed nothing in Build (Dew's app sweep, 12-08).
     idle: frozenset = frozenset()
+    # Sources the engine has asleep (not pulled: nothing on air or in a bloom on view shows them). Their idle above
+    # is whatever it was when they last drew, so a plugin that never woke wasn't idle and Build drew only an empty
+    # box for it (Break & End Guard on Horizontal, Dew build 19).
+    asleep: frozenset = frozenset()
 
 
 @dataclass

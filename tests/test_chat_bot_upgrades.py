@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+import sprigcast.chat_actions  # noqa: F401 - registers the real runners now, so a test's patched runner isn't overwritten when chat_bot imports it on first use
 from sprigcast import chat_bot, chat_extras, plugin_hooks
 from sprigcast.chat import ChatMessage
 

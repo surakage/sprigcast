@@ -732,6 +732,32 @@ def _settings_size(kind: str, settings: dict) -> tuple[int, int] | None:
     return (w, h) if kind in ("browser", "color") and w > 0 and h > 0 else None
 
 
+def _hugged_edge(at: float, scale: float, canvas_len: int, sprig_len: int, lo0: int, hi0: int, lo1: int,
+                 hi1: int) -> float:
+    """Where a hugged plugin sprig's place goes along one side (x or y) when its crop changes from (lo0, hi0) to
+    (lo1, hi1), in sprig pixels. A card that only moved in its sprig moves on the canvas too. A card that grew or
+    shrank keeps the edge nearest where it shows on the canvas: one on the left keeps its left edge, one on the right
+    its right edge, one in the middle its centre (and stays on the canvas). Before, the place followed where the card
+    sat in its sprig: Chat Word Counter sits in the top right of its own sprig, so when T Plugins first drew it 56 px
+    wider, a card the user had put on the left moved from x 320 to 198 (Maple, builds 16 and 18)."""
+    old_len, new_len = sprig_len - lo0 - hi0, sprig_len - lo1 - hi1
+    if old_len == new_len or canvas_len <= 0:
+        return at + (lo1 - lo0) * scale
+    grow = (new_len - old_len) * scale
+    middle = at + old_len * scale / 2
+    if middle < canvas_len / 3:
+        moved = at
+    elif middle > canvas_len * 2 / 3:
+        moved = at - grow
+    else:
+        moved = at - grow / 2
+    if moved + new_len * scale > canvas_len and moved > 0:  # never past the canvas's right (or bottom) edge...
+        moved = max(0.0, canvas_len - new_len * scale)
+    if moved < 0 <= at:  # ...nor past its left (or top) one, if it wasn't already
+        moved = 0.0
+    return moved
+
+
 def _keeps_card_put(cls) -> bool:
     """A plugin card whose places keep it put as its width changes (keep_cards_put): clock cards (card_box) and
     every card in a sprig of its own set in a corner. A Hydration card set bottom right is wider than its
@@ -1797,8 +1823,11 @@ class SceneCollection(BaseModel):
                     crop = self.hug_crop(part, scene.canvas, sizes)
                     if crop is None or crop == last or item.rotation or item.bounded:
                         continue
-                    item.x += (crop[0] - last[0]) * item.scale
-                    item.y += (crop[1] - last[1]) * item.sy
+                    canvas, inside = self.canvas(scene.canvas), self.canvas(self.shape_for(part, scene.canvas).canvas)
+                    item.x = _hugged_edge(item.x, item.scale, canvas.width, inside.width, last[0], last[2], crop[0],
+                                          crop[2])
+                    item.y = _hugged_edge(item.y, item.sy, canvas.height, inside.height, last[1], last[3], crop[1],
+                                          crop[3])
                     item.crop = crop
                     config.settings = {**config.settings, HUG: list(crop)}
                     changed = True
@@ -2092,6 +2121,7 @@ class SceneCollection(BaseModel):
             k, vx, vy, left, top, width, height = self.view_region(layout)
             k = max(k, 0.01)
             tall = canvas.height > canvas.width
+            self._chat_start_size(item.source, canvas)
             item.x = round((left + width * (0.1 if tall else 0.72) - vx) / k, 2)
             item.y = round((top + height * (0.55 if tall else 0.3) - vy) / k, 2)
         elif getattr(cls, "sharp", False):  # text: the same share of the canvas, however big the sprig shows
@@ -2114,6 +2144,24 @@ class SceneCollection(BaseModel):
                 _k, _vx, _vy, _left, _top, width, height = self.view_region(layout)
                 if size[0] > width + 0.5 or size[1] > height + 0.5:
                     self.fit_start(item, layout, size, None)
+
+    def _chat_start_size(self, source_id: str, canvas: Canvas) -> None:
+        """A chat added another way than + Add (the Control API's item.add) gets the box + Add gives it for its
+        canvas's shape: a wide, short strip with bigger words on a tall canvas, a tall column on a wide one. Only
+        while it still has the chat's own start size and isn't placed anywhere yet: one source has one box, so the
+        first canvas it goes on decides (Maple, build 18: API chat on Vertical stayed 480 x 640, not a strip)."""
+        config = next((s for s in self.sources if s.id == source_id), None)
+        if config is None or any(i.source == source_id for sc in self.scenes for i in sc.items):
+            return
+        if (int(config.settings.get("width", 480) or 480), int(config.settings.get("height", 640) or 640)) != (480, 640):
+            return  # sized by whoever added it
+        if canvas.height > canvas.width:  # (as MainWindow._add_chat)
+            box = dict(width=round(canvas.width * 0.8), height=round(canvas.height * 0.3), size=round(canvas.width / 27))
+        else:
+            box = dict(width=round(canvas.width * 0.25), height=round(canvas.height * 0.6), size=round(canvas.height / 40))
+        if "size" in config.settings and int(config.settings.get("size") or 26) != 26:
+            box.pop("size")  # words sized by whoever added it
+        config.settings = {**config.settings, **box}
 
     def fit_start(self, item: SceneItem, layout: Scene, size: tuple[float, float], share: float | None) -> None:
         """Size and centre a new item in what its layout covers of the canvas: share of it (1.0 fills it, shape

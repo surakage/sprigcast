@@ -1603,7 +1603,7 @@ class MainWindow(QMainWindow):
 
         # (V1 mockup 13) bold rows with 24 px tiles; Plugins and the other submenus open on a click too
         self.add_source_menu = click_list(self)
-        self.add_source_menu.aboutToShow.connect(self._fill_add_source_menu)
+        self.add_source_menu.aboutToShow.connect(self._fill_add_if_stale)
         # Build's left column: "Inside" with + Add, the list, then a quiet row of tools.
         self.source_list.setObjectName("insideList")
         self.source_list.setStyleSheet(
@@ -1618,6 +1618,10 @@ class MainWindow(QMainWindow):
         add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
+        # (Dew b19) fill the menu BEFORE Qt places it: QPushButton measures the menu as it opens, and an
+        # empty menu was placed as if tiny, so the first open ran off the right edge. Connected before
+        # setMenu so this runs ahead of Qt's own pressed -> popup slot.
+        add.pressed.connect(self._fill_add_source_menu)
         add.setMenu(self.add_source_menu)
         self.build_stage.add_slot.addWidget(add)
         from sprigcast.app import leaf_find
@@ -1723,10 +1727,16 @@ class MainWindow(QMainWindow):
                 sub.addAction(sprig, literal(part.name)).triggered.connect(
                     lambda _=False, pid=part.id: self._add_part_source(pid))
 
+    def _fill_add_if_stale(self) -> None:
+        """aboutToShow: skip the refill when the + Add button press just filled it."""
+        if time.monotonic() - getattr(self, "_add_filled_at", -10.0) > 0.5:
+            self._fill_add_source_menu()
+
     def _fill_add_source_menu(self) -> None:
         """+ Add: your real cameras, screens and windows by name (one click adds them), then the rest.
         The device lists are read when their submenu opens, so opening + Add stays instant."""
         menu = self.add_source_menu
+        self._add_filled_at = time.monotonic()
         menu.clear()
         if systems.is_mac():  # screens listed on a worker now, not when the Display capture card opens (row 189)
             from sprigcast.sources import mac_screen
@@ -2937,9 +2947,6 @@ class MainWindow(QMainWindow):
             f"QLineEdit {{ background: transparent; border: none; padding: 2px 0; color: {theme.TEXT_BRIGHT}; }}"
             f" QLineEdit:focus {{ background: {theme.PANEL}; }}")
         self.prop_name.editingFinished.connect(self._on_name_edited)
-        name_row = QHBoxLayout()
-        name_row.setSpacing(8)
-        name_row.addWidget(self.prop_name, 1)
         # (V1 mockup 10) Also in Vertical: the same leaf in the other shape's twin (a linked bloom, or the sprig's
         # layout for that shape).
         self.prop_also = QPushButton("")
@@ -2949,8 +2956,10 @@ class MainWindow(QMainWindow):
         self.prop_also_menu.aboutToShow.connect(self._fill_also_menu)
         self.prop_also.setMenu(self.prop_also_menu)
         self.prop_also.hide()
-        name_row.addWidget(self.prop_also, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addLayout(name_row)
+        from sprigcast.app.card import NameRow
+
+        self.prop_name_row = NameRow(self.prop_name, self.prop_also)
+        top.addWidget(self.prop_name_row)
         self.prop_status = QLabel("")
         self.prop_status.setWordWrap(True)
         self.prop_status.setStyleSheet(theme.MUTED_STYLE)
@@ -3925,7 +3934,13 @@ class MainWindow(QMainWindow):
         tools_row = QHBoxLayout(tools)
         tools_row.setContentsMargins(0, 0, 0, 0)
         tools_row.setSpacing(8)
+        from PySide6.QtWidgets import QLayout
+
         for button in (self.link_button, self.safe_zone_button):
+            # out of the rows they sat in before (the old list bar, Build's bar): a widget still listed in an old
+            # layout gets its size from there too, and Link was squeezed to a blank pill (build 19 Ubuntu)
+            for layout in self.findChildren(QLayout):
+                layout.removeWidget(button)
             tools_row.addWidget(button)
         from sprigcast.app.zoom_control import ZoomControl
 
@@ -5118,6 +5133,7 @@ class MainWindow(QMainWindow):
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
                 self.source_idle = frozenset(getattr(event, "idle", frozenset())) | frozenset(
                     sid for sid, st in event.statuses.items() if st == "waiting for chat")
+                self.source_asleep = frozenset(getattr(event, "asleep", frozenset()))
                 desk = frozenset(sid for sid, st in event.statuses.items() if st == DESKTOP_SOUND)
                 if desk != getattr(self, "_desktop_sounds", frozenset()):
                     self._desktop_sounds = desk  # a page's sound went to desktop audio: the Sound card says so
@@ -5226,6 +5242,14 @@ class MainWindow(QMainWindow):
         # it has no status at all, and Break & End Guard's box stayed empty until the canvas changed (Dew, build
         # 16). One that shows nothing yet shows its sample too (only kinds that have one).
         idle |= {sid for sid in drawn - set(self.source_statuses) if _has_sample(self.collection, sid)}
+        # One the engine has open but asleep (no bloom on view uses its sprig) isn't drawing anything, whatever its
+        # idle said when it last drew: Break & End Guard's sprig on Horizontal stayed an empty box until Vertical was
+        # viewed, which woke it (Dew, build 19). Marked idle for the previews too, so they paint its sample.
+        sleepy = {sid for sid in set(getattr(self, "source_asleep", ())) & drawn - idle
+                  if _has_sample(self.collection, sid)}
+        if sleepy:
+            idle |= sleepy
+            self.source_idle = frozenset(getattr(self, "source_idle", frozenset())) | sleepy
         # (user 2026-12-17) Video Requests' player is a web page that draws nothing until a request plays: while its
         # Now Playing card is idle, its own box shows the green template (Dew: the sprig's outline was all you saw)
         players = _idle_players(self.collection, idle) & drawn
@@ -6588,6 +6612,7 @@ class MainWindow(QMainWindow):
         self.prop_also.setText(tr("Also in {shape}", shape=name) if there else tr("Only Here"))
         self.prop_also.setToolTip(tr("Whether this leaf shows in the {shape} shape too", shape=name) if twin is not None
                                   else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
+        self.prop_name_row.refit()
 
     def _fill_also_menu(self) -> None:
         menu = self.prop_also_menu
@@ -11384,17 +11409,18 @@ class MainWindow(QMainWindow):
         self.gardens.chip_brief = max(0, tight - 1)
         self.gardens.refresh_chip()
 
-    def _tools_step(self, step: int) -> None:
+    def _tools_step(self, step: int, wrap: bool | None = None) -> None:
         """Build's row over the canvas on a narrow canvas, a step at a time: the tabs without their sizes, the
         zoom's − and + resting and Safe zones without its choice (1); the tabs on a line of their own over the
         tools, sizes back (2); Link and Safe zones show their marks alone (3); the tabs without sizes and with less
         padding, the tools closer (4); the tabs' names alone (5). Both tab names always stay whole."""
-        if step == getattr(self, "_tools_level", 0):
+        wrap = step >= 2 if wrap is None else wrap
+        if (step, wrap) == (getattr(self, "_tools_level", 0), getattr(self, "_tools_wrap", False)):
             return
-        self._tools_level = step
+        self._tools_level, self._tools_wrap = step, wrap
         short = step >= 1
         tabs_short = step == 1 or step >= 4
-        self.build_stage.tools_bar.wrap(step >= 2)
+        self.build_stage.tools_bar.wrap(wrap)
         layouts = getattr(self, "quick_layouts", None)
         if layouts is not None:  # the layout pills fold into one Layouts pill first (_fit_tools)
             layouts.set_short(step >= 2)
@@ -11433,6 +11459,14 @@ class MainWindow(QMainWindow):
             layouts = getattr(self, "quick_layouts", None)
             if layouts is not None:
                 layouts.set_short(False)  # every pill again if there's room now
+            if self.height() < SHORT_CANVAS:
+                # (user 2026-12-17, build 19: the Vertical canvas still small in a short window) height is what's
+                # short: the tabs stay beside the tools, with their marks alone and tighter, before they take a line
+                # of their own over them (nothing is hidden: the zoom's − and + stay)
+                for step in (0, 3, 4):
+                    self._tools_step(step, wrap=False)
+                    if bar.needs() <= bar.width():
+                        return
             for step in range(6):
                 self._tools_step(step)
                 if bar.needs() <= bar.width():
@@ -11444,6 +11478,13 @@ class MainWindow(QMainWindow):
                         break
         finally:
             self._fitting_tools = False
+            # Lay the row out now at the step it ended on: needs() marks every layout dirty, and the tools could
+            # keep the sizes of an earlier step (build 19 Ubuntu: Link squeezed to a blank pill, Safe zones still
+            # as wide as its words, "20%" over Fit)
+            from PySide6.QtWidgets import QLayout
+
+            for layout in (*bar.findChildren(QLayout), bar.layout()):
+                layout.activate()
 
     def _fit_header(self) -> None:
         """Keep Garden check, Record and Go live on screen: on a narrow window the header drops, in turn,

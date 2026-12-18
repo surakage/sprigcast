@@ -723,7 +723,12 @@ class ChatBotWindow(CardDialog):
         for chip in self.tabs.group.buttons():
             chip.setMinimumHeight(30)
         title = self.body.itemAt(0).layout()
-        if self.list_w == SNUG_W:  # (2026-12-17: nine tabs with Unfollows) a narrow screen: the tabs get their own line
+        # (2026-12-17: nine tabs with Unfollows) the tabs get their own line on a narrow screen, and whenever the
+        # title and tabs together are wider than the two pages: beside the title they made the window 1153 px wide,
+        # and on Lichen's Ubuntu (build 19, 1280x800 with the dock) that was cut to the screen, so the right edge and
+        # the Auto Mod tab were cut off on every page.
+        beside = title.sizeHint().width() + 14 + self.tabs.sizeHint().width()
+        if self.list_w == SNUG_W or beside > self.list_w + self.edit_w + 16:
             self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
         else:
             title.insertSpacing(2, 14)
@@ -797,6 +802,8 @@ class ChatBotWindow(CardDialog):
         self.tabs.group.button(index).setChecked(True)
         if PAGES[index][0] == "automod":
             self.automod  # noqa: B018 (made now, the first time)
+        if PAGES[index][0] == "timed" and getattr(self, "_timed_due", False):
+            self.fill_timed()
         self.pages.setCurrentIndex(index)
         if PAGES[index][0] == "leaders":
             self.fill_leaders()
@@ -1398,7 +1405,7 @@ class ChatBotWindow(CardDialog):
         self.viewer = combo(14)
         self.viewer.setFixedWidth(260)
         self.viewer.setEditable(True)
-        self.viewer.lineEdit().setPlaceholderText(tr("Pick from the list or type a name"))
+        self.viewer.lineEdit().setPlaceholderText(tr("Pick or type a name"))  # (shorter: cut on Ubuntu, Lichen b19)
         box.addLayout(_column("Viewer", self.viewer))
         self.change = _number(100, 1, 100000)
         self.change_unit = _unit("points")
@@ -1574,7 +1581,12 @@ class ChatBotWindow(CardDialog):
             self._show_account()
             self.fill_commands(self.picked)
             self.fill_stats()
-            self.fill_timed()
+            # (Dew, build 19) the timed rows are made when Timed Actions shows: making them at once held the window
+            # 400+ ms each time Chat Bot opened, mostly on another page
+            if PAGES[self.pages.currentIndex()][0] == "timed":
+                self.fill_timed()
+            else:
+                self._timed_due = True
             timed = self.data["timed"]
             self.timed_on.setChecked(timed["enabled"])
             self.every.setValue(timed["every_min"])
@@ -1737,6 +1749,7 @@ class ChatBotWindow(CardDialog):
                       else tr("Added !{name}.", name=added[0]))
 
     def fill_timed(self) -> None:
+        self._timed_due = False
         self._clear(self.timed_rows)
         folded = _folded("timed")
         self.timed_groups: dict[str, GroupHeader] = {}

@@ -70,6 +70,9 @@ object DirectScreen {
     private var videoThread: Thread? = null
     private var audioThread: Thread? = null
     @Volatile private var soundRecord: AudioRecord? = null
+
+    /** The phone's own sound goes to SprigCast now (Read Chat Aloud then never ducks it). */
+    fun sharesSound(): Boolean = soundRecord != null
     private var inputSurface: Surface? = null
     /** HEVC when SprigCast's caps offer "mpegts-hevc" and the phone has a hardware HEVC encoder: lighter, ~60% bitrate. */
     @Volatile private var useHevc = false

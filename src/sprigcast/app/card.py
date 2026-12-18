@@ -188,6 +188,48 @@ class ShrinkEdit(QLineEdit):
         p.end()
 
 
+
+class NameRow(QWidget):
+    """A ShrinkEdit name with a pill beside it, or the pill on a line under the name when the name, even at its
+    least size, would be cut beside it (Lichen, build 19 Ubuntu: "Bloom pa…" beside "Also in Horizontal")."""
+
+    def __init__(self, name: ShrinkEdit, side: QWidget, spacing: int = 8):
+        super().__init__()
+        from PySide6.QtWidgets import QBoxLayout
+
+        self.name, self.side = name, side
+        self._box = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self._box.setContentsMargins(0, 0, 0, 0)
+        self._box.setSpacing(spacing)
+        self._box.addWidget(name, 1)
+        self._box.addWidget(side, 0, Qt.AlignmentFlag.AlignVCenter)
+        name.textChanged.connect(lambda *_: self.refit())
+
+    def _needed(self) -> int:
+        from PySide6.QtGui import QFontMetrics
+
+        font = self.name.font()
+        font.setPixelSize(self.name._least)
+        edges = self.name.width() - self.name.contentsRect().width() + 8
+        need = QFontMetrics(font).horizontalAdvance(self.name.text()) + edges
+        if not self.side.isHidden():
+            need += self._box.spacing() + self.side.sizeHint().width()
+        return need
+
+    def refit(self) -> None:
+        from PySide6.QtWidgets import QBoxLayout
+
+        beside = self.side.isHidden() or self.width() <= 0 or self._needed() <= self.width()
+        wanted = QBoxLayout.Direction.LeftToRight if beside else QBoxLayout.Direction.TopToBottom
+        if self._box.direction() != wanted:
+            self._box.setDirection(wanted)
+            self._box.setAlignment(self.side, Qt.AlignmentFlag.AlignVCenter if beside else Qt.AlignmentFlag.AlignLeft)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.refit()
+
+
 class ElideCombo(QComboBox):
     """A drop-down whose picked words end in "…" when the box is narrower than them, never cut off mid-letter
     (Dew's sweep 19: "Microphone (NVIDIA Broadcast" in Settings > Audio). The whole name is in its tooltip."""
