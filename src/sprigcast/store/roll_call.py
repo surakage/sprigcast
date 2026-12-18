@@ -41,7 +41,7 @@ PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 20, "adds": "Source
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "A check-in also gives Chat Bot points (Chat Bot Points box), while the Chat Bot"s Points are on."}
+          "new": "A check-in also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

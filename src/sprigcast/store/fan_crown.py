@@ -54,7 +54,7 @@ PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 20, "adds": "Source
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "Taking the crown also gives Chat Bot points (Chat Bot Points box), while the Chat Bot"s Points are on."}
+          "new": "Taking the crown also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

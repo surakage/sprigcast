@@ -50,7 +50,7 @@ PLUGIN = {"id": "first_five", "name": "First Five", "version": 21, "adds": "Sour
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "A claim also gives Chat Bot points (Chat Bot Points box), while the Chat Bot"s Points are on."}
+          "new": "A claim also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

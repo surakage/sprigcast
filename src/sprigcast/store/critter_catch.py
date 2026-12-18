@@ -71,7 +71,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 22, "adds":
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A catch also gives Chat Bot points (Chat Bot Points box), while the Chat Bot"s Points are on."}
+          "new": "A catch also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
