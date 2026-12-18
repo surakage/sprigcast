@@ -4,6 +4,7 @@ notes, one copy at a time and the last stream's health on Live."""
 import os
 
 import pytest
+from sprigcast.core.systems import MACHINE
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
@@ -259,7 +260,7 @@ def test_live_shows_how_the_last_stream_went(qapp):
     # Maple, build 9 Mac, 2026-12-11: 0 drops, a few late frames at Go Live, and it read "bumpy"
     clean = PlaceHealth(name="Twitch", frames=12_409)
     side.set_last_stream(HealthRecord(started="2026-12-11 09:50", seconds=210, places=[clean], hitches=5))
-    assert side.last_stream.text().strip() == "Last stream: 5 PC hitches"
+    assert side.last_stream.text().strip() == f"Last stream: 5 {MACHINE} hitches"
     from sprigcast.app import busy_pc
 
     busy_pc.MACHINE, was = "Mac", busy_pc.MACHINE  # (Maple, build 19) a Mac says Mac

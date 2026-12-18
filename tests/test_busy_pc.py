@@ -34,7 +34,8 @@ def test_heavy_apps_runs_here():
     assert isinstance(busy_pc.heavy_apps(wait=0.05), list)
 
 
-def test_a_pinned_cpu_is_logged_with_who_had_it():
+def test_a_pinned_cpu_is_logged_with_who_had_it(monkeypatch):
+    monkeypatch.setattr(busy_pc, "MACHINE", "PC")  # the Windows words; Mac and Linux: test_platform_words
     """Live on the PC (2026-11-21) the CPU sat at 100% for three minutes with SprigCast at 15%, and the log
     couldn't say who had it: now 5 s at 90% or more logs the three heaviest apps (at most once a minute)."""
     clock = [0.0]
@@ -103,7 +104,8 @@ def test_a_mac_is_called_a_mac(monkeypatch):
     assert busy_pc.spike_line([("clang", 80.0)], 99.0).startswith("Mac CPU 99%")
 
 
-def test_a_job_of_windows_own_is_named_first_with_what_to_do():
+def test_a_job_of_windows_own_is_named_first_with_what_to_do(monkeypatch):
+    monkeypatch.setattr(busy_pc, "MACHINE", "PC")  # the Windows words; Mac and Linux: test_platform_words
     """PC 2026-11-21, live: a Defender scan pinned the CPU; the note said only that the PC was busy."""
     assert busy_pc.friendly("MsMpEng.exe") == "Windows Defender" and busy_pc.friendly("TiWorker.exe") == "Windows Update"
     jobs = busy_pc.background_jobs([("OBS", 30.0), ("Windows Update", 12.0), ("Windows Defender", 41.0),

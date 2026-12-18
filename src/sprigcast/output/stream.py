@@ -6,6 +6,8 @@ waits (2 s, then longer, up to 30 s) and connects again, until you stop it.
 
 from __future__ import annotations
 
+from sprigcast.core.systems import MACHINE
+
 import logging
 import queue
 import threading
@@ -257,7 +259,7 @@ def retry_plan(message: str, bytes_out: int, delay: float) -> tuple[str, float, 
     2026-11-19: Twitch's name stopped resolving at minute 28 and tries went out at 4, 19, 16, 30, 30 s)."""
     if offline(message):
         wait = min(delay, OFFLINE_RETRY)
-        return " (this PC can't reach the internet right now)", wait, min(wait * 2, OFFLINE_RETRY)
+        return f" (this {MACHINE} can't reach the internet right now)", wait, min(wait * 2, OFFLINE_RETRY)
     hint = "" if bytes_out else " (check the server and stream key)"
     return hint, delay, min(delay * 2, RETRY_MAX)
 
@@ -556,7 +558,7 @@ class Streamer(LiveClock, Recorder):
             if waiting > 0.5:
                 line += ". Your upload can't keep up: lower this output's bitrate."
             elif encode_ms > 0.6 * budget_ms:
-                line += ". Your PC can't prepare frames fast enough: lower this output's resolution or frame rate."
+                line += f". Your {MACHINE} can't prepare frames fast enough: lower this output's resolution or frame rate."
             else:
                 line += ". Neither looks maxed out, so the drops were probably brief hiccups."
         return line + ("" if line.endswith(".") else ".")
