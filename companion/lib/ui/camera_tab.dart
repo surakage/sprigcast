@@ -259,7 +259,7 @@ class _CameraTabState extends State<CameraTab> {
                     // (Root's tally), else IN SPRIGCAST
                     child: OnAirPill(
                       label:
-                          '${s.paused ? 'PAUSED' : (widget.model.slotOnAir(slot) ? 'ON AIR' : 'IN SPRIGCAST')}${time == null ? '' : ' · $time'}',
+                          '${s.paused ? t('PAUSED') : (widget.model.slotOnAir(slot) ? t('ON AIR') : t('IN SPRIGCAST'))}${time == null ? '' : ' · $time'}',
                       filled: !s.paused,
                     ),
                   ),

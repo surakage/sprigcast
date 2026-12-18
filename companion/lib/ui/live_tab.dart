@@ -206,7 +206,7 @@ class _LiveTabState extends State<LiveTab> {
             ActionDisc.pearl(
               key: const Key('discRecord'),
               icon: m.recordPaused ? Icons.pause_rounded : Icons.fiber_manual_record_rounded,
-              label: m.recordPaused ? t('Paused') : t('Record'),
+              label: m.recordPaused ? t('Paused') : t('Record|disc'),
               iconColor: m.recordPaused ? Canopy.warn : const Color(0xFFE5343E),
               on: m.recording,
               onTap: ready ? _recordButton : null,
@@ -361,7 +361,7 @@ class _BloomTile extends StatelessWidget {
   String get _badge => partly != null
       ? (partly == 'vertical' ? t('On Vertical') : t('On Horizontal'))
       : bloom.shapes.length > 1
-      ? t('Both')
+      ? t('Both|badge')
       : bloom.shapes.contains('vertical')
       ? t('Vertical')
       : t('Horizontal');
@@ -422,7 +422,7 @@ class _BloomTile extends StatelessWidget {
                           children: [
                             if (onAir && live) ...[
                               Flexible(
-                                child: _Badge(text: t('On Air'), fill: Canopy.live, ink: Colors.white),
+                                child: _Badge(text: t('On Air|badge'), fill: Canopy.live, ink: Colors.white),
                               ),
                               SizedBox(width: 4),
                             ],
