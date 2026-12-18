@@ -1904,7 +1904,7 @@
     {
       "name": "app.info",
       "group": "app",
-      "about": "Version, API version, the shapes that are on, each canvas's size, event groups and features.",
+      "about": "Version, API version, the shapes that are on, each canvas's size, event groups, features, and whether SprigCast itself is streaming or recording.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
@@ -1953,6 +1953,16 @@
           "name": "features",
           "type": "array",
           "about": "every feature name (see Features)"
+        },
+        {
+          "name": "streaming",
+          "type": "boolean",
+          "about": "SprigCast itself is sending a stream (not the channel live from a phone or another program)"
+        },
+        {
+          "name": "recording",
+          "type": "boolean",
+          "about": "SprigCast is recording"
         }
       ]
     },

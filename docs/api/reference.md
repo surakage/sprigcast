@@ -139,7 +139,7 @@ Look for a newer SprigCast now, as Check for updates does. Answers available, ve
 
 #### `app.info`
 
-Version, API version, the shapes that are on, each canvas's size, event groups and features. *(looks only)*
+Version, API version, the shapes that are on, each canvas's size, event groups, features, and whether SprigCast itself is streaming or recording. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -152,6 +152,8 @@ Version, API version, the shapes that are on, each canvas's size, event groups a
 | `canvases` | array | {id, width, height, fps, enabled} for each shape |
 | `events` | array | the event groups |
 | `features` | array | every feature name (see Features) |
+| `streaming` | boolean | SprigCast itself is sending a stream (not the channel live from a phone or another program) |
+| `recording` | boolean | SprigCast is recording |
 
 ```json
 {"id": "1", "do": "app.info"}
