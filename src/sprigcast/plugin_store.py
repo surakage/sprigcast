@@ -163,6 +163,10 @@ def needs_sign_in(platforms: tuple[str, ...]) -> str:
     names = [PLATFORM_NAMES[p] for p in platforms if p != "tiktok"]
     said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1] if names else ""
     if "tiktok" in platforms:
+        from sprigcast.chat import tikfinity
+
+        if not tikfinity.SUPPORTED:  # TikTok comes through TikFinity's Windows app only
+            return f"Sign in to {said}" if said else "TikTok needs the TikFinity app, which runs on Windows only"
         return (f"Sign in to {said} or turn on Tools → TikFinity" if said
                 else "Get TikFinity and turn it on in Tools → TikFinity")
     return f"Sign in to {said}"
