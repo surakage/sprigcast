@@ -261,6 +261,14 @@ def test_live_shows_how_the_last_stream_went(qapp):
     clean = PlaceHealth(name="Twitch", frames=12_409)
     side.set_last_stream(HealthRecord(started="2026-12-11 09:50", seconds=210, places=[clean], hitches=5))
     assert side.last_stream.text().strip() == f"Last stream: 5 {MACHINE} hitches"
+    from sprigcast.app import busy_pc
+
+    busy_pc.MACHINE, was = "Mac", busy_pc.MACHINE  # (Maple, build 19) a Mac says Mac
+    try:
+        side.set_last_stream(HealthRecord(started="2026-12-11 09:51", seconds=210, places=[clean], hitches=5))
+        assert side.last_stream.text().strip() == "Last stream: 5 Mac hitches"
+    finally:
+        busy_pc.MACHINE = was
     side.last_stream.click()
     assert opened == [1]
 

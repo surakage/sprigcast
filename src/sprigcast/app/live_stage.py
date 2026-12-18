@@ -1362,8 +1362,11 @@ class LiveSide(QWidget):
         elif record.dropped:
             text = f"Last stream: {drops(record.dropped)}"
         elif record.stuttered:
-            text = "Last stream: " + (tr("{count} PC hitch", count=record.hitches) if record.hitches == 1 else
-                                      tr("{count} PC hitches", count=record.hitches))
+            from sprigcast.app.busy_pc import MACHINE  # (Maple, build 19: "PC hitches" on a Mac)
+
+            text = "Last stream: " + (tr("{count} {machine} hitch", count=record.hitches, machine=MACHINE)
+                                      if record.hitches == 1 else
+                                      tr("{count} {machine} hitches", count=record.hitches, machine=MACHINE))
         else:
             text = "Last stream: bitrate lowered"
         dot = {"good": theme.ACCENT, "warning": theme.WARN}.get(level, theme.BAD)

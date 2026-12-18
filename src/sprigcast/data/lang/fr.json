@@ -1,4 +1,6 @@
 {
+ "Remove Bloom": "Retirer le bloom",
+ "Each canvas needs at least one bloom.": "Chaque canevas a besoin d'au moins un bloom.",
  "6-letter code": "Code à 6 lettres",
  "Pick or type a name": "Choisissez ou tapez un nom",
  "\"{name}\" shows in {bloom}. A change here changes it there too.": "« {name} » apparaît dans {bloom}. Un changement ici le change aussi là-bas.",
