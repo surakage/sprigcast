@@ -62,6 +62,9 @@ KICK_DETAILS_SCOPES = KICK_SCOPES
 # Chat back and moderation on Kick are asked for only once you choose them in the Chat panel (KICK_POWERS on):
 # a sign-in that asks for more than the Kick app allows fails, and the stream key must never depend on chat.
 KICK_CHAT_SCOPES = "chat:write moderation:ban"
+# Deleting chat lines on Kick (Auto Mod's spam sweep) needs "moderation:chat_message:manage" ticked in SprigCast's
+# Kick app first (kick.com/settings/developer); once it is, this turns True and the chat sign-in asks for it.
+KICK_DELETE_READY = False
 KICK_POWERS = "kick/chat_powers"  # QSettings
 KICK_BOT_SCOPES = "user:read channel:read chat:write"  # the Chat Bot's own Kick account: it only talks
 
@@ -73,6 +76,8 @@ def kick_scopes() -> str:
 
     on = QSettings().value(KICK_POWERS, False, type=bool)
     scopes = f"{KICK_SCOPES} {KICK_CHAT_SCOPES}" if on else KICK_SCOPES
+    if on and KICK_DELETE_READY:
+        scopes += " moderation:chat_message:manage"
     if QSettings().value(KICK_REWARDS, False, type=bool):  # asked for once Kick rewards are turned on (Rewards)
         scopes += f" {KICK_REWARDS_SCOPES}"
     return scopes

@@ -31,6 +31,8 @@ CAN_SAY = ("twitch", "kick", "youtube")
 TIMEOUTS = ((60, "1 minute"), (600, "10 minutes"), (3600, "1 hour"), (86400, "1 day"))
 KICK_SAY_SCOPE = "chat:write"
 KICK_BAN_SCOPE = "moderation:ban"
+KICK_DELETE_SCOPE = "moderation:chat_message:manage"  # DELETE /chat/{message_id}: asked for only once the Kick app
+# allows it (service_signin.KICK_DELETE_READY), as a sign-in asking for more than the app allows fails
 KICK_TEXT_MAX = 500
 YOUTUBE_TEXT_MAX = 200  # liveChatMessages.insert takes up to 200 characters
 TIKTOK_TEXT_MAX = 150  # a TikTok LIVE comment (sent through TikFinity, chat/tikfinity_send.py)
@@ -110,6 +112,21 @@ def _kick_say(channel: str, text: str, account: str = "kick") -> None:
             raise sd.DetailsError("Kick didn't post it.")
 
     _kick(KICK_SAY_SCOPE, call, account)
+
+
+def kick_delete(channel: str, message_id: str) -> bool:
+    """Delete one Kick chat line (Auto Mod's spam sweep). False, quietly, when the Kick sign-in doesn't allow it
+    yet; raises ModerationError when Kick says no."""
+    from sprigcast.output import stream_details as sd
+
+    if not message_id or not sd.allowed("kick", KICK_DELETE_SCOPE):
+        return False
+
+    def call(token: str) -> None:
+        sd._call("DELETE", f"{sd.KICK_API}/chat/{urllib.parse.quote(str(message_id))}", token, who="Kick")
+
+    _kick(KICK_DELETE_SCOPE, call)
+    return True
 
 
 def _kick_ban(channel: str, user_id: str, seconds: int) -> None:
