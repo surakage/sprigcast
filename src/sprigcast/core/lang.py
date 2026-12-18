@@ -70,11 +70,39 @@ def _plain(text: str, code: str) -> str:
     return catalog(code).get(text, text)  # (no cache of its own: tr() also sees names and numbers, one-offs)
 
 
+# (user 2026-12-18 "make sure they all use their correct wording") the app's words say "this PC" on Windows;
+# a Mac says "this Mac" and Linux "this computer", in English (the other languages keep their own word).
+_PC_WORDS = (("this PC", "this {}"), ("This PC", "This {}"), ("your PC", "your {}"), ("Your PC", "Your {}"),
+             ("the PC", "the {}"), ("The PC", "The {}"), ("PC's", "{}'s"))
+
+
+@cache
+def _machine() -> str:
+    import sys
+
+    return "" if sys.platform == "win32" else "Mac" if sys.platform == "darwin" else "computer"
+
+
+def machine_words(text: str, title: bool = False) -> str:
+    """`text` with "this PC" and the like in this system's own word (Mac, computer; Computer in a title), and on a
+    Mac Ctrl+ shortcuts as ⌘; as it is on Windows."""
+    if not _machine():
+        return text
+    if "PC" in text:
+        word = _machine().capitalize() if title else _machine()
+        for old, new in _PC_WORDS:
+            if old in text:
+                text = text.replace(old, new.format(word))
+    if "Ctrl+" in text and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
+        text = text.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+Alt+", "⌥⌘").replace("Ctrl+", "⌘")
+    return text
+
+
 def tr(text: str, /, **values) -> str:
     """text in the chosen language, with {names} filled in from values."""
     if not isinstance(text, str):  # a None or a number shown as it is
         return text
-    out = _plain(text, chosen()) if _chosen != ENGLISH else text
+    out = _plain(text, chosen()) if _chosen != ENGLISH else machine_words(text)
     if values:
         try:
             return out.format(**values)
@@ -121,7 +149,7 @@ def tt(text: str, /, **values) -> str:
     if not isinstance(text, str):
         return text
     if _chosen == ENGLISH or chosen() == ENGLISH:
-        text = title_case(text)
+        text = machine_words(title_case(text), title=True)
         # Our own words ({SHOW} = "bloom") are capitalized like the rest; a user's name keeps its own case.
         values = {k: (title_case(v) if k.isupper() and isinstance(v, str) else v) for k, v in values.items()}
         return tr(text, **values) if values else text

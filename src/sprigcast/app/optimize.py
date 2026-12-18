@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from sprigcast.core.scene import EncoderSettings, SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import machine_words, tr
 
 log = logging.getLogger(__name__)
 
@@ -522,7 +522,7 @@ def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
         short = 720
         if busy >= BUSY_PC:
             fps = 30
-        why.append(f"this PC is already {busy:.0f}% busy")
+        why.append(machine_words(f"this PC is already {busy:.0f}% busy"))
     gpu = p.extra.get(GPU_BUSY)
     if gpu is not None and gpu >= SOME_BUSY_GPU:
         short = 720
@@ -698,8 +698,8 @@ def network_trouble(streamers, started: float) -> list[str]:
                         + (f", first at {first}" if first else ""))
         if pilot is not None and getattr(pilot, "pc_busy", 0):
             when = ", ".join(at(t) for t in getattr(pilot, "pc_busy_at", [])[:3])
-            bits.append("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
-                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize")
+            bits.append(machine_words("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
+                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize"))
         if bits:
             lines.append(f"{getattr(st, 'name', '?')}: " + "; ".join(bits))
     return lines
@@ -888,7 +888,7 @@ def upload_note(p: PcProfile, c: SceneCollection) -> str:
         return ""
     video = int(upload * UPLOAD_SHARE)
     t = pc_target(p, _encodes(p, c), c)
-    text = f"Your upload ({upload / 1000:.1f} Mbps) is the limit, not your PC: it safely carries about {video} kbps"
+    text = machine_words(f"Your upload ({upload / 1000:.1f} Mbps) is the limit, not your PC: it safely carries about {video} kbps")
     if places == 1:
         return text + "."
     text += f", shared by {places} places."
@@ -1176,11 +1176,11 @@ def headline(p: PcProfile, c: SceneCollection) -> str:
     short, fps = recommended_step(p, c)
     what = f"{short}p at {fps} fps on {codec_short(p.used_codec)}"
     if p.weak_reasons:
-        return f"This PC is on the light side ({', '.join(p.weak_reasons)}). Best fit: {what}."
+        return machine_words(f"This PC is on the light side ({', '.join(p.weak_reasons)}). Best fit: {what}.")
     busy = measured_limits(p)[2]
     if busy:
         return f"Right now {' and '.join(busy)}. Best fit: {what}."
-    return f"This PC can handle {what}."
+    return machine_words(f"This PC can handle {what}.")
 
 
 def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = None) -> Plan:
@@ -1209,7 +1209,7 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
     recommended = recommended_step(p, c)
     quality = tuple(p.extra.get(QUALITY) or recommended)
     if LADDER.index(quality) < LADDER.index(recommended):
-        notes.insert(0, "That's more than this PC or upload suits: watch for dropped frames.")
+        notes.insert(0, machine_words("That's more than this PC or upload suits: watch for dropped frames."))
     return Plan(headline(p, c), changes, notes, quality, recommended, site_limits(p, c, quality),
                 target(p, _encodes(p, c), c).step)
 

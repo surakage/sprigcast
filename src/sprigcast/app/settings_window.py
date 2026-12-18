@@ -1412,17 +1412,21 @@ class SettingsWindow(QDialog):
 
             from sprigcast.app import tray
 
-            in_tray = QGroupBox(tt("System tray"))
+            # (user 2026-12-18: each system's own words) a Mac calls it the menu bar
+            mac = sys.platform == "darwin"
+            in_tray = QGroupBox(tt("Menu bar") if mac else tt("System tray"))
             tbox = QVBoxLayout(in_tray)
-            self.tray_show = QCheckBox(tt("Show in the tray"))
+            self.tray_show = QCheckBox(tt("Show in the menu bar") if mac else tt("Show in the tray"))
             self.tray_show.setChecked(tray.wanted())
             tbox.addWidget(self.tray_show)
-            self.tray_minimize = QCheckBox(tt("Minimize to the tray"))
+            self.tray_minimize = QCheckBox(tt("Minimize to the menu bar") if mac else tt("Minimize to the tray"))
             self.tray_minimize.setToolTip(tr("With Start minimized, SprigCast starts there"))
             self.tray_minimize.setChecked(q.value(tray.MINIMIZE_TO, False, type=bool))
             tbox.addWidget(self.tray_minimize)
-            self.tray_close = QCheckBox(tt("Close to the tray"))
-            self.tray_close.setToolTip(tr("The window's × hides it and SprigCast keeps running. Quit is on the tray icon."))
+            self.tray_close = QCheckBox(tt("Close to the menu bar") if mac else tt("Close to the tray"))
+            self.tray_close.setToolTip(tr("The window's × hides it and SprigCast keeps running. Quit is on its menu "
+                                          "bar icon.") if mac else
+                                       tr("The window's × hides it and SprigCast keeps running. Quit is on the tray icon."))
             self.tray_close.setChecked(q.value(tray.CLOSE_TO, False, type=bool))
             tbox.addWidget(self.tray_close)
 
@@ -1441,6 +1445,17 @@ class SettingsWindow(QDialog):
 
             self.tray_show.toggled.connect(tray_on)
             tray_on(self.tray_show.isChecked())
+            from PySide6.QtWidgets import QSystemTrayIcon
+
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                # (Lichen, build 19 Ubuntu) GNOME shows no tray icons on its own: say why the three do nothing
+                for tick in (self.tray_show, self.tray_minimize, self.tray_close):
+                    tick.setEnabled(False)
+                no_tray = QLabel(tr("This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
+                                    "then open Settings again."))
+                no_tray.setWordWrap(True)
+                no_tray.setStyleSheet(f"color: {theme.LABEL};")
+                tbox.addWidget(no_tray)
 
             private = QGroupBox(tt("Privacy"))
             prbox = QVBoxLayout(private)

@@ -182,7 +182,7 @@ from sprigcast.sources.audio import list_audio_devices
 from sprigcast.sources.camera import is_capture_card, list_cameras
 from sprigcast.sources.media import file_filter as media_file_filter, is_sound_file
 from sprigcast.sources.win32_enum import list_monitors, list_windows
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import machine_words, tr, tt
 
 REACH_EVERY_MS = 300_000  # offline on Live: how often each place's server is tried (output/preflight.py)
 LEARNED_AFTER = 5  # sessions before Build's hints stop showing
@@ -4515,7 +4515,10 @@ class MainWindow(QMainWindow):
         help_entry.setShortcut("F1")
         help_entry.triggered.connect(lambda: self.open_help())
         entry(help_menu, "eye", tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
-        entry(help_menu, "hotkey", tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
+        keys_action = entry(help_menu, "hotkey", tt("Keyboard shortcuts"))
+        keys_action.setShortcut(QKeySequence("Ctrl+/"))  # (Lichen, build 19: Ctrl+/ did nothing) ⌘/ on a Mac
+        keys_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
+        keys_action.triggered.connect(lambda: self._show_shortcuts())
         entry(help_menu, "chat", tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
         help_menu.heading(tt("Problems"))
         entry(help_menu, "flag", tt("Send Feedback…")).triggered.connect(lambda: self.report_problem())
@@ -11152,8 +11155,8 @@ class MainWindow(QMainWindow):
         log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s; memory: %s",
                         session.elapsed, names or "no files", session.dropped,
                         f", {eased} left out while the encoder was behind" if eased else "",
-                        f", {missed} not drawn in time (this PC drew slower than the frame rate; these counts "
-                        "overlap)" if missed else "",
+                        machine_words(f", {missed} not drawn in time (this PC drew slower than the frame rate; these counts "
+                                      "overlap)") if missed else "",
                         "; no picture reached the file, so nothing was saved" if missing >= 0.995 else
                         f"; about {missing:.0%} of the recording's frames are missing from the file"
                         if missing >= 0.01 and (eased or missed or session.dropped) else "",
@@ -11231,7 +11234,7 @@ class MainWindow(QMainWindow):
         notes = [f"{short} frames left out: the encoder is behind"] if short else []
         if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
             # The PC draws slower than the frame rate: the file is the right length but not as smooth.
-            notes.append(f"{session.missed} frames not drawn in time: this PC is behind")
+            notes.append(machine_words(f"{session.missed} frames not drawn in time: this PC is behind"))
         warn = bool(notes)
         if notes and getattr(self, "_rec_note_for", None) is not session:
             # Said once per recording as a note over the window, in every mode: the running count sits in Live's
@@ -11245,7 +11248,7 @@ class MainWindow(QMainWindow):
                 self._warn_note("This recording is getting no picture, so nothing is being saved. Stop it and "
                                 "start it again. If it happens again, restart SprigCast.", 15000)
             else:
-                self._warn_note("This recording is missing frames (your PC is behind). " + "; ".join(notes)
+                self._warn_note(machine_words("This recording is missing frames (your PC is behind). ") + "; ".join(notes)
                                 + ". A smaller size or a lower frame rate in Settings helps.", 12000)
         watch = getattr(self, "_space_watch", None)
         if watch is not None:
@@ -11992,7 +11995,7 @@ class MainWindow(QMainWindow):
         failed, tried = job.result()
         unreachable = {t.output_id: why for sent, why in failed.values() for t in sent}
         if preflight.offline(failed, tried):
-            lines = ["This PC can't reach the internet right now, so no place would connect."]
+            lines = [machine_words("This PC can't reach the internet right now, so no place would connect.")]
         else:
             lines = [f"{' and '.join(t.name for t in sent)} would not connect: {where[0]} {why}."
                      for where, (sent, why) in failed.items()]
@@ -13349,7 +13352,7 @@ class MainWindow(QMainWindow):
         self._after_settings()
         self.last_optimize.update(applied=True, restart=bool(waits))
         self.statusBar().showMessage(
-            "Optimized for this PC." + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
+            machine_words("Optimized for this PC.") + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
         return True
 
     def _health_records(self) -> list:

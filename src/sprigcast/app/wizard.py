@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import optimize, theme
 from sprigcast.app.card import CardWindow
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import machine_words, tr, tt
 
 log = logging.getLogger(__name__)
 from sprigcast.core.scene import SceneCollection
@@ -941,7 +941,7 @@ class OptimizeWizard(CardWindow):
         self.plan = optimize.plan(self.profile, self.collection, self.waiting_fps)
         self._fill_quality()
         light = self.profile.weak_reasons
-        headline = f"Kept light for this PC: {', '.join(light)}." if light else ""
+        headline = machine_words(f"Kept light for this PC: {', '.join(light)}.") if light else ""
         if not self.plan.changes:
             headline += (" " if headline else "") + "Your settings already match."
         self.headline.setText(headline)

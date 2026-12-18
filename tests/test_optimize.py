@@ -1,3 +1,4 @@
+from sprigcast.core.lang import machine_words
 import os
 
 import pytest
@@ -222,7 +223,7 @@ def test_first_run_offers_the_wizard_once(tmp_path, monkeypatch):
         w.first_run_optimizer()
         # fresh: Get started first; closed ("Not now"), so nothing else opens after it (user 2026-11-28)
         assert opened == ["guide"]
-        assert any(c.title == "Optimize for this PC" for c in w._palette_commands())
+        assert any(c.title == machine_words("Optimize for this PC") for c in w._palette_commands())
     finally:
         w.close()
         QSettings().clear()
@@ -422,7 +423,7 @@ def test_a_small_upload_is_named_as_the_limit_not_the_pc():
     plan = optimize.plan(p, c)
     assert plan.quality == (720, 30)
     note = next(n for n in plan.notes if n.startswith("Your upload"))
-    assert "10.6 Mbps" in note and "not your PC" in note and "6360 kbps, shared by 3 places" in note
+    assert "10.6 Mbps" in note and machine_words("not your PC") in note and "6360 kbps, shared by 3 places" in note
     assert "2 places would get 720p · 60 fps." in note and "One place alone would get 1080p · 60 fps." in note
 
     c.outputs = c.outputs[:1]  # one place: the same upload carries all the PC can do
@@ -926,7 +927,7 @@ def test_a_game_that_already_fills_the_card_is_said_not_room_left(monkeypatch):
     w.test_upload.setChecked(False)
     app.processEvents()
     text = w.done_why.text()
-    assert "room left" not in text and "can't keep this PC in the green" in text and "75%" in text
+    assert "room left" not in text and machine_words("can't keep this PC in the green") in text and "75%" in text
     assert "frame rate" in text
     w.reject()
 
