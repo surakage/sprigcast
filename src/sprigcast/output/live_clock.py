@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from sprigcast.core.systems import MACHINE
+
 import time
 
 KEYFRAME_WAIT_S = 2.0  # each (re)connection starts at a keyframe: up to this long of frames is never sent, by design
@@ -58,4 +60,4 @@ class LiveClock:
         if fps <= 0 or short < SAY_SHORT_S * fps:
             return ""
         return (f"; about {short} more frames ({short / fps:.0f} s of picture) were never ready to send "
-                f"because this PC was too busy")
+                f"because this {MACHINE} was too busy")

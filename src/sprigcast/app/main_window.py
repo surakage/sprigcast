@@ -285,6 +285,15 @@ SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever 
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
 
 
+def measured_sizes(event) -> dict[str, tuple[int, int]]:
+    """The sizes in a SourceInfo that are a leaf's own: one that hasn't drawn a picture yet (unmeasured) reports a
+    stand-in, a plugin card's start width, and cards were moved for it (Maple, build 19)."""
+    unmeasured = getattr(event, "unmeasured", frozenset())
+    if not unmeasured:
+        return event.sizes
+    return {sid: size for sid, size in event.sizes.items() if sid not in unmeasured}
+
+
 def _has_sample(collection, source_id: str) -> bool:
     """Whether a leaf's kind paints a sample of its own (a plugin's), not the plain stand-in."""
     source = next((s for s in collection.sources if s.id == source_id), None)
@@ -4496,7 +4505,10 @@ class MainWindow(QMainWindow):
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": pairing lives here too
         entry(tools_menu, "people", tt("Twitch Extension…")).triggered.connect(lambda: self.open_twitch_extension())
         # (user 2026-12-16) TikTok chat and events through the TikFinity app: its connection lives here like the rest
-        entry(tools_menu, "plug", tt("TikFinity…")).triggered.connect(lambda: self.open_tikfinity())
+        from sprigcast.chat import tikfinity
+
+        if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
+            entry(tools_menu, "plug", tt("TikFinity…")).triggered.connect(lambda: self.open_tikfinity())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
@@ -4861,11 +4873,11 @@ class MainWindow(QMainWindow):
                 and now - self._gpu_calm_since >= PREVIEW_CALM_AFTER_S:
             self._previews_slow = False  # a step at a time: 15 a second now, 30 after another calm spell
             self._gpu_calm_since = now
-            log.info("graphics card caught up: previews back to 15 a second")
+            log.info("%s caught up: previews back to 15 a second", drawer)
         elif eased and calm and now - self._gpu_calm_since >= (
                 PREVIEW_CALM_AFTER_BEHIND_S if getattr(self, "_eased_behind", False) else PREVIEW_CALM_AFTER_S):
             self._previews_eased = self._previews_slow = self._eased_behind = False
-            log.info("graphics card calm again: previews back to 30 a second")
+            log.info("%s calm again: previews back to 30 a second", drawer)
         elif eased and pinned and not getattr(self, "_previews_slow", False) \
                 and now - self._gpu_pinned_since >= PREVIEW_SLOW_AFTER_S:
             self._previews_slow = True
@@ -5147,10 +5159,11 @@ class MainWindow(QMainWindow):
                 self._say_sound_notes()
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
-                moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
+                card_sizes = measured_sizes(event)  # not a card's start width before it first drew
+                moved, touched = self.collection.keep_cards_put(card_sizes)  # a clock card's box grew or shrank
                 # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
                 # size: user 2026-12-08 "why is the outline longer than the actual overlay")
-                moved = self.collection.hug_cards(event.sizes) or moved or turned
+                moved = self.collection.hug_cards(card_sizes) or moved or turned
                 moved = self.collection.fit_tickers() or moved  # a Bottom Ticker chat runs the canvas's full width
                 if moved:
                     self._changed()  # its places moved so the card stays put
@@ -8356,7 +8369,7 @@ class MainWindow(QMainWindow):
             return
         for canvas in {b.canvas for b in blooms}:
             if all(s in blooms for s in self.collection.scenes_for(canvas)):
-                msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one scene."))
+                msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one bloom."))
                 return
         names = [b.name for b in blooms] + [p.name for p in sprigs]
         count = len(names)
@@ -8405,13 +8418,14 @@ class MainWindow(QMainWindow):
             self._remove_part(self.collection.main_part(scene))
             return
         if len(self.collection.scenes_for(scene.canvas)) == 1:
-            msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one scene."))
+            msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one bloom."))
             return
         question = f"Remove {scene.name!r}?"
         going = self.collection.would_remove([scene])
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
-        if msgbox.question(self, tr("Remove scene"), tr(question)) != QMessageBox.StandardButton.Yes:
+        # (Maple, build 19 Mac: the title said "Remove Scene"; the app says bloom)
+        if msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
             return
         self.collection.scenes = [s for s in self.collection.scenes if s.id != scene.id]
         for other in self.collection.scenes:
@@ -8430,7 +8444,7 @@ class MainWindow(QMainWindow):
         question = f"Remove the {PART} {part.name!r}?"
         if uses:
             names = ", ".join(s.name for s in uses)
-            question += f"\n\nIt's used in {len(uses)} scene{'s' if len(uses) != 1 else ''} ({names}) and will disappear from them."
+            question += f"\n\nIt's used in {len(uses)} bloom{'s' if len(uses) != 1 else ''} ({names}) and will disappear from them."
         going = self.collection.would_remove(self.collection.shapes(part))
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
@@ -11155,8 +11169,8 @@ class MainWindow(QMainWindow):
         log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s; memory: %s",
                         session.elapsed, names or "no files", session.dropped,
                         f", {eased} left out while the encoder was behind" if eased else "",
-                        machine_words(f", {missed} not drawn in time (this PC drew slower than the frame rate; these counts "
-                                      "overlap)") if missed else "",
+                        f", {missed} not drawn in time (this {systems.MACHINE} drew slower than the frame rate; these counts "
+                        "overlap)" if missed else "",
                         "; no picture reached the file, so nothing was saved" if missing >= 0.995 else
                         f"; about {missing:.0%} of the recording's frames are missing from the file"
                         if missing >= 0.01 and (eased or missed or session.dropped) else "",
@@ -11233,8 +11247,8 @@ class MainWindow(QMainWindow):
             short += int(getattr(session, "eased", 0))
         notes = [f"{short} frames left out: the encoder is behind"] if short else []
         if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
-            # The PC draws slower than the frame rate: the file is the right length but not as smooth.
-            notes.append(machine_words(f"{session.missed} frames not drawn in time: this PC is behind"))
+            # This computer draws slower than the frame rate: the file is the right length but not as smooth.
+            notes.append(f"{session.missed} frames not drawn in time: this {systems.MACHINE} is behind")
         warn = bool(notes)
         if notes and getattr(self, "_rec_note_for", None) is not session:
             # Said once per recording as a note over the window, in every mode: the running count sits in Live's
@@ -11248,7 +11262,7 @@ class MainWindow(QMainWindow):
                 self._warn_note("This recording is getting no picture, so nothing is being saved. Stop it and "
                                 "start it again. If it happens again, restart SprigCast.", 15000)
             else:
-                self._warn_note(machine_words("This recording is missing frames (your PC is behind). ") + "; ".join(notes)
+                self._warn_note(f"This recording is missing frames (your {systems.MACHINE} is behind). " + "; ".join(notes)
                                 + ". A smaller size or a lower frame rate in Settings helps.", 12000)
         watch = getattr(self, "_space_watch", None)
         if watch is not None:

@@ -12,7 +12,8 @@ import os
 import sys
 import time
 
-MACHINE = "Mac" if sys.platform == "darwin" else "PC"  # what the streamer calls it (Maple: "Your PC is busy" on a Mac)
+from sprigcast.core.systems import MACHINE  # what the streamer calls it: Mac, PC or computer (re-exported)
+
 BUSY_PCT = 80.0
 BUSY_FOR_S = 60.0
 WARN_EVERY_S = 600.0
@@ -253,7 +254,7 @@ def busy_message(apps: list[str], cpu: float | None, gpu: float | None, own: flo
 def spike_line(apps: list[tuple[str, float]], cpu: float | None) -> str:
     """The log line for a pinned CPU: who had it."""
     who = ", ".join(f"{name} {pct:.0f}%" for name, pct in apps) or "no single app stood out"
-    return f"{MACHINE} CPU {cpu or 0:.0f}% for {SPIKE_FOR_S:.0f} s or more (SprigCast not counted); heaviest: {who}"
+    return f"{MACHINE[:1].upper()}{MACHINE[1:]} CPU {cpu or 0:.0f}% for {SPIKE_FOR_S:.0f} s or more (SprigCast not counted); heaviest: {who}"
 
 
 # Another app using the graphics card in bursts while SprigCast misses frames. On the user's PC (2026-12-05, build

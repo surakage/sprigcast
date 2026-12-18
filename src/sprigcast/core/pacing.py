@@ -16,6 +16,8 @@ holding Python's lock, so whichever thread triggers it stalls and every other th
 
 from __future__ import annotations
 
+from sprigcast.core.systems import MACHINE
+
 import contextlib
 import gc
 import logging
@@ -1191,7 +1193,7 @@ def freeze_report(took_ms: float, record: dict) -> str:
         try:
             whole, threads = cpu.busiest()
             top = ", ".join(f"{name} {share:.0f}" for name, share in threads[:10] if share >= 1)
-            line += f"; SprigCast used {whole:.0f}% of the whole PC's CPU meanwhile; by thread, % of one core: "
+            line += f"; SprigCast used {whole:.0f}% of the whole {MACHINE}'s CPU meanwhile; by thread, % of one core: "
             line += top or "idle"
         except Exception:  # noqa: BLE001
             pass
@@ -1374,7 +1376,7 @@ def memory_pressure() -> str:
         import psutil
 
         ram = psutil.virtual_memory()
-        text = f"; PC memory free {ram.available / 1e6:,.0f} of {ram.total / 1e6:,.0f} MB"
+        text = f"; {MACHINE} memory free {ram.available / 1e6:,.0f} of {ram.total / 1e6:,.0f} MB"
         faults = getattr(psutil.Process().memory_info(), "num_page_faults", None)
         now = time.monotonic()
         if faults is not None:
@@ -1440,8 +1442,8 @@ def trim_working_set(keep_mb: float = TRIM_KEEP_MB, kernel32=None, ram_gb: float
     if ram is not None and ram < TRIM_MIN_RAM_GB:
         if not _trim_skip_said:
             _trim_skip_said = True
-            log.info("memory: kept in place, not handed back (this PC has %.1f GB: pages handed back come back "
-                     "from the disk later, freezing the window)", ram)
+            log.info("memory: kept in place, not handed back (this %s has %.1f GB: pages handed back come back "
+                     "from the disk later, freezing the window)", MACHINE, ram)
         return False
     try:
         import ctypes
@@ -1495,7 +1497,7 @@ def hold_working_set(on: bool, kernel32=None, hold_mb: float = HOLD_MB) -> bool:
                                                      HARDWS_MIN_DISABLE | HARDWS_MAX_DISABLE)
         if ok:
             _held = on
-            log.info("memory: %s", f"at least {hold_mb:.0f} MB kept in memory while live or recording (this PC has "
+            log.info("memory: %s", f"at least {hold_mb:.0f} MB kept in memory while live or recording (this {MACHINE} has "
                      "little memory: pages put out to the disk freeze the window when they come back)" if on else
                      "the floor kept while live or recording let go")
         else:

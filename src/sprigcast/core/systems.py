@@ -18,6 +18,11 @@ log = logging.getLogger(__name__)
 # Sound (mics, desktop, one app) and graphics-chip encoders are in on both (2026-11-29).
 NOT_YET = ("Screen, window and game capture", "Virtual camera")
 
+# What the streamer calls this computer, in anything SprigCast says (user 2026-12-18: every message in the right
+# words for Linux, Mac or PC; Maple: "Your PC is busy" and "499 PC hitches" on a Mac). Linux says "computer", the
+# same word as core.lang.machine_words.
+MACHINE = "PC" if sys.platform == "win32" else "Mac" if sys.platform == "darwin" else "computer"
+
 NO_KEY_STORE = ("No password store was found on this PC. Install GNOME Keyring or KWallet, sign in to your "
                 "desktop again, and SprigCast can save stream keys safely.")
 

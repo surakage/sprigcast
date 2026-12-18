@@ -67,6 +67,11 @@ class SourceInfo:
     # is whatever it was when they last drew, so a plugin that never woke wasn't idle and Build drew only an empty
     # box for it (Break & End Guard on Horizontal, Dew build 19).
     asleep: frozenset = frozenset()
+    # Sources that haven't drawn a picture of their own since they opened (only empty ones, or none yet): their size
+    # is a stand-in (a plugin card's start width), not their card's. Places aren't moved for it: on every start a Mac
+    # measured five cards at their stand-in width before T Plugins drew them, and Hydration (x 320 to 216) and
+    # Streamer Punishments (x 320 to 0) stayed moved for good (Maple, build 19).
+    unmeasured: frozenset = frozenset()
 
 
 @dataclass
