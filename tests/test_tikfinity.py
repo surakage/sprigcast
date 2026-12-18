@@ -14,6 +14,15 @@ from PySide6.QtWidgets import QApplication
 from sprigcast.chat import PLATFORMS, make_reader, tikfinity
 from sprigcast.events import EVENTS, KINDS, simulated
 
+@pytest.fixture(autouse=True)
+def on_windows(monkeypatch):
+    """TikFinity's app is Windows only: these tests run as on Windows (the Mac/Linux test says what's offered there)."""
+    monkeypatch.setattr(tikfinity, "SUPPORTED", True)
+    from sprigcast.app import chat_bot_window
+
+    monkeypatch.setattr(chat_bot_window, "SAY_PLACES", (*chat_bot_window.PLACES, ("tiktok", "TikTok")))
+
+
 PERSON = {"uniqueId": "fern.sloth", "nickname": "Fern", "userId": "7001", "profilePictureUrl": "https://p/x.webp"}
 
 
@@ -337,3 +346,22 @@ def test_chat_bot_logos_read_the_tiktok_switch_once_per_build(monkeypatch):
     for _ in range(10):
         chat_bot_window.PlaceChips(("twitch", "tiktok"))
     assert len(reads) == 1
+
+
+def test_mac_and_linux_offer_no_tikfinity(monkeypatch):
+    """TikFinity's desktop app is Windows only (Lichen, build 19 Ubuntu): off Windows nothing says "this PC"."""
+    QApplication.instance() or QApplication([])
+    from sprigcast import plugin_store
+    from sprigcast.app import chat_bot_window
+
+    settings = QSettings()
+    old = settings.value(tikfinity.ON_SETTING)
+    try:
+        settings.setValue(tikfinity.ON_SETTING, True)
+        monkeypatch.setattr(tikfinity, "SUPPORTED", False)
+        assert not tikfinity.enabled() and not tikfinity.linked()
+        assert plugin_store.needs_sign_in(("tiktok",)) == "TikTok needs the TikFinity app, which runs on Windows only"
+        assert plugin_store.needs_sign_in(("twitch", "tiktok")) == "Sign in to Twitch"
+        assert "tiktok" not in dict(chat_bot_window._say_places())
+    finally:
+        settings.setValue(tikfinity.ON_SETTING, old if old is not None else False)

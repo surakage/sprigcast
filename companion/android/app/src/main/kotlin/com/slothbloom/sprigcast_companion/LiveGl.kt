@@ -332,19 +332,21 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     /**
      * A still screen gives no new frames (the VirtualDisplay only draws on change), so the stream got almost nothing
      * (S26 2026-12-11: Screen streams averaged 0.03-1.2 Mbps, viewers saw it stall). Past two frame times with no new
-     * picture, the last one goes to the encoder again, so the stream keeps a steady frame rate.
+     * picture (3/4 of a frame past due), the last one goes to the encoder again, so the stream keeps a steady frame rate.
      */
     private val keepUp = object : Runnable {
         override fun run() {
             if (released) return
             val now = System.nanoTime()
             val gap = 1_000_000_000L / drawFps
-            // sent even before the first screen frame (a dark picture), so the place never sees a silent link
-            if (encoder != EGL14.EGL_NO_SURFACE && now - lastDrawNs > gap * 2) {
+            // sent even before the first screen frame (a dark picture), so the place never sees a silent link.
+            // On the same clock as new pictures, three quarters of a frame time late (log 2026-12-17: a paused camera that
+            // Android took away sent 9-10 fps, as each repeat waited two frame times; now it keeps the aim)
+            if (encoder != EGL14.EGL_NO_SURFACE && now >= nextDrawNs + gap * 3 / 4) {
                 try {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     lastDrawNs = now
-                    nextDrawNs = now + gap
+                    nextDrawNs = if (now - nextDrawNs > gap * 3) now + gap else nextDrawNs + gap
                     toEncoder(now)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "still picture not sent: $e")
@@ -352,7 +354,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             }
             // postDelayed takes milliseconds: gap is nanoseconds, so this ran once and then waited ~9 hours (S26
             // 2026-12-12: 0 fps for 17 min once another app took the camera, Stand By card included)
-            handler.postDelayed(this, max(1L, gap / 1_000_000L))
+            handler.postDelayed(this, max(1L, gap / 4 / 1_000_000L)) // a quarter frame: repeats land close to due
         }
     }
 

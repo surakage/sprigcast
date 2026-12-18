@@ -294,7 +294,9 @@ class NativeCanvases:
         self._began: float | None = None
         if self._faults:
             log.warning("native engine: SPRIGCAST_ENGINE_FAULT is set: %d deliberate faults planned", len(self._faults))
-        log.info("native engine: drawing the previews (%s)", "software" if warp else "graphics card")
+        # In each system's own words: Linux with no graphics card said "(graphics card)" (Lichen's VM, build 19)
+        log.info("native engine: drawing the previews (%s)",
+                 "software" if warp else "the CPU: no graphics card here" if self._on_cpu else "graphics card")
         self._card_told = False
         self._tell_card()
         drawn.ENGINE = True  # store plugins may hand over lists of pictures (core/drawn.py)

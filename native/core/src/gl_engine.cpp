@@ -876,11 +876,23 @@ void warm(sc_device &dev) {
 // warm(), timed in the log. On every device the frame thread makes: its first one too (until build 9 only a
 // device made again after a fault was warmed, so a Mac's first bloom took 633 ms "drawing a bloom" and the log
 // had no "shaders made ready" line). Off switch: SPRIGCAST_NO_FIRST_WARM=1 (the first device only).
+// What draws, in the log's words: "the graphics card", or on a software renderer "the CPU's drawing (llvmpipe)" (its
+// GL_RENDERER up to the first bracket). Linux with no graphics card said "the graphics card's shaders made ready"
+// and "the graphics card is behind" (Lichen's VM, build 19); the user wants each system said in its own words.
+std::string drawer(const sc_device *dev) {
+    if (!dev || !dev->context || !dev->context->software) return "the graphics card";
+    std::string name = dev->context->renderer.substr(0, dev->context->renderer.find(" ("));
+    return "the CPU's drawing (" + (name.empty() ? std::string("no graphics card") : name) + ")";
+}
+
 void warm_and_say(sc_device &dev) {
     const int64_t warm_from = qpc();
     warm(dev);
-    log_line(SC_LOG_INFO, "engine: the graphics card's shaders made ready in " +
-                              std::to_string(static_cast<int>((qpc() - warm_from) * 1000 / qpf())) + " ms");
+    const std::string ms = std::to_string(static_cast<int>((qpc() - warm_from) * 1000 / qpf()));
+    if (dev.context && dev.context->software)
+        log_line(SC_LOG_INFO, "engine: shaders made ready in " + ms + " ms (" + drawer(&dev) + ")");
+    else
+        log_line(SC_LOG_INFO, "engine: the graphics card's shaders made ready in " + ms + " ms");
 }
 
 bool first_warm_on() {
@@ -978,11 +990,11 @@ void say_held(sc_engine &e, int64_t now) {
     if (!e.held_said) e.held_said = now;
     if (static_cast<double>(now - e.held_said) < CARD_SAID_EVERY_S * static_cast<double>(qpf())) return;
     if (e.held_frames) {
-        char line[200];
+        char line[260];
         std::snprintf(line, sizeof line,
-                      "engine: the graphics card is behind: %llu of the last %llu frames weren't drawn, so it could "
-                      "catch up",
-                      static_cast<unsigned long long>(e.held_frames), static_cast<unsigned long long>(e.held_of));
+                      "engine: %s is behind: %llu of the last %llu frames weren't drawn, so it could catch up",
+                      drawer(e.dev).c_str(), static_cast<unsigned long long>(e.held_frames),
+                      static_cast<unsigned long long>(e.held_of));
         log_line(SC_LOG_INFO, line);
     }
     e.held_said = now;

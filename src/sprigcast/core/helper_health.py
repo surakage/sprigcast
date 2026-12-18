@@ -7,6 +7,8 @@ disk and nothing about the person goes in: counts and numbers only.
 
 from __future__ import annotations
 
+from sprigcast.core.systems import MACHINE
+
 import threading
 import time
 from collections import Counter
@@ -54,7 +56,7 @@ def line(process=None) -> str:
         share = 100 * (times.user + times.system) / alive / cores
         minutes = alive / 60
         span = f"{int(minutes // 60)} h {int(minutes % 60)} min" if minutes >= 60 else f"{minutes:.0f} min"
-        parts.append(f"CPU {share:.0f}% of the PC this run over {span}")
+        parts.append(f"CPU {share:.0f}% of the {MACHINE} this run over {span}")
     except Exception:  # noqa: BLE001 - a report goes out without it
         pass
     with _lock:

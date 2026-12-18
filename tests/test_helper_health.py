@@ -1,6 +1,7 @@
 """The health line in reports (upgrade list S5): memory, CPU and helper restarts this run, numbers only."""
 
 from sprigcast.core import helper_health
+from sprigcast.core.systems import MACHINE
 
 
 def test_the_health_line_names_memory_cpu_and_restarts(monkeypatch):
@@ -10,7 +11,7 @@ def test_the_health_line_names_memory_cpu_and_restarts(monkeypatch):
     helper_health.note_restart("page helper", "code -6")
     helper_health.note_restart("page helper", "code -6")
     text = helper_health.line()
-    assert text.startswith("Health: memory ") and " MB" in text and "% of the PC this run" in text
+    assert text.startswith("Health: memory ") and " MB" in text and f"% of the {MACHINE} this run" in text
     assert text.endswith("helper restarts: page helper 2 (code -6)")
 
 

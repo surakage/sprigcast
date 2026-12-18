@@ -236,6 +236,13 @@ class ClickRow(QWidget):
 
 MUTE_SIZE = 30  # the round speaker at the end of each sound type's line
 NAME_WIDTH = 64  # a type's name before its bar, so the bars line up
+
+
+def _name_width(name: QLabel) -> None:
+    """A type's name: at least NAME_WIDTH, else as wide as its words once styled. A fixed width measured before
+    the label was polished cut the last letter of "Web Pages" on Ubuntu (Lichen, build 19), even maximized."""
+    name.setMinimumWidth(NAME_WIDTH)
+    name.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
 METER_LEAST = 48
 
 
@@ -555,7 +562,7 @@ class SoundCard(QWidget):
         _set_dot(dot, False)
         name = QLabel(tt("More"))
         name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent; font-weight: 700;")
-        name.setFixedWidth(max(name.sizeHint().width(), NAME_WIDTH))
+        _name_width(name)
         meter = ThinMeter()
         meter.setMinimumWidth(METER_LEAST)
         count = QLabel("0")
@@ -660,7 +667,7 @@ class SoundCard(QWidget):
             ids = part["ids"]
             self._mute_all(ids, not all(self.sounds[i].muted for i in ids if i in self.sounds))
         mute.clicked.connect(mute_all)
-        name.setFixedWidth(max(name.sizeHint().width(), NAME_WIDTH))
+        _name_width(name)
         meter = ThinMeter()  # green, yellow when loud, pink near clipping (the mockup's bars)
         meter.setMinimumWidth(METER_LEAST)  # a bar you can read, even on a 1024 screen (it was a dot there)
         sub.hide()  # its words are the line's tooltip (_light_groups)

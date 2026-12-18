@@ -45,12 +45,18 @@ SCREENS = {
 # as they come up; anything shown without exec is checked once the code returns.
 WINDOWS = {
     "main-live": "w._set_mode('live')",
+    "main-live-editing": "w._set_mode('live'); w.live_side.set_editing(True)",
+    "main-live-sounds": "live_sounds(w, col)",
     "main-build": "w._set_mode('build')",
+    "main-build-sprig-vertical": ("w._set_mode('build'); w.selected_scene_id = next((x.id for x in col.scenes "
+                                  "if x.kind == 'part'), w.selected_scene_id); w.canvas_tabs.setCurrentIndex(1)"),
     "main-build-leaf": "w._set_mode('build'); pick_leaf(w, col)",
+    "main-build-names": "w._set_mode('build'); long_names(w, col)",
     "settings-general": "w._open_settings('General')",
     "settings-appearance": "w._open_settings('Appearance')",
     "settings-stream": "w._open_settings('Stream')",
     "settings-audio": "w._open_settings('Audio')",
+    "settings-tracks": "w._open_settings('Audio/Tracks')",
     "settings-video": "w._open_settings('Video')",
     "settings-recording": "w._open_settings('Recording')",
     "settings-advanced": "w._open_settings('Advanced')",
@@ -104,7 +110,7 @@ def _config(name: str) -> Path:
     width, height, ratio, _bars = SCREENS[name]
     data = {"synchronousWindowSystemEvents": True, "windowFrameMargins": False,
             "screens": [{"name": name, "x": 0, "y": 0, "width": int(width / ratio), "height": int(height / ratio),
-                         "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": ratio}]}
+                         "logicalDpi": int(os.environ.get("SIZECHECK_DPI", "96")), "logicalBaseDpi": 96, "dpr": ratio}]}
     path = Path(tempfile.mkdtemp(prefix="sizecheck-")) / "screen.json"
     path.write_text(json.dumps(data))
     return path
@@ -250,6 +256,30 @@ def _text_cut(widget) -> str | None:
     return None
 
 
+def _cut_early(widget) -> str | None:
+    """(Lichen, build 19) "…" where the whole words fit: a label that cuts its own words, fitted before it had its
+    style or its width, and not fitted again."""
+    full = getattr(widget, "_full", None)
+    if full is None:
+        full = getattr(widget, "full", None)
+    if not isinstance(full, str) or not full:
+        return None
+    try:
+        shown = getattr(widget, "_shown") if hasattr(widget, "_shown") else widget.text()
+    except Exception:  # noqa: BLE001 (no words of its own)
+        return None
+    if not isinstance(full, str) or not full or not isinstance(shown, str) or shown == full or "…" not in shown:
+        return None
+    room = widget.contentsRect().width()
+    icon = getattr(widget, "icon", None)
+    if callable(icon) and hasattr(widget, "iconSize") and not icon().isNull():
+        room -= widget.iconSize().width() + 8
+    need = widget.fontMetrics().horizontalAdvance(full)
+    if need <= room:
+        return f"cut early: {_label(widget)} shows {shown!r} with room for {full!r} ({need} of {room} px)"
+    return None
+
+
 def check(window, screen_name: str) -> list[str]:
     """What's cut or off the screen in this window right now."""
     from PySide6.QtCore import QRect
@@ -286,7 +316,7 @@ def check(window, screen_name: str) -> list[str]:
                     g = widget.geometry()
                     problems.append(f"outside: {_label(widget)} at {g.x()},{g.y()} {g.width()}x{g.height()} in "
                                     f"{_label(parent)} {parent.width()}x{parent.height()}")
-        cut = _text_cut(widget)
+        cut = _text_cut(widget) or _cut_early(widget)
         if cut and widget.visibleRegion().boundingRect().width() > 0:
             problems.append(cut)
     return problems
@@ -313,12 +343,20 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     QScreen.availableGeometry = lambda self: _free(screen_name, self.geometry())  # the bars taken off
     from sprigcast.app import theme
 
+    if os.environ.get("SIZECHECK_BASE_PT"):  # the system's own text size: GNOME gives Qt 11 pt (Lichen's Ubuntu)
+        base = app.font()
+        base.setPointSizeF(float(os.environ["SIZECHECK_BASE_PT"]))
+        app.setFont(base)
     theme.apply_theme(app)
     from sprigcast.app.main import load_collection
     from sprigcast.app.main_window import MainWindow
     from sprigcast.core.scene import SceneItem, SourceConfig
 
     folder = Path(tempfile.mkdtemp(prefix="sizecheck-garden-"))
+    if os.environ.get("SIZECHECK_GARDEN"):  # a fuller garden than the starter one (long names, many sounds)
+        import shutil
+
+        shutil.copy(os.environ["SIZECHECK_GARDEN"], folder / "scenes.json")
     col = load_collection(folder / "scenes.json")
     def startup_exec(dialog) -> int:  # a CI runner has no graphics driver: the "can't start its graphics"
         print(f"start {screen_name}: answered {dialog.windowTitle()!r} at start", file=sys.stderr, flush=True)
@@ -332,6 +370,9 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     print(f"start {screen_name}: shown", file=sys.stderr, flush=True)
     free = _free(screen_name, app.primaryScreen().geometry())
     w.setGeometry(free)
+    if os.environ.get("SIZECHECK_WINDOW"):  # a window smaller than the screen, e.g. Lichen's 1085x675 on 1280x800
+        ww, wh = (int(v) for v in os.environ["SIZECHECK_WINDOW"].lower().split("x"))
+        w.setGeometry(free.x(), free.y(), min(ww, free.width()), min(wh, free.height()))
     w.show()
     app.processEvents()
     faulthandler.cancel_dump_traceback_later()
@@ -382,6 +423,44 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         win._refresh_sources()
         win.source_list.setCurrentRow(0)
 
+    def long_names(win, collection) -> None:
+        """Lichen, build 19 Ubuntu: "Night backg…" beside a lone lock, "Bloom pa…" beside Also in, "Starting soon (v…"."""
+        show = collection.active_scene("horizontal")
+        show.name = "Starting soon (vertical)"
+        for sid, name, locked in (("sizecheck-night", "Night background", True), ("sizecheck-panel", "Bloom panel", False)):
+            collection.sources.append(SourceConfig(id=sid, kind="color", name=name, settings={"width": 640, "height": 360}))
+            item = SceneItem(source=sid)
+            item.locked = locked
+            show.items.append(item)
+        win.selected_scene_id = show.id
+        win._refresh_scenes()
+        win._refresh_sources()
+        win.source_list.setCurrentRow(len(show.items) - 1)
+
+    def live_sounds(win, collection) -> None:
+        """Live with a sound in each group, Web Pages among them (Lichen, build 19: its last letter was cut)."""
+        show = collection.active_scene("horizontal")
+        for group in ("Web Pages", "Music", "SFX", "TTS"):
+            sid = "sizecheck-" + group.lower().replace(" ", "-")
+            collection.sources.append(SourceConfig(id=sid, kind="app_audio", name=group + " Sound",
+                                                   settings={"group": group}))
+            show.items.append(SceneItem(source=sid))
+        win._refresh_sources()
+        win._set_mode("live")
+        from sprigcast.app.sound_card import Sound
+
+        QSettings().setValue("live/sound_main_types", "Game|Music|SFX|TTS|Voice|Web Pages")
+        win.live_side.show_sound([Sound("v", "Microphone", group="Voice", voice=True), Sound("g", "Game", group="Game")]
+                                 + [Sound(f"s{n}", g + " Sound", group=g) for n, g in
+                                    enumerate(("Web Pages", "Music", "SFX", "TTS"))])
+        if os.environ.get("SIZECHECK_TRACE"):
+            from PySide6.QtWidgets import QLabel
+
+            QTimer.singleShot(1500, lambda: [print("label", repr(x.text()), x.width(), x.sizeHint().width(),
+                                                   x.minimumSizeHint().width(), file=sys.stderr)
+                                             for x in win.live_side.findChildren(QLabel) if x.text() in
+                                             ("Web Pages", "Music", "Game", "Voice")])
+
     def first_sound(collection) -> str:
         return next(s.id for s in collection.sources if s.kind in ("audio_input", "audio_output", "wasapi_input",
                                                                      "wasapi_output") or "audio" in s.kind)
@@ -407,7 +486,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         faulthandler.dump_traceback_later(180, exit=True, file=sys.stderr)
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
-            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound,
+            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)
         except Exception as error:  # noqa: BLE001  (a window that can't open here is named, not a failure)

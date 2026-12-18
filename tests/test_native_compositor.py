@@ -4,6 +4,7 @@ The pictures in tests/native_golden are today's compositor's drawing of the case
 The engine must draw the same; today's compositor must still draw them too, or they are remade."""
 
 import ctypes
+import re
 import sys
 import time
 
@@ -371,7 +372,9 @@ def test_the_engines_first_device_has_its_shaders_made_ready(caplog):
             time.sleep(0.05)
         assert eng.stats()["running"]
     if sys.platform != "win32":  # (Direct3D warms its shaders on its own thread, said in its own words)
-        assert "the graphics card's shaders made ready in" in caplog.text
+        # In this system's own words: a software renderer (llvmpipe on CI) says the CPU draws (Lichen, build 19)
+        assert ("the graphics card's shaders made ready in" in caplog.text
+                or re.search(r"shaders made ready in \d+ ms \(the CPU's drawing \(\w", caplog.text)), caplog.text
 
 
 @needs_engine

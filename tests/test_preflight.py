@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace as NS
 
 from sprigcast.output import preflight
+from sprigcast.core.systems import MACHINE
 
 
 def test_addresses_are_the_host_and_port_only():
@@ -61,4 +62,4 @@ def test_places_that_would_fail_are_named_without_their_keys_and_the_check_never
     assert "SECRET" not in " ".join(said)
     assert preflight.check_places(targets[2:3], try_one=try_one) == [] and preflight.check_places([]) == []
     offline = preflight.check_places(targets[:3], try_one=lambda h, p, t: "can't be found by name")
-    assert offline == ["This PC can't reach the internet right now, so no place would connect."]
+    assert offline == [f"This {MACHINE} can't reach the internet right now, so no place would connect."]

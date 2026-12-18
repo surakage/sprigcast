@@ -8,10 +8,66 @@ instead: the full text comes back (and shows in the tooltip) once there is room 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QBoxLayout, QPushButton, QSizePolicy, QWidget
 from sprigcast.core.lang import tr
 
 MIN_TEXT_WIDTH = 44  # how narrow a shortened button may get, in pixels
+
+
+def fit_font(font: QFont, text: str, room: float, least: float = 0.82) -> QFont:
+    """`font`, a little smaller when `text` doesn't fit `room` (down to `least` of its size, then the caller's
+    "…"): a bigger system font (GNOME's 11 pt, build 19 Ubuntu) cut "Starting soon (vertical)" while a step
+    smaller said it whole."""
+    metrics = QFontMetrics(font)
+    if room <= 0 or metrics.horizontalAdvance(text) <= room:
+        return font
+    smaller = QFont(font)
+    pixels = font.pixelSize() if font.pixelSize() > 0 else None
+    start = pixels if pixels else font.pointSizeF()
+    size = start
+    while size > start * least:
+        size -= 0.5
+        if pixels:
+            smaller.setPixelSize(max(1, round(size)))
+        else:
+            smaller.setPointSizeF(size)
+        if QFontMetrics(smaller).horizontalAdvance(text) <= room:
+            break
+    return smaller
+
+
+
+def draw_name(p, rect, text: str, font: QFont, least: float = 0.82) -> None:
+    """A row's name in `rect` (vertically centred): whole on one line, a little smaller if it must be; else on two
+    lines at that smaller size when the row is tall enough, the second ending in "…" only if it still runs over
+    (Lichen, build 19 Ubuntu: "Starting soon (v…" in a narrow Blooms list)."""
+    from PySide6.QtCore import QRectF
+
+    room = rect.width()
+    fitted = fit_font(font, text, room, least)
+    metrics = QFontMetrics(fitted)
+    centre = Qt.AlignmentFlag.AlignVCenter
+    if metrics.horizontalAdvance(text) <= room or " " not in text.strip() \
+            or 2 * metrics.lineSpacing() > rect.height():
+        p.setFont(fitted)
+        p.drawText(rect, centre, metrics.elidedText(text, Qt.TextElideMode.ElideRight, int(room)))
+        return
+    words = text.split(" ")
+    first = words[0]
+    for count in range(1, len(words)):
+        trial = " ".join(words[:count + 1])
+        if metrics.horizontalAdvance(trial) > room:
+            break
+        first = trial
+    rest = text[len(first):].strip()
+    first = metrics.elidedText(first, Qt.TextElideMode.ElideRight, int(room))
+    rest = metrics.elidedText(rest, Qt.TextElideMode.ElideRight, int(room))
+    line = metrics.lineSpacing()
+    top = rect.y() + (rect.height() - 2 * line) / 2
+    p.setFont(fitted)
+    p.drawText(QRectF(rect.x(), top, room, line), centre, first)
+    p.drawText(QRectF(rect.x(), top + line, room, line), centre, rest)
 
 
 class _Elides:

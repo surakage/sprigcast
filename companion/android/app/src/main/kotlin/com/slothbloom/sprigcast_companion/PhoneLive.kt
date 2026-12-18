@@ -129,6 +129,7 @@ object PhoneLive {
     private var minuteSent = 0L
     private var minuteFrames = 0L
     private var minuteNs = 0L
+    private val minuteDropped = HashMap<String, Long>()
 
     /**
      * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
@@ -195,6 +196,7 @@ object PhoneLive {
         minuteSent = 0
         minuteFrames = 0
         minuteNs = 0
+        minuteDropped.clear()
         hottest = 0.0
         running = true
         try {
@@ -1225,7 +1227,14 @@ object PhoneLive {
                     minuteSent = sent
                     minuteFrames = frames
                     minuteNs = now
-                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound 128), dropped $dropped${if (gl?.paused == true) ", camera paused" else ""}")
+                    // log 2026-12-17: "dropped 148" on every line hid when they went; say this minute's, by place
+                    val fresh = outs.mapNotNull { o ->
+                        val d = o.dropped - (minuteDropped[o.name] ?: 0L)
+                        minuteDropped[o.name] = o.dropped
+                        if (d > 0) "${o.name} $d" else null
+                    }
+                    val dropNote = if (fresh.isEmpty()) "none dropped this minute" else "dropped this minute: ${fresh.joinToString(", ")}"
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound 128), $dropNote (stream total $dropped)${if (gl?.paused == true) ", camera paused" else ""}")
                 }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
