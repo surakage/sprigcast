@@ -8363,7 +8363,7 @@ class MainWindow(QMainWindow):
             return
         for canvas in {b.canvas for b in blooms}:
             if all(s in blooms for s in self.collection.scenes_for(canvas)):
-                msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one scene."))
+                msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one bloom."))
                 return
         names = [b.name for b in blooms] + [p.name for p in sprigs]
         count = len(names)
@@ -8412,13 +8412,14 @@ class MainWindow(QMainWindow):
             self._remove_part(self.collection.main_part(scene))
             return
         if len(self.collection.scenes_for(scene.canvas)) == 1:
-            msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one scene."))
+            msgbox.information(self, tr("SprigCast"), tr("Each canvas needs at least one bloom."))
             return
         question = f"Remove {scene.name!r}?"
         going = self.collection.would_remove([scene])
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
-        if msgbox.question(self, tr("Remove scene"), tr(question)) != QMessageBox.StandardButton.Yes:
+        # (Maple, build 19 Mac: the title said "Remove Scene"; the app says bloom)
+        if msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
             return
         self.collection.scenes = [s for s in self.collection.scenes if s.id != scene.id]
         for other in self.collection.scenes:
@@ -8437,7 +8438,7 @@ class MainWindow(QMainWindow):
         question = f"Remove the {PART} {part.name!r}?"
         if uses:
             names = ", ".join(s.name for s in uses)
-            question += f"\n\nIt's used in {len(uses)} scene{'s' if len(uses) != 1 else ''} ({names}) and will disappear from them."
+            question += f"\n\nIt's used in {len(uses)} bloom{'s' if len(uses) != 1 else ''} ({names}) and will disappear from them."
         going = self.collection.would_remove(self.collection.shapes(part))
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
