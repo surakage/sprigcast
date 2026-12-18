@@ -49,10 +49,6 @@ class RtmpOut(
     private var worker: Thread? = null
     @Volatile private var socket: Socket? = null
 
-    /** One place first (dead zone): a held place gets the sound only, so it stays connected while the main place
-     *  gets the upload; it takes pictures again from the next keyframe once it's let go. */
-    @Volatile var held = false
-
     /** This place has been live at least once this stream: from then on it keeps trying through dead zones. */
     @Volatile var everLive = false; private set
 
@@ -92,10 +88,6 @@ class RtmpOut(
     fun add(type: Int, ms: Int, body: ByteArray, key: Boolean) {
         if (!live) return
         if (type == 9) {
-            if (held) {
-                waitKey = true
-                return
-            }
             if (waitKey && !key) {
                 // not a loss: the place (just connected, or after a drop that was already counted) waits for a
                 // keyframe. Counting these made every stream "drop" ~80 frames a place at the start and step down

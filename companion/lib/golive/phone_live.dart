@@ -537,11 +537,6 @@ class PhoneLive extends ChangeNotifier {
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
         lighter = next;
         lighterFps = next == 'hot' ? (e['fps'] as num?)?.toInt() ?? 0 : 0;
-      case 'deadZone':
-        // Dead Zone card (user 2026-12-18): viewers see "Lost Signal · Back Soon" while the upload is stuck
-        final on = e['on'] == true;
-        PhoneLog.add(on ? 'go live: dead zone, Lost Signal card on' : 'go live: dead zone over after ${e['seconds'] ?? '?'} s');
-        _say(on ? 'Signal Lost · Viewers See Back Soon' : 'Signal Back · Live Picture On');
       case 'ended':
         endedWhy = e['why'] as String?;
         cancelled = e['cancelled'] == true;
@@ -1091,27 +1086,3 @@ PhoneLive? _live;
 /// The one setup and the one live stream the app has (the screens share them).
 GoSetup get goSetup => _setup ??= (GoSetup()..load());
 PhoneLive get phoneLive => _live ??= PhoneLive();
-
-/// Stream Ended's dead zone line (user 2026-12-18): "3 dead zones, longest 40 s, at 1:35, 1:53 and 2:10", from the
-/// phone's summary (time from the start only, never a place). Null when there were none. [clips] saved on the phone
-/// add "· 2 clips in Movies/SprigCast".
-String? deadZoneLine(Object? zones, {int clips = 0}) {
-  final list = [
-    for (final z in (zones is List ? zones : const []))
-      if (z is Map) ((z['at'] as num?)?.toInt() ?? 0, (z['seconds'] as num?)?.toInt() ?? 0),
-  ];
-  if (list.isEmpty) return null;
-  String at(int s) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return s >= 3600 ? '${s ~/ 3600}:${two(s ~/ 60 % 60)}:${two(s % 60)}' : '${s ~/ 60}:${two(s % 60)}';
-  }
-
-  final longest = list.map((z) => z.$2).reduce((a, b) => a > b ? a : b);
-  const most = 5;
-  final times = [for (final z in list.take(most)) at(z.$1)];
-  if (list.length > most) times.add('${list.length - most} more');
-  final when = times.length == 1 ? times.first : '${times.take(times.length - 1).join(', ')} and ${times.last}';
-  final head = list.length == 1 ? '1 dead zone, $longest s' : '${list.length} dead zones, longest $longest s';
-  final kept = clips <= 0 ? '' : ' · ${clips == 1 ? '1 clip' : '$clips clips'} in Movies/SprigCast';
-  return '$head, at $when$kept';
-}
