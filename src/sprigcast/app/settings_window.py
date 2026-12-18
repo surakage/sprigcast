@@ -1822,7 +1822,11 @@ class SettingsWindow(QDialog):
 
         page._fit_list = fit_row  # (it fitted the list's height to a column of cards)
         places.setMaximumHeight(16777215)
-        places.setFixedHeight(PLACE_ROW_HEIGHT)
+        # Two lines of the card's words (name, then shape) plus its padding and edge, at the system's text size: at
+        # a fixed 66 px GNOME's 11 pt text (Lichen's Ubuntu, build 19) left room for one, so it read "Twitch…"
+        places.ensurePolished()
+        row_h = max(PLACE_ROW_HEIGHT, 2 * places.fontMetrics().lineSpacing() + 2 * 10 + 2 + 14)
+        places.setFixedHeight(row_h)
         places.setStyleSheet(f"#placeCards::item {{ margin-bottom: 0px; margin-right: {PLACE_GAP}px; min-width: 150px; }}")
         places.model().dataChanged.connect(fit_row)  # a card's words changed (Enhanced, Test): it's measured again
         top.addWidget(places)
@@ -1838,7 +1842,7 @@ class SettingsWindow(QDialog):
         page.add_button.setStyleSheet(
             f"QPushButton#streamAdd {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.FIELD_EDGE};"
             f" border-radius: 14px; padding: 0px 18px; font-weight: 600;"
-            f" min-height: {PLACE_ROW_HEIGHT - 14}px; max-height: {PLACE_ROW_HEIGHT - 14}px; }}"
+            f" min-height: {row_h - 14}px; max-height: {row_h - 14}px; }}"
             f"QPushButton#streamAdd:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.LABEL};"
             f" background: {theme.RAISED_HOVER}; }}")
         page.add_button.setToolTip(tr("Add place"))

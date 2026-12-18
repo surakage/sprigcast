@@ -190,14 +190,35 @@ class _EmptyChatPage(QWidget):
         parts += 1
         return tall + layout.spacing() * (parts - 1)
 
+    compact = False
+
+    def set_compact(self, on: bool) -> None:
+        """(Lichen, build 19: GNOME's bigger text on a 1085x675 window) the two buttons a step smaller, so they sit
+        side by side on a short card instead of one under the other, where Paste a Link was cut in half."""
+        if on == self.compact or self.row is None:
+            return
+        self.compact = on
+        for button in self.row._shown():
+            button.setStyleSheet(button.property("look") + (COMPACT_PAD if on else ""))
+            button.setMinimumWidth(0)
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
+        self.row._refit()
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         if self.sloth is None:
             return
+        if not self.compact and self.height() < self._needs():
+            self._compact_below = self._needs()  # what the full-size buttons needed
+            self.set_compact(True)
+        elif self.compact and self.height() >= getattr(self, "_compact_below", 0):
+            self.set_compact(False)
         room = self.height() - self._needs() - self.layout().spacing()
         self.sloth.setVisible(room >= self.sloth.height())
 
 
+COMPACT_PAD = "QPushButton { padding: 4px 9px; font-size: 13px; border-radius: 13px; }"  # a short chat card's two buttons (set_compact)
 GO_STYLE = (
     f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
     f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
@@ -1660,6 +1681,7 @@ class ChatPanel(QWidget):
         for text, style, slot in (("Add channels", GO_STYLE, self.ask_names), ("Paste a link", CHIP_STYLE, self.ask_link)):
             button = QPushButton(tt(text))
             button.setStyleSheet(style)
+            button.setProperty("look", style)
             button.ensurePolished()
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
             button.setCursor(Qt.CursorShape.PointingHandCursor)

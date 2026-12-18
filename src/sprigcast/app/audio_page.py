@@ -1178,10 +1178,11 @@ class AudioPage(QWidget):
                 if shown:  # the sound's type dot, then its name (mockup 33)
                     import html
 
-                    cut = chip.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, CHIP_TEXT_PX)
-                    if cut != text:
-                        chip.setToolTip(tr(text))
                     chip.setObjectName("audioChip")
+                    chip.ensurePolished()  # measured in the chip's own font, not the app's (GNOME's 11 pt cut
+                    metrics = chip.fontMetrics()  # "Desktop aud…" on Lichen's Ubuntu, build 19)
+                    room = max(CHIP_TEXT_PX, metrics.horizontalAdvance(tr("Desktop audio")) + 2)
+                    cut = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
                     chip.setAccessibleName(cut)  # the name alone, for screen readers (the text has the dot too)
                     chip.setTextFormat(Qt.TextFormat.RichText)
                     chip.setText(f'<span style="color:{colours.get(text, theme.MUTED)}">●</span>&nbsp; {html.escape(cut)}'

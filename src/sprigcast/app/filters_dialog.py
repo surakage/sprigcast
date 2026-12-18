@@ -581,7 +581,9 @@ class AddPicker(QFrame):
             buttons = []
             for n, info in enumerate(sorted(grouped[group], key=lambda k: k.label.lower())):
                 tile = QToolButton()
-                tile.setText(self.fit_name(info.label))
+                tile.setParent(self.box)  # styled now, so its name is measured in the font it's drawn in
+                tile.ensurePolished()
+                tile.setText(self.fit_name(info.label, tile.font()))
                 # greyed when already added; drawn once per run, not each time the window fills (row 201)
                 tile.setIcon(icons.icon(icon_name(info.kind), theme.ACCENT, 22, greyed=theme.MUTED))
                 tile.setIconSize(QSize(22, 22))
@@ -611,16 +613,22 @@ class AddPicker(QFrame):
         font.setWeight(QFont.Weight(550))
         return font
 
-    def fit_name(self, label: str) -> str:
+    def fit_name(self, label: str, font: QFont | None = None) -> str:
         """A tile's name whole: on one line when it fits inside the tile's inset, else broken onto two lines
-        at the space that keeps the longer line shortest (Noise / Suppression), never cut short with ...."""
-        metrics = QFontMetrics(self.name_font())
+        at the space that keeps the longer line shortest (Noise / Suppression), never cut short with ....
+        `font`: the tile's own, once styled (measured in a smaller font, GNOME's bigger text showed "Gree…reen",
+        Lichen's Ubuntu, build 19)."""
+        fonts = [QFontMetrics(self.name_font())] + ([QFontMetrics(font)] if font is not None else [])
+
+        def width(text: str) -> int:  # the wider of the two, so it fits whichever the tile ends up drawn in
+            return max(m.horizontalAdvance(text) for m in fonts)
+
         room = self.TILE.width() - 2 * self.INSET - 4
-        if metrics.horizontalAdvance(label) <= room or " " not in label:
+        if width(label) <= room or " " not in label:
             return label
         words = label.split(" ")
         splits = [(" ".join(words[:n]), " ".join(words[n:])) for n in range(1, len(words))]
-        top, bottom = min(splits, key=lambda s: max(metrics.horizontalAdvance(s[0]), metrics.horizontalAdvance(s[1])))
+        top, bottom = min(splits, key=lambda s: max(width(s[0]), width(s[1])))
         return f"{top}\n{bottom}"
 
     def _narrow(self, text: str) -> None:
