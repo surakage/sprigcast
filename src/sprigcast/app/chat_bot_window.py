@@ -50,7 +50,13 @@ BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  #
 IGNORE_PLACES = (("", "All"), *PLACES)
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity: its logo is offered
 # always, and only takes a click while Tools → TikFinity sends TikTok chat (tiktok_ready). Points stay PLACES.
-SAY_PLACES = (*PLACES, ("tiktok", "TikTok"))
+def _say_places():
+    from sprigcast.chat import tikfinity
+
+    return (*PLACES, ("tiktok", "TikTok")) if tikfinity.SUPPORTED else PLACES  # TikFinity: Windows only
+
+
+SAY_PLACES = _say_places()
 
 
 def tiktok_waiting() -> bool:

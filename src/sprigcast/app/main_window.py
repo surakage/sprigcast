@@ -4505,7 +4505,10 @@ class MainWindow(QMainWindow):
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": pairing lives here too
         entry(tools_menu, "people", tt("Twitch Extension…")).triggered.connect(lambda: self.open_twitch_extension())
         # (user 2026-12-16) TikTok chat and events through the TikFinity app: its connection lives here like the rest
-        entry(tools_menu, "plug", tt("TikFinity…")).triggered.connect(lambda: self.open_tikfinity())
+        from sprigcast.chat import tikfinity
+
+        if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
+            entry(tools_menu, "plug", tt("TikFinity…")).triggered.connect(lambda: self.open_tikfinity())
         from sprigcast.app.chat_bot_window import has_chat_bot
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only

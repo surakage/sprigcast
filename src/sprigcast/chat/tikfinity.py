@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 
 from PySide6.QtCore import QObject, QSettings, QTimer, QUrl, Signal
 
@@ -65,12 +66,18 @@ def like_step() -> int:
         return LIKE_STEP
 
 
+# TikFinity's desktop app (the one with the events WebSocket) is Windows only, so on Mac and Linux SprigCast offers
+# none of this: no Tools entry, no TikTok in chat or the Chat Bot (Lichen 2026-12-17, user: "make sure they all use
+# there correct wording"; platform parity rule: each system shows only what works there).
+SUPPORTED = sys.platform == "win32"
 STATUS = ["off"]  # the reader's last word: "off", "connecting", "live", "waiting: ...", "offline: ..."
 _CHANGED: list = []  # called after the switch moves (the app reads chats again)
 
 
 def enabled() -> bool:
     """Is the TikFinity link turned on (Tools → TikFinity)? Cheap: QSettings only (the plugin lists ask)."""
+    if not SUPPORTED:
+        return False
     value = QSettings().value(ON_SETTING, False)
     return value in (True, "true", "1", 1)
 
