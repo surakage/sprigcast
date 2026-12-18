@@ -93,16 +93,22 @@ TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch t
 TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video leaf first.",
                "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet."}
 LIST_W, EDIT_W = 470, 470
-WIDTH = LIST_W + EDIT_W + 16 + 2 * 24 + 8
+# The window around the two columns: the card's shadow (2 x 20), the scroll area's bar and edge (24) and the body's
+# margins (24 + 20). (user 2026-12-17, Games tab picture: "make sure this does not clip") it used to count 56, so
+# every tab's cards and the tab row ran 52 px past the window's edge.
+FRAME_W = 2 * 20 + 24 + 24 + 20
+WIDTH = LIST_W + EDIT_W + 16 + FRAME_W
 # (U1 size check, 1024x768: the window met the screen's edge and its body showed 960 px of 1000) on a narrow
-# screen the list and the editor each give up 20 px
-SNUG_W = 450
+# screen the list gives up 44 px (its rows' columns sit closer: CommandRow.cols) and the editor 48, so the window
+# stays 972 wide and its body fits inside
+SNUG_W = 426
+SNUG_EDIT_W = 422
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int]:
     room = screen_room(parent)
-    if room is not None and room.width() < WIDTH + 2 * 24 + 40:
-        return SNUG_W, SNUG_W
+    if room is not None and room.width() < WIDTH + 2 * 24:
+        return SNUG_W, SNUG_EDIT_W
     return LIST_W, EDIT_W
 NOTE_CSS = "background: transparent; font-weight: 700;"
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
@@ -618,6 +624,12 @@ class CommandRow(QFrame):
     the list's rows_style()."""
 
     COLS = (106, 92, 90, 40)  # Places fits all four tiles (user 2026-12-17)
+    SNUG_COLS = (96, 92, 88, 36)  # a narrow screen's list (SNUG_W)
+    SNUG_GAP = 4
+
+    @classmethod
+    def cols(cls, snug: bool) -> tuple[int, ...]:
+        return cls.SNUG_COLS if snug else cls.COLS
 
     def __init__(self, command: dict, window: "ChatBotWindow", parent: QWidget | None = None):
         super().__init__(parent)  # (in its list from the start: never a window of its own for a moment)
@@ -628,23 +640,25 @@ class CommandRow(QFrame):
         self.setFixedHeight(42)
         row = QHBoxLayout(self)
         row.setContentsMargins(10, 0, 10, 0)
-        row.setSpacing(8)
+        snug = getattr(window, "list_w", LIST_W) < LIST_W
+        cols = self.cols(snug)
+        row.setSpacing(self.SNUG_GAP if snug else 8)
         name = QLabel("!" + command["name"])
         name.setObjectName("cmdName")
-        name.setFixedWidth(self.COLS[0])
+        name.setFixedWidth(cols[0])
         if command["aliases"]:
             name.setToolTip(tr("Also: {names}", names=" ".join("!" + a for a in command["aliases"])))
         row.addWidget(name)
         places = _badges(command["places"], styled=False)
-        places.setFixedWidth(self.COLS[1])
+        places.setFixedWidth(cols[1])
         row.addWidget(places)
         who = QLabel(tr(dict(WHO)[command["who"]]))
         who.setObjectName("cmdCell")
-        who.setFixedWidth(self.COLS[2])
+        who.setFixedWidth(cols[2])
         row.addWidget(who)
         wait = QLabel(f"{command['cooldown_s']} s")
         wait.setObjectName("cmdCell")
-        wait.setFixedWidth(self.COLS[3])
+        wait.setFixedWidth(cols[3])
         row.addWidget(wait)
         row.addStretch(1)
         self.on = Switch()
@@ -670,10 +684,10 @@ class CommandRow(QFrame):
         super().mousePressEvent(event)
 
 
-def _list_head(*columns) -> QHBoxLayout:
+def _list_head(*columns, gap: int | None = None) -> QHBoxLayout:
     row = QHBoxLayout()
     row.setContentsMargins(10, 0, 10, 0)
-    row.setSpacing(8)
+    row.setSpacing(8 if gap is None else gap)
     for words, width in columns:
         label = QLabel(tt(words))
         label.setStyleSheet(QUIET)
@@ -1086,8 +1100,9 @@ class ChatBotWindow(CardDialog):
         self.add_command.clicked.connect(lambda: self.pick(""))
         top.addWidget(self.add_command)
         box.addLayout(top)
-        box.addLayout(_list_head(("Command", CommandRow.COLS[0]), ("Places", CommandRow.COLS[1]),
-                                 ("Who", CommandRow.COLS[2]), ("Wait", CommandRow.COLS[3]), ("On", 0)))
+        cols = CommandRow.cols(self.list_w < LIST_W)
+        box.addLayout(_list_head(("Command", cols[0]), ("Places", cols[1]), ("Who", cols[2]), ("Wait", cols[3]),
+                                 ("On", 0), gap=CommandRow.SNUG_GAP if self.list_w < LIST_W else None))
         inner = self.command_list = QWidget()
         inner.setStyleSheet(rows_style())
         self.command_rows = QVBoxLayout(inner)
