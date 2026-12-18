@@ -83,7 +83,7 @@ def _machine() -> str:
     return "" if sys.platform == "win32" else "Mac" if sys.platform == "darwin" else "computer"
 
 
-def machine_words(text: str, title: bool = False) -> str:
+def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
     """`text` with "this PC" and the like in this system's own word (Mac, computer; Computer in a title), and on a
     Mac Ctrl+ shortcuts as ⌘; as it is on Windows."""
     if not _machine():
@@ -93,7 +93,7 @@ def machine_words(text: str, title: bool = False) -> str:
         for old, new in _PC_WORDS:
             if old in text:
                 text = text.replace(old, new.format(word))
-    if "Ctrl+" in text and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
+    if keys and "Ctrl+" in text and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
         text = text.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+Alt+", "⌥⌘").replace("Ctrl+", "⌘")
     return text
 

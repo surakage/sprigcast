@@ -34,3 +34,13 @@ def test_linux_says_computer(on):
     assert lang.tt("This PC") == "This Computer"
     assert lang.tr("{tier} on this PC", tier="Light") == "Light on this computer"
     assert lang.machine_words("Ctrl+Y") == "Ctrl+Y"
+
+
+def test_help_puts_this_systems_steps_first():
+    from sprigcast.app.help_search import own_system_first
+
+    body = "Intro\n- **Windows:** run the .exe\n- **Mac:** open the .dmg\n- **Linux:** unpack the .tar.gz\nAfter"
+    assert own_system_first(body, "linux").split("\n")[1].startswith("- **Linux:**")
+    assert own_system_first(body, "darwin").split("\n")[1:4] == [
+        "- **Mac:** open the .dmg", "- **Windows:** run the .exe", "- **Linux:** unpack the .tar.gz"]
+    assert own_system_first(body, "win32") == body
