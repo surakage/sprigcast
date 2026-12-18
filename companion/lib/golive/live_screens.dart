@@ -2046,6 +2046,7 @@ class StreamEnded extends StatelessWidget {
     final frames = max(1, seconds * fps * max(1, places.length));
     final avg = (summary['averageKbps'] as num?)?.toInt() ?? 0;
     final hottest = (summary['hottest'] as num?)?.toDouble() ?? 0;
+    final deadZones = deadZoneLine(summary['deadZones'], clips: (summary['clips'] as num?)?.toInt() ?? 0);
     final stats = <(String, String)>[
       (clock(Duration(seconds: seconds)), 'Time Live'),
       if (mostViewers != null) ('$mostViewers', 'Most Viewers'),
@@ -2087,6 +2088,15 @@ class StreamEnded extends StatelessWidget {
                     ),
                     children: [for (final (big, small) in stats) _stat(big, small)],
                   ),
+                  if (deadZones != null)
+                    Padding(
+                      padding: EdgeInsets.only(top: 10),
+                      child: Text(
+                        deadZones,
+                        key: const Key('endedDeadZones'),
+                        style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 14),
+                      ),
+                    ),
                   SizedBox(height: 18),
                   CanopyButton.job(
                     Canopy.save,

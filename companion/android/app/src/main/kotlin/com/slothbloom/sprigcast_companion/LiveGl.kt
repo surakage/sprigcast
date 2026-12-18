@@ -45,6 +45,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var config: EGLConfig? = null
     private var still: EGLSurface = EGL14.EGL_NO_SURFACE
     private var encoder: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    /** Dead zone clip (GapRecorder): the real picture, full size, while viewers get the Lost Signal card. */
+    private var gap: EGLSurface = EGL14.EGL_NO_SURFACE
     private var preview: EGLSurface = EGL14.EGL_NO_SURFACE
     private var previewWidth = 0
     private var previewHeight = 0
@@ -102,6 +105,34 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var smallH = 0
     private var blitProgram = 0
 
+    /** Dead zone (PhoneLive): the stream gets the Lost Signal card ([lostSignal]) instead of the picture. */
+    @Volatile var lost = false
+    private var lostCard = 0
+    private var lostWidth = 0
+    private var lostHeight = 0
+
+    /** Set the Lost Signal card picture (uploaded once, at the stream's start). */
+    fun lostSignal(bitmap: Bitmap) = sync {
+        if (released) return@sync
+        EGL14.eglMakeCurrent(display, still, still, context)
+        if (lostCard == 0) lostCard = newTexture()
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lostCard)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        lostWidth = bitmap.width
+        lostHeight = bitmap.height
+    }
+
+    private fun newTexture(): Int {
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        for ((k, v) in listOf(
+            GLES20.GL_TEXTURE_MIN_FILTER to GLES20.GL_LINEAR, GLES20.GL_TEXTURE_MAG_FILTER to GLES20.GL_LINEAR,
+            GLES20.GL_TEXTURE_WRAP_S to GLES20.GL_CLAMP_TO_EDGE, GLES20.GL_TEXTURE_WRAP_T to GLES20.GL_CLAMP_TO_EDGE,
+        )) GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, k, v)
+        return ids[0]
+    }
+
     /** The Stand By card (a still 2D texture, drawn into the stream while paused; 0 = none yet). */
     private var card = 0
     private var cardWidth = 0
@@ -129,9 +160,9 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     }
 
     /** The card, as big as fits (the rest stays Night Canopy). */
-    private fun drawCard(w: Int, h: Int) {
-        if (card == 0 || cardWidth == 0) return
-        val have = cardWidth.toFloat() / max(cardHeight, 1)
+    private fun drawCard(w: Int, h: Int, tex: Int = card, texW: Int = cardWidth, texH: Int = cardHeight) {
+        if (tex == 0 || texW == 0) return
+        val have = texW.toFloat() / max(texH, 1)
         val want = w.toFloat() / h
         val fw = if (have > want) 1f else have / want
         val fh = if (have > want) want / have else 1f
@@ -139,7 +170,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         val y0 = (1 - fh) / 2
         GLES20.glUseProgram(cardProgram)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, card)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
         val quad = floats(
             x0 * 2 - 1, 1 - (y0 + fh) * 2, (x0 + fw) * 2 - 1, 1 - (y0 + fh) * 2,
             x0 * 2 - 1, 1 - y0 * 2, (x0 + fw) * 2 - 1, 1 - y0 * 2,
@@ -233,6 +264,16 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
+    /** The dead zone clip's encoder surface (null lets go of it before the clip's encoder stops). */
+    fun gap(surface: Surface?) = sync(quietWhenStopping = surface == null) {
+        if (gap != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, gap)
+            gap = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null && !released) gap = window(surface)
+    }
+
     fun preview(surface: Surface?, w: Int, h: Int) = sync {
         if (preview != EGL14.EGL_NO_SURFACE) {
             EGL14.eglMakeCurrent(display, still, still, context)
@@ -265,7 +306,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         sync(quietWhenStopping = true) {
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
+            for (s in listOf(encoder, gap, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
             for (i in listOfNotNull(screen, camera, second)) {
                 i.st.setOnFrameAvailableListener(null)
                 i.surface.release()
@@ -327,6 +368,15 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         EGLExt.eglPresentationTimeANDROID(display, encoder, now)
         EGL14.eglSwapBuffers(display, encoder)
         frames++
+        if (gap != EGL14.EGL_NO_SURFACE) {
+            drawAll(gap, width, height, real = true)
+            EGLExt.eglPresentationTimeANDROID(display, gap, now)
+            if (!EGL14.eglSwapBuffers(display, gap)) {
+                EGL14.eglMakeCurrent(display, still, still, context)
+                EGL14.eglDestroySurface(display, gap)
+                gap = EGL14.EGL_NO_SURFACE
+            }
+        }
     }
 
     /**
@@ -403,7 +453,8 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
-    private fun drawAll(surface: EGLSurface, w: Int, h: Int, stream: Boolean = true, framebuffer: Int = 0) {
+    /** [real]: the dead zone clip, which gets the picture even while the stream shows the Lost Signal card. */
+    private fun drawAll(surface: EGLSurface, w: Int, h: Int, stream: Boolean = true, framebuffer: Int = 0, real: Boolean = false) {
         EGL14.eglMakeCurrent(display, surface, surface, context)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer)
         GLES20.glViewport(0, 0, w, h)
@@ -411,6 +462,10 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         if (paused && stream) {
             drawCard(w, h)
+            return
+        }
+        if (lost && stream && !real) {
+            drawCard(w, h, lostCard, lostWidth, lostHeight)
             return
         }
         val s = screen

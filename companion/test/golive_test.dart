@@ -168,6 +168,29 @@ void main() {
     live.dispose();
   });
 
+  test('dead zones: the card note and the Stream Ended line', () {
+    final live = PhoneLive();
+    live.live = true;
+    live.onEvent({'type': 'deadZone', 'on': true});
+    expect(live.toast, 'Signal Lost · Viewers See Back Soon');
+    live.onEvent({'type': 'deadZone', 'on': false, 'seconds': 40});
+    expect(live.toast, 'Signal Back · Live Picture On');
+    live.dispose();
+
+    expect(deadZoneLine(null), isNull);
+    expect(deadZoneLine(const []), isNull);
+    expect(deadZoneLine([
+      {'at': 95, 'seconds': 40},
+    ]), '1 dead zone, 40 s, at 1:35');
+    expect(deadZoneLine([
+      {'at': 95, 'seconds': 12},
+      {'at': 113, 'seconds': 40},
+      {'at': 3725, 'seconds': 3},
+    ], clips: 2), '3 dead zones, longest 40 s, at 1:35, 1:53 and 1:02:05 · 2 clips in Movies/SprigCast');
+    final many = [for (var i = 0; i < 7; i++) {'at': 60 * i, 'seconds': 5}];
+    expect(deadZoneLine(many), '7 dead zones, longest 5 s, at 0:00, 1:00, 2:00, 3:00, 4:00 and 2 more');
+  });
+
   test('a place that never went live ends as failed, not "cleanly"', () {
     final live = PhoneLive();
     live.live = true;
