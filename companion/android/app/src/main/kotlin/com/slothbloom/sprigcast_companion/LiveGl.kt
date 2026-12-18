@@ -49,6 +49,14 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var previewWidth = 0
     private var previewHeight = 0
     private var face: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    /** Dead zones (user 2026-12-18): the phone's own copy, the real picture while the stream shows the card. */
+    private var keep: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var keepWidth = 0
+    private var keepHeight = 0
+
+    /** The copy shows the stream's card too (the streamer's own pause or lock: privacy wins over the copy). */
+    @Volatile var keepPrivate = false
     private var faceWidth = 0
     private var faceHeight = 0
     private var program = 0
@@ -246,6 +254,20 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
+    /** The dead zone copy's encoder surface (null ends it). */
+    fun keep(surface: Surface?, w: Int, h: Int) = sync(quietWhenStopping = surface == null) {
+        if (keep != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, keep)
+            keep = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null && surface.isValid) {
+            keep = window(surface)
+            keepWidth = w
+            keepHeight = h
+        }
+    }
+
     /** FaceBubble's floating circle: the camera alone, drawn into it each picture. */
     fun face(surface: Surface?, w: Int, h: Int) = sync {
         if (face != EGL14.EGL_NO_SURFACE) {
@@ -265,7 +287,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         sync(quietWhenStopping = true) {
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
+            for (s in listOf(encoder, preview, face, keep, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
             for (i in listOfNotNull(screen, camera, second)) {
                 i.st.setOnFrameAvailableListener(null)
                 i.surface.release()
@@ -293,6 +315,15 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             nextDrawNs = if (now - nextDrawNs > gap) now + gap else nextDrawNs + gap // late: start the clock again
             lastDrawNs = now
             toEncoder(now)
+            if (keep != EGL14.EGL_NO_SURFACE) {
+                drawAll(keep, keepWidth, keepHeight, stream = keepPrivate)
+                EGLExt.eglPresentationTimeANDROID(display, keep, now)
+                if (!EGL14.eglSwapBuffers(display, keep)) {
+                    EGL14.eglMakeCurrent(display, still, still, context)
+                    EGL14.eglDestroySurface(display, keep)
+                    keep = EGL14.EGL_NO_SURFACE
+                }
+            }
             if (preview != EGL14.EGL_NO_SURFACE) {
                 // the phone's own view keeps the camera while paused (only the stream gets the plain picture)
                 drawAll(preview, previewWidth, previewHeight, stream = false)

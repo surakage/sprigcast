@@ -31,6 +31,7 @@ import android.util.Size
 import android.view.Surface
 import android.view.WindowManager
 import io.flutter.view.TextureRegistry
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -117,6 +118,7 @@ object PhoneLive {
     private var lastUpNs = 0L
     private var lastDropped = 0L
     private var weak = false
+    private var watchingNet = false
     private var mostKbps = 0
     private var sumKbps = 0L
     private var kbpsSamples = 0
@@ -141,6 +143,7 @@ object PhoneLive {
     fun start(
         context: Context, textures: TextureRegistry, places: List<Map<String, String>>, source: String,
         width: Int, height: Int, fps: Int, kbps: Int, front: Boolean, mic: Boolean, longStream: Boolean = false,
+        keepDeadZones: Boolean = true,
     ): Long {
         stop()
         val app = context.applicationContext
@@ -197,8 +200,16 @@ object PhoneLive {
         minuteFrames = 0
         minuteNs = 0
         minuteDropped.clear()
+        userPaused = false
+        deadZone = false
+        calmTicks = 0
+        deadZones.clear()
+        keptCopies = 0
+        soundKbps = 128
+        this.keepDeadZones = keepDeadZones
         hottest = 0.0
         running = true
+        if (!watchingNet) { NetWatch.start(app); watchingNet = true } // dead zones: places wait for the signal
         try {
             val drawing = LiveGl(this.width, this.height, this.fps)
             gl = drawing
@@ -259,12 +270,19 @@ object PhoneLive {
         // video reader keeps emptying the encoder until then (S25 2026-12-11: with running off first, the last swap
         // waited on a full encoder and Hold to End took 3 s)
         try { gl?.encoder(null) } catch (e: Exception) { AppLog.w(TAG, "encoder surface not let go: $e") }
+        if (deadZone) {
+            deadZones.add(((deadSinceNs - baseNs) / 1_000_000_000L).toInt() to ((System.nanoTime() - deadSinceNs) / 1_000_000_000L).toInt())
+            deadZone = false
+        }
+        stopKeep("stream ended")
         running = false
         locked = false
         ShareService.locked = false
         for (o in outs) o.stop()
+        if (watchingNet) { appContext?.let { NetWatch.stop(it) }; watchingNet = false }
         // the summary's places as they ended (it was read while they were still live)
-        val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) })
+        val ended = summary + ("places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) }) +
+            ("deadZones" to deadZoneList())
         outs = emptyList()
         closeCameras()
         cameraThread?.quitSafely()
@@ -317,7 +335,12 @@ object PhoneLive {
         "averageKbps" to if (kbpsSamples > 0) (sumKbps / kbpsSamples).toInt() else 0,
         "hottest" to hottest,
         "places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) },
+        "deadZones" to deadZoneList(),
+        "keptCopies" to keptCopies,
     )
+
+    /** 5: each dead zone for Stream Ended: when (seconds in) and how long. Time only, never where. */
+    private fun deadZoneList(): List<Map<String, Int>> = deadZones.map { (at, secs) -> mapOf("at" to at, "seconds" to secs) }
 
     fun mute(on: Boolean) {
         micOn = !on
@@ -336,14 +359,12 @@ object PhoneLive {
         if (!running) return
         if (locked != on) {
             if (on) {
-                pausedBeforeLock = gl?.paused == true
+                pausedBeforeLock = userPaused // the dead zone card isn't the streamer's pause
                 locked = true
-                lockCard?.let { try { gl?.standBy(it) } catch (_: Exception) {} }
-                pause(true)
+                if (userPaused) showCard() else pause(true)
             } else {
                 locked = false
-                standByCard?.let { try { gl?.standBy(it) } catch (_: Exception) {} }
-                if (!pausedBeforeLock) pause(false)
+                if (!pausedBeforeLock) pause(false) else showCard()
             }
             AppLog.i(TAG, "live: privacy lock ${if (on) "on" else "off"} (from the $from)")
             ShareService.locked = on
@@ -372,6 +393,7 @@ object PhoneLive {
         standByCard?.recycle()
         standByCard = bitmap
         if (locked) return // the Privacy Lock card stays until the unlock
+        if (deadZone && !userPaused) return // the dead zone card stays; this one shows at the streamer's next pause
         try { gl?.standBy(bitmap) } catch (e: Exception) { AppLog.w(TAG, "live: stand by card not set: $e") }
     }
 
@@ -387,17 +409,42 @@ object PhoneLive {
         if (locked) try { gl?.standBy(bitmap) } catch (_: Exception) {}
     }
 
+    /** The streamer's own pause (Stand By, Privacy Break, or the lock's): the dead zone card never counts as one. */
+    private var userPaused = false
+
     fun pause(on: Boolean) {
         if (!on && locked) return // only an unlock brings the picture back
-        if (gl?.paused == on) return
-        gl?.paused = on
+        if (userPaused == on) return
+        userPaused = on
+        if (deadZone && on) AppLog.i(TAG, "live: paused during a dead zone (the streamer's card takes over)")
+        showCard()
+    }
+
+    /**
+     * Puts the right picture in the stream: the lock card, the streamer's Stand By card, the dead zone card, or the
+     * camera. The phone's own preview keeps the camera whatever the stream shows.
+     */
+    private fun showCard() {
+        val g = gl ?: return
+        val was = g.paused
+        val card = when {
+            locked -> lockCard
+            userPaused -> standByCard
+            deadZone -> deadCard ?: standByCard
+            else -> null
+        }
+        val on = locked || userPaused || deadZone
+        card?.let { try { g.standBy(it) } catch (e: Exception) { AppLog.w(TAG, "live: card not set: $e") } }
+        g.paused = on
+        g.keepPrivate = locked || userPaused // a dead zone copy never keeps what a privacy card hides
         applyRung() // a still card goes out light; the picture's own rate comes back with the camera
+        if (was == on) return
         // a fresh keyframe each way (user 2026-12-10: pausing froze and stuttered on stream): after seconds of a
         // flat picture the encoder's next change would otherwise ride on tiny P-frames until the next keyframe
         try {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (_: Exception) {}
-        AppLog.i(TAG, "live: camera ${if (on) "paused" else "back"}")
+        AppLog.i(TAG, "live: camera ${if (on) "paused" else "back"}${if (on && !userPaused && !locked) " (dead zone card)" else ""}")
         if (on) {
             pausedAt = System.currentTimeMillis()
         } else if (source != "screen") {
@@ -591,8 +638,147 @@ object PhoneLive {
      *  data, and both drop bursts came during pauses). */
     private val PAUSED_KBPS = 250
 
+    /** The dead zone card: lighter still, so it gets through the thinnest upload (user 2026-12-18, "all 5"). */
+    private val DEAD_KBPS = 150
+
+    /** The upload stuck this long is a dead zone. */
+    private const val DEAD_MS = 2_000L
+
+    // Dead zones ------------------------------------------------------------------------------------------------
+    //
+    // User 2026-12-18 (mobile data, "all 5"): when the upload is stuck past 2 s, viewers get a calm "Lost Signal ·
+    // Back Soon" card at 150 kbps instead of a frozen picture (1); the places after the main one get sound only
+    // until the main place catches up (2); the sound drops to 64 kbps on the lowest rung and in a dead zone (3);
+    // the phone keeps its own copy of the real picture while it lasts (4, [DeadZoneKeep]); and Stream Ended lists
+    // them (5). It all ends by itself once the upload has been calm for 5 s.
+
+    @Volatile private var deadZone = false
+    private var deadCard: android.graphics.Bitmap? = null
+    private var deadSinceNs = 0L
+    private var calmTicks = 0
+
+    /** Each dead zone: (seconds into the stream it began, how long it lasted). */
+    private val deadZones = mutableListOf<Pair<Int, Int>>()
+    private var keepDeadZones = true
+    private var keep: DeadZoneKeep? = null
+    private var keepUntilNs = 0L
+    private var keptCopies = 0
+
+    /** The sound's rate: 128 kbps, or 64 on the lowest rung and in a dead zone (read by the sound thread). */
+    @Volatile private var soundKbps = 128
+
+    /** The dead zone card (Dart's privacy_card.dart, drawn ahead at start). */
+    fun deadZoneCard(rgba: ByteArray, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || rgba.size < w * h * 4) return
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba))
+        deadCard?.recycle()
+        deadCard = bitmap
+        if (deadZone && !userPaused && !locked) showCard()
+    }
+
+    /** The place everything goes to first in a dead zone: the first one that's live, in the streamer's order. */
+    private fun mainPlace(): RtmpOut? = outs.firstOrNull { it.state == "live" } ?: outs.firstOrNull()
+
+    /** The upload as the phone sees it: the least-behind place still getting the picture (a slow server alone
+     *  isn't a dead zone; every place stuck is). */
+    private fun uploadBehindMs(): Long =
+        outs.filter { !it.held && it.state == "live" }.minOfOrNull { it.behindMs() } ?: 0L
+
+    private fun deadZoneTick(now: Long) {
+        val live = outs.filter { it.state == "live" }
+        val allDown = wasLive && outs.isNotEmpty() && live.isEmpty()
+        val behind = uploadBehindMs()
+        if (!deadZone) {
+            if (wasLive && (allDown || behind > DEAD_MS)) enterDeadZone(now, if (allDown) "no place connected" else "upload $behind ms behind")
+        } else {
+            calmTicks = if (!allDown && behind < 500 && mainPlace()?.state == "live") calmTicks + 1 else 0
+            if (calmTicks >= 5) leaveDeadZone(now)
+        }
+        // the copy runs on 5 s past the dead zone (the return), and never past 10 minutes or a hot phone
+        val k = keep
+        if (k != null && ((!deadZone && now > keepUntilNs) || k.tooLong() || lighterOn)) {
+            stopKeep(if (lighterOn) "phone warm or Battery Saver" else if (k.tooLong()) "10 minutes kept" else "dead zone over")
+        }
+        val wantSound = if (deadZone || (RUNGS > 1 && rung == RUNGS - 1)) 64 else 128
+        if (wantSound != soundKbps) {
+            soundKbps = wantSound
+            AppLog.i(TAG, "live: sound $wantSound kbps (${if (wantSound == 64) "weak upload" else "upload back"})")
+        }
+    }
+
+    private fun enterDeadZone(now: Long, why: String) {
+        deadZone = true
+        deadSinceNs = now
+        calmTicks = 0
+        val main = mainPlace()
+        if (outs.size > 1) for (o in outs) o.hold(o !== main)
+        AppLog.i(TAG, "live: dead zone ($why): lost signal card at $DEAD_KBPS kbps${if (outs.size > 1) ", ${main?.name} first" else ""}")
+        showCard()
+        startKeep()
+        onEvent?.invoke("deadZone", mapOf("on" to true, "main" to (main?.name ?: "")))
+    }
+
+    private fun leaveDeadZone(now: Long) {
+        deadZone = false
+        val secs = ((now - deadSinceNs) / 1_000_000_000L).toInt()
+        val at = ((deadSinceNs - baseNs) / 1_000_000_000L).toInt()
+        deadZones.add(at to secs)
+        for (o in outs) o.hold(false)
+        showCard()
+        // the held places pick the picture up at the next keyframe: ask for it now
+        try {
+            video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: Exception) {}
+        keepUntilNs = now + 5_000_000_000L
+        AppLog.i(TAG, "live: dead zone over after $secs s")
+        onEvent?.invoke("deadZone", mapOf("on" to false, "seconds" to secs))
+    }
+
+    /** 4: the phone's own copy of the real picture while the stream shows the card (off when warm or on Battery
+     *  Saver, or with under 1 GB free). */
+    private fun startKeep() {
+        if (!keepDeadZones || keep != null || lighterOn) return
+        val app = appContext ?: return
+        val g = gl ?: return
+        if (!DeadZoneKeep.roomFor(app)) {
+            AppLog.i(TAG, "live: no dead zone copy (under 1 GB free)")
+            return
+        }
+        keep = try {
+            DeadZoneKeep(app, width, height, fps, min(targetKbps, 6000), audioFormat).also {
+                g.keepPrivate = locked || userPaused
+                g.keep(it.surface, width, height)
+            }
+        } catch (e: Exception) {
+            AppLog.w(TAG, "live: no dead zone copy: $e")
+            null
+        }
+    }
+
+    private fun stopKeep(why: String) {
+        val k = keep ?: return
+        keep = null
+        try { gl?.keep(null, 0, 0) } catch (_: Exception) {}
+        thread(name = "SprigCastKeepEnd") {
+            val saved = k.finish()
+            if (saved != null) {
+                keptCopies++
+                AppLog.i(TAG, "live: dead zone copy saved ($why, ${k.seconds()} s)")
+                main.post { onEvent?.invoke("kept", mapOf("seconds" to k.seconds(), "where" to saved)) }
+            }
+        }
+    }
+
+    /** The sound encoder's output format (for the copy's sound track). */
+    @Volatile private var audioFormat: MediaFormat? = null
+
     private fun setKbps(target: Int) {
-        val next = if (gl?.paused == true) min(target, PAUSED_KBPS) else target
+        val next = when {
+            deadZone -> min(target, DEAD_KBPS)
+            gl?.paused == true -> min(target, PAUSED_KBPS)
+            else -> target
+        }
         kbps = next
         try {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next * 1000) })
@@ -886,16 +1072,22 @@ object PhoneLive {
     private const val GATE_ATTACK = 0.02 // ~1 ms to open (no clipped first syllable)
     private const val GATE_RELEASE = 0.00005 // ~400 ms to close
 
-    @SuppressLint("MissingPermission")
-    private fun openSound(context: Context) {
+    /** An AAC-LC 48 kHz stereo encoder at [kbps] (its header is the same at any rate, so a swap needs no new one). */
+    private fun soundCodec(kbps: Int): MediaCodec {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, BLOCK * 4 * 2)
         }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
+        return codec
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openSound(context: Context) {
+        val codec = soundCodec(128)
         audio = codec
         val minMono = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         // The phone's own voice processing first (the call/video-chat path: noise and echo removal tuned for
@@ -1051,15 +1243,50 @@ object PhoneLive {
      * Mixes mic (mono, doubled) and phone sound (stereo) into AAC blocks; the mic is the clock when there is one.
      * The mic sits on top: the phone's sound plays at -6 dB and ducks to about -16 dB while the streamer talks.
      */
-    private fun soundLoop(codec: MediaCodec) {
+    private fun soundLoop(first: MediaCodec) {
+        var codec = first
+        var codecKbps = 128
+        var asc: ByteArray? = null
         val micBuf = ShortArray(BLOCK)
         val phoneBuf = ShortArray(BLOCK * 2)
         val out = ByteArray(BLOCK * 4)
         val info = MediaCodec.BufferInfo()
         var samples = 0L
         var firstNs = 0L
-        var headerSent = false
         var peak = 0
+        val info2 = MediaCodec.BufferInfo()
+
+        /** Hands every finished AAC frame to the places (and the dead zone copy); true once [c] reached its end. */
+        fun drain(c: MediaCodec, i: MediaCodec.BufferInfo): Boolean {
+            while (true) {
+                val o = c.dequeueOutputBuffer(i, 0)
+                if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    audioFormat = c.outputFormat
+                    continue
+                }
+                if (o < 0) return false
+                val b = c.getOutputBuffer(o)
+                if (b != null && i.size > 0) {
+                    val bytes = ByteArray(i.size)
+                    b.position(i.offset)
+                    b.get(bytes)
+                    if (i.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                        // the same header at 64 or 128 kbps: sent again only if a phone's encoder made a new one
+                        if (asc == null || !bytes.contentEquals(asc)) for (x in outs) x.header(8, Flv.aacHeader(bytes))
+                        asc = bytes
+                    } else {
+                        val tag = Flv.aacFrame(bytes)
+                        val ms = ms(i.presentationTimeUs)
+                        for (x in outs) x.add(8, ms, tag, false)
+                        keep?.audio(bytes, i.presentationTimeUs)
+                    }
+                }
+                val end = i.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                c.releaseOutputBuffer(o, false)
+                if (end) return true
+            }
+        }
+
         var lastLevelNs = 0L
         while (running) {
             val m = mic
@@ -1143,31 +1370,36 @@ object PhoneLive {
             }
             val ptsUs = (firstNs + samples * 1_000_000_000L / RATE) / 1000
             samples += BLOCK
+            // 3: 64 kbps on the lowest rung and in a dead zone (user 2026-12-18). Encoders can't change an AAC rate
+            // on the fly, so a new one takes over between two blocks; the old one finishes its last frames first.
+            val want = soundKbps
+            if (want != codecKbps) {
+                try {
+                    val next = soundCodec(want)
+                    val inEnd = codec.dequeueInputBuffer(10_000)
+                    if (inEnd >= 0) {
+                        codec.queueInputBuffer(inEnd, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        val until = System.nanoTime() + 200_000_000L
+                        while (!drain(codec, info2) && System.nanoTime() < until) Thread.sleep(2)
+                    }
+                    try { codec.stop() } catch (_: Exception) {}
+                    try { codec.release() } catch (_: Exception) {}
+                    codec = next
+                    audio = next
+                    codecKbps = want
+                } catch (e: Exception) {
+                    if (!running) break
+                    AppLog.w(TAG, "live: sound rate not changed: $e")
+                    codecKbps = want // don't try again every block
+                }
+            }
             try {
                 val inIndex = codec.dequeueInputBuffer(10_000)
                 if (inIndex >= 0) {
                     codec.getInputBuffer(inIndex)?.apply { clear(); put(out) }
                     codec.queueInputBuffer(inIndex, 0, out.size, ptsUs, 0)
                 }
-                while (true) {
-                    val o = codec.dequeueOutputBuffer(info, 0)
-                    if (o < 0) break
-                    val b = codec.getOutputBuffer(o)
-                    if (b != null && info.size > 0) {
-                        val bytes = ByteArray(info.size)
-                        b.position(info.offset)
-                        b.get(bytes)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                            if (!headerSent) for (x in outs) x.header(8, Flv.aacHeader(bytes))
-                            headerSent = true
-                        } else {
-                            val tag = Flv.aacFrame(bytes)
-                            val ms = ms(info.presentationTimeUs)
-                            for (x in outs) x.add(8, ms, tag, false)
-                        }
-                    }
-                    codec.releaseOutputBuffer(o, false)
-                }
+                drain(codec, info)
             } catch (_: IllegalStateException) {
                 break
             }
@@ -1193,8 +1425,11 @@ object PhoneLive {
                 // user 2026-12-11 (mobile data, dead zones): step down a rung as soon as the upload backs up (not
                 // only once frames are lost), in rungs that also lower the picture (720p -> 480p -> 360p), and climb
                 // back one rung at a time once the network has been calm for 15 s
+                // dead zone with signal bars but nothing leaving: a place stuck this long reconnects
+                for (o in outs) if (o.state == "live" && o.behindMs() > RtmpOut.STALL_MS) o.kick("upload stuck ${o.behindMs() / 1000} s")
                 val placesDown = outs.any { it.state == "retrying" || it.state == "connecting" }
                 if (outs.any { it.state == "live" }) wasLive = true
+                deadZoneTick(now)
                 slowTicks = if (behind > 700) slowTicks + 1 else 0
                 val struggling = dropped > lastDropped || slowTicks >= 2
                 if (struggling || (placesDown && wasLive)) calmSinceNs = now
@@ -1244,7 +1479,7 @@ object PhoneLive {
                         if (d > 0) "${o.name} $d" else null
                     }
                     val dropNote = if (fresh.isEmpty()) "none dropped this minute" else "dropped this minute: ${fresh.joinToString(", ")}"
-                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound 128), $dropNote (stream total $dropped)${if (gl?.paused == true) ", camera paused" else ""}")
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound $soundKbps), $dropNote (stream total $dropped)${if (deadZone) ", dead zone card" else if (gl?.paused == true) ", camera paused" else ""}")
                 }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
@@ -1253,7 +1488,7 @@ object PhoneLive {
                     "targetKbps" to kbps,
                     "dropped" to dropped,
                     "behindMs" to behind,
-                    "health" to if (weak) "weak" else "good",
+                    "health" to if (deadZone) "dead" else if (weak) "weak" else "good",
                     "heat" to heat,
                     "battery" to batteryPct(),
                     "places" to outs.map { mapOf("name" to it.name, "state" to it.state, "dropped" to it.dropped) },

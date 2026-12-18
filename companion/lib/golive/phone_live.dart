@@ -69,6 +69,9 @@ class GoSetup extends ChangeNotifier {
   /// Long Stream (user 2026-12-15): steps down sooner (moderate heat, battery 20% and not charging) so a stream
   /// lasts for hours. Off by default.
   bool longStream = false;
+
+  /// Dead zones (user 2026-12-18): the phone keeps the real picture while viewers see the Lost Signal card.
+  bool keepDeadZones = true;
   final Map<String, String> keys = {};
   final Map<String, String> servers = {}; // only when the streamer set their own
   final Set<String> on = {};
@@ -194,6 +197,7 @@ class GoSetup extends ChangeNotifier {
       if (source == 'cameras' && !twoCameras) source = 'camera';
       quality = all['golive.quality'] ?? goDefaultQuality;
       longStream = all['golive.long'] == 'on';
+      keepDeadZones = all['golive.keepDeadZones'] != 'off';
       for (final p in goPlaces) {
         final k = all['golive.key.${p.id}'];
         if (k != null && k.isNotEmpty) keys[p.id] = k;
@@ -249,6 +253,12 @@ class GoSetup extends ChangeNotifier {
   void setSource(String s) {
     source = s;
     _keep('golive.source', s);
+    notifyListeners();
+  }
+
+  void setKeepDeadZones(bool on) {
+    keepDeadZones = on;
+    _keep('golive.keepDeadZones', on ? 'on' : 'off');
     notifyListeners();
   }
 
@@ -471,6 +481,11 @@ class PhoneLive extends ChangeNotifier {
   Map<String, dynamic>? summary;
   String? endedWhy;
 
+  /// Dead zones (user 2026-12-18): the upload is stuck, viewers see the Lost Signal card; [deadZoneMain] is the
+  /// place that gets the upload first (the others get sound only until it's over).
+  bool deadZone = false;
+  String deadZoneMain = '';
+
   /// The iPhone's broadcast sheet was closed without starting: nothing went live.
   bool cancelled = false;
   final _ended = StreamController<void>.broadcast();
@@ -527,6 +542,36 @@ class PhoneLive extends ChangeNotifier {
         PhoneLog.add('go live: stepped ${up ? 'up' : 'down'} to $label (${e['why'] ?? 'slow upload'})');
         // user 2026-12-11: on mobile data it lowers the picture until the network settles, then climbs back
         _say(up ? 'Network Better · Back Up To $label' : 'Network Slow · $label Until It Recovers');
+      case 'deadZone':
+        final on = e['on'] == true;
+        if (on != deadZone) {
+          deadZone = on;
+          if (on) {
+            deadZoneMain = '${e['main'] ?? ''}';
+            final others = places.length > 1 && deadZoneMain.isNotEmpty;
+            PhoneLog.add('go live: dead zone, lost signal card shown${others ? ', $deadZoneMain first' : ''}');
+            _say(
+              others
+                  ? 'Lost Signal · Viewers See Back Soon · $deadZoneMain First'
+                  : 'Lost Signal · Viewers See Back Soon',
+            );
+          } else {
+            final secs = (e['seconds'] as num?)?.toInt() ?? 0;
+            PhoneLog.add('go live: dead zone over after $secs s');
+            _say('Signal Back · Live Picture Again');
+            unawaited(_readyDeadZoneCard()); // a fresh joke for the next one
+          }
+        }
+      case 'kept':
+        // the dead zone copy is filed a moment after the zone ends (or after the stream does)
+        final secs = (e['seconds'] as num?)?.toInt() ?? 0;
+        PhoneLog.add('go live: dead zone copy saved ($secs s)');
+        final s = summary;
+        if (s != null) {
+          s['keptCopies'] = ((s['keptCopies'] as num?)?.toInt() ?? 0) + 1;
+        } else {
+          _say('Dead Zone Saved To ${e['where'] ?? 'Movies/SprigCast'}');
+        }
       case 'cameraFps':
         // a 60 fps pick on a camera without a 60 fps mode runs at 30, at the 30 fps rate (S26 2026-12-13)
         cameraFps = (e['fps'] as num?)?.toInt();
@@ -659,6 +704,7 @@ class PhoneLive extends ChangeNotifier {
         'front': front = true,
         'mic': !muted,
         'longStream': setup.longStream,
+        'keepDeadZones': setup.keepDeadZones,
         'line': 'Live on ${setup.picked.map((p) => p.name).join(', ')}',
         'places': [
           for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keys[p.id]!},
@@ -674,7 +720,10 @@ class PhoneLive extends ChangeNotifier {
       _cardH = (h * scale).round();
       unawaited(readyStandBy());
       unawaited(_readyLockCard());
+      unawaited(_readyDeadZoneCard());
       if (GoSetup.camerasOnly(source)) unawaited(_readyAwayCard());
+      deadZone = false;
+      deadZoneMain = '';
       faceOverlay = r?['faceOverlay'] == true;
       live = true;
       awayPaused = false;
@@ -773,6 +822,7 @@ class PhoneLive extends ChangeNotifier {
     paused = false;
     locked = false;
     awayPaused = false;
+    deadZone = false;
     _away?.dispose();
     _away = null;
     textureId = -1;
@@ -952,6 +1002,28 @@ class PhoneLive extends ChangeNotifier {
       PhoneLog.add('go live: away card ready ($_awayStyle, mic ${muted ? 'off' : 'on'})');
     } catch (e) {
       PhoneLog.add('go live: away card not handed over: $e');
+    }
+  }
+
+  /// The Lost Signal card (user 2026-12-18, dead zones), handed to the phone ahead: the phone swaps it in by itself
+  /// the moment its upload gets stuck, with no round trip through here.
+  String _deadJoke = '';
+
+  Future<void> _readyDeadZoneCard() async {
+    try {
+      _deadJoke = nextDeadZoneJoke(last: _deadJoke);
+      final card = await privacyRgba(
+        deadZoneStyles[0],
+        _deadJoke,
+        _cardW,
+        _cardH,
+        locked: false,
+        micOn: !muted,
+        deadZone: true,
+      );
+      await _ch.invokeMethod('deadZoneCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
+    } catch (e) {
+      PhoneLog.add('go live: dead zone card not handed over: $e'); // an older phone build or the iPhone (for now)
     }
   }
 

@@ -321,6 +321,7 @@ class MainActivity : FlutterActivity() {
                                 front = call.argument<Boolean>("front") != false,
                                 mic = mic && call.argument<Boolean>("mic") != false,
                                 longStream = call.argument<Boolean>("longStream") == true,
+                                keepDeadZones = call.argument<Boolean>("keepDeadZones") != false,
                             )
                             result.success(mapOf("textureId" to id, "faceOverlay" to PhoneLive.faceOverlay))
                         } catch (e: Exception) {
@@ -341,6 +342,11 @@ class MainActivity : FlutterActivity() {
                 "lockCard" -> {
                     val rgba = call.argument<ByteArray>("rgba")
                     if (rgba != null) PhoneLive.lockCard(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
+                    result.success(null)
+                }
+                "deadZoneCard" -> {
+                    val rgba = call.argument<ByteArray>("rgba")
+                    if (rgba != null) PhoneLive.deadZoneCard(rgba, call.argument<Int>("width") ?: 0, call.argument<Int>("height") ?: 0)
                     result.success(null)
                 }
                 "lock" -> {

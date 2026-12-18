@@ -495,6 +495,43 @@ class GoLiveSetup extends StatelessWidget {
             ),
           ),
         ),
+        // user 2026-12-18 (dead zones, "all 5"): while the signal is gone viewers see the Lost Signal card, and the
+        // phone keeps the real picture for clips. Android for now (the iPhone keeps none yet).
+        if (!GoSetup.iPhone)
+          Semantics(
+            toggled: setup.keepDeadZones,
+            child: InkWell(
+              key: const Key('keepDeadZones'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setup.setKeepDeadZones(!setup.keepDeadZones),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(Icons.video_file_rounded, size: 22, color: Canopy.text),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Keep Dead Zones',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
+                          ),
+                          Text(
+                            'When the signal drops, the phone saves what viewers missed to Movies/SprigCast for clips',
+                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: Canopy.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: 10),
+                    CanopyToggle(value: setup.keepDeadZones),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

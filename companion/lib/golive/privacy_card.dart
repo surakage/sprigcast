@@ -72,20 +72,56 @@ String nextPrivacyJoke({String last = ''}) {
   return choices[_random.nextInt(choices.length)];
 }
 
-/// The two plain lines every card says. [locked]: Privacy Lock (the mic is always silent then); else the streamer
-/// left the app, and [micOn] says whether viewers still hear them.
-(String title, String status, String mic) privacyWords({required bool locked, required bool micOn}) => (
-  locked ? 'PRIVACY LOCK ON' : 'PRIVACY BREAK',
-  'Stream Is Fine · Back Soon',
-  locked || !micOn ? 'Mic Is Off' : 'You Can Still Hear Us',
-);
+/// Dead zones (user 2026-12-18): the card viewers see while the phone's upload is stuck on mobile data. The same
+/// calm look, saying plainly that the signal dropped and the stream is coming back by itself.
+/// Its own art (signal bars with one left), not the privacy pictures: nothing on it hints at a privacy break.
+const deadZoneStyles = ['signal', 'signalNight'];
 
-Future<ui.Image> paintPrivacy(String style, String joke, int w, int h, {required bool locked, required bool micOn}) {
+const deadZoneJokes = [
+  'The signal took a scenic detour.',
+  'Somewhere between two cell towers.',
+  'Driving through a no-bars zone. Hang tight.',
+  'Even the sloth is faster than this signal.',
+  'Reception went exploring. It will be back.',
+  'Back as soon as the bars are.',
+  'The internet is catching its breath.',
+  'Tunnel, hill, or a very thick tree. Nearly through.',
+];
+
+/// A dead zone joke that isn't [last].
+String nextDeadZoneJoke({String last = ''}) {
+  final choices = deadZoneJokes.where((j) => j != last).toList();
+  return choices[_random.nextInt(choices.length)];
+}
+
+/// The two plain lines every card says. [locked]: Privacy Lock (the mic is always silent then); else the streamer
+/// left the app, and [micOn] says whether viewers still hear them. [deadZone]: the Lost Signal card instead.
+(String title, String status, String mic) privacyWords({
+  required bool locked,
+  required bool micOn,
+  bool deadZone = false,
+}) => deadZone
+    ? ('LOST SIGNAL', 'On The Move · Back Soon', 'Stream Still On')
+    : (
+        locked ? 'PRIVACY LOCK ON' : 'PRIVACY BREAK',
+        'Stream Is Fine · Back Soon',
+        locked || !micOn ? 'Mic Is Off' : 'You Can Still Hear Us',
+      );
+
+Future<ui.Image> paintPrivacy(
+  String style,
+  String joke,
+  int w,
+  int h, {
+  required bool locked,
+  required bool micOn,
+  bool deadZone = false,
+}) {
   w = math.max(16, w);
   h = math.max(16, h);
   final recorder = ui.PictureRecorder();
   final c = Canvas(recorder, Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()));
-  drawPrivacy(c, style, joke, w.toDouble(), h.toDouble(), locked: locked, micOn: micOn);
+  drawPrivacy(c, style, joke, w.toDouble(), h.toDouble(), locked: locked, micOn: micOn, deadZone: deadZone);
   return recorder.endRecording().toImage(w, h);
 }
 
@@ -96,8 +132,9 @@ Future<({Uint8List rgba, int width, int height})> privacyRgba(
   int h, {
   required bool locked,
   required bool micOn,
+  bool deadZone = false,
 }) async {
-  final image = await paintPrivacy(style, joke, w, h, locked: locked, micOn: micOn);
+  final image = await paintPrivacy(style, joke, w, h, locked: locked, micOn: micOn, deadZone: deadZone);
   try {
     final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     return (rgba: data!.buffer.asUint8List(), width: image.width, height: image.height);
@@ -184,6 +221,22 @@ const _looks = {
     Color(0xffcfd3dc),
     Color(0xff2fae6b),
   ),
+  'signal': _Look(
+    Color(0xff2f5d46),
+    Color(0xff173224),
+    Color(0xffffd35a),
+    Color(0xffffffff),
+    Color(0xffcfe3d6),
+    Color(0xff2fae6b),
+  ),
+  'signalNight': _Look(
+    Color(0xff1d2620),
+    Color(0xff0a0e0c),
+    Color(0xffffd35a),
+    Color(0xffffffff),
+    Color(0xffc7d6cc),
+    Color(0xff2fae6b),
+  ),
   'witness': _Look(
     Color(0xff27415a),
     Color(0xff121f2c),
@@ -195,8 +248,17 @@ const _looks = {
 };
 
 /// Draws the card: the picture on one side (on top when tall), the words on the other.
-void drawPrivacy(Canvas c, String style, String joke, double w, double h, {required bool locked, required bool micOn}) {
-  style = privacyStyles.contains(style) ? style : 'padlock';
+void drawPrivacy(
+  Canvas c,
+  String style,
+  String joke,
+  double w,
+  double h, {
+  required bool locked,
+  required bool micOn,
+  bool deadZone = false,
+}) {
+  style = privacyStyles.contains(style) || deadZoneStyles.contains(style) ? style : 'padlock';
   final look = _looks[style]!;
   c.save();
   c.clipRect(Rect.fromLTWH(0, 0, w, h));
@@ -227,10 +289,12 @@ void drawPrivacy(Canvas c, String style, String joke, double w, double h, {requi
       _backstage(c, art);
     case 'witness':
       _witness(c, art);
+    case 'signal' || 'signalNight':
+      _signal(c, art);
     default:
       _padlock(c, art);
   }
-  final (title, status, mic) = privacyWords(locked: locked, micOn: micOn);
+  final (title, status, mic) = privacyWords(locked: locked, micOn: micOn, deadZone: deadZone);
   _words(c, text, look, title, status, mic, joke.trim(), tall);
   c.restore();
 }
@@ -702,6 +766,35 @@ void _backstage(Canvas c, Rect r) {
 }
 
 /// A cactus in silhouette behind frosted glass, like a TV witness.
+/// Dead zone art: four signal bars with only the first one lit, and a small sprig waiting beside them.
+void _signal(Canvas c, Rect r) {
+  final box = _square(r, 0.86);
+  final u = box.width;
+  final bw = u * 0.15, gap = u * 0.08;
+  final left = box.left + (u - (4 * bw + 3 * gap)) / 2;
+  final base = box.top + u * 0.82;
+  for (var i = 0; i < 4; i++) {
+    final h = u * (0.22 + i * 0.17);
+    final bar = Rect.fromLTWH(left + i * (bw + gap), base - h, bw, h);
+    c.drawRRect(
+      RRect.fromRectAndRadius(bar, Radius.circular(bw * 0.25)),
+      i == 0 ? _p(const Color(0xffffd35a)) : _p(const Color(0x33ffffff)),
+    );
+    if (i > 0) {
+      c.drawRRect(
+        RRect.fromRectAndRadius(bar.deflate(u * 0.006), Radius.circular(bw * 0.22)),
+        _stroke(const Color(0x66ffffff), u * 0.012),
+      );
+    }
+  }
+  _sprig(c, Offset(left - u * 0.08, base), u * 0.7);
+  c.drawLine(
+    Offset(box.left, base + u * 0.02),
+    Offset(box.right, base + u * 0.02),
+    _stroke(const Color(0x55ffffff), u * 0.012),
+  );
+}
+
 void _witness(Canvas c, Rect r) {
   final s = _square(r, 0.84);
   final u = s.width;
