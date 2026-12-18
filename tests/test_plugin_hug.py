@@ -108,7 +108,7 @@ def test_the_app_lets_the_crop_follow_the_card():
     import sprigcast.app.main_window as main_window
 
     text = Path(main_window.__file__).read_text(encoding="utf-8")
-    assert "self.collection.hug_cards(event.sizes)" in text
+    assert "card_sizes = measured_sizes(event)" in text and "self.collection.hug_cards(card_sizes)" in text
 
 
 def test_a_plugin_sprig_placed_by_hand_hugs_its_card(monkeypatch):
@@ -259,3 +259,31 @@ def test_a_card_moved_in_its_sprig_still_moves_on_the_canvas():
     assert col.hug_cards({"card": (400, 200)})
     after = _on_canvas(col, part, placed, (400, 200))
     assert after[0] == pytest.approx(before[0] + 100, abs=0.01)
+
+
+def test_a_card_that_has_not_drawn_yet_is_not_moved(monkeypatch):
+    # (Maple, build 19) on every start, cards not drawn yet reported their start width (Hydration 640, Streamer
+    # Punishments 900) and their places moved: Hydration x 320 to 216, Punishments x 320 to 0, for good
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import measured_sizes
+    from sprigcast.core import source as source_mod
+    from sprigcast.core.events import SourceInfo
+
+    cls = SimpleNamespace(own_sprig=(520, 120), own_sprig_corner="top_right")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c")], active_scenes={"c": "b"})
+    col.sources.append(SourceConfig(id="card", kind="x_card", name="Card"))
+    part = col.own_sprig(col.scene("b"), "card", (520, 120), "Card", "top_right")
+    placed = col.scene("b").items[-1]
+    col._mark_card_box("card", (520, 120))
+    before = (placed.x, placed.y, tuple(placed.crop), dict(col.source("card").settings))
+
+    event = SourceInfo(sizes={"card": (1700, 120), "cam": (1920, 1080)}, statuses={}, unmeasured=frozenset({"card"}))
+    sizes = measured_sizes(event)
+    assert sizes == {"cam": (1920, 1080)}
+    moved, touched = col.keep_cards_put(sizes)
+    assert not moved and not touched and not col.hug_cards(sizes)
+    assert (placed.x, placed.y, tuple(placed.crop), dict(col.source("card").settings)) == before
+    assert measured_sizes(SourceInfo(sizes={"card": (560, 120)}, statuses={})) == {"card": (560, 120)}

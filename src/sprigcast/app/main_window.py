@@ -285,6 +285,15 @@ SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever 
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
 
 
+def measured_sizes(event) -> dict[str, tuple[int, int]]:
+    """The sizes in a SourceInfo that are a leaf's own: one that hasn't drawn a picture yet (unmeasured) reports a
+    stand-in, a plugin card's start width, and cards were moved for it (Maple, build 19)."""
+    unmeasured = getattr(event, "unmeasured", frozenset())
+    if not unmeasured:
+        return event.sizes
+    return {sid: size for sid, size in event.sizes.items() if sid not in unmeasured}
+
+
 def _has_sample(collection, source_id: str) -> bool:
     """Whether a leaf's kind paints a sample of its own (a plugin's), not the plain stand-in."""
     source = next((s for s in collection.sources if s.id == source_id), None)
@@ -5144,10 +5153,11 @@ class MainWindow(QMainWindow):
                 self._say_sound_notes()
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
-                moved, touched = self.collection.keep_cards_put(event.sizes)  # a clock card's box grew or shrank
+                card_sizes = measured_sizes(event)  # not a card's start width before it first drew
+                moved, touched = self.collection.keep_cards_put(card_sizes)  # a clock card's box grew or shrank
                 # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
                 # size: user 2026-12-08 "why is the outline longer than the actual overlay")
-                moved = self.collection.hug_cards(event.sizes) or moved or turned
+                moved = self.collection.hug_cards(card_sizes) or moved or turned
                 moved = self.collection.fit_tickers() or moved  # a Bottom Ticker chat runs the canvas's full width
                 if moved:
                     self._changed()  # its places moved so the card stays put
