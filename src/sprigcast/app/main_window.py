@@ -4858,11 +4858,11 @@ class MainWindow(QMainWindow):
                 and now - self._gpu_calm_since >= PREVIEW_CALM_AFTER_S:
             self._previews_slow = False  # a step at a time: 15 a second now, 30 after another calm spell
             self._gpu_calm_since = now
-            log.info("graphics card caught up: previews back to 15 a second")
+            log.info("%s caught up: previews back to 15 a second", drawer)
         elif eased and calm and now - self._gpu_calm_since >= (
                 PREVIEW_CALM_AFTER_BEHIND_S if getattr(self, "_eased_behind", False) else PREVIEW_CALM_AFTER_S):
             self._previews_eased = self._previews_slow = self._eased_behind = False
-            log.info("graphics card calm again: previews back to 30 a second")
+            log.info("%s calm again: previews back to 30 a second", drawer)
         elif eased and pinned and not getattr(self, "_previews_slow", False) \
                 and now - self._gpu_pinned_since >= PREVIEW_SLOW_AFTER_S:
             self._previews_slow = True
@@ -11152,7 +11152,7 @@ class MainWindow(QMainWindow):
         log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s; memory: %s",
                         session.elapsed, names or "no files", session.dropped,
                         f", {eased} left out while the encoder was behind" if eased else "",
-                        f", {missed} not drawn in time (this PC drew slower than the frame rate; these counts "
+                        f", {missed} not drawn in time (this {systems.MACHINE} drew slower than the frame rate; these counts "
                         "overlap)" if missed else "",
                         "; no picture reached the file, so nothing was saved" if missing >= 0.995 else
                         f"; about {missing:.0%} of the recording's frames are missing from the file"
@@ -11230,8 +11230,8 @@ class MainWindow(QMainWindow):
             short += int(getattr(session, "eased", 0))
         notes = [f"{short} frames left out: the encoder is behind"] if short else []
         if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
-            # The PC draws slower than the frame rate: the file is the right length but not as smooth.
-            notes.append(f"{session.missed} frames not drawn in time: this PC is behind")
+            # This computer draws slower than the frame rate: the file is the right length but not as smooth.
+            notes.append(f"{session.missed} frames not drawn in time: this {systems.MACHINE} is behind")
         warn = bool(notes)
         if notes and getattr(self, "_rec_note_for", None) is not session:
             # Said once per recording as a note over the window, in every mode: the running count sits in Live's
@@ -11245,7 +11245,7 @@ class MainWindow(QMainWindow):
                 self._warn_note("This recording is getting no picture, so nothing is being saved. Stop it and "
                                 "start it again. If it happens again, restart SprigCast.", 15000)
             else:
-                self._warn_note("This recording is missing frames (your PC is behind). " + "; ".join(notes)
+                self._warn_note(f"This recording is missing frames (your {systems.MACHINE} is behind). " + "; ".join(notes)
                                 + ". A smaller size or a lower frame rate in Settings helps.", 12000)
         watch = getattr(self, "_space_watch", None)
         if watch is not None:
