@@ -378,7 +378,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                  ("api", "integer", "the API version"), ("preview", "boolean", "true until the API settles"),
                  ("shapes", "array", "the shapes that are on: horizontal, vertical"),
                  ("canvases", "array", "{id, width, height, fps, enabled} for each shape"),
-                 ("events", "array", "the event groups"), ("features", "array", "every feature name (see Features)")],
+                 ("events", "array", "the event groups"), ("features", "array", "every feature name (see Features)"),
+                 ("streaming", "boolean", "SprigCast itself is sending a stream (not the channel live from a phone or "
+                  "another program)"), ("recording", "boolean", "SprigCast is recording")],
     "app.protocol": [("app", "string", "SprigCast"), ("actions", "array", "this page, for programs (and more keys: "
                       "see protocol.json)")],
     "app.stats": [("activeFps", "number", "frames per second now"),

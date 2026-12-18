@@ -24,6 +24,21 @@ from sprigcast.output.recorder import Recorder, rate_limits, video_options
 
 log = logging.getLogger(__name__)
 
+# SprigCast's own stream while it sends (not a bandwidth test). The chat readers see a channel go live wherever it
+# went live from (the user's phone, 2026-12-17: offices paused their tests for "chat youtube: live"), so lines that
+# say "live" tell the two apart with sending_to().
+LIVE: "StreamSession | None" = None
+
+
+def sending_to(platform: str) -> bool | None:
+    """None while SprigCast isn't streaming; else whether one of its places goes to `platform` (twitch, youtube,
+    kick...), judged by the place's name and server."""
+    session = LIVE
+    if session is None:
+        return None
+    word = platform.lower()
+    return any(word in f"{getattr(st, 'name', '')} {getattr(st, '_url', '')}".lower() for _, st in session.streamers)
+
 RETRY_FIRST, RETRY_MAX = 2.0, 30.0
 REFUSED_SAY = 3  # tries in a row the server ends as they start before the streamer is told plainly
 REFUSED_MAX = 300.0  # then the tries slow to one every 5 minutes
@@ -995,6 +1010,11 @@ class StreamSession:
         for enc in [*shared, *borrowed_encoders]:
             engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
         mark_same_keys([st for _, st in streamers])
+        if not all(t.bandwidth_test for t in targets):
+            global LIVE
+            LIVE = session
+            log.info("SprigCast stream started: sending to %d place%s (%s)", len(streamers),
+                     "" if len(streamers) == 1 else "s", ", ".join(str(getattr(st, "name", "?")) for _, st in streamers))
         return session
 
     @staticmethod
@@ -1183,6 +1203,10 @@ class StreamSession:
         """Take the outputs off the picture and sound, then let each finish. wait=False (the window): they
         finish on a thread of their own, so ending a stream never holds the window (637 ms on the PC,
         2026-11-16, joining an encoder); finished() then waits, if anything needs to."""
+        global LIVE
+        if LIVE is self:
+            LIVE = None
+            log.info("SprigCast stream stopped after %.0f min", (time.monotonic() - self.started_at) / 60)
         taps = getattr(self, "taps", None)
         if taps is None:
             taps = [(canvas_id, st.push_frame) for canvas_id, st in self.streamers]
