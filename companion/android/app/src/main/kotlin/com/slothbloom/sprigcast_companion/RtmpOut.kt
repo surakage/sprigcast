@@ -36,6 +36,8 @@ class RtmpOut(
     @Volatile private var running = false
     @Volatile private var live = false
     @Volatile var dropped = 0L; private set
+    private var dropLoggedNs = 0L
+    private var dropsUnlogged = 0L
     @Volatile var sentBytes = 0L; private set
     @Volatile var state = "connecting"; private set
     private var waitKey = true
@@ -320,6 +322,15 @@ class RtmpOut(
                 }
                 for (k in kept) if (k.type != 9) queue.add(k)
                 dropped += gone
+                // when and how far behind, at most every 5 s (log 2026-12-17: only minute totals, so a burst's
+                // cause could only be guessed)
+                val now = System.nanoTime()
+                dropsUnlogged += gone
+                if (now - dropLoggedNs > 5_000_000_000L) {
+                    AppLog.i(TAG, "$name: upload ${(now - t.at) / 1_000_000} ms behind, dropped $dropsUnlogged video frames to the next keyframe")
+                    dropLoggedNs = now
+                    dropsUnlogged = 0
+                }
                 continue
             }
             synchronized(out) {

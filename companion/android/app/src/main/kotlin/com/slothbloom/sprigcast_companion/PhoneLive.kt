@@ -391,6 +391,7 @@ object PhoneLive {
         if (!on && locked) return // only an unlock brings the picture back
         if (gl?.paused == on) return
         gl?.paused = on
+        applyRung() // a still card goes out light; the picture's own rate comes back with the camera
         // a fresh keyframe each way (user 2026-12-10: pausing froze and stuttered on stream): after seconds of a
         // flat picture the encoder's next change would otherwise ride on tiny P-frames until the next keyframe
         try {
@@ -550,6 +551,9 @@ object PhoneLive {
             1f to top * 7 / 10,
             min(1f, 480f / short) to min(top * 7 / 10, 1500),
             min(1f, 360f / short) to min(top * 7 / 10, 800),
+            // a last rung for a weak upload (log 2026-12-17, three places on mobile data: 0.8 -> 0.6 Mbps was the
+            // only step left, and 2-2.5 s upload stalls still dropped 540 frames twice)
+            min(1f, 360f / short) to min(top * 7 / 10, 400),
         )
         // each rung a real step down from the one before (a 480p start had two 480p 1.05 Mbps rungs)
         val out = mutableListOf(all[0])
@@ -582,7 +586,13 @@ object PhoneLive {
         onEvent?.invoke("stepdown", mapOf("kbps" to kbps, "up" to up, "label" to rungLabel(next), "why" to why))
     }
 
-    private fun setKbps(next: Int) {
+    /** While the camera is paused the stream shows a still card: it needs few bits, and the encoder's constant rate
+     *  would pad it back up (log 2026-12-17: ~510 kbps a place for a still card, while the phone was out on mobile
+     *  data, and both drop bursts came during pauses). */
+    private val PAUSED_KBPS = 250
+
+    private fun setKbps(target: Int) {
+        val next = if (gl?.paused == true) min(target, PAUSED_KBPS) else target
         kbps = next
         try {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next * 1000) })
