@@ -182,7 +182,7 @@ from sprigcast.sources.audio import list_audio_devices
 from sprigcast.sources.camera import is_capture_card, list_cameras
 from sprigcast.sources.media import file_filter as media_file_filter, is_sound_file
 from sprigcast.sources.win32_enum import list_monitors, list_windows
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import machine_words, tr, tt
 
 REACH_EVERY_MS = 300_000  # offline on Live: how often each place's server is tried (output/preflight.py)
 LEARNED_AFTER = 5  # sessions before Build's hints stop showing
@@ -4527,7 +4527,10 @@ class MainWindow(QMainWindow):
         help_entry.setShortcut("F1")
         help_entry.triggered.connect(lambda: self.open_help())
         entry(help_menu, "eye", tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
-        entry(help_menu, "hotkey", tt("Keyboard shortcuts")).triggered.connect(lambda: self._show_shortcuts())
+        keys_action = entry(help_menu, "hotkey", tt("Keyboard shortcuts"))
+        keys_action.setShortcut(QKeySequence("Ctrl+/"))  # (Lichen, build 19: Ctrl+/ did nothing) ⌘/ on a Mac
+        keys_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
+        keys_action.triggered.connect(lambda: self._show_shortcuts())
         entry(help_menu, "chat", tt("Get help on Discord")).triggered.connect(lambda: self._open_discord())
         help_menu.heading(tt("Problems"))
         entry(help_menu, "flag", tt("Send Feedback…")).triggered.connect(lambda: self.report_problem())
@@ -12006,7 +12009,7 @@ class MainWindow(QMainWindow):
         failed, tried = job.result()
         unreachable = {t.output_id: why for sent, why in failed.values() for t in sent}
         if preflight.offline(failed, tried):
-            lines = ["This PC can't reach the internet right now, so no place would connect."]
+            lines = [machine_words("This PC can't reach the internet right now, so no place would connect.")]
         else:
             lines = [f"{' and '.join(t.name for t in sent)} would not connect: {where[0]} {why}."
                      for where, (sent, why) in failed.items()]
@@ -13363,7 +13366,7 @@ class MainWindow(QMainWindow):
         self._after_settings()
         self.last_optimize.update(applied=True, restart=bool(waits))
         self.statusBar().showMessage(
-            "Optimized for this PC." + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
+            machine_words("Optimized for this PC.") + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
         return True
 
     def _health_records(self) -> list:

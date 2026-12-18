@@ -1,3 +1,4 @@
+from sprigcast.core.lang import machine_words
 import time
 
 import av
@@ -38,7 +39,7 @@ def test_behind_while_the_network_waits_little_keeps_the_bitrate():
     assert ap.update(30, 2.0, sending=0.9) == 1500  # a slow upload still steps down
     st = SimpleNamespace(name="Twitch", frames=1000, dropped=0, reconnects=0, autopilot=ap)
     line = network_trouble([st], started=0.0)[0]
-    assert "PC was too busy to send, not the network" in line and "0:00:02" in line and "Optimize" in line
+    assert machine_words("the PC was too busy to send, not the network") in line and "0:00:02" in line and "Optimize" in line
 
 
 def test_the_busy_pc_hold_needs_the_whole_pc_busy(monkeypatch):

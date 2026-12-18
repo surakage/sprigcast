@@ -1153,7 +1153,7 @@ class RecordingTabs(QWidget):
         form.addRow(tt("Save clips to"), self._clips_folder_row(collection))
         switch_row(when_form, tt("Ready when SprigCast opens"), self.clips_on_start)
         when_form.addRow(tt("Pause when unused"), _left(self.clips_idle))
-        when_form.addRow("", _hint(tr("Paused clips save memory and the graphics card. They come back when you go "
+        when_form.addRow("", _hint(tr("Paused clips save memory and graphics work. They come back when you go "
                                       "live or record.")))
         return group, when
 

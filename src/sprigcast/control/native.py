@@ -818,13 +818,16 @@ class NativeApi:
 
     # App --------------------------------------------------------------------------------
 
-    @action("app.info", "Version, API version, the shapes that are on, each canvas's size, event groups and features.")
+    @action("app.info", "Version, API version, the shapes that are on, each canvas's size, event groups, features, "
+            "and whether SprigCast itself is streaming or recording.")
     def app_info(self, data):
         return {"app": "SprigCast", "version": __version__, "build": build_label(), "api": API_VERSION, "preview": PREVIEW,
                 "shapes": [c.id for c in self.col.canvases if c.enabled],
                 "canvases": [{"id": c.id, "width": c.width, "height": c.height, "fps": c.fps, "enabled": c.enabled}
                              for c in self.col.canvases],
-                "events": list(EVENT_GROUPS + HIGH_VOLUME), "features": features()}
+                "events": list(EVENT_GROUPS + HIGH_VOLUME), "features": features(),
+                # SprigCast's own sending, never the channel being live from elsewhere (a phone, 2026-12-17)
+                "streaming": self.host.stream_status() is not None, "recording": self.host.record_status() is not None}
 
     @action("app.protocol", "The whole API described for programs: every action with typed fields (type, needed, "
             "default, range, words it takes), every event, error code, error reason and close code.")

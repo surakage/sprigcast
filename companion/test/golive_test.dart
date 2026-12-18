@@ -168,6 +168,50 @@ void main() {
     live.dispose();
   });
 
+  test('dead zones: the live screen hears of them and Stream Ended lists them by time', () {
+    final live = PhoneLive();
+    live.live = true;
+    live.onEvent({'type': 'place', 'name': 'Twitch', 'state': 'live', 'words': 'Live'});
+    live.onEvent({'type': 'place', 'name': 'Kick', 'state': 'live', 'words': 'Live'});
+    live.onEvent({'type': 'deadZone', 'on': true, 'main': 'Twitch'});
+    expect(live.deadZone, isTrue);
+    expect(live.toast, 'Lost Signal · Viewers See Back Soon · Twitch First');
+    live.onEvent({'type': 'deadZone', 'on': false, 'seconds': 40});
+    expect(live.deadZone, isFalse);
+    expect(live.toast, 'Signal Back · Live Picture Again');
+    live.onEvent({
+      'type': 'ended',
+      'seconds': 900,
+      'deadZones': [
+        {'at': 95, 'seconds': 40},
+      ],
+    });
+    live.onEvent({'type': 'kept', 'seconds': 45, 'where': 'Movies/SprigCast'});
+    expect(live.summary!['keptCopies'], 1);
+    live.dispose();
+
+    expect(deadZoneLine(const {}), isNull);
+    expect(
+      deadZoneLine(const {
+        'deadZones': [
+          {'at': 5700, 'seconds': 40},
+        ],
+      }),
+      '1 Dead Zone · Longest 40 s · At 1:35:00',
+    );
+    expect(
+      deadZoneLine(const {
+        'deadZones': [
+          {'at': 95, 'seconds': 12},
+          {'at': 113, 'seconds': 75},
+          {'at': 130, 'seconds': 5},
+        ],
+        'keptCopies': 1,
+      }),
+      '3 Dead Zones · Longest 1 min 15 s · At 0:01:35, 0:01:53 and 0:02:10\nKept On This Phone In Movies/SprigCast',
+    );
+  });
+
   test('a place that never went live ends as failed, not "cleanly"', () {
     final live = PhoneLive();
     live.live = true;
@@ -645,7 +689,17 @@ void main() {
         await show(
           tester,
           StreamEnded(
-            summary: const {'seconds': 5051, 'dropped': 450, 'averageKbps': 4400, 'hottest': 38.2},
+            summary: const {
+              'seconds': 5051,
+              'dropped': 450,
+              'averageKbps': 4400,
+              'hottest': 38.2,
+              'deadZones': [
+                {'at': 2100, 'seconds': 40},
+                {'at': 3420, 'seconds': 12},
+              ],
+              'keptCopies': 2,
+            },
             places: {'Twitch': PlaceNow('Twitch', state: 'stopped', words: 'Stopped')},
             fps: 60,
             mostViewers: 52,
@@ -658,6 +712,7 @@ void main() {
         expect(find.text('1:24:11'), findsOneWidget);
         expect(find.text('0.1%'), findsOneWidget);
         expect(find.text('38°C'), findsOneWidget);
+        expect(find.byKey(const Key('endedDeadZones')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'golend');
       });

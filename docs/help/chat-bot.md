@@ -3,7 +3,7 @@ title: Chat bot commands and timed messages
 group: Using SprigCast
 order: 6
 summary: Make chat commands and timed messages that fill in names, your title, game, viewers and more, on Twitch, YouTube and Kick.
-keywords: chat bot, command, commands, timed, timer, variables, fill-in, shoutout, so, uptime, followage, character limit
+keywords: chat bot, command, commands, timed, timer, variables, fill-in, shoutout, so, uptime, followage, character limit, points, games, gamble, roulette, slots, coin flip, duel, pot
 opens: tool:chat-bot
 ---
 
@@ -48,6 +48,20 @@ In the replies pop-up, press **Add a Fill-in** to put one in. When the bot sends
 - `{channel}` and `{place}`: your channel name, and Twitch, YouTube or Kick.
 
 The preview under each box shows the reply as if a viewer typed it.
+
+## Points games
+
+With **Points** on, the **Games** tab lets viewers play with their points in chat. Turn on **Games On**, then each game you want:
+
+- `!roulette 100`: a chance (Roulette Win Chance, 45% at first) to double the bet, else it's lost.
+- `!slots 100`: three reels. A pair pays back 1.5x, three alike 5x, three sloths 15x.
+- `!coinflip heads 100`: heads or tails, a win doubles it.
+- `!duel @name 100`: they type `!accept` within 30 seconds, and the winner takes the bet. With Chat Walkers' duels on, its own `!duel` answers instead and the walkers fight on screen.
+- `!pot 100`: opens a pot, or puts more in one that's open. When it closes, one winner takes it all. A bigger share is a bigger chance, and the others lose only what they put in.
+
+A bet can be a number, `all`, `half` or a percent like `25%`, between your Smallest and Biggest Bet. Each viewer can play once per Wait Between Plays, and with Only While Live on the games open only while you stream. Points move only when a game ends, so nobody loses more than they still have.
+
+Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**.
 
 ## Character limits
 

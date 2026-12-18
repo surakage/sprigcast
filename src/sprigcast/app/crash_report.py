@@ -55,7 +55,11 @@ class Crash:
             return f"A crash in {self.module}"
         if self.cause:
             return self.cause[0].upper() + self.cause[1:]
-        return "No error was recorded. It may have been ended from Task Manager, or the PC turned off"
+        import sys
+
+        ended_from = {"win32": "Task Manager", "darwin": "Activity Monitor"}.get(sys.platform, "a system monitor")
+        machine = {"win32": "PC", "darwin": "Mac"}.get(sys.platform, "computer")
+        return f"No error was recorded. It may have been ended from {ended_from}, or the {machine} turned off"
 
 
 # Exceptions Windows reports to faulthandler that COM catches and handles itself: never what ended a run.

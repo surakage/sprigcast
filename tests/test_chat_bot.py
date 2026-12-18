@@ -442,3 +442,39 @@ def test_groups_list_yours_first_then_a_to_z():
     assert [(g, [e["name"] for e in es]) for g, es in chat_bot.grouped(entries)] \
         == [("", ["a", "b"]), ("Fun", ["ace", "zed"]), ("Mod Tools", ["mod"])]
     assert all(len(chat_bot.preset(p[0])["reply"]) <= 200 for p in chat_bot.PRESETS)  # YouTube's limit
+
+
+def test_points_games_answer_in_chat_and_a_plugin_duel_wins(sent, monkeypatch):
+    """(user 2026-12-17) the points games built into the Chat Bot: they bet the viewer's points, Test Chat only
+    describes them, and Chat Walkers' own !duel answers when its duels are on."""
+    from sprigcast import chat_games
+
+    chat_games.TABLE.reset()
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    monkeypatch.setattr(chat_games.random, "random", lambda: 0.0)  # roulette wins
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["games"] = {"enabled": True, "min_bet": 10}
+    chat_bot.save(data, taken={})
+    chat_bot.add_points("twitch:f", 100, "Fern")
+    assert "won 50 Leaves at roulette" in chat_bot.heard(msg("!roulette 50", user_id="f"), now=10.0, taken={})
+    assert chat_bot.points_of("twitch:f") == 150
+    assert "roulette" in chat_bot.commands_for("twitch")
+    tried = chat_bot.try_line("!slots 20")
+    assert "Test Chat bets no Leaves" in tried["reply"] and chat_bot.points_of("twitch:f") == 150
+    assert chat_bot.heard(msg("!duel @moss 10", user_id="f"), now=100.0, taken={"duel": "Chat Walkers"}) == ""
+    data["commands"] = [{"name": "slots", "reply": "x"}]
+    with pytest.raises(ValueError, match="points game"):
+        chat_bot.save(data, taken={})
+    chat_games.TABLE.reset()
+
+
+def test_plugins_reward_chat_bot_points_only_while_points_are_on():
+    data = chat_bot.defaults()
+    chat_bot.save(data, taken={})
+    assert chat_bot.reward("twitch:r", 25, "Rue") == 0
+    data["points"]["enabled"] = True
+    chat_bot.save(data, taken={})
+    before = chat_bot.points_of("twitch:r")
+    assert chat_bot.reward("twitch:r", 25, "Rue") == 25 and chat_bot.points_of("twitch:r") == before + 25

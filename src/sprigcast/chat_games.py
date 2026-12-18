@@ -1,0 +1,332 @@
+"""Points games in chat (user 2026-12-17, Tools > Chat Bot > Points > Games): viewers play with the Chat Bot's points.
+
+Built into the Chat Bot (the user's pick over a plugin): chat only, nothing drawn, no connection of its own. It
+answers in heard(), right after !points / !top, and moves on once a second in tick(). Points stay in the Chat
+Bot's ledger (chat_bot.add_points / points_of), so per-account points, leaderboards and the Ignore List all hold.
+
+Alone (win or lose against the house):
+    !roulette <bet>          win_chance % to double the bet, else it's lost
+    !slots <bet>             three reels: a pair pays back 1.5x, three alike 5x, three sloths 15x (about even
+                             over time, so points don't run away)
+    !coinflip heads|tails <bet>   50/50, a win doubles it
+Against each other (points move between viewers, never made up):
+    !duel @name <bet>        they have DUEL_ASK_S to type !accept; a coin decides, the winner takes the loser's bet.
+                             When Chat Walkers' own duels are on in a bloom, its !duel (walkers bump on screen)
+                             answers instead (chat_bot.plugin_words).
+    !pot <bet>               opens a pot (or puts more in one that's open) for pot_join_s seconds; when it
+                             closes, one winner takes the whole pot, chance by how much each put in. The losers
+                             lose only what they put in.
+
+A <bet> is a number, "all", "half" or a percent ("25%"), held between min_bet and max_bet. Each viewer can play
+once per cooldown_s (the spam gate), and only while you're live when live_only is on (points are earned live).
+Nothing is held back while a duel or pot waits: points move only when it ends, and each player gives at most what
+they still have then, so leaving early never costs more than was put in and nothing needs refunding (like
+walker_arena).
+
+Settings live in chat-bot.json under "games" (clean() below). Test Chat (chat_bot.try_line) only describes a game:
+nothing is bet.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+log = logging.getLogger(__name__)
+
+DUEL_ASK_S = 30.0
+REELS = ("🍃", "🌸", "🍯", "⭐", "🦥")
+JACKPOT = "🦥"
+PAIR_PAYS, THREE_PAYS, JACKPOT_PAYS = 1.5, 5, 15  # what comes back, the bet included
+GAMES = ("roulette", "slots", "coinflip", "duel", "pot")
+GAME_NAMES = {"roulette": "Roulette", "slots": "Slots", "coinflip": "Coin Flip", "duel": "Duel", "pot": "Pot"}
+WORD_RE = re.compile(r"^[a-z0-9_]{1,25}$")
+
+DEFAULTS: dict[str, Any] = {
+    "enabled": False, "live_only": True, "min_bet": 10, "max_bet": 1000, "cooldown_s": 30,
+    "win_chance": 45, "pot_join_s": 60,
+    "on": {g: True for g in GAMES},
+    "words": {g: g for g in GAMES},
+}
+
+
+def _int(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def clean(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    on = raw.get("on") if isinstance(raw.get("on"), dict) else {}
+    words = raw.get("words") if isinstance(raw.get("words"), dict) else {}
+    picked: dict[str, str] = {}
+    for game in GAMES:
+        word = str(words.get(game) or game).strip().lstrip("!").lower()
+        word = word if WORD_RE.match(word) and word not in picked.values() else game
+        picked[game] = word
+    low = _int(raw.get("min_bet"), DEFAULTS["min_bet"], 1, 10 ** 9)
+    return {"enabled": bool(raw.get("enabled", DEFAULTS["enabled"])),
+            "live_only": bool(raw.get("live_only", DEFAULTS["live_only"])),
+            "min_bet": low,
+            "max_bet": max(low, _int(raw.get("max_bet"), DEFAULTS["max_bet"], 1, 10 ** 9)),
+            "cooldown_s": _int(raw.get("cooldown_s"), DEFAULTS["cooldown_s"], 0, 3600),
+            "win_chance": _int(raw.get("win_chance"), DEFAULTS["win_chance"], 1, 99),
+            "pot_join_s": _int(raw.get("pot_join_s"), DEFAULTS["pot_join_s"], 15, 600),
+            "on": {g: bool(on.get(g, True)) for g in GAMES},
+            "words": picked}
+
+
+def words(games: dict[str, Any]) -> dict[str, str]:
+    """{chat word: game} for the games that are on (plus !accept while duels are on)."""
+    if not games["enabled"]:
+        return {}
+    out = {games["words"][g]: g for g in GAMES if games["on"][g]}
+    if games["on"]["duel"]:
+        out.setdefault("accept", "accept")
+    return out
+
+
+def bet_of(text: str, have: int, games: dict[str, Any]) -> int | None:
+    """A bet typed in chat: a number (1,000 too), all, half or n%; None when it isn't one."""
+    text = str(text or "").strip().lower().replace(",", "")
+    if text in ("all", "allin", "max"):
+        amount = have
+    elif text == "half":
+        amount = have // 2
+    elif text.endswith("%") and text[:-1].isdigit():
+        amount = have * min(100, int(text[:-1])) // 100
+    elif text.isdigit():
+        amount = int(text)
+    else:
+        return None
+    return min(amount, games["max_bet"])
+
+
+def spin(rnd=random) -> tuple[list[str], float]:
+    """Three reels and what they pay back (0 for a loss)."""
+    reels = [rnd.choice(REELS) for _ in range(3)]
+    kinds = len(set(reels))
+    if kinds == 1:
+        return reels, JACKPOT_PAYS if reels[0] == JACKPOT else THREE_PAYS
+    return reels, PAIR_PAYS if kinds == 2 else 0.0
+
+
+@dataclass
+class Duel:
+    a: str
+    a_name: str
+    b: str
+    b_name: str
+    bet: int
+    platform: str
+    ends: float
+
+
+@dataclass
+class Pot:
+    platform: str
+    ends: float
+    shares: dict[str, int] = field(default_factory=dict)  # key -> put in
+    names: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class Table:
+    played: dict[str, float] = field(default_factory=dict)  # key -> when they last played (the cooldown)
+    duels: dict[str, Duel] = field(default_factory=dict)  # challenged key -> their duel
+    pots: dict[str, Pot] = field(default_factory=dict)  # place -> its open pot
+
+    def reset(self) -> None:
+        self.played.clear()
+        self.duels.clear()
+        self.pots.clear()
+
+
+TABLE = Table()
+
+
+class Bank:
+    """What the games need from the Chat Bot's points (tests hand in their own)."""
+
+    def __init__(self, points_of: Callable[[str], int], add: Callable[..., int], save: Callable[[], None],
+                 unit: str):
+        self.points_of, self.add, self.save, self.unit = points_of, add, save, unit
+
+
+def _take(bank: Bank, key: str, amount: int) -> int:
+    taken = min(max(0, amount), bank.points_of(key))
+    if taken:
+        bank.add(key, -taken)
+    return taken
+
+
+def describe(game: str, games: dict[str, Any], unit: str) -> str:
+    """Test Chat's answer: what the game does (nothing is bet)."""
+    w = games["words"]
+    return {
+        "roulette": f"!{w['roulette']} <bet>: {games['win_chance']}% chance to double it.",
+        "slots": f"!{w['slots']} <bet>: a pair pays 1.5x, three alike 5x, three {JACKPOT} 15x.",
+        "coinflip": f"!{w['coinflip']} heads|tails <bet>: a win doubles it.",
+        "duel": f"!{w['duel']} @name <bet>: they !accept, the winner takes the bet.",
+        "pot": f"!{w['pot']} <bet>: the pot closes in {games['pot_join_s']}s, one winner takes it all.",
+        "accept": "!accept takes a duel you were challenged to.",
+    }[game] + f" (Test Chat bets no {unit}.)"
+
+
+def short(game: str, games: dict[str, Any], unit: str) -> str:
+    """A game in a few words, for the Twitch extension's Commands list."""
+    return {"roulette": f"Bet {unit}: {games['win_chance']}% chance to double it",
+            "slots": f"Spin the slots with your {unit}",
+            "coinflip": f"Heads or tails for {unit}",
+            "duel": f"Duel someone for {unit}",
+            "pot": f"Put {unit} in a pot, one winner takes it all"}.get(game, "")
+
+
+def play(game: str, args: list[str], key: str, name: str, platform: str, boss: bool, games: dict[str, Any],
+         bank: Bank, now: float, live: bool, say: Callable[[str], None], find: Callable[[str], tuple[str, str]],
+         rnd=random) -> str:
+    """One game command. Says its answer through say(); returns it too ("" when it stays quiet)."""
+    unit = bank.unit
+
+    def answer(text: str) -> str:
+        say(text)
+        return text
+
+    if games["live_only"] and not live:
+        return answer(f"{name}, the games open when the stream is live.")
+    if game == "accept":
+        return _accept(key, games, bank, now, say, rnd)
+    if not boss and now - TABLE.played.get(key, -1e9) < games["cooldown_s"]:
+        return ""  # the spam gate: quiet, like a command's cooldown
+    have = bank.points_of(key)
+    usage = {"coinflip": f"!{games['words']['coinflip']} heads|tails <bet>",
+             "duel": f"!{games['words']['duel']} @name <bet>"}.get(game, f"!{games['words'][game]} <bet>")
+    side = ""
+    if game == "coinflip":
+        side = next((a.lower() for a in args if a.lower() in ("heads", "tails", "h", "t")), "")
+        args = [a for a in args if a.lower() not in ("heads", "tails", "h", "t")]
+        side = {"h": "heads", "t": "tails"}.get(side, side)
+    other_key = other_name = ""
+    if game == "duel":
+        target = next((a for a in args if a.startswith("@")), args[0] if args else "")
+        args = [a for a in args if a != target]
+        other_key, other_name = find(target) if target else ("", "")
+        if not other_key or other_key == key:
+            return answer(f"Use {usage} (someone who has {unit}).")
+    bet = bet_of(args[0], have, games) if args else None
+    if bet is None or (game == "coinflip" and not side):
+        return answer(f"Use {usage}. Bets: {games['min_bet']:,}-{games['max_bet']:,} {unit}, all, half or 25%.")
+    if bet < games["min_bet"]:
+        return answer(f"{name}, the smallest bet is {games['min_bet']:,} {unit}.")
+    if have < bet:
+        return answer(f"{name}, you have {have:,} {unit}.")
+    TABLE.played[key] = now
+    if game == "roulette":
+        if rnd.random() * 100 < games["win_chance"]:
+            left = bank.add(key, bet, name)
+            said = f"🎯 {name} won {bet:,} {unit} at roulette and now has {left:,}!"
+        else:
+            left = bank.add(key, -bet)
+            said = f"💨 {name} lost {bet:,} {unit} at roulette and now has {left:,}."
+    elif game == "slots":
+        reels, pays = spin(rnd)
+        back = int(bet * pays)
+        left = bank.add(key, back - bet, name)
+        line = " | ".join(reels)
+        if pays >= JACKPOT_PAYS:
+            said = f"[ {line} ] JACKPOT! {name} wins {back:,} {unit} (now {left:,})!"
+        elif back > bet:
+            said = f"[ {line} ] {name} wins {back:,} {unit} (now {left:,})!"
+        elif back:
+            said = f"[ {line} ] {name} gets {back:,} back (now {left:,})."
+        else:
+            said = f"[ {line} ] {name} lost {bet:,} {unit} (now {left:,})."
+    elif game == "coinflip":
+        landed = rnd.choice(("heads", "tails"))
+        won = landed == side
+        left = bank.add(key, bet if won else -bet, name)
+        said = (f"🪙 {landed.title()}! {name} {'won' if won else 'lost'} {bet:,} {unit} (now {left:,}).")
+    elif game == "duel":
+        if other_key in TABLE.duels or any(d.a == key for d in TABLE.duels.values()):
+            TABLE.played.pop(key, None)
+            return answer(f"{name}, one of you already has a duel waiting.")
+        TABLE.duels[other_key] = Duel(key, name, other_key, other_name, bet, platform, now + DUEL_ASK_S)
+        bank.save()
+        return answer(f"⚔️ {name} challenges {other_name} to a duel for {bet:,} {unit}! {other_name}, type !accept "
+                      f"within {int(DUEL_ASK_S)} seconds.")
+    else:  # pot
+        pot = TABLE.pots.get(platform)
+        opened = pot is None
+        if opened:
+            pot = TABLE.pots[platform] = Pot(platform, now + games["pot_join_s"])
+        pot.shares[key] = min(have, pot.shares.get(key, 0) + bet)
+        pot.names[key] = name
+        total = sum(pot.shares.values())
+        if opened:
+            return answer(f"💰 {name} opened a pot with {bet:,} {unit}! Type !{games['words']['pot']} <bet> in the "
+                          f"next {games['pot_join_s']} seconds to get in. One winner takes it all.")
+        return answer(f"💰 {name} is in the pot with {pot.shares[key]:,}. The pot: {total:,} {unit} from "
+                      f"{len(pot.shares)} players.")
+    bank.save()
+    log.info("chat games: %s played", game)
+    return answer(said)
+
+
+def _accept(key: str, games: dict[str, Any], bank: Bank, now: float, say, rnd) -> str:
+    duel = TABLE.duels.get(key)
+    if duel is None or now > duel.ends:
+        return ""
+    if bank.points_of(key) < duel.bet:
+        text = f"{duel.b_name}, you need {duel.bet:,} {bank.unit} for that duel."
+        say(text)
+        return text
+    del TABLE.duels[key]
+    winner, loser = ((duel.a, duel.a_name), (duel.b, duel.b_name))[::1 if rnd.random() < 0.5 else -1]
+    took = _take(bank, loser[0], duel.bet)
+    if took:
+        bank.add(winner[0], took, winner[1])
+    bank.save()
+    log.info("chat games: a duel ended")
+    text = f"⚔️ {winner[1]} beats {loser[1]} and takes {took:,} {bank.unit}!"
+    say(text)
+    return text
+
+
+def tick(now: float, bank: Bank | None, say: Callable[[str, str], None], rnd=random) -> None:
+    """Once a second: duels nobody accepted end, and pots whose time is up pay out. say(text, place)."""
+    for other, duel in list(TABLE.duels.items()):
+        if now > duel.ends:
+            del TABLE.duels[other]
+            say(f"{duel.b_name} didn't answer {duel.a_name}'s duel.", duel.platform)
+    for place, pot in list(TABLE.pots.items()):
+        if now < pot.ends:
+            continue
+        del TABLE.pots[place]
+        if bank is None:
+            continue
+        if len(pot.shares) < 2:
+            say(f"💰 Nobody else joined {next(iter(pot.names.values()), 'the')}'s pot. Nothing was lost.", place)
+            continue
+        put = {k: _take(bank, k, v) for k, v in pot.shares.items()}  # at most what each still has
+        put = {k: v for k, v in put.items() if v}
+        total = sum(put.values())
+        if not total:
+            continue
+        pick = rnd.random() * total
+        winner = next(iter(put))
+        for k, v in put.items():
+            pick -= v
+            if pick < 0:
+                winner = k
+                break
+        left = bank.add(winner, total, pot.names[winner])
+        bank.save()
+        log.info("chat games: a pot paid out (%d players)", len(put))
+        chance = put[winner] * 100 // total
+        say(f"💰 {pot.names[winner]} wins the pot of {total:,} {bank.unit} with a {chance}% chance (now {left:,})!",
+            place)
