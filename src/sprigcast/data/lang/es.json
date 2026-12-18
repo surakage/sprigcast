@@ -1,4 +1,11 @@
 {
+ "Paused clips save memory and graphics work. They come back when you go live or record.": "Los clips en pausa ahorran memoria y trabajo gráfico. Vuelven cuando sales en vivo o grabas.",
+ "Menu bar": "Barra de menús",
+ "Show in the menu bar": "Mostrar en la barra de menús",
+ "Minimize to the menu bar": "Minimizar a la barra de menús",
+ "Close to the menu bar": "Cerrar a la barra de menús",
+ "The window's × hides it and SprigCast keeps running. Quit is on its menu bar icon.": "La × de la ventana la oculta y SprigCast sigue funcionando. Salir está en su icono de la barra de menús.",
+ "This desktop has no tray. On GNOME, turn on the AppIndicator extension, then open Settings again.": "Este escritorio no tiene bandeja. En GNOME, activa la extensión AppIndicator y vuelve a abrir Ajustes.",
  "Remove Bloom": "Quitar bloom",
  "Each canvas needs at least one bloom.": "Cada lienzo necesita al menos un bloom.",
  "6-letter code": "Código de 6 letras",

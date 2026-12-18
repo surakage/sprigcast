@@ -25,6 +25,7 @@ known, which on a home network is right away):
 
 from __future__ import annotations
 
+
 import _ssl
 import hashlib
 import ipaddress
@@ -42,6 +43,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+
+from sprigcast.core.lang import machine_words
 
 log = logging.getLogger(__name__)
 
@@ -1510,6 +1513,9 @@ setInterval(() => { if (running && pc && pc.connectionState === "connected") pos
 </script>
 </body></html>
 """
+
+
+PHONE_PAGE = machine_words(PHONE_PAGE)  # "Is it open on your Mac?": this computer's own word (user 2026-12-18)
 
 VIEW_PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Phone Camera</title>
