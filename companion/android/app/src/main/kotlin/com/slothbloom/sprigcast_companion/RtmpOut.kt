@@ -21,6 +21,12 @@ import kotlin.concurrent.thread
  * thread and queue, so a slow place drops its own frames (to the next keyframe) without holding up the others.
  * Plain RTMP 1.0 publishing: handshake, connect, releaseStream/FCPublish, createStream, publish, @setDataFrame,
  * then audio and video messages. Timestamps are milliseconds from the stream's start.
+ *
+ * Dead zones (user 2026-12-18): once a place has been live it never gives up on a lost connection. With no signal at
+ * all it waits for the signal (no tries used) and reconnects the moment it's back ([NetWatch]); with signal it tries
+ * again after 1, 2, 4 then every 5 s. A new network, or an upload stuck for [STALL_MS], closes the old connection
+ * so the place reconnects instead of waiting minutes for it to time out. A place that never went live keeps its
+ * [MAX_TRIES] (a wrong server or key shouldn't retry for ever), and a refused key always ends it.
  */
 class RtmpOut(
     val name: String,
@@ -36,6 +42,8 @@ class RtmpOut(
     @Volatile private var running = false
     @Volatile private var live = false
     @Volatile var dropped = 0L; private set
+    private var dropLoggedNs = 0L
+    private var dropsUnlogged = 0L
     @Volatile var sentBytes = 0L; private set
     @Volatile var state = "connecting"; private set
     private var waitKey = true
@@ -43,13 +51,28 @@ class RtmpOut(
     private var worker: Thread? = null
     @Volatile private var socket: Socket? = null
 
+    /** This place has been live at least once this stream: from then on it keeps trying through dead zones. */
+    @Volatile var everLive = false; private set
+
+    /** The phone lost or changed its network: the connection it had is dead, so it reconnects now. */
+    private val netChanged: () -> Unit = { if (live) kick("the phone's network changed") }
+
     fun start() {
         running = true
+        NetWatch.onChange.add(netChanged)
         worker = thread(name = "SprigCastRtmp-$name") { loop() }
+    }
+
+    /** Closes the connection so the worker reconnects (a write stuck in a dead zone ends at once). */
+    fun kick(why: String) {
+        val s = socket ?: return
+        AppLog.i(TAG, "$name: reconnecting ($why)")
+        try { s.close() } catch (_: Exception) {}
     }
 
     fun stop() {
         running = false
+        NetWatch.onChange.remove(netChanged)
         state = "stopped" // Hold to End: closed now, whatever the worker was doing
         try { socket?.close() } catch (_: Exception) {}
         worker?.interrupt()
@@ -63,10 +86,30 @@ class RtmpOut(
         if (live) queue.add(Tag(type, 0, body, key = false, header = true))
     }
 
+    /**
+     * Dead zones, main place first (user 2026-12-18): while the upload is stuck, the places after the main one get
+     * sound only, so the phone's whole upload goes to the main place. They stay connected (viewers there keep hearing
+     * the streamer) and pick the picture back up at the next keyframe once [hold] ends.
+     */
+    @Volatile var held = false; private set
+
+    fun hold(on: Boolean) {
+        if (held == on) return
+        synchronized(this) {
+            held = on
+            if (on) {
+                queue.removeIf { it.type == 9 && !it.header }
+                waitKey = true
+            }
+        }
+        AppLog.i(TAG, "$name: ${if (on) "held (sound only) while the main place catches up" else "picture back"}")
+    }
+
     /** An audio (8) or video (9) tag body. Video waits for a keyframe after a connect or a drop. */
     fun add(type: Int, ms: Int, body: ByteArray, key: Boolean) {
         if (!live) return
         if (type == 9) {
+            if (held) return // dead zone: this place gets sound only for now (not a loss: nothing was promised)
             if (waitKey && !key) {
                 // not a loss: the place (just connected, or after a drop that was already counted) waits for a
                 // keyframe. Counting these made every stream "drop" ~80 frames a place at the start and step down
@@ -93,23 +136,41 @@ class RtmpOut(
         var tries = 0
         while (running) {
             try {
-                say("connecting", "Connecting")
+                say("connecting", Tr.t("Connecting"))
                 connect()
                 tries = 0
-                say("live", "Live")
+                everLive = true
+                say("live", Tr.t("Live"))
                 send()
             } catch (e: Exception) {
                 live = false
                 if (!running) break
                 val words = refusal(e)
                 AppLog.w(TAG, "$name: $e")
-                tries++
-                if (tries > MAX_TRIES || words.startsWith("Wrong")) {
+                if (wrongKey(e)) {
                     say("failed", words)
                     running = false
                     break
                 }
-                say("retrying", "$words Trying again ($tries of $MAX_TRIES)")
+                if (everLive) {
+                    // dead zone: keep trying for as long as the streamer stays live
+                    if (!NetWatch.online) {
+                        say("retrying", Tr.t("No signal. Back on as soon as it returns"))
+                        if (!NetWatch.waitForSignal { running }) break
+                        continue
+                    }
+                    tries++
+                    say("retrying", Tr.t("{0} Trying again", words))
+                    if (!NetWatch.nap(if (tries <= 3) 1_000L shl (tries - 1) else 5_000L)) break
+                    continue
+                }
+                tries++
+                if (tries > MAX_TRIES) {
+                    say("failed", words)
+                    running = false
+                    break
+                }
+                say("retrying", Tr.t("{0} Trying again ({1} of {2})", words, tries, MAX_TRIES))
                 try { Thread.sleep(minOf(30_000L, 2_000L * tries)) } catch (_: InterruptedException) { break }
             } finally {
                 try { socket?.close() } catch (_: Exception) {}
@@ -117,18 +178,19 @@ class RtmpOut(
             }
         }
         live = false
-        if (state != "failed") say("stopped", "Stopped")
+        if (state != "failed") say("stopped", Tr.t("Stopped"))
     }
 
-    private fun refusal(e: Exception): String {
+    private fun wrongKey(e: Exception): Boolean {
         val m = "${e.message}"
-        return when {
-            m.contains("BadName") || m.contains("Publish.Denied") || m.contains("rejected") ->
-                "Wrong key? $name turned the stream away."
-            e is java.net.UnknownHostException -> "No internet, or $name's server can't be found."
-            e is java.net.SocketTimeoutException -> "$name isn't answering."
-            else -> "Lost $name."
-        }
+        return m.contains("BadName") || m.contains("Publish.Denied") || m.contains("rejected")
+    }
+
+    private fun refusal(e: Exception): String = when {
+        wrongKey(e) -> Tr.t("Wrong key? {0} turned the stream away.", name)
+        e is java.net.UnknownHostException -> Tr.t("No internet, or {0}'s server can't be found.", name)
+        e is java.net.SocketTimeoutException -> Tr.t("{0} isn't answering.", name)
+        else -> Tr.t("Lost {0}.", name)
     }
 
     // Connecting ----------------------------------------------------------------------------------------------
@@ -320,6 +382,15 @@ class RtmpOut(
                 }
                 for (k in kept) if (k.type != 9) queue.add(k)
                 dropped += gone
+                // when and how far behind, at most every 5 s (log 2026-12-17: only minute totals, so a burst's
+                // cause could only be guessed)
+                val now = System.nanoTime()
+                dropsUnlogged += gone
+                if (now - dropLoggedNs > 5_000_000_000L) {
+                    AppLog.i(TAG, "$name: upload ${(now - t.at) / 1_000_000} ms behind, dropped $dropsUnlogged video frames to the next keyframe")
+                    dropLoggedNs = now
+                    dropsUnlogged = 0
+                }
                 continue
             }
             synchronized(out) {
@@ -364,6 +435,9 @@ class RtmpOut(
         private const val TAG = "RtmpOut"
         private const val MAX_TRIES = 10
         const val BEHIND_MS = 2_000L
+
+        /** An upload stuck this long (nothing leaving, signal bars or not) is a dead zone: reconnect. */
+        const val STALL_MS = 8_000L
     }
 }
 

@@ -143,7 +143,11 @@ class ActivityPanel(QWidget):
         top.addWidget(self.more)
         root.addWidget(strip)
         self._pill("", tt("All"))
+        from sprigcast.chat import tikfinity
+
         for platform in PLATFORMS:
+            if platform == "tiktok" and not tikfinity.enabled():
+                continue  # (TikFinity off) no TikTok pill to pick
             self._pill(platform, "")
         self.pills.buttons()[0].setChecked(True)
 
@@ -203,7 +207,7 @@ class ActivityPanel(QWidget):
         if platform:
             from PySide6.QtGui import QIcon
 
-            button.setIcon(QIcon(platform_logos.mark(platform, 18, 2.0)))
+            button.setIcon(QIcon(platform_logos.tile(platform, 18)))
             button.setIconSize(QSize(18, 18))
             button.setToolTip(PLATFORMS[platform][0])
             button.setAccessibleName(PLATFORMS[platform][0])

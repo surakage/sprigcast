@@ -445,6 +445,13 @@ class Fold(QFrame):
             QTimer.singleShot(0, window, window.adjustSize)
 
 
+def _discord_mark():
+    """Discord people in Listens To: Discord's blurple, so they stand out from your mics."""
+    from sprigcast.app import icons
+
+    return icons.icon("pack:people", "#5865f2", 16)
+
+
 def _add_tile(tip: str) -> QPushButton:
     """The app's green Add tile, icon only (user 2026-12-03)."""
     from PySide6.QtCore import QSize
@@ -481,7 +488,9 @@ class PngtuberDialog(CardDialog):
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None,
                  listen_choices: list[tuple[str, str]] | None = None, level: Callable[[], float | None] | None = None,
                  react: Callable[[str], None] | None = None, primary: str = "Save",
-                 ask_name: Callable[[str, str, str], str | None] | None = None):
+                 ask_name: Callable[[str, str, str], str | None] | None = None,
+                 add_guest: Callable[[], tuple[bool, str]] | None = None,
+                 set_discord: Callable[[str], bool] | None = None):
         from sprigcast.app.by_bloom import title_icon
         from sprigcast.app.leaf_pops import _number
         from sprigcast.app.media_dialog import Choice
@@ -528,14 +537,29 @@ class PngtuberDialog(CardDialog):
         from sprigcast.app import icons
 
         for value, label in listen_choices or [("auto", "Your mic (Auto)")]:
-            self.listen.addItem(icons.icon("mic", theme.ACCENT, 16), tr(label), value)
+            # the guest link's guest has the link mark, so it stands out from your own mics
+            mark = (icons.icon("link", "#4aa8e8", 16) if value == pngtuber.GUEST else _discord_mark()
+                    if value.startswith(pngtuber.DISCORD) else icons.icon("mic", theme.ACCENT, 16))
+            self.listen.addItem(mark, tr(label), value)
         at = self.listen.findData(self.s.get("listen_to", "auto"))
+        saved = str(self.s.get("listen_to") or "")
+        if at < 0 and saved.startswith(pngtuber.DISCORD):  # someone on Discord not in the call now: kept, never Auto
+            self.listen.addItem(_discord_mark(), tr("Your Discord pick (not in the call now)"), saved)
+            at = self.listen.count() - 1
         self.listen.setCurrentIndex(max(0, at))
         self.listen.setAccessibleName(tt("Listens to"))
         box.addWidget(self.listen)
         self.meter = Meter(level or (lambda: None), on_level=self._live)
         box.addWidget(self.meter)
+        self.guest_tile = self._guest_tile(add_guest) if add_guest is not None else None
+        if self.guest_tile is not None:
+            box.addWidget(self.guest_tile)
+            self.listen.currentIndexChanged.connect(self._show_guest_tile)
+            self._show_guest_tile()
         self.body.addWidget(voice)
+        self.discord = self._discord_fold(set_discord) if set_discord is not None else None
+        if self.discord is not None:
+            self.body.addWidget(self.discord)
 
         # More Faces ---------------------------------------------------------------------------------
         self.faces = Fold("More Faces", "Half open, Yell, Blink, Sleep")
@@ -805,6 +829,147 @@ class PngtuberDialog(CardDialog):
         if self.outfit == outfit.get("name"):
             self.outfit = ""
         self._show_outfits()
+
+    # A guest's PNGtuber ---------------------------------------------------------------------------------
+    def _guest_tile(self, add_guest: Callable[[], tuple[bool, str]]) -> QFrame:
+        """(user 2026-12-16 "add this to the png tuber plugin") A tile under the meter: your guest link guest can have
+        a PNGtuber of their own, which moves only when they talk. add_guest() makes it and gives (added, the words to show)
+        (its own card opens when this one closes)."""
+        from sprigcast.app import icons, pop_look
+
+        tile = QFrame()
+        tile.setObjectName("guestTile")
+        tile.setStyleSheet(f"#guestTile {{ background: {theme.RAISED}; border-radius: 12px; }}")
+        line = QHBoxLayout(tile)
+        line.setContentsMargins(12, 10, 10, 10)
+        line.setSpacing(10)
+        mark = QLabel()
+        mark.setPixmap(icons.icon("link", "#4aa8e8", 20).pixmap(20, 20))
+        mark.setStyleSheet("background: transparent;")
+        line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        head = QLabel(tt("A Guest on Your Guest Link?"))
+        head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        self.guest_words = QLabel(tr("Give them a PNGtuber that moves only when they talk."))
+        self.guest_words.setWordWrap(True)
+        self.guest_words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 600;"
+                                       " background: transparent;")
+        words.addWidget(head)
+        words.addWidget(self.guest_words)
+        line.addLayout(words, 1)
+        self.guest_add = pop_look.button("Add", pop_look.GO_PILL)
+        self.guest_add.setToolTip(tr("Add a PNGtuber for your guest, beside yours"))
+        self.guest_add.clicked.connect(lambda: self._add_guest(add_guest))
+        line.addWidget(self.guest_add, 0, Qt.AlignmentFlag.AlignVCenter)
+        return tile
+
+    def _show_guest_tile(self, *_) -> None:
+        """Hidden while this PNGtuber is the guest's own (its Mic is Your guest)."""
+        if self.guest_tile is not None:
+            self.guest_tile.setVisible(self.listen.currentData() != tuber_module().GUEST)
+
+    def _add_guest(self, add_guest: Callable[[], tuple[bool, str]]) -> None:
+        added, said = add_guest()
+        self.guest_words.setText(said)
+        self.guest_add.setVisible(not added)
+
+    # Someone on Discord ------------------------------------------------------------------------------------
+    def _discord_fold(self, set_discord: Callable[[str], bool]) -> Fold:
+        """(user 2026-12-16 guest PNGtubers, step 2) Discord Call: paste Discord's own Voice Widget address once, and
+        everyone in that voice call shows in Listens To as "Name (Discord)". Discord says who talks, so people are
+        never mixed up. set_discord(url) saves it ("" turns it off; False: not a voice widget address)."""
+        from sprigcast.app import pop_look
+        from sprigcast.core import discord_voice
+
+        fold = Fold("Discord Call", "PNGtubers for people in your call")
+        fold.box.addWidget(pop_look.text(
+            "On streamkit.discord.com/overlay, pick Voice Widget, then your server and voice channel, and copy the "
+            "address it gives. Discord desktop must be open on this PC.", pop_look.NOTE))
+        self.discord_url = QLineEdit(discord_voice.widget() or "")
+        self.discord_url.setPlaceholderText("https://streamkit.discord.com/overlay/voice/…")
+        self.discord_url.setAccessibleName(tt("Discord Voice Widget"))
+        self.discord_url.setStyleSheet(FIELD_STYLE)
+        self.discord_url.setMinimumHeight(34)
+        self.discord_url.setCursorPosition(0)  # the start of the address shows (streamkit.discord.com…)
+        fold.box.addWidget(self.discord_url)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.discord_use = pop_look.button("Use This", pop_look._PILL + theme.APPLY_COLORS)
+        self.discord_use.clicked.connect(lambda: self._use_discord(set_discord, self.discord_url.text()))
+        self.discord_off = pop_look.button("Turn Off", pop_look.REMOVE_PILL)
+        self.discord_off.clicked.connect(lambda: self._use_discord(set_discord, ""))
+        row.addWidget(self.discord_use)
+        row.addWidget(self.discord_off)
+        row.addStretch(1)
+        fold.box.addLayout(row)
+        self.discord_note = pop_look.text("", pop_look.NOTE)
+        fold.box.addWidget(self.discord_note)
+        self._discord_timer = QTimer(self)
+        self._discord_timer.setInterval(1000)  # while the card is open: who's in the call, for Listens To
+        self._discord_timer.timeout.connect(self._fill_discord)
+        self._show_discord()
+        if discord_voice.widget() and str(self.s.get("listen_to") or "").startswith(tuber_module().DISCORD):
+            fold.set_open(True)
+        return fold
+
+    def _use_discord(self, set_discord: Callable[[str], bool], url: str) -> None:
+        if not set_discord(url.strip()):
+            self.discord_note.setText(tr("That isn't a Voice Widget address. It starts with "
+                                         "https://streamkit.discord.com/overlay/voice/"))
+            return
+        if not url.strip():
+            self.discord_url.clear()
+        self._show_discord()
+
+    def _show_discord(self) -> None:
+        from sprigcast.core import discord_voice
+
+        on = bool(discord_voice.widget())
+        self.discord_off.setVisible(on)
+        self.discord_note.setText(tr("Everyone in that call shows in Listens To as Name (Discord). Pick one for "
+                                     "this PNGtuber.") if on else "")
+        if on:
+            self._discord_timer.start()
+            self._fill_discord()
+        else:
+            self._discord_timer.stop()
+            self._fill_discord()
+
+    def _fill_discord(self) -> None:
+        """Listens To keeps its own choices and the pick; the Discord people in it follow the call."""
+        from sprigcast.core import discord_voice
+
+        prefix = tuber_module().DISCORD
+        picked = self.listen.currentData()
+        try:
+            people = discord_voice.people() if discord_voice.widget() else []
+        except Exception:  # noqa: BLE001 (the page helper isn't up: none listed)
+            people = []
+        want = [(prefix + key, f"{name} (Discord)") for key, name, _talking in people]
+        have = [(self.listen.itemData(i), self.listen.itemText(i)) for i in range(self.listen.count())
+                if str(self.listen.itemData(i) or "").startswith(prefix)]
+        if [v for v, _ in have] == [v for v, _ in want] and picked in [v for v, _ in want] + [None]:
+            return
+        self.listen.blockSignals(True)
+        for i in reversed(range(self.listen.count())):
+            if str(self.listen.itemData(i) or "").startswith(prefix):
+                self.listen.removeItem(i)
+        at = self.listen.findData(tuber_module().GUEST)
+        at = at + 1 if at >= 0 else self.listen.count()
+        for value, label in want:
+            self.listen.insertItem(at, _discord_mark(), tr(label), value)
+            at += 1
+        if str(picked or "").startswith(prefix) and self.listen.findData(picked) < 0:
+            self.listen.addItem(_discord_mark(), tr("Your Discord pick (not in the call now)"), picked)
+        self.listen.setCurrentIndex(max(0, self.listen.findData(picked)))
+        self.listen.blockSignals(False)
+
+    def done(self, result: int) -> None:  # noqa: D401 (the reading page may close once nothing asks)
+        timer = getattr(self, "_discord_timer", None)
+        if timer is not None:
+            timer.stop()
+        super().done(result)
 
     # Voice and motion -------------------------------------------------------------------------------
 

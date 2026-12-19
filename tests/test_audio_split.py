@@ -324,3 +324,18 @@ def test_one_switch_turns_all_of_audio_split_off_and_back_as_it_was():
     split.set_split_on(col, True)
     assert not music.settings["muted"] and sfx.settings["muted"]  # each as it was
     assert "spotify" in split.split_off(col)["split_apps"] and split.type_offered(col, "music")
+
+
+def test_split_off_names_the_sound_catching_each_app_that_plays():
+    from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080)], sources=[
+        SourceConfig(id="game", kind="app_audio", name="Game", settings={"preset": "custom", "apps": ["r5apex_dx12.exe"]}),
+        SourceConfig(id="music", kind="app_audio", name="Music",
+                     settings={"preset": "custom", "apps": ["Spotify.exe"], "muted": True}),
+        SourceConfig(id="desk", kind="audio_output", name="Desktop", settings={"device": "default"})])
+    got = split.split_off(col)
+    assert got["split_apps"] == ["r5apex_dx12", "spotify"]
+    assert got["split_by"] == {"r5apex_dx12": "game"}  # muted Music keeps Spotify silent, as asked
+    split.sync_desktop(col)
+    assert col.source("desk").settings["split_by"] == {"r5apex_dx12": "game"}

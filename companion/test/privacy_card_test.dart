@@ -37,6 +37,44 @@ void main() {
     }
   });
 
+  test('the dead zone card says the signal dropped and the stream is still on', () async {
+    expect(privacyWords(locked: false, micOn: true, deadZone: true), (
+      'LOST SIGNAL',
+      'On The Move · Back Soon',
+      'Stream Still On',
+    ));
+    expect(deadZoneStyles.any(privacyStyles.contains), isFalse); // its own art, no privacy pictures
+    expect(nextDeadZoneJoke(last: deadZoneJokes[0]), isNot(deadZoneJokes[0]));
+    for (final (w, h) in [(1280, 720), (640, 360)]) {
+      final card = await privacyRgba(
+        deadZoneStyles[0],
+        deadZoneJokes[0],
+        w,
+        h,
+        locked: false,
+        micOn: true,
+        deadZone: true,
+      );
+      expect(card.rgba.length, w * h * 4);
+    }
+    if (shots == null) return;
+    const cw = 640.0, ch = 360.0, pad = 16.0;
+    final rows = (deadZoneStyles.length / 2).ceil();
+    final width = pad + 2 * (cw + pad), height = pad + rows * (ch + pad);
+    final r = ui.PictureRecorder();
+    final c = Canvas(r);
+    c.drawRect(Rect.fromLTWH(0, 0, width, height), Paint()..color = const Color(0xff222222));
+    for (var i = 0; i < deadZoneStyles.length; i++) {
+      c.save();
+      c.translate(pad + (i % 2) * (cw + pad), pad + (i ~/ 2) * (ch + pad));
+      drawPrivacy(c, deadZoneStyles[i], deadZoneJokes[i * 2], cw, ch, locked: false, micOn: true, deadZone: true);
+      c.restore();
+    }
+    final image = await r.endRecording().toImage(width.toInt(), height.toInt());
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('$shots/dead-zone-cards.png').writeAsBytes(png!.buffer.asUint8List());
+  });
+
   test('one sheet with every card', () async {
     if (shots == null) return;
     // each style wide (locked, then the leave-the-app break), then every style tall, five to a row

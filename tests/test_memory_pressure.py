@@ -8,6 +8,7 @@ from sprigcast.core import pacing
 
 
 def test_memory_pressure_says_free_memory_and_a_fault_rate(monkeypatch):
+    monkeypatch.setattr(pacing, "MACHINE", "PC")  # the Windows words; Mac and Linux: test_platform_words
     faults = iter([1000, 3000])
     monkeypatch.setattr(psutil, "virtual_memory", lambda: SimpleNamespace(available=1.1e9, total=4e9))
 

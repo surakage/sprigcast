@@ -9,6 +9,7 @@ import '../api/pairing.dart';
 import 'scanner_error.dart';
 import 'form.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 class PairScreen extends StatefulWidget {
   const PairScreen({super.key, required this.onPair, this.problem, this.camera = true, this.onGuest, this.onGoLive});
@@ -40,13 +41,13 @@ class _PairScreenState extends State<PairScreen> {
         return;
       }
     }
-    setState(() => note = "That isn't a SprigCast code.");
+    setState(() => note = t("That isn't a SprigCast code."));
   }
 
   void _typed() {
     final at = parseAddress(address.text);
-    if (at == null) return setState(() => note = 'Type the address SprigCast shows, like 192.168.1.20.');
-    if (!isCode(code.text)) return setState(() => note = 'The code is 6 digits.');
+    if (at == null) return setState(() => note = t('Type the address SprigCast shows, like 192.168.1.20.'));
+    if (!isCode(code.text)) return setState(() => note = t('The code is 6 digits.'));
     widget.onPair(at.host, at.port, code.text);
   }
 
@@ -63,7 +64,7 @@ class _PairScreenState extends State<PairScreen> {
               Center(child: Image.asset(Canopy.logo, width: 64, height: 64)),
               SizedBox(height: 14),
               Text(
-                'Connect To SprigCast',
+                t('Connect To SprigCast'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: Canopy.bright),
               ),
@@ -71,12 +72,12 @@ class _PairScreenState extends State<PairScreen> {
               Text.rich(
                 TextSpan(
                   children: [
-                    TextSpan(text: 'On your PC, open '),
+                    TextSpan(text: t('On your PC, open ')),
                     TextSpan(
-                      text: 'Tools → Phone Companion',
+                      text: t('Tools → Phone Companion'),
                       style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800),
                     ),
-                    TextSpan(text: ' and point your camera at the code.'),
+                    TextSpan(text: t(' and point your camera at the code.')),
                   ],
                 ),
                 textAlign: TextAlign.center,
@@ -95,11 +96,11 @@ class _PairScreenState extends State<PairScreen> {
                   ),
                 )
               else ...[
-                _field(address, 'PC Address', '192.168.1.20', TextInputType.url),
+                _field(address, t('PC Address'), '192.168.1.20', TextInputType.url),
                 SizedBox(height: 10),
-                _field(code, '6-Digit Code', '123456', TextInputType.number, digits: true),
+                _field(code, t('6-Digit Code'), '123456', TextInputType.number, digits: true),
                 SizedBox(height: 14),
-                CanopyButton.job(Canopy.save, label: 'Connect', onTap: _typed),
+                CanopyButton.job(Canopy.save, label: t('Connect'), onTap: _typed),
               ],
               if (message != null) ...[
                 SizedBox(height: 12),
@@ -116,14 +117,14 @@ class _PairScreenState extends State<PairScreen> {
                 CanopyButton(
                   key: const Key('typeInstead'),
                   icon: typing ? Icons.qr_code_scanner_rounded : Icons.keyboard_rounded,
-                  label: typing ? 'Scan The Code Instead' : 'Type The Code Instead',
+                  label: typing ? t('Scan The Code Instead') : t('Type The Code Instead'),
                   onTap: () => setState(() => typing = !typing),
                 ),
               ],
               if (widget.onGuest != null || widget.onGoLive != null) ...[
                 SizedBox(height: 18),
                 Text(
-                  'Or, Without A PC',
+                  t('Or, Without A PC'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
                 ),
@@ -134,7 +135,7 @@ class _PairScreenState extends State<PairScreen> {
                   Canopy.apply,
                   key: const Key('joinAsGuest'),
                   icon: Icons.group_add_rounded,
-                  label: 'Join Someone\'s Stream As A Guest',
+                  label: t('Join Someone\'s Stream As A Guest'),
                   onTap: widget.onGuest,
                 ),
               ],
@@ -147,13 +148,13 @@ class _PairScreenState extends State<PairScreen> {
                   fill: Canopy.dark ? Canopy.pearl : Canopy.pearlText,
                   ink: Canopy.dark ? Canopy.pearlText : Canopy.pearl,
                   edge: Canopy.dark ? Canopy.buttonEdge : Canopy.pearlText,
-                  label: 'Go Live From This Phone Only',
+                  label: t('Go Live From This Phone Only'),
                   onTap: widget.onGoLive,
                 ),
               ],
               SizedBox(height: 14),
               Text(
-                'Home Wi-Fi only. No account, nothing leaves your network.',
+                t('Home Wi-Fi only. No account, nothing leaves your network.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Canopy.muted, fontSize: 13.5),
               ),

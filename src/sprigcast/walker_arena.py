@@ -9,7 +9,8 @@ Royale:  !royale [entry]       you or a mod opens it; viewers type !join for Joi
 
 Nothing is held back while it runs: points move only at the end of a duel (loser to winner) and as each walker is
 knocked out (to the pot, paid to the winner), so a viewer who leaves never loses more than they had, and nothing
-needs refunding. Points won count toward the leaderboard as earned.
+needs refunding. Points won count toward the leaderboard as earned. With Points on, the winner also gets the Win
+Bonus (user 2026-12-17), made up rather than taken from anyone, so even a friendly duel or a free royale pays.
 
 The picture reads state(now): a plain dict (see Arena.state). Used on the render thread only (chat_walkers reads
 chat there); chat lines go out through community.say on a helper thread.
@@ -28,6 +29,7 @@ COOLDOWN_S = 60.0  # one challenge per viewer this often
 CHANGE_S = 3.0  # +N / -N floaters show this long
 STAKE_DEFAULT = 100  # Most Stake
 JOIN_DEFAULT = 60  # Join Time, seconds
+BONUS_DEFAULT = 50  # Win Bonus (user 2026-12-17: duel and royale winners get rewarded points), from the house
 MOST_FIGHTERS = 32
 
 CHALLENGE = "{a} challenges {b} to a duel{for_stake}! {b}, type !accept within {secs} seconds."
@@ -59,6 +61,23 @@ def _points_word() -> str:
         return "points"
 
 
+def _bonus(bank, settings: dict[str, Any]) -> int:
+    if bank is None:
+        return 0
+    try:
+        return max(0, min(100000, int(settings.get("win_bonus", BONUS_DEFAULT) or 0)))
+    except (TypeError, ValueError):
+        return BONUS_DEFAULT
+
+
+def _save(bank) -> None:
+    if bank is not None:
+        try:
+            bank.save_points()
+        except Exception:  # noqa: BLE001 (saved with the next points save anyway)
+            pass
+
+
 def _take(bank, key: str, amount: int) -> int:
     """Take up to `amount` from a viewer: what they had, if less. What was taken."""
     if bank is None or amount <= 0:
@@ -80,6 +99,7 @@ class Arena:
     pairs: list[tuple[str, str]] = field(default_factory=list)  # this round's bumps
     stake: int = 0  # a duel's stake, or a royale's entry
     pot: int = 0  # points taken so far (royale), paid to the winner
+    bonus: int = 0  # Win Bonus: extra points the winner gets, made up (not taken from anyone)
     round: int = 0
     winner: str = ""
     started: float = 0.0  # when this phase began
@@ -127,6 +147,7 @@ def challenge(arena: Arena, key: str, name: str, other_key: str, other_name: str
         return "short"
     arena.last_challenge[key] = now
     arena.mode, arena.stake = "duel", stake
+    arena.bonus = _bonus(bank, settings)
     arena.names = {key: name, other_key: other_name}
     arena.fighters = [key, other_key]
     arena._phase("ask", now, DUEL_ASK_S)
@@ -155,6 +176,7 @@ def open_royale(arena: Arena, entry: int, now: float, settings: dict[str, Any], 
     bank = _bank()
     most = max(0, int(settings.get("duel_max_stake", STAKE_DEFAULT) or 0))
     arena.mode, arena.stake = "royale", max(0, min(int(entry), most)) if bank is not None else 0
+    arena.bonus = _bonus(bank, settings)
     seconds = max(10, min(300, int(settings.get("royale_join_s", JOIN_DEFAULT) or JOIN_DEFAULT)))
     arena._phase("join", now, seconds)
     say(ROYALE_OPEN.format(secs=seconds, entry=f" (entry {arena.stake} {_points_word()})" if arena.stake else ""))
@@ -188,13 +210,17 @@ def tick(arena: Arena, now: float, say, rnd=random) -> None:
     elif arena.mode == "duel":  # the bump is over
         winner, loser = arena.fighters if rnd.random() < 0.5 else arena.fighters[::-1]
         took = _take(bank, loser, arena.stake)
+        won = took + (arena.bonus if bank is not None else 0)
+        if won:
+            bank.add_points(winner, won, arena.names[winner])
+            arena.changes.append((winner, won, now))
         if took:
-            bank.add_points(winner, took, arena.names[winner])
-            arena.changes += [(winner, took, now), (loser, -took, now)]
+            arena.changes.append((loser, -took, now))
+        _save(bank)
         arena.winner, arena.out, arena.pairs = winner, [loser], []
         arena._phase("done", now, DONE_S)
         say(DUEL_WON.format(winner=arena.names[winner], loser=arena.names[loser],
-                            took=f" and takes {took} {_points_word()}" if took else ""))
+                            took=f" and gets {won} {_points_word()}" if won else ""))
     elif arena.phase == "join":
         if len(arena.fighters) < 2:
             say(ROYALE_FEW)
@@ -215,13 +241,15 @@ def tick(arena: Arena, now: float, say, rnd=random) -> None:
             _next_round(arena, now, rnd)
             return
         winner = arena.fighters[0]
-        if arena.pot and bank is not None:
-            bank.add_points(winner, arena.pot, arena.names[winner])
-            arena.changes.append((winner, arena.pot, now))
+        won = arena.pot + arena.bonus if bank is not None else 0
+        if won:
+            bank.add_points(winner, won, arena.names[winner])
+            arena.changes.append((winner, won, now))
+        _save(bank)
         arena.winner, arena.pairs = winner, []
         arena._phase("done", now, DONE_S)
         say(ROYALE_WON.format(winner=arena.names[winner],
-                              took=f" and {arena.pot} {_points_word()}" if arena.pot else ""))
+                              took=f" and {won} {_points_word()}" if won else ""))
 
 
 def _next_round(arena: Arena, now: float, rnd) -> None:

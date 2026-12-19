@@ -114,6 +114,14 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
           $run uv run --frozen python native/pages/check.py basic
+      - name: An https page's H.264 clip (build 17's raid clip)
+        shell: bash
+        env:
+          SPRIGCAST_PAGES_HELPER: ${{ github.workspace }}/${{ matrix.program }}
+          SPRIGCAST_CHECK_OUT: pages-check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
+          $run uv run --frozen --with cryptography python native/pages/check.py video
       - name: YouTube for two minutes
         shell: bash
         env:
@@ -122,6 +130,40 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a"; else run=""; fi
           $run uv run --frozen python native/pages/check.py youtube https://www.youtube.com/watch?v=aqz-KE-bpKQ 120
+      - name: Signed like the download (Windows)
+        # The download's SprigCastPages.exe is code-signed. CEF's bootstrap (the sandbox exe) then stops at once
+        # (LOG(FATAL), exit 0x80000003) unless chrome_elf.dll and SprigCastPages.dll carry the same signature: build 16.
+        # Sign a copy with a test certificate this runner trusts, show that the old set stops, then run the checks.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SPRIGCAST_CHECK_SANDBOX: "1"
+        run: |
+          $out = "build\pages\signed"
+          Copy-Item -Recurse build\pages\out $out
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=SprigCast CI test" -CertStoreLocation Cert:\CurrentUser\My
+          $cer = Join-Path $env:RUNNER_TEMP "ci.cer"
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          function Sign($names) {
+            foreach ($n in $names) {
+              $r = Set-AuthenticodeSignature -FilePath (Join-Path $out $n) -Certificate $cert -HashAlgorithm SHA256
+              "{0,-8} {1}" -f $r.Status, $n
+              if ($r.Status -ne "Valid") { throw "$n didn't sign" }
+            }
+          }
+          # The old set (only SprigCast's own files signed) must stop the way build 16 did.
+          Sign @("SprigCastPages.exe", "SprigCastPages.dll")
+          $p = Start-Process (Join-Path $out "SprigCastPages.exe") -PassThru
+          if (-not $p.WaitForExit(20000)) { $p.Kill(); throw "SprigCastPages.exe didn't stop without chrome_elf.dll signed: the check no longer shows the problem" }
+          "old set: exit 0x{0:X8}" -f $p.ExitCode
+          if ($p.ExitCode -ne [int]0x80000003) { throw "expected 0x80000003" }
+          # The download's set (windows-installer.yml signs these four together).
+          Sign @("chrome_elf.dll", "libcef.dll")
+          $env:SPRIGCAST_PAGES_HELPER = (Resolve-Path (Join-Path $out "SprigCastPages.exe")).Path
+          uv run --frozen python native/pages/check.py basic
+          if ($LASTEXITCODE -ne 0) { throw "Signed SprigCastPages didn't pass the basic check" }
       - name: Pictures from the checks
         if: always()
         uses: actions/upload-artifact@v4

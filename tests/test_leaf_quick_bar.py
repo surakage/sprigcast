@@ -165,3 +165,32 @@ def test_main_window_runs_the_actions(tmp_path, monkeypatch):
     finally:
         w.close()
         w.deleteLater()
+
+
+def test_never_across_a_tall_leaf_on_a_short_canvas():
+    """(Lichen, build 16: Vertical canvas in a short window) with no room above or below, the bar sat inside the
+    picked leaf and hid most of it: now it folds into two rows beside the leaf."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.preview import Preview
+
+    p = Preview("main", "Main", (1080, 1920))
+    p.sizes = {"cam": (400, 1600)}
+    p.scene = Scene(id="b", name="B", canvas="main", items=[SceneItem(source="cam", x=340, y=160, scale=1.0)])
+    p.selected_index = 0
+    p.resize(1000, 260)
+    try:
+        rect, _words = p._quick_bar()
+        item, size = p._selected_item()
+        ys = [p.to_widget(x, y).y() for x, y in item.box(size)]
+        xs = [p.to_widget(x, y).x() for x, y in item.box(size)]
+        assert rect.left() > max(xs) or rect.right() < min(xs)  # beside the leaf: none of it covered
+        assert p.rect().contains(rect.toRect())
+        from sprigcast.app import quick_bar
+
+        spots = quick_bar.cells(rect, _words)
+        assert len({round(r.top()) for r in spots.values()}) == 2  # two rows of three
+        assert all(rect.contains(r) for r in spots.values())
+    finally:
+        p.deleteLater()

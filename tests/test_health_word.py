@@ -182,7 +182,7 @@ def test_late_frames_on_a_barely_used_card_say_what_was_measured():
     """PC, 2026-12-05: "graphics card is behind" at about 12% card use once Streamer.bot's pages started. Said as
     measured, not a guess at whose work went first (Maple, Mac build 9: the guess ~200 times)."""
     word, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=12)] * 10)
-    assert word == "Busy" and cause == "50 frames waited on the graphics card in the last 10 s, while it was only 12% used"
+    assert word == "Busy" and cause == "50 frames drawn late in the last 10 s (the graphics card only 12% used)"
     # a card that's really busy, or no reading at all, keeps the plain words
     _, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=90)] * 10)
     assert cause == "50 frames drawn late in the last 10 s"
@@ -231,4 +231,15 @@ def test_late_frames_with_the_cpu_full_name_the_cpu():
     word, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=3, cpu=97)] * 10)
     assert word == "Busy" and cause == "50 frames drawn late in the last 10 s, with the CPU 97% busy"
     _w, cause = _feed(HealthJudge(settle_s=0), [Second(fps=59, target=60, late=5, render_ms=3, gpu=3, cpu=40)] * 10)
-    assert "waited on the graphics card" in cause
+    assert cause == "50 frames drawn late in the last 10 s (the graphics card only 3% used, the CPU 40% busy)"
+
+
+def test_dropped_frames_name_the_connection_when_picture_waited_to_be_sent():
+    """Mikedog151, build 19: a 4 s backlog and 3.2 ms encodes said "(the connection or the encoder)"."""
+    from sprigcast.core.systems import MACHINE
+
+    live = dict(fps=30, target=30, live=True, stream_frames=29)
+    _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, stream_dropped=2, stream_backlog=4.0)] * 10)
+    assert cause == "the stream dropped 20 frames in the last 10 s (the connection: 4.0 s of picture waiting to be sent)"
+    _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, stream_dropped=2)] * 10)
+    assert cause == f"the stream dropped 20 frames in the last 10 s (the encoder or this {MACHINE} couldn't keep up)"

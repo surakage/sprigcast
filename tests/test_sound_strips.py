@@ -291,3 +291,125 @@ def test_the_card_holds_its_height_whatever_shows(monkeypatch):
     # no sounds at all: the strips' room without their scroll bar's (so a 1024x768 window still fits)
     assert strips.empty.isVisible() and strips.sizeHint().height() == with_strip - (strips.scroller.height() - STRIP_H)
     strips.deleteLater()
+
+
+def test_the_add_button_stays_whole_after_the_look_is_applied():
+    """(Lichen, build 16: Build's Sound + cut to 30x18 in a short Vertical window) the bare style's min-height: 0
+    undid its fixed size once the look was applied; it keeps 30x30, and a wrapped header gives the room back."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id=f"s{i}", name=f"Sound {i}") for i in range(3)], {})
+    strips.ensurePolished()
+    assert strips.add.minimumSizeHint().expandedTo(strips.add.minimumSize()).height() >= 30
+    strips._wrap(True)
+    assert strips.layout().spacing() == 4
+    strips._wrap(False)
+    assert strips.layout().spacing() == 10
+
+
+def test_a_short_window_keeps_sound_open_with_shorter_strips():
+    """(user 2026-12-16 "why is this so small", then "scaled for smaller screen ... so that everything is visible") a
+    short window keeps Sound open: the strips get shorter (new ones too) and a tall window brings them back."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastShortTest")
+    QSettings().clear()
+    from sprigcast.app import sound_strips
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="s0", name="Mic")], {})
+    strips.set_short(True)
+    assert strips.is_open
+    assert strips.strips["s0"].height() == sound_strips.SHORT_STRIP_H
+    assert strips.scroller.height() < sound_strips.STRIP_H
+    strips.show_sound([Sound(id="s0", name="Mic"), Sound(id="s1", name="Desktop")], {})
+    assert strips.strips["s1"].height() == sound_strips.SHORT_STRIP_H  # made while short
+    strips.set_short(False)
+    assert {s.height() for s in strips.strips.values()} == {sound_strips.STRIP_H}
+    assert strips.is_open
+
+
+def test_folding_in_a_narrow_card_keeps_the_search_on_its_own_line():
+    """(Lichen, build 18) fold Sound in a short Vertical window, open it again: the search and This Bloom / All
+    Types came back cut. Folded, they measure nothing, so the header isn't refit until Sound opens again."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastFoldTest")
+    QSettings().clear()
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="desk", name="Desktop")],
+                      {"mic": "audio_input", "desk": "audio_output"})
+    strips.set_where("Starting soon")
+    strips.setFixedSize(352, 320)
+    strips.show()
+    app.processEvents()
+    assert strips.wrapped
+    strips.set_open(False)
+    strips.setFixedSize(352, 120)  # the stage gives the folded card less room
+    app.processEvents()
+    assert strips.wrapped  # left as it was while nothing shows to measure
+    strips.set_open(True)
+    app.processEvents()
+    assert strips.wrapped and strips.finder.geometry().right() <= strips.width()
+    for chip in strips.chips.values():
+        assert chip.width() >= chip.sizeHint().width()
+    strips.deleteLater()
+
+
+def test_a_short_window_keeps_the_search_on_the_title_line_when_a_snug_row_fits():
+    """(user 2026-12-17, build 19: the Vertical canvas still small in a short window) a short window's Sound card keeps
+    its search on the title's line, a little narrower with closer gaps, so the canvas gets that line's height; a
+    card too narrow even so still wraps, and a tall window brings the roomy row back."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastSnugTest")
+    QSettings().clear()
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="desk", name="Desktop")],
+                      {"mic": "audio_input", "desk": "audio_output"})
+    strips.set_where("Starting soon (vertical)")
+    strips.show()
+    need = None
+    for width in range(700, 300, -4):  # the narrowest card the roomy row fits
+        strips.setFixedSize(width, 300)
+        app.processEvents()
+        if strips.wrapped:
+            need = width + 4
+            break
+    assert need is not None
+    strips.setFixedSize(need - 24, 300)  # a little narrower than the roomy row needs
+    app.processEvents()
+    assert strips.wrapped
+    strips.set_short(True)
+    app.processEvents()
+    assert not strips.wrapped and strips.search.width() >= 110  # one line, "Find a sound" whole
+    assert strips.finder.geometry().right() <= strips.add.geometry().left()
+    for chip in strips.chips.values():
+        assert chip.width() >= chip.sizeHint().width()
+    strips.setFixedSize(300, 300)
+    app.processEvents()
+    assert strips.wrapped  # too narrow even snug
+    strips.set_short(False)
+    strips.setFixedSize(need + 40, 300)
+    app.processEvents()
+    assert not strips.wrapped and strips.search.maximumWidth() == 172
+    strips.deleteLater()

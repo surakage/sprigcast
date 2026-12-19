@@ -11,6 +11,8 @@ from sprigcast.app import theme
 from sprigcast.app.health import HealthRecord, duration
 from sprigcast.core.lang import tr, tt
 
+SOFTER_SAY_S = 30  # auto-pilot under the set bitrate this long in all: the place's line says how long
+
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD}
 
 
@@ -154,19 +156,22 @@ class HealthPage(QWidget):
         came_back = r.comebacks
         tiles = [
             (duration(r.seconds), "Length", ""),
-            (f"{r.dropped}", "Dropped frames", "bad" if r.dropped else "good"),
+            # red only when a place lost over 1% (what makes the stream rough), amber for a few
+            (f"{r.dropped}", "Dropped frames", ("bad" if r.lossy else "warning") if r.dropped else "good"),
             # Come-backs, not tries: 77 tries over two outages were 5 reconnects (user's stream, 2026-11-27). A
             # stream kept before come-backs were counted says what it has: tries.
             (f"{r.reconnects if came_back is None else came_back}",
-             "Reconnect tries" if came_back is None else "Reconnects", "bad" if r.reconnects else "good"),
+             "Reconnect tries" if came_back is None else "Reconnects",
+             ("bad" if level == "bad" else "warning") if r.reconnects else "good"),  # a quick blip isn't red
             (f"{r.peak_mb} MB" if r.peak_mb else "–", "Peak memory", ""),
-            (f"{r.hitches}", "Hitches", "warning" if r.hitches else "good"),
+            # amber only past what counts as a bump (HealthRecord.stuttered); one stutter an hour is nothing to fix
+            (f"{r.hitches}", "Hitches", "warning" if r.stuttered else "good" if not r.hitches else ""),
         ]
         for i, (value, label, lv) in enumerate(tiles):
             tile = _tile(value, label, lv)
             tile.setToolTip({
                 "Dropped frames": "Frames that never reached a place, over every place that was live",
-                "Hitches": "Seconds with more than one frame drawn late (a tiny stutter)",
+                "Hitches": "Seconds when a tenth or more of the frames were drawn late (a stutter); one now and then is nothing to fix",
                 "Peak memory": "The most memory SprigCast held during the stream, shared memory included",
                 "Reconnects": f"Times a place came back after dropping ({r.reconnects} tries in all)",
                 "Reconnect tries": "Every try to get back while a place was down",
@@ -184,20 +189,24 @@ class HealthPage(QWidget):
             share = "under 0.1%" if p.dropped_pct < 0.1 else f"{p.dropped_pct:.1f}%"
             bits = [f"{p.dropped} dropped" + (f" ({share})" if p.dropped else "")]
             if p.reconnects and p.comebacks >= 0:
-                bits.append(f"{p.comebacks} reconnect{'' if p.comebacks == 1 else 's'} ({p.reconnects} tries)")
+                down = f", down {duration(p.offline_s)}" if p.offline_s > 0 else ""
+                tries = f"{p.reconnects} {'try' if p.reconnects == 1 else 'tries'}"
+                bits.append(f"{p.comebacks} reconnect{'' if p.comebacks == 1 else 's'} ({tries}{down})")
             elif p.reconnects:
                 bits.append(f"{p.reconnects} reconnect tries")
             if p.stopped_after:
                 bits.append(f"stopped after {duration(p.stopped_after)}")
             if p.steps_down:
-                bits.append(f"bitrate dipped to {p.lowest_kbps} of {p.target_kbps} kbps")
+                softer = (f", picture softer for {duration(p.lowered_s)} (the connection)"
+                          if p.lowered_s >= SOFTER_SAY_S else "")
+                bits.append(f"bitrate dipped to {p.lowest_kbps} of {p.target_kbps} kbps{softer}")
             row = QHBoxLayout()
             service, words = place_parts(p.name)
             if service:
                 from sprigcast.app import platform_logos
 
                 logo = QLabel()
-                logo.setPixmap(platform_logos.mark(service, 18, max(2.0, self.devicePixelRatioF())))
+                logo.setPixmap(platform_logos.tile(service, 18, ratio=max(2.0, self.devicePixelRatioF())))
                 logo.setToolTip(p.name)
                 logo.setAccessibleName(p.name)
                 row.addWidget(logo)

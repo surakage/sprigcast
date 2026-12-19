@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../log.dart';
+import '../i18n.dart';
 
 /// SprigCast's public Client IDs, the same as the PC (src/sprigcast/output/twitch_auth.py, service_signin.py).
 const twitchClientId = 'jsv3nwvolg6ph5e5s9tyzphwzcyvbp';
@@ -88,7 +89,7 @@ class KeySignIn {
     for (final s in _servers) {
       s.close(force: true);
     }
-    if (_got?.isCompleted == false) _got!.completeError(SignInProblem('Sign-in stopped.'));
+    if (_got?.isCompleted == false) _got!.completeError(SignInProblem(t('Sign-in stopped.')));
   }
 
   /// Signs in to [place] and fetches its key. While the browser is open the app is out of sight: on Android a short
@@ -98,7 +99,7 @@ class KeySignIn {
       'twitch' => 'Twitch',
       'youtube' => 'YouTube',
       'kick' => 'Kick',
-      _ => throw SignInProblem('No sign-in for this place. Paste the key instead.'),
+      _ => throw SignInProblem(t('No sign-in for this place. Paste the key instead.')),
     };
     PhoneLog.add('sign-in: $place started');
     await _keepAwake(true, name);
@@ -177,9 +178,9 @@ class KeySignIn {
       data['_status'] = res.statusCode;
       return data;
     } on TimeoutException {
-      throw SignInProblem("$who didn't answer. Check the connection and try again.");
+      throw SignInProblem(t("{0} didn't answer. Check the connection and try again.", [who]));
     } on SocketException {
-      throw SignInProblem("Couldn't reach $who. Check the connection and try again.");
+      throw SignInProblem(t("Couldn't reach {0}. Check the connection and try again.", [who]));
     } finally {
       client.close(force: true);
     }
@@ -198,7 +199,7 @@ class KeySignIn {
 
   Future<Fetched> twitch({Duration every = const Duration(seconds: 5)}) async {
     // channel:manage:broadcast: the Stream Details step changes the title, category and tags (as on the PC)
-    const scopes = 'channel:read:stream_key channel:manage:broadcast';
+    final scopes = 'channel:read:stream_key channel:manage:broadcast';
     final start = await send(
       'POST',
       Uri.parse('https://id.twitch.tv/oauth2/device'),
@@ -206,7 +207,7 @@ class KeySignIn {
       who: 'Twitch',
     );
     final device = start['device_code'] as String?;
-    if (device == null) throw SignInProblem('Twitch refused to start sign-in: ${_said(start)}.');
+    if (device == null) throw SignInProblem(t('Twitch refused to start sign-in: {0}.', [_said(start)]));
     final user = '${start['user_code'] ?? ''}';
     var page = '${start['verification_uri'] ?? 'https://www.twitch.tv/activate'}';
     if (!page.contains('device-code=') && user.isNotEmpty) {
@@ -226,11 +227,11 @@ class KeySignIn {
     });
     try {
       while (token == null) {
-        if (_cancelled) throw SignInProblem('Sign-in stopped.');
-        if (DateTime.now().isAfter(until)) throw SignInProblem('The Twitch code ran out. Try again.');
+        if (_cancelled) throw SignInProblem(t('Sign-in stopped.'));
+        if (DateTime.now().isAfter(until)) throw SignInProblem(t('The Twitch code ran out. Try again.'));
         back = Completer<void>();
         await Future.any([Future<void>.delayed(wait < every ? wait : every), back.future]);
-        if (_cancelled) throw SignInProblem('Sign-in stopped.');
+        if (_cancelled) throw SignInProblem(t('Sign-in stopped.'));
         // One slow or missed answer while the streamer is busy in the browser (the app is in the background, the
         // phone may switch Wi-Fi/mobile) doesn't end the sign-in: keep asking until the code runs out.
         final Map<String, dynamic> r;
@@ -259,8 +260,8 @@ class KeySignIn {
         final said = _said(r);
         if (said == 'authorization_pending' || said == 'slow_down') continue;
         PhoneLog.add('twitch sign-in: Twitch said $said');
-        if (said == 'access_denied') throw SignInProblem('Sign-in was declined on Twitch.');
-        throw SignInProblem('Twitch sign-in failed: $said.');
+        if (said == 'access_denied') throw SignInProblem(t('Sign-in was declined on Twitch.'));
+        throw SignInProblem(t('Twitch sign-in failed: {0}.', [said]));
       }
     } finally {
       lifecycle?.dispose();
@@ -275,7 +276,7 @@ class KeySignIn {
       who: 'Twitch',
     );
     final me = (users['data'] as List?)?.cast<Map>().firstOrNull;
-    if (me == null) throw SignInProblem("Twitch didn't return your account.");
+    if (me == null) throw SignInProblem(t("Twitch didn't return your account."));
     final keys = await send(
       'GET',
       Uri.parse('https://api.twitch.tv/helix/streams/key?broadcaster_id=${me['id']}'),
@@ -284,7 +285,7 @@ class KeySignIn {
       who: 'Twitch',
     );
     final key = (keys['data'] as List?)?.cast<Map>().firstOrNull?['stream_key'] as String?;
-    if (key == null || key.isEmpty) throw SignInProblem("Twitch didn't return a stream key.");
+    if (key == null || key.isEmpty) throw SignInProblem(t("Twitch didn't return a stream key."));
     return (
       key: key,
       server: null,
@@ -315,7 +316,7 @@ class KeySignIn {
     try {
       _servers.add(await HttpServer.bind(InternetAddress.loopbackIPv4, port));
     } on SocketException {
-      throw SignInProblem('Port $port on this phone is busy, so $who sign-in can\'t finish. Try again.');
+      throw SignInProblem(t('Port {0} on this phone is busy, so {1} sign-in can\'t finish. Try again.', [port, who]));
     }
     final bound = _servers.first.port;
     // "localhost" may be tried as ::1 first (Safari), so listen there too on the same port
@@ -335,16 +336,17 @@ class KeySignIn {
         ..statusCode = 200
         ..headers.contentType = ContentType.html;
       req.response.write(
-        '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;'
-        'background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>'
-        '${ok ? 'Signed in' : 'Sign-in didn\'t finish'}</h2><p>Go back to SprigCast Companion.</p></body>',
+        t(
+          '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Go back to SprigCast Companion.</p></body>',
+          [ok ? 'Signed in' : 'Sign-in didn\'t finish'],
+        ),
       );
       await req.response.close();
       if (got.isCompleted) return;
       if (ok) {
         got.complete(q['code']!);
       } else if (q['error'] != null) {
-        got.completeError(SignInProblem('$who sign-in was declined (${q['error']}).'));
+        got.completeError(SignInProblem(t('{0} sign-in was declined ({1}).', [who, q['error']])));
       }
     }
 
@@ -356,7 +358,7 @@ class KeySignIn {
       final code = await got.future.timeout(const Duration(minutes: 5));
       return (code, redirect, verifier);
     } on TimeoutException {
-      throw SignInProblem('$who sign-in took too long. Try again.');
+      throw SignInProblem(t('{0} sign-in took too long. Try again.', [who]));
     } finally {
       for (final s in _servers) {
         await s.close(force: true);
@@ -378,10 +380,10 @@ class KeySignIn {
       Uri.parse(signInHelper),
       // keep: the helper hands back the refresh token too (Stream Details and YouTube's Go Live use it)
       form: {'service': service, 'code': code, 'code_verifier': verifier, 'redirect_uri': redirect, 'keep': '1'},
-      who: "SprigCast's sign-in helper",
+      who: t("SprigCast's sign-in helper"),
     );
     final token = r['access_token'];
-    if (token is! String || token.isEmpty) throw SignInProblem('$who sign-in failed: ${_said(r)}.');
+    if (token is! String || token.isEmpty) throw SignInProblem(t('{0} sign-in failed: {1}.', [who, _said(r)]));
     final refresh = r['refresh_token'];
     return (access: token, refresh: refresh is String && refresh.isNotEmpty ? refresh : null);
   }
@@ -414,8 +416,9 @@ class KeySignIn {
     );
     if ('${list['error']}'.contains('liveStreamingNotEnabled') || '${list['error']}'.contains('not enabled')) {
       throw SignInProblem(
-        "Live streaming isn't on for this YouTube channel yet. Turn it on at youtube.com/features (it can take up "
-        'to a day), then try again.',
+        t(
+          "Live streaming isn't on for this YouTube channel yet. Turn it on at youtube.com/features (it can take up to a day), then try again.",
+        ),
       );
     }
     final items = (list['items'] as List? ?? const []).whereType<Map>().where((s) {
@@ -462,8 +465,10 @@ class KeySignIn {
     }
     // never a new key behind the streamer's back (user 2026-12-10: the key it pulled was in none of their lists)
     throw SignInProblem(
-      'The YouTube channel "$channel" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, '
-      'then try again. Signed in to the wrong channel? Sign in again and pick the other one.',
+      t(
+        'The YouTube channel "{0}" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, then try again. Signed in to the wrong channel? Sign in again and pick the other one.',
+        [channel],
+      ),
     );
   }
 
@@ -486,10 +491,12 @@ class KeySignIn {
     final token = signIn.access;
     final r = await send('GET', Uri.parse('https://api.kick.com/public/v1/channels'), token: token, who: 'Kick');
     final channel = (r['data'] as List?)?.whereType<Map>().firstOrNull;
-    if (channel == null) throw SignInProblem("Kick didn't return your channel. Allow every permission Kick asks for.");
+    if (channel == null) {
+      throw SignInProblem(t("Kick didn't return your channel. Allow every permission Kick asks for."));
+    }
     final stream = channel['stream'] as Map? ?? const {};
     final key = '${stream['key'] ?? ''}';
-    if (key.isEmpty) throw SignInProblem("Kick didn't share the stream key. Sign in again and allow it.");
+    if (key.isEmpty) throw SignInProblem(t("Kick didn't share the stream key. Sign in again and allow it."));
     final url = '${stream['url'] ?? ''}';
     final slug = '${channel['slug'] ?? ''}';
     return (
@@ -515,7 +522,7 @@ class KeySignIn {
             'POST',
             Uri.parse(signInHelper),
             form: {'service': place, 'grant_type': 'refresh_token', 'refresh_token': refresh},
-            who: "SprigCast's sign-in helper",
+            who: t("SprigCast's sign-in helper"),
           );
     final token = r['access_token'];
     final name = place == 'twitch'
@@ -524,7 +531,7 @@ class KeySignIn {
         ? 'Kick'
         : 'YouTube';
     if (token is! String || token.isEmpty) {
-      throw SignInProblem('The $name sign-in ran out. Sign in to $name again under Places.');
+      throw SignInProblem(t('The {0} sign-in ran out. Sign in to {1} again under Places.', [name, name]));
     }
     final next = r['refresh_token'];
     if (next is String && next.isNotEmpty && next != refresh) rotated?.call(next);
@@ -553,17 +560,17 @@ class KeySignIn {
       'POST',
       Uri.parse(signInHelper),
       form: {'service': 'youtube', 'grant_type': 'refresh_token', 'refresh_token': refresh},
-      who: "SprigCast's sign-in helper",
+      who: t("SprigCast's sign-in helper"),
     );
     final token = r['access_token'];
     if (token is! String || token.isEmpty) {
-      throw SignInProblem('The YouTube sign-in ran out. Sign in to YouTube again under Places.');
+      throw SignInProblem(t('The YouTube sign-in ran out. Sign in to YouTube again under Places.'));
     }
     const api = 'https://www.googleapis.com/youtube/v3';
     Future<Map<String, dynamic>> yt(String method, String path, [Object? body]) async {
       final a = await send(method, Uri.parse('$api/$path'), token: token, json: body, who: 'YouTube');
       final status = a['_status'] as int? ?? 0;
-      if (status >= 300) throw SignInProblem('YouTube said: ${_said(a)}.');
+      if (status >= 300) throw SignInProblem(t('YouTube said: {0}.', [_said(a)]));
       return a;
     }
 
@@ -574,7 +581,7 @@ class KeySignIn {
         .firstOrNull;
     if (stream == null) {
       throw SignInProblem(
-        "This YouTube key isn't on the signed-in channel. Tap YouTube under Places and Sign In again.",
+        t("This YouTube key isn't on the signed-in channel. Tap YouTube under Places and Sign In again."),
       );
     }
     final id = '${stream['id']}';
@@ -704,7 +711,7 @@ class KeySignIn {
       },
     });
     final newId = '${made['id'] ?? ''}';
-    if (newId.isEmpty) throw SignInProblem("YouTube didn't make the stream.");
+    if (newId.isEmpty) throw SignInProblem(t("YouTube didn't make the stream."));
     await yt('POST', 'liveBroadcasts/bind?id=$newId&part=id&streamId=$id');
     await video(newId);
     return 'made';
@@ -718,7 +725,7 @@ class KeySignIn {
     const api = 'https://www.googleapis.com/youtube/v3';
     Future<List<Map>> items(String path) async {
       final a = await send('GET', Uri.parse('$api/$path'), token: token, who: 'YouTube');
-      if ((a['_status'] as int? ?? 0) >= 300) throw SignInProblem('YouTube said: ${_said(a)}.');
+      if ((a['_status'] as int? ?? 0) >= 300) throw SignInProblem(t('YouTube said: {0}.', [_said(a)]));
       return (a['items'] as List? ?? const []).whereType<Map>().toList();
     }
 

@@ -77,7 +77,11 @@ class UsbLink:
         if wait:
             finish()
         else:
-            threading.Thread(target=finish, name="phone-usb-stop", daemon=True).start()
+            # handed to a pool worker: Thread.start() waits until the new thread runs, and with the page helper
+            # starting at the same time a garden switch still held the window 352 ms on it (Dew, build 16)
+            from sprigcast.core import workers
+
+            workers.run(finish, name="phone-usb-stop")
 
     def usb(self) -> bool:
         """A phone is linked by cable right now."""

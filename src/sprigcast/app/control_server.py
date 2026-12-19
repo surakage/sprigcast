@@ -191,10 +191,10 @@ class WindowHost:
 
     def commit(self, what: str) -> None:
         w = self.w
+        before = dict(getattr(w, "_audio_on_air", None) or {})  # on air before this change (the last Sound refresh)
         w._changed()
         if what == "program":
-            w._refresh_scenes()
-            w._refresh_previews()
+            self._follow_program(before)
         elif what == "items":
             w._refresh_sources()
         elif what == "sound":
@@ -211,6 +211,28 @@ class WindowHost:
             w._refresh_scenes()
             w._refresh_sources()
             w._refresh_previews()
+
+    def _follow_program(self, before: dict[str, str]) -> None:
+        """A bloom an app put on air (a Stream Deck key) is handled as a click on it in Live: the picked bloom
+        follows it, so Live's Sound card, its "Plays in" and Build's canvases show the bloom on air and its linked
+        shapes, not the one picked before (user 2026-12-17: Stream Deck switches left the vertical canvas and the
+        sounds on the previous bloom). In Build, a bloom being edited that wasn't on air stays picked."""
+        w = self.w
+        col = w.collection
+        picked = w._scene()
+        on_air = col.active_scenes
+        if picked is not None and picked.kind == "show" and picked.id not in on_air.values() and (
+                getattr(w, "mode", "build") == "live" or picked.id in before.values()):
+            now = on_air.get(picked.canvas) or next(iter(on_air.values()), None)
+            if now is not None:
+                w.selected_scene_id = now  # (never _switch_to_scene: it puts the linked shapes on air too, and the
+                # app may have asked for one shape only)
+                # ...and ← Back and the Sound card's This Bloom follow it: they kept the earlier bloom's sounds when
+                # the API switched before Build was opened (Lichen, build 18)
+                w.last_bloom_id = now
+        w._refresh_scenes()
+        w._refresh_sources()
+        w._refresh_previews()
 
     def stream_key(self) -> int:
         """Which stream this is (0 offline): a stop and a new start between two looks still say stream.changed
@@ -401,6 +423,14 @@ class WindowHost:
     def source_sizes(self) -> dict[str, tuple[int, int]]:
         return self.w.source_sizes
 
+    def rename_scene(self, scene, name: str) -> None:
+        """A bloom or sprig renamed by an app, as in Build (twins and the bloom's own sprig follow)."""
+        self.w._name_scene(scene, name)
+
+    def hug_placed(self, config, part, layout) -> None:
+        """A plugin card's sprig placed by an app starts cropped to its card, as one placed by hand."""
+        self.w._hug_placed(config, part, layout)
+
     def screenshot(self, shapes: list[str], width: int | None, save: bool, as_data: bool) -> list[dict[str, Any]]:
         return self.w._screenshot(shapes, width, save, as_data)
 
@@ -521,6 +551,16 @@ class WindowHost:
             try:  # the native engine's own counts: frames, and canvases really drawn (a still bloom isn't redrawn)
                 counts = native.engine.stats()
                 out["engineTicks"], out["canvasDraws"] = int(counts["ticks"]), int(counts["canvas_draws"])
+                # What a stuck "frames late" reading needs (Maple, build 16 Mac: about 2 of 60 frames late every second
+                # until a restart): late frames since start, the slowest frame, the preview step, and how many
+                # sources the engine holds next to how many the garden has (more in the engine: some left behind).
+                out["engineLate"] = int(counts.get("late", 0))
+                out["renderMsMax"] = round(float(counts.get("render_ms_max", 0.0)), 1)
+                out["previewCapFps"] = int(counts.get("preview_cap_fps", 0))
+                out["engineSources"] = int(counts.get("sources", 0))
+                collection = getattr(self.w, "collection", None)
+                in_use = getattr(collection, "sources_in_use", None)  # what the engine is meant to hold
+                out["gardenSources"] = len(in_use() if in_use else getattr(collection, "sources", None) or [])
                 take = getattr(native.engine, "redraws_take", None)
                 if take is not None:  # which sources kept a bloom being redrawn since the last ask, by name
                     from sprigcast import sprigcore
@@ -559,7 +599,7 @@ class WindowHost:
         names = {sprigcore.key(s.id): s.name for s in getattr(self.w.collection, "sources", [])}
         by: dict[str, float] = {}
         for k, ms in taken.items():
-            name = names.get(k, "Other")
+            name = names.get(k, "Not in the garden")  # a source removed but still drawn (or one Python made itself)
             by[name] = by.get(name, 0.0) + float(ms) / (now - was)
         return {name: round(ms, 2) for name, ms in sorted(by.items(), key=lambda kv: -kv[1]) if ms >= 0.01}
 
@@ -1384,7 +1424,16 @@ class ControlServer(QObject):
                 socket.sendTextMessage(message)
 
     def native_broadcast(self, name: str, data: dict[str, Any]) -> None:
-        """A SprigCast API event to the apps that asked for its group."""
+        """A SprigCast API event to the apps that asked for its group. From another thread it's handed to the
+        window's thread first: the apps' sockets live there. Break & End Guard's ad timer sent from a worker (the
+        user's build 17 log, 2026-12-17): "QSocketNotifier ... from another thread", and the Stream Deck dropped
+        about 20 s after each ad."""
+        from PySide6.QtCore import QCoreApplication, QThread
+
+        app = QCoreApplication.instance()
+        if app is not None and QThread.currentThread() is not app.thread():
+            QTimer.singleShot(0, app, lambda: self.native_broadcast(name, data))
+            return
         for socket, session in self._natives():
             message = session.event(name, data)
             if message is not None:

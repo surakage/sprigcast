@@ -12,6 +12,8 @@ main_window._fresh_youtube_key and _fresh_twitch_key).
 
 from __future__ import annotations
 
+from sprigcast.core.systems import MACHINE
+
 import logging
 import socket
 import threading
@@ -94,7 +96,7 @@ def check_places(targets, each_s: float = EACH_S, all_s: float = ALL_S, try_one=
     if not failed:
         return []
     if offline(failed, tried(targets)):
-        return ["This PC can't reach the internet right now, so no place would connect."]
+        return [f"This {MACHINE} can't reach the internet right now, so no place would connect."]
     return [f"{_and([t.name for t in sent])} would not connect: {where[0]} {why}."
             for where, (sent, why) in failed.items()]
 

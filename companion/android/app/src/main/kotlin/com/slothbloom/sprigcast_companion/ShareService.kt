@@ -116,7 +116,7 @@ class ShareService : Service() {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             b.setSmallIcon(R.drawable.ic_share_screen)
                 .setContentTitle(title)
-                .setContentText(if (locked) "Privacy Lock On · Open The App To Unlock" else line)
+                .setContentText(if (locked) Tr.t("Privacy Lock On · Open The App To Unlock") else line)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
@@ -133,12 +133,12 @@ class ShareService : Service() {
             ).build()
             if (sound) {
                 b.addAction(
-                    if (muted) action(R.drawable.ic_mic, "Unmute", ACTION_MUTE, 1)
-                    else action(R.drawable.ic_mic_off, "Mute", ACTION_MUTE, 1),
+                    if (muted) action(R.drawable.ic_mic, Tr.t("Unmute"), ACTION_MUTE, 1)
+                    else action(R.drawable.ic_mic_off, Tr.t("Mute"), ACTION_MUTE, 1),
                 )
             }
-            if (!locked) b.addAction(action(R.drawable.ic_lock, "Privacy Lock", ACTION_LOCK, 3))
-            b.addAction(action(R.drawable.ic_stop_share, "Stop", ACTION_STOP, 2))
+            if (!locked) b.addAction(action(R.drawable.ic_lock, Tr.t("Privacy Lock"), ACTION_LOCK, 3))
+            b.addAction(action(R.drawable.ic_stop_share, Tr.t("Stop"), ACTION_STOP, 2))
             if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             return b.build()
         }
@@ -166,8 +166,8 @@ class ShareService : Service() {
         }
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Screen Sharing", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Shows while your screen goes to SprigCast, with Mute and Stop."
+                NotificationChannel(CHANNEL, Tr.t("Screen Sharing"), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = Tr.t("Shows while your screen goes to SprigCast, with Mute and Stop.")
                     setShowBadge(false)
                 },
             )

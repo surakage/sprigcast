@@ -6,7 +6,8 @@
   in use (on a worker thread: the request can wait up to guest.TIMEOUT_S, never on the window's thread). A guest who
   opens the link asks to join: Let In or Turn Away here (the card comes up by itself if it was closed). A link with
   nobody on it for guest.IDLE_S turns off and the card says so. Add to This Bloom puts the guest's leaf in the bloom
-  open in Build. Closing the card keeps the link; End Link ends it.
+  open in Build. Add a PNGtuber (user 2026-12-16) gives the guest a PNGtuber that moves only when they talk (Root's
+  MainWindow.add_guest_pngtuber) and opens its settings card; after that the button is PNGtuber Settings. Closing the card keeps the link; End Link ends it.
 - CoStreamCard (+ Add > Co-Stream Bloom, or Make Co-Stream Bloom on the Guest Link card): asks where the partner
   is. Here on This PC: their camera, mic and capture card are picked here. Joining by Link: their camera, mic and
   screen come from the guest link. Root's MainWindow.make_co_stream_bloom builds the bloom (both screens on top,
@@ -196,6 +197,12 @@ class GuestLinkCard(CardDialog):
         self.add_here.setToolTip(tr("Put your guest's picture in the bloom open in Build too"))
         self.add_here.clicked.connect(self._add_here)
         place.addWidget(self.add_here)
+        # (user 2026-12-16 "guest PNGtubers, guest link first") a PNGtuber that talks only when the guest does;
+        # once there is one, the same button opens its settings card (their pictures).
+        self.tuber = pop_look.button("Add a PNGtuber", pop_look.GO_PILL)
+        self.tuber.setToolTip(tr("Give your guest a PNGtuber that moves only when they talk"))
+        self.tuber.clicked.connect(self._add_tuber)
+        place.addWidget(self.tuber)
         place.addStretch(1)
         yours.addLayout(place)
         self.place_note = pop_look.text("", pop_look.NOTE)
@@ -227,18 +234,44 @@ class GuestLinkCard(CardDialog):
 
     # the link
     def _start(self) -> None:
+        """A new link. (Dew, build 16: making it held the window 491 ms) asked for on a worker when the window can,
+        with "Making a link…" meanwhile; the card fills in when it's back."""
         from sprigcast.app import guest
 
-        try:
-            self.session = self.window_.start_guest_link()
-        except guest.GuestError as exc:
-            log.info("guest link: none made: %s", exc)
+        soon = getattr(self.window_, "start_guest_link_soon", None)
+        if soon is None:
+            try:
+                made = self.window_.start_guest_link()
+            except Exception as exc:  # noqa: BLE001 (said by _made)
+                made = exc
+            self._made(made)
+            return
+        if getattr(self, "_making", False):
+            return
+        self._making = True
+        self.again.setEnabled(False)
+        self._show_state({"state": "connecting", "words": tr("Making a link…")})
+        soon(self._made)
+
+    def _made(self, made) -> None:
+        from shiboken6 import isValid
+
+        from sprigcast.app import guest
+
+        if not isValid(self):
+            return
+        self._making = False
+        self.again.setEnabled(True)
+        if isinstance(made, guest.GuestError):
+            log.info("guest link: none made: %s", made)
             self.session = None
-            self._show_state({"state": "failed", "words": str(exc)})
-        except Exception as exc:  # noqa: BLE001 (network: say so, offer New Link)
-            log.warning("guest link: couldn't make one: %s", type(exc).__name__)
+            self._show_state({"state": "failed", "words": str(made)})
+        elif isinstance(made, Exception):  # network: say so, offer New Link
+            log.warning("guest link: couldn't make one: %s", type(made).__name__)
             self.session = None
             self._show_state({"state": "failed", "words": tr("Couldn't make a link right now. Try again.")})
+        else:
+            self.session = made
         self._show_session()
 
     def _show_session(self) -> None:
@@ -248,6 +281,7 @@ class GuestLinkCard(CardDialog):
         self.end.setVisible(on)
         self.again.setVisible(not on)
         self.add_here.setVisible(on)
+        self._show_tuber()
         self.place_note.hide()
         self.ask_row.hide()
         self._draw_qr(self.session.guest_url if on else "")
@@ -368,6 +402,54 @@ class GuestLinkCard(CardDialog):
             self.place_note.setText(tr("Your guest is in this bloom.") if added
                                     else tr("Your guest is already in this bloom."))
         self.place_note.show()
+
+    def _tuber_name(self) -> str | None:
+        finder = getattr(self.window_, "guest_pngtuber", None)
+        try:
+            return finder() if finder is not None else None
+        except Exception:  # noqa: BLE001 (no PNGtuber plugin: the button just says Add)
+            log.debug("guest link: couldn't look for the guest's PNGtuber", exc_info=True)
+            return None
+
+    def _show_tuber(self) -> None:
+        """Add a PNGtuber (green, Add's colour) until the guest has one, then PNGtuber Settings (plain)."""
+        there = self._tuber_name() is not None
+        self.tuber.setVisible(self.session is not None or there)
+        self.tuber.setText(tt("PNGtuber Settings") if there else tt("Add a PNGtuber"))
+        self.tuber.setStyleSheet(pop_look.PLAIN_PILL if there else pop_look.GO_PILL)
+        self.tuber.setToolTip(tr("Pick your guest's PNGtuber pictures") if there
+                              else tr("Give your guest a PNGtuber that moves only when they talk"))
+
+    def _tuber_config(self, name: str | None = None, source_id: str | None = None):
+        collection = getattr(self.window_, "collection", None)
+        if collection is None:
+            return None
+        return next((c for c in collection.sources if c.id == source_id or (name and c.name == name)), None)
+
+    def _add_tuber(self) -> None:
+        from sprigcast.app import guest
+
+        name = self._tuber_name()
+        if name is not None:
+            config = self._tuber_config(name=name)
+        else:
+            adder = getattr(self.window_, "add_guest_pngtuber", None)
+            if adder is None:
+                return
+            try:
+                source_id = adder()
+            except guest.GuestError as exc:
+                self.place_note.setText(str(exc))
+                self.place_note.show()
+                return
+            config = self._tuber_config(source_id=source_id)
+            self.place_note.setText(tr("Your guest's PNGtuber is in this bloom, beside yours. It moves only when "
+                                       "they talk. Pick their pictures next."))
+            self.place_note.show()
+            self._show_tuber()
+        editor = getattr(self.window_, "_edit_source_settings", None)
+        if config is not None and editor is not None:
+            QTimer.singleShot(0, self, lambda: editor(config))
 
     # its status
     def _ask(self) -> None:

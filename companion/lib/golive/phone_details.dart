@@ -12,12 +12,21 @@ import 'dart:async';
 import '../log.dart';
 import 'phone_live.dart';
 import 'sign_in.dart';
+import '../i18n.dart';
 
-const youtubeVideoCategories = {
-  '1': 'Film & Animation', '2': 'Autos & Vehicles', '10': 'Music', '15': 'Pets & Animals', '17': 'Sports', //
-  '19': 'Travel & Events', '20': 'Gaming', '22': 'People & Blogs', '23': 'Comedy', '24': 'Entertainment', //
-  '25': 'News & Politics', '26': 'Howto & Style', '27': 'Education', '28': 'Science & Technology', //
-  '29': 'Nonprofits & Activism',
+Map<String, String> get youtubeVideoCategories => {
+  '1': t('Film & Animation'),
+  '2': t('Autos & Vehicles'),
+  '10': t('Music'),
+  '15': t('Pets & Animals'),
+  '17': t('Sports'), //
+  '19': t('Travel & Events'),
+  '20': t('Gaming'),
+  '22': t('People & Blogs'),
+  '23': t('Comedy'),
+  '24': t('Entertainment'), //
+  '25': t('News & Politics'), '26': t('Howto & Style'), '27': t('Education'), '28': t('Science & Technology'), //
+  '29': t('Nonprofits & Activism'),
 };
 
 class PhoneDetails {
@@ -80,7 +89,7 @@ class PhoneDetails {
       case 'details.categories':
         return {'categories': await _search(place, '${data['query'] ?? ''}')};
     }
-    throw SignInProblem('Not on the phone: $action');
+    throw SignInProblem(t('Not on the phone: {0}', [action]));
   }
 
   /// Watching now on a Twitch channel (Helix Get Streams, with the phone's own Twitch sign-in); null when the phone
@@ -106,7 +115,7 @@ class PhoneDetails {
     final kept = _tokens[place];
     if (kept != null && DateTime.now().isBefore(kept.$2)) return kept.$1;
     final refresh = setup.signInFor(place);
-    if (refresh == null) throw SignInProblem('Sign in to ${_name(place)} under Places first.');
+    if (refresh == null) throw SignInProblem(t('Sign in to {0} under Places first.', [_name(place)]));
     final token = await _signIn().access(place, refresh, rotated: (next) => setup.keepSignIn(place, next));
     _tokens[place] = (token, DateTime.now().add(const Duration(minutes: 30)));
     return token;
@@ -134,13 +143,15 @@ class PhoneDetails {
     if (status == 401 || status == 403) {
       _tokens.remove(place);
       throw SignInProblem(
-        '${_name(place)} needs one more permission to change these. Tap ${_name(place)} under Places, '
-        'Sign In again and allow it.',
+        t('{0} needs one more permission to change these. Tap {1} under Places, Sign In again and allow it.', [
+          _name(place),
+          _name(place),
+        ]),
       );
     }
     if (status >= 300) {
       final e = r['message'] ?? r['error'] ?? 'error $status';
-      throw SignInProblem('${_name(place)} said: $e');
+      throw SignInProblem(t('{0} said: {1}', [_name(place), e]));
     }
     return r;
   }
@@ -149,14 +160,14 @@ class PhoneDetails {
     if (_twitchId != null) return _twitchId!;
     final me = ((await _call('twitch', 'GET', '$_helix/users'))['data'] as List?)?.whereType<Map>().firstOrNull;
     final id = '${me?['id'] ?? ''}';
-    if (id.isEmpty) throw SignInProblem("Twitch didn't return your account.");
+    if (id.isEmpty) throw SignInProblem(t("Twitch didn't return your account."));
     return _twitchId = id;
   }
 
   Future<Map> _kickChannel() async {
     final r = await _call('kick', 'GET', '$_kick/channels');
     final c = (r['data'] as List?)?.whereType<Map>().firstOrNull;
-    if (c == null) throw SignInProblem("Kick didn't return your channel.");
+    if (c == null) throw SignInProblem(t("Kick didn't return your channel."));
     return c;
   }
 

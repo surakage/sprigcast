@@ -263,7 +263,7 @@ class PlaceDialog(CardDialog):
         for output in self.page.outputs:
             if output.id in self.page._unpicked:
                 continue
-            action = menu.addAction(QIcon(platform_logos.mark(output.service or "custom", 18, 2.0)),
+            action = menu.addAction(platform_logos.icon(output.service or "custom", 18, "RT"),
                                     self.page._card_text(output).split("\n")[0])
             action.setCheckable(True)
             action.setChecked(current is not None and output.id == current.id)

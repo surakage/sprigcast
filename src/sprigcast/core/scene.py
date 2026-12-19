@@ -450,6 +450,11 @@ class Output(BaseModel):
     # VOD-safe (the same less every sound kept out of VODs: Audio > a sound's VOD-safe switch, music by default),
     # so YouTube's live Content ID never hears the show while Twitch live does.
     audio: Literal["stream", "vod"] = "stream"
+    # What Optimize lowered this place from, so it can give it back when fewer places are on or the upload tested
+    # higher (Zoosie, build 15: cut from 1080p60 6000 to 2400 for four places, then streamed to two, never raised):
+    # {"was": [width, height, fps, kbps] as you had it, "set": the same, as Optimize left it}. Changed by hand
+    # since (not "set" any more): forgotten.
+    optimize_cut: dict | None = None
 
 
 class EncoderSettings(BaseModel):
@@ -725,6 +730,32 @@ def _settings_size(kind: str, settings: dict) -> tuple[int, int] | None:
     except (TypeError, ValueError):
         return None
     return (w, h) if kind in ("browser", "color") and w > 0 and h > 0 else None
+
+
+def _hugged_edge(at: float, scale: float, canvas_len: int, sprig_len: int, lo0: int, hi0: int, lo1: int,
+                 hi1: int) -> float:
+    """Where a hugged plugin sprig's place goes along one side (x or y) when its crop changes from (lo0, hi0) to
+    (lo1, hi1), in sprig pixels. A card that only moved in its sprig moves on the canvas too. A card that grew or
+    shrank keeps the edge nearest where it shows on the canvas: one on the left keeps its left edge, one on the right
+    its right edge, one in the middle its centre (and stays on the canvas). Before, the place followed where the card
+    sat in its sprig: Chat Word Counter sits in the top right of its own sprig, so when T Plugins first drew it 56 px
+    wider, a card the user had put on the left moved from x 320 to 198 (Maple, builds 16 and 18)."""
+    old_len, new_len = sprig_len - lo0 - hi0, sprig_len - lo1 - hi1
+    if old_len == new_len or canvas_len <= 0:
+        return at + (lo1 - lo0) * scale
+    grow = (new_len - old_len) * scale
+    middle = at + old_len * scale / 2
+    if middle < canvas_len / 3:
+        moved = at
+    elif middle > canvas_len * 2 / 3:
+        moved = at - grow
+    else:
+        moved = at - grow / 2
+    if moved + new_len * scale > canvas_len and moved > 0:  # never past the canvas's right (or bottom) edge...
+        moved = max(0.0, canvas_len - new_len * scale)
+    if moved < 0 <= at:  # ...nor past its left (or top) one, if it wasn't already
+        moved = 0.0
+    return moved
 
 
 def _keeps_card_put(cls) -> bool:
@@ -1577,6 +1608,30 @@ class SceneCollection(BaseModel):
                  if p is not None]
         return next((p for p in parts if p.name == show.name), parts[0] if parts else None)
 
+    def own_sprig_of(self, show: Scene) -> Scene | None:
+        """(user 2026-12-16 "things feel redundant") The sprig that is this bloom's own: named after the bloom (or
+        its main twin) and shown by no other bloom family. Build can show it as the bloom itself, and renaming the
+        bloom renames it. None for a bloom showing only shared sprigs."""
+        family = self.linked_with(show.id)
+        root = next((b for b in family if b.linked_to is None), family[0])
+        part = self.bloom_sprig(root)
+        if part is None or part.name not in {b.name for b in family}:
+            return None
+        ids = {b.id for b in family}
+        if any(user.id not in ids for user in self.part_uses(part.id)):
+            return None
+        return part
+
+    def own_sprigs(self) -> dict[str, str]:
+        """Every bloom's own sprig: sprig id -> the bloom (main twin) it belongs to."""
+        found: dict[str, str] = {}
+        for bloom in self.scenes:
+            if bloom.kind == "show" and bloom.linked_to is None:
+                part = self.own_sprig_of(bloom)
+                if part is not None:
+                    found.setdefault(part.id, bloom.id)
+        return found
+
     def leaf_sprig(self, show: Scene) -> Scene | None:
         """The sprig a leaf added to a bloom goes in: the one named after it, else its top one that isn't a plugin's
         own sprig. None: the bloom needs a sprig of its own. A bloom holding only plugin sprigs put a new camera
@@ -1768,8 +1823,11 @@ class SceneCollection(BaseModel):
                     crop = self.hug_crop(part, scene.canvas, sizes)
                     if crop is None or crop == last or item.rotation or item.bounded:
                         continue
-                    item.x += (crop[0] - last[0]) * item.scale
-                    item.y += (crop[1] - last[1]) * item.sy
+                    canvas, inside = self.canvas(scene.canvas), self.canvas(self.shape_for(part, scene.canvas).canvas)
+                    item.x = _hugged_edge(item.x, item.scale, canvas.width, inside.width, last[0], last[2], crop[0],
+                                          crop[2])
+                    item.y = _hugged_edge(item.y, item.sy, canvas.height, inside.height, last[1], last[3], crop[1],
+                                          crop[3])
                     item.crop = crop
                     config.settings = {**config.settings, HUG: list(crop)}
                     changed = True
@@ -1869,6 +1927,13 @@ class SceneCollection(BaseModel):
                             where = "left" if middle < canvas.width / 3 else "right" if middle > canvas.width * 2 / 3 \
                                 else "center"
                         shift = grow if where == "right" else grow / 2 if where == "center" else 0.0
+                        if box is None:
+                            # a card in a corner sprig (no card_box) moves only when its new width would take it
+                            # past the canvas's right edge: showing T Plugins re-measured Chat Word Counter and moved
+                            # a saved card from x 320 to 198 (Maple, build 16)
+                            over = item.x + new_w * item.scale - canvas.width
+                            shift = max(shift, over) if over > 0.5 else 0.0
+                            shift = min(shift, max(0.0, item.x))  # never past its left edge
                         if shift:
                             item.x -= shift
                             moved = True
@@ -2030,7 +2095,7 @@ class SceneCollection(BaseModel):
         if whole:
             return spot
         gx, gy = left + spot.x, top + spot.y  # on the canvas, then in the sprig's own units
-        return SceneItem(source=source_id, scale=spot.scale / k, x=(gx - vx) / k, y=(gy - vy) / k)
+        return SceneItem(source=source_id, scale=spot.scale / k, x=(gx - vx) / k, y=(gy - vy) / k, crop=spot.crop)
 
     def starting_place(self, item: SceneItem, kind: str, layout: Scene) -> None:
         """Give an item that's about to go into this layout the place and size the + menu gives it, for things
@@ -2051,7 +2116,14 @@ class SceneCollection(BaseModel):
             taken = self.overlay_boxes(layout, layout.canvas) + self.plugin_boxes(layout) if corner else []
             spot = self.readable_place(tuple(size), corner, getattr(cls, "own_sprig_height", None),
                                        getattr(cls, "own_sprig_band", None), layout, item.source, taken)
-            item.x, item.y, item.scale, item.scale_y = spot.x, spot.y, spot.scale, None
+            item.x, item.y, item.scale, item.scale_y, item.crop = spot.x, spot.y, spot.scale, None, spot.crop
+        elif kind == "chat":  # (Maple, build 16: item.add chat sat at 0, 0) in the corner + Add gives it
+            k, vx, vy, left, top, width, height = self.view_region(layout)
+            k = max(k, 0.01)
+            tall = canvas.height > canvas.width
+            self._chat_start_size(item.source, canvas)
+            item.x = round((left + width * (0.1 if tall else 0.72) - vx) / k, 2)
+            item.y = round((top + height * (0.55 if tall else 0.3) - vy) / k, 2)
         elif getattr(cls, "sharp", False):  # text: the same share of the canvas, however big the sprig shows
             k, vx, vy, left, top, width, height = self.view_region(layout)
             k = max(k, 0.01)
@@ -2072,6 +2144,24 @@ class SceneCollection(BaseModel):
                 _k, _vx, _vy, _left, _top, width, height = self.view_region(layout)
                 if size[0] > width + 0.5 or size[1] > height + 0.5:
                     self.fit_start(item, layout, size, None)
+
+    def _chat_start_size(self, source_id: str, canvas: Canvas) -> None:
+        """A chat added another way than + Add (the Control API's item.add) gets the box + Add gives it for its
+        canvas's shape: a wide, short strip with bigger words on a tall canvas, a tall column on a wide one. Only
+        while it still has the chat's own start size and isn't placed anywhere yet: one source has one box, so the
+        first canvas it goes on decides (Maple, build 18: API chat on Vertical stayed 480 x 640, not a strip)."""
+        config = next((s for s in self.sources if s.id == source_id), None)
+        if config is None or any(i.source == source_id for sc in self.scenes for i in sc.items):
+            return
+        if (int(config.settings.get("width", 480) or 480), int(config.settings.get("height", 640) or 640)) != (480, 640):
+            return  # sized by whoever added it
+        if canvas.height > canvas.width:  # (as MainWindow._add_chat)
+            box = dict(width=round(canvas.width * 0.8), height=round(canvas.height * 0.3), size=round(canvas.width / 27))
+        else:
+            box = dict(width=round(canvas.width * 0.25), height=round(canvas.height * 0.6), size=round(canvas.height / 40))
+        if "size" in config.settings and int(config.settings.get("size") or 26) != 26:
+            box.pop("size")  # words sized by whoever added it
+        config.settings = {**config.settings, **box}
 
     def fit_start(self, item: SceneItem, layout: Scene, size: tuple[float, float], share: float | None) -> None:
         """Size and centre a new item in what its layout covers of the canvas: share of it (1.0 fills it, shape
@@ -2558,6 +2648,15 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
         if part:
             scale = min(scale, PART_CORNER_H * canvas.height / size[1])
         under = canvas.height * PORTRAIT_BOTTOM if portrait else 0.0  # above a phone app's buttons
+        if portrait:
+            # As tall as on a landscape canvas with the same short side, its right end cut off at the canvas edge
+            # (it scrolls in from there): squeezed into the width, a 1920-wide bar was 32 px tall on a 1080x1920
+            # canvas, its words half the size they are on the horizontal one (user 2026-12-17 vertical sweep).
+            scale = room * 16 / 9 / size[0]
+            cut = max(0, math.floor(size[0] - canvas.width / scale))
+            spot = placed(scale, 0.0, canvas.height - under - size[1] * scale)
+            spot.crop = (0, 0, cut, 0)
+            return spot
         return placed(scale, (canvas.width - size[0] * scale) / 2, canvas.height - under - size[1] * scale)
 
     if "center" in corner:  # a wide band across the middle (captions): most of the width

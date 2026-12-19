@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from sprigcast.core.scene import EncoderSettings, SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import machine_words, tr
 
 log = logging.getLogger(__name__)
 
@@ -522,7 +522,7 @@ def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
         short = 720
         if busy >= BUSY_PC:
             fps = 30
-        why.append(f"this PC is already {busy:.0f}% busy")
+        why.append(machine_words(f"this PC is already {busy:.0f}% busy"))
     gpu = p.extra.get(GPU_BUSY)
     if gpu is not None and gpu >= SOME_BUSY_GPU:
         short = 720
@@ -698,8 +698,8 @@ def network_trouble(streamers, started: float) -> list[str]:
                         + (f", first at {first}" if first else ""))
         if pilot is not None and getattr(pilot, "pc_busy", 0):
             when = ", ".join(at(t) for t in getattr(pilot, "pc_busy_at", [])[:3])
-            bits.append("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
-                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize")
+            bits.append(machine_words("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
+                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize"))
         if bits:
             lines.append(f"{getattr(st, 'name', '?')}: " + "; ".join(bits))
     return lines
@@ -888,7 +888,7 @@ def upload_note(p: PcProfile, c: SceneCollection) -> str:
         return ""
     video = int(upload * UPLOAD_SHARE)
     t = pc_target(p, _encodes(p, c), c)
-    text = f"Your upload ({upload / 1000:.1f} Mbps) is the limit, not your PC: it safely carries about {video} kbps"
+    text = machine_words(f"Your upload ({upload / 1000:.1f} Mbps) is the limit, not your PC: it safely carries about {video} kbps")
     if places == 1:
         return text + "."
     text += f", shared by {places} places."
@@ -940,7 +940,17 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
         # pick only lowers those. The user runs every place at 720p60 4500 kbps beside TikTok LIVE Studio, and
         # Optimize raised YouTube's vertical to 1080x1920 9000 kbps (build 35, row 212). A note says what it could
         # carry instead.
-        if not p.extra.get(QUALITY) and (min(new_size) > min(now_size) or kbps > o.bitrate_kbps):
+        was = _cut_from(o, now_size, now_fps)  # what Optimize lowered it from, if it's still as Optimize left it
+        if was is not None:
+            # it may come back up to what you had (fewer places on, a faster upload test) but never past it
+            cap_size, cap_kbps = (was[0], was[1]), was[3]
+            if min(new_size) > min(cap_size):
+                size, new_size = (None if cap_size == (canvas.width, canvas.height) else cap_size), cap_size
+            if kbps > cap_kbps:
+                p.extra.setdefault(HELD, []).append(f"{name} could go up to {_size_text(new_size)}, {fps} fps, "
+                                                    f"{kbps} kbps")
+                kbps = cap_kbps
+        elif not p.extra.get(QUALITY) and (min(new_size) > min(now_size) or kbps > o.bitrate_kbps):
             p.extra.setdefault(HELD, []).append(f"{name} could go up to {_size_text(new_size)}, {fps} fps, {kbps} kbps")
             if min(new_size) > min(now_size):
                 size, new_size = o.size, now_size
@@ -948,15 +958,35 @@ def stream_rule(p: PcProfile, c: SceneCollection) -> list[Change]:
         if (now_size, now_fps, o.bitrate_kbps) == (new_size, fps, kbps) and o.auto_bitrate:
             continue
 
-        def apply(o=o, size=size, fps=fps, kbps=kbps):
+        def apply(o=o, size=size, fps=fps, kbps=kbps, now=(*now_size, now_fps, o.bitrate_kbps), new=(*new_size, fps, kbps),
+                  was=was):
             o.size, o.bitrate_kbps, o.auto_bitrate = size, kbps, True
             # Always the place's own: "same as the canvas" drifted when the canvas change queued with it was
             # lost or another garden opened, 720p at 60 fps on 2600 kbps (PC, 2026-11-19). Never above the canvas.
             o.fps = fps
+            _note_cut(o, list(was) if was is not None else list(now), list(new))
 
         changes.append(Change("Stream", f"{name}: {_size_text(new_size)}, {fps} fps, {kbps} kbps",
                               f"{_size_text(now_size)}, {now_fps} fps, {o.bitrate_kbps} kbps", apply))
     return changes
+
+
+def _cut_from(o, now_size, now_fps) -> tuple | None:
+    """(width, height, fps, kbps) Optimize lowered this place from, while it's still as Optimize left it."""
+    cut = o.optimize_cut or {}
+    try:
+        was, left = [int(v) for v in cut["was"]], [int(v) for v in cut["set"]]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if left != [*now_size, now_fps, o.bitrate_kbps]:
+        return None  # changed by hand since: yours now
+    return tuple(was)
+
+
+def _note_cut(o, was: list, new: list) -> None:
+    """Remember what Optimize lowered a place from (optimize_cut), or forget it once it's back there."""
+    lower = min(new[:2]) < min(was[:2]) or new[2] < was[2] or new[3] < was[3]
+    o.optimize_cut = {"was": was, "set": new} if lower else None
 
 
 def _canvas_needs(p: PcProfile, c: SceneCollection, canvas) -> int | None:
@@ -1146,11 +1176,11 @@ def headline(p: PcProfile, c: SceneCollection) -> str:
     short, fps = recommended_step(p, c)
     what = f"{short}p at {fps} fps on {codec_short(p.used_codec)}"
     if p.weak_reasons:
-        return f"This PC is on the light side ({', '.join(p.weak_reasons)}). Best fit: {what}."
+        return machine_words(f"This PC is on the light side ({', '.join(p.weak_reasons)}). Best fit: {what}.")
     busy = measured_limits(p)[2]
     if busy:
         return f"Right now {' and '.join(busy)}. Best fit: {what}."
-    return f"This PC can handle {what}."
+    return machine_words(f"This PC can handle {what}.")
 
 
 def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = None) -> Plan:
@@ -1179,9 +1209,33 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
     recommended = recommended_step(p, c)
     quality = tuple(p.extra.get(QUALITY) or recommended)
     if LADDER.index(quality) < LADDER.index(recommended):
-        notes.insert(0, "That's more than this PC or upload suits: watch for dropped frames.")
+        notes.insert(0, machine_words("That's more than this PC or upload suits: watch for dropped frames."))
     return Plan(headline(p, c), changes, notes, quality, recommended, site_limits(p, c, quality),
                 target(p, _encodes(p, c), c).step)
+
+
+def needed_kbps(short: int, fps: int) -> int:
+    """The bitrate a picture this size and frame rate needs to look clean (STEP_KBPS, by its nearest step)."""
+    rung = 1080 if short >= 1000 else 720 if short >= 700 else 480
+    fps = 60 if fps > 40 else 30
+    return STEP_KBPS.get((rung, fps)) or STEP_KBPS[(480, 30)] * (2 if fps == 60 else 1)
+
+
+TOO_LITTLE = 0.65  # under this share of needed_kbps a stream looks blurry whenever the picture moves
+
+
+def bitrate_too_low(short: int, fps: int, kbps: int) -> bool:
+    """Whether a stream this size and frame rate is set to too little to look sharp (Zoosie, build 15: Twitch at
+    1080p60 on 2,400 kbps after Optimize split the upload four ways; viewers saw it fuzzy)."""
+    return kbps < TOO_LITTLE * needed_kbps(short, fps)
+
+
+def fits_kbps(kbps: float) -> tuple[int, int]:
+    """The best step a bitrate carries cleanly."""
+    for step in LADDER:
+        if STEP_KBPS[step] * TOO_LITTLE <= kbps:
+            return step
+    return LADDER[-1]
 
 
 def step_text(step: tuple[int, int]) -> str:

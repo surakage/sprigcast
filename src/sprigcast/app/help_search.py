@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from sprigcast.core.lang import machine_words
+
 SITE = "https://sprigcast.slothbloom.com/guide/"
 _HERE = Path(__file__).resolve().parent
 
@@ -55,6 +57,32 @@ def _front(text: str) -> tuple[dict[str, str], str]:
     return head, text[end + 4:].lstrip("\n")
 
 
+SYSTEMS = {"win32": "Windows", "darwin": "Mac"}
+
+
+def own_system_first(body: str, platform: str | None = None) -> str:
+    """A list with one line per system ("- **Windows:** ...", "- **Mac:** ...", "- **Linux:** ...") with this
+    system's line first (Lichen, build 19 Ubuntu: Getting started led with the Windows .exe steps)."""
+    import sys
+
+    own = SYSTEMS.get(platform or sys.platform, "Linux")
+    lines = body.split("\n")
+    marks = tuple(f"- **{name}:**" for name in ("Windows", "Mac", "Linux"))
+    i = 0
+    while i < len(lines):
+        if lines[i].startswith(marks):
+            j = i
+            while j < len(lines) and lines[j].startswith(marks):
+                j += 1
+            block = lines[i:j]
+            block.sort(key=lambda line: not line.startswith(f"- **{own}:**"))  # stable: the rest keep their order
+            lines[i:j] = block
+            i = j
+        else:
+            i += 1
+    return "\n".join(lines)
+
+
 def load(folder: Path | None = None) -> list[Page]:
     """Every help page, in the guide's order."""
     folder = folder or help_folder()
@@ -65,6 +93,8 @@ def load(folder: Path | None = None) -> list[Page]:
         if path.stem.lower() == "readme":
             continue
         head, body = _front(path.read_text(encoding="utf-8"))
+        body = machine_words(own_system_first(body), keys=False)  # (pages name ⌘ keys themselves)  # (user 2026-12-18) this system's steps and words
+        head["summary"] = machine_words(head.get("summary", ""))
         try:
             order = int(head.get("order") or 99)
         except ValueError:

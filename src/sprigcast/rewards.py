@@ -37,6 +37,18 @@ THUMB = 112  # the thumbnail kept, in pixels (Twitch's biggest icon size)
 
 
 LAST: dict[str, list] = {}  # platform -> the list last read (list_rewards keeps it)
+LAST_FOR: dict[str, str] = {}  # platform -> the signed-in account that list belongs to (Twitch: its login)
+
+
+def _signed_in(platform: str) -> str:
+    if platform != "twitch":
+        return platform
+    try:
+        from sprigcast.output import twitch_auth
+
+        return str(twitch_auth.remembered_login() or "")
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 class RewardError(Exception):
@@ -264,11 +276,13 @@ def check(r: Reward, others: list[Reward]) -> str:
 
 def list_rewards(platform: str) -> list[Reward]:
     """Every reward on that channel, ours marked, with the thumbnails kept here. Worker thread."""
+    account = _signed_in(platform)
     found = _twitch_list() if platform == "twitch" else _kick_list() if platform == "kick" else []
     for r in found:
         r.thumbnail = str(thumbnail_path(r.platform, r.id) or "")
     found = sorted(found, key=lambda r: (not r.ours, r.cost, r.title.lower()))
     LAST[platform] = found
+    LAST_FOR[platform] = account
     return found
 
 
@@ -285,6 +299,8 @@ def save(r: Reward, others: list[Reward] | None = None) -> Reward:
         raise RewardError(problem)
     saved = _twitch_save(r) if r.platform == "twitch" else _kick_save(r)
     saved.thumbnail = str(thumbnail_path(saved.platform, saved.id) or "")
+    if saved.id and LAST_FOR.get(saved.platform) == _signed_in(saved.platform):  # the list knows it at once
+        LAST[saved.platform] = [*(x for x in LAST.get(saved.platform, []) if x.id != saved.id), saved]
     log.info("rewards: %s %s reward saved", "changed" if r.id else "made", r.platform)
     return saved
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
@@ -143,16 +144,26 @@ def show_samples_setting() -> bool:
     return str(QSettings().value(SAMPLES_KEY, True)).lower() in ("true", "1")
 
 
+_OPEN: weakref.WeakSet = weakref.WeakSet()  # every Preview made, gone with it
+
+
 def set_show_samples(on: bool) -> None:
     """Remember it and redraw every canvas open now."""
+    import shiboken6
     from PySide6.QtCore import QSettings
-    from PySide6.QtWidgets import QApplication
 
     QSettings().setValue(SAMPLES_KEY, bool(on))
-    for widget in QApplication.allWidgets():
-        if isinstance(widget, Preview) and widget.show_samples != bool(on):
-            widget.show_samples = bool(on)
-            widget.update()
+    # Its own list, not QApplication.allWidgets(): walking every widget made Python wrappers for ones being torn
+    # down and crashed (CI segfault in test_updates.py, 2026-12-19); this is also lighter
+    for widget in list(_OPEN):
+        if not shiboken6.isValid(widget):
+            continue
+        try:
+            if widget.show_samples != bool(on):
+                widget.show_samples = bool(on)
+                widget.update()
+        except RuntimeError:  # deleted under us
+            continue
 
 
 class Preview(QWidget):
@@ -174,9 +185,11 @@ class Preview(QWidget):
     zoom_changed = Signal()  # the zoom or the widget's size changed (Build's top-bar % follows it)
     # canvas id, what: the leaf quick bar was clicked: "fit", "fill", "center", "lock" or "align:<side>"
     quick_action = Signal(str, str)
+    hint_clicked = Signal(str)  # the empty card's button (Start From Horizontal): this canvas's id
 
     def __init__(self, canvas_id: str, title: str, aspect: tuple[int, int], parent: QWidget | None = None):
         super().__init__(parent)
+        _OPEN.add(self)
         self.canvas_id = canvas_id
         self.title = title
         self.subtitle = ""
@@ -223,6 +236,8 @@ class Preview(QWidget):
         self._inner_image: QImage | None = None
         self.empty_text = "Waiting for the renderer…"  # shown until the first frame arrives
         self.hint: tuple[str, str] | None = None  # an empty bloom or sprig: a title and a line, in a card
+        self.hint_button: str | None = None  # and a button on it (an empty canvas whose other canvas has leaves)
+        self._hint_button_rect: QRectF | None = None
         self.safe_zones = "Off"  # see safe_zones.CHOICES; only portrait canvases draw them
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
         self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
@@ -608,11 +623,14 @@ class Preview(QWidget):
 
     def _paint_hint(self, p: QPainter, rect: QRectF) -> None:
         """A friendly card in the middle of an empty bloom or sprig, instead of a bare checkerboard."""
-        if self.hint is None or self.twin or self.inner is not None or rect.width() < 220:
+        # a tall canvas can be narrower than the card: the card may stand over its sides (it's the editor's own note)
+        room = max(rect.width(), min(self.width() - 24, 340.0) if self.hint_button else rect.width())
+        if self.hint is None or self.twin or self.inner is not None or room < 220:
             return
         from sprigcast.app import icons
 
         title, line = self.hint
+        button = self.hint_button
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         big = QFont(self.font())
@@ -620,9 +638,13 @@ class Preview(QWidget):
         big.setWeight(QFont.Weight.DemiBold)
         small = QFont(self.font())
         small.setPixelSize(12)
-        width = min(rect.width() - 40, max(QFontMetrics(big).horizontalAdvance(title),
-                                           QFontMetrics(small).horizontalAdvance(line)) + 56)
-        card = QRectF(0, 0, width, 112)
+        strong = QFont(self.font())
+        strong.setPixelSize(13)
+        strong.setWeight(QFont.Weight.Bold)
+        button_w = QFontMetrics(strong).horizontalAdvance(button) + 36 if button else 0
+        width = min(room - 40, max(QFontMetrics(big).horizontalAdvance(title),
+                                           QFontMetrics(small).horizontalAdvance(line), button_w) + 56)
+        card = QRectF(0, 0, width, 156 if button else 112)
         card.moveCenter(rect.center())
         p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
         p.setBrush(QColor(theme.PANEL))
@@ -635,6 +657,17 @@ class Preview(QWidget):
         p.setPen(QColor(theme.MUTED))
         p.drawText(QRectF(card.x() + 12, card.y() + 70, card.width() - 24, 22), Qt.AlignmentFlag.AlignCenter,
                    QFontMetrics(small).elidedText(line, Qt.TextElideMode.ElideRight, int(card.width() - 24)))
+        self._hint_button_rect = None
+        if button:
+            pill = QRectF(0, 0, min(button_w, card.width() - 24), 32)
+            pill.moveCenter(QPointF(card.center().x(), card.y() + 116))
+            p.setPen(QPen(QColor(theme.shade(theme.PEARL, -0.3)), 1))
+            p.setBrush(QColor(theme.PEARL))
+            p.drawRoundedRect(pill, 16, 16)
+            p.setFont(strong)
+            p.setPen(QColor(theme.PEARL_INK))
+            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, button)
+            self._hint_button_rect = pill
         p.restore()
 
     def _paint_empty_pages(self, p: QPainter) -> None:
@@ -693,7 +726,10 @@ class Preview(QWidget):
             # only the picked one's anywhere.
             in_sprig = self.scene.kind == "part"
             sample = (self.show_samples and in_sprig) or index == self.selected_index
-            if status == "idle" or (item.visible and item.source in self.idle_ids):
+            # (or one the engine hasn't opened, so it has no status: the window painted its sample all the same;
+            # Break & End Guard's sprig opened from the Sprigs list stayed empty on Horizontal, Dew build 18)
+            if status == "idle" or (item.visible and (item.source in self.idle_ids
+                                                      or (status is None and item.source in self.samples))):
                 if sample:
                     self._paint_sample(p, item)
                 continue
@@ -731,10 +767,20 @@ class Preview(QWidget):
                                tr("Web Pages · {value}×{value2}\nAdd a link in Sources", value=size[0], value2=size[1]))
             p.restore()
 
+    def _sample_size(self, source_id: str) -> tuple[int, int] | None:
+        """A leaf's size from the engine, else its sample picture's: a leaf the engine hasn't opened has none."""
+        size = self.sizes.get(source_id)
+        if size and size[0] and size[1]:
+            return size
+        picture = self.samples.get(source_id, (None, ""))[0]
+        if picture is not None and hasattr(picture, "width") and picture.width() and picture.height():
+            return picture.width(), picture.height()
+        return None
+
     def _paint_sample(self, p: QPainter, item) -> None:
         """A plugin with nothing to show right now (no break due, no song): its sample where it sits, a little faded,
         a dashed edge and a "Sample" chip, so it can be moved and sized. Only here in the editor."""
-        size = self.sizes.get(item.source)
+        size = self._sample_size(item.source)
         quad = item.quad(size) if size and size[0] and size[1] else None
         if not quad:
             return
@@ -770,7 +816,7 @@ class Preview(QWidget):
                 if depth < 8:  # (a sprig never holds itself: contains() refuses it; 8 is only a guard)
                     self._paint_sprig_samples(p, inner, to_canvas, outer, depth + 1)
                 continue
-            inner_size = self.sizes.get(inner.source)
+            inner_size = self._sample_size(inner.source)
             inner_quad = inner.quad(inner_size) if inner_size and inner_size[0] and inner_size[1] else None
             if not inner_quad or inner.source not in self.samples:
                 continue
@@ -1015,8 +1061,9 @@ class Preview(QWidget):
     def _paint_thirds(self, p: QPainter) -> None:
         """While dragging with thirds snapping on: the thirds lines, faint (where faces and text sit well)."""
         prefs = getattr(self, "_drag_prefs", None)
-        if self._drag is None or not prefs or not prefs.get("thirds"):
-            return
+        dragging = self._drag is not None and prefs and prefs.get("thirds")
+        if not dragging and not (getattr(self, "thirds_shown", False) and self.editable):
+            return  # (the Thirds Grid switch beside the zoom shows them while a leaf is picked, too)
         bw, bh = self._bounds()
         p.save()
         p.setPen(QPen(QColor(255, 255, 255, 70), 1, Qt.PenStyle.DotLine))
@@ -1108,7 +1155,18 @@ class Preview(QWidget):
         if not width or self.height() < height + 8:
             return None
         corners = [self.to_widget(x, y) for x, y in box]
-        return quick_bar.place(corners, width, height, QRectF(self.rect())), words
+        area = QRectF(self.rect())
+        if not quick_bar.clear(corners, height, area):
+            # no room above or below (a leaf as tall as a short canvas): icons only if that clears it, else folded
+            # into two rows beside the leaf, so the picked leaf and its handles stay in sight (Lichen, build 16)
+            small_w, small_h = quick_bar.small_size()
+            if words and quick_bar.clear(corners, small_h, area) and small_w + 8 <= self.width():
+                return quick_bar.place(corners, small_w, small_h, area), False
+            for with_words in ((True, False) if words else (False,)):
+                side = quick_bar.beside(corners, *quick_bar.block_size(with_words), area)
+                if side is not None:
+                    return side, with_words
+        return quick_bar.place(corners, width, height, area), words
 
     def _quick_at(self, pos: QPointF) -> str | None:
         """The quick bar's cell under pos ("bar" for the pill's edge between cells), or None."""
@@ -1218,6 +1276,10 @@ class Preview(QWidget):
         if self.twin:
             if event.button() == Qt.MouseButton.LeftButton:
                 self.swap_requested.emit(self.canvas_id)
+            return
+        hint = self._hint_button_rect if self.hint is not None and self.hint_button else None
+        if hint is not None and event.button() == Qt.MouseButton.LeftButton and hint.contains(event.position()):
+            self.hint_clicked.emit(self.canvas_id)
             return
         bar = self._zoom_bar_at(event.position()) if event.button() == Qt.MouseButton.LeftButton else None
         if bar is not None:

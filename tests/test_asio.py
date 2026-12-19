@@ -17,6 +17,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(asio, "available", lambda: True)
     monkeypatch.setattr(asio, "_channels", {})
     monkeypatch.setattr(asio, "_failed", {})
+    monkeypatch.setattr(asio, "_waits", {})
     monkeypatch.setattr(asio, "_loaded", False)
     saved: dict = {}
     monkeypatch.setattr(asio, "_read_saved", lambda: dict(saved))
@@ -63,6 +64,7 @@ def test_a_drivers_names_are_kept_so_a_later_run_doesnt_open_it(fake, monkeypatc
     assert set(kept) == {"Focusrite USB ASIO"}  # a driver that wouldn't open isn't kept
     monkeypatch.setattr(asio, "_channels", {})  # a new run
     monkeypatch.setattr(asio, "_failed", {})
+    monkeypatch.setattr(asio, "_waits", {})
     monkeypatch.setattr(asio, "_loaded", False)
     fake.clear()
     assert asio.inputs()[0] == "ASIO: Focusrite USB ASIO · In 1 (Analogue 1)"

@@ -50,3 +50,22 @@ def test_stacked_sample_cards_keep_their_chips_off_each_other(monkeypatch):
     for chip in placed:
         assert sum(chip.intersects(box) for box in boxes) == 0, (chip, boxes)
     assert not any(placed[i].intersects(placed[j]) for i in range(3) for j in range(i + 1, 3))
+
+
+def test_a_plugin_the_engine_never_opened_shows_its_sample_at_the_samples_size(monkeypatch):
+    """Dew, build 18: Break & End Guard's sprig opened from the Sprigs list stayed empty on Horizontal: the engine
+    hadn't opened it, so it had no status and no size, and the sample the window painted was never drawn."""
+    preview = Preview("main", "Main", (1920, 1080))
+    preview.show_samples = True
+    preview.show_title = False
+    preview.show_zoom_bar = False
+    preview.resize(960, 540)
+    preview.set_frame(bytes([0, 0, 0, 255]) * (960 * 540), 960, 540, (1920, 1080))
+    preview.scene = Scene(id="b", name="B", canvas="main", kind="part", items=[SceneItem(source="guard", x=40, y=40)])
+    preview.sizes, preview.statuses = {}, {}
+    preview.samples = {"guard": (_grey(400, 200), "Break & End Guard")}
+    drawn = []
+    monkeypatch.setattr(Preview, "_paint_sample_in", lambda self, p, sid, shape, clip=None: drawn.append(
+        (sid, round(shape.boundingRect().width()))))
+    preview.grab()
+    assert [sid for sid, _ in drawn] == ["guard"] and 180 <= drawn[0][1] <= 210  # 400 canvas px, about half

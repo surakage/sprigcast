@@ -67,6 +67,24 @@ def parse_ps(text: str) -> list[Running]:
     return out
 
 
+def run_light(args: list[str], **kw):
+    """subprocess.run without forking SprigCast's big process: posix_spawn (vfork on Linux, a syscall on a Mac).
+    Each fork copied the page tables of the whole app with the frame thread frozen meanwhile, and ioreg every 3 s
+    put a late frame on the Mac after every run, worse as memory grew (Maple, build 18: all 28 late frames in 60 s
+    came right after one). CPython spawns only with close_fds off and a path with a folder in it; Python's own
+    files aren't inherited anyway (PEP 446). Windows has no fork: as it was."""
+    import shutil
+    import subprocess
+
+    if sys.platform != "win32" and not kw.get("cwd") and not kw.get("start_new_session"):
+        exe = args[0] if "/" in args[0] else shutil.which(args[0])
+        if exe:
+            args = [exe, *args[1:]]
+            kw.setdefault("close_fds", False)
+    check = kw.pop("check", False)
+    return subprocess.run(args, check=check, **kw)
+
+
 def _mac_snapshot() -> list[Running]:
     """A Mac: one `ps` run (about 20 ms, Python free meanwhile). psutil asks the system once per process with
     Python's lock held, and every App sound row's scan behind it froze the whole window for 3-4 s on the 2018
@@ -74,8 +92,7 @@ def _mac_snapshot() -> list[Running]:
     import subprocess
 
     try:
-        done = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,time=,comm="], capture_output=True, text=True,
-                              timeout=5)
+        done = run_light(["/bin/ps", "-axo", "pid=,ppid=,time=,comm="], capture_output=True, text=True, timeout=5)
     except (subprocess.SubprocessError, ValueError) as exc:
         raise OSError(f"ps failed: {exc}") from exc
     found = parse_ps(done.stdout)

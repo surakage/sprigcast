@@ -114,6 +114,11 @@ FEATURES = (
     "chat.modes",          # chat.modes.get / chat.modes.set / chat.clear; event chat.modes.changed (group "chat")
     "audio.split",         # audioSplit.get/set/toggle/setChannel/addApp/removeApp
     "leaf.record",         # leafRecord.list, leafRecord.set, leafRecord.sendSound
+    "build.quick",         # bloom.quickLayout, bloom.startFromCanvas, sprig.addToBlooms, sprig.copyForBloom, item.swap
+    "chatbot.saps",        # chatbot.saps, chatbot.sap
+    "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
+    "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
+    "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
     "phone.log",           # phone.log: the companion app's log lines kept with the PC's (reports, log sharing)
@@ -132,6 +137,7 @@ FEATURES = (
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
     "events.alert",        # event groups "alert" (follows, subs, cheers, raids, redemptions) and "chat" (by name)
+    "chat.send.tiktok",    # chat.send platform tiktok (through TikFinity, Tools → TikFinity → Send TikTok Chat), in "all"
 )
 
 
@@ -410,6 +416,14 @@ def _checked_settings(col, kind: str, settings: dict[str, Any]) -> dict[str, Any
     from sprigcast.core.source import source_class
 
     cls = source_class(kind)
+    if kind == "browser" and "sound" in settings:  # the web page card's Sound pick, as one setting (2026-12-16)
+        settings = dict(settings)
+        sound = settings.pop("sound")
+        if sound not in ("sprigcast", "speakers", "off"):
+            raise _bad("browser's sound must be sprigcast, speakers or off.", field="sound")
+        settings["mute"] = sound == "off"
+        if sound != "off":
+            settings["audio_to_mixer"] = sound == "sprigcast"
     for key, usual in (getattr(cls, "defaults", None) or {}).items():
         # A value of another type than the kind's own (a list for a number, nothing for text) made the source
         # fail every time it was drawn (sim PC 2026-11-28).
@@ -804,13 +818,16 @@ class NativeApi:
 
     # App --------------------------------------------------------------------------------
 
-    @action("app.info", "Version, API version, the shapes that are on, each canvas's size, event groups and features.")
+    @action("app.info", "Version, API version, the shapes that are on, each canvas's size, event groups, features, "
+            "and whether SprigCast itself is streaming or recording.")
     def app_info(self, data):
         return {"app": "SprigCast", "version": __version__, "build": build_label(), "api": API_VERSION, "preview": PREVIEW,
                 "shapes": [c.id for c in self.col.canvases if c.enabled],
                 "canvases": [{"id": c.id, "width": c.width, "height": c.height, "fps": c.fps, "enabled": c.enabled}
                              for c in self.col.canvases],
-                "events": list(EVENT_GROUPS + HIGH_VOLUME), "features": features()}
+                "events": list(EVENT_GROUPS + HIGH_VOLUME), "features": features(),
+                # SprigCast's own sending, never the channel being live from elsewhere (a phone, 2026-12-17)
+                "streaming": self.host.stream_status() is not None, "recording": self.host.record_status() is not None}
 
     @action("app.protocol", "The whole API described for programs: every action with typed fields (type, needed, "
             "default, range, words it takes), every event, error code, error reason and close code.")
@@ -1306,6 +1323,125 @@ class NativeApi:
             raise _missing(f"{holder.name!r} has no item {wanted!r}.", "item", wanted)
         self.host.commit("items")
 
+    # Faster setup in Build (2026-12-16): Quick Layout, Start From Other Canvas, a sprig into many blooms -----------
+    _LAYOUT_NAMES = {"camCorner": "cam_corner", "gameCam": "game_cam", "justChatting": "just_chatting"}  # noqa: RUF012
+
+    @action("bloom.quickLayout", "Lay a bloom (or sprig) out in one click, as Build's Quick Layout: its camera and its "
+            "game, screen or page put in a common place made for each canvas's shape. Everything else stays; "
+            "edit.undo puts it back.", layout="camCorner, gameCam or justChatting", bloom="?bloom to lay out",
+            sprig="?sprig to lay out", shape="?both (default), horizontal or vertical")
+    def bloom_quick_layout(self, data):
+        from sprigcast.core import quick_layouts
+
+        wanted = _get(data, "layout", str)
+        key = self._LAYOUT_NAMES.get(wanted, wanted)
+        if key not in {k for k, _label, _tip in quick_layouts.LAYOUTS}:
+            raise _bad("layout must be camCorner, gameCam or justChatting.", field="layout")
+        _holder, layouts = self._add_to(data)
+        kinds = {c.id: c.kind for c in self.col.sources}
+        sizes = dict(getattr(self.host, "source_sizes", dict)() or {})
+        moved = {}
+        for layout in layouts:
+            k, vx, vy, left, top, width, height = self.col.view_region(layout)
+            k = k or 1.0
+            area = ((left - vx) / k, (top - vy) / k, width / k, height / k)
+            moved[layout.canvas] = quick_layouts.arrange(layout, key, area, kinds, sizes)
+        if any(moved.values()):
+            self.host.commit("items")
+        return {"layout": wanted, "moved": moved}
+
+    @action("bloom.startFromCanvas", "Every leaf in one shape of a bloom (or sprig) takes its place from the other "
+            "canvas, scaled to fit: a draft to adjust (Build's Start From Other Canvas). edit.undo puts it back.",
+            shape="horizontal or vertical: the shape to change", bloom="?bloom", sprig="?sprig")
+    def bloom_start_from_canvas(self, data):
+        shape = _get(data, "shape", str)
+        if shape not in ("horizontal", "vertical"):
+            raise _bad("shape must be horizontal or vertical.", field="shape")
+        _holder, layouts = self._add_to(data)
+        sizes = dict(getattr(self.host, "source_sizes", dict)() or {})
+        done = 0
+        for layout in layouts:
+            others = [s for s in self.col.shapes(self.col.main_part(layout)) if s.canvas != layout.canvas] \
+                if layout.kind == "part" else self.col.linked_with(layout.id)[1:]
+            if others:
+                done += self.col.layout_from(layout, others[0], sizes)
+        if done:
+            self.host.commit("items")
+        return {"placed": done}
+
+    def _sprig_part(self, data) -> Scene:
+        return self.col.main_part(self._sprig(data))
+
+    @action("sprig.addToBlooms", "Put a sprig in several blooms at once (Build's Add to Blooms), each on every canvas "
+            "it has. A bloom that already shows it, or is inside it, is skipped.",
+            sprig="name or id", blooms="the blooms' names or ids")
+    def sprig_add_to_blooms(self, data):
+        part = self._sprig_part(data)
+        names = _get(data, "blooms", list)
+        if not names or not all(isinstance(n, str) for n in names):
+            raise _bad("blooms must be a list of bloom names.", field="blooms")
+        added, skipped = [], []
+        for name in names:
+            bloom = self._bloom({"bloom": name})
+            if bloom.linked_to:
+                bloom = next((s for s in self.col.scenes if s.id == bloom.linked_to), bloom)
+            put = False
+            for member in self.col.linked_with(bloom.id):
+                by_id = {c.id: c for c in self.col.sources}
+                if self.col.contains(part, member.id) or any(
+                        self.col.part_of(by_id[i.source]) is part for i in member.items if i.source in by_id):
+                    continue
+                config = SourceConfig(id=self.col.new_id("part-src"), kind=PART_KIND, name=part.name,
+                                      settings={"scene": part.id})
+                self.col.sources.append(config)
+                item = SceneItem(source=config.id)
+                member.items.append(item)
+                canvas = self.col.canvas(self.col.shape_for(part, member.canvas).canvas)
+                self.col.fit_start(item, member, (canvas.width, canvas.height), 1.0)
+                hug = getattr(self.host, "hug_placed", None)
+                if hug is not None:
+                    hug(config, part, member)
+                put = True
+            (added if put else skipped).append(bloom.name)
+        if added:
+            self.host.commit("scenes")
+        return {"sprig": part.name, "added": added, "skipped": skipped}
+
+    @action("sprig.copyForBloom", "Give one bloom (and its twins) its own copy of a sprig, so changing it there "
+            "leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's name and id.",
+            sprig="name or id", bloom="the bloom that gets the copy")
+    def sprig_copy_for_bloom(self, data):
+        part = self._sprig_part(data)
+        bloom = self._bloom(data)
+        if not any(s.kind == "show" and s.id in {m.id for m in self.col.linked_with(bloom.id)}
+                   for s in self.col.part_uses(part.id)):
+            raise ApiError("not_allowed", f"{bloom.name!r} doesn't show {part.name!r}.", reason="not_in_bloom")
+        copy = self.col.copy_sprig_for(part, bloom)
+        self.host.commit("scenes")
+        return {"sprig": copy.name, "sprigId": copy.id}
+
+    @action("item.swap", "Show another source in a leaf's place, keeping its place, size, turn and its own effects "
+            "(Build's Swap With). Both sources stay in the garden.", item="name or id", source="the source to show",
+            bloom="?bloom it's in", sprig="?sprig it's in", shape="?both (default), horizontal or vertical")
+    def item_swap(self, data):
+        _holder, items = self._items(data)
+        other = self._source(data, "source")
+        sizes = dict(getattr(self.host, "source_sizes", dict)() or {})
+        swapped = 0
+        for item in items:
+            if item.locked or item.source == other.id:
+                continue
+            size, old = sizes.get(other.id), sizes.get(item.source)
+            if size and old and size[0] and size[1] and old[0] and old[1] and not item.bounded:
+                shown_w = (old[0] - item.crop[0] - item.crop[2]) * item.scale  # the same width on screen
+                item.crop = (0, 0, 0, 0)
+                item.scale, item.scale_y = shown_w / size[0], None
+            item.source = other.id
+            swapped += 1
+        if swapped:
+            self.host.commit("items")
+        return {"source": other.name, "swapped": swapped}
+
     @action("sprigs.list", "Every sprig, its Live states and the state showing.")
     def sprigs_list(self, data):
         return {"sprigs": [{"id": p.id, "name": p.name, "state": p.state, "states": [s.name for s in p.states],
@@ -1651,7 +1787,7 @@ class NativeApi:
 
         name = _get(data, "name", str).strip()
         kind = _get(data, "kind", str)
-        settings = _get(data, "settings", dict, optional=True, default={})
+        settings = dict(_get(data, "settings", dict, optional=True, default={}))
         if not name:
             raise _bad("name is empty.")
         if kind == PART_KIND or kind not in known_kinds():
@@ -1659,11 +1795,34 @@ class NativeApi:
         if any(s.name == name for s in self.col.sources if s.kind != PART_KIND):
             raise ApiError("busy", f"There's already a source called {name!r}.", field="name", reason="already_exists")
         defaults = dict(getattr(source_class(kind), "defaults", None) or {})
+        recognized = self._smart_link(kind, settings)
         settings = _checked_settings(self.col, kind, settings)
         source = SourceConfig(id=self.col.new_source_id(kind), kind=kind, name=name, settings={**defaults, **settings})
         self.col.sources.append(source)
         self.host.commit("sources")
-        return {"id": source.id, "name": source.name, "kind": kind, "settings": dict(source.settings)}
+        out = {"id": source.id, "name": source.name, "kind": kind, "settings": dict(source.settings)}
+        if kind == "browser":
+            out["recognized"] = recognized
+        return out
+
+    def _smart_link(self, kind: str, settings: dict[str, Any]) -> dict[str, str] | None:
+        """(2026-12-16 smart links) A web page from a known service gets its usual size and sound, as the web page
+        card gives it, unless the app sent them. Says which page it took it for, or None."""
+        if kind != "browser" or not isinstance(settings.get("url"), str):
+            return None
+        from sprigcast.app.page_kinds import recognise
+
+        found = recognise(settings["url"])
+        if found is None:
+            return None
+        if "width" not in settings and "height" not in settings:
+            canvas = self.col.canvases[0] if self.col.canvases else None
+            size = found.size or ((canvas.width, canvas.height) if canvas is not None else None)
+            if size:
+                settings["width"], settings["height"] = int(size[0]), int(size[1])
+        if not {"sound", "mute", "audio_to_mixer"} & set(settings):
+            settings["sound"] = found.sound
+        return {"page": found.name, "service": found.service}
 
     @action("source.rotate", "Turn a source to an angle wherever it's shown (0: upright again).",
             source="name or id", degrees="clockwise, -3600 to 3600")
@@ -1679,6 +1838,37 @@ class NativeApi:
             item.rotation = degrees % 360
         self.host.commit("items")
         return {"source": source.name, "degrees": degrees % 360, "items": len(items)}
+
+    def _rename_scene(self, scene: Scene, name: str) -> None:
+        name = name.strip()
+        if not name:
+            raise _bad("name is empty.", field="name")
+        rename = getattr(self.host, "rename_scene", None)
+        if rename is not None:  # Build's own rename: twins and the bloom's own sprig follow (#1926)
+            rename(scene, name)
+            return
+        scene.name = name
+        self.host.commit("scenes")
+
+    @action("bloom.rename", "Give a bloom a new name, as renaming it in Build: its twins on the other canvases that "
+            "carried its name follow (\"Main (Vertical)\" becomes \"Stream (Vertical)\"), and so does its own sprig. "
+            "A name already taken gets a number. Answers the names it has now.", bloom="name or id", name="new name")
+    def bloom_rename(self, data):
+        bloom = self._bloom(data)
+        if bloom.linked_to:
+            bloom = next((s for s in self.col.scenes if s.id == bloom.linked_to), bloom)
+        self._rename_scene(bloom, _get(data, "name", str))
+        own = self.col.own_sprig_of(bloom)
+        return {"bloom": bloom.name, "bloomId": bloom.id,
+                "twins": [{"bloom": t.name, "bloomId": t.id} for t in self.col.linked_with(bloom.id)[1:]],
+                "sprig": own.name if own is not None else None}
+
+    @action("sprig.rename", "Give a sprig a new name, in every shape and every bloom it's in. A name already taken "
+            "gets a number.", sprig="name or id", name="new name")
+    def sprig_rename(self, data):
+        part = self.col.main_part(self._sprig(data))
+        self._rename_scene(part, _get(data, "name", str))
+        return {"sprig": part.name, "sprigId": part.id}
 
     @action("source.rename", "Give a source a new name.", source="name or id", name="new name")
     def source_rename(self, data):
@@ -1853,7 +2043,8 @@ class NativeApi:
     # waits for them off the window's thread (Later); a web link or a step list gets what SprigCast knows already.
 
     @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
-            text="what to say", platform="?twitch, youtube, kick or all (default all)",
+            text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
+            "Tools → TikFinity sends TikTok chat)",
             **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
     def chat_send(self, data):
         from sprigcast import chat_bot
@@ -1861,14 +2052,19 @@ class NativeApi:
         text = _get(data, "text", str).strip()
         if not text:
             raise _bad("text is empty.")
+        from sprigcast.chat import tikfinity_send
+
         platform = _get(data, "platform", str, optional=True, default="all")
-        if platform not in ("all", *chat_bot.PLACES):
-            raise _bad("platform must be one of all, twitch, youtube, kick.")
+        if platform not in ("all", *chat_bot.SAY_PLACES):
+            raise _bad("platform must be one of all, twitch, youtube, kick, tiktok.")
+        tiktok = tikfinity_send.ready()
+        if platform == "tiktok" and not tiktok:
+            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools → TikFinity to write in TikTok chat.")
         who = _get(data, "as", str, optional=True, default="me")
         if who not in ("me", "bot"):
             raise _bad("as must be one of me, bot.")
-        places = chat_bot.PLACES if platform == "all" else (platform,)
-        chat_bot.say(text, places, as_bot=who == "bot")
+        places = (*chat_bot.PLACES, *(("tiktok",) if tiktok else ())) if platform == "all" else (platform,)
+        chat_bot.say(text, places, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
         return {"sent": list(places)}
 
     def _phone_cameras(self) -> list[SourceConfig]:
@@ -2204,6 +2400,103 @@ class NativeApi:
         paused = chat_bot.set_timers_paused(_get(data, "paused", bool))
         send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
         return {"paused": paused}
+
+    @action("chatbot.unfollows", "Unfollows (Twitch only, private): who stopped following your Twitch channel and "
+            "when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on "
+            "or off, checkNow looks again within a second, forget clears one viewer's line (their id) or all.",
+            track="?true to track, false to stop", checkNow="?true to look again now",
+            forget="?a viewer id from unfollows, or all")
+    def chatbot_unfollows(self, data):
+        from sprigcast import chat_unfollows
+
+        track = _get(data, "track", bool, optional=True)
+        if track is not None:
+            chat_unfollows.set_on(track)
+        if _get(data, "checkNow", bool, optional=True):
+            chat_unfollows.check_now()
+        forget = _get(data, "forget", str, optional=True)
+        if forget:
+            chat_unfollows.forget(None if forget == "all" else forget)
+        return chat_unfollows.unfollows()
+
+    @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
+            "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
+            "stream before's).")
+    def chatbot_stats(self, data):
+        from sprigcast import chat_bot
+
+        return chat_bot.stats()
+
+    @action("chatbot.try", "Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, "
+            "starts no cooldown, counts nothing. Answers reply, does (what Also Does would do) and why there's no "
+            "reply. A reply with a Sap in it reads the site, at most 3 seconds.", text="the chat line, e.g. !uptime",
+            platform="?twitch (default), youtube or kick", who="?everyone (default), subscribers, vips or moderators",
+            user="?the name it's from")
+    def chatbot_try(self, data):
+        from sprigcast import chat_bot
+
+        who = _get(data, "who", str, optional=True, default="everyone")
+        if who not in chat_bot.TRY_BADGES:
+            raise _bad("who must be everyone, subscribers, vips or moderators.", field="who")
+        line = (_get(data, "text", str)[:500], _get(data, "platform", str, True, "twitch"), who,
+                _get(data, "user", str, True, "Moplet")[:40] or "Moplet")
+        if not self.later_ok:
+            return chat_bot.try_line(*line)
+        from sprigcast import chat_extras
+
+        # A Sap reads the web (up to 3 s), so a connected app's try runs on a helper, with the window things read here.
+        taken, on_air, deaths = chat_bot.plugin_words(), chat_extras.blooms_on_air(), chat_bot.deaths_now()
+        return Later(lambda: chat_bot.try_line(*line, taken=taken, on_air=on_air, deaths=deaths),
+                     lambda future: future.result())
+
+    @action("chatbot.raffle", "The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a "
+            "winner from them, which empties the raffle as !raffle does. Nothing is said in chat.",
+            draw="?true to pick a winner")
+    def chatbot_raffle(self, data):
+        import random
+
+        from sprigcast import chat_extras
+
+        draw = _get(data, "draw", bool, optional=True, default=False)
+        with chat_extras._LOCK:
+            entries = list(chat_extras.STREAM.entries.values())
+            if not draw:
+                return {"entries": len(entries)}
+            if not entries:
+                return {"entries": 0, "winner": None}
+            name, platform = random.choice(entries)
+            chat_extras.STREAM.entries.clear()
+        return {"entries": len(entries), "winner": {"user": name, "platform": platform}}
+
+    @action("chatbot.saps", "The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, style, "
+            "cacheS, hasKey and preset. Keys and links are never sent.")
+    def chatbot_saps(self, data):
+        from urllib.parse import urlsplit
+
+        from sprigcast import chat_bot
+
+        out = []
+        for sap in chat_bot.load().get("saps") or []:
+            out.append({"name": sap.get("name", ""), "site": urlsplit(str(sap.get("url", ""))).hostname or "",
+                        "style": sap.get("style", "plain"), "cacheS": sap.get("cache_s", 30),
+                        "hasKey": bool(sap.get("has_key")), "preset": sap.get("preset", "")})
+        return {"saps": out}
+
+    @action("chatbot.sap", "One Sap field's value as chat would show it, e.g. {sap: \"apex\", field: \"rp.gained\"}. "
+            "Answers the last value read at once (never waits on the site) and reads it again in the background "
+            "when it's old, so ask again for the newest.", sap="the Sap's name", field="?a field, e.g. rp or rp.high")
+    def chatbot_sap(self, data):
+        from sprigcast import chat_sap
+        from sprigcast.core import workers
+
+        name = _get(data, "sap", str).strip().lower()
+        field = _get(data, "field", str, optional=True, default="").strip()
+        if name not in chat_sap._saps():
+            raise _missing(f"No Sap called {name!r}. chatbot.saps lists them.", "sap", name)
+        template = "{sap:" + name + (f".{field}" if field else "") + "|}"
+        value = chat_sap.fill(template, lambda link: link, fetch=False)
+        workers.run(chat_sap.fill, template, lambda link: link, True, name="chatbot-sap")  # cached: no fetch if fresh
+        return {"sap": name, "field": field, "value": value}
 
     @action("chat.modes.get", "Chat modes where an app may set them (Twitch): slow (seconds, 0 off), followersOnly "
             "(minutes, -1 off), subsOnly, emoteOnly, shield. A place or key that's missing can't be set.")

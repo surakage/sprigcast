@@ -6,8 +6,12 @@ import 'dart:convert';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'pairing.dart';
+import '../i18n.dart';
 
-enum Link { connecting, connected, reconnecting, unpaired, codeExpired }
+/// [needsWifi]: the phone is on mobile data or no network, so the home PC can't be reached; the link waits for Wi-Fi
+/// with a cheap network look every 20 s (no socket) instead of retrying (user 2026-12-17: on the road the "Can't reach
+/// SprigCast" warning made no sense).
+enum Link { connecting, connected, reconnecting, unpaired, codeExpired, needsWifi }
 
 class ApiError implements Exception {
   ApiError(this.code, this.message, [this.extra = const {}]);
@@ -162,7 +166,7 @@ class SprigCastClient {
     _usbNow = true;
     _sub?.cancel();
     for (final waiting in _waiting.values) {
-      waiting.completeError(ApiError('failed', 'Lost the connection to SprigCast.'));
+      waiting.completeError(ApiError('failed', t('Lost the connection to SprigCast.')));
     }
     _waiting.clear();
     channel?.sink.close();
@@ -210,7 +214,11 @@ class SprigCastClient {
       } else {
         final error = (message['error'] as Map?)?.cast<String, dynamic>() ?? {};
         waiting.completeError(
-          ApiError(error['code'] as String? ?? 'failed', error['message'] as String? ?? 'Something went wrong.', error),
+          ApiError(
+            error['code'] as String? ?? 'failed',
+            error['message'] as String? ?? t('Something went wrong.'),
+            error,
+          ),
         );
       }
     }
@@ -220,7 +228,7 @@ class SprigCastClient {
     _sub?.cancel();
     _channel = null;
     for (final waiting in _waiting.values) {
-      waiting.completeError(ApiError('failed', 'Lost the connection to SprigCast.'));
+      waiting.completeError(ApiError('failed', t('Lost the connection to SprigCast.')));
     }
     _waiting.clear();
     if (_closed) return;
@@ -245,8 +253,43 @@ class SprigCastClient {
       return;
     }
     held = outOfSight() && !keepTrying(); // back in sight tries at once (backInSight)
-    _set(Link.reconnecting);
-    if (held) return;
+    final check = homeNetwork;
+    if (held || check == null) {
+      _set(Link.reconnecting);
+      if (!held) _backOff();
+      return;
+    }
+    // look at the network first, so a phone on mobile data says "needs Wi-Fi" at once instead of "can't reach";
+    // the state changes quietly meanwhile (no flash of the warning), and is told once the look answers
+    if (state == Link.connected) state = Link.reconnecting;
+    check().then(
+      (home) {
+        if (_closed || held || _channel != null) return;
+        if (home) {
+          _offHome = false;
+          _set(Link.reconnecting);
+          _backOff();
+        } else {
+          _waitForWifi();
+        }
+      },
+      onError: (_) {
+        if (_closed || held || _channel != null) return;
+        _set(Link.reconnecting);
+        _backOff();
+      },
+    );
+  }
+
+  void _waitForWifi() {
+    if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
+    _offHome = true;
+    if (state != Link.needsWifi) _set(Link.needsWifi);
+    _again?.cancel();
+    _again = Timer(const Duration(seconds: 20), _tryAgain);
+  }
+
+  void _backOff() {
     final wait = Duration(seconds: [1, 2, 4, 8, 15][_retry.clamp(0, 4)]);
     _retry++;
     _again = Timer(wait, _tryAgain);
@@ -275,7 +318,7 @@ class SprigCastClient {
   /// Ask SprigCast to do something; answers its result or throws [ApiError].
   Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}]) {
     if (_channel == null || state != Link.connected) {
-      return Future.error(ApiError('failed', 'Not connected to SprigCast.'));
+      return Future.error(ApiError('failed', t('Not connected to SprigCast.')));
     }
     final id = '${++_asked}';
     final waiting = Completer<Map<String, dynamic>>();
@@ -285,7 +328,7 @@ class SprigCastClient {
       const Duration(seconds: 15),
       onTimeout: () {
         _waiting.remove(id);
-        throw ApiError('failed', 'SprigCast took too long to answer.');
+        throw ApiError('failed', t('SprigCast took too long to answer.'));
       },
     );
   }
@@ -300,13 +343,11 @@ class SprigCastClient {
         if (home) {
           if (_offHome) note?.call('link: back on a home network, trying now');
           _offHome = false;
+          if (state == Link.needsWifi) _set(Link.reconnecting);
           connect();
           return;
         }
-        if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
-        _offHome = true;
-        _again?.cancel();
-        _again = Timer(const Duration(seconds: 20), _tryAgain);
+        _waitForWifi();
       },
       onError: (_) {
         if (!_closed && !held && state != Link.connected) connect();

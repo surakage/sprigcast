@@ -234,6 +234,12 @@ def bot_commands(data: dict) -> list[list]:
     if points.get("enabled") and "twitch" in (points.get("places") or ()):
         out.append([str(points.get("points_word") or "points")[:25], f"Your {unit} and your place this month", "", 0])
         out.append([str(points.get("top_word") or "top")[:25], f"This month's top {unit}", "", 0])
+        from sprigcast import chat_games  # (user 2026-12-17) the points games show on the Commands list too
+
+        games = chat_games.clean(data.get("games"))
+        for word, game in chat_games.words(games).items():
+            if game != "accept":
+                out.append([word[:25], chat_games.short(game, games, unit), "", 0])
     return sorted(out, key=lambda r: r[0])[:COMMAND_ROWS]
 
 
@@ -280,6 +286,7 @@ class Link:
         self._snapshot_at = 0.0
         self._picks_at = 0.0
         self._busy = threading.Lock()
+        self._missing: set[str] = set()  # helper paths that answered 404 (an older helper): not sent this run
         self.picks: list[dict] = []  # collected, for the plugin to apply (appended on a helper thread)
 
     def auth(self) -> str:
@@ -355,7 +362,7 @@ class Link:
         """What this round sends: the plugins' files are read here, on the helper thread."""
         jobs: list = []
         if send_snapshot:
-            files = {kind: community.load_json(community.data_file(name)) for kind, name in
+            files = {kind: community.load_json(community.account_file(name)) for kind, name in
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"))}
             text = snapshot(on, files, monthly, live)
@@ -404,16 +411,30 @@ class Link:
                take_picks: bool, live: dict | None = None) -> None:
         try:
             for path, body, method in self.jobs(on, monthly, send_snapshot, take_picks, live):
-                answer = _post(path, auth, body, method)
+                if path in self._missing:
+                    continue
+                try:
+                    answer = _post(path, auth, body, method)
+                except urllib.error.HTTPError as exc:
+                    if exc.code != 404 or path in ("/v1/snapshot", "/v1/picks"):
+                        raise
+                    # An older helper without this part (Dew, build 16: "the helper answered 404": the Chat Bot's
+                    # commands and points came after it was put up): the rest still goes, this part waits.
+                    self._missing.add(path)
+                    log.info("twitch extension: the helper doesn't take %s yet (it needs an update); the rest goes",
+                             path)
+                    continue
                 if path == "/v1/picks":
                     self.picks.extend(p for p in answer.get("picks") or [] if isinstance(p, dict))
-            self.status = "connected"
+            self.status = "connected" if not self._missing else \
+                "connected (the extension's helper needs an update for the Chat Bot's commands and points)"
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
                 self.status = "not connected: get a new code from the extension's setup page"
                 self._auth = ""
             else:
                 self.status = f"connected, but the helper answered {exc.code}"
+                log.info("twitch extension: the helper answered %s", exc.code)
             self._sent_nothing()
         except Exception as exc:  # noqa: BLE001
             log.info("twitch extension: couldn't reach the helper (%s)", type(exc).__name__)

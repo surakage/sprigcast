@@ -84,6 +84,14 @@ def line_icon(name: str, size: int = 17) -> QIcon:
     return made
 
 
+def clear_all(menu: QMenu) -> None:
+    """menu.clear(), and the submenus made for its last fill go too: clear() leaves them alive under the menu, so a
+    menu filled each time it opens kept one more set per open (Mike's E2 PC, build 19: + Add took 1,035 ms)."""
+    menu.clear()
+    for old in menu.findChildren(QMenu, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        old.deleteLater()
+
+
 def caps_of(action: QAction) -> list[str]:
     keys = action.shortcut()
     if keys.isEmpty():
@@ -181,16 +189,35 @@ class V1Menu(QMenu):
     def showEvent(self, event) -> None:  # noqa: N802
         """Wholly above the taskbar: a long submenu (Build's + → Plugins) ran down under it, its last row cut at
         the edge (Dew's sweep 20). Qt fitted it to the whole screen; this keeps it in the free part."""
+        # measured again now: a menu that fills itself on aboutToShow (+ Add's Plugin row and its "Adds Its Own Sprig"
+        # note) added its rows after _ready had measured, and the note was drawn over the row's words
+        self._ready()
+        if self.width() < self.minimumWidth():
+            self.resize(self.minimumWidth(), self.height())
         super().showEvent(event)
         screen = self.screen()
         if screen is None:
             return
         room, box = screen.availableGeometry(), self.geometry()
+        if box.right() > room.right():
+            self.move(max(room.left(), room.right() - box.width() + 1), box.y())
+            box = self.geometry()
         if box.height() > room.height():
             self.setMaximumHeight(room.height())  # scrolls inside, as Qt's long menus do
             box = self.geometry()
         if box.bottom() > room.bottom() or box.top() < room.top():
             self.move(box.x(), max(room.top(), room.bottom() - box.height() + 1))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        """Grown after it showed (rows filled or re-measured late): kept inside the screen's right edge, as on show
+        (Dew, build 18: the Leaves + menu ran off the right edge once)."""
+        super().resizeEvent(event)
+        screen = self.screen() if self.isVisible() else None
+        if screen is None:
+            return
+        room, box = screen.availableGeometry(), self.geometry()
+        if box.right() > room.right():
+            self.move(max(room.left(), room.right() - box.width() + 1), box.y())
 
     def paintEvent(self, event) -> None:  # noqa: N802
         under = QPainter(self)  # a solid card first: nothing behind a see-through menu shows through its words

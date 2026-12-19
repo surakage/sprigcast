@@ -49,6 +49,24 @@ def test_the_summary_averages_from_the_first_time_it_went_live(monkeypatch):
     assert "averaged 390 kbps (set 1500)" in link.summary()
 
 
+def test_the_summary_counts_the_sound_in_what_was_set(monkeypatch):
+    """Zoosie (build 15): "averaged 2861 kbps (set 2400)" read as the encoder overshooting; 320 of it was sound."""
+    import time
+
+    from sprigcast.output import shared_stream
+
+    link = shared_stream.StreamLink.__new__(shared_stream.StreamLink)
+    now = 10_000.0
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    link.name, link.status = "Twitch", "live"
+    link.shared = type("Shared", (), {"bitrate_kbps": 2400, "encoder": type("E", (), {"audio_kbps": 320})()})()
+    link.frames, link.dropped, link.reconnects = 1000, 0, 0
+    link.started_at = link._first_live_at = link._connected_at = now - 100
+    link.behind_seconds = link.mux_seconds = link.longest_stall = 0.0
+    link.bytes_out = int(2861 * 1000 / 8 * 100)
+    assert "averaged 2861 kbps (set 2400 + 320 sound)" in link.summary()
+
+
 def test_the_report_names_the_x264_preset_for_an_x264_stream():
     from sprigcast.app.logbook import StreamReport
 

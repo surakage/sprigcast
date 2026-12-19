@@ -10,6 +10,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 
+import '../i18n.dart';
+
 class CameraLink {
   CameraLink({required this.url, this.key = '', this.fingerprint});
 
@@ -115,10 +117,10 @@ class CameraSignal {
       final response = await request.close().timeout(const Duration(seconds: 8));
       final text = await response.transform(utf8.decoder).join();
       if (response.statusCode != 200) debugPrint('CameraSignal: $method $what -> ${response.statusCode}');
-      if (response.statusCode == 401) throw CameraError('unpaired', 'SprigCast forgot this phone. Connect again.');
+      if (response.statusCode == 401) throw CameraError('unpaired', t('SprigCast forgot this phone. Connect again.'));
       // the leaf (or the whole SprigCast setup) is gone: reset, deleted, or a new install
       if (response.statusCode == 404 && what != 'caps') {
-        throw CameraError('gone', "This leaf isn't in SprigCast anymore. Link it again.");
+        throw CameraError('gone', t("This leaf isn't in SprigCast anymore. Link it again."));
       }
       return (response.statusCode, text);
     } on CameraError {
@@ -128,10 +130,10 @@ class CameraSignal {
       if (_certificateChanged) {
         throw CameraError(
           'changedCertificate',
-          "This PC's camera link changed since you connected. Connect the leaf again.",
+          t("This PC's camera link changed since you connected. Connect the leaf again."),
         );
       }
-      throw CameraError('unreachable', "SprigCast didn't answer. Is it open, on the same Wi-Fi?");
+      throw CameraError('unreachable', t("SprigCast didn't answer. Is it open, on the same Wi-Fi?"));
     }
   }
 
@@ -142,14 +144,14 @@ class CameraSignal {
       link.key = (jsonDecode(text) as Map)['key'] as String;
       return;
     }
-    if (status == 429) throw CameraError('paused', 'Too many tries. Wait half a minute, then use the new code.');
-    throw CameraError('wrongPin', "That code isn't right. Check it in SprigCast and try again.");
+    if (status == 429) throw CameraError('paused', t('Too many tries. Wait half a minute, then use the new code.'));
+    throw CameraError('wrongPin', t("That code isn't right. Check it in SprigCast and try again."));
   }
 
   /// Send the phone's whole offer; answers its id.
   Future<int> offer(String sdp) async {
     final (status, text) = await _call('POST', 'offer', body: sdp);
-    if (status != 200) throw CameraError('unreachable', "SprigCast didn't take the camera.");
+    if (status != 200) throw CameraError('unreachable', t("SprigCast didn't take the camera."));
     return (jsonDecode(text) as Map)['id'] as int;
   }
 

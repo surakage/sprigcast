@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
+from sprigcast.app.fit import draw_name
 from sprigcast.core.lang import tr, tt
 
 ROLE_ID = Qt.ItemDataRole.UserRole  # a bloom's or sprig's scene id
@@ -210,11 +211,8 @@ class LibraryDelegate(QStyledItemDelegate):
             right -= width + 10
         if index.data(ROLE_UNUSED) and not selected:
             text_colour = QColor(theme.MUTED)
-        p.setFont(font)
         p.setPen(text_colour)
-        metrics = QFontMetrics(font)
-        p.drawText(QRectF(x, r.y(), right - x, r.height()), Qt.AlignmentFlag.AlignVCenter,
-                   metrics.elidedText(name, Qt.TextElideMode.ElideRight, int(right - x)))
+        draw_name(p, QRectF(x, r.y(), right - x, r.height()), name, font)  # smaller, then two lines, before "…"
         p.restore()
 
     @staticmethod
@@ -292,6 +290,8 @@ class LibraryTree(QTreeWidget):
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        # (user 2026-12-17) Shift picks down the line, Ctrl (Cmd on Mac) picks one more: several go at once
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
         self.setDropIndicatorShown(True)
         self.setExpandsOnDoubleClick(False)
@@ -353,6 +353,10 @@ class LibraryTree(QTreeWidget):
     def startDrag(self, actions) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.drag import start_drag
 
+        current = self.currentItem()
+        if len(self.selectedItems()) > 1 and current is not None:
+            self.clearSelection()  # a drag moves one row, the one under the mouse, as it always did
+            current.setSelected(True)
         self.dragging = True  # the list isn't rebuilt meanwhile: Qt's drop reads the rows it dragged (SC-XJR3BE)
         try:
             start_drag(self, actions)  # not Qt's own: it held Python's lock for the whole drag

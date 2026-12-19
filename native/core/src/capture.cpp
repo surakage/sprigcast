@@ -449,6 +449,16 @@ struct sc_capture {
                         *as_loopback = render;
                     }
                 }
+                // Windows can bring a USB device back as "Microphone (2- fifine Microphone)" after a hiccup: the
+                // same device by its name without that number (Mikedog151's mic, build 19, gone 2 min 50 s).
+                for (UINT i = 0; i < count && !found; ++i) {
+                    ComPtr<IMMDevice> one;
+                    if (FAILED(all->Item(i, &one))) continue;
+                    if (unnumbered(friendly(one.Get())) == unnumbered(device)) {
+                        found = one;
+                        *as_loopback = render;
+                    }
+                }
             }
         }
         if (!found) return {};
@@ -463,6 +473,38 @@ struct sc_capture {
 
     static std::wstring friendly(IMMDevice *one) { return sc::sound::friendly(one); }
 
+    // "Microphone (2- fifine Microphone)" -> "Microphone (fifine Microphone)": the number Windows puts before a
+    // device it has seen before under that name.
+    static std::wstring unnumbered(const std::wstring &name) {
+        const size_t open = name.find(L'(');
+        if (open == std::wstring::npos) return name;
+        size_t at = open + 1;
+        while (at < name.size() && name[at] >= L'0' && name[at] <= L'9') ++at;
+        if (at == open + 1 || name.compare(at, 2, L"- ") != 0) return name;
+        return name.substr(0, open + 1) + name.substr(at + 2);
+    }
+
+    // While a device is missing: the devices Windows has now, logged when they change, so a log shows whether it
+    // came back under another name or not at all.
+    void say_devices_while_missing(IMMDeviceEnumerator *devices) {
+        std::wstring now;
+        ComPtr<IMMDeviceCollection> all;
+        if (SUCCEEDED(devices->EnumAudioEndpoints(loopback ? eRender : eCapture, DEVICE_STATE_ACTIVE, &all))) {
+            UINT count = 0;
+            all->GetCount(&count);
+            for (UINT i = 0; i < count; ++i) {
+                ComPtr<IMMDevice> one;
+                if (FAILED(all->Item(i, &one))) continue;
+                now += (now.empty() ? L"" : L", ") + friendly(one.Get());
+            }
+        }
+        if (now == devices_while_missing) return;
+        devices_while_missing = now;
+        sc::log_line(SC_LOG_INFO, "sound capture: looking for " + narrow(device) + "; Windows has " +
+                                      (now.empty() ? std::string("none") : narrow(now)));
+    }
+    std::wstring devices_while_missing = L"\x01";  // never a real list: the first look is always logged
+
     std::wstring default_id(IMMDeviceEnumerator *devices) { return sc::sound::default_id(devices, loopback); }
 
     // One session with one device, until it goes away, the default moves or stop. Returns false when it couldn't
@@ -474,8 +516,10 @@ struct sc_capture {
         if (!found) {
             set_state(SC_CAPTURE_NOT_FOUND, device.empty() ? "no default device" :
                       "no device named " + narrow(device));
+            if (!device.empty()) say_devices_while_missing(devices);
             return false;
         }
+        devices_while_missing = L"\x01";
         ComPtr<IAudioClient> client;
         HRESULT hr = found->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
                                      reinterpret_cast<void **>(client.GetAddressOf()));

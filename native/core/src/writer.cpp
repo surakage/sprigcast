@@ -1043,6 +1043,31 @@ void Core::end_links(const std::string &why) {
     }
 }
 
+// How much a connection may hold in the PC's send buffer ("send_buffer_size", FFmpeg's TCP option, which reaches
+// the TCP socket under RTMP and RTMPS). Windows starts a socket at 64 KB: at 47 ms from the server that is at most
+// 64 KB / 47 ms = 11.2 Mbps, and Twitch Enhanced with Vertical (7500 + 5000 kbps on one connection) dropped 2,266 of
+// 18,907 frames at about 10,900 kbps while four places of 6 Mbps each sent 24.5 Mbps with none (Dew, build 19). A
+// quarter second of the stream covers servers up to 250 ms away; within 256 KB (what Optimize's speed test uses) and
+// 2 MB, so drops are still chosen here, not hidden in the PC. Mac and Linux grow their send buffers themselves, and
+// setting one turns that off there, so only Windows gets it. 0: leave it as the system sets it.
+static int send_room(int64_t bits_per_s) {
+#if defined(_WIN32)
+    if (bits_per_s <= 0) return 512 * 1024;
+    return static_cast<int>(std::clamp<int64_t>(bits_per_s / 8 / 4, 256 * 1024, 2 * 1024 * 1024));
+#else
+    (void)bits_per_s;
+    return 0;
+#endif
+}
+
+static void ask_send_room(AVDictionary **how, int64_t bits_per_s, const std::string &who) {
+    const int room = send_room(bits_per_s);
+    if (room <= 0) return;
+    ff.av_dict_set(how, "send_buffer_size", std::to_string(room).c_str(), 0);
+    sc::log_line(SC_LOG_INFO, who + ": send buffer " + std::to_string(room / 1024) + " KB for " +
+                                  std::to_string(bits_per_s / 1000) + " kbps");
+}
+
 void Link::session(AVFormatContext *&ctx) {
     // The writer's encoders may still be opening (a link is made as soon as the stream starts).
     const double until = now_s() + 10;
@@ -1076,7 +1101,14 @@ void Link::session(AVFormatContext *&ctx) {
     deadline = now_s() + connect_s;
     if (!(ctx->oformat->flags & AVFMT_NOFILE)) {
         AVIOInterruptCB cb{link_interrupted, this};
-        const int r = ff.avio_open2(&ctx->pb, url.c_str(), AVIO_FLAG_WRITE, &cb, nullptr);
+        AVDictionary *how = nullptr;
+        if (url.rfind("rtmp", 0) == 0) {
+            int64_t bits = 0;
+            for (unsigned i = 0; i < ctx->nb_streams; ++i) bits += std::max<int64_t>(0, ctx->streams[i]->codecpar->bit_rate);
+            ask_send_room(&how, bits, "stream link");
+        }
+        const int r = ff.avio_open2(&ctx->pb, url.c_str(), AVIO_FLAG_WRITE, &cb, &how);
+        ff.av_dict_free(&how);
         if (r < 0) throw Error("couldn't connect: " + av_text(r));
     }
     const int head = ff.avformat_write_header(ctx, nullptr);
@@ -1188,13 +1220,15 @@ void Link::session(AVFormatContext *&ctx) {
         std::unique_lock<std::mutex> hold(lock);
         backlog_bytes -= std::min<uint64_t>(backlog_bytes, p->size);
         if (!sent) continue;
+        // A send the server never took counts as the stall it was: TikTok's 5 s of nothing before it reconnected
+        // said "longest stall 1.0 s" (owner's stream, build 19)
+        send_seconds += spent;
+        longest_send = std::max(longest_send, spent);
         if (w < 0) {
             broken = true;
             throw Error(stop.load() ? "stopped" : "sending: " + av_text(w));
         }
         const double done_at = now_s();
-        send_seconds += spent;
-        longest_send = std::max(longest_send, spent);
         if (sent_at >= 0 && static_cast<double>(backlog_bytes) / bytes_per_s >= behind_s)
             behind_seconds += done_at - sent_at;
         sent_at = done_at;
@@ -1410,7 +1444,12 @@ void ESend::session(AVFormatContext *&flv) {
     // canvas's quality). FFmpeg's FLV muxer writes HEVC in the Enhanced form ("hvc1") itself.
     const bool hevc = std::any_of(pars.begin(), pars.end(),
                                   [](const AVCodecParameters *p) { return p->codec_id == AV_CODEC_ID_HEVC; });
-    if (url.rfind("rtmp", 0) == 0) ff.av_dict_set(&how, "rtmp_enhanced_codecs", hevc ? "avc1,hvc1" : "avc1", 0);
+    if (url.rfind("rtmp", 0) == 0) {
+        ff.av_dict_set(&how, "rtmp_enhanced_codecs", hevc ? "avc1,hvc1" : "avc1", 0);
+        int64_t bits = 0;  // every quality and the sound go over this one connection
+        for (const auto *p : pars) bits += std::max<int64_t>(0, p->bit_rate);
+        ask_send_room(&how, bits, "enhanced stream");
+    }
     const int opened = ff.avio_open2(&out, url.c_str(), AVIO_FLAG_WRITE, &cb, &how);
     ff.av_dict_free(&how);
     if (opened < 0) throw Error("couldn't connect: " + av_text(opened));

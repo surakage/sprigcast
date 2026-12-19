@@ -121,6 +121,28 @@ def test_a_helper_that_keeps_stopping_at_start_goes_on_without_the_sandbox(monke
         host.shutdown()
 
 
+def test_a_helper_that_ran_well_and_slept_forgets_an_earlier_quick_end(monkeypatch):
+    """Dew, build 18: the helper crashed at a garden switch, ran 15 min, slept (no pages for 90 s), crashed at the
+    next switch, and the sandbox went off: 2 quick ends with good runs between aren't 2 in a row."""
+    import threading
+    import time
+
+    from sprigcast.app import browser_helper
+
+    host = object.__new__(browser_helper.RemoteHost)
+    host._lock, host._wanted, host._linger_timer, host._quick_ends = threading.RLock(), {}, None, 0
+    host._restart_wait(0.5)  # the first crash
+    assert host._quick_ends == 1
+    host.proc = object()
+    host._started_at = time.monotonic() - 900.0  # the helper started again and ran 15 min
+    host._empty_since = time.monotonic() - browser_helper.LINGER_S - 1
+    monkeypatch.setattr(host, "_quit", lambda proc: None, raising=False)
+    host._end_if_idle()  # slept: no pages for 90 s
+    assert host._quick_ends == 0
+    host._restart_wait(0.5)  # the second crash
+    assert host._quick_ends < browser_helper.SANDBOX_OFF_AFTER
+
+
 def test_a_page_fixed_on_its_own_says_so_for_a_while():
     """(user 2026-12-16) pages that fix themselves: SprigCastPages reloads a frozen, crashed or cut-off page and says
     so; the leaf's status (and Garden check) carry it for HEALED_SHOWN_S."""

@@ -101,13 +101,23 @@ def _header_in(tree) -> dict | None:
     return None
 
 
+_shipped: list[tuple[Path, dict]] | None = None  # SprigCast's own store folder's headers, read once a run (catalog)
+
+
 def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
+    """The store's plugins, A-Z. SprigCast's own store folder ships with the app and doesn't change while it runs,
+    so its files are read once a run: reading them again (a stat of every file) held the window 1,345 ms when a
+    leaf's settings opened mid-stream on the PC (build 17, 2026-12-17)."""
+    global _shipped
+    if store_dir == STORE_DIR:
+        if _shipped is None:
+            _shipped = _headers_in(store_dir)
+        found = _shipped
+    else:
+        found = _headers_in(store_dir)
     out = []
-    for path in sorted(store_dir.glob("*.py")):
-        if path.name.startswith("_"):
-            continue
-        head = read_header(path)
-        if head is None or head["id"] in RETIRED:  # a retired plugin's file left by an older install
+    for path, head in found:
+        if head["id"] in RETIRED:  # a retired plugin's file left by an older install
             continue
         if not _systems.runs_here(head.get("systems")):
             continue  # made for other systems: not offered here (user 2026-11-29)
@@ -118,7 +128,15 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
     return sorted(out, key=lambda p: p.name.lower())
 
 
-PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+def _headers_in(store_dir: Path) -> list[tuple[Path, dict]]:
+    found = []
+    for path in sorted(store_dir.glob("*.py")):
+        if not path.name.startswith("_") and (head := read_header(path)) is not None:
+            found.append((path, head))
+    return found
+
+
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 
 
 def platforms_of(head: dict) -> tuple[str, ...]:
@@ -135,10 +153,22 @@ def needs_sign_in(platforms: tuple[str, ...]) -> str:
         return ""
     from sprigcast.app.accounts_page import signed_in_as
 
-    if any(signed_in_as(p) for p in platforms):
+    if any(signed_in_as(p) for p in platforms if p != "tiktok"):
         return ""
-    names = [PLATFORM_NAMES[p] for p in platforms]
-    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    if "tiktok" in platforms:  # TikTok has no sign-in: it's read through the TikFinity app once turned on
+        from sprigcast.chat import tikfinity
+
+        if tikfinity.enabled():
+            return ""
+    names = [PLATFORM_NAMES[p] for p in platforms if p != "tiktok"]
+    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1] if names else ""
+    if "tiktok" in platforms:
+        from sprigcast.chat import tikfinity
+
+        if not tikfinity.SUPPORTED:  # TikTok comes through TikFinity's Windows app only
+            return f"Sign in to {said}" if said else "TikTok needs the TikFinity app, which runs on Windows only"
+        return (f"Sign in to {said} or turn on Tools → TikFinity" if said
+                else "Get TikFinity and turn it on in Tools → TikFinity")
     return f"Sign in to {said}"
 
 

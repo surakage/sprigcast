@@ -1348,17 +1348,27 @@ class LiveSide(QWidget):
         def drops(count: int) -> str:
             return tr("{count} drop", count=count) if count == 1 else tr("{count} drops", count=count)
 
+        # (user 2026-12-17 "it is misleading") each word names what happened: "bumpy" only for lost frames
         if level == "good":
             text = "Last stream: smooth"
-        elif level == "bad":
+        elif level == "bad" and record.lossy:
             text = "Last stream: bumpy" + (f"  ·  {drops(record.dropped)}" if record.dropped else "")
+        elif level == "bad":  # a place lost its connection and didn't come back quickly
+            text = "Last stream: connection lost"
+        elif record.quick_comebacks():  # a place that blinked and came back by itself (user 2026-12-17)
+            n = record.quick_comebacks()
+            text = "Last stream: " + (tr("1 quick reconnect") if n == 1 else
+                                      tr("{count} quick reconnects", count=n))
         elif record.dropped:
             text = f"Last stream: {drops(record.dropped)}"
-        elif record.hitches:
-            text = "Last stream: " + (tr("{count} PC hitch", count=record.hitches) if record.hitches == 1 else
-                                      tr("{count} PC hitches", count=record.hitches))
+        elif record.stuttered:
+            from sprigcast.app.busy_pc import MACHINE  # (Maple, build 19: "PC hitches" on a Mac)
+
+            text = "Last stream: " + (tr("{count} {machine} hitch", count=record.hitches, machine=MACHINE)
+                                      if record.hitches == 1 else
+                                      tr("{count} {machine} hitches", count=record.hitches, machine=MACHINE))
         else:
-            text = "Last stream: a few bumps"
+            text = "Last stream: bitrate lowered"
         dot = {"good": theme.ACCENT, "warning": theme.WARN}.get(level, theme.BAD)
         self.last_stream.setIcon(_dot_icon(dot, 8))
         self.last_stream.setText(" " + text)
@@ -1516,6 +1526,26 @@ class LiveSide(QWidget):
         self.editing = on and not self.is_live
         theme.edit_icon(self.manage, self.editing)
         self.show_destinations(self._places, self._levels)
+        # (Lichen, build 19, 1085x675) Edit's rows are wider than the everyday ones: the card asks for their width,
+        # or Remove was cut off at the card's edge; Sound beside it gives the room.
+        stage = self.parentWidget()
+        while stage is not None and not hasattr(stage, "_set_least"):
+            stage = stage.parentWidget()
+        if stage is not None:
+            stage._set_least()
+
+    def edit_rows_least(self) -> int:
+        """How wide the card must be for Edit's rows to show whole (0 when not editing)."""
+        if not self.editing or not self.place_rows:
+            return 0
+        rows = [self.places.itemAt(i).widget() for i in range(self.places.count())]
+        need = max((r.minimumSizeHint().width() for r in rows if r is not None), default=0)
+        if not need:
+            return 0
+        card = self.where_card
+        edges = max(0, card.width() - self.places_scroll.viewport().width()) if card.width() > 0 else 0
+        edges = max(edges, 2 * 14 + self.places_scroll.verticalScrollBar().sizeHint().width())
+        return need + edges
 
     def show_destinations(self, places: list[Destination], levels: dict[str, str]) -> None:
         """levels: destination id -> health level ("good", "warning", "bad", "idle", "off")."""
@@ -1644,8 +1674,9 @@ class LiveSide(QWidget):
         line.addWidget(problem)
         tools_at = line.count()  # (Dew's sweep 45) Edit's tools go on this line, in place of the switch
         line.addWidget(switch)
-        switch.setVisible(not self.editing)  # Edit arranges places; on and off is the everyday view's
         outer.addLayout(line)
+        # (Dew, build 16) shown only once placed: shown before, it flashed as a window of its own on Windows
+        switch.setVisible(not self.editing)  # Edit arranges places; on and off is the everyday view's
         # One line high in Edit too: the tools on a second line made each place twice as tall, and the card showed
         # under two of them. A QPushButton sizes to its text, not its layout: give it the row's height.
         box.setFixedHeight(50 if self.editing else 44)
@@ -2210,6 +2241,8 @@ class LiveStage(QWidget):
             # Never under what its contents need: with Linux's wider fonts the Transitions card's Fade box and
             # Duration ran past its edge at a fixed 190 (Ubuntu test PC, build 23, row 96).
             inside = card.layout().minimumSize().width() if card.layout() is not None else 0
+            if card is self.side.where_card:
+                inside = max(inside, self.side.edit_rows_least())
             card.setMinimumWidth(max(width, inside))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802

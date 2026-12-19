@@ -321,7 +321,9 @@ def test_a_vertical_canvas_gets_its_own_bigger_card(cap):
         rows = [y for y in range(image.height()) if any(image.pixelColor(x, y).alpha() for x in
                                                         range(0, image.width(), 6))]
         return rows[-1] - rows[0]
-    assert text_height(tall) > text_height(wide)  # bigger words (text_scale_tall)
+    # About the wide card's own size in pixels, on a canvas half as wide: bigger for its width, never the ~100 px
+    # that ran over the name tags (user 2026-12-17, TALL_TEXT)
+    assert 0.8 * text_height(wide) < text_height(tall) < 1.5 * text_height(wide)
     for _ in range(100):
         if follower.video_frame() is not None:
             break

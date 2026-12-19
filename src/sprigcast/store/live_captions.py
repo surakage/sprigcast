@@ -46,10 +46,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 10, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 11, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "Build shows its sample on the canvas until you speak."}
+          "new": "Captions on a vertical canvas are sized for it: smaller words that stay clear of the name tags."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -607,6 +607,10 @@ PLACES = (("tl", "Top Left"), ("tc", "Top"), ("tr", "Top Right"), ("ml", "Left")
 SAMPLE_SAID = "Welcome back to the garden everyone, tonight we are planting"
 SAMPLE_HEARING = "a brand new build"
 FONT_PX = 30.0  # the size CAPTION_STYLES' outline and corner sizes are given at
+# A portrait canvas is about half as wide as a landscape one: at the default 160% the vertical words came out ~100 px
+# on a 1080-wide canvas, three times the horizontal's share of the width, and ran over the name tags (user
+# 2026-12-17). Now 160% gives the horizontal card's own pixel size (~61 px), still bigger for its width.
+TALL_TEXT = 0.6
 
 
 def _corner_sizes(text: Any) -> tuple[float, float, float, float] | None:
@@ -664,8 +668,8 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
     per_line = max(0, min(20, int(settings.get("words_per_line", 0) or 0)))
     pad = 28 * scale
     size = (h - pad * 2) / lines * 0.78
-    if tall:  # text_scale_tall (160%) is against the wide card's size, so the words match at 100% shown size
-        size = (H * scale - pad * 2) / lines * 0.78
+    if tall:  # text_scale_tall (160%) is against the wide card's size, scaled for a portrait canvas (TALL_TEXT)
+        size = (H * scale - pad * 2) / lines * 0.78 * TALL_TEXT
     weight = int(settings.get("font_weight", 900) or 900)
     font = style.qfont(look, size, QFont.Weight(max(100, min(900, round(weight / 100) * 100))))
     font_px = font.pixelSize()

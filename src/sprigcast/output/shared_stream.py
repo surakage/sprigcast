@@ -204,6 +204,10 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         if self.seconds > 0:  # clips kept here while live ("Same as stream", output/shared.py SharedReplay)
             super()._keep(p)
 
+    def _wants_last_packets(self) -> bool:
+        """At stop: a destination still sending, clips kept, or a "Same as stream" file take the last packets."""
+        return any(link._ready for link in self.links) or self.seconds > 0 or self.file_path is not None
+
     def hold(self, who: str) -> None:
         with self._hold_lock:
             self.holders.add(who)
@@ -258,13 +262,15 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         if not live:
             return
         behind, link = self.steering_backlog([(link.backlog_seconds(), link) for link in live])
-        from sprigcast.output.autopilot import pc_busy, sending_share
+        from sprigcast.output.autopilot import pc_busy, pc_froze, sending_share
 
         # The share of the last second each link spent sending: little while behind on a PC at 99% = busy, not the
         # network (all links looked at each time, so each has its last reading)
         busy = pc_busy(self)
         shares = {one.name: sending_share(self, now, one.mux_seconds, busy, one.name) for one in live}
         sending = shares.get(link.name) if link is not None else None
+        if pc_froze():
+            sending = 0.0  # the PC stood still a moment ago: what fell behind meanwhile isn't the upload's doing
         kbps = self.autopilot.update(now, behind, sending)
         if kbps is not None:
             why = f" ({link.name} behind {link.backlog_seconds():.2f} s)" if kbps < self._want_kbps and link else ""
@@ -548,7 +554,11 @@ class StreamLink(LiveClock):
         # From the first time it went live: since the last reconnect only, a stream that reconnected 8 minutes
         # before the end read 2127 kbps where it had carried about 390 (Mikedog151, 2026-11-24)
         live_s = max(1e-6, time.monotonic() - (self._first_live_at or self.started_at))
-        average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps (set {self.bitrate_kbps})"
+        # Bytes sent hold the sound and the FLV wrapping too: Zoosie (build 15) read "averaged 2861 kbps (set
+        # 2400)" as the encoder overshooting, where 2400 picture + 320 sound + wrapping is about that
+        sound = int(getattr(getattr(self.shared, "encoder", None), "audio_kbps", 0) or 0)
+        set_text = f"set {self.bitrate_kbps} + {sound} sound" if sound else f"set {self.bitrate_kbps}"
+        average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps ({set_text})"
         line = (f"{self.name}: {self.dropped} of {total} frames dropped ({loss:.1%}), {average}, sharing an encoder; "
                 f"waiting on the network {waiting:.0%} of the time (sending {self.mux_seconds / running:.0%}), "
                 f"longest stall {self.longest_stall:.1f} s")

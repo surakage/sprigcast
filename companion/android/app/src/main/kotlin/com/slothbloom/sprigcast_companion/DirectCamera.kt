@@ -172,7 +172,7 @@ object DirectCamera {
     fun lighter(on: Boolean, why: String) {
         val direct = link ?: return
         direct.stepDown(on)
-        if (running && !paused) tell("live", if (on) why else "Live in SprigCast")
+        if (running && !paused) tell("live", if (on) why else Tr.t("Live in SprigCast"))
     }
 
     fun health(behindMs: Int) = link?.health(behindMs)
@@ -258,7 +258,7 @@ object DirectCamera {
                                 s.setRepeatingRequest(request.build(), null, handler)
                                 if (paused) {
                                     paused = false
-                                    tell("live", "Live in SprigCast")
+                                    tell("live", Tr.t("Live in SprigCast"))
                                 }
                             } catch (e: Exception) {
                                 AppLog.w(TAG, "camera request failed: $e")
@@ -295,7 +295,7 @@ object DirectCamera {
     private fun cameraLost() {
         if (!running || paused) return
         paused = true
-        tell("paused", "The camera paused while the app is in the background. Open the app to bring it back.")
+        tell("paused", Tr.t("The camera paused while the app is in the background. Open the app to bring it back."))
     }
 
     private fun closeCamera() {

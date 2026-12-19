@@ -37,6 +37,18 @@ BUSY_SENDING = 0.3
 # ... and only while the whole PC is this busy: a single network write that blocks for seconds adds nothing to the
 # sending time until it returns, so a stalled upload on a quiet PC would read as "not sending" too.
 BUSY_CPU = 0.9
+# Behind within this long of SprigCast standing still for PC_STALL_MS (pacing's stall watch): the sending stood still
+# too, so the bitrate stays. Mikedog151's E2 (4 GB, 12-16): the whole PC froze 20.6 s at go-live, the backlog that
+# built read as a slow upload and the bitrate went 5000 -> 4000 -> 2400 -> 1750 in 4 s.
+AFTER_STALL_S = 15.0
+PC_STALL_MS = 1000.0
+
+
+def pc_froze() -> bool:
+    """SprigCast stood still for PC_STALL_MS within AFTER_STALL_S (core/pacing.py's stall watch)."""
+    from sprigcast.core import pacing
+
+    return pacing.stalled_within(AFTER_STALL_S, PC_STALL_MS)
 
 
 class CpuWatch:
@@ -95,6 +107,10 @@ class Autopilot:
     down_at: list = field(default_factory=list)  # (when, kbps) of the first steps down: the end-of-stream line says when
     pc_busy: int = 0  # readings behind while the network wasn't waited on (BUSY_SENDING): the bitrate was kept
     pc_busy_at: list = field(default_factory=list)  # when the first of those slowdowns began
+    # Seconds the bitrate sat under what was set: "0 dropped" hid 9 min of softer picture in 15 dips (owner's
+    # stream, build 19)
+    lowered_s: float = 0.0
+    _seen_at: float | None = None
 
     def __post_init__(self) -> None:
         self.current_kbps = self.current_kbps or self.target_kbps
@@ -111,6 +127,9 @@ class Autopilot:
     def update(self, now: float, backlog_s: float, sending: float | None = None) -> int | None:
         """Call about once a second with the send buffer in seconds and, when known, the share of the last second
         the sender spent handing packets to the network. Returns a new bitrate, or None."""
+        if self._seen_at is not None and self.lowered:
+            self.lowered_s += min(5.0, max(0.0, now - self._seen_at))  # a long gap between calls isn't all counted
+        self._seen_at = now
         self._readings.append(backlog_s)
         recent = list(self._readings)
         level = min(recent[-2:])  # two in a row: one reading is a spike

@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import 'theme.dart';
+import '../i18n.dart';
 
 /// One picked button: kind "sound" (id = sound id) or "hotkey" (id = hotkey action id).
 class MyButton {
@@ -119,19 +120,19 @@ class _MyButtonsState extends State<MyButtons> {
   Widget build(BuildContext context) {
     final connected = m.link == Link.connected;
     return Section(
-      title: 'My Buttons',
+      title: t('My Buttons'),
       actions: [
         if (buttons.isNotEmpty)
           ToolTile(
             color: Canopy.edit,
             icon: Icons.edit_rounded,
-            tip: 'Edit Buttons',
+            tip: t('Edit Buttons'),
             onTap: connected && loaded ? _pick : null,
           ),
         ToolTile(
           color: Canopy.add,
           icon: Icons.add_rounded,
-          tip: 'Add Buttons',
+          tip: t('Add Buttons'),
           onTap: connected && loaded ? _pick : null,
         ),
       ],
@@ -142,7 +143,7 @@ class _MyButtonsState extends State<MyButtons> {
           final w = (box.maxWidth - (across - 1) * 9) / across;
           if (buttons.isEmpty) {
             return Text(
-              'None yet.',
+              t('None yet.'),
               style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w700),
             );
           }
@@ -174,7 +175,7 @@ class _MyButtonsState extends State<MyButtons> {
       pearl: true,
       icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
       iconColor: muted ? const Color(0xFFD23A33) : const Color(0xFF1E9B58),
-      sub: s == null ? 'Not Found' : (muted ? 'Muted' : 'On'),
+      sub: s == null ? t('Not Found') : (muted ? t('Muted') : t('On')),
       onTap: connected && s != null ? () => _press(b) : null,
     );
   }
@@ -268,7 +269,7 @@ class _PickerState extends State<_Picker> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'My Buttons',
+                t('My Buttons'),
                 style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 19),
               ),
               const SizedBox(height: 4),
@@ -276,9 +277,9 @@ class _PickerState extends State<_Picker> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Chip2(label: 'Mutes', on: tab == 0, onTap: () => setState(() => tab = 0)),
+                  Chip2(label: t('Mutes'), on: tab == 0, onTap: () => setState(() => tab = 0)),
                   const SizedBox(width: 8),
-                  Chip2(label: 'Actions', on: tab == 1, onTap: () => setState(() => tab = 1)),
+                  Chip2(label: t('Actions'), on: tab == 1, onTap: () => setState(() => tab = 1)),
                 ],
               ),
               const SizedBox(height: 12),
@@ -286,7 +287,7 @@ class _PickerState extends State<_Picker> {
                 child: SingleChildScrollView(
                   child: sorted.isEmpty
                       ? Text(
-                          tab == 0 ? 'No sounds in the mixer yet.' : 'SprigCast offers no actions here.',
+                          tab == 0 ? t('No sounds in the mixer yet.') : t('SprigCast offers no actions here.'),
                           style: TextStyle(color: Canopy.muted),
                         )
                       : Wrap(
@@ -300,7 +301,7 @@ class _PickerState extends State<_Picker> {
                 ),
               ),
               const SizedBox(height: 14),
-              CanopyButton.job(Canopy.save, label: 'Done', onTap: () => Navigator.pop(context, picked)),
+              CanopyButton.job(Canopy.save, label: t('Done'), onTap: () => Navigator.pop(context, picked)),
             ],
           ),
         ),

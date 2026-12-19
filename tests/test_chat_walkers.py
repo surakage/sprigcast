@@ -135,10 +135,11 @@ def test_duels_are_off_unless_turned_on_and_need_an_accept(cw, arena):
     state = cw.arena(105.0)
     winner, loser = state["winner"], state["out"][0]
     assert state["phase"] == "done" and {winner, loser} == {"twitch:1", "twitch:2"}
-    assert bank.points == {"twitch:1": 40 + (20 if winner == "twitch:1" else -20),
-                           "twitch:2": 30 + (20 if winner == "twitch:2" else -20)}
-    assert {c["key"]: c["amount"] for c in state["changes"]} == {winner: 20, loser: -20}
-    assert "wins the duel" in cw.said[-1] and "takes 20 Leaves" in cw.said[-1]
+    win = 20 + walker_arena.BONUS_DEFAULT  # the stake, plus the Win Bonus (user 2026-12-17)
+    assert bank.points == {"twitch:1": 40 + (win if winner == "twitch:1" else -20),
+                           "twitch:2": 30 + (win if winner == "twitch:2" else -20)}
+    assert {c["key"]: c["amount"] for c in state["changes"]} == {winner: win, loser: -20}
+    assert "wins the duel" in cw.said[-1] and f"gets {win} Leaves" in cw.said[-1]
     assert crowd.walkers[winner].state == "jump" and crowd.walkers[loser].state == "sleep"
     cw.settle_arena(crowd, on, 120.0)
     assert cw.arena(120.0)["mode"] == ""
@@ -182,8 +183,8 @@ def test_battle_royale_from_a_mod_last_walker_standing_takes_the_pot(cw, arena):
         cw.settle_arena(crowd, on, now, rnd)
     state = cw.arena(now)
     assert len(state["out"]) == 3 and state["pot"] == 30 and state["round"] == 2
-    assert bank.points[state["winner"]] == 100 + 30 and all(bank.points[k] == 90 for k in state["out"])
-    assert "last walker standing" in cw.said[-1] and "30 Leaves" in cw.said[-1]
+    assert bank.points[state["winner"]] == 100 + 30 + walker_arena.BONUS_DEFAULT and all(bank.points[k] == 90 for k in state["out"])
+    assert "last walker standing" in cw.said[-1] and "80 Leaves" in cw.said[-1]
 
 
 def test_too_few_for_a_royale(cw, arena):

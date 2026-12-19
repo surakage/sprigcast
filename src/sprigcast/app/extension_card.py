@@ -54,7 +54,7 @@ class ExtensionCard(BadgedGroup):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
         self.code = QLineEdit()
-        self.code.setPlaceholderText(tr("The 6-letter code from the extension's setup page"))
+        self.code.setPlaceholderText(tr("6-letter code"))  # (Lichen, build 19: the long one was cut; the card says where it comes from)
         self.code.setAccessibleName(tr("Twitch extension code"))
         self.code.setMaxLength(12)  # "K7M-2QX" and spaces are fine: the link keeps the letters
         self.code.returnPressed.connect(self._connect)

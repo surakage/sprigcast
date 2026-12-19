@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 18, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 20, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "On Screen can be Chat Message Only: the card never shows, chat still says it (for when there's no room for the card)."}
+          "new": "Taking the crown also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -187,7 +187,12 @@ class Crown:
                  "longestMinutes": int(r.get("longest", 0)) // 60} for r in rows[:most]]
 
 
-CROWN = Crown(community.data_file("fan_crown.json"))
+def _crown_for(crown: Crown, path: Path | None) -> None:
+    crown.__init__(path)
+    crown.load()
+
+
+CROWN = community.board("fan_crown.json", Crown(community.account_file("fan_crown.json")), _crown_for)
 CROWN.load()
 REWARD = community.OwnReward(TITLE, 500, "Take the crown!")
 _SETTINGS: dict[str, Any] = {}  # the Fan Crown leaf's settings (the first one), for the event handler
@@ -262,6 +267,10 @@ def heard(event: StreamEvent, now: float | None = None, own_id: str = "") -> str
     cost, upcoming = CROWN.take(event, now, settings)
     avatars.want(event)  # their picture on the card (user 2026-12-09)
     REWARD.settle(event.ref, True)
+    from sprigcast import chat_bot  # (user 2026-12-17) taking the crown also earns Chat Bot points, when Points are on
+
+    chat_bot.reward(f"twitch:{event.user_id or event.user.lower()}", settings.get("chat_points", 100), event.user,
+                    "Fan Crown")
     _rename(settings)
     row = CROWN.board.get(event.user_id, {})
     _say(_words(str(settings.get("capture_words") or CAPTURE), name=event.user, cost=cost, next=upcoming,
@@ -335,7 +344,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class FanCrownSource(Source):
     label = "Fan Crown"
-    defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250,
+    defaults = {**community.WAIT_DEFAULTS, "monthly_reset": True, "title": TITLE, "holder_title": HOLDER_TITLE, "base_cost": 500, "each_capture_adds": 250, "chat_points": 100,
                 "price_mode": "add", "multiply_by": 1.25, "highest_cost": 10000, "round_to": 50, "holder_challenged": True, "cooldown": 0,
                 "you_may_take_it": True, "mods_may_take_it": True, "new_each_stream": False, "chat_says": True, "capture_words": CAPTURE,
                 "refund_words": REFUND, "winner_words": WINNER, "on_screen": showing.HIDE, "card_seconds": 20,
@@ -343,19 +352,19 @@ class FanCrownSource(Source):
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {**community.WAIT_RANGES, "base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
               "highest_cost": (1, 1_000_000, 500, ""), "round_to": (1, 10_000, 1, ""), "cooldown": (0, 1440, 1, "min"),
-              "card_seconds": (0, 300, 1, "s")}
+              "card_seconds": (0, 300, 1, "s"), "chat_points": (0, 100_000, 10, "")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Crown", ("reward_id", "title", "holder_title", "new_each_stream", "monthly_reset", "on_screen", "card_seconds")),
         ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
                   "cooldown")),
-        ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it")),
+        ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points")),
         ("Chat", ("capture_words", "refund_words", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
     card_switches = {"Chat": "chat_says"}
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {**community.WAIT_LABELS, "reward_id": "Reward"}
+    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points"}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
                   "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),

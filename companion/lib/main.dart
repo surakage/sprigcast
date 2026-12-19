@@ -18,6 +18,7 @@ import 'ui/pair_screen.dart';
 import 'ui/theme.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
+import 'i18n.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +27,8 @@ void main() {
   // foldables turn every way (user 2026-12-15: the layout follows the form factor).
   restOrientation();
   PhoneLog.start().then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
-  runApp(CompanionApp());
+  // the saved language pick (or the phone's own language) before the first frame, so nothing flips to English first
+  loadLanguage().whenComplete(() => runApp(CompanionApp()));
 }
 
 /// Dark, Light, or follow the phone ("system"). The two looks are the main app's Night Canopy and its Light twin.
@@ -48,6 +50,7 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     look.addListener(_changed);
+    appLang.addListener(_language);
     store.look().then((saved) => look.value = saved ?? 'system');
   }
 
@@ -55,7 +58,28 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     look.removeListener(_changed);
+    appLang.removeListener(_language);
     super.dispose();
+  }
+
+  /// A new language: every screen builds again with its words (pages keep their place and anything live keeps
+  /// running; only the words change).
+  void _language() {
+    PhoneLog.add('app: language ${appLang.value}');
+    tellNativeLanguage();
+    setState(() {});
+    void mark(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(mark);
+    }
+
+    WidgetsBinding.instance.rootElement?.visitChildren(mark);
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    // "Phone's Language": follow a change made in the phone's settings while the app is open
+    if (langPick == 'system') applyLanguage();
   }
 
   void _changed() {
@@ -90,6 +114,9 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
       title: 'SprigCast Companion',
       builder: (context, child) => FormWatcher(child: fitTextToScreen(context, child)),
       debugShowCheckedModeBanner: false,
+      locale: Locale(appLang.value),
+      supportedLocales: [for (final code in appLanguages.keys) Locale(code)],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: Canopy.theme(),
       navigatorKey: appNavigator,
       home: Root(store: store),
@@ -223,8 +250,8 @@ class _RootState extends State<Root> {
     if (m == null) return;
     if (m.link == Link.unpaired || m.link == Link.codeExpired) {
       problem = m.link == Link.codeExpired
-          ? 'That code was wrong or ran out. Press Pair A Device again for a new one.'
-          : 'This phone was removed in SprigCast. Pair it again.';
+          ? t('That code was wrong or ran out. Press Pair A Device again for a new one.')
+          : t('This phone was removed in SprigCast. Pair it again.');
       if (m.link == Link.unpaired) widget.store.forget();
       m.removeListener(_watch);
       m.dispose();

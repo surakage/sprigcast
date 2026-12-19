@@ -1,4 +1,4 @@
-"""SprigCast keeps the monitors and the PC awake while streaming or recording (core/awake.py)."""
+"""SprigCast keeps the monitors and the computer awake while streaming or recording (core/awake.py)."""
 
 from __future__ import annotations
 

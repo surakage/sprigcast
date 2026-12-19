@@ -28,6 +28,20 @@ _CHAT_LOG = Every(1800)
 EXTRA_SETTING = "chat/extra_emotes"  # 7TV, BetterTTV and FrankerFaceZ emotes (the Chat panel's Look menu)
 
 
+def _live_from(platform: str) -> str:
+    """Whose stream the channel's "live" is: SprigCast's, or one from somewhere else (the phone app, another
+    program). The user, 2026-12-17: "i was live on my phone not on sprigcast"."""
+    import sys
+
+    stream = sys.modules.get("sprigcast.output.stream")  # not loaded: nothing has streamed (and the chat stays light)
+    sending = stream.sending_to(platform) if stream is not None else None
+    if sending:
+        return " (SprigCast is streaming there)"
+    if sending is None:
+        return " (not from SprigCast: SprigCast isn't streaming)"
+    return " (not from SprigCast: SprigCast is streaming, but not there)"
+
+
 class ChatHub(QObject):
     message = Signal(object)  # ChatMessage
     deleted = Signal(str, str)  # platform, message id
@@ -135,7 +149,10 @@ class ChatHub(QObject):
         if message.kind == follows.KIND:
             self.activity.emit(message)
             return
-        automod.one().check(message)  # Auto Mod: a matched line stays off your stream; acting goes to a worker
+        mod = automod.one()
+        rule = mod.check(message)  # Auto Mod: a matched line stays off your stream; acting goes to a worker
+        if rule and message.user_id and mod.sweeps(rule):  # a spam bot: its earlier lines go too, before this shows
+            self._cleared(message.platform, message.user_id)
         if EXTRA.enabled:  # 7TV, BetterTTV and FrankerFaceZ words become pictures
             self._extra(message.platform)
             EXTRA.apply(message)
@@ -165,7 +182,7 @@ class ChatHub(QObject):
             # on 2026-11-15): those are written every 30 minutes; going live, offline or an error every time.
             routine = state == "connecting" or state.startswith("waiting")
             if not routine or _CHAT_LOG.allow((platform, state)):
-                log.info("chat %s: %s%s", platform, state,
+                log.info("chat %s: %s%s%s", platform, state, _live_from(platform) if state == "live" else "",
                          _CHAT_LOG.skipped((platform, state)) if routine else "")  # in the logbook, no names
         self.states[platform] = state
         if state == "live" and EXTRA.enabled:

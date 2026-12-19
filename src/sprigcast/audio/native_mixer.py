@@ -44,12 +44,14 @@ from sprigcast.audio.mixer import (
     is_monitor_only,
     is_monitored,
     is_mono,
+    is_duck_kept,
     is_voice,
     monitor_db,
     source_gain,
     source_tracks,
     to_db,
 )
+from sprigcast.audio import notes
 from sprigcast.core.filters import SOUND_LEVELS
 
 SYSTEM_NAME = {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")  # log words per system (Lichen)
@@ -68,12 +70,15 @@ SLOW_FOR_S = 10.0
 SLOW_REOPEN_EVERY_S = 60.0  # at most this often for one device
 PAUSE_S = 1.5  # a device that delivered nothing this long paused (a sound server restarting): judged afresh after
 SLOW_REOPENS = 3  # reopened this many times in a row without it helping: left as it is (said once)
-# A device that delivers the same short rate again after being opened again is steady at that rate (a VM's sound
-# card at ~43,000 of 48,000, Lichen build 15: opened again 5 times in 20 min as it hovered round SLOW_SHARE, and
-# each "recovered" started the count over): left as it is, the engine evens a steady rate out. A recovery only
-# starts the count over once it has held RECOVERED_FOR_S.
-STEADY_WITHIN = 0.03
+# A device still short of its rate after being opened once, and close to it, is steady at that rate: opening it again
+# doesn't help and each time is a real gap. A VM's sound card at ~43,000 of 48,000 was opened again 5 times in 20 min
+# as it hovered round SLOW_SHARE (Lichen build 15); with "the same share again" as the test, its desktop sound
+# wandering 85-90% was still opened again 4 times and the mic twice (Lichen build 16). It's left as it is: the
+# engine evens a steady rate out. Only a recovery that has held RECOVERED_FOR_S starts the count over.
 STEADY_FROM = 0.8  # (only close to its rate: one far under it is still tried SLOW_REOPENS times)
+# SPRIGCAST_SLOW_DEVICE_SAME_SHARE=1: build 16's steady test (the share at the reopen, give or take this). Under
+# STEADY_FROM, a device no better than this after a reopen isn't tried again (SPRIGCAST_SLOW_DEVICE_TRY_ALL=1: is).
+STEADY_WITHIN = 0.03
 RECOVERED_FOR_S = 600.0
 
 
@@ -108,6 +113,7 @@ class SlowDevice:
         self.said_at = float("-inf")  # when "started" was last said
         self.told = False  # this slow spell's start was said (so its end is too)
         self.reopened_share: float | None = None  # what it delivered when last opened again
+        self.recovered_at: float | None = None  # when it last came back to its rate
 
     def feed(self, now: float, frames: int, rate: int) -> str | None:
         if self.samples and frames < self.samples[-1][1]:
@@ -136,16 +142,17 @@ class SlowDevice:
         if not slow:
             if self.slow_since is not None and self.share >= limit:
                 self.slow_since = None
-                if now - self.reopened_at >= RECOVERED_FOR_S:
-                    self.reopens = 0
-                    self.reopened_share = None
-                    self.gave_up = False
+                self.recovered_at = now
                 told, self.told = self.told, False
                 return "recovered" if told else None
             return None
         said = None
         if self.slow_since is None:
             self.slow_since = now
+            if self.recovered_at is not None and now - self.recovered_at >= RECOVERED_FOR_S:
+                self.reopens = 0  # back at its rate a good while: a new spell, tried afresh
+                self.reopened_share = None
+                self.gave_up = False
             if now - self.said_at >= SAY_AGAIN_S:
                 self.said_at, self.told = now, True
                 said = "started"
@@ -154,10 +161,17 @@ class SlowDevice:
         if self.reopens >= SLOW_REOPENS:
             self.gave_up = True
             return "gave up"
-        if self.reopened_share is not None and self.share >= STEADY_FROM and \
-                abs(self.share - self.reopened_share) <= STEADY_WITHIN:
+        if self.reopened_share is not None and self.share >= STEADY_FROM and (
+                not os.environ.get("SPRIGCAST_SLOW_DEVICE_SAME_SHARE")
+                or abs(self.share - self.reopened_share) <= STEADY_WITHIN):
             self.gave_up = True
             return "steady"
+        if self.reopened_share is not None and self.share <= self.reopened_share + STEADY_WITHIN and \
+                not os.environ.get("SPRIGCAST_SLOW_DEVICE_TRY_ALL"):
+            # Opened again and no better (or worse): a VM's mic under load went 71%, 61%, 59%, 52% over three
+            # reopens, each a gap (Lichen, build 18). The cause isn't the device's open state: left as it is.
+            self.gave_up = True
+            return "no better"
         self.reopened_share = self.share
         self.reopened_at = now
         self.reopens += 1
@@ -298,6 +312,10 @@ class LevelLog:
     EVERY_S = 60.0
     SILENT_MINUTES = 3  # an open microphone or capture card that gives nothing this long is said, once
     CLIP_AGAIN_S = 600.0  # a sound that keeps going over 0 dB is said this often
+    HOT_DB = -3.0  # a microphone or card peaking above this most minutes has no room left before it distorts
+    HOT_MINUTES = 3
+    HOT_AGAIN_S = 1800.0
+    NOISY_DB = -45.0  # a microphone whose quietest moment in a minute stays above this lets the room through
 
     def __init__(self, now: float | None = None, inputs: Callable[[], dict[str, str]] | None = None):
         self.loudest: dict[str, float] = {}
@@ -306,6 +324,11 @@ class LevelLog:
         self._silent: dict[str, int] = {}  # minutes in a row an input gave nothing (-1 once said)
         self.off_air: Callable[[], frozenset] = frozenset  # sounds left out of the mix in this bloom (bloom_out)
         self._clipped: dict[str, float] = {}  # when a sound going over 0 dB was last said
+        self._hot: dict[str, int] = {}  # an input's hot minutes (up one each hot minute, down one each other)
+        self._hot_said: dict[str, float] = {}
+        self.quietest: dict[str, float] = {}  # each sound's quietest moment (rms dB) this minute: its noise floor
+        self._noisy: dict[str, int] = {}
+        self._noisy_said: dict[str, float] = {}
 
     @staticmethod
     def name(sid: str) -> str:
@@ -317,9 +340,11 @@ class LevelLog:
 
     def feed(self, meters: dict[str, tuple[float, float]], now: float | None = None) -> str | None:
         """The line logged (None when it isn't time yet)."""
-        for sid, (peak, _rms) in meters.items():
+        for sid, (peak, rms) in meters.items():
             if sid != "duck" and peak > self.loudest.get(sid, FLOOR_DB - 1):
                 self.loudest[sid] = peak
+            if sid != "duck" and rms < self.quietest.get(sid, 1.0):
+                self.quietest[sid] = rms
         now = time.monotonic() if now is None else now
         if now - self.since < self.EVERY_S:
             return None
@@ -327,7 +352,9 @@ class LevelLog:
         silent = len(self.loudest) - len(heard)
         self._say_clipping(heard, now)
         self._say_silent_inputs(heard)
-        self.loudest, self.since = {}, now
+        self._say_hot_inputs(heard, now)
+        self._say_noisy_inputs(now)
+        self.loudest, self.quietest, self.since = {}, {}, now
         if not heard:  # all silent: nothing to say ("10 silent" every minute, 2,408 lines; Dew 2026-12-12)
             return None
         # Only the sounds heard are named (~70 silent ones a minute filled the log, PC 2026-11-21), and a stinger
@@ -348,6 +375,55 @@ class LevelLog:
                 self._clipped[sid] = now
                 log.warning("sound %s peaked at +%.0f dB. Above 0 dB it distorts: lower it by about %.0f dB",
                             self.name(sid), db, db + 3)
+
+    def _say_hot_inputs(self, heard: dict[str, float], now: float) -> None:
+        """A microphone or capture card peaking just under 0 dB minute after minute: one louder word distorts, and
+        the mix (master follows it) has no room. Said with how far to lower it (Zoosie, build 15: the mic peaked at
+        -2 dB most of a stream and the master with it)."""
+        try:
+            inputs = dict(self.inputs()) if self.inputs is not None else {}
+        except Exception:  # noqa: BLE001 - a log line is never worth a mixer step
+            return
+        self._hot = {sid: n for sid, n in self._hot.items() if sid in inputs}
+        for sid, device in inputs.items():
+            db = heard.get(sid, FLOOR_DB)
+            hot = self.HOT_DB < db <= 0.5  # over 0 dB is said as clipping instead
+            self._hot[sid] = self._hot.get(sid, 0) + 1 if hot else max(0, self._hot.get(sid, 0) - 1)
+            if not hot or self._hot[sid] < self.HOT_MINUTES or \
+                    now - self._hot_said.get(sid, float("-inf")) < self.HOT_AGAIN_S:
+                continue
+            self._hot_said[sid] = now
+            lower = max(3, round(db + 9))  # peaks near -9 dB leave room for a shout
+            name = device or "the microphone"
+            log.warning("sound %s (%s) peaks at %.0f dB minute after minute: almost no room before it distorts. "
+                        "Lower it by about %d dB", sid, name, db, lower)
+            notes.say(f"{name} is very loud",
+                      f"It peaks at {db:.0f} dB, close to distorting. Lower it by about {lower} dB in Sound, or "
+                      "clean it up (adds a Limiter, and a Noise Gate and Noise Suppression if it has none).", mic=sid)
+
+    def _say_noisy_inputs(self, now: float) -> None:
+        """A microphone that never gets quiet, even between words: the room (a door, cars outside, a fan) is on the
+        stream. Said with one-click Clean up (Zoosie, build 15). A sound with a gate or suppression that works
+        reads quiet between words, so it isn't said."""
+        try:
+            inputs = dict(self.inputs()) if self.inputs is not None else {}
+        except Exception:  # noqa: BLE001
+            return
+        self._noisy = {sid: n for sid, n in self._noisy.items() if sid in inputs}
+        for sid, device in inputs.items():
+            floor = self.quietest.get(sid, FLOOR_DB)
+            noisy = floor > self.NOISY_DB
+            self._noisy[sid] = self._noisy.get(sid, 0) + 1 if noisy else max(0, self._noisy.get(sid, 0) - 1)
+            if not noisy or self._noisy[sid] < self.HOT_MINUTES or \
+                    now - self._noisy_said.get(sid, float("-inf")) < self.HOT_AGAIN_S:
+                continue
+            self._noisy_said[sid] = now
+            name = device or "the microphone"
+            log.warning("sound %s (%s) never gets quieter than %.0f dB, even between words: the room is on the "
+                        "stream", sid, name, floor)
+            notes.say(f"{name} picks up the room",
+                      "Background noise comes through even when you're quiet. Clean up adds a Noise Gate, Noise "
+                      "Suppression and a Limiter.", mic=sid)
 
     def _say_silent_inputs(self, heard: dict[str, float]) -> None:
         """An open microphone or capture card that gives only silence: said once, with what usually causes it. A
@@ -378,8 +454,16 @@ class LevelLog:
                             "> Microphone > \"Let desktop apps access your microphone\"" if blocked else
                             "NVIDIA Broadcast sends silence while it hears no voice (that's normal)" if
                             "nvidia broadcast" in (device or "").lower() else
-                            "A capture card: is the console sending sound over HDMI (stereo, PCM)? A microphone: "
-                            f"is it muted on the device or in {SYSTEM_NAME}?")
+                            "Is the console sending sound over HDMI (stereo, PCM)?" if _card_sound(device) else
+                            f"Is it muted on the device or in {SYSTEM_NAME}?")
+
+
+def _card_sound(device: str | None) -> bool:
+    """A capture card's sound ("Digital Audio Interface (fifine Audio Capture)"): the hint names the console, not
+    a muted microphone (Mike's log 2026-12-16 gave both hints for both of his devices)."""
+    from sprigcast.sources.camera import is_capture_card
+
+    return bool(device) and is_capture_card(device)
 
 
 def microphone_blocked() -> bool:
@@ -509,7 +593,7 @@ class _Sound:
     """One sound as the engine knows it."""
 
     __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "direct", "direct_gain",
-                 "filters", "id", "media", "obj", "refused", "settings")
+                 "filters", "id", "media", "obj", "refused", "settings", "was_gone")
 
     def __init__(self, obj, native_id: int):
         self.obj = obj
@@ -527,6 +611,7 @@ class _Sound:
         self.cushion = 0  # frames the engine keeps queued ahead of it at least (PY_CUSHION for Python's sounds)
         self.direct = None  # low delay: its own playback, fed straight by its capture (sprigcore.SoundPlayback)
         self.direct_gain = 1.0
+        self.was_gone = False  # its device went away since the last gap was said (a gap after that isn't a pause)
 
 
 class NativeMixer:
@@ -810,7 +895,7 @@ class NativeMixer:
                 "balance": float(settings.get("balance", 0.0) or 0.0),
                 "delay_ms": int(settings.get("delay_ms", 0) or 0), "tracks": tuple(tracks),
                 "monitor": is_monitored(source) or is_monitor_only(source), "monitor_db": monitor_db(source),
-                "voice": is_voice(source),
+                "voice": is_voice(source), "duck_keep": is_duck_kept(source),
                 "bloom_out": getattr(source, "id", None) in self.bloom_out}
 
     def _filters(self, source, sound: _Sound, heard: dict) -> None:
@@ -1022,6 +1107,8 @@ class NativeMixer:
             except Exception as exc:  # noqa: BLE001
                 self._problem("a capture's state", exc)
                 continue
+            if st["state"] in ("lost", "not found"):
+                sound.was_gone = True  # its device went away: the gap that follows isn't the sound system pausing
             if st["state"] == "capturing":
                 name = getattr(source, "name", None) or getattr(source, "id", "?")
                 self.__dict__.setdefault("_capture_now", {})[name] = (now, st["frames"], st["gaps"], st["rate"],
@@ -1067,15 +1154,20 @@ class NativeMixer:
 
             # A warning while live or recording: those seconds of silence went out (Maple's Mac, build 9: 10 of
             # 655 during a test stream, said only as INFO)
+            gone, sound.was_gone = sound.was_gone, False
+            # Mikedog151's mic, build 19: unplugged for 169.5 s was put down to "its sound system paused"
             (log.warning if awake.held() else log.info)(
-                "sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
-                watch.paused_s)
+                "sound %s: %s gave nothing for %.1f s, then went on (%s)", sid, device, watch.paused_s,
+                "its device was gone, then came back" if gone else "its sound system paused")
         elif said == "steady":
             log.info("sound %s: %s delivers a steady %s, opened again or not; left as it is (the engine evens a "
                      "steady rate out)", sid, device, delivered)
         elif said == "gave up":
             log.warning("sound %s: %s still delivers only %s after opening it again %d times; left as it is",
                         sid, device, delivered, SLOW_REOPENS)
+        elif said == "no better":
+            log.warning("sound %s: %s still delivers only %s after opening it again %d time%s, no better than "
+                        "before; left as it is", sid, device, delivered, watch.reopens, "" if watch.reopens == 1 else "s")
         elif said == "reopen":
             log.warning("sound %s: %s delivers only %s: opening it again (try %d of %d)", sid, device, delivered,
                         watch.reopens, SLOW_REOPENS)
@@ -1256,6 +1348,7 @@ class NativeMixer:
         duck_db = to_db(duck)
         meters["duck"] = (duck_db, duck_db)
         self._meters = meters
+        notes.levels(meters)
         self._level_log.feed(meters)
         self._note_short(short, loud=loud, bursts=bursts)
         try:

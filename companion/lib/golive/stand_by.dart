@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import '../i18n.dart';
+
 /// The Stand By card for Go Live On Phone's camera pause (user 2026-12-11: "this is for mobile when they want to
 /// pause the camera so they do not show something private but still can talk"). Viewers see a joke "PLEASE STAND
 /// BY" card while the phone's mic keeps going.
@@ -16,45 +18,45 @@ import 'package:flutter/painting.dart';
 /// Style ids in menu order ([surprise] first: a different style each pause, never the same twice in a row).
 const surprise = 'random';
 const standByStyles = ['bars', 'dark', 'light', 'static', 'loading', 'construction', 'paused', 'coffee'];
-const standByNames = {
-  surprise: 'Surprise Me',
-  'bars': 'Color Bars',
-  'dark': 'Canopy Dark',
-  'light': 'Canopy Light',
-  'static': 'TV Static',
-  'loading': 'Stuck Loading',
-  'construction': 'Under Construction',
-  'paused': 'Game Paused',
-  'coffee': 'Coffee Break',
+Map<String, String> get standByNames => {
+  surprise: t('Surprise Me'),
+  'bars': t('Color Bars'),
+  'dark': t('Canopy Dark'),
+  'light': t('Canopy Light'),
+  'static': t('TV Static'),
+  'loading': t('Stuck Loading'),
+  'construction': t('Under Construction'),
+  'paused': t('Game Paused'),
+  'coffee': t('Coffee Break'),
 };
 
-const _title = 'PLEASE STAND BY';
-const _subtitle = 'Technical Difficulties';
+String get _title => t('PLEASE STAND BY');
+String get _subtitle => t('Technical Difficulties');
 
 /// Each style's own words: title lines wide, title lines tall, subtitle.
-const _words = <String, (List<String>, List<String>, String)>{
-  'loading': (['LOADING... 99%'], ['LOADING...', '99%'], 'Please Stand By'),
-  'construction': (['UNDER CONSTRUCTION'], ['UNDER', 'CONSTRUCTION'], 'Please Stand By'),
-  'paused': (['GAME PAUSED'], ['GAME', 'PAUSED'], 'Press Start to Continue'),
-  'coffee': (['BRB: COFFEE'], ['BRB:', 'COFFEE'], 'Please Stand By'),
+Map<String, (List<String>, List<String>, String)> get _words => {
+  'loading': ([t('LOADING... 99%')], ['LOADING...', '99%'], t('Please Stand By')),
+  'construction': ([t('UNDER CONSTRUCTION')], [t('UNDER'), t('CONSTRUCTION')], t('Please Stand By')),
+  'paused': ([t('GAME PAUSED')], [t('GAME'), t('PAUSED')], t('Press Start to Continue')),
+  'coffee': ([t('BRB: COFFEE')], [t('BRB:'), t('COFFEE')], t('Please Stand By')),
 };
 
-const standByJokes = [
-  "Our camera saw something it can't unsee.",
-  'Error 404: Face Not Found',
-  'A technician has been sent. They are also confused.',
-  'Have you tried turning the streamer off and on again?',
-  'The hamster that powers the camera is on break.',
-  'Nothing to see here. Literally.',
-  "We're legally not allowed to show you this.",
-  'Camera is buffering its feelings.',
-  'BRB, untangling cables.',
-  'Paused for snack reasons.',
-  'The camera is shy right now.',
-  'Plot twist incoming. Please hold.',
-  'Our intern unplugged something.',
-  'Reticulating splines...',
-  'Still talking, just not showing. Trust us.',
+List<String> get standByJokes => [
+  t("Our camera saw something it can't unsee."),
+  t('Error 404: Face Not Found'),
+  t('A technician has been sent. They are also confused.'),
+  t('Have you tried turning the streamer off and on again?'),
+  t('The hamster that powers the camera is on break.'),
+  t('Nothing to see here. Literally.'),
+  t("We're legally not allowed to show you this."),
+  t('Camera is buffering its feelings.'),
+  t('BRB, untangling cables.'),
+  t('Paused for snack reasons.'),
+  t('The camera is shy right now.'),
+  t('Plot twist incoming. Please hold.'),
+  t('Our intern unplugged something.'),
+  t('Reticulating splines...'),
+  t('Still talking, just not showing. Trust us.'),
 ];
 
 /// Letters in a streamer's own line.
@@ -186,7 +188,7 @@ void _stickyNote(Canvas c, double w, double h, double barsBottom, bool tall) {
   c.drawRect(Rect.fromLTWH(3, 5, nw, nh), Paint()..color = const Color(0x3c000000)); // a soft shadow
   c.drawRect(Rect.fromLTWH(0, 0, nw, nh), Paint()..color = const Color(0xffffec78));
   c.drawRect(Rect.fromLTWH(0, 0, nw, nh * 0.16), Paint()..color = const Color(0xfff2d65a));
-  const texts = ['BRB,', 'fixing it with tape'];
+  final texts = [t('BRB,'), t('fixing it with tape')];
   final size = _fit(texts, 'Nunito', FontWeight.w800, nh * 0.2, nw * 0.86);
   final top = nh * 0.30;
   for (var k = 0; k < texts.length; k++) {
@@ -503,9 +505,9 @@ void _drawWords(Canvas c, double w, double h, _Band band, _Colours colours, Stri
   final tall = h > w;
   final base = tall ? w * 0.13 : h * (style == 'bars' || style == 'static' ? 0.065 : 0.085);
   final room = w * 0.86;
-  final (wideTitles, tallTitles, subtitle) = _words[style] ?? (const [_title], const ['PLEASE', 'STAND BY'], _subtitle);
+  final (wideTitles, tallTitles, subtitle) = _words[style] ?? ([_title], [t('PLEASE'), t('STAND BY')], _subtitle);
   final titles = tall ? tallTitles : wideTitles;
-  const title = 'PressStart2P';
+  final title = 'PressStart2P';
   final f1 = _fit(titles, title, FontWeight.w400, base, room);
   final f2 = _fit([subtitle], 'Nunito', FontWeight.w800, base * (tall ? 0.75 : 0.95), room);
   final small = math.max(12.0, base * 0.5);

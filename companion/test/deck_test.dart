@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/deck/deck.dart';
+import 'package:sprigcast_companion/ui/deck_chat.dart';
 import 'package:sprigcast_companion/ui/deck_tab.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/whats_new.dart';
@@ -47,7 +48,7 @@ void main() {
     expect(back.name, 'Main');
   });
 
-  Future<(CompanionModel, FakeSprigCast)> connect(WidgetTester tester) async {
+  Future<(CompanionModel, FakeSprigCast)> connect(WidgetTester tester, {int moreBlooms = 0}) async {
     final pc = FakeSprigCast()
       ..answers['stream.status'] = {
         'on': true,
@@ -77,6 +78,22 @@ void main() {
             'shapes': {'horizontal': 'b3'},
             'onAir': [],
           },
+          for (final (i, name) in const [
+            'Starting Soon',
+            'Ending',
+            'Intermission',
+            'Camera Only',
+            'Screen Only',
+            'Map Zoom',
+            'Boss Fight',
+            'Lobby',
+          ].take(moreBlooms).indexed)
+            {
+              'id': 'x$i',
+              'name': name,
+              'shapes': {'horizontal': 'x$i'},
+              'onAir': [],
+            },
         ],
       }
       ..answers['sounds.list'] = {
@@ -84,6 +101,19 @@ void main() {
           {'id': 's1', 'name': 'Mic', 'muted': true},
           {'id': 's2', 'name': 'Music', 'muted': false},
         ],
+      }
+      ..answers['chat.recent'] = {
+        'lines': [
+          for (final (i, (p, u, t)) in const [
+            ('twitch', 'MossyMoth', 'that boss fight was wild'),
+            ('kick', 'acornpal', 'gg everyone'),
+            ('twitch', 'pip_fan', 'the new overlay looks so clean'),
+            ('tiktok', 'fernleaf.tt', 'hi from TikTok!'),
+            ('twitch', 'night_owl', 'can you show the map again?'),
+          ].indexed)
+            {'platform': p, 'id': '$i', 'user': u, 'userId': 'u$i', 'text': t},
+        ],
+        'reading': {'twitch': 'live'},
       }
       ..answers['hotkey.list'] = {
         'hotkeys': [
@@ -266,6 +296,160 @@ void main() {
       await settle(tester);
       expect(find.text('Page 3'), findsOneWidget);
       await shot(tester, 'deck-newpage-${dark ? 'dark' : 'light'}-915');
+      model.client.close();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 40));
+    });
+  }
+
+  for (final (name, size, dark) in [
+    ('915', const Size(915, 412), true),
+    ('915', const Size(915, 412), false),
+    ('568', const Size(568, 320), true),
+  ]) {
+    testWidgets('chat over the Deck: small, big, minimized, keys still work, $name ${dark ? 'Dark' : 'Light'}', (
+      tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({'firstRunSeen': 'yes', 'whatsNewSeen': whatsNew.first.id});
+      deckChat.reset();
+      addTearDown(deckChat.reset);
+      tester.view.physicalSize = size * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      Canopy.use(dark);
+      addTearDown(() => Canopy.use(true));
+      final (model, pc) = await connect(tester);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: Canopy.theme(),
+            builder: fitTextToScreen,
+            home: Home(model: model, onForget: () {}, startTab: 4),
+          ),
+        ),
+      );
+      await settle(tester);
+      final look = '${dark ? 'dark' : 'light'}-$name';
+      // off at first: the top bar button turns it on, small
+      expect(find.byKey(const Key('deckChatSmall')), findsNothing);
+      await tester.tap(find.byKey(const Key('deckChatButton')));
+      await settle(tester);
+      expect(find.byKey(const Key('deckChatSmall')), findsOneWidget);
+      expect(find.textContaining('night_owl', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'deck-chat-small-$look');
+      // the strip lets taps through: the key under it still presses
+      final under = tester.getCenter(find.byKey(const Key('deckChatSmall')));
+      await tester.tapAt(under);
+      await settle(tester);
+      expect(find.text('Add a Button'), findsOneWidget); // (an empty slot was under it)
+      expect(find.byKey(const Key('deckChatSmall')), findsNothing); // steps aside for the panel
+      await tester.tap(find.byTooltip('Close'));
+      await settle(tester);
+      expect(find.byKey(const Key('deckChatSmall')), findsOneWidget); // and comes back
+
+      final goLiveSmall = tester.getRect(find.text('Go Live'));
+      // bigger: a chat window floating over one side
+      await tester.tap(find.byKey(const Key('deckChatBigger')));
+      await settle(tester);
+      expect(find.byKey(const Key('deckChatBig')), findsOneWidget);
+      expect(find.textContaining('MossyMoth', findRichText: true), findsOneWidget);
+      final chat = tester.getRect(find.byKey(const Key('deckChatBig')));
+      final goLive = tester.getRect(find.text('Go Live'));
+      expect(goLive.overlaps(chat), isFalse); // opens on the side away from Go Live
+      // it floats: the keys keep their size (Go Live's place is the same as with chat small)
+      expect(goLive.center.dx, closeTo(goLiveSmall.center.dx, 1));
+      await tester.tap(find.text('Be Right Back')); // a key outside the chat still presses
+      await settle(tester);
+      expect(pc.got.any((m) => m['do'] == 'bloom.show' && (m['data'] as Map)['bloom'] == 'b3'), isTrue);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'deck-chat-big-$look');
+      await tester.tap(find.byKey(const Key('deckChatSide')));
+      await settle(tester);
+      expect(
+        tester.getRect(find.byKey(const Key('deckChatBig'))).left,
+        lessThan(tester.getRect(find.text('Go Live')).left),
+      );
+      await shot(tester, 'deck-chat-big-left-$look');
+
+      // smaller, then minimized: a round button counting new lines
+      await tester.tap(find.byKey(const Key('deckChatSmaller')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('deckChatMinimize')));
+      await settle(tester);
+      expect(find.byKey(const Key('deckChatMini')), findsOneWidget);
+      expect(find.byKey(const Key('deckChatSmall')), findsNothing);
+      pc.event('chat.received', {'platform': 'twitch', 'id': '9', 'user': 'quiet_fox', 'userId': 'u9', 'text': 'hey!'});
+      pc.event('chat.received', {'platform': 'kick', 'id': '10', 'user': 'lumen', 'userId': 'u10', 'text': 'yo'});
+      await settle(tester);
+      expect(find.text('2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'deck-chat-mini-$look');
+      await tester.tap(find.byKey(const Key('deckChatMini')));
+      await settle(tester);
+      expect(find.textContaining('lumen', findRichText: true), findsOneWidget);
+      // the top bar button hides it
+      await tester.tap(find.byKey(const Key('deckChatButton')));
+      await settle(tester);
+      expect(find.byKey(const Key('deckChatSmall')), findsNothing);
+      expect(deckChat.size, DeckChatSize.off);
+      model.client.close();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 40));
+    });
+  }
+
+  for (final (name, size, dark) in [
+    ('915', const Size(915, 412), true),
+    ('915', const Size(915, 412), false),
+    ('568', const Size(568, 320), true),
+  ]) {
+    testWidgets('a full Deck with chat small: every key still presses, $name ${dark ? 'Dark' : 'Light'}', (
+      tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'firstRunSeen': 'yes',
+        'whatsNewSeen': whatsNew.first.id,
+        'deck.chat': 'small',
+      });
+      deckChat.reset();
+      addTearDown(deckChat.reset);
+      tester.view.physicalSize = size * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      Canopy.use(dark);
+      addTearDown(() => Canopy.use(true));
+      final (model, pc) = await connect(tester, moreBlooms: 8); // 11 blooms: Go Live, Record, Clip, 11, Mark = 15
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: Canopy.theme(),
+            builder: fitTextToScreen,
+            home: Home(model: model, onForget: () {}, startTab: 4),
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(find.byKey(const Key('deckChatSmall')), findsOneWidget);
+      expect(find.bySemanticsLabel('Add a button here'), findsNothing); // all 15 filled
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'deck-chat-full-${dark ? 'dark' : 'light'}-$name');
+      // every bloom key presses from its upper part, even the ones the strip and its buttons sit on
+      final blooms = [for (final b in model.blooms) (b.id, b.name)];
+      for (final (id, name) in blooms) {
+        final slot = find.ancestor(
+          of: find.text(name).first,
+          matching: find.byWidgetPredicate((w) => w is SizedBox && (w.width ?? 0) > 40 && (w.height ?? 0) > 40),
+        );
+        final key = tester.getRect(slot.first);
+        await tester.tapAt(Offset(key.left + key.width * 0.15, key.top + key.height * 0.15));
+        await settle(tester);
+        expect(pc.got.any((m) => m['do'] == 'bloom.show' && (m['data'] as Map)['bloom'] == id), isTrue, reason: name);
+      }
       model.client.close();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 40));

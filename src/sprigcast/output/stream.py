@@ -6,6 +6,8 @@ waits (2 s, then longer, up to 30 s) and connects again, until you stop it.
 
 from __future__ import annotations
 
+from sprigcast.core.systems import MACHINE
+
 import logging
 import queue
 import threading
@@ -21,6 +23,21 @@ from sprigcast.output.live_clock import LiveClock
 from sprigcast.output.recorder import Recorder, rate_limits, video_options
 
 log = logging.getLogger(__name__)
+
+# SprigCast's own stream while it sends (not a bandwidth test). The chat readers see a channel go live wherever it
+# went live from (the user's phone, 2026-12-17: offices paused their tests for "chat youtube: live"), so lines that
+# say "live" tell the two apart with sending_to().
+LIVE: "StreamSession | None" = None
+
+
+def sending_to(platform: str) -> bool | None:
+    """None while SprigCast isn't streaming; else whether one of its places goes to `platform` (twitch, youtube,
+    kick...), judged by the place's name and server."""
+    session = LIVE
+    if session is None:
+        return None
+    word = platform.lower()
+    return any(word in f"{getattr(st, 'name', '')} {getattr(st, '_url', '')}".lower() for _, st in session.streamers)
 
 RETRY_FIRST, RETRY_MAX = 2.0, 30.0
 REFUSED_SAY = 3  # tries in a row the server ends as they start before the streamer is told plainly
@@ -257,7 +274,7 @@ def retry_plan(message: str, bytes_out: int, delay: float) -> tuple[str, float, 
     2026-11-19: Twitch's name stopped resolving at minute 28 and tries went out at 4, 19, 16, 30, 30 s)."""
     if offline(message):
         wait = min(delay, OFFLINE_RETRY)
-        return " (this PC can't reach the internet right now)", wait, min(wait * 2, OFFLINE_RETRY)
+        return f" (this {MACHINE} can't reach the internet right now)", wait, min(wait * 2, OFFLINE_RETRY)
     hint = "" if bytes_out else " (check the server and stream key)"
     return hint, delay, min(delay * 2, RETRY_MAX)
 
@@ -536,7 +553,11 @@ class Streamer(LiveClock, Recorder):
         # From the first time it went live: since the last reconnect only, a stream that reconnected 8 minutes
         # before the end read 2127 kbps where it had carried about 390 (Mikedog151, 2026-11-24)
         live_s = max(1e-6, time.monotonic() - (self._first_live_at or self.started_at))
-        average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps (set {self.bitrate_kbps})"
+        # Bytes sent hold the sound and the FLV wrapping too: Zoosie (build 15) read "averaged 2861 kbps (set
+        # 2400)" as the encoder overshooting, where 2400 picture + 320 sound + wrapping is about that
+        sound = int(getattr(getattr(self, "encoder", None), "audio_kbps", 0) or 0)
+        set_text = f"set {self.bitrate_kbps} + {sound} sound" if sound else f"set {self.bitrate_kbps}"
+        average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps ({set_text})"
         line = (
             f"{self.name}: {self.dropped} of {total} frames dropped ({loss:.1%}), {average}. "
             f"Encoding took {encode_ms:.1f} ms per frame (budget {budget_ms:.1f} ms); "
@@ -547,12 +568,13 @@ class Streamer(LiveClock, Recorder):
         line += self.short_note()
         if self.autopilot and self.autopilot.steps_down:
             line += (f"; auto-pilot lowered the bitrate {self.autopilot.steps_down} times"
-                     f" (lowest {self.autopilot.lowest_kbps} kbps)")
+                     f" (lowest {self.autopilot.lowest_kbps} kbps, under the set one for "
+                     f"{self.autopilot.lowered_s / 60:.1f} min)")
         if loss > 0.01:
             if waiting > 0.5:
                 line += ". Your upload can't keep up: lower this output's bitrate."
             elif encode_ms > 0.6 * budget_ms:
-                line += ". Your PC can't prepare frames fast enough: lower this output's resolution or frame rate."
+                line += f". Your {MACHINE} can't prepare frames fast enough: lower this output's resolution or frame rate."
             else:
                 line += ". Neither looks maxed out, so the drops were probably brief hiccups."
         return line + ("" if line.endswith(".") else ".")
@@ -598,9 +620,11 @@ class Streamer(LiveClock, Recorder):
         now = time.monotonic()
         if self.autopilot is None or now - self._autopilot_at < 1.0 or now - self._connected_at < GRACE_SECONDS:
             return
-        from sprigcast.output.autopilot import pc_busy, sending_share
+        from sprigcast.output.autopilot import pc_busy, pc_froze, sending_share
 
         sending = sending_share(self, now, self.mux_seconds, pc_busy(self))  # little sending on a PC at 99%: busy, not the network
+        if pc_froze():
+            sending = 0.0  # the PC stood still a moment ago: what fell behind meanwhile isn't the upload's doing
         self._autopilot_at = now
         kbps = self.autopilot.update(now, backlog, sending)
         if kbps is not None:
@@ -987,6 +1011,11 @@ class StreamSession:
         for enc in [*shared, *borrowed_encoders]:
             engine.mixer.add_tap(enc.push_audio, encoded_tracks(enc))
         mark_same_keys([st for _, st in streamers])
+        if not all(t.bandwidth_test for t in targets):
+            global LIVE
+            LIVE = session
+            log.info("SprigCast stream started: sending to %d place%s (%s)", len(streamers),
+                     "" if len(streamers) == 1 else "s", ", ".join(str(getattr(st, "name", "?")) for _, st in streamers))
         return session
 
     @staticmethod
@@ -1175,6 +1204,10 @@ class StreamSession:
         """Take the outputs off the picture and sound, then let each finish. wait=False (the window): they
         finish on a thread of their own, so ending a stream never holds the window (637 ms on the PC,
         2026-11-16, joining an encoder); finished() then waits, if anything needs to."""
+        global LIVE
+        if LIVE is self:
+            LIVE = None
+            log.info("SprigCast stream stopped after %.0f min", (time.monotonic() - self.started_at) / 60)
         taps = getattr(self, "taps", None)
         if taps is None:
             taps = [(canvas_id, st.push_frame) for canvas_id, st in self.streamers]

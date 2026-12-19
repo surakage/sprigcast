@@ -350,6 +350,62 @@ def test_a_device_steady_at_a_short_rate_is_opened_again_once_only():
     assert "gave up" not in said
 
 
+def test_a_device_wandering_just_under_its_rate_is_opened_again_once_only():
+    """Lichen, build 16, 20-minute soak: desktop sound wandering 85-90% of 48,000 (42,579, 40,984, 43,007, 43,200)
+    was opened again 4 times and the mic twice, since each share was more than 0.03 from the one before. One reopen
+    that didn't bring it back is enough."""
+    from sprigcast.audio.native_mixer import SlowDevice
+
+    shares = (0.89, 0.85, 0.90, 0.84, 0.88)
+    watch, said, frames, t = SlowDevice(), [], 0, 0.0
+    for step in range(12000):  # 20 min, polled 10 times a second; the share moves each minute between 84% and 90%
+        t += 0.1
+        share = shares[step // 600 % len(shares)]
+        frames += int(4800 * share)
+        said.append(watch.feed(t, frames, 48000))
+    assert said.count("reopen") == 1 and said.count("steady") == 1, [w for w in said if w]
+
+
+def test_a_device_far_under_its_rate_and_no_better_after_a_reopen_is_left(monkeypatch):
+    """Lichen, build 18 under soak load: a VM's mic at 71%, then 61%, 59%, 52% over three reopens, each a gap.
+    Opened again once and no better: left as it is. One a reopen helps is tried again (up to SLOW_REOPENS)."""
+    from sprigcast.audio.native_mixer import SLOW_REOPENS, SlowDevice
+
+    def run(shares):
+        watch, said, frames, t = SlowDevice(), [], 0, 0.0
+        for share in shares:  # a minute each, polled 10 times a second
+            for _ in range(600):
+                t += 0.1
+                frames += int(4800 * share)
+                said.append(watch.feed(t, frames, 48000))
+        return [w for w in said if w]
+
+    worse = run((0.71, 0.61, 0.59, 0.52, 0.52))
+    assert worse.count("reopen") == 1 and worse.count("no better") == 1, worse
+    better = run((0.40, 0.55, 0.70, 0.75, 0.75, 0.75))  # each reopen helps a little: tried every time
+    assert better.count("reopen") == SLOW_REOPENS and "no better" not in better, better
+    monkeypatch.setenv("SPRIGCAST_SLOW_DEVICE_TRY_ALL", "1")
+    assert run((0.71, 0.61, 0.59, 0.52, 0.52)).count("reopen") == SLOW_REOPENS
+
+
+def test_a_device_back_at_its_rate_a_good_while_is_tried_afresh():
+    from sprigcast.audio.native_mixer import RECOVERED_FOR_S, SlowDevice
+
+    watch, said, frames, t = SlowDevice(), [], 0, 0.0
+
+    def run(seconds, share):
+        nonlocal frames, t
+        for _ in range(int(seconds * 10)):
+            t += 0.1
+            frames += int(4800 * share)
+            said.append(watch.feed(t, frames, 48000))
+
+    run(150, 0.86)  # opened again once, then steady
+    run(RECOVERED_FOR_S + 30, 1.0)  # back at its rate 10 minutes
+    run(30, 0.86)  # a new spell: opened again once more
+    assert said.count("reopen") == 2 and said.count("steady") == 1, [w for w in said if w]
+
+
 def test_a_sounds_filters_rest_while_nobody_hears_it_and_ease_back_in(mixer, caplog):
     """Next-level item 19: muted, its filters aren't run (what they'd make is silenced anyway); heard again, they
     run from the next block, eased in over it."""
@@ -381,3 +437,11 @@ def test_a_sounds_filters_rest_through_long_silence_and_its_sound_comes_back_who
     play(mixer, {s: 0.2}, 2)
     blocks = take_all(mixer, tap, 1)
     assert np.allclose(blocks[0][1][0], 0.4, atol=1e-3)  # no easing after silence: the first sound comes whole
+
+
+def test_silence_hint_names_the_console_only_for_a_capture_cards_sound():
+    """Mike's log (2026-12-16) gave the capture-card and the microphone hint together for both his devices."""
+    from sprigcast.audio.native_mixer import _card_sound
+
+    assert _card_sound("Digital Audio Interface (fifine Audio Capture)")
+    assert not _card_sound("Microphone (fifine Microphone)") and not _card_sound(None)

@@ -15,17 +15,17 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **app**: [`app.actions`](#appactions), [`app.broadcast`](#appbroadcast), [`app.checkUpdates`](#appcheckupdates), [`app.info`](#appinfo), [`app.optimize`](#appoptimize), [`app.protocol`](#appprotocol), [`app.stats`](#appstats), [`plugins.list`](#pluginslist), [`plugins.simulate`](#pluginssimulate), [`plugins.simulations`](#pluginssimulations)
   - **audioSplit**: [`audioSplit.addApp`](#audiosplitaddapp), [`audioSplit.get`](#audiosplitget), [`audioSplit.removeApp`](#audiosplitremoveapp), [`audioSplit.set`](#audiosplitset), [`audioSplit.setChannel`](#audiosplitsetchannel), [`audioSplit.toggle`](#audiosplittoggle)
   - **automod**: [`automod.addDefaults`](#automodadddefaults), [`automod.bans`](#automodbans), [`automod.get`](#automodget), [`automod.set`](#automodset), [`automod.test`](#automodtest), [`automod.unban`](#automodunban)
-  - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.remove`](#bloomremove), [`bloom.show`](#bloomshow), [`blooms.list`](#bloomslist)
+  - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
-  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.run`](#chatbotrun), [`chatbot.timers`](#chatbottimers)
+  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
   - **filter**: [`filter.add`](#filteradd), [`filter.move`](#filtermove), [`filter.remove`](#filterremove), [`filter.set`](#filterset), [`filter.toggle`](#filtertoggle), [`filters.kinds`](#filterskinds), [`filters.list`](#filterslist), [`filters.share`](#filtersshare)
   - **garden**: [`garden.new`](#gardennew), [`garden.switch`](#gardenswitch), [`gardens.list`](#gardenslist)
   - **hotkey**: [`hotkey.list`](#hotkeylist), [`hotkey.run`](#hotkeyrun)
-  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
+  - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.swap`](#itemswap), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
@@ -37,7 +37,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **screenshot**: [`screenshot.take`](#screenshottake)
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
-  - **sprig**: [`sprig.remove`](#sprigremove), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
+  - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **viewers**: [`viewers.counts`](#viewerscounts)
@@ -139,7 +139,7 @@ Look for a newer SprigCast now, as Check for updates does. Answers available, ve
 
 #### `app.info`
 
-Version, API version, the shapes that are on, each canvas's size, event groups and features. *(looks only)*
+Version, API version, the shapes that are on, each canvas's size, event groups, features, and whether SprigCast itself is streaming or recording. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -152,6 +152,8 @@ Version, API version, the shapes that are on, each canvas's size, event groups a
 | `canvases` | array | {id, width, height, fps, enabled} for each shape |
 | `events` | array | the event groups |
 | `features` | array | every feature name (see Features) |
+| `streaming` | boolean | SprigCast itself is sending a stream (not the channel live from a phone or another program) |
+| `recording` | boolean | SprigCast is recording |
 
 ```json
 {"id": "1", "do": "app.info"}
@@ -406,6 +408,21 @@ Make an empty bloom (with its own sprig, where what you add goes).
 {"id": "1", "do": "bloom.new", "name": "Name"}
 ```
 
+#### `bloom.quickLayout`
+
+Lay a bloom (or sprig) out in one click, as Build's Quick Layout: its camera and its game, screen or page put in a common place made for each canvas's shape. Everything else stays; edit.undo puts it back.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `layout` | yes | `camCorner` \| `gameCam` \| `justChatting` | camCorner, gameCam or justChatting |
+| `bloom` | no | string | bloom to lay out (name or id) |
+| `sprig` | no | string | sprig to lay out (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | both (default), horizontal or vertical |
+
+```json
+{"id": "1", "do": "bloom.quickLayout", "layout": "camCorner"}
+```
+
 #### `bloom.remove`
 
 Remove a bloom (in every shape). Its sources stay while other blooms use them.
@@ -416,6 +433,19 @@ Remove a bloom (in every shape). Its sources stay while other blooms use them.
 
 ```json
 {"id": "1", "do": "bloom.remove", "bloom": "Name"}
+```
+
+#### `bloom.rename`
+
+Give a bloom a new name, as renaming it in Build: its twins on the other canvases that carried its name follow ("Main (Vertical)" becomes "Stream (Vertical)"), and so does its own sprig. A name already taken gets a number. Answers the names it has now.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `bloom` | yes | string | name or id |
+| `name` | yes | string | new name |
+
+```json
+{"id": "1", "do": "bloom.rename", "bloom": "Name", "name": "Name"}
 ```
 
 #### `bloom.show`
@@ -429,6 +459,20 @@ Put a bloom on air.
 
 ```json
 {"id": "1", "do": "bloom.show", "bloom": "Name"}
+```
+
+#### `bloom.startFromCanvas`
+
+Every leaf in one shape of a bloom (or sprig) takes its place from the other canvas, scaled to fit: a draft to adjust (Build's Start From Other Canvas). edit.undo puts it back.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `shape` | yes | `horizontal` \| `vertical` | horizontal or vertical: the shape to change |
+| `bloom` | no | string | bloom (name or id) |
+| `sprig` | no | string | sprig (name or id) |
+
+```json
+{"id": "1", "do": "bloom.startFromCanvas", "shape": "horizontal"}
 ```
 
 #### `blooms.list`
@@ -613,7 +657,7 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `text` | yes | string | what to say |
-| `platform` | no | string | twitch, youtube, kick or all (default all) |
+| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → TikFinity sends TikTok chat) |
 | `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
 
 ```json
@@ -672,13 +716,30 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `commands` | array | {name, about?, level, alsoDoes?, on, group?, asks?} |
-| `timers` | array | {id, name, everyMin, on} |
+| `commands` | array | {name, about?, level, alsoDoes?, on, places, group?, asks?} |
+| `timers` | array | {id, name, everyMin, on, places} |
 | `timersPaused` | boolean | timed messages paused |
 | `automod` | object | {on} |
 
 ```json
 {"id": "1", "do": "chatbot.list"}
+```
+
+#### `chatbot.raffle`
+
+The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a winner from them, which empties the raffle as !raffle does. Nothing is said in chat.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `draw` | no | boolean | true to pick a winner |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `entries` | integer | how many joined |
+| `winner` | ['object', 'null'] | {user, platform} with draw true; null when nobody joined |
+
+```json
+{"id": "1", "do": "chatbot.raffle"}
 ```
 
 #### `chatbot.run`
@@ -694,6 +755,46 @@ Run a Chat Bot command as you: Mod level, no cooldown, on each place it's on.
 {"id": "1", "do": "chatbot.run", "command": "Name"}
 ```
 
+#### `chatbot.sap`
+
+One Sap field's value as chat would show it, e.g. {sap: "apex", field: "rp.gained"}. Answers the last value read at once (never waits on the site) and reads it again in the background when it's old, so ask again for the newest.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sap` | yes | string | the Sap's name (a Sap's name (chatbot.saps)) |
+| `field` | no | string | a field, e.g. rp or rp.high |
+
+```json
+{"id": "1", "do": "chatbot.sap", "sap": "Name"}
+```
+
+#### `chatbot.saps`
+
+The Chat Bot's Saps (live data from a website, Chat Bot → Sap): name, site, style, cacheS, hasKey and preset. Keys and links are never sent.
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `saps` | array | {name, site, style, cacheS, hasKey, preset}; never keys or links |
+
+```json
+{"id": "1", "do": "chatbot.saps"}
+```
+
+#### `chatbot.stats`
+
+Command Stats for this stream (or the last one, until you go live again): commands {name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the stream before's). *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `commands` | object | {name: {used, top}} this stream |
+| `timers` | object | {id: times sent} |
+| `never` | array | turned-on commands nobody used |
+| `last` | object | the stream before's |
+
+```json
+{"id": "1", "do": "chatbot.stats"}
+```
+
 #### `chatbot.timers`
 
 Pause or resume every timed message.
@@ -704,6 +805,50 @@ Pause or resume every timed message.
 
 ```json
 {"id": "1", "do": "chatbot.timers", "paused": true}
+```
+
+#### `chatbot.try`
+
+Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers reply, does (what Also Does would do) and why there's no reply. A reply with a Sap in it reads the site, at most 3 seconds.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | the chat line, e.g. !uptime |
+| `platform` | no | string | twitch (default), youtube or kick |
+| `who` | no | `everyone` \| `subscribers` \| `vips` \| `moderators` | everyone (default), subscribers, vips or moderators |
+| `user` | no | string | the name it's from |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `reply` | string | what the bot would say (empty: nothing) |
+| `does` | array | what Also Does would do |
+| `why` | string | why there's no reply |
+
+```json
+{"id": "1", "do": "chatbot.try", "text": "Name"}
+```
+
+#### `chatbot.unfollows`
+
+Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on or off, checkNow looks again within a second, forget clears one viewer's line (their id) or all.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `track` | no | boolean | true to track, false to stop |
+| `checkNow` | no | boolean | true to look again now |
+| `forget` | no | string | a viewer id from unfollows, or all |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | tracking unfollows |
+| `login` | string | the Twitch account |
+| `checked` | integer | last look, Unix seconds (0: not yet) |
+| `followers` | integer | followers at the last look |
+| `problem` | string | why the last look didn't work (empty when it did) |
+| `unfollows` | array | {id, name, left, back} newest first; left/back Unix seconds, back 0 until they follow again |
+
+```json
+{"id": "1", "do": "chatbot.unfollows"}
 ```
 
 ### clip
@@ -1188,6 +1333,22 @@ Whether something inside a bloom or sprig is shown. *(looks only)*
 
 ```json
 {"id": "1", "do": "item.status", "item": "Name"}
+```
+
+#### `item.swap`
+
+Show another source in a leaf's place, keeping its place, size, turn and its own effects (Build's Swap With). Both sources stay in the garden.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `item` | yes | string | name or id |
+| `source` | yes | string | the source to show (name or id) |
+| `bloom` | no | string | bloom it's in (name or id) |
+| `sprig` | no | string | sprig it's in (name or id) |
+| `shape` | no | `both` \| `horizontal` \| `vertical`, default `"both"` | both (default), horizontal or vertical |
+
+```json
+{"id": "1", "do": "item.swap", "item": "Name", "source": "Name"}
 ```
 
 #### `item.toggle`
@@ -2072,6 +2233,32 @@ Every source (cameras, text, browser pages, images, sounds...). *(looks only)*
 
 ### sprig
 
+#### `sprig.addToBlooms`
+
+Put a sprig in several blooms at once (Build's Add to Blooms), each on every canvas it has. A bloom that already shows it, or is inside it, is skipped.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id |
+| `blooms` | yes | array | the blooms' names or ids |
+
+```json
+{"id": "1", "do": "sprig.addToBlooms", "sprig": "Name", "blooms": []}
+```
+
+#### `sprig.copyForBloom`
+
+Give one bloom (and its twins) its own copy of a sprig, so changing it there leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's name and id.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id |
+| `bloom` | yes | string | the bloom that gets the copy (name or id) |
+
+```json
+{"id": "1", "do": "sprig.copyForBloom", "sprig": "Name", "bloom": "Name"}
+```
+
 #### `sprig.remove`
 
 Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay. *(can be in one_step)*
@@ -2082,6 +2269,19 @@ Remove a sprig in every shape, and take it out of every bloom. Sources only it u
 
 ```json
 {"id": "1", "do": "sprig.remove", "sprig": "Name"}
+```
+
+#### `sprig.rename`
+
+Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprig` | yes | string | name or id |
+| `name` | yes | string | new name |
+
+```json
+{"id": "1", "do": "sprig.rename", "sprig": "Name", "name": "Name"}
 ```
 
 #### `sprig.state`
@@ -3716,8 +3916,8 @@ Send a made-up stream event to every plugin and app, to try alerts without waiti
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, online or offline |
-| `platform` | no | string | twitch (default), youtube or kick |
+| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline |
+| `platform` | no | string | twitch (default), youtube, kick or tiktok |
 
 ```json
 {"id": "1", "do": "events.test"}
@@ -3879,14 +4079,16 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
-| `alert.cheer` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was paid, as the platform shows it). |
+| `alert.cheer` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward). |
 | `alert.follow` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone followed. |
 | `alert.gift` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone gifted subs; amount says how many (user empty: anonymous). |
+| `alert.likes` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it. |
 | `alert.offline` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went offline there. |
 | `alert.online` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went live on that platform. |
 | `alert.raid` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone raided in; amount is how many viewers came. |
 | `alert.redeem` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they typed); ref is the redemption's id. |
 | `alert.resub` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone subscribed again; amount is their months in all, text their message. |
+| `alert.share` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone shared your TikTok LIVE (once a viewer a session). |
 | `alert.sub` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone subscribed (tier says which; YouTube: a new member). |
 
 ### meters events
@@ -3907,10 +4109,11 @@ High volume: only when asked for by name.
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |
 | `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |
+| `chatbot.unfollows.changed` | none | The Unfollows list changed (a look found who left or came back): read chatbot.unfollows again. |
 
 ### phone events
 

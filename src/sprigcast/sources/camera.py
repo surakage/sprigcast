@@ -200,6 +200,73 @@ def is_virtual(name: str) -> bool:
 _CAPTURE = ("capture", "hd60", "4k60", "4k x", "4k s", "live gamer", "avermedia", "magewell")
 
 
+def card_cover_size(canvas_size: tuple[int, int] | None) -> tuple[int, int]:
+    """The size a capture card is read at for a canvas: full HD, or the smallest size in SIZES that still covers the
+    canvas when that is smaller (app/camera_dialog.py card_size)."""
+    if canvas_size:
+        covering = [s for s in SIZES if s[0] >= canvas_size[0] and s[1] >= canvas_size[1] and s <= (1920, 1080)]
+        if covering:
+            return min(covering, key=lambda s: s[0] * s[1])
+    return (1920, 1080)
+
+
+def small_cards(collection, canvas) -> list:
+    """The capture cards on this canvas's blooms read at a size smaller than the canvas sends (not set to a device
+    mode by hand): blown up, they look soft whatever the bitrate (Mikedog151, 12-16: a 640x480 card on a 1280x720
+    canvas)."""
+    on = {item.source for scene in collection.scenes if scene.canvas == canvas.id for item in scene.items}
+    out_w, out_h = canvas.output_size()
+    found = []
+    for source in collection.sources:
+        settings = source.settings or {}
+        if source.kind != "camera" or source.id not in on or settings.get("capture_mode") == "custom":
+            continue
+        if not is_capture_card(str(settings.get("name") or source.name)):
+            continue
+        w, h = int(settings.get("width", 1280)), int(settings.get("height", 720))
+        if w < out_w or h < out_h:
+            found.append(source)
+    return found
+
+
+def keep_leaf_boxes(collection, source_id: str, old: tuple[int, int], new: tuple[int, int]) -> int:
+    """A source now gives a picture of another size: every leaf showing it keeps its box on the canvas (scale and
+    crop follow the new pixels). Mikedog151 (12-16) set his capture card from 640x480 to 1280x720 and the game,
+    scaled 2x to fill at 640x480, came out twice the canvas. Returns the leaves changed."""
+    if not (old and new and old[0] and old[1] and new[0] and new[1]) or tuple(old) == tuple(new):
+        return 0
+    kx, ky = new[0] / old[0], new[1] / old[1]
+    changed = 0
+    for scene in collection.scenes:
+        for item in scene.items:
+            if item.source != source_id:
+                continue
+            left, top, right, bottom = item.crop
+            item.crop = (round(left * kx), round(top * ky), round(right * kx), round(bottom * ky))
+            if not item.bounded:  # (a box with bounds keeps its size by itself)
+                if item.scale_y is None:  # its own shape: the same width, as Swap With keeps it
+                    item.scale = item.scale / kx
+                else:  # stretched by hand: the same width and height
+                    item.scale, item.scale_y = item.scale / kx, item.scale_y / ky
+            changed += 1
+    return changed
+
+
+def grow_small_cards(collection, canvas) -> list[str]:
+    """Capture cards read smaller than the canvas sends are set to the size that covers it, each leaf keeping its
+    box. Returns their ids."""
+    want = card_cover_size(canvas.output_size())
+    grown = []
+    for source in small_cards(collection, canvas):
+        was = (int(source.settings.get("width", 1280)), int(source.settings.get("height", 720)))
+        if was == want:
+            continue
+        source.settings = {**source.settings, "width": want[0], "height": want[1]}
+        keep_leaf_boxes(collection, source.id, was, want)
+        grown.append(source.id)
+    return grown
+
+
 def is_capture_card(name: str) -> bool:
     """A capture card (Elgato HD60 X, AVerMedia Live Gamer...): a console or second PC, not a face."""
     plain = _plain(name)
@@ -1330,11 +1397,39 @@ class DelayLine:
             self._held.clear()
 
 
+# What the feed itself reads (the device, and a Custom device mode): only these keep two sources of one camera
+# apart. Every other key once did: the PC's HD60 X and Facecam were each read twice, once for the horizontal canvas's
+# source and once for the vertical's, four readers at ~40% of a core while live (Dew, owner's PC, build 19).
+# SPRIGCAST_CAMERA_FEED_ALL_KEYS=1: every setting but _PER_SOURCE keeps them apart, as before.
+_FEED_KEYS = ("name", "path", "capture_mode", "capture_size", "capture_fps", "capture_format")
+
+
 def _feed_key(settings: dict[str, Any]) -> tuple:
     """Sources with the same device share a feed, whatever size and rate each asks for; mirroring is done per
     source (with the engine its player mirrors, so a mirrored source has a feed of its own)."""
-    skip = _PER_SOURCE if sprigcore.use_native_camera() else ("mirror", *_PER_SOURCE)
-    return tuple(sorted((k, repr(v)) for k, v in settings.items() if k not in skip))
+    native = sprigcore.use_native_camera()
+    if os.environ.get("SPRIGCAST_CAMERA_FEED_ALL_KEYS"):
+        skip = _PER_SOURCE if native else ("mirror", *_PER_SOURCE)
+        return tuple(sorted((k, repr(v)) for k, v in settings.items() if k not in skip))
+    keys = (*_FEED_KEYS, "mirror") if native else _FEED_KEYS
+    if settings.get("capture_mode") != "custom":  # its mode's own keys only matter while it's set
+        keys = tuple(k for k in keys if not k.startswith("capture_") or k == "capture_mode")
+    # The name as Elgato spells it either way (find_camera): one camera, one feed
+    return tuple(sorted((k, repr(_plain(str(v)) if k == "name" else v)) for k, v in settings.items()
+                        if k in keys and (k != "mirror" or v)))
+
+
+def _say_why_apart(source_id: str, key: tuple, name: str) -> None:
+    """Said once a camera is read a second time (feeds lock held): which setting keeps it apart from the other."""
+    mine = dict(key)
+    for other_key, feed in _feeds.items():
+        theirs = dict(other_key)
+        if feed.id == source_id or (theirs.get("name"), theirs.get("path")) != (mine.get("name"), mine.get("path")):
+            continue
+        apart = sorted(k for k in set(mine) | set(theirs) if mine.get(k) != theirs.get(k))
+        log.info("%s: %s is read a second time (also for %s): their %s differ", source_id, name or "the camera",
+                 feed.id, ", ".join(apart) or "settings")
+        return
 
 
 @register("camera")
@@ -1394,6 +1489,7 @@ class CameraSource(Source):
             new = feed is None
             if new:
                 old = _closing.pop(key, None)
+                _say_why_apart(self.id, key, str(self.settings.get("name") or ""))
                 feed = _feeds[key] = _Feed(self.id, self.settings)
             feed.subscribers.append(self)
             self._feed, self._attached = feed, True

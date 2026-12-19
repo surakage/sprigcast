@@ -14,6 +14,8 @@ def store(monkeypatch):
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: data.get((svc, ref)))
     monkeypatch.setattr(keyring, "set_password", lambda svc, ref, v: data.__setitem__((svc, ref), v))
     monkeypatch.setattr(keyring, "delete_password", lambda svc, ref: data.pop((svc, ref), None))
+    # the login is remembered in QSettings, which outlives the test: a later Settings → Stream test saw "surakage"
+    monkeypatch.setattr(t, "_announce", lambda login: None)
     return data
 
 
@@ -125,6 +127,49 @@ def test_refresh_keeps_the_old_refresh_token_when_the_answer_leaves_it_out(twitc
     tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
     monkeypatch.setattr(t, "_post", lambda url, fields: {"access_token": "new", "expires_in": 100})
     assert t._refresh(tokens, "cid")["refresh_token"] == "ref1"
+
+
+def test_a_turned_down_refresh_says_why_once_and_twitch_isnt_asked_again(twitch, store, monkeypatch, caplog):
+    """Build 18 said "sign-in expired" on every call and the log never said why (2026-12-17)."""
+    monkeypatch.setattr(t, "_turned_down", "")
+    monkeypatch.setattr(t, "_refused_said", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    asked = []
+
+    def refuse(url, fields):
+        asked.append(fields)
+        return {"status": 400, "error": {"status": 400, "message": "Invalid refresh token"}}
+
+    monkeypatch.setattr(t, "_post", refuse)
+    with caplog.at_level("WARNING", logger=t.log.name):
+        for _ in range(3):
+            with pytest.raises(t.TwitchAuthError, match="expired"):
+                t._refresh(tokens, "cid")
+    said = [r.getMessage() for r in caplog.records if "couldn't be renewed" in r.getMessage()]
+    assert len(said) == 1 and said[0].startswith(
+        f"twitch: the sign-in couldn't be renewed (Twitch answered 400: Invalid refresh token; token {t._mark('ref1')}, "
+        "saved ") and " by a sign-in in this run)" in said[0]
+    assert "never saved its answer" not in said[0]
+    assert "ref1" not in caplog.text and "tok1" not in caplog.text
+    assert len(asked) == 1  # the refused token isn't sent to Twitch again
+
+
+def test_a_refresh_another_sprigcast_finished_first_is_used(twitch, store, monkeypatch):
+    """An update starting while the old SprigCast closes: one of them spends the token first."""
+    monkeypatch.setattr(t, "_turned_down", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+
+    def other_won(url, fields):
+        fresh = dict(tokens, access_token="theirs", refresh_token="theirs-ref")
+        store[("SprigCast", t.TOKEN_REF)] = json.dumps(fresh)
+        return {"status": 400, "error": {"status": 400, "message": "Invalid refresh token"}}
+
+    monkeypatch.setattr(t, "_post", other_won)
+    assert t._refresh(tokens, "cid")["access_token"] == "theirs"
 
 
 def _raid_twitch(monkeypatch, pages, scopes=(t.FOLLOWS_SCOPE, t.RAIDS_SCOPE)):
@@ -282,3 +327,41 @@ def test_a_redemption_already_settled_is_no_failure(monkeypatch, caplog):
     monkeypatch.setattr(twitch_auth, "helix_send", offline)
     with pytest.raises(twitch_auth.TwitchAuthError):
         twitch_auth.settle("rw", "rd", True)
+
+
+def test_a_renewal_whose_answer_was_lost_is_named_when_its_token_is_refused(twitch, store, monkeypatch, caplog):
+    """Owner's PC, build 19: Twitch "Invalid refresh token" at start-up twice in 2 days, and nothing said why. A
+    renewal notes itself before asking, so one that never saved (closed, or the answer lost) is named next time."""
+    monkeypatch.setattr(t, "_turned_down", "")
+    monkeypatch.setattr(t, "_refused_said", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+
+    def lost(url, fields):
+        raise t.TwitchAuthError("Couldn't reach Twitch: timed out")
+
+    monkeypatch.setattr(t, "_post", lost)
+    with caplog.at_level("INFO", logger=t.log.name), pytest.raises(t.TwitchAuthError):
+        t._refresh(tokens, "cid")
+    assert "Twitch may have used token " + t._mark("ref1") in caplog.text
+    left = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    assert left["refresh_token"] == "ref1" and left["renewing"]["mark"] == t._mark("ref1")
+
+    monkeypatch.setattr(t, "_post", lambda url, fields: {"error": {"status": 400, "message": "Invalid refresh token"}})
+    with caplog.at_level("WARNING", logger=t.log.name), pytest.raises(t.TwitchAuthError, match="expired"):
+        t._refresh(left, "cid")
+    assert "never saved its answer, so Twitch had already used it" in caplog.text
+    assert "ref1" not in caplog.text and "tok1" not in caplog.text
+    assert "renewing" not in json.loads(store[("SprigCast", t.TOKEN_REF)])  # answered: the note goes
+
+
+def test_a_renewal_logs_old_and_new_marks(twitch, store, monkeypatch, caplog):
+    monkeypatch.setattr(t, "_turned_down", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    with caplog.at_level("INFO", logger=t.log.name):
+        fresh = t._refresh(tokens, "cid")
+    assert f"sign-in renewed and saved (token {t._mark('ref1')} -> {t._mark('ref2')})" in caplog.text
+    assert fresh["saved_by"] == "a renewal" and "renewing" not in json.loads(store[("SprigCast", t.TOKEN_REF)])

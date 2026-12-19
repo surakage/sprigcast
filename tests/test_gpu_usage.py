@@ -112,3 +112,35 @@ def test_linux_amd_graphics_say_how_busy_they_are(tmp_path):
     f.parent.mkdir(parents=True)
     f.write_text("42\n")
     assert linux_gpu_load(tmp_path) == 42.0
+
+
+def test_a_macs_graphics_load_is_read_by_the_engine_without_starting_ioreg(monkeypatch):
+    """Maple, build 18: every late frame came right after doctor.py forked ioreg. The engine library reads the same
+    IOKit figures in the process (sc_mac_gpu_cards, in ioreg's shape); ioreg only without it or when switched back."""
+    import ctypes
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+
+    from sprigcast import sprigcore
+    from sprigcast.app import doctor
+
+    text = (b'+-o AMDRadeonX4000_AMDBaffinGraphicsAccelerator\n  "Device Utilization %" = 17\n'
+            b'  "GPU Activity(%)" = 100\n+-o IntelAccelerator\n  "Device Utilization %" = 3\n')
+
+    def cards(buf, size):
+        ctypes.memmove(buf, text, len(text) + 1)
+        return 2
+
+    started = []
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sprigcore, "_media_lib", lambda: SimpleNamespace(sc_mac_gpu_cards=cards))
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: started.append(a) or SimpleNamespace(stdout=""))
+    assert doctor.mac_gpu_load() == 17.0 and not started
+    assert dict(doctor.mac_cards) == {"AMD Radeon": 17, "Intel": 3}
+    monkeypatch.setenv("SPRIGCAST_GPU_LOAD_BY_IOREG", "1")
+    assert doctor.mac_gpu_load() is None and len(started) == 1  # ioreg as before
+    monkeypatch.delenv("SPRIGCAST_GPU_LOAD_BY_IOREG")
+    monkeypatch.setattr(sprigcore, "_media_lib", lambda: SimpleNamespace())  # an older library: ioreg
+    doctor.mac_gpu_load()
+    assert len(started) == 2

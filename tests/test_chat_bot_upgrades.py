@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+import sprigcast.chat_actions  # noqa: F401 - registers the real runners now, so a test's patched runner isn't overwritten when chat_bot imports it on first use
 from sprigcast import chat_bot, chat_extras, plugin_hooks
 from sprigcast.chat import ChatMessage
 
@@ -193,12 +194,109 @@ def test_the_phone_lists_runs_and_pauses(sent, on_air, monkeypatch):
           [{"id": "t1", "text": "Stay   hydrated"}])
     got = chat_bot.phone_list()
     assert got["commands"][2] == {"name": "!hug", "level": "everyone", "on": True, "about": "{user} hugs {target}",
-                                  "group": "Fun", "asks": "user"}
+                                  "group": "Fun", "asks": "user", "places": ["twitch"]}
     assert got["commands"][0]["asks"] == "words" and got["commands"][0]["level"] == "mods"
     assert got["commands"][1]["alsoDoes"] == "Saves a clip" and got["commands"][1]["level"] == "subs"
-    assert got["timers"] == [{"id": "t1", "name": "Stay hydrated", "everyMin": 15, "on": True}]
+    assert got["timers"] == [{"id": "t1", "name": "Stay hydrated", "everyMin": 15, "on": True, "places": ["twitch"]}]
     assert got["timersPaused"] is False
     assert chat_bot.phone_run("!hug", "Moss") == {"sent": True}
     assert sent[-1] == "me hugs Moss"
     assert chat_bot.phone_run("nope")["sent"] is False
     assert chat_bot.set_timers_paused(True) is True and chat_bot.phone_list()["timersPaused"] is True
+
+
+def test_timed_messages_go_only_where_you_are_live(sent, on_air, live, monkeypatch, caplog):
+    """(Dew 2026-12-16, build 16) Kick refused a timed message while the stream went to Twitch and YouTube."""
+    places = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, p=("twitch",), as_bot=True: places.append(tuple(p)))
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch", "youtube"})
+    data = setup(timed=[{"id": "t1", "text": "hi", "places": ["twitch", "youtube", "kick"]}])
+    data["timed"].update(min_lines=0, every_min=1)
+    chat_bot.save(data, taken={})
+    chat_bot.timed(now=0.0)
+    with caplog.at_level("INFO"):
+        chat_bot.timed(now=61.0)
+    assert places == [("twitch",), ("youtube",)]
+    assert "not sent on kick (not live there)" in caplog.text
+    monkeypatch.setattr(chat_extras, "live_places", lambda: None)  # can't tell: as before
+    places.clear()
+    chat_bot.timed(now=200.0)
+    assert places == [("twitch",), ("youtube",), ("kick",)]
+
+
+def test_points_follow_the_account_signed_in_on_each_place(tmp_path, monkeypatch):
+    """(user 2026-12-16) Points belong to the account: signed out = they wait, another account has its own,
+    signing back in brings them back. Points from before accounts go to whoever is signed in now (a copy kept)."""
+    import json
+
+    path = tmp_path / "chat-bot-points.json"
+    path.write_text(json.dumps({"month": "", "viewers": {
+        "twitch:v1": {"name": "Fern", "points": 50, "earned": 50, "month": 50},
+        "kick:k1": {"name": "Moss", "points": 7, "earned": 7, "month": 7}}}), encoding="utf-8")
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: path)
+    who = {"twitch": "suraruisuh", "kick": "", "youtube": ""}
+    monkeypatch.setattr(chat_bot, "_signed_in", lambda platform: who[platform])
+    monkeypatch.setattr(chat_bot, "_legacy_twitch_owner", lambda: "suraruisuh")  # made the rewards
+    who["twitch"] = "otheraccount"  # signed in as someone else when the points move: they still go to suraruisuh
+    assert chat_bot.points_of("twitch:v1") == 0
+    who["twitch"] = "suraruisuh"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 50
+    assert chat_bot.points_of("kick:k1") == 0  # nobody signed in on Kick: Moss's points wait
+    assert (tmp_path / "chat-bot-points.before-accounts.json").exists()
+    assert chat_bot.add_points("kick:k1", 5) == 0  # and none are earned there meanwhile
+    who["twitch"] = "otheraccount"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 0
+    chat_bot.add_points("twitch:v1", 3, "Fern")
+    who["twitch"], who["kick"] = "suraruisuh", "surakick"
+    chat_bot._OWNERS["at"] = -1e9
+    assert chat_bot.points_of("twitch:v1") == 50 and chat_bot.points_of("kick:k1") == 7
+    chat_bot.save_points()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["accounts"]["twitch:otheraccount"]["twitch:v1"]["points"] == 3
+    assert saved["accounts"]["twitch:suraruisuh"]["twitch:v1"]["points"] == 50
+    assert saved["accounts"]["kick:surakick"]["kick:k1"]["points"] == 7 and "viewers" not in saved
+
+
+def test_old_twitch_points_go_to_whoever_made_the_rewards(tmp_path, monkeypatch):
+    import json
+
+    from sprigcast import community
+
+    (tmp_path / "reward-ids.json").write_text(json.dumps({"SuraRuisuh": {"a": {}, "b": {}}, "other": {"c": {}}}))
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
+    monkeypatch.delattr(community, "legacy_owner", raising=False)
+    assert chat_bot._legacy_twitch_owner() == "suraruisuh"
+
+
+def test_test_chat_never_reads_the_window_from_its_helper(monkeypatch):
+    """Dew, build 16: the first Test Chat held the window 1.7 s. Values read on the window are handed in."""
+    from sprigcast import chat_extras, community
+
+    def no_window():
+        raise AssertionError("Test Chat read the window from a helper thread")
+
+    monkeypatch.setattr(community, "window_api", no_window)
+    data, _ = chat_bot.add_presets(chat_bot.defaults(), ["join"])
+    chat_bot.save(data, taken={})
+    assert chat_bot.try_line("!join", user="Ivy", taken={}, on_air=[])["reply"].startswith("Ivy is in")
+    assert chat_bot._TRYING.taken is None and chat_extras._GIVEN.on_air is None
+
+
+def test_deaths_reads_the_death_count_plugin(monkeypatch):
+    """The ready-made !deaths said how often !deaths was used (Mike's guide, build 16): now the plugin's number."""
+    from types import SimpleNamespace
+
+    from sprigcast import community
+
+    counter = SimpleNamespace(kind="death_count", settings={"count": 1234})
+    monkeypatch.setattr(community, "window_api", lambda: SimpleNamespace(col=SimpleNamespace(sources=[counter])))
+    data, _ = chat_bot.add_presets(chat_bot.defaults(), ["deaths"])
+    chat_bot.save(data, taken={})
+    assert chat_bot.try_line("!deaths", deaths=chat_bot.deaths_now())["reply"] == "Deaths this game: 1,234 💀"
+    monkeypatch.setattr(community, "window_api", lambda: SimpleNamespace(col=SimpleNamespace(sources=[])))
+    assert chat_bot.deaths_now() == "0"
+    # a !deaths saved before keeps working, now with the plugin's number
+    old = dict(chat_bot.load()["commands"][0], reply="Deaths this game: {count} 💀")
+    assert chat_bot._command(old)["reply"] == "Deaths this game: {deaths} 💀"

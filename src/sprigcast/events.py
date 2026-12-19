@@ -4,7 +4,8 @@ every plugin that reacts to them: alerts, the Emote wall's showers, redemption c
 A platform link turns what the platform sends into a StreamEvent and calls EVENTS.push() on the UI thread: Twitch
 (chat/twitch_events.py), YouTube members, milestones, gifted memberships and Super Chats from its chat
 (chat/youtube.py) and new subscribers (output/youtube_subscribers.py), Kick follows, subs, gifts and Kicks through
-the chat relay (chat/kick.py). Plugins on the UI thread listen(); sources on the render thread read snapshot()
+the chat relay (chat/kick.py), TikTok follows, subs, shares, gifts and like milestones through the TikFinity app
+(chat/tikfinity.py). Plugins on the UI thread listen(); sources on the render thread read snapshot()
 when `version` has moved, as chat sources read the chat FEED. Plain Python with a lock: no Qt here.
 
 The link runs only while something wants events: a source whose kind is in EVENT_READERS sits in a bloom, or a
@@ -23,7 +24,7 @@ from dataclasses import asdict, dataclass
 log = logging.getLogger(__name__)
 
 KEEP = 50
-KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem", "online", "offline")
+KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem", "share", "likes", "online", "offline")
 EVENT_READERS: set[str] = set()  # source kinds that react to stream events (their plugins add themselves)
 # What Twitch won't send because the sign-in predates its permission ("follows and subs"; "" when none), set by the
 # events link (chat/twitch_events.py): a plugin waiting for those says to connect Twitch again once.
@@ -33,12 +34,13 @@ TWITCH_MISSING = [""]
 @dataclass(frozen=True)
 class StreamEvent:
     kind: str  # one of KINDS
-    platform: str  # "twitch", "youtube", "kick"
+    platform: str  # "twitch", "youtube", "kick", "tiktok" (through TikFinity)
     user: str = ""  # who did it (shown name); "" for anonymous gifts and cheers
     user_id: str = ""
-    amount: int = 0  # bits (cheer), viewers (raid), subs given (gift), months in all (resub), points (redeem)
+    amount: int = 0  # bits (cheer; TikTok: coins), viewers (raid), subs given (gift), months in all (resub),
+    # points (redeem), the like milestone reached (likes, TikTok)
     text: str = ""  # their message (resub, cheer) or what they typed for a reward
-    reward: str = ""  # the channel point reward's title (redeem)
+    reward: str = ""  # the channel point reward's title (redeem); the gift's name (Kicks, TikTok gifts: "Rose ×5")
     reward_id: str = ""
     tier: str = ""  # "1", "2", "3" or "prime" (sub, resub, gift)
     money: str = ""  # what was paid, as the platform shows it ("$5.00" for a Super Chat, "100 Kicks"): cheers
@@ -118,9 +120,11 @@ def sample(kind: str, platform: str = "twitch") -> StreamEvent:
     base = {"follow": {}, "sub": {"tier": "1"}, "resub": {"tier": "1", "amount": 6, "text": "Six months already!"},
             "gift": {"tier": "1", "amount": 5}, "cheer": {"amount": 100, "text": "Cheer100 nice play"},
             "raid": {"amount": 12}, "redeem": {"reward": "Hydrate!", "amount": 500},
-            "online": {}, "offline": {}}.get(kind)
+            "share": {}, "likes": {"amount": 1000}, "online": {}, "offline": {}}.get(kind)
     if base is None:
         raise ValueError(f"kind: one of {', '.join(KINDS)}")
+    if platform == "tiktok" and kind == "cheer":
+        base = {"amount": 5, "money": "5 coins", "reward": "Rose ×5"}
     user = "" if kind in ("online", "offline") else "SprigTester"
     return StreamEvent(kind=kind, platform=platform, user=user, user_id="0", test=True, **base)
 
@@ -146,6 +150,11 @@ SIMULATED = {
     "kick:gift": ("Gift Subs", "gift", {"tier": "1", "amount": 5}),
     "kick:cheer": ("Kicks", "cheer", {"amount": 100, "money": "100 Kicks", "text": "Full send!"}),
     "kick:raid": ("Host", "raid", {"amount": 15}),
+    "tiktok:follow": ("Follow", "follow", {}),
+    "tiktok:sub": ("Sub", "sub", {"tier": "1"}),
+    "tiktok:cheer": ("Gift", "cheer", {"amount": 5, "money": "5 coins", "reward": "Rose ×5"}),
+    "tiktok:share": ("Share", "share", {}),
+    "tiktok:likes": ("Likes", "likes", {"amount": 1000}),
 }
 SIMULATED_USER = "SprigTester"
 
@@ -172,8 +181,8 @@ def register_actions() -> None:
 
     register_action("events.test", "Send a made-up stream event to every plugin and app, to try alerts without "
                     "waiting for a real one. Apps hear it as alert.<kind> with test true.",
-                    {"kind": "?follow (default), sub, resub, gift, cheer, raid, redeem, online or offline",
-                     "platform": "?twitch (default), youtube or kick"}, test_action)
+                    {"kind": "?follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline",
+                     "platform": "?twitch (default), youtube, kick or tiktok"}, test_action)
 
 
 def test_action(api, data: dict) -> dict:

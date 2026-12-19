@@ -108,7 +108,7 @@ def test_the_app_lets_the_crop_follow_the_card():
     import sprigcast.app.main_window as main_window
 
     text = Path(main_window.__file__).read_text(encoding="utf-8")
-    assert "self.collection.hug_cards(event.sizes)" in text
+    assert "card_sizes = measured_sizes(event)" in text and "self.collection.hug_cards(card_sizes)" in text
 
 
 def test_a_plugin_sprig_placed_by_hand_hugs_its_card(monkeypatch):
@@ -198,3 +198,92 @@ def test_a_leaf_never_goes_into_a_plugins_own_sprig(monkeypatch):
     assert col.leaf_sprig(col.scene("b")) is None  # filed in Plugins: still the plugin's
     col.scene("guard").name = "BRB"
     assert col.leaf_sprig(col.scene("b")).id == "guard"  # named after the bloom: it's the bloom's
+
+
+def test_a_saved_card_with_room_is_not_moved_when_it_is_measured_again(monkeypatch):
+    # (Maple, build 16) showing T Plugins re-measured Chat Word Counter: it moved from x 320 to 198
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+    from sprigcast.core.scene import CARD_W, SceneItem
+
+    cls = SimpleNamespace(own_sprig=(560, 200), own_sprig_corner="top_left")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          sources=[SourceConfig(id="card", kind="x_card", name="Card", settings={CARD_W: 560.0})],
+                          scenes=[Scene(id="b", name="B", canvas="c", items=[SceneItem(source="card", x=320)])],
+                          active_scenes={"c": "b"})
+    moved, _touched = col.keep_cards_put({"card": (804, 200)})  # wider: still well inside the canvas
+    assert not moved and col.scene("b").items[0].x == 320 and col.source("card").settings[CARD_W] == 804
+    moved, _ = col.keep_cards_put({"card": (536, 200)})  # narrower: stays too
+    assert not moved and col.scene("b").items[0].x == 320
+    moved, _ = col.keep_cards_put({"card": (1700, 200)})  # would run off the right: pulled in just enough
+    assert moved and col.scene("b").items[0].x == pytest.approx(220)
+
+
+@pytest.mark.parametrize("where, keeps", [(320, "left"), (760, "center"), (1500, "right")])
+def test_a_card_in_its_own_corner_sprig_keeps_the_edge_nearest_where_it_shows(monkeypatch, where, keeps):
+    # (Maple, build 18) Chat Word Counter sits top right in its own sprig; once T Plugins drew it, it measured
+    # 576 wide (was 520) and the card the user had set on the left moved from x 320 to 198
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+
+    cls = SimpleNamespace(own_sprig=(520, 120), own_sprig_corner="top_right")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c")], active_scenes={"c": "b"})
+    col.sources.append(SourceConfig(id="card", kind="x_card", name="Card"))
+    part = col.own_sprig(col.scene("b"), "card", (520, 120), "Card", "top_right")
+    placed = col.scene("b").items[-1]
+    col._mark_card_box("card", (520, 120))
+    placed.scale = 0.5  # set smaller by the user, then dragged
+    shift = where - _on_canvas(col, part, placed, (520, 120))[0]
+    placed.x += shift
+    before = _on_canvas(col, part, placed, (520, 120))
+
+    moved, _ = col.keep_cards_put({"card": (576, 120)})
+    col.hug_cards({"card": (576, 120)})
+    after = _on_canvas(col, part, placed, (576, 120))
+    assert after[1] == pytest.approx(before[1], abs=0.01)
+    assert after[2] - after[0] == pytest.approx((576 * part.items[0].scale) * placed.scale, abs=0.5)
+    edge = {"left": (after[0], before[0]), "right": (after[2], before[2]),
+            "center": ((after[0] + after[2]) / 2, (before[0] + before[2]) / 2)}[keeps]
+    assert edge[0] == pytest.approx(edge[1], abs=0.6)
+
+
+def test_a_card_moved_in_its_sprig_still_moves_on_the_canvas():
+    col, part, placed = _world()
+    before = _on_canvas(col, part, placed, (400, 200))
+    part.items[0].x += 100  # moved in the sprig editor: same size
+    assert col.hug_cards({"card": (400, 200)})
+    after = _on_canvas(col, part, placed, (400, 200))
+    assert after[0] == pytest.approx(before[0] + 100, abs=0.01)
+
+
+def test_a_card_that_has_not_drawn_yet_is_not_moved(monkeypatch):
+    # (Maple, build 19) on every start, cards not drawn yet reported their start width (Hydration 640, Streamer
+    # Punishments 900) and their places moved: Hydration x 320 to 216, Punishments x 320 to 0, for good
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import measured_sizes
+    from sprigcast.core import source as source_mod
+    from sprigcast.core.events import SourceInfo
+
+    cls = SimpleNamespace(own_sprig=(520, 120), own_sprig_corner="top_right")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c")], active_scenes={"c": "b"})
+    col.sources.append(SourceConfig(id="card", kind="x_card", name="Card"))
+    part = col.own_sprig(col.scene("b"), "card", (520, 120), "Card", "top_right")
+    placed = col.scene("b").items[-1]
+    col._mark_card_box("card", (520, 120))
+    before = (placed.x, placed.y, tuple(placed.crop), dict(col.source("card").settings))
+
+    event = SourceInfo(sizes={"card": (1700, 120), "cam": (1920, 1080)}, statuses={}, unmeasured=frozenset({"card"}))
+    sizes = measured_sizes(event)
+    assert sizes == {"cam": (1920, 1080)}
+    moved, touched = col.keep_cards_put(sizes)
+    assert not moved and not touched and not col.hug_cards(sizes)
+    assert (placed.x, placed.y, tuple(placed.crop), dict(col.source("card").settings)) == before
+    assert measured_sizes(SourceInfo(sizes={"card": (560, 120)}, statuses={})) == {"card": (560, 120)}

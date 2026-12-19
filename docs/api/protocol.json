@@ -113,7 +113,7 @@
     {
       "name": "alert.cheer",
       "group": "alert",
-      "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was paid, as the platform shows it).",
+      "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward).",
       "fields": [
         "platform",
         "kind",
@@ -188,6 +188,43 @@
       "name": "alert.gift",
       "group": "alert",
       "about": "Someone gifted subs; amount says how many (user empty: anonymous).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.likes",
+      "group": "alert",
+      "about": "Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it.",
       "fields": [
         "platform",
         "kind",
@@ -407,6 +444,43 @@
       }
     },
     {
+      "name": "alert.share",
+      "group": "alert",
+      "about": "Someone shared your TikTok LIVE (once a viewer a session).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
       "name": "alert.sub",
       "group": "alert",
       "about": "Someone subscribed (tier says which; YouTube: a new member).",
@@ -581,7 +655,7 @@
     {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
+      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
       "fields": [
         "platform",
         "id",
@@ -653,6 +727,13 @@
         "timersPaused": "boolean",
         "automod": "boolean"
       }
+    },
+    {
+      "name": "chatbot.unfollows.changed",
+      "group": "chat",
+      "about": "The Unfollows list changed (a look found who left or came back): read chatbot.unfollows again.",
+      "fields": [],
+      "fieldTypes": {}
     },
     {
       "name": "clip.saved",
@@ -1554,6 +1635,11 @@
     "chat.modes",
     "audio.split",
     "leaf.record",
+    "build.quick",
+    "chatbot.saps",
+    "chatbot.extras",
+    "chatbot.unfollows",
+    "bloom.rename",
     "details.edit",
     "phone.streamKeys",
     "phone.log",
@@ -1570,7 +1656,8 @@
     "actions.chat",
     "actions.rewards",
     "filters.shape",
-    "events.alert"
+    "events.alert",
+    "chat.send.tiktok"
   ],
   "limits": {
     "steps": 100,
@@ -1817,7 +1904,7 @@
     {
       "name": "app.info",
       "group": "app",
-      "about": "Version, API version, the shapes that are on, each canvas's size, event groups and features.",
+      "about": "Version, API version, the shapes that are on, each canvas's size, event groups, features, and whether SprigCast itself is streaming or recording.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
@@ -1866,6 +1953,16 @@
           "name": "features",
           "type": "array",
           "about": "every feature name (see Features)"
+        },
+        {
+          "name": "streaming",
+          "type": "boolean",
+          "about": "SprigCast itself is sending a stream (not the channel live from a phone or another program)"
+        },
+        {
+          "name": "recording",
+          "type": "boolean",
+          "about": "SprigCast is recording"
         }
       ]
     },
@@ -2248,6 +2345,52 @@
       "oneStep": false
     },
     {
+      "name": "bloom.quickLayout",
+      "group": "bloom",
+      "about": "Lay a bloom (or sprig) out in one click, as Build's Quick Layout: its camera and its game, screen or page put in a common place made for each canvas's shape. Everything else stays; edit.undo puts it back.",
+      "fields": [
+        {
+          "name": "layout",
+          "required": true,
+          "about": "camCorner, gameCam or justChatting",
+          "type": "string",
+          "values": [
+            "camCorner",
+            "gameCam",
+            "justChatting"
+          ]
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom to lay out",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig to lay out",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "bloom.remove",
       "group": "bloom",
       "about": "Remove a bloom (in every shape). Its sources stay while other blooms use them.",
@@ -2258,6 +2401,28 @@
           "about": "name or id",
           "type": "string",
           "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "bloom.rename",
+      "group": "bloom",
+      "about": "Give a bloom a new name, as renaming it in Build: its twins on the other canvases that carried its name follow (\"Main (Vertical)\" becomes \"Stream (Vertical)\"), and so does its own sprig. A name already taken gets a number. Answers the names it has now.",
+      "fields": [
+        {
+          "name": "bloom",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "name",
+          "required": true,
+          "about": "new name",
+          "type": "string"
         }
       ],
       "looksOnly": false,
@@ -2286,6 +2451,39 @@
             "vertical"
           ],
           "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "bloom.startFromCanvas",
+      "group": "bloom",
+      "about": "Every leaf in one shape of a bloom (or sprig) takes its place from the other canvas, scaled to fit: a draft to adjust (Build's Start From Other Canvas). edit.undo puts it back.",
+      "fields": [
+        {
+          "name": "shape",
+          "required": true,
+          "about": "horizontal or vertical: the shape to change",
+          "type": "string",
+          "values": [
+            "horizontal",
+            "vertical"
+          ]
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig",
+          "type": "string",
+          "accepts": "name or id"
         }
       ],
       "looksOnly": false,
@@ -2649,7 +2847,7 @@
         {
           "name": "platform",
           "required": false,
-          "about": "twitch, youtube, kick or all (default all)",
+          "about": "twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools \u2192 TikFinity sends TikTok chat)",
           "type": "string"
         },
         {
@@ -2755,12 +2953,12 @@
         {
           "name": "commands",
           "type": "array",
-          "about": "{name, about?, level, alsoDoes?, on, group?, asks?}"
+          "about": "{name, about?, level, alsoDoes?, on, places, group?, asks?}"
         },
         {
           "name": "timers",
           "type": "array",
-          "about": "{id, name, everyMin, on}"
+          "about": "{id, name, everyMin, on, places}"
         },
         {
           "name": "timersPaused",
@@ -2771,6 +2969,36 @@
           "name": "automod",
           "type": "object",
           "about": "{on}"
+        }
+      ]
+    },
+    {
+      "name": "chatbot.raffle",
+      "group": "chatbot",
+      "about": "The Chat Bot's raffle (viewers type !join): how many are in, and with draw true a winner from them, which empties the raffle as !raffle does. Nothing is said in chat.",
+      "fields": [
+        {
+          "name": "draw",
+          "required": false,
+          "about": "true to pick a winner",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "entries",
+          "type": "integer",
+          "about": "how many joined"
+        },
+        {
+          "name": "winner",
+          "type": [
+            "object",
+            "null"
+          ],
+          "about": "{user, platform} with draw true; null when nobody joined"
         }
       ]
     },
@@ -2796,6 +3024,73 @@
       "oneStep": false
     },
     {
+      "name": "chatbot.sap",
+      "group": "chatbot",
+      "about": "One Sap field's value as chat would show it, e.g. {sap: \"apex\", field: \"rp.gained\"}. Answers the last value read at once (never waits on the site) and reads it again in the background when it's old, so ask again for the newest.",
+      "fields": [
+        {
+          "name": "sap",
+          "required": true,
+          "about": "the Sap's name",
+          "type": "string",
+          "accepts": "a Sap's name (chatbot.saps)"
+        },
+        {
+          "name": "field",
+          "required": false,
+          "about": "a field, e.g. rp or rp.high",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "chatbot.saps",
+      "group": "chatbot",
+      "about": "The Chat Bot's Saps (live data from a website, Chat Bot \u2192 Sap): name, site, style, cacheS, hasKey and preset. Keys and links are never sent.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "saps",
+          "type": "array",
+          "about": "{name, site, style, cacheS, hasKey, preset}; never keys or links"
+        }
+      ]
+    },
+    {
+      "name": "chatbot.stats",
+      "group": "chatbot",
+      "about": "Command Stats for this stream (or the last one, until you go live again): commands {name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the stream before's).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "commands",
+          "type": "object",
+          "about": "{name: {used, top}} this stream"
+        },
+        {
+          "name": "timers",
+          "type": "object",
+          "about": "{id: times sent}"
+        },
+        {
+          "name": "never",
+          "type": "array",
+          "about": "turned-on commands nobody used"
+        },
+        {
+          "name": "last",
+          "type": "object",
+          "about": "the stream before's"
+        }
+      ]
+    },
+    {
       "name": "chatbot.timers",
       "group": "chatbot",
       "about": "Pause or resume every timed message.",
@@ -2809,6 +3104,122 @@
       ],
       "looksOnly": false,
       "oneStep": false
+    },
+    {
+      "name": "chatbot.try",
+      "group": "chatbot",
+      "about": "Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers reply, does (what Also Does would do) and why there's no reply. A reply with a Sap in it reads the site, at most 3 seconds.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "the chat line, e.g. !uptime",
+          "type": "string"
+        },
+        {
+          "name": "platform",
+          "required": false,
+          "about": "twitch (default), youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "who",
+          "required": false,
+          "about": "everyone (default), subscribers, vips or moderators",
+          "type": "string",
+          "values": [
+            "everyone",
+            "subscribers",
+            "vips",
+            "moderators"
+          ]
+        },
+        {
+          "name": "user",
+          "required": false,
+          "about": "the name it's from",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "reply",
+          "type": "string",
+          "about": "what the bot would say (empty: nothing)"
+        },
+        {
+          "name": "does",
+          "type": "array",
+          "about": "what Also Does would do"
+        },
+        {
+          "name": "why",
+          "type": "string",
+          "about": "why there's no reply"
+        }
+      ]
+    },
+    {
+      "name": "chatbot.unfollows",
+      "group": "chatbot",
+      "about": "Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your follower list every 30 minutes while tracking is on. track turns tracking on or off, checkNow looks again within a second, forget clears one viewer's line (their id) or all.",
+      "fields": [
+        {
+          "name": "track",
+          "required": false,
+          "about": "true to track, false to stop",
+          "type": "boolean"
+        },
+        {
+          "name": "checkNow",
+          "required": false,
+          "about": "true to look again now",
+          "type": "boolean"
+        },
+        {
+          "name": "forget",
+          "required": false,
+          "about": "a viewer id from unfollows, or all",
+          "type": "string",
+          "accepts": "a viewer id from unfollows, or all"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "tracking unfollows"
+        },
+        {
+          "name": "login",
+          "type": "string",
+          "about": "the Twitch account"
+        },
+        {
+          "name": "checked",
+          "type": "integer",
+          "about": "last look, Unix seconds (0: not yet)"
+        },
+        {
+          "name": "followers",
+          "type": "integer",
+          "about": "followers at the last look"
+        },
+        {
+          "name": "problem",
+          "type": "string",
+          "about": "why the last look didn't work (empty when it did)"
+        },
+        {
+          "name": "unfollows",
+          "type": "array",
+          "about": "{id, name, left, back} newest first; left/back Unix seconds, back 0 until they follow again"
+        }
+      ]
     },
     {
       "name": "clip.save",
@@ -3474,13 +3885,13 @@
         {
           "name": "kind",
           "required": false,
-          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, online or offline",
+          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline",
           "type": "string"
         },
         {
           "name": "platform",
           "required": false,
-          "about": "twitch (default), youtube or kick",
+          "about": "twitch (default), youtube, kick or tiktok",
           "type": "string"
         }
       ],
@@ -5126,6 +5537,55 @@
           "about": "shown"
         }
       ]
+    },
+    {
+      "name": "item.swap",
+      "group": "item",
+      "about": "Show another source in a leaf's place, keeping its place, size, turn and its own effects (Build's Swap With). Both sources stay in the garden.",
+      "fields": [
+        {
+          "name": "item",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "source",
+          "required": true,
+          "about": "the source to show",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "sprig it's in",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "shape",
+          "required": false,
+          "about": "both (default), horizontal or vertical",
+          "type": "string",
+          "values": [
+            "both",
+            "horizontal",
+            "vertical"
+          ],
+          "default": "both"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "item.toggle",
@@ -7352,6 +7812,52 @@
       ]
     },
     {
+      "name": "sprig.addToBlooms",
+      "group": "sprig",
+      "about": "Put a sprig in several blooms at once (Build's Add to Blooms), each on every canvas it has. A bloom that already shows it, or is inside it, is skipped.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "blooms",
+          "required": true,
+          "about": "the blooms' names or ids",
+          "type": "array",
+          "items": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "sprig.copyForBloom",
+      "group": "sprig",
+      "about": "Give one bloom (and its twins) its own copy of a sprig, so changing it there leaves the other blooms that use it alone (Build's edit-once line). Answers the copy's name and id.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "bloom",
+          "required": true,
+          "about": "the bloom that gets the copy",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "sprig.remove",
       "group": "sprig",
       "about": "Remove a sprig in every shape, and take it out of every bloom. Sources only it used go too, except sounds (mics, desktop and app sounds), which always stay.",
@@ -7366,6 +7872,28 @@
       ],
       "looksOnly": false,
       "oneStep": true
+    },
+    {
+      "name": "sprig.rename",
+      "group": "sprig",
+      "about": "Give a sprig a new name, in every shape and every bloom it's in. A name already taken gets a number.",
+      "fields": [
+        {
+          "name": "sprig",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "name",
+          "required": true,
+          "about": "new name",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
     },
     {
       "name": "sprig.state",

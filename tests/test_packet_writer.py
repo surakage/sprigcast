@@ -628,3 +628,32 @@ def test_a_place_switched_back_on_while_live_sends_twitchs_quality_again(native,
     assert engine.frame_taps == [] and engine.mixer.taps == []
     with av.open(str(tmp_path / "kick.flv")) as f:
         assert (f.streams.video[0].width, f.streams.video[0].height) == (480, 270)
+
+
+def test_a_stream_nobody_takes_any_more_stops_without_finishing(native, tmp_path):
+    """Mike's E2-7110 (2026-12-16): the stream had ended, its encoder spent 30 s at 100% CPU finishing frames nobody
+    would send, then logged "the file wasn't finished within 30 s"."""
+    enc = SharedStreamEncoder(stream_tests._Canvas(), 30, 800, "libx264", stream_tests.time.perf_counter())
+    enc.start()
+    stream_tests._feed(enc, 0.5)
+    assert not enc._wants_last_packets()
+    enc.stop()
+    assert enc.error is None
+    said = [r.getMessage() for r in native.get_records("call")]
+    assert any("stops without finishing" in m for m in said)
+
+
+def test_a_writer_holding_frames_reads_as_an_encoder_behind(tmp_path):
+    from types import SimpleNamespace
+
+    from sprigcast.output.recorder import Recorder
+
+    rec = Recorder(tmp_path / "w.mkv", 16, 16, 30, 500, "libx264", 0.0)
+    rec.check_flow(10.0)
+    rec.frames += 1
+    rec.check_flow(11.0)
+    rec.fed += 5  # handed on, but the writer's encoder hasn't written them
+    rec.writer, rec._writer_held = SimpleNamespace(), 8
+    assert rec.check_flow(13.1) == "the encoder is behind (8 frames waiting in the engine's writer)"
+    assert rec._last_queued == -1  # its numbering is left alone
+    rec.writer = None

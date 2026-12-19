@@ -333,11 +333,27 @@ def apply_pending_video(collection: SceneCollection) -> bool:
                                      int(change.get("height", canvas.height)))  # the blooms scale with it
             canvas.fps = int(change.get("fps", canvas.fps))
             canvas.enabled = bool(change.get("enabled", canvas.enabled))
+    _grow_cards(collection)
     QSettings().remove(PENDING_VIDEO)
     # Said each time: a queued 30 fps went missing on the PC (2026-11-19) and nothing told where.
     log.info("video: queued canvas changes applied at start: %s; canvases now %s", pending,
              ", ".join(f"{c.id} {c.width}×{c.height} {c.fps} fps" for c in collection.canvases))
     return True
+
+
+def _grow_cards(collection: SceneCollection) -> list[str]:
+    """A canvas made bigger takes its capture cards along: one left at 640x480 under a 1280x720 canvas was blown
+    up and looked soft whatever the bitrate (Mikedog151, 12-16)."""
+    from sprigcast.sources.camera import grow_small_cards
+
+    grown = []
+    for canvas in collection.canvases:
+        for sid in grow_small_cards(collection, canvas):
+            source = collection.source(sid)
+            log.info("video: capture card %s now read at %sx%s to cover the %s canvas", source.name,
+                     source.settings["width"], source.settings["height"], canvas.id)
+            grown.append(sid)
+    return grown
 
 
 def _hint(text: str) -> QLabel:
@@ -657,6 +673,14 @@ class SettingsWindow(QDialog):
     restart_requested = Signal()  # the restart bar's Restart now
     back_to_stable_requested = Signal()  # a test build's Go Back to Stable: the window's updater offers the newest stable
     go_back_requested = Signal()  # (S3) Go Back to the version kept by the last update: the window closes SprigCast
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        from sprigcast.app.card import takes_enter
+
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and takes_enter(self.focusWidget()):
+            event.accept()  # (user 2026-12-17) Enter stays in a box that takes it, the window stays open
+            return
+        super().keyPressEvent(event)
 
     def __init__(
         self,
@@ -1388,17 +1412,21 @@ class SettingsWindow(QDialog):
 
             from sprigcast.app import tray
 
-            in_tray = QGroupBox(tt("System tray"))
+            # (user 2026-12-18: each system's own words) a Mac calls it the menu bar
+            mac = sys.platform == "darwin"
+            in_tray = QGroupBox(tt("Menu bar") if mac else tt("System tray"))
             tbox = QVBoxLayout(in_tray)
-            self.tray_show = QCheckBox(tt("Show in the tray"))
+            self.tray_show = QCheckBox(tt("Show in the menu bar") if mac else tt("Show in the tray"))
             self.tray_show.setChecked(tray.wanted())
             tbox.addWidget(self.tray_show)
-            self.tray_minimize = QCheckBox(tt("Minimize to the tray"))
+            self.tray_minimize = QCheckBox(tt("Minimize to the menu bar") if mac else tt("Minimize to the tray"))
             self.tray_minimize.setToolTip(tr("With Start minimized, SprigCast starts there"))
             self.tray_minimize.setChecked(q.value(tray.MINIMIZE_TO, False, type=bool))
             tbox.addWidget(self.tray_minimize)
-            self.tray_close = QCheckBox(tt("Close to the tray"))
-            self.tray_close.setToolTip(tr("The window's × hides it and SprigCast keeps running. Quit is on the tray icon."))
+            self.tray_close = QCheckBox(tt("Close to the menu bar") if mac else tt("Close to the tray"))
+            self.tray_close.setToolTip(tr("The window's × hides it and SprigCast keeps running. Quit is on its menu "
+                                          "bar icon.") if mac else
+                                       tr("The window's × hides it and SprigCast keeps running. Quit is on the tray icon."))
             self.tray_close.setChecked(q.value(tray.CLOSE_TO, False, type=bool))
             tbox.addWidget(self.tray_close)
 
@@ -1417,6 +1445,17 @@ class SettingsWindow(QDialog):
 
             self.tray_show.toggled.connect(tray_on)
             tray_on(self.tray_show.isChecked())
+            from PySide6.QtWidgets import QSystemTrayIcon
+
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                # (Lichen, build 19 Ubuntu) GNOME shows no tray icons on its own: say why the three do nothing
+                for tick in (self.tray_show, self.tray_minimize, self.tray_close):
+                    tick.setEnabled(False)
+                no_tray = QLabel(tr("This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
+                                    "then open Settings again."))
+                no_tray.setWordWrap(True)
+                no_tray.setStyleSheet(f"color: {theme.LABEL};")
+                tbox.addWidget(no_tray)
 
             private = QGroupBox(tt("Privacy"))
             prbox = QVBoxLayout(private)
@@ -1426,7 +1465,8 @@ class SettingsWindow(QDialog):
             self.hide_from_capture.setChecked(privacy.hidden())
             self.hide_from_capture.setEnabled(privacy.supported())
             prbox.addWidget(self.hide_from_capture)
-            private.setVisible(privacy.supported())  # Windows' own window setting
+            if not privacy.supported():  # Windows' own window setting. Only ever hidden here: shown before it has a
+                private.hide()  # parent, Windows flashed it as a window of its own (Dew, build 15)
 
             from sprigcast.app import logbook
 
@@ -1797,7 +1837,11 @@ class SettingsWindow(QDialog):
 
         page._fit_list = fit_row  # (it fitted the list's height to a column of cards)
         places.setMaximumHeight(16777215)
-        places.setFixedHeight(PLACE_ROW_HEIGHT)
+        # Two lines of the card's words (name, then shape) plus its padding and edge, at the system's text size: at
+        # a fixed 66 px GNOME's 11 pt text (Lichen's Ubuntu, build 19) left room for one, so it read "Twitch…"
+        places.ensurePolished()
+        row_h = max(PLACE_ROW_HEIGHT, 2 * places.fontMetrics().lineSpacing() + 2 * 10 + 2 + 14)
+        places.setFixedHeight(row_h)
         places.setStyleSheet(f"#placeCards::item {{ margin-bottom: 0px; margin-right: {PLACE_GAP}px; min-width: 150px; }}")
         places.model().dataChanged.connect(fit_row)  # a card's words changed (Enhanced, Test): it's measured again
         top.addWidget(places)
@@ -1813,7 +1857,7 @@ class SettingsWindow(QDialog):
         page.add_button.setStyleSheet(
             f"QPushButton#streamAdd {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.FIELD_EDGE};"
             f" border-radius: 14px; padding: 0px 18px; font-weight: 600;"
-            f" min-height: {PLACE_ROW_HEIGHT - 14}px; max-height: {PLACE_ROW_HEIGHT - 14}px; }}"
+            f" min-height: {row_h - 14}px; max-height: {row_h - 14}px; }}"
             f"QPushButton#streamAdd:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.LABEL};"
             f" background: {theme.RAISED_HOVER}; }}")
         page.add_button.setToolTip(tr("Add place"))

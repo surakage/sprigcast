@@ -118,6 +118,9 @@ def test_verify_wants_the_listed_hash_and_an_unbroken_signature(tmp_path):
     assert "fingerprint" in update.verify(path, SETUP_HASH, "0" * 64, signature=ok)
     assert "fingerprint" in update.verify(path, SETUP_HASH, None, signature=ok)
     assert "signature" in update.verify(path, SETUP_HASH, SETUP_HASH, signature=lambda _p: "HashMismatch")
+    # Mikedog151's E2 (12-16): PowerShell didn't answer in time, which isn't an untrusted signature
+    late = update.verify(path, SETUP_HASH, SETUP_HASH, signature=lambda _p: update.SIGNATURE_UNCHECKED)
+    assert "couldn't check" in late and "Try Update again" in late and "doesn't trust" not in late
 
 
 def test_setup_waits_for_sprigcast_to_close_then_runs_silently():

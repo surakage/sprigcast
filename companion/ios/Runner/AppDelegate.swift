@@ -45,6 +45,10 @@ import UIKit
 /// Speaks through the app's own audio session as it is (no switch to voice chat, so the mic is untouched), and goes
 /// quiet at once when headphones go. While the screen is being broadcast nothing is spoken: ReplayKit's app sound
 /// would carry our own voice into the stream.
+/// Louder since 2026-12-17 (user: "way too low", "if listening to something ... i barely hear it"; Android PR 2018):
+/// the voice is drawn into buffers and played through our own engine at +9 dB with a peak limiter, other apps' sound
+/// is turned down while a line plays and comes back 1.5 s after the last one (not between lines). Go Live's own sound
+/// session is left alone (no ducking, plain voice), so nothing the phone streams dips.
 final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   static let shared = ReadAloud()
   private var channel: FlutterMethodChannel?
@@ -55,6 +59,36 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   private var started = false
   private var volumeWatch: NSKeyValueObservation?
   private var lastPct: Int?
+  private var giveBack: DispatchWorkItem?  // hands the sound back to other apps 1.5 s after the last line
+  private var duckLogged = false
+  static let holdDuck = 1.5
+  static let boostDb: Float = 9
+  // our own player: synth.write -> float buffers -> +9 dB -> peak limiter -> out
+  private var engine: AVAudioEngine?
+  private var player = AVAudioPlayerNode()
+  private var playerFormat: AVAudioFormat?
+  private var converter: AVAudioConverter?
+  private var converterFrom: AVAudioFormat?
+  private var lineId = 0  // the line now being drawn; a stop moves it on so late buffers are dropped
+  private var loudFailed = false  // the engine or synth.write didn't work once: plain speak from then on
+  private var loudPending = false  // a louder line is drawing or playing and hasn't sent "done" yet
+  private var loudLines: [AVSpeechUtterance] = []  // lines given to write(): the synth's own callbacks skip them
+  private func isLoud(_ u: AVSpeechUtterance) -> Bool { loudLines.contains { $0 === u } }
+  private func forgetLoud(_ u: AVSpeechUtterance) { loudLines.removeAll { $0 === u } }
+
+  /// Ends the louder line (once): stopped, finished or gave up.
+  private func loudDone() {
+    guard loudPending else { return }
+    loudPending = false
+    done()
+  }
+
+  private func stopAll() {
+    lineId += 1
+    synth.stopSpeaking(at: .immediate)
+    player.stop()
+    loudDone()
+  }
 
   func register(messenger: FlutterBinaryMessenger) {
     synth.delegate = self
@@ -81,7 +115,9 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
           self.done()
           return
         }
-        self.prepareSession()
+        self.giveBack?.cancel()
+        self.giveBack = nil
+        let ownSound = self.prepareSession()
         let line = AVSpeechUtterance(string: text)
         if log {
           let session = AVAudioSession.sharedInstance()
@@ -92,9 +128,13 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
           self.logged = line
           self.started = false
         }
-        self.synth.speak(line)
+        if ownSound, !self.loudFailed, self.startEngine() {
+          self.speakLoud(line)
+        } else {
+          self.synth.speak(line)
+        }
       case "stop":
-        self.synth.stopSpeaking(at: .immediate)
+        self.stopAll()
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
@@ -123,7 +163,7 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
 
   @objc private func routeChanged() {
     let on = Self.headphones()
-    if !on { synth.stopSpeaking(at: .immediate) }
+    if !on { stopAll() }
     guard on != lastOn else { return }
     lastOn = on
     DispatchQueue.main.async { self.channel?.invokeMethod("headphones", arguments: ["on": on]) }
@@ -132,38 +172,180 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   /// The app's default sound session is "solo ambient", which the silent switch mutes (user 2026-12-12: "I did
   /// not hear any message read"). Reading uses "playback" (spoken audio, other sound ducked) unless Go Live's
   /// record session is up, which already plays to headphones. Also what lets a line finish with the app away.
-  private func prepareSession() {
+  /// True when reading has its own sound session (other apps ducked); false while Go Live owns the sound.
+  @discardableResult
+  private func prepareSession() -> Bool {
     let session = AVAudioSession.sharedInstance()
-    if session.category == .playAndRecord { return }  // Go Live owns it
+    if session.category == .playAndRecord {  // Go Live owns it: no ducking, so nothing streamed dips
+      if !duckLogged {
+        duckLogged = true
+        PhoneLog.write("read aloud: Go Live has the sound, so other sound isn't turned down")
+      }
+      return false
+    }
     do {
       if session.category != .playback || session.mode != .spokenAudio {
         try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
       }
       try session.setActive(true)
+      if !ownSession || !duckLogged {
+        duckLogged = true
+        PhoneLog.write(
+          "read aloud: other sound turned down while reading (other audio "
+            + (session.isOtherAudioPlaying ? "playing" : "quiet") + ", phone sound not shared)")
+      }
       ownSession = true
+      return true
     } catch {
       PhoneLog.write("read aloud: sound session refused (\((error as NSError).code))")
+      return false
     }
   }
 
   private func done() {
-    // nothing left to read: give other apps their full sound back
+    // nothing left to read: give other apps their full sound back, 1.5 s after the last line so it doesn't pump
     if ownSession, !synth.isSpeaking, AVAudioSession.sharedInstance().category != .playAndRecord {
-      ownSession = false
-      DispatchQueue.global(qos: .utility).async {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      giveBack?.cancel()
+      let work = DispatchWorkItem { [weak self] in
+        guard let self, self.ownSession, !self.synth.isSpeaking, !self.loudPending else { return }
+        self.ownSession = false
+        self.duckLogged = false
+        self.player.stop()
+        self.engine?.stop()
+        DispatchQueue.global(qos: .utility).async {
+          try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
       }
+      giveBack = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdDuck, execute: work)
     }
     DispatchQueue.main.async { self.channel?.invokeMethod("done", arguments: nil) }
   }
 
+  // MARK: louder voice
+
+  private func startEngine() -> Bool {
+    if let engine, engine.isRunning { return true }
+    let engine = self.engine ?? AVAudioEngine()
+    if self.engine == nil {
+      let boost = AVAudioUnitEQ(numberOfBands: 0)
+      boost.globalGain = Self.boostDb
+      let limiter = AVAudioUnitEffect(
+        audioComponentDescription: AudioComponentDescription(
+          componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+          componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
+      let mono = AVAudioFormat(standardFormatWithSampleRate: 22_050, channels: 1)!
+      engine.attach(player)
+      engine.attach(boost)
+      engine.attach(limiter)
+      engine.connect(player, to: boost, format: mono)
+      engine.connect(boost, to: limiter, format: mono)
+      engine.connect(limiter, to: engine.mainMixerNode, format: mono)
+      playerFormat = mono
+      self.engine = engine
+    }
+    do {
+      try engine.start()
+      return true
+    } catch {
+      loudFailed = true
+      PhoneLog.write("read aloud: louder voice not available (\((error as NSError).code)), plain voice")
+      return false
+    }
+  }
+
+  /// Draws the line into buffers and plays them through the +9 dB chain. If no sound comes within 2 s (some
+  /// voices give nothing to write()), the line is read the plain way instead and the plain way stays.
+  private func speakLoud(_ line: AVSpeechUtterance) {
+    lineId += 1
+    let id = lineId
+    loudPending = true
+    loudLines.append(line)
+    if loudLines.count > 20 { loudLines.removeFirst(loudLines.count - 20) }
+    var got = false
+    var ended = false
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+      guard let self, id == self.lineId, !got else { return }
+      self.loudFailed = true
+      self.lineId += 1
+      self.loudPending = false  // the plain line sends "done" itself
+      self.synth.stopSpeaking(at: .immediate)
+      PhoneLog.write("read aloud: the voice gave no sound to draw, plain voice from now on")
+      let plain = AVSpeechUtterance(string: line.speechString)
+      if line === self.logged { self.logged = plain }
+      self.synth.speak(plain)
+    }
+    synth.write(line) { [weak self] buffer in
+      guard let self else { return }
+      DispatchQueue.main.async {
+        guard id == self.lineId, !ended, let pcm = buffer as? AVAudioPCMBuffer else { return }
+        if pcm.frameLength == 0 {
+          // the last piece: done once everything before it has played
+          ended = true
+          if !got { return self.loudDone() }
+          let silence = AVAudioPCMBuffer(pcmFormat: self.playerFormat!, frameCapacity: 1)!
+          silence.frameLength = 1
+          self.player.scheduleBuffer(silence, completionCallbackType: .dataPlayedBack) { _ in
+            DispatchQueue.main.async {
+              guard id == self.lineId else { return }  // stopped: stopAll already said done
+              if line === self.logged {
+                PhoneLog.write("read aloud: the voice finished (louder)")
+                self.logged = nil
+              }
+              self.loudDone()
+            }
+          }
+          return
+        }
+        guard let out = self.toPlayer(pcm) else { return }
+        if !got {
+          got = true
+          if line === self.logged { PhoneLog.write("read aloud: the voice started (+\(Int(Self.boostDb)) dB)") }
+        }
+        self.player.scheduleBuffer(out, completionHandler: nil)
+        if !self.player.isPlaying { self.player.play() }
+      }
+    }
+  }
+
+  /// The synth's buffers (often 16-bit, any rate) as the player's 22.05 kHz mono float.
+  private func toPlayer(_ pcm: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    guard let to = playerFormat else { return nil }
+    if pcm.format == to { return pcm }
+    if converterFrom != pcm.format {
+      converter = AVAudioConverter(from: pcm.format, to: to)
+      converterFrom = pcm.format
+    }
+    guard let converter,
+      let out = AVAudioPCMBuffer(
+        pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(pcm.frameLength) * to.sampleRate / pcm.format.sampleRate) + 64)
+    else { return nil }
+    var given = false
+    var error: NSError?
+    converter.convert(to: out, error: &error) { _, status in
+      if given {
+        status.pointee = .noDataNow
+        return nil
+      }
+      given = true
+      status.pointee = .haveData
+      return pcm
+    }
+    return error == nil && out.frameLength > 0 ? out : nil
+  }
+
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+    if isLoud(utterance) { return }
     if utterance === logged {
       started = true
       PhoneLog.write("read aloud: the voice started")
     }
   }
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    if isLoud(utterance) {
+      forgetLoud(utterance)
+      return
+    }
     if utterance === logged {
       PhoneLog.write(started ? "read aloud: the voice finished" : "read aloud: the line ended without ever playing")
       logged = nil
@@ -171,6 +353,10 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     done()
   }
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    if isLoud(utterance) {
+      forgetLoud(utterance)
+      return
+    }
     if utterance === logged {
       PhoneLog.write("read aloud: the voice stopped")
       logged = nil

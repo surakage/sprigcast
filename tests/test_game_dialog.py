@@ -24,12 +24,16 @@ def test_game_dialog_one_dropdown(app):
     from sprigcast.app.game_dialog import AUTO, HOTKEY, GameCaptureDialog
     from sprigcast.sources.win32_enum import WindowInfo
 
-    windows = [WindowInfo(hwnd=1, title="Zed", process="zed.exe"),
-               WindowInfo(hwnd=2, title="Elden Ring", process="eldenring.exe")]
+    steam = "C:\\Steam\\steamapps\\common\\"
+    windows = [WindowInfo(hwnd=1, title="Zed", process="zed.exe", path=steam + "Zed\\zed.exe"),
+               WindowInfo(hwnd=2, title="Elden Ring", process="eldenring.exe", path=steam + "ER\\eldenring.exe"),
+               WindowInfo(hwnd=3, title="Notes", process="notepad.exe", path="C:\\Windows\\notepad.exe")]
     d = GameCaptureDialog({"mode": "any", "cursor": False, "fps_limit": 30}, windows, True)
     names = [d.capture.itemText(i) for i in range(d.capture.count()) if d.capture.itemData(i)]
-    assert names[0] == AUTO and names[-1] == HOTKEY and names[1].startswith("Elden")  # A to Z between
+    assert names[:2] == [AUTO, HOTKEY] and names[2].startswith("Elden")  # then the open games A to Z
+    assert not any("Notepad" in n or "Notes" in n for n in names) and names[-1].startswith("Show All Windows (1")
     assert not hasattr(d, "more") and d.mode() == "any" and not d.hotkey_note.isVisibleTo(d)
+    assert "full screen" in d.mode_note.text()  # (user 2026-12-16) a line on what the pick does
     changes, sound = d.values()
     assert sound and changes == {"mode": "any", "cursor": False, "see_through": False, "fps_limit": 0,
                                  "border": False, "title": "", "process": ""}
@@ -39,6 +43,7 @@ def test_game_dialog_one_dropdown(app):
     assert not sound and (changes["mode"], changes["title"], changes["process"]) == \
         ("window", "Elden Ring", "eldenring.exe")
     _pick(d, "hotkey")
+    assert "hotkey" in d.mode_note.text()
     assert d.hotkey_note.isVisibleTo(d) and d.values()[0]["process"] == ""  # empty until its key is pressed
 
 
@@ -46,7 +51,7 @@ def test_game_dialog_keeps_closed_window_and_relists(app):
     from sprigcast.app.game_dialog import GameCaptureDialog
     from sprigcast.sources.win32_enum import WindowInfo
 
-    later = [WindowInfo(hwnd=3, title="Hades", process="hades.exe")]
+    later = [WindowInfo(hwnd=3, title="Hades", process="hades.exe", path="C:\\Epic Games\\Hades\\hades.exe")]
     d = GameCaptureDialog({"mode": "window", "title": "Elden Ring", "process": "eldenring.exe"}, [], True,
                           list_windows=lambda: later)
     assert d.capture.currentData() == ("window", "Elden Ring", "eldenring.exe")  # not open now, still kept
@@ -227,3 +232,25 @@ def test_a_new_window_capture_picks_the_app_used_last_not_a_windows_helper(app):
     d = WindowCaptureDialog({}, front_to_back, False)
     assert d.window.count() == 3  # the helper stays in the list: only the first pick skips it
     assert (d.values()[0]["title"], d.values()[0]["process"]) == ("Zed", "zed.exe")
+
+
+def test_game_dialog_lists_games_until_show_all(app):
+    """(user 2026-12-16 "recognizing games only and leave out other apps") games only; Show All Windows adds the rest
+    and keeps the pick; a picked app that isn't a known game stays."""
+    from sprigcast.app.game_dialog import GameCaptureDialog
+    from sprigcast.sources.win32_enum import WindowInfo
+
+    windows = [WindowInfo(hwnd=1, title="Elden Ring", process="eldenring.exe",
+                          path="D:\\Steam\\steamapps\\common\\ER\\eldenring.exe"),
+               WindowInfo(hwnd=2, title="RetroArch", process="retroarch.exe", path="C:\\Emu\\retroarch.exe")]
+    d = GameCaptureDialog({"mode": "hotkey"}, windows, True)
+    datas = [d.capture.itemData(i) for i in range(d.capture.count())]
+    assert ("window", "RetroArch", "retroarch.exe") not in datas and ("all", "", "") in datas
+    _pick(d, "all")
+    app.processEvents()
+    d.capture.hidePopup()
+    datas = [d.capture.itemData(i) for i in range(d.capture.count())]
+    assert ("window", "RetroArch", "retroarch.exe") in datas and ("all", "", "") not in datas
+    assert d.mode() == "hotkey" and d.values()[0]["mode"] == "hotkey"  # the pick stayed
+    kept = GameCaptureDialog({"mode": "window", "title": "RetroArch", "process": "retroarch.exe"}, windows, True)
+    assert kept.capture.currentData() == ("window", "RetroArch", "retroarch.exe")

@@ -713,7 +713,8 @@ def test_tracks_chips_put_a_sound_on_a_track_and_take_it_off():
 
 
 def test_ducking_priority_and_background_are_on_the_card():
-    """No Voices window (user 2026-12-02): × moves a sound across, Save keeps it."""
+    """No Voices window (user 2026-12-02): Save keeps a move. (user 2026-12-16) a mic is never turned down, and the
+    last mic stays in Priority."""
     from PySide6.QtWidgets import QApplication
 
     from sprigcast.app.audio_page import AudioPage
@@ -723,10 +724,15 @@ def test_ducking_priority_and_background_are_on_the_card():
     page = AudioPage(col, {})
     page.finish()
     assert page.duck_voice["mic"] is True and page.duck_voice["desktop"] is False
-    page.set_duck_voice("mic", False)
+    page.set_duck_voice("mic", False)  # a mic to Turn Down: refused
+    assert page.duck_role["mic"] == "voice"
+    page.set_duck_role("mic", "keep")  # Mic (Wave) still leads: this one may come off
+    page.set_duck_role("mic-2", "keep")  # the last mic in Priority: stays
+    assert page.duck_role["mic-2"] == "voice"
     page.set_duck_voice("desktop", True)
     page.apply_to(col)
-    assert col.source("mic").settings["duck_voice"] is False and col.source("desktop").settings["duck_voice"] is True
+    assert col.source("mic").settings["duck_voice"] is False and col.source("mic").settings["duck_keep"] is True
+    assert col.source("desktop").settings["duck_voice"] is True
 
 
 def test_push_key_is_set_by_pressing_it_then_enter():
@@ -752,3 +758,43 @@ def test_push_key_is_set_by_pressing_it_then_enter():
     QTest.keyClick(box, Qt.Key.Key_F7)
     QTest.keyClick(box, Qt.Key.Key_Escape)
     assert page.push_key_text() == "F8"
+
+
+def test_ducking_turn_down_lists_only_real_sounds_and_can_leave_one_alone():
+    """(user 2026-12-16) Priority / Turn Down: × leaves a sound alone (duck_keep), + lists only the Sound list's
+    sounds with their type, never a switched-off global device."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage, duck_role
+
+    QApplication.instance() or QApplication([])
+    col = _collection(global_devices=False, global_sources=["mic-2"])
+    page = AudioPage(col, {})
+    page.finish()
+    assert page.duck_role == {"desktop": "down", "mic": "voice"}  # the switched-off global mic and the colour leaf: not listed
+    assert "·" in page._duck_words(col.source("desktop"))
+    page.set_duck_role("desktop", "keep")
+    page.apply_to(col)
+    assert col.source("desktop").settings["duck_keep"] is True and duck_role(col.source("desktop")) == "keep"
+    page.set_duck_role("desktop", "down")
+    page.apply_to(col)
+    assert col.source("desktop").settings["duck_keep"] is False and duck_role(col.source("desktop")) == "down"
+
+
+def test_ducking_warns_when_no_mic_leads_and_fix_it_puts_it_back():
+    """(Root + user 2026-12-16) a mic saved out of Priority: the card warns, Fix It puts the mics back."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.audio_page import AudioPage, duck_role
+
+    QApplication.instance() or QApplication([])
+    col = _collection()
+    for sid in ("mic", "mic-2"):
+        col.source(sid).settings["duck_voice"] = False  # how the user's file had it
+    page = AudioPage(col, {}, first="Sounds")
+    page.finish()
+    assert not page.duck_warn.isHidden()
+    page.fix_duck_mics()
+    assert page.duck_warn.isHidden() and page.duck_role["mic"] == page.duck_role["mic-2"] == "voice"
+    col.source("mic").settings["music_mode"] = True  # Music Mode never leads (the mixer's rule)
+    assert duck_role(col.source("mic")) == "down"

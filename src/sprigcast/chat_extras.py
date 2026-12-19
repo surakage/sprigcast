@@ -95,8 +95,15 @@ def went_live() -> None:
 
 # On air ------------------------------------------------------------------------------------------------------
 
+_GIVEN = threading.local()  # .on_air: what the window's thread read, for a helper thread (Test Chat)
+
+
 def blooms_on_air() -> list[tuple[str, str]]:
-    """(id, name) of each bloom on air now, the main shape first. [] without a window. The window's thread only."""
+    """(id, name) of each bloom on air now, the main shape first. [] without a window. The window's thread only
+    (a helper thread gets what the window's thread handed over, in _GIVEN)."""
+    given = getattr(_GIVEN, "on_air", None)
+    if given is not None:
+        return list(given)
     try:
         from sprigcast import community
 
@@ -131,6 +138,24 @@ def in_blooms(wanted: list[str], on_air: list[tuple[str, str]] | None = None) ->
 def on_break() -> bool:
     """A break, BRB or ending bloom is on air, by its name (Break & End Guard puts yours on air too)."""
     return any(word in name.lower() for _, name in blooms_on_air() for word in BREAK_WORDS)
+
+
+def live_places() -> set[str] | None:
+    """The chat places you're streaming to right now (twitch, youtube, kick), from the places being sent to; None
+    when it can't be told (no window yet), so callers keep their old way. The window's thread only."""
+    try:
+        from sprigcast import community
+
+        api = community.window_api()
+        host = getattr(api, "host", None) if api is not None else None
+        col = getattr(api, "col", None) if api is not None else None
+        running = getattr(host, "stream_places", None)
+        if col is None or running is None:
+            return None
+        sending = running() or {}
+        return {str(o.service) for o in col.outputs if o.type == "stream" and o.id in sending}
+    except Exception:  # noqa: BLE001 (a window still starting: unknown)
+        return None
 
 
 def recording() -> str:

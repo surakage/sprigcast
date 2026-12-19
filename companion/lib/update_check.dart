@@ -24,6 +24,7 @@ import 'log.dart';
 import 'ui/theme.dart';
 import 'ui/tip.dart' show store;
 import 'whats_new.dart' show appVersion;
+import 'i18n.dart';
 
 const iosBundleId = 'com.slothbloom.sprigcastCompanion';
 const appStoreId = '6845812958';
@@ -136,16 +137,16 @@ Future<String?> checkForUpdateNow(
   if (look == null) {
     PhoneLog.add('update check (menu): test copy');
     return p == TargetPlatform.iOS
-        ? 'This Copy Is Updated By TestFlight Or Xcode, Not The App Store.'
-        : "This Is A Test Copy, So Google Play Can't Update It.";
+        ? t('This Copy Is Updated By TestFlight Or Xcode, Not The App Store.')
+        : t("This Is A Test Copy, So Google Play Can't Update It.");
   }
   final found = await _look(look);
   if (!found.ok) {
     return p == TargetPlatform.iOS
-        ? "Couldn't Reach The App Store. Try Again Later."
-        : "Couldn't Reach Google Play. Try Again Later.";
+        ? t("Couldn't Reach The App Store. Try Again Later.")
+        : t("Couldn't Reach Google Play. Try Again Later.");
   }
-  if (found.offer == null) return 'You Have The Newest Version.';
+  if (found.offer == null) return t('You Have The Newest Version.');
   if (context.mounted) await showUpdateOffer(context, found.offer!);
   return null;
 }
@@ -212,7 +213,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Update Ready',
+                  t('Update Ready'),
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
                 ),
               ),
@@ -220,8 +221,10 @@ class _UpdateSheetState extends State<_UpdateSheet> {
           ),
           const SizedBox(height: 6),
           Text(
-            '${widget.offer.version} of SprigCast Companion is out. '
-            '${ios ? 'Update Now opens the App Store.' : 'Update Now downloads it and reopens the app.'}',
+            t('{0} of SprigCast Companion is out. {1}', [
+              widget.offer.version,
+              ios ? t('Update Now opens the App Store.') : t('Update Now downloads it and reopens the app.'),
+            ]),
             style: TextStyle(color: Canopy.text, fontSize: 15),
           ),
           if (problem != null) ...[
@@ -235,13 +238,13 @@ class _UpdateSheetState extends State<_UpdateSheet> {
           CanopyButton.job(
             Canopy.apply,
             key: const Key('updateNow'),
-            label: going ? 'Starting…' : 'Update Now',
+            label: going ? t('Starting…') : t('Update Now'),
             onTap: going ? null : _go,
           ),
           const SizedBox(height: 8),
           CanopyButton(
             key: const Key('updateLater'),
-            label: 'Later',
+            label: t('Later'),
             onTap: () {
               PhoneLog.add('update check: Later');
               Navigator.pop(context, 'later');
@@ -262,7 +265,7 @@ Future<UpdateOffer?> _playOffer() async {
       info.updateAvailability == UpdateAvailability.developerTriggeredUpdateInProgress;
   if (!waiting || !(info.immediateUpdateAllowed || info.flexibleUpdateAllowed)) return null;
   return UpdateOffer(
-    version: 'Build ${info.availableVersionCode ?? 'new'}',
+    version: t('Build {0}', [info.availableVersionCode ?? t('new')]),
     go: () async {
       try {
         if (info.immediateUpdateAllowed) {
@@ -275,15 +278,15 @@ Future<UpdateOffer?> _playOffer() async {
         await InAppUpdate.completeFlexibleUpdate(); // installs and reopens the app
         return null;
       } catch (e) {
-        return "Couldn't Start the Update: $e";
+        return t("Couldn't Start the Update: {0}", [e]);
       }
     },
   );
 }
 
 String _playWhy(AppUpdateResult r) => switch (r) {
-  AppUpdateResult.userDeniedUpdate => 'Update Cancelled. You Can Update Any Time From Google Play.',
-  _ => "Google Play Couldn't Update It. Try Again From Google Play.",
+  AppUpdateResult.userDeniedUpdate => t('Update Cancelled. You Can Update Any Time From Google Play.'),
+  _ => t("Google Play Couldn't Update It. Try Again From Google Play."),
 };
 
 /// The App Store: the newest version Apple lists for this app, compared with ours. Hawthorn's storefront "install"
@@ -301,10 +304,10 @@ Future<UpdateOffer?> _appStoreOffer() async {
   if (newest == null || !isNewer(newest, mine)) return null;
   final page = '${install?['storeUrl'] ?? 'https://apps.apple.com/app/id$appStoreId'}';
   return UpdateOffer(
-    version: 'Version $newest',
+    version: t('Version {0}', [newest]),
     go: () async {
       final opened = await launchUrl(Uri.parse(page), mode: LaunchMode.externalApplication).catchError((_) => false);
-      return opened ? null : "Couldn't Open the App Store.";
+      return opened ? null : t("Couldn't Open the App Store.");
     },
   );
 }

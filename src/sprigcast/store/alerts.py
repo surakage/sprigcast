@@ -47,11 +47,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 14, "adds": "Source",
-          "platforms": ("twitch", "youtube", "kick"),
-          "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 15, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
+                        "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "A long message wraps onto more lines, a little smaller, so every word of it shows."}
+          "new": "A TikTok tab: follows, subs, gifts, shares and likes through the TikFinity app (Chat from → TikTok)."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -60,7 +61,7 @@ W = 900
 KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem")
 WORDS = {"follow": "{name} followed!", "sub": "{name} subscribed!", "resub": "{name} subscribed for {months}!",
          "gift": "{name} gifted {subs}!", "cheer": "{name} cheered {bits}!", "raid": "{name} is raiding with {viewers}!",
-         "redeem": "{name} redeemed {reward}"}
+         "redeem": "{name} redeemed {reward}", "share": "{name} shared the LIVE!", "likes": "{amount} likes!"}
 GAP_S = 0.6  # hidden between two alerts, so the next reads as new
 MOST_WAITING = 30  # a raid of follow bots doesn't queue an hour of cards: the oldest waiting go
 SOUND_RATE = 48000
@@ -77,17 +78,21 @@ TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 # (#1286) YouTube: new subscribers, members, milestones, gifted memberships, Super Chats and Stickers; Kick: follows,
 # subs, resubs, gifts and Kicks. Kick sends no host event, so it has no Host alert.
 PLACE_KINDS = {"twitch": KINDS, "youtube": ("follow", "sub", "resub", "gift", "cheer"),
-               "kick": ("follow", "sub", "resub", "gift", "cheer")}
-PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+               "kick": ("follow", "sub", "resub", "gift", "cheer"),
+               # (user 2026-12-16) TikTok through the TikFinity app: a gift is a "cheer" worth coins, shares count
+               # once a viewer a session, likes only at each milestone (chat/tikfinity.py)
+               "tiktok": ("follow", "sub", "resub", "cheer", "share", "likes")}
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 WRAP_LINES = 3  # the alert's line under the name wraps onto up to this many lines, smaller, before anything is cut
 SAY_MOST = 200  # letters of a viewer's message kept for the card (3 small lines hold about this many)
-PLACE_COLOURS = {"Twitch": "#a970ff", "YouTube": "#ff4e45", "Kick": "#53fc18"}  # (173) the chip in its place's colour
+PLACE_COLOURS = {"Twitch": "#a970ff", "YouTube": "#ff4e45", "Kick": "#53fc18", "TikTok": "#25f4ee"}  # (173) the chip in its place's colour
 PLACE_WORDS = {"youtube": {"follow": "{name} subscribed!", "sub": "{name} became a member!",
                            "resub": "{name} has been a member for {months}!",
                            "gift": "{name} gifted {amount} memberships!",
                            "cheer": "{name} sent a Super Chat of {money}!"},
                "kick": {"follow": "{name} followed!", "sub": "{name} subscribed!", "gift": "{name} gifted {subs}!",
-                        "cheer": "{name} sent {money}!"}}
+                        "cheer": "{name} sent {money}!"},
+               "tiktok": {"cheer": "{name} sent {reward}!", "likes": "{amount} likes! Thanks, {name}!"}}
 
 
 def place_key(platform: str, kind: str, part: str) -> str:
@@ -403,7 +408,7 @@ def _heard(event: StreamEvent) -> None:
 EVENTS.listen(_heard)
 
 
-PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
 
 
 def tag_of(event: StreamEvent) -> tuple[str, str]:
@@ -432,20 +437,26 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 # they did, a big number, their message and the time left. Own Look colours still win when picked; the old untouched
 # purple (every alert's saved own look on the user's PC) counts as not picked.
 KIND_COLOURS = {"follow": family.LEAF, "sub": family.TWITCH, "resub": "#c39bff", "gift": family.GOLD,
-                "cheer": family.SKY, "raid": family.CORAL, "redeem": "#3fd6c6"}
+                "cheer": family.SKY, "raid": family.CORAL, "redeem": "#3fd6c6", "share": "#8fd3ff",
+                "likes": "#ff8fb1"}
 OLD_PURPLE = ("", "#a970ff", "#a970ffff")
 TOPS = {"twitch": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Bits",
                    "raid": "New Raid", "redeem": "Redeemed"},
         "youtube": {"follow": "New Subscriber", "sub": "New Member", "resub": "Member Milestone",
                     "gift": "Gifted Members", "cheer": "Super Chat"},
-        "kick": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Kicks"}}
+        "kick": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "gift": "Gifted Subs", "cheer": "Kicks"},
+        "tiktok": {"follow": "New Follower", "sub": "New Sub", "resub": "Resub", "cheer": "Gift", "share": "Shared",
+                   "likes": "Likes"}}
 LINES = {"twitch": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed", "resub": "Subscribed again",
                     "gift": "Gifted subs to the community", "cheer": "Cheered Bits",
                     "raid": "Is raiding with their whole crew!", "redeem": "{reward}"},
          "youtube": {"follow": "Subscribed on YouTube", "sub": "Joined as a member", "resub": "Has been a member a while",
                      "gift": "Gifted memberships to chat", "cheer": "Sent a Super Chat"},
          "kick": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on Kick",
-                  "resub": "Subscribed again", "gift": "Gifted subs to the community", "cheer": "Sent Kicks"}}
+                  "resub": "Subscribed again", "gift": "Gifted subs to the community", "cheer": "Sent Kicks"},
+         "tiktok": {"follow": "Just followed. Welcome to the canopy!", "sub": "Subscribed on TikTok",
+                    "resub": "Subscribed again", "cheer": "Sent {reward}", "share": "Shared your LIVE",
+                    "likes": "Tapped your LIVE past a milestone"}}
 BIG = {"raid": (50, "Big Raid"), "gift": (10, "Gift Bomb"), "cheer": (1000, "Big Cheer")}  # a big moment: from N
 ENTER_S = 0.6  # the critter's jump and the burst
 ENTER_STEPS, LINE_STEPS = 12, 24  # pictures painted for each: a few dozen an alert, never one a frame
@@ -463,7 +474,8 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
     if custom and custom not in (_word(place, kind), WORDS.get(kind, "")):  # (left as it came: the new line)  # their own words: what follows the name
         line = family.split_name(words(event, settings, mark=True)[0])[1]
     else:
-        line = LINES.get(place, {}).get(kind, "").format(reward=event.reward or "a reward")
+        line = LINES.get(place, {}).get(kind, "").format(reward=event.reward or ("a gift" if place == "tiktok"
+                                                                                  else "a reward"))
     money = str(getattr(event, "money", "") or "")
     amount = int(event.amount or 0)
     num, unit = "", ""
@@ -480,12 +492,16 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
             num, unit = f"{amount:,}", "Bits"
         elif place == "kick":
             num, unit = (money.split()[0] if money else f"{amount:,}"), "Kicks"
+        elif place == "tiktok":
+            num, unit = f"{amount:,}", "Coin" if amount == 1 else "Coins"
         else:
             num, unit = (money or f"{amount:,}"), "Amount"
     elif kind == "raid":
         num, unit = f"{amount:,}", "Raider" if amount == 1 else "Raiders"
     elif kind == "redeem" and amount:
         num, unit = f"{amount:,}", "Points"
+    elif kind == "likes" and amount:
+        num, unit = f"{amount:,}", "Likes"
     flag = ""
     if kind in BIG and (place == "twitch" or kind != "cheer") and amount >= BIG[kind][0]:
         flag = BIG[kind][1]
@@ -523,7 +539,9 @@ ALERT_NAMES = {"twitch": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "g
                           "raid": "Raid", "redeem": "Points"},
                "youtube": {"follow": "Subscriber", "sub": "Member", "resub": "Milestone", "gift": "Gift",
                            "cheer": "Super Chat"},
-               "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks"}}
+               "kick": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift", "cheer": "Kicks"},
+               "tiktok": {"follow": "Follow", "sub": "Sub", "resub": "Resub", "cheer": "Gift", "share": "Share",
+                          "likes": "Likes"}}
 _ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
 _EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
 OWN_LOOK = ("text_color", "card_color", "accent_color")
@@ -654,7 +672,8 @@ class AlertsSource(Source):
         from sprigcast.events import simulations_for
 
         s = {**cls.defaults, **settings}
-        return [sim for sim in simulations_for(KINDS) if sim[0].split(":")[1] in PLACE_KINDS.get(sim[2], ())
+        return [sim for sim in simulations_for((*KINDS, "share", "likes"), tuple(PLACE_KINDS))
+                if sim[0].split(":")[1] in PLACE_KINDS.get(sim[2], ())
                 and s.get(place_key(sim[2], sim[0].split(":")[1], "on"), True)]
 
     def simulate(self, simulation: str) -> bool:

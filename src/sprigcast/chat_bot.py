@@ -49,20 +49,25 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_extras, chat_sap
+from sprigcast import chat_extras, chat_games, chat_sap, chat_unfollows
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
 
 FILE = "chat-bot.json"
 PLACES = ("twitch", "youtube", "kick")
+# (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity
+# (chat/tikfinity_send.py): offered only while Tools → TikFinity sends TikTok chat. Points and bot accounts stay PLACES.
+SAY_PLACES = (*PLACES, "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 NAME_RE = re.compile(r"^[a-z0-9_\-]{1,25}$")
 REPLY_MAX = 800  # what a reply or timed message can hold; each place gets it in pieces of its own limit
 # (user 2026-12-13 "each platform as a character limit ... if it passes the character limit it sends it in different
 # messages") Twitch's chat takes 500 characters, YouTube's live chat 200, Kick's 500
 TWITCH_TEXT_MAX = 500
-CHAT_LIMITS = {"twitch": TWITCH_TEXT_MAX, "youtube": _moderation.YOUTUBE_TEXT_MAX, "kick": _moderation.KICK_TEXT_MAX}
+CHAT_LIMITS = {"twitch": TWITCH_TEXT_MAX, "youtube": _moderation.YOUTUBE_TEXT_MAX, "kick": _moderation.KICK_TEXT_MAX,
+               "tiktok": _moderation.TIKTOK_TEXT_MAX}  # (user 2026-12-16 "makes sure they follow the character limit")
+MOST_PARTS_ON = {"tiktok": 2}  # TikFinity posts 2 lines every 15 s: a reply there is at most 2 of them
 MOST_PARTS = 4  # one reply never floods chat with more lines than this
 PART_GAP_S = 1.2  # between the pieces of one reply, so they arrive in order and inside each place's rate limit
 # The fill-ins as the window lists them (Add a Fill-in): the text to put in, and what it becomes
@@ -79,6 +84,7 @@ FILLS = (
     ("{sap:https://...}", "The text a web link sends back (like customapi / urlfetch)"),
     ("{pick:yes|no|maybe}", "One of the choices, at random"),
     ("{count}", "How many times the command was used"),
+    ("{deaths}", "The Death count plugin's number (0 without one)"),
     ("{points}", "The viewer's points ({pointsname}: what points are called)"),
     ("{uptime}", "How long you've been live"),
     ("{game}", "Your category on that place (YouTube uses Twitch's, else Kick's)"),
@@ -163,7 +169,7 @@ PRESETS = (
     ("title", "Stream title: {title}", "everyone", "Chat Basics", None, ""),
     ("commands", "Here's what you can type, {user}: {commands}", "everyone", "Chat Basics", None, ""),
     ("followage", "{user} has been following for {followage} 💚", "everyone", "Chat Basics", ("twitch",), ""),
-    ("deaths", "Deaths this game: {count} 💀", "everyone", "Chat Basics", None, ""),
+    ("deaths", "Deaths this game: {deaths} 💀", "everyone", "Chat Basics", None, ""),
     ("so", "Go check out {target}! They were last playing {targetgame} 💚", "moderators", "Mod Tools", None,
      "shoutout"),
     ("clip", "Clip saved! Thanks, {user} 🎬", "moderators", "Mod Tools", None, "clip"),
@@ -225,7 +231,7 @@ def defaults() -> dict[str, Any]:
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
-            "points": dict(POINT_DEFAULTS)}
+            "points": dict(POINT_DEFAULTS), "games": chat_games.clean({})}
 
 
 def _word(name: Any) -> str:
@@ -233,7 +239,7 @@ def _word(name: Any) -> str:
 
 
 def _places(value: Any) -> list[str]:
-    picked = [p for p in (value or []) if p in PLACES]
+    picked = [p for p in (value or []) if p in SAY_PLACES]
     return list(dict.fromkeys(picked)) or ["twitch"]
 
 
@@ -247,7 +253,7 @@ def _int(value: Any, default: int, low: int, high: int) -> int:
 def _own_texts(raw: Any) -> dict[str, str]:
     """(user 2026-12-13) each place's own words: {place: text}, only places with some."""
     raw = raw if isinstance(raw, dict) else {}
-    return {p: str(raw[p]).strip()[:REPLY_MAX] for p in PLACES if str(raw.get(p) or "").strip()}
+    return {p: str(raw[p]).strip()[:REPLY_MAX] for p in SAY_PLACES if str(raw.get(p) or "").strip()}
 
 
 def words_for(entry: dict, platform: str, key: str = "reply") -> str:
@@ -263,6 +269,8 @@ def _command(raw: dict) -> dict:
         raise ValueError(f"\"{raw.get('name', '')}\" can't be a command: use letters, numbers, - or _ (up to 25).")
     replies = {p: chat_sap.convert(t) for p, t in _own_texts(raw.get("replies")).items()}
     reply = chat_sap.convert(str(raw.get("reply") or "").strip()) or next(iter(replies.values()), "")
+    if reply == OLD_DEATHS:  # the ready-made !deaths said how often !deaths was used, not the Death count's number
+        reply = OLD_DEATHS.replace("{count}", "{deaths}")
     if not reply:
         raise ValueError(f"!{name} needs a reply.")
     aliases = [a for a in dict.fromkeys(_word(a) for a in raw.get("aliases") or []) if a and a != name]
@@ -376,11 +384,22 @@ def clean(data: dict) -> dict:
             word = out["points"][key]
             if word in used:
                 raise ValueError(f"!{word} is the points command; rename !{used[word]}.")
+    out["games"] = chat_games.clean(data.get("games"))
+    if out["points"]["enabled"]:
+        points_words = {out["points"][k] for k in ("points_word", "top_word", "give_word")}
+        for word, game in chat_games.words(out["games"]).items():
+            if word in used:
+                raise ValueError(f"!{word} is a points game; rename !{used[word]}.")
+            if word in points_words:
+                raise ValueError(f"!{word} is both a points game and a points command.")
     return out
 
 
 _DATA: dict[str, Any] = {}
 _LOCK = threading.RLock()
+_TRYING = threading.local()  # .on: Test Chat is asking (nothing is changed or sent); .taken: plugin words given
+_TRYING.on = False
+OLD_DEATHS = "Deaths this game: {count} 💀"
 
 
 def _path():
@@ -454,8 +473,13 @@ def _write() -> None:
 
 
 def plugin_words(api=None) -> dict[str, str]:
-    """{word: plugin name} for the store plugins' own chat commands in your blooms."""
+    """{word: plugin name} for the store plugins' own chat commands in your blooms. (Test Chat on a helper thread
+    gets what the window's thread read.)"""
     from sprigcast import community
+
+    given = getattr(_TRYING, "taken", None)
+    if api is None and given is not None:
+        return dict(given)
 
     if api is None:
         try:
@@ -471,7 +495,31 @@ def plugin_words(api=None) -> dict[str, str]:
             words[_word((source.settings or {}).get(key) or word)] = name
         for word in PLUGIN_FIXED.get(kind, ()):
             words[word] = name
+        if kind == "chat_walkers" and (source.settings or {}).get("duels"):
+            words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
     return words
+
+
+def deaths_now(api=None) -> str:
+    """The Death count plugin's number (the first one in your blooms), "0" without one. The window's thread only
+    (Test Chat on a helper gets what the window's thread read)."""
+    from sprigcast import community
+
+    given = getattr(_TRYING, "deaths", None)
+    if api is None and given is not None:
+        return str(given)
+    if api is None:
+        try:
+            api = community.window_api()
+        except Exception:  # noqa: BLE001 (no window yet: no Death count)
+            api = None
+    for source in getattr(getattr(api, "col", None), "sources", None) or []:
+        if getattr(source, "kind", "") == "death_count":
+            try:
+                return f"{max(0, int((source.settings or {}).get('count', 0) or 0)):,}"
+            except (TypeError, ValueError):
+                return "0"
+    return "0"
 
 
 def import_streambridge(path) -> dict[str, Any]:
@@ -725,6 +773,10 @@ _HUB: list = [None]  # the Chat panel's hub: which channel each place reads, You
 
 
 def _channel(platform: str) -> str:
+    if platform == "tiktok":  # no channel to name: TikFinity knows it; only while SprigCast can write there
+        from sprigcast.chat import tikfinity, tikfinity_send
+
+        return tikfinity.CHANNEL if tikfinity_send.ready() else ""
     if platform == "twitch":
         from sprigcast.output import twitch_auth
 
@@ -762,7 +814,7 @@ def split_message(text: str, limit: int, most: int = MOST_PARTS) -> list[str]:
 
 def parts_for(text: str, platform: str) -> list[str]:
     """The messages a line becomes on a place (the window counts them too)."""
-    return split_message(text, CHAT_LIMITS.get(platform, 500))
+    return split_message(text, CHAT_LIMITS.get(platform, 500), MOST_PARTS_ON.get(platform, MOST_PARTS))
 
 
 def _send_now(text: str, places, as_bot: bool = True) -> None:
@@ -795,7 +847,7 @@ def say(text: str, places=("twitch",), as_bot: bool = True) -> None:
         return
     from sprigcast.core import workers
 
-    workers.run(_send_now, text, tuple(p for p in places if p in PLACES), as_bot, name="chat-bot")
+    workers.run(_send_now, text, tuple(p for p in places if p in SAY_PLACES), as_bot, name="chat-bot")
 
 
 # Points and leaderboards ------------------------------------------------------------------------------------
@@ -816,21 +868,117 @@ def _ledger_path():
     return community.data_file(POINTS_FILE)
 
 
+# Points belong to the account you're signed in with on each place (user 2026-12-16 "points should be set to the
+# account as well"): Twitch viewers' points under your Twitch account, Kick's under Kick's, YouTube's under YouTube's.
+# Signed out of a place = its points wait (never deleted); another account has its own; signing back in brings them
+# back. The file: {"month", "accounts": {"twitch:suraruisuh": {viewer key: row}}}; _LEDGER["viewers"] is the
+# accounts signed in now, put together (viewer keys start with their place, so they split back by it).
+OWNERS_EVERY_S = 5.0  # who's signed in is read again at most this often (QSettings, cheap)
+_STORE: dict[str, dict[str, dict]] = {}
+_OWNERS: dict[str, Any] = {"at": -1e9, "now": None}
+
+
+def _row(v: dict) -> dict:
+    return {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
+            "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12)}
+
+
+def _signed_in(platform: str) -> str:
+    try:
+        from sprigcast.output import stream_details
+
+        return str(stream_details.account(platform) or "").strip().lower()
+    except Exception:  # noqa: BLE001 (no Qt settings yet: nobody)
+        return ""
+
+
+def owners(now: float | None = None) -> dict[str, str]:
+    """{place: "place:account"} for each place signed in now (read at most every OWNERS_EVERY_S)."""
+    now = time.monotonic() if now is None else now
+    if _OWNERS["now"] is None or now - _OWNERS["at"] >= OWNERS_EVERY_S:
+        _OWNERS["at"] = now
+        _OWNERS["now"] = {p: f"{p}:{a}" for p in PLACES if (a := _signed_in(p))}
+    return dict(_OWNERS["now"])
+
+
+def _split_back() -> None:
+    """The rows on show go back to their accounts (a place signed in only)."""
+    shown = _LEDGER.get("owners") or {}
+    for platform, owner in shown.items():
+        _STORE[owner] = {k: v for k, v in _LEDGER["viewers"].items() if k.split(":", 1)[0] == platform}
+
+
+def _show(found: dict[str, str]) -> None:
+    """The accounts signed in now on show. A place's points from before accounts (kept as "place:") go to the
+    first account that signs in there."""
+    merged: dict[str, dict] = {}
+    for platform, owner in found.items():
+        waiting = _STORE.pop(f"{platform}:", None)
+        if waiting:
+            _STORE.setdefault(owner, {}).update({k: v for k, v in waiting.items() if k not in _STORE[owner]})
+            log.info("chat bot: %s points from before accounts moved to the account signed in", platform)
+        merged.update(_STORE.get(owner) or {})
+    _LEDGER["viewers"] = merged
+    _LEDGER["owners"] = dict(found)
+
+
+def _legacy_twitch_owner() -> str:
+    """Whose Twitch points the ones from before accounts are: the account that made your rewards (Root's
+    community.legacy_owner(), else the login with the most entries in reward-ids.json). "" when unknown: then they
+    wait for the first account that signs in on Twitch."""
+    from sprigcast import community
+
+    try:
+        finder = getattr(community, "legacy_owner", None)
+        if finder is not None:
+            return str(finder() or "").strip().lower()
+        held = community.load_json(community.data_file("reward-ids.json"))
+        counts = {str(k).strip().lower(): len(v) for k, v in held.items() if isinstance(v, dict) and v and k}
+        return max(counts, key=counts.get) if counts else ""
+    except Exception:  # noqa: BLE001 (no file: unknown)
+        return ""
+
+
 def _ledger() -> dict[str, Any]:
     from sprigcast import community
 
     with _LEDGER_LOCK:
         if not _LEDGER:
             raw = community.load_json(_ledger_path())
-            viewers = raw.get("viewers") if isinstance(raw.get("viewers"), dict) else {}
-            _LEDGER.update(month=str(raw.get("month") or ""), viewers={
-                str(k): {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
-                         "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12)}
-                for k, v in viewers.items() if isinstance(v, dict)})
+            accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else {}
+            _STORE.clear()
+            for owner, viewers in accounts.items():
+                if isinstance(viewers, dict):
+                    _STORE[str(owner)] = {str(k): _row(v) for k, v in viewers.items() if isinstance(v, dict)}
+            old = raw.get("viewers") if isinstance(raw.get("viewers"), dict) else {}
+            if old:  # from before accounts: each place's go to the account signed in there now (a copy kept)
+                path = _ledger_path()
+                if path is not None:
+                    community.save_json(path.with_name("chat-bot-points.before-accounts.json"), raw)
+                found = owners()
+                first = _legacy_twitch_owner()
+                if first:  # Twitch's go to the account that made your rewards, not whoever is signed in now
+                    found["twitch"] = f"twitch:{first}"
+                for k, v in old.items():
+                    if isinstance(v, dict):
+                        platform = str(k).split(":", 1)[0]
+                        _STORE.setdefault(found.get(platform, f"{platform}:"), {})[str(k)] = _row(v)
+            _LEDGER.update(month=str(raw.get("month") or ""), viewers={}, owners={})
+            _show(owners())
+            if old:
+                save_points()
+        else:
+            found = owners()
+            if found != _LEDGER.get("owners"):  # signed in, out or as someone else: save, then theirs on show
+                _split_back()
+                _show(found)
+                save_points()
         month = community.month_of(time.time())
-        if _LEDGER["month"] != month:  # a new month: its leaderboard starts from nothing
-            for row in _LEDGER["viewers"].values():
-                row["month"] = 0
+        if _LEDGER["month"] != month:  # a new month: its leaderboard starts from nothing, for every account
+            _split_back()
+            for viewers in _STORE.values():
+                for row in viewers.values():
+                    row["month"] = 0
             _LEDGER["month"] = month
         return _LEDGER
 
@@ -840,7 +988,15 @@ def save_points() -> None:
 
     with _LEDGER_LOCK:
         if _LEDGER:
-            community.save_json(_ledger_path(), _LEDGER)
+            _split_back()
+            path = _ledger_path()
+            if path is not None:
+                community.save_json(path, {"month": _LEDGER["month"], "accounts": _STORE})
+
+
+def _owned(key: str) -> bool:
+    """A viewer's place has an account signed in (else their points wait)."""
+    return key.split(":", 1)[0] in (_ledger().get("owners") or {})
 
 
 def viewer_key(message) -> str:
@@ -855,6 +1011,8 @@ def points_of(key: str) -> int:
 def add_points(key: str, amount: int, name: str = "") -> int:
     """Give (or, below 0, take) points; earned and this month's count only go up. The new balance."""
     with _LEDGER_LOCK:
+        if not _owned(key):
+            return 0  # signed out there: points wait for the account
         row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
                                                     "month": 0})
         if name:
@@ -864,6 +1022,23 @@ def add_points(key: str, amount: int, name: str = "") -> int:
             row["earned"] += int(amount)
             row["month"] += int(amount)
         return row["points"]
+
+
+def reward(key: str, amount: Any, name: str = "", why: str = "a plugin") -> int:
+    """A store plugin's thank-you in Chat Bot points (user 2026-12-17: First Five, Roll Call, Fan Crown, Critter
+    Catch, Chat Walkers): only while Points are on and the viewer's place is one Points count on. Saved now. What
+    was given (0 for nothing)."""
+    try:
+        amount = int(amount or 0)
+        points = load()["points"]
+    except Exception:  # noqa: BLE001 (no chat bot file yet)
+        return 0
+    if amount <= 0 or not points["enabled"] or key.split(":", 1)[0] not in points["places"] or not _owned(key):
+        return 0
+    add_points(key, amount, name)
+    save_points()
+    log.info("chat bot: %s gave points", why)
+    return amount
 
 
 def spend(key: str, amount: int) -> bool:
@@ -966,6 +1141,41 @@ def _points_command(word: str, args: list[str], message, data: dict) -> str | No
     return None
 
 
+def _bank() -> "chat_games.Bank":
+    return chat_games.Bank(points_of, add_points, save_points, load()["points"]["name"])
+
+
+def _games_command(word: str, args: list[str], message, data: dict, now: float,
+                   taken: dict[str, str] | None = None) -> str | None:
+    """The points games (chat_games): the answer ("" for a quiet one), or None when the word isn't a game. A
+    store plugin's own word (Chat Walkers' !duel while its duels are on) wins."""
+    points = data["points"]
+    if not points["enabled"] or message.platform not in points["places"]:
+        return None
+    game = chat_games.words(data["games"]).get(word)
+    if game is None or word in (plugin_words() if taken is None else taken):
+        return None
+    if _TRYING.on:
+        return chat_games.describe(game, data["games"], points["name"])
+    key = viewer_key(message)
+    if not _owned(key):
+        return ""  # signed out there: no points to play with
+
+    def find(name: str) -> tuple[str, str]:
+        other = _find_viewer(message.platform, name)
+        return (other, _ledger()["viewers"][other]["name"]) if other else ("", "")
+
+    boss = bool(set(getattr(message, "badges", ()) or ()) & MODS)
+    return chat_games.play(game, args, key, message.user, message.platform, boss, data["games"], _bank(), now,
+                           _live_since() is not None, lambda text: say(text, (message.platform,)), find)
+
+
+def _games_tick(now: float) -> None:
+    if chat_games.TABLE.duels or chat_games.TABLE.pots:
+        chat_games.tick(now, _bank() if load()["points"]["enabled"] else None,
+                        lambda text, place: say(text, (place,)))
+
+
 def _earn(now: float) -> None:
     """Points for the viewers who chatted lately, every `every_min` minutes while live."""
     points = load()["points"]
@@ -1057,6 +1267,7 @@ def commands_for(platform: str, data: dict | None = None) -> list[str]:
     points = data["points"]
     if points["enabled"] and platform in points["places"]:
         words |= {points["points_word"], points["top_word"]}
+        words |= {w for w in chat_games.words(data["games"]) if w != "accept"}
     try:
         words |= set(plugin_words())
     except Exception:  # noqa: BLE001 (no window yet: yours only)
@@ -1156,6 +1367,8 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             return _asked(key, platform, message, args) if slow else ""
         if key == "count":
             return f"{count:,}"
+        if key == "deaths":
+            return deaths_now()
         if key == "commands":
             return ", ".join("!" + w for w in commands_for(platform, data))
         if key == "points":
@@ -1195,8 +1408,6 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
     return " ".join(filled.split())
 
 
-_TRYING = threading.local()  # .on: Test Chat is asking (nothing is changed or sent)
-_TRYING.on = False
 
 
 def fill(reply: str, message, args: list[str], count: int, command: str = "") -> str:
@@ -1241,6 +1452,8 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     parts = text[1:].split() if text.startswith("!") else []
     if parts:
         answer = _points_command(parts[0].lower(), parts[1:], message, data)
+        if answer is None:
+            answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
         if answer is not None:
             if answer:
                 say(answer, (message.platform,))
@@ -1438,7 +1651,13 @@ def timed(now: float | None = None) -> str:
     chat_extras.timer_sent(item["id"])
     said = ""
     as_bot = item.get("send_as", "bot") == "bot"
-    for platform in item["places"]:  # each place its own fill-ins ({commands}, {channel}) and its own limit
+    # Only places you're live on now (Dew 2026-12-16, build 16: Kick refused a timed message while the stream went to
+    # Twitch and YouTube only)
+    live = chat_extras.live_places()
+    places = [p for p in item["places"] if live is None or p in live or (p == "tiktok" and _tiktok_live())]
+    for platform in sorted(set(item["places"]) - set(places)):
+        log.info("chat bot: timed message not sent on %s (not live there)", platform)
+    for platform in places:  # each place its own fill-ins ({commands}, {channel}) and its own limit
         words = words_for(item, platform, "text")
         said = fill_words(words, platform, data=data)
         if chat_sap.uses(words):  # a Sap reads the web: filled and sent from a helper thread
@@ -1453,6 +1672,13 @@ def timed(now: float | None = None) -> str:
             continue
         say(said, (platform,), as_bot=as_bot)
     return said
+
+
+def _tiktok_live() -> bool:
+    """TikFinity is reading a TikTok LIVE now (you may go live there from TikTok LIVE Studio, not SprigCast)."""
+    from sprigcast.chat import tikfinity
+
+    return tikfinity.STATUS[0] == "live"
 
 
 def _info(platform: str, key: str) -> str:
@@ -1501,8 +1727,8 @@ def _info_lookup(platforms: tuple[str, ...], video: str) -> None:
 
 
 def _uses(data: dict, words) -> bool:
-    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
-    texts += [words_for(t, p, "text") for t in data["timed"]["items"] for p in PLACES]
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in SAY_PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] for p in SAY_PLACES]
     return any(word in text.lower() for text in texts for word in words)
 
 
@@ -1634,6 +1860,8 @@ def tick(now: float | None = None) -> None:
     _wants_info(now)
     timed(now)
     _earn(now)
+    _games_tick(now)
+    chat_unfollows.tick(now)
 
 
 def _welcome_back(message) -> None:
@@ -1653,11 +1881,12 @@ def _welcome_back(message) -> None:
 
 def _went_live() -> None:
     """A new stream: the Saps a .gained / .start / .high / .low uses are read once now (on a helper thread)."""
+    chat_games.TABLE.reset()  # last stream's cooldowns, duels and pots
     data = load()
     if not data["enabled"] or not data.get("saps"):
         return
-    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in PLACES]
-    texts += [words_for(t, p, "text") for t in data["timed"]["items"] if t["enabled"] for p in PLACES]
+    texts = [words_for(c, p) for c in data["commands"] if c["enabled"] for p in SAY_PLACES]
+    texts += [words_for(t, p, "text") for t in data["timed"]["items"] if t["enabled"] for p in SAY_PLACES]
     texts = [t for t in texts if chat_sap.uses(t)]
     if texts:
         from sprigcast.core import workers
@@ -1735,14 +1964,26 @@ def test_command(name: str, user: str = "Moplet") -> str:
 TRY_BADGES = {"everyone": (), "subscribers": ("subscriber",), "vips": ("vip",), "moderators": ("moderator",)}
 
 
-def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: str = "Moplet") -> dict[str, Any]:
+def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: str = "Moplet",
+             taken: dict[str, str] | None = None, on_air: list | None = None,
+             deaths: str | None = None) -> dict[str, Any]:
     """Test Chat: what the bot would answer if `user` typed `text` on `platform` as `who` (everyone, subscribers,
     vips, moderators). Sends nothing, does nothing, no cooldown, count not raised, raffle and quotes untouched.
-    A Sap in the reply reads the web, so call it on a worker. -> {"reply", "does": [what Also Does would do],
-    "why": why there's no reply ("")}."""
+    A Sap in the reply reads the web, so call it on a worker, with taken (plugin_words()) and on_air
+    (chat_extras.blooms_on_air()) read on the window's thread first: a helper thread never reads the window (Dew,
+    build 16: a 1.7 s window hold on the first Test Chat). -> {"reply", "does": [what Also Does would do], "why":
+    why there's no reply ("")}."""
+    _TRYING.taken, _TRYING.deaths, chat_extras._GIVEN.on_air = taken, deaths, on_air
+    try:
+        return _try_line(text, platform, who, user)
+    finally:
+        _TRYING.taken = _TRYING.deaths = chat_extras._GIVEN.on_air = None
+
+
+def _try_line(text: str, platform: str, who: str, user: str) -> dict[str, Any]:
     from sprigcast.chat import ChatMessage
 
-    platform = platform if platform in PLACES else "twitch"
+    platform = platform if platform in SAY_PLACES else "twitch"
     message = ChatMessage(platform=platform, user=user or "Moplet", text=str(text or ""),
                           badges=TRY_BADGES.get(who, ()), user_id="try")
     data = load()
@@ -1750,6 +1991,18 @@ def try_line(text: str, platform: str = "twitch", who: str = "everyone", user: s
     if not data["enabled"]:
         out["why"] = "The Chat Bot is off."
         return out
+    parts = message.text[1:].split() if message.text.startswith("!") else []
+    if parts and data["points"]["enabled"]:
+        word = parts[0].lower()
+        if word in plugin_words():
+            pass
+        elif word in chat_games.words(data["games"]):
+            _TRYING.on = True
+            try:
+                out["reply"] = _games_command(word, parts[1:], message, data, time.monotonic()) or ""
+            finally:
+                _TRYING.on = False
+            return out
     found = _match(message.text, data)
     if found is None:
         guess = _typo(message.text, message, data, plugin_words(), time.monotonic()) if \
@@ -1808,13 +2061,15 @@ _ASKS_USER = re.compile(r"\{(?:target|touser)\}", re.IGNORECASE)
 
 
 def phone_list() -> dict[str, Any]:
-    """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, group?, asks?}],
-    timers: [{id, name, everyMin, on}], timersPaused, automod: {on}}. asks: "user" when the reply names someone
+    """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, places, group?, asks?}],
+    timers: [{id, name, everyMin, on, places}], timersPaused, automod: {on}}. places: where it's said (twitch,
+    youtube, kick, tiktok). asks: "user" when the reply names someone
     ({target}), "words" when it uses what's typed after ({args}, {1}..), so the phone can ask first."""
     data = load()
     commands = []
     for c in data["commands"]:
-        row: dict[str, Any] = {"name": "!" + c["name"], "level": LEVELS.get(c["who"], "everyone"), "on": c["enabled"]}
+        row: dict[str, Any] = {"name": "!" + c["name"], "level": LEVELS.get(c["who"], "everyone"), "on": c["enabled"],
+                               "places": list(c["places"])}
         about = " ".join(str(c["reply"]).split())
         if about:
             row["about"] = about[:80] + ("…" if len(about) > 80 else "")
@@ -1830,7 +2085,7 @@ def phone_list() -> dict[str, Any]:
             row["asks"] = "words"
         commands.append(row)
     timers = [{"id": t["id"], "name": " ".join(t["text"].split())[:40], "everyMin": data["timed"]["every_min"],
-               "on": t["enabled"]} for t in data["timed"]["items"]]
+               "on": t["enabled"], "places": list(t["places"])} for t in data["timed"]["items"]]
     try:
         from sprigcast.chat import automod
 

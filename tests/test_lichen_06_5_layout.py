@@ -135,6 +135,9 @@ def test_rewards_fit_a_short_screen(qapp, monkeypatch):
     monkeypatch.setattr(rewards, "list_rewards", lambda place: list(found[place]))
     monkeypatch.setattr(rewards_window, "fetch_icon", lambda *a: None)
     monkeypatch.setattr(card_mod, "screen_room", lambda widget: QRect(0, 0, 1280, 640))
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "_account", lambda: "tester")  # signed in: its rewards listed (signed out: none)
 
     def run(job, back):
         back(job(), None)

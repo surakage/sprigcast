@@ -12,7 +12,9 @@ stream):
     Halfway on: one break at the halfway point of your stream limit instead.
     Ads on breaks on: a Twitch ad (Ad length, 180 s) runs as the break starts, so viewers get the ad while you rest.
     Stream limit minutes (240) after going live: End warning minutes (15) before it, a note offers One more hour
-    and the card says "Ending in 1:00". At the limit, with Switch to ending on, your Ending bloom goes on air (put
+    and the card says "Ending in 1:00". Goodbye minutes (3) before the limit, your Goodbye bloom goes on air (empty
+    finds one with "just chatting", "chatting" or "goodbye" in its name; none found or 0: nothing changes), so you
+    can say your goodbyes. At the limit, with Switch to ending on, your Ending bloom goes on air (put
     the Random clip player there and your clips play). Then, with Go offline on:
         an ad at the end    a Twitch ad of Ad length; while it runs your Ending bloom stays on
                             (Twitch won't run one: not Affiliate yet, or ads cooling down: No-ad wait, 90 s, instead)
@@ -83,10 +85,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 18, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 21, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "The TikTok tab is gone and the guard no longer stops or starts TikTok."}
+          "new": "A stream limit under 30 minutes is kept as set (it was quietly made 30)."}
 
 KIND = "break_guard"
 H = cards.H
@@ -168,11 +170,25 @@ def break_s(s):
 
 
 def limit_s(s):
-    return _minutes(s, "limit", 240, 30, 1440) if float(s.get("limit", 240) or 0) > 0 else 0.0
+    # From 1 minute, as the field takes: a 10-minute limit quietly became 30 with no word of it (Dew, build 19)
+    return _minutes(s, "limit", 240, 1, 1440) if float(s.get("limit", 240) or 0) > 0 else 0.0
 
 
 def end_warn_s(s):
     return _minutes(s, "end_warn", 15, 1, 60)
+
+
+def goodbye_s(s):
+    """How long before the limit the Goodbye bloom goes on (user 2026-12-17: "when 3 mins left it switch to just
+    chatting and then after it ends switch to ending sequence"); 0 turns it off."""
+    try:
+        value = float(s.get("goodbye_minutes", 3) or 0)
+    except (TypeError, ValueError):
+        value = 3.0
+    return max(0.0, min(60.0, value)) * 60.0 if math.isfinite(value) else 0.0
+
+
+GOODBYE_WORDS = ("just chatting", "chatting", "goodbye")
 
 
 # The guard: what's due, as events the window acts on (plain logic, so it's tested without a window) -------
@@ -180,7 +196,7 @@ def end_warn_s(s):
 
 class Guard:
     """Times are time.monotonic(). tick() returns events: ("break_soon", secs), ("ask_break",), ("break_start",),
-    ("break_end",), ("end_soon", secs), ("end",), ("finish_next", step). The card reads break_until, break_len,
+    ("break_end",), ("end_soon", secs), ("goodbye",), ("end",), ("finish_next", step). The card reads break_until, break_len,
     next_break and warned. The ending after the limit goes step by step (finish): "starting" (asking Twitch for
     the ad), "ad" or "wait", "raid", then "offline"."""
 
@@ -195,6 +211,7 @@ class Guard:
         self.break_len = 0.0
         self.end_at: float | None = None
         self.end_warned = False
+        self.goodbye_said = False
         self.ended = False
         self.finish_step: str | None = None
         self.finish_at: float | None = None
@@ -211,6 +228,7 @@ class Guard:
                     out.append(("break_over",))  # off air mid-break: nothing to put back on air
                 self.stream = live_since
                 self.break_until, self.warned, self.end_warned, self.ended = None, False, False, False
+                self.goodbye_said = False
                 self.finish_step = self.finish_at = None
                 self.raiding = self.raiding_game = ""
                 self.picks, self.pickers = [], set()
@@ -240,6 +258,11 @@ class Guard:
                 if not self.end_warned and now >= self.end_at - end_warn_s(s):
                     self.end_warned, self.end_warned_at = True, now
                     out.append(("end_soon", max(0.0, self.end_at - now)))
+                goodbye = goodbye_s(s)
+                if (goodbye and not self.goodbye_said and not self.ended and self.break_until is None
+                        and self.finish_step in (None, "stopped") and self.end_at - goodbye <= now < self.end_at):
+                    self.goodbye_said = True  # (a break running waits: the switch comes when it's over)
+                    out.append(("goodbye",))
                 if not self.ended and now >= self.end_at:
                     self.ended = True
                     out.append(("end",))
@@ -282,7 +305,7 @@ class Guard:
             if end:
                 if self.end_at is not None:
                     self.end_at = max(self.end_at, now) + seconds
-                    self.end_warned = self.ended = False
+                    self.end_warned = self.ended = self.goodbye_said = False
                     if self.finish_step != "stopped":
                         self.finish_step = self.finish_at = None
             elif self.next_break is not None:
@@ -294,7 +317,7 @@ class Guard:
         with self.lock:
             if self.stream is None or self.ended or self.finish_step not in (None, "stopped"):
                 return False
-            self.end_at, self.end_warned, self.ended = now, True, False
+            self.end_at, self.end_warned, self.ended, self.goodbye_said = now, True, False, True
             self.finish_step = self.finish_at = None
             self.break_until = None  # a break running is over: the ending wins
             return True
@@ -305,7 +328,7 @@ class Guard:
             if self.end_at is None:
                 return False
             self.end_at = now + seconds
-            self.end_warned = self.ended = False
+            self.end_warned = self.ended = self.goodbye_said = False
             if self.finish_step != "stopped":
                 self.finish_step = self.finish_at = None
             return True
@@ -385,7 +408,7 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1
 class BreakGuardSource(Source):
     label = "Break & End Guard"
     defaults = {"every": 60, "warn": 5, "break_minutes": 5, "auto_break": True, "break_bloom": "", "back_to": "",
-                "limit": 240, "end_warn": 15, "end_bloom": "", "auto_end": True, "show_break_in": True,
+                "limit": 240, "end_warn": 15, "goodbye_minutes": 3, "goodbye_bloom": "", "end_bloom": "", "auto_end": True, "show_break_in": True,
                 "show_end_in": True, "card_times": "quarters",
                 "halfway": False, "break_ads": True, "ad_seconds": 180, "end_ad": True, "no_ad_wait": 90,
                 "raid_to": "", "end_chat": True, "end_message": END_MESSAGE, "raid_message": RAID_MESSAGE,
@@ -400,7 +423,7 @@ class BreakGuardSource(Source):
     # (user 2026-12-05 "one long list") V1's pop-up: titled cards, bloom pickers, minutes outside the boxes
     cards = (("Breaks", ("every", "warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway",
                          "show_break_in")),
-             ("Stream Limit", ("limit", "end_warn", "end_bloom", "auto_end", "show_end_in", "go_offline",
+             ("Stream Limit", ("limit", "end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end", "show_end_in", "go_offline",
                                "stop_recording")),
              ("Twitch Ads", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait")),
              ("Raid", ("raid_to", "raid_followed", "raid_category", "raid_clip", "viewer_raid_picks",
@@ -411,10 +434,11 @@ class BreakGuardSource(Source):
     unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")
     shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,)),
                   "end_message": ("end_chat", (True,)), "raid_message": ("end_chat", (True,))}
-    units = {"every": "min", "warn": "min", "break_minutes": "min", "limit": "min", "end_warn": "min"}
-    bloom_keys = ("break_bloom", "back_to", "end_bloom", "start_bloom")
+    units = {"every": "min", "warn": "min", "break_minutes": "min", "limit": "min", "end_warn": "min",
+             "goodbye_minutes": "min"}
+    bloom_keys = ("break_bloom", "back_to", "goodbye_bloom", "end_bloom", "start_bloom")
     placeholders = {"break_bloom": "Finds a Break or BRB bloom", "back_to": "What was on before",
-                    "end_bloom": "Finds an Ending bloom", "start_bloom": "Finds a Starting Soon bloom",
+                    "goodbye_bloom": "Finds a Just Chatting bloom", "end_bloom": "Finds an Ending bloom", "start_bloom": "Finds a Starting Soon bloom",
                     "raid_to": "Twitch names, commas between"}
     sleeps = True
     keeps_picture = True
@@ -962,6 +986,8 @@ class RaidPicks:
 
         twitch.unlisten(self.reader)  # (one shared link per channel: twitch.listen)
         self.reader = twitch.listen(login, lambda m: self.heard(api, m))
+        if login != self.login:
+            self.reward = None  # another Twitch account's reward isn't used (rewards are per account, 2026-12-16)
         self.login, self.cost = login, cost
         if self.asking:
             return
@@ -972,7 +998,12 @@ class RaidPicks:
 
             try:
                 reward = self.reward or twitch_auth.own_reward(PICK_TITLE, cost, PICK_PROMPT)
-                twitch_auth.pause_reward(reward, False, cost)
+                try:
+                    twitch_auth.pause_reward(reward, False, cost)
+                except twitch_auth.NotFound:  # deleted on Twitch since: made again once
+                    log.info("break guard: the raid suggestion reward was gone on Twitch; making it again")
+                    reward = twitch_auth.own_reward(PICK_TITLE, cost, PICK_PROMPT)
+                    twitch_auth.pause_reward(reward, False, cost)
                 self.reward = reward
                 log.info("break guard: viewer raid picks open")
             except twitch_auth.MissingScope:
@@ -999,6 +1030,8 @@ class RaidPicks:
 
                 try:
                     twitch_auth.pause_reward(reward, True)
+                except twitch_auth.NotFound:
+                    self.reward = None  # deleted on Twitch: nothing to pause (made again next time)
                 except Exception as exc:  # noqa: BLE001
                     log.info("break guard: couldn't pause the raid suggestion reward: %s", _twitch_reason(exc))
 
@@ -1097,6 +1130,23 @@ def ending_by_hand(api, settings: dict[str, Any], live: bool, now: float) -> boo
     return True
 
 
+def say_goodbye(api, settings: dict[str, Any]) -> bool:
+    """The Goodbye bloom (Just Chatting) goes on air a few minutes before the limit; the Ending bloom follows at the
+    limit as before. Not when nothing is found, or it's on already."""
+    bloom = find_bloom(api, settings.get("goodbye_bloom", ""), GOODBYE_WORDS)
+    if bloom is None:
+        log.info("break guard: no Goodbye bloom (Just Chatting) found; staying on what's on air until the limit")
+        return False
+    if bloom.id in api.col.active_scenes.values():
+        return False
+    log.info("break guard: %d min to the limit: the Goodbye bloom goes on air", round(goodbye_s(settings) / 60))
+    api.bloom_show({"bloom": bloom.id})
+    _note(api, tr("Time for goodbyes"), f"Your {bloom.name} bloom is on. The ending starts in "
+          f"{round(goodbye_s(settings) / 60)} minutes.", "One more hour",
+          lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
+    return True
+
+
 def look_now(api) -> None:
     if api is None:
         return
@@ -1139,6 +1189,8 @@ def look_now(api) -> None:
                 log.info("break guard: the stream limit is in %d s", round(event[1]))
                 _note(api, tr("Almost time to end"), f"Your stream limit is in {round(event[1] / 60)} minutes.",
                       "One more hour", lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
+            elif what == "goodbye":
+                say_goodbye(api, settings)
             elif what == "end":
                 log.info("break guard: the stream limit is here (%s)",
                          "the ending starts" if settings.get("go_offline", True) else "a note asks")

@@ -252,7 +252,7 @@ object ChatBubble {
             setColorFilter(Color.parseColor("#16230A"))
             val pad = dp(c, 14f)
             setPadding(pad, pad, pad, pad)
-            contentDescription = "Chat bubble. Tap to open, drag to move."
+            contentDescription = Tr.t("Chat bubble. Tap to open, drag to move.")
         }
         frame.addView(round, FrameLayout.LayoutParams(size, size))
         val badge = TextView(c).apply {
@@ -337,7 +337,7 @@ object ChatBubble {
         }
         box.addView(roll)
         box.addView(TextView(c).apply {
-            text = "Swipe to Scroll · Tap the Bubble to Close"
+            text = Tr.t("Swipe to Scroll · Tap the Bubble to Close")
             setTextColor(Color.parseColor("#B3E3EBE6"))
             textSize = 11.5f
             setTypeface(typeface, Typeface.BOLD)
@@ -381,7 +381,7 @@ object ChatBubble {
         list.removeAllViews()
         if (lines.isEmpty()) {
             list.addView(TextView(c).apply {
-                text = "Chat shows here as it comes in."
+                text = Tr.t("Chat shows here as it comes in.")
                 setTextColor(Color.parseColor("#B3E3EBE6"))
                 textSize = 13f
             })

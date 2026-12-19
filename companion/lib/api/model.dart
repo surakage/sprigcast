@@ -14,6 +14,7 @@ import '../golive/extra_emotes.dart' show withExtras;
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
+import '../i18n.dart';
 
 /// One piece of a chat line: words, or an emote picture (chat.parts, Linden PR 1654; sized at [h] tall).
 class ChatPart {
@@ -495,10 +496,19 @@ class CompanionModel extends ChangeNotifier {
   Future<String> runBot(BotCommand c, {String? args}) async {
     try {
       final r = await client.ask('chatbot.run', {'command': c.name, if (args != null && args.isNotEmpty) 'args': args});
-      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : 'Sent ${c.name}';
+      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : t('Sent {0}', [c.name]);
     } on ApiError catch (e) {
       return e.message;
     }
+  }
+
+  /// Twitch Unfollows (chatbot.unfollows; null until the Mod side's Unfollows part first reads it).
+  Unfollows? unfollows;
+
+  Future<void> loadUnfollows([Map<String, dynamic> change = const {}]) async {
+    if (!features.contains('chatbot.unfollows')) return;
+    unfollows = Unfollows.from(await client.ask('chatbot.unfollows', change));
+    notifyListeners();
   }
 
   /// The chat's modes by place (chat.modes.get; empty: this PC can't say).
@@ -654,6 +664,9 @@ class CompanionModel extends ChangeNotifier {
       case 'chat.modes.changed':
         loadChatModes().catchError((_) {});
         return;
+      case 'chatbot.unfollows.changed':
+        if (unfollows != null) loadUnfollows().catchError((_) {});
+        return;
       case 'chatbot.changed':
         // timers paused or Auto Mod flipped, on the PC or from another phone; anything else: read the list again
         final bot = chatBot;
@@ -709,6 +722,15 @@ class CompanionModel extends ChangeNotifier {
     return from.isEmpty ? const ['twitch', 'youtube', 'kick'] : from;
   }
 
+  /// Whether chat.send takes this place: TikTok (written through TikFinity) only on PCs that say so.
+  bool canSendTo(String platform) => platform != 'tiktok' || features.contains('chat.send.tiktok');
+
+  /// Places Send To offers.
+  List<String> get sendPlatforms => chatPlatforms.where(canSendTo).toList();
+
+  /// TikTok takes 150 letters a message (TikFinity); the rest 500.
+  static int sendMax(String platform) => platform == 'tiktok' ? 150 : 500;
+
   void _sightChanged() {
     if (PhoneLog.away.value) return;
     if (client.held) PhoneLog.add('link: back in sight, trying now');
@@ -743,20 +765,85 @@ class BotCommand {
     this.on = true,
     this.group = '',
     this.asks = '',
+    this.places = const [],
   });
   final String name, about, level, group;
+
+  /// Where its reply is said (twitch, youtube, kick, tiktok); empty on PCs that don't say.
+  final List<String> places;
 
   /// "user" or "words" when the reply needs them ({target}, {args}, {1}..{9}): the phone asks before sending.
   final String asks;
   final List<String> alsoDoes;
   final bool on;
+
+  /// Saves a clip too: a Clip key, not a Chat key.
+  bool get clips => alsoDoes.any((a) => a == 'clip' || a.toLowerCase().startsWith('saves a clip'));
 }
+
+/// One timed message (chatbot.list timers).
+class BotTimer {
+  const BotTimer(this.id, this.name, {this.everyMin = 0, this.on = true, this.places = const []});
+  final String id, name;
+  final int everyMin;
+  final bool on;
+  final List<String> places;
+}
+
+/// chatbot.unfollows (Twitch only): tracking on, the account, the last look and who left.
+class Unfollows {
+  Unfollows({
+    this.on = false,
+    this.login = '',
+    this.checked = 0,
+    this.followers = 0,
+    this.problem = '',
+    this.lines = const [],
+  });
+  final bool on;
+  final String login, problem;
+  final int checked, followers;
+  final List<({String id, String name, int left, int back})> lines;
+
+  factory Unfollows.from(Map<String, dynamic> r) => Unfollows(
+    on: r['on'] == true,
+    login: '${r['login'] ?? ''}',
+    checked: (r['checked'] as num?)?.toInt() ?? 0,
+    followers: (r['followers'] as num?)?.toInt() ?? 0,
+    problem: '${r['problem'] ?? ''}',
+    lines: [
+      for (final u in ((r['unfollows'] as List?) ?? const []).whereType<Map>())
+        (
+          id: '${u['id'] ?? ''}',
+          name: '${u['name'] ?? ''}',
+          left: (u['left'] as num?)?.toInt() ?? 0,
+          back: (u['back'] as num?)?.toInt() ?? 0,
+        ),
+    ],
+  );
+}
+
+/// A list of words from the PC: a list, or one string joined with ", " (chatbot.list's alsoDoes).
+List<String> _words(Object? v) => switch (v) {
+  List l => [for (final a in l) '$a'],
+  String s when s.trim().isNotEmpty => s.split(', ').map((a) => a.trim()).where((a) => a.isNotEmpty).toList(),
+  _ => const [],
+};
 
 /// chatbot.list: the commands, how many timers there are, whether they are paused, and Auto Mod on or off.
 class ChatBot {
-  ChatBot({required this.commands, required this.timers, required this.timersPaused, required this.automodOn});
+  ChatBot({
+    required this.commands,
+    required this.timers,
+    required this.timersPaused,
+    required this.automodOn,
+    this.timerList = const [],
+  });
   final List<BotCommand> commands;
+
+  /// How many timed messages are on.
   final int timers;
+  final List<BotTimer> timerList;
   bool timersPaused, automodOn;
 
   factory ChatBot.from(Map<String, dynamic> r) => ChatBot(
@@ -766,13 +853,24 @@ class ChatBot {
           '${c['name']}',
           about: '${c['about'] ?? ''}',
           level: '${c['level'] ?? 'everyone'}',
-          alsoDoes: ((c['alsoDoes'] as List?) ?? const []).map((a) => '$a').toList(),
+          alsoDoes: _words(c['alsoDoes']),
           on: c['on'] != false,
           group: '${c['group'] ?? ''}',
           asks: '${c['asks'] ?? ''}',
+          places: _words(c['places']),
         ),
     ],
     timers: ((r['timers'] as List?) ?? const []).whereType<Map>().where((t) => t['on'] != false).length,
+    timerList: [
+      for (final t in ((r['timers'] as List?) ?? const []).whereType<Map>())
+        BotTimer(
+          '${t['id'] ?? ''}',
+          '${t['name'] ?? ''}',
+          everyMin: (t['everyMin'] as num?)?.toInt() ?? 0,
+          on: t['on'] != false,
+          places: _words(t['places']),
+        ),
+    ],
     timersPaused: r['timersPaused'] == true,
     automodOn: (r['automod'] as Map?)?['on'] == true,
   );

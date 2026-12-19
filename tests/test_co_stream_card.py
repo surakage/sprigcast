@@ -286,3 +286,81 @@ def test_card_says_the_guest_waits_on_a_missing_guest_leaf(monkeypatch):
     card = cs.GuestLinkCard(window)
     card._show_state({"state": "no_leaf", "here": True, "host": False, "words": guest.words("no_leaf", "Moss")})
     assert "Add to This Bloom" in card.status.text() and window.ended == 0
+
+
+class _Config:
+    def __init__(self, id, name):
+        self.id, self.name = id, name
+
+
+class TuberWindow(Window):
+    """Root's add_guest_pngtuber / guest_pngtuber (PR 1934), with the leaf settings card recorded."""
+
+    def __init__(self, guest_in=True):
+        super().__init__()
+        self.guest_in, self.opened = guest_in, []
+        self.collection = type("C", (), {"sources": []})()
+
+    def guest_pngtuber(self, guest_id=None):
+        return next((c.name for c in self.collection.sources), None)
+
+    def add_guest_pngtuber(self, idle=None, talk=None, guest_id=None):
+        if not self.guest_in:
+            raise guest.GuestError("There's no guest yet. Add your guest link to a bloom first.")
+        self.collection.sources.append(_Config("pngtuber-2", "Jamie PNGtuber"))
+        return "pngtuber-2"
+
+    def _edit_source_settings(self, config=None):
+        self.opened.append(config.id)
+        return True
+
+
+def test_add_a_pngtuber_makes_one_then_opens_its_settings(monkeypatch):
+    no_reads(monkeypatch)
+    window = TuberWindow()
+    card = cs.GuestLinkCard(window)
+    assert card.tuber.isVisibleTo(card) and card.tuber.text() == "Add a PNGtuber"
+    card._add_tuber()
+    app.processEvents()
+    assert window.opened == ["pngtuber-2"]
+    assert "Pick their pictures" in card.place_note.text()
+    assert card.tuber.text() == "PNGtuber Settings"
+    card._add_tuber()  # a second press opens the same one, never a second PNGtuber
+    app.processEvents()
+    assert window.opened == ["pngtuber-2", "pngtuber-2"] and len(window.collection.sources) == 1
+
+
+def test_add_a_pngtuber_without_a_guest_says_why(monkeypatch):
+    no_reads(monkeypatch)
+    window = TuberWindow(guest_in=False)
+    card = cs.GuestLinkCard(window)
+    card._add_tuber()
+    app.processEvents()
+    assert window.opened == [] and "no guest yet" in card.place_note.text()
+    assert card.tuber.text() == "Add a PNGtuber"
+
+
+def test_a_new_link_is_made_without_holding_the_window():
+    """(Dew, build 16) making the link held the window 491 ms: with start_guest_link_soon the card says "Making a
+    link…" and fills in when the link is back."""
+    from sprigcast.app import co_stream_card
+
+    asked = []
+
+    class Soon(Window):
+        def start_guest_link_soon(self, done):
+            asked.append(done)
+
+    window = Soon()
+    card = co_stream_card.GuestLinkCard(window)
+    try:
+        assert card.session is None and "Making a link" in card.status.text() and not card.again.isEnabled()
+        card._start()
+        assert len(asked) == 1  # one at a time
+        window._guest_session = Session()
+        asked[0](window._guest_session)
+        assert card.session is window._guest_session and card.link.text() == Session.guest_url
+        assert card.again.isEnabled()
+    finally:
+        card._timer.stop()
+        card.deleteLater()

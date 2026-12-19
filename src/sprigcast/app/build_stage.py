@@ -15,7 +15,7 @@ by accident: click it to swap. The main window builds the widgets that go in the
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -54,6 +54,7 @@ LEFT_WIDTH = 290
 # NARROW_RIGHT: the Place rows (snug X/Y/W/H boxes, 271) beside the scroll bar and the card's edges (Lichen, 0.6
 # test build 2: 284 cut "Only Here", "Look" and "Vertical" on Ubuntu, beside its dock); the blooms list gives 8 of it
 NARROW_UNDER, NARROW_LEFT, NARROW_RIGHT, NARROW_GAP = 1240, 208, 312, 12
+SHORT_GAP = 8  # set_short: the gaps round the canvas in a short window
 # Version 1, a half-screen window (960 on a 1920 screen): under SMALL_UNDER the blooms list gives up a little more.
 SMALL_UNDER, SMALL_LEFT = 1000, 184
 RIGHT_WIDTH = 328  # the inspector's cards fit beside its scroll bar (26s: Filters and the cards cut off on the right)
@@ -108,6 +109,7 @@ class ToolsBar(QWidget):
         lines.addLayout(self.row)
         self.lead = None  # the shape tabs' pill, set by the main window
         self.wrapped = False
+        self._overflow_seen = 0  # the width the parts asked for the last time they outgrew the row
 
     def wrap(self, wrapped: bool) -> None:
         """Shape tabs over the tools (two lines), or beside them (one)."""
@@ -125,6 +127,12 @@ class ToolsBar(QWidget):
         self.layout().invalidate()
         self.setFixedHeight(self.layout().sizeHint().height())  # one line high or two
 
+    def set_short(self, short: bool) -> None:
+        """A short window: its two lines closer (the canvas gets the height)."""
+        self.layout().setSpacing(4 if short else 10)
+        self.layout().invalidate()
+        self.setFixedHeight(self.layout().sizeHint().height())
+
     def needs(self) -> int:
         """The width the parts take as they say now."""
         # Every part's remembered size, nested ones too: Qt otherwise answers with the size from before a word
@@ -135,8 +143,20 @@ class ToolsBar(QWidget):
             layout.invalidate()
         return self.layout().sizeHint().width()
 
+    def event(self, event) -> bool:
+        # A part grew after the row was fitted (the zoom's % or a tab's words changed): fit again, once for each
+        # new width, so a row that can't fit any tighter doesn't refit forever. Without it the tools were squeezed
+        # under their size (build 19 Ubuntu: Link a blank pill, "20%" over Fit).
+        if event.type() == QEvent.Type.LayoutRequest and self.layout() is not None:
+            asked = self.layout().sizeHint().width()
+            if asked > self.width() > 0 and asked != self._overflow_seen:
+                self._overflow_seen = asked
+                QTimer.singleShot(0, self, self.resized.emit)
+        return super().event(event)
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._overflow_seen = 0
         self.resized.emit()
 
 
@@ -178,8 +198,9 @@ class BuildStage(QWidget):
         self.rail.addWidget(library, 3)
         body.addWidget(self.rail_panel)
         # Middle: what you're editing, then the canvas.
-        middle = QVBoxLayout()
+        middle = self.middle = QVBoxLayout()
         middle.setSpacing(16)
+        self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
         # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
@@ -189,6 +210,10 @@ class BuildStage(QWidget):
         self.tools_bar = ToolsBar()
         self.tools_row = self.tools_bar.row
         middle.addWidget(self.tools_bar)
+        from sprigcast.app.edit_once import EditOnceLine
+
+        self.edit_once = EditOnceLine()  # a sprig other blooms show too: say so over the canvas
+        middle.addWidget(self.edit_once)
         self.card = QFrame()
         self.card.setObjectName("buildCard")
         self.card.setStyleSheet(f"#buildCard {{ background: {theme.PANEL}; border: 1px solid {theme.CARD_EDGE}; border-radius: 28px; }}"
@@ -271,11 +296,27 @@ class BuildStage(QWidget):
         if narrow == self.narrow:
             return
         self.narrow = narrow
-        gap = NARROW_GAP if narrow else 20
-        self.body.setContentsMargins(gap, 6, gap, 16 if not narrow else gap)
-        self.body.setSpacing(NARROW_GAP if narrow else 22)
+        self._gaps()
         self.rail_panel.setFixedWidth(NARROW_LEFT if narrow else LEFT_WIDTH)
         self._right_width()
+
+    def set_short(self, short: bool) -> None:
+        """(user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window keeps the
+        same cards with tighter gaps round the canvas, so the canvas and Sound both fit."""
+        if short == self.short:
+            return
+        self.short = short
+        self.middle.setSpacing(SHORT_GAP if short else 16)
+        self.tools_bar.set_short(short)
+        inner = 8 if short else 13  # with the card's 1 px edge
+        self.card_slot.setContentsMargins(inner, inner, inner, inner)
+        self._gaps()
+
+    def _gaps(self) -> None:
+        gap = NARROW_GAP if self.narrow else 20
+        bottom = SHORT_GAP if self.short else gap if self.narrow else 16
+        self.body.setContentsMargins(gap, 2 if self.short else 6, gap, bottom)
+        self.body.setSpacing(NARROW_GAP if self.narrow else 22)
 
     def _right_width(self) -> None:
         width = max(NARROW_RIGHT if self.narrow else RIGHT_WIDTH, self.right_need)
@@ -664,8 +705,12 @@ class InsideDelegate(QStyledItemDelegate):
         lock_w = ACTION_W * len(ACTIONS) + 4
         tools = hover or selected  # settings and remove only show when you point at (or pick) the row
         quiet = theme.LABEL
-        for action, slot in zip(ACTIONS, action_rects(top)):
-            box = QRectF(slot.center().x() - 8, slot.center().y() - 8, 16, 16)
+        slots = action_rects(top)
+        for action, slot in zip(ACTIONS, slots):
+            if action == "lock" and locked and not tools:
+                # (Lichen, build 19 Ubuntu: "Night backg…") a locked row at rest has its lock alone, at the end,
+                # so the name gets the room of the two tools that aren't showing
+                slot = slots[-1]
             # (user 2026-12-06 "give it more of a v1 update") each tool on its own V1 tile, coloured by its job as
             # everywhere else: lock amber, settings orange, remove red; an open lock a quiet slate tile
             tile = None
@@ -683,7 +728,7 @@ class InsideDelegate(QStyledItemDelegate):
         tag_w = BADGE * len(badges) + 6 if badges else 0
         # Room for the row's icons only while they show: an idle, unlocked row gives the name that width too, so
         # names aren't cut very short (Dew's V1 check row 16).
-        room = lock_w + (6 if locked and not tools else 0) if tools or locked else 6  # a gap before the lock tile
+        room = lock_w if tools else ACTION_W + 10 if locked else 6  # a gap before the lock tile
         # What it is ("Text", "Color"), quiet, where the row's tools go when you point at it.
         what = ""  # (user 2026-12-06 "remove all names just the icons") the tile says what it is
         small = QFont(option.font)
@@ -700,8 +745,9 @@ class InsideDelegate(QStyledItemDelegate):
             # (they come back when the pointer leaves; the tooltip says them too)
             badges, tag_w = [], 0
             width = int(top.right() - room - x - what_w - 8)
-        p.drawText(QRectF(x, top.y(), width, top.height()), Qt.AlignmentFlag.AlignVCenter,
-                   metrics.elidedText(name, Qt.TextElideMode.ElideRight, width))
+        from sprigcast.app.fit import draw_name
+
+        draw_name(p, QRectF(x, top.y(), width, top.height()), name, font)  # smaller, then two lines, before "…"
         if what:
             p.setFont(small)
             p.setPen(QColor(quiet))

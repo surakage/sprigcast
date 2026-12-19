@@ -1087,7 +1087,7 @@ typedef struct sc_mixer_source_settings {
     int delay_ms;    /* sync offset, 0 .. 2000 */
     uint32_t tracks; /* bit (1 << SC_TRACK_*) per track it goes to */
     int monitor;     /* also in the monitor mix */
-    int voice;       /* leads ducking, and is never ducked */
+    int voice;       /* 1: leads ducking, and is never ducked; 2: left alone (neither leads nor is ducked) */
     int bloom_out;   /* sound per bloom: none of its blooms is on air (fades out over 0.25 s) */
     float monitor_db; /* the monitor mix only: headphone volume in dB on top of gain (0 = the same; Audio Split) */
 } sc_mixer_source_settings;
@@ -1262,6 +1262,13 @@ SC_API int sc_visual_draw(sc_visual *visual, const float *bands, int count, cons
  * (SC_VISUAL_WIDTH * 4 a row), 0 nothing new; SC_ERR_INTERNAL once its thread has faulted. */
 SC_API int sc_visual_frame(sc_visual *visual, uint64_t *seen, uint8_t *out);
 SC_API void sc_visual_close(sc_visual *visual);
+
+#ifdef __APPLE__
+/* How busy each graphics chip is, in the shape `ioreg -r -d 1 -w 0 -c IOAccelerator` prints ("+-o <name>" then
+ * "Device Utilization %" / "GPU Activity(%)" lines), read in this process. Returns the chips written, or an error.
+ * Looked up by name (no interface bump): older libraries lack it and Python starts ioreg as before. */
+int sc_mac_gpu_cards(char *out, int size); /* (no SC_API here: the Windows export check reads SC_API lines) */
+#endif
 
 #ifdef __cplusplus
 }

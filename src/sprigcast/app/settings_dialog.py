@@ -86,6 +86,8 @@ LABELS = {
     "back_to": "Back To",
     "limit": "Stream Limit",
     "end_warn": "End Warning",
+    "goodbye_minutes": "Goodbyes",
+    "goodbye_bloom": "Goodbye Bloom",
     "end_bloom": "Ending Bloom",
     "auto_end": "Switch to Ending",
     "go_offline": "Go Offline After",
@@ -245,7 +247,7 @@ LABELS = {
     "moon_title": "Moon Jar reward name",
     "wait_min": "Shortest wait between visits",
     "wait_max": "Longest wait between visits",
-    "first_only": "Only the first catch counts",
+    "first_catch_only": "Only the first catch counts",
     "catch_cap": "Highest catch chance",
     "guardian_cap": "Highest catch chance for Guardians",
     "glimmer_odds": "Glimmer odds (1 in)",
@@ -756,6 +758,8 @@ TIPS = {  # (mockup 54) helper words as tooltips, not lines under the form
                       "your desktop audio.",
     "keep_running": "Keeps alerts connected while another bloom is on.",
     "hide_after": "0 keeps messages up.",
+    "goodbye_minutes": "Minutes before the limit that your Goodbye bloom goes on, so you can say goodbye. 0 turns "
+                       "it off.",
 }
 
 

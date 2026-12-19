@@ -1,4 +1,4 @@
-"""Keep the monitors and the PC awake while SprigCast streams or records.
+"""Keep the monitors and the computer awake while SprigCast streams or records.
 
 PC native run 2026-11-17: each time Windows turned the monitors off for idle (and back on), Direct3D, NVENC and the
 window all stalled for 0.3-1 s (Kernel-Power 566 lined up with every freeze), and the stream and the file lost
@@ -118,7 +118,7 @@ def hold(busy: bool) -> None:
         else:
             held = _hold_elsewhere()
             how = f" ({', '.join(held)})" if held else " (not possible here)"
-        log.info("keeping the monitors and the PC awake while live or recording%s", how)
+        log.info("keeping the monitors and the computer awake while live or recording%s", how)
     else:
         if sys.platform == "win32":
             _set(ES_CONTINUOUS)

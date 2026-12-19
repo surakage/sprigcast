@@ -20,16 +20,19 @@ import '../log.dart';
 import 'camera_tab.dart';
 import 'chat_bubble.dart';
 import 'chat_tab.dart';
+import 'deck_chat.dart' show DeckChatSize, deckChat;
 import 'deck_tab.dart';
 import 'first_run.dart';
 import 'live_tab.dart';
 import '../whats_new.dart';
 import 'menu_sheet.dart';
 import '../golive/live_screens.dart' show goForget;
+import '../golive/phone_live.dart' show GoSetup, goSetup;
 import 'form.dart';
 import 'bot_tab.dart';
 import 'theme.dart';
 import 'action_disc.dart';
+import '../i18n.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, required this.model, required this.onForget, this.startTab = 0});
@@ -46,12 +49,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Timer? tick;
 
   // index 3 (the old Screen tab) is kept free so saved tab numbers still mean the same tab; Share holds both
-  static const tabs = [
-    ('Home', Icons.home_rounded),
-    ('Chat', Icons.chat_bubble_rounded),
-    ('Share', Icons.cast_rounded),
-    ('Share', Icons.cast_rounded),
-    ('Deck', Icons.grid_view_rounded), // shown third, after Chat
+  static List<(String, IconData)> get tabs => [
+    (t('Home'), Icons.home_rounded),
+    (t('Chat'), Icons.chat_bubble_rounded),
+    (t('Share'), Icons.cast_rounded),
+    (t('Share'), Icons.cast_rounded),
+    (t('Deck'), Icons.grid_view_rounded), // shown third, after Chat
     ('Bot', Icons.smart_toy_rounded), // the Chat Bot (only when the PC offers chatbot.phone), after Deck
   ];
 
@@ -87,9 +90,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (!mounted) return;
     PhoneLog.add('last time the app closed by itself: $kind ${PhoneLog.clean('${exit['detail'] ?? ''}')}');
     final words = switch (kind) {
-      'freeze' => 'The app stopped answering last time and Android closed it.',
-      'memory' => 'Android closed the app last time to free memory.',
-      _ => 'The app closed unexpectedly last time.',
+      'freeze' => t('The app stopped answering last time and Android closed it.'),
+      'memory' => t('Android closed the app last time to free memory.'),
+      _ => t('The app closed unexpectedly last time.'),
     };
     final model = widget.model;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -98,7 +101,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         content: Text(words),
         action: model.features.contains('phone.log')
             ? SnackBarAction(
-                label: 'Send Log',
+                label: t('Send Log'),
                 onPressed: () async {
                   final said = await model.logs.sendNow();
                   if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said.words)));
@@ -175,11 +178,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final now = DateTime.now();
     // the PC's count of everyone watching, on every page (user 2026-12-15)
     if (m.live) {
-      return OnAirPill(label: 'LIVE ${clock(now.difference(m.liveSince!))}', filled: true, viewers: m.viewers);
+      return OnAirPill(label: t('LIVE {0}', [clock(now.difference(m.liveSince!))]), filled: true, viewers: m.viewers);
     }
     if (m.recording) {
       return OnAirPill(
-        label: m.recordPaused ? 'REC PAUSED' : 'REC ${clock(now.difference(m.recordSince!))}',
+        label: m.recordPaused ? t('REC PAUSED') : t('REC {0}', [clock(now.difference(m.recordSince!))]),
         filled: false,
       );
     }
@@ -201,9 +204,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         padding: snug(context) ? const EdgeInsets.fromLTRB(10, 10, 10, 0) : const EdgeInsets.fromLTRB(14, 12, 14, 0),
         child: IconPick<bool>(
           key: const Key('sharePick'),
-          items: const [
-            (false, Icons.videocam_rounded, 'Camera'),
-            (true, Icons.stay_current_portrait_rounded, 'Screen'),
+          items: [
+            (false, Icons.videocam_rounded, t('Camera')),
+            (true, Icons.stay_current_portrait_rounded, t('Screen')),
           ],
           value: shareScreen,
           onPick: (v) {
@@ -371,8 +374,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final tablet = shape.form.tablet;
     final rail = tablet || (!wide && at == 4 && media.size.width > media.size.height);
     return ListenableBuilder(
-      listenable: m,
+      listenable: Listenable.merge([m, if (GoSetup.supported) goSetup]),
       builder: (context, _) {
+        // This Phone mode streams on its own and reads chat itself: no PC warning on Home or Chat (user 2026-12-17:
+        // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
+        final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1);
         final header = Container(
           padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
           decoration: BoxDecoration(
@@ -419,10 +425,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                 ),
               ),
+              // the Deck's chat over the keys, on or off (user 2026-12-17)
+              if (at == 4)
+                ListenableBuilder(
+                  listenable: deckChat,
+                  builder: (context, _) {
+                    final on = deckChat.size != DeckChatSize.off;
+                    return IconButton(
+                      key: const Key('deckChatButton'),
+                      tooltip: on ? t('Hide Chat') : t('Show Chat Over The Deck'),
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      onPressed: deckChat.flip,
+                      icon: HeaderDisc(
+                        fill: on ? Canopy.chat.fill : Canopy.button,
+                        icon: on ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
+                        iconColor: on ? Canopy.chat.ink : Canopy.text,
+                      ),
+                    );
+                  },
+                ),
               _pill(m),
               // the Tip heart lives in the menu now (overhaul): one button up here, one job
               IconButton(
-                tooltip: 'Menu',
+                tooltip: t('Menu'),
                 padding: EdgeInsets.symmetric(horizontal: 4),
                 onPressed: () => showMenuSheet(context, m, widget.onForget),
                 icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
@@ -436,7 +461,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             child: Column(
               children: [
                 header,
-                if (m.link != Link.connected) _LinkBar(m.link),
+                if (m.link != Link.connected && !phoneOnly) _LinkBar(m.link),
                 Expanded(
                   child: tablet
                       ? Row(
@@ -606,7 +631,7 @@ class _TwoPanes extends StatelessWidget {
                           Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.edge),
                           const SizedBox(width: 8),
                           Text(
-                            'Chat',
+                            t('Chat'),
                             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                           ),
                         ],
@@ -633,8 +658,8 @@ class _Grip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'Resize Chat',
-      hint: 'Drag, or double tap to reset',
+      label: t('Resize Chat'),
+      hint: t('Drag, or double tap to reset'),
       onIncrease: () {
         onDrag(-40);
         onDone();
@@ -678,17 +703,32 @@ class _LinkBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = switch (link) {
-      Link.connecting => 'Connecting to SprigCast…',
-      Link.reconnecting => "Can't reach SprigCast. Trying again… (same Wi-Fi? SprigCast open?)",
-      _ => 'Not paired',
+      Link.connecting => t('Connecting to SprigCast…'),
+      Link.reconnecting => t("Can't reach SprigCast. Trying again… (same Wi-Fi? SprigCast open?)"),
+      Link.needsWifi => t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+      _ => t('Not paired'),
     };
+    // off Wi-Fi nothing is wrong, so the line is calm: quieter words, a Wi-Fi icon, no bright warning text
+    final calm = link == Link.needsWifi;
     return Container(
+      key: const Key('linkBar'),
       width: double.infinity,
-      color: Canopy.selectSoft,
+      color: calm ? Canopy.chrome : Canopy.selectSoft,
       padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Text(
-        text,
-        style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14.5),
+      child: Row(
+        children: [
+          if (calm) ...[Icon(Icons.wifi_off_rounded, size: 18, color: Canopy.muted), const SizedBox(width: 10)],
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: calm ? Canopy.muted : Canopy.bright,
+                fontWeight: calm ? FontWeight.w600 : FontWeight.w700,
+                fontSize: 14.5,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

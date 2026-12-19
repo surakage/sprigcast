@@ -82,6 +82,8 @@ jobs:
             ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\camera\sprigcast_camera32.dll
             ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.exe
             ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.dll
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\pages\chrome_elf.dll
+            ${{ github.workspace }}\packaging\build\python\Lib\site-packages\sprigcast\engine\pages\libcef.dll
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -119,7 +121,8 @@ jobs:
           $files = @(Get-ChildItem packaging\out\*.exe) + @(Get-Item packaging\build\python\SprigCast.exe,
             packaging\build\python\Lib\site-packages\sprigcast\engine\*.exe, packaging\build\python\Lib\site-packages\sprigcast\engine\sprigcore.dll,
             packaging\build\python\Lib\site-packages\sprigcast\camera\*.dll,
-            packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.*)
+            packaging\build\python\Lib\site-packages\sprigcast\engine\pages\SprigCastPages.*,
+            packaging\build\python\Lib\site-packages\sprigcast\engine\pages\chrome_elf.dll, packaging\build\python\Lib\site-packages\sprigcast\engine\pages\libcef.dll)
           $bad = 0
           foreach ($f in $files) {
             $sig = Get-AuthenticodeSignature $f.FullName

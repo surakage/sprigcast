@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'i18n.dart';
+
 /// The version the streamer sees ("0.1.3"): the build's own name (--dart-define=BUILD_NAME) or pubspec's, then on
 /// an iPhone the installed copy's real version, read once at start (Hawthorn 2026-12-15: the menu and logs said
 /// 0.1.0 on 0.1.1-0.1.3, because App Store builds get their version when they're archived).
@@ -25,8 +27,9 @@ const buildNumber = int.fromEnvironment('BUILD_NUMBER');
 const buildSha = String.fromEnvironment('BUILD_SHA');
 
 /// "Version 0.1.0 · Build 412 (926571d)", or "(test copy)" for one built by hand.
-String get buildLabel =>
-    buildNumber == 0 ? 'Version $appVersion (test copy)' : 'Version $appVersion · Build $buildNumber ($buildSha)';
+String get buildLabel => buildNumber == 0
+    ? t('Version {0} (test copy)', [appVersion])
+    : t('Version {0} · Build {1} ({2})', [appVersion, buildNumber, buildSha]);
 
 class WhatsNew {
   const WhatsNew(this.id, this.title, this.lines);
@@ -37,18 +40,18 @@ class WhatsNew {
   final List<String> lines;
 }
 
-const whatsNew = [
-  WhatsNew('2026-12-10', 'Lighter and Steadier', [
-    'Your camera goes straight to SprigCast, lighter on your PC.',
-    'Turning your phone turns the picture smoothly in SprigCast.',
-    'Your screen share sends at the size you pick (720p or 1080p).',
-    'When your phone is warm or Battery Saver is on, sharing gets lighter by itself.',
-    'If your phone leaves Wi-Fi, sharing stops and tells you why.',
-    'A tip before sharing on slow or weak Wi-Fi.',
-    'If your PC gets a new address, the app finds it again by itself.',
-    'The app checks it is talking to your own PC from the first connect.',
-    'A timer shows how long you have been sharing, and Share Again restarts a share that stopped.',
-    'The build number now shows in the menu.',
+List<WhatsNew> get whatsNew => [
+  WhatsNew('2026-12-10', t('Lighter and Steadier'), [
+    t('Your camera goes straight to SprigCast, lighter on your PC.'),
+    t('Turning your phone turns the picture smoothly in SprigCast.'),
+    t('Your screen share sends at the size you pick (720p or 1080p).'),
+    t('When your phone is warm or Battery Saver is on, sharing gets lighter by itself.'),
+    t('If your phone leaves Wi-Fi, sharing stops and tells you why.'),
+    t('A tip before sharing on slow or weak Wi-Fi.'),
+    t('If your PC gets a new address, the app finds it again by itself.'),
+    t('The app checks it is talking to your own PC from the first connect.'),
+    t('A timer shows how long you have been sharing, and Share Again restarts a share that stopped.'),
+    t('The build number now shows in the menu.'),
   ]),
 ];
 

@@ -49,11 +49,23 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var previewWidth = 0
     private var previewHeight = 0
     private var face: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    /** Dead zones (user 2026-12-18): the phone's own copy, the real picture while the stream shows the card. */
+    private var keep: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var keepWidth = 0
+    private var keepHeight = 0
+
+    /** The copy shows the stream's card too (the streamer's own pause or lock: privacy wins over the copy). */
+    @Volatile var keepPrivate = false
     private var faceWidth = 0
     private var faceHeight = 0
     private var program = 0
     @Volatile private var released = false
     private var lastDrawNs = 0L
+
+    /** When the next picture is due: paced on a clock, not on the gap since the last one, so 30 fps in makes 24 out
+     *  (S25 log 2026-12-17: "24 fps" warm came out 16-19, as every camera frame 33 ms after a kept one was skipped). */
+    private var nextDrawNs = 0L
 
     private class Input(val texture: Int, val st: SurfaceTexture, val surface: Surface) {
         val matrix = FloatArray(16)
@@ -242,6 +254,20 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         }
     }
 
+    /** The dead zone copy's encoder surface (null ends it). */
+    fun keep(surface: Surface?, w: Int, h: Int) = sync(quietWhenStopping = surface == null) {
+        if (keep != EGL14.EGL_NO_SURFACE) {
+            EGL14.eglMakeCurrent(display, still, still, context)
+            EGL14.eglDestroySurface(display, keep)
+            keep = EGL14.EGL_NO_SURFACE
+        }
+        if (surface != null && surface.isValid) {
+            keep = window(surface)
+            keepWidth = w
+            keepHeight = h
+        }
+    }
+
     /** FaceBubble's floating circle: the camera alone, drawn into it each picture. */
     fun face(surface: Surface?, w: Int, h: Int) = sync {
         if (face != EGL14.EGL_NO_SURFACE) {
@@ -261,7 +287,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         sync(quietWhenStopping = true) {
             released = true
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            for (s in listOf(encoder, preview, face, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
+            for (s in listOf(encoder, preview, face, keep, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
             for (i in listOfNotNull(screen, camera, second)) {
                 i.st.setOnFrameAvailableListener(null)
                 i.surface.release()
@@ -284,9 +310,20 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             i.st.getTransformMatrix(i.matrix)
             i.fresh = true
             val now = System.nanoTime()
-            if (now - lastDrawNs < 1_000_000_000L / drawFps * 8 / 10) return // at most drawFps pictures a second
+            val gap = 1_000_000_000L / drawFps
+            if (now < nextDrawNs - gap / 4) return // at most drawFps pictures a second
+            nextDrawNs = if (now - nextDrawNs > gap) now + gap else nextDrawNs + gap // late: start the clock again
             lastDrawNs = now
             toEncoder(now)
+            if (keep != EGL14.EGL_NO_SURFACE) {
+                drawAll(keep, keepWidth, keepHeight, stream = keepPrivate)
+                EGLExt.eglPresentationTimeANDROID(display, keep, now)
+                if (!EGL14.eglSwapBuffers(display, keep)) {
+                    EGL14.eglMakeCurrent(display, still, still, context)
+                    EGL14.eglDestroySurface(display, keep)
+                    keep = EGL14.EGL_NO_SURFACE
+                }
+            }
             if (preview != EGL14.EGL_NO_SURFACE) {
                 // the phone's own view keeps the camera while paused (only the stream gets the plain picture)
                 drawAll(preview, previewWidth, previewHeight, stream = false)
@@ -326,18 +363,21 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     /**
      * A still screen gives no new frames (the VirtualDisplay only draws on change), so the stream got almost nothing
      * (S26 2026-12-11: Screen streams averaged 0.03-1.2 Mbps, viewers saw it stall). Past two frame times with no new
-     * picture, the last one goes to the encoder again, so the stream keeps a steady frame rate.
+     * picture (3/4 of a frame past due), the last one goes to the encoder again, so the stream keeps a steady frame rate.
      */
     private val keepUp = object : Runnable {
         override fun run() {
             if (released) return
             val now = System.nanoTime()
             val gap = 1_000_000_000L / drawFps
-            // sent even before the first screen frame (a dark picture), so the place never sees a silent link
-            if (encoder != EGL14.EGL_NO_SURFACE && now - lastDrawNs > gap * 2) {
+            // sent even before the first screen frame (a dark picture), so the place never sees a silent link.
+            // On the same clock as new pictures, three quarters of a frame time late (log 2026-12-17: a paused camera that
+            // Android took away sent 9-10 fps, as each repeat waited two frame times; now it keeps the aim)
+            if (encoder != EGL14.EGL_NO_SURFACE && now >= nextDrawNs + gap * 3 / 4) {
                 try {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     lastDrawNs = now
+                    nextDrawNs = if (now - nextDrawNs > gap * 3) now + gap else nextDrawNs + gap
                     toEncoder(now)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "still picture not sent: $e")
@@ -345,7 +385,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             }
             // postDelayed takes milliseconds: gap is nanoseconds, so this ran once and then waited ~9 hours (S26
             // 2026-12-12: 0 fps for 17 min once another app took the camera, Stand By card included)
-            handler.postDelayed(this, max(1L, gap / 1_000_000L))
+            handler.postDelayed(this, max(1L, gap / 4 / 1_000_000L)) // a quarter frame: repeats land close to due
         }
     }
 

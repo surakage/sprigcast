@@ -2,16 +2,22 @@
 
     SPRIGCAST_PAGES_HELPER=<path to SprigCastPages> python native/pages/check.py basic
     SPRIGCAST_PAGES_HELPER=<path to SprigCastPages> python native/pages/check.py youtube [link] [seconds]
+    SPRIGCAST_PAGES_HELPER=<path to SprigCastPages> uv run --with cryptography python native/pages/check.py video
 
 basic: a page drawn red with a blue square, playing a 440 Hz tone: its pictures arrive the right colours, its sound
 reaches SprigCast, Silent quiets it without a reload and Silent off brings it back, its scripts ran
-(window.obsstudio), it answers an eval, and it closes cleanly.
+(window.obsstudio), it answers an eval, and it closes cleanly; pages closed or changed while being made don't
+take the helper down.
 
 youtube: plays a YouTube video for [seconds] (120) and asks the page every 5 s how far it played. Qt WebEngine's
 Chromium 140 stopped YouTube at about one minute on the PC (24 of 26 runs, 2026-12-15); this fails when the video
 played and then stopped short of the end of the run. A video that never starts (YouTube asking the machine to
 sign in, as it does for some data-centre addresses) is said as a warning, not a failure: it says nothing about the
 one-minute stop.
+
+video: an https page (upgrade-insecure-requests, as Twitch's clip embed acts) plays an H.264 MP4, which standard CEF
+can't: SprigCast's converter makes it WebM and SprigCastPages plays it in the page. Build 17: a redirect to the
+converter was turned into https there and the clip failed ("Format error").
 
 Pictures go in [folder] (SPRIGCAST_CHECK_OUT, default ./pages-check) for the build's artifacts.
 """
@@ -189,6 +195,22 @@ def basic(host: RemoteHost) -> list[str]:
     if wait_frame(host, "check-1", 10) is None:
         wrong.append("no picture after the page was hidden and shown")
     host.close("check-1")
+    # Pages closed or changed while Chromium is still making them (Dew, build 18: a garden switch that woke the
+    # helper did this, and libcef crashed in CreateInternal): the helper goes on and the changed page shows.
+    starts = host.starts
+    host.open("check-gone", settings)
+    host.close("check-gone")
+    host.open("check-new", {**settings, "url": "data:text/html,<body style='background:%2300ff00'>"})
+    host.open("check-new", settings)
+    time.sleep(3)
+    changed = wait_frame(host, "check-new", 20)
+    say(f"made and closed at once: helper starts {starts} -> {host.starts}, changed page "
+        f"{'shows' if changed is not None else 'missing'}")
+    if host.starts != starts:
+        wrong.append("the helper stopped when pages were closed or changed while being made")
+    elif changed is None:
+        wrong.append("a page changed while being made never showed")
+    host.close("check-new")
     return wrong
 
 
@@ -228,17 +250,109 @@ def youtube(host: RemoteHost, link: str, seconds: float) -> tuple[list[str], lis
     return wrong, warn
 
 
+VIDEO_PAGE = """<!doctype html><html><head>
+<meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
+</head><body style="margin:0;background:#000"><video id="v" src="/clip.mp4" muted autoplay loop
+style="width:100%;height:100%"></video></body></html>"""
+VIDEO_STATE = """(() => { const v = document.getElementById('v');
+  return {t: v.currentTime, ready: v.readyState, error: v.error ? v.error.code + ' ' + v.error.message : ''}; })()"""
+
+
+def _https_site(folder: Path) -> tuple[object, int]:
+    """A local https server (a certificate made here) serving folder: an https page like Twitch's embed."""
+    import datetime
+    import functools
+    import ssl
+    import threading
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=2))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
+            .sign(key, hashes.SHA256()))
+    (folder / "cert.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (folder / "key.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                       serialization.NoEncryption()))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(folder / "cert.pem", folder / "key.pem")
+
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    site = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(folder)))
+    site.socket = context.wrap_socket(site.socket, server_side=True)
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    return site, site.server_address[1]
+
+
+def video(host: RemoteHost) -> list[str]:
+    import tempfile
+
+    import av
+
+    folder = Path(tempfile.mkdtemp(prefix="sprigcast-video-check-"))
+    with av.open(str(folder / "clip.mp4"), "w") as out:  # 3 s of H.264: standard CEF can't play it as it is
+        stream = out.add_stream("libx264", rate=30)
+        stream.width, stream.height, stream.pix_fmt = 320, 240, "yuv420p"
+        for i in range(90):
+            frame = np.zeros((240, 320, 3), dtype=np.uint8)
+            frame[:, :, 1] = 200
+            frame[100:140, (i * 3) % 280:(i * 3) % 280 + 40] = 255
+            for packet in stream.encode(av.VideoFrame.from_ndarray(frame, format="rgb24")):
+                out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    (folder / "index.html").write_text(VIDEO_PAGE, encoding="utf-8")
+    site, port = _https_site(folder)
+    # SprigCast's converter reads the clip from the page's server too: it trusts this check's certificate
+    os.environ["SSL_CERT_FILE"] = str(folder / "cert.pem")
+    try:
+        host.open("check-video", {"url": f"https://localhost:{port}/index.html", "width": 320, "height": 240,
+                                  "audio_to_mixer": False, "mute": True})
+        end, state = time.monotonic() + 90, {}  # the first play waits for the clip to be converted
+        while time.monotonic() < end:
+            ok, value = host.eval("check-video", VIDEO_STATE)
+            state = value if ok and isinstance(value, dict) else state
+            if state.get("error") or float(state.get("t") or 0) > 0.5:
+                break
+            time.sleep(1)
+        save(wait_frame(host, "check-video", 5), "video.png")
+        say(f"https page's H.264 clip: {state}")
+        if state.get("error"):
+            return [f"the clip didn't play: {state['error']}"]
+        if float(state.get("t") or 0) <= 0.5:
+            return [f"the clip never played in 90 s ({state})"]
+        return []
+    finally:
+        site.shutdown()
+
+
 def main() -> int:
     if cef_pages.helper_path() is None:
         say(f"set {cef_pages.HELPER_ENV} to SprigCastPages first")
         return 2
     mode = sys.argv[1] if len(sys.argv) > 1 else "basic"
+    if mode == "video":  # the check's own certificate
+        os.environ["SPRIGCAST_PAGES_FLAGS"] = (os.environ.get("SPRIGCAST_PAGES_FLAGS", "") +
+                                               " --ignore-certificate-errors").strip()
     host = RemoteHost()
     wrong: list[str] = []
     warn: list[str] = []
     try:
         if mode == "basic":
             wrong = basic(host)
+        elif mode == "video":
+            wrong = video(host)
         elif mode == "youtube":
             link = sys.argv[2] if len(sys.argv) > 2 else "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
             seconds = float(sys.argv[3]) if len(sys.argv) > 3 else 120.0

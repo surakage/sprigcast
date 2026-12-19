@@ -423,3 +423,44 @@ def test_a_card_keeps_its_box_at_any_detail(kind, qt, tmp_path):
             assert source.size == box, (kind, detail, frame.shape if frame is not None else None)
     finally:
         plugin_store.remove(tmp_path / "plugins", kind)
+
+
+def test_chat_added_another_way_starts_where_add_puts_it():
+    # (Maple, build 16) item.add / CreateInput chat sat at 0, 0
+    import sprigcast.sources  # noqa: F401
+
+    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080), Canvas(id="v", width=1080, height=1920)],
+                          sources=[SourceConfig(id="c", kind="chat", name="Chat")],
+                          scenes=[Scene(id="a", name="A", canvas="h"), Scene(id="b", name="B", canvas="v")],
+                          active_scenes={"h": "a", "v": "b"})
+    wide, tall = SceneItem(source="c"), SceneItem(source="c")
+    col.starting_place(wide, "chat", col.scene("a"))
+    col.starting_place(tall, "chat", col.scene("b"))
+    assert (wide.x, wide.y) == (round(1920 * 0.72, 2), round(1080 * 0.3, 2))
+    assert (tall.x, tall.y) == (108, 1056)
+
+
+def test_chat_added_another_way_gets_the_box_add_gives_it():
+    # (Maple, build 18) item.add chat on Vertical started in the right place but 480 x 640, not the wide strip
+    import sprigcast.sources  # noqa: F401
+
+    def world(**settings):
+        return SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080), Canvas(id="v", width=1080, height=1920)],
+                               sources=[SourceConfig(id="c", kind="chat", name="Chat", settings=settings)],
+                               scenes=[Scene(id="a", name="A", canvas="h"), Scene(id="b", name="B", canvas="v")],
+                               active_scenes={"h": "a", "v": "b"})
+
+    col = world()
+    col.starting_place(SceneItem(source="c"), "chat", col.scene("b"))
+    s = col.source("c").settings
+    assert (s["width"], s["height"], s["size"]) == (864, 576, 40)  # as + Add on Vertical
+    col = world(width=480, height=640)
+    col.starting_place(SceneItem(source="c"), "chat", col.scene("a"))
+    assert (col.source("c").settings["width"], col.source("c").settings["height"]) == (480, 648)
+    col = world(width=600, height=300, size=30)  # sized by whoever added it: kept
+    col.starting_place(SceneItem(source="c"), "chat", col.scene("b"))
+    assert col.source("c").settings == {"width": 600, "height": 300, "size": 30}
+    col = world()  # already placed on Horizontal: one source has one box, the first canvas decided
+    col.scene("a").items.append(SceneItem(source="c"))
+    col.starting_place(SceneItem(source="c"), "chat", col.scene("b"))
+    assert "width" not in col.source("c").settings

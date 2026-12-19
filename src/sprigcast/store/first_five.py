@@ -46,11 +46,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 19, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 21, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "On Screen can be Chat Message Only: the card never shows, chat still says it (for when there's no room for the card)."}
+          "new": "A claim also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -143,7 +143,7 @@ class Board:
                 for r in rows[:most]]
 
 
-BOARD = Board(community.data_file("first_five.json"))
+BOARD = community.board("first_five.json", Board(community.account_file("first_five.json")), Board.__init__)
 REWARDS = [community.OwnReward(CLAIM_TITLE.format(place=p), 100, "Be one of the first five!") for p in PLACES]
 for _reward in REWARDS:
     _reward.manages_on = True  # one place shows at a time: Tools → Rewards → Show In leaves these to First Five
@@ -226,6 +226,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
                                           reason=reason))
         return reason
     points = BOARD.claim(event.user_id, event.user, now)
+    _chat_points(event, settings)
     avatars.want(event)  # their picture on the card (user 2026-12-09)
     REWARDS[place].settle(event.ref, True)
     REWARDS[place].change(_title(settings, place), paused=True)
@@ -235,6 +236,14 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
                                   place=PLACES[place], points=points))
     TURNS.add(community.take_turn(KIND, number(settings, "card_seconds", 15, 0, 300), settings))  # waits its turn in its queue (Queue)
     return "taken"
+
+
+def _chat_points(event: StreamEvent, settings: dict) -> None:
+    """(user 2026-12-17) a claim also earns Chat Bot points, when Points are on."""
+    from sprigcast import chat_bot
+
+    chat_bot.reward(f"{event.platform}:{event.user_id or event.user.lower()}", settings.get("chat_points", 50),
+                    event.user, "First Five")
 
 
 def _heard(event: StreamEvent) -> None:
@@ -296,22 +305,23 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 @register(KIND)
 class FirstFiveSource(Source):
     label = "First Five"
-    defaults = {**community.WAIT_DEFAULTS, "places": 5, "monthly_reset": True, "cost": 100, "claim_title": CLAIM_TITLE, "claimed_title": CLAIMED_TITLE, "claimed_words": CLAIMED,
+    defaults = {**community.WAIT_DEFAULTS, "places": 5, "monthly_reset": True, "cost": 100, "chat_points": 50, "claim_title": CLAIM_TITLE, "claimed_title": CLAIMED_TITLE, "claimed_words": CLAIMED,
                 "say_refunds": True, "refund_words": REFUND, "say_winner": True, "winner_words": WINNER,
                 "on_screen": showing.HIDE, "card_seconds": 15, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2b84b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
-    ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s")}
+    ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s"),
+              "chat_points": (0, 100_000, 10, "")}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
-        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "monthly_reset")),
+        ("Claims", ("places", *(f"reward_id_{n}" for n in range(1, len(PLACES) + 1)), "cost", "chat_points", "monthly_reset")),
         ("Card", ("claim_title", "claimed_title", "on_screen", "card_seconds")),
         ("Chat", ("claimed_words", "say_refunds", "refund_words", "say_winner", "winner_words")),
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-08) each place's reward picked from Tools > Rewards; only the places used show
     reward_picks = {f"reward_id_{n}": ("twitch", lambda n=n: REWARDS[n - 1]) for n in range(1, len(PLACES) + 1)}
-    labels = {**community.WAIT_LABELS, **{f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}}
+    labels = {**community.WAIT_LABELS, "chat_points": "Chat Bot Points", **{f"reward_id_{n}": f"{place} Place Reward" for n, place in enumerate(PLACES, 1)}}
     shows_when = {**{f"reward_id_{n}": ("places", tuple(range(n, len(PLACES) + 1))) for n in range(2, len(PLACES) + 1)},
                   "card_seconds": (showing.KEY, (showing.HIDE,)), "refund_words": ("say_refunds", (True,)), "winner_words": ("say_winner", (True,))}
     sleeps = True

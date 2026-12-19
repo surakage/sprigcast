@@ -18,6 +18,7 @@ with the heading.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from types import SimpleNamespace
 
@@ -46,7 +47,14 @@ from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
+STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
+MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
+# (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
+# a shorter fader and the where-it-plays line in the tooltip, so Sound stays open and the canvas gets the height
+SHORT_STRIP_H = 150
+SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
 STRIPS_AT_ONCE = 4  # new strips made in one turn of the event loop (a garden switch makes them all)
+PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
 SHOW_KEY = "build/sound_strips_show"  # "all" or "here" (this bloom): the chip you last picked
@@ -144,6 +152,25 @@ class _NameButton(QPushButton):
     """A strip's name: a click opens its controls, a double-click renames it there and then."""
 
     rename_wanted = Signal()
+    full = ""
+
+    def set_full(self, text: str) -> None:
+        """The whole name: shown whole when it fits, else cut with "…" to the button's own room (its width less
+        the icon and its gap), worked out again whenever the button changes size."""
+        self.full = text
+        self._fit()
+
+    def _fit(self) -> None:
+        room = (self.width() if self.width() > 0 else STRIP_W - 2 * STRIP_SIDE)
+        room -= (self.iconSize().width() + 8) if not self.icon().isNull() else 0
+        metrics = QFontMetrics(_bold(self.font()))
+        text = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, max(1, room))
+        if text != self.text():
+            self.setText(text)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
@@ -185,6 +212,44 @@ def _tag_height(font) -> int:
     return _TAG_HEIGHTS[key]
 
 
+def _clock(seconds: float) -> str:
+    seconds = int(seconds + 0.5)
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+class MediaLine(QWidget):
+    """A sound file's thin progress line: green as far as it has played. A click jumps there."""
+
+    def __init__(self, on_seek: Callable[[float], None]):
+        super().__init__()
+        self.on_seek = on_seek
+        self.fraction = 0.0
+        self.setFixedHeight(10)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("Click to jump there"))
+
+    def set_fraction(self, fraction: float) -> None:
+        fraction = min(max(fraction, 0.0), 1.0)
+        if abs(fraction - self.fraction) * max(1, self.width()) >= 0.5:  # only when a pixel changes
+            self.fraction = fraction
+            self.update()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.width() > 0:
+            self.on_seek(min(max(event.position().x() / self.width(), 0.0), 1.0))
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        bar = QRectF(0, self.height() / 2 - 2, self.width(), 4)
+        p.setBrush(QColor(theme.FIELD_EDGE))
+        p.drawRoundedRect(bar, 2, 2)
+        if self.fraction > 0:
+            p.setBrush(QColor(theme.ACCENT))
+            p.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * self.fraction, bar.height()), 2, 2)
+
+
 class Strip(QFrame):
     """One sound: its name, fader, volume and mute, on a rounded card."""
 
@@ -209,9 +274,10 @@ class Strip(QFrame):
         self.set_selected(False)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(lambda pos: self.on_menu(self.sound_id, self.mapToGlobal(pos)))
-        col = QVBoxLayout(self)
-        col.setContentsMargins(8, 10, 8, 10)
+        col = self.col = QVBoxLayout(self)
+        col.setContentsMargins(STRIP_SIDE, 10, STRIP_SIDE, 10)
         col.setSpacing(4)
+        self.compact = False
         self.name = _NameButton()
         self.name.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name.rename_wanted.connect(self.start_rename)
@@ -235,7 +301,7 @@ class Strip(QFrame):
         self.db = QLabel()
         self.db.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.db.setStyleSheet(_db_chip(False))
-        chip_row = QHBoxLayout()
+        chip_row = self.chip_row = QHBoxLayout()
         chip_row.setContentsMargins(0, 2, 0, 0)
         chip_row.addStretch(1)
         chip_row.addWidget(self.db)
@@ -290,6 +356,10 @@ class Strip(QFrame):
         buttons.addWidget(more)
         buttons.addStretch(1)
         col.addLayout(buttons)
+        self.buttons = buttons
+        self.kind = kind
+        self.media: dict | None = None  # a sound file's last info() and when it was read (add_media)
+        self.on_media: Callable | None = None
         self.show_sound(sound)
 
     def set_selected(self, on: bool) -> None:
@@ -301,6 +371,111 @@ class Strip(QFrame):
         self.setStyleSheet(f"#soundStrip {{ background: {theme.SELECT_BG if on else theme.RAISED};"
                            f" border: 1px solid {edge}; border-radius: 16px; }}")
 
+    # A sound file's Play / Pause, time left and Start Over (user 2026-12-16 "a more user friendly and improved way to
+    # play audio files"; it stayed silent until a hidden right-click Play) ----------------------------------------
+
+    def add_media(self, on_media: Callable) -> None:
+        """Play / Pause beside mute, and over them a line with the time left, how far it's got and Start Over.
+        on_media(sound id, "toggle" | "restart" | "seek" | "info", seconds) -> MediaSource.info() or None."""
+        if self.on_media is not None:
+            return
+        self.on_media = on_media
+        self.play = QPushButton()
+        self.play.setFixedSize(BUTTON_PX, BUTTON_PX)
+        self.play.setIconSize(QSize(ICON_PX, ICON_PX))
+        self.play.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.play.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.play.setStyleSheet(theme.pearl_mute_disc(BUTTON_PX))  # the mute's pearl: the icon says play or pause
+        self.play.clicked.connect(lambda: self._media("toggle"))
+        self.buttons.setSpacing(4)  # three buttons in the strip's width
+        self.buttons.insertWidget(1, self.play)
+        line = self.media_row = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(4)
+        self.left = QLabel()
+        small = self.left.font()
+        small.setPixelSize(10)
+        self.left.setFont(small)
+        self.left.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        self.left.setFixedWidth(QFontMetrics(small).horizontalAdvance("−00:00") + 2)
+        self.line = MediaLine(self._seek)
+        self.again = QPushButton()
+        self.again.setIcon(icons.icon("pack:replay", theme.MUTED, 14))
+        self.again.setIconSize(QSize(14, 14))
+        self.again.setFixedSize(18, 18)
+        self.again.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.again.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.again.setStyleSheet("QPushButton { background: transparent; border: none; min-width: 18px;"
+                                 " min-height: 18px; padding: 0; }")
+        self.again.setToolTip(tr("Start Over"))
+        self.again.setAccessibleName(tr("Start Over"))
+        self.again.clicked.connect(lambda: self._media("restart"))
+        line.addWidget(self.left)
+        line.addWidget(self.line, 1)
+        line.addWidget(self.again)
+        self.col.insertLayout(self.col.count() - 1, line)
+        self.show_media(None)
+
+    def _media(self, what: str, seconds: float | None = None) -> None:
+        if self.on_media is not None:
+            self.show_media(self.on_media(self.sound_id, what, seconds))
+
+    def _seek(self, frac: float) -> None:
+        duration = (self.media or {}).get("duration")
+        if duration:
+            self._media("seek", frac * duration)
+
+    def show_media(self, info: dict | None) -> None:
+        """Show what info() said (None: not loaded yet)."""
+        self.media = dict(info, read_at=time.monotonic()) if info else None
+        playing = bool(info) and info.get("state") == "playing" and not info.get("fading_out")
+        icon = ("pack:pause", PAUSE_INK) if playing else ("pack:play", theme.ACCENT)
+        if getattr(self, "_play_icon", None) != icon:
+            self._play_icon = icon
+            self.play.setIcon(icons.icon(icon[0], icon[1], ICON_PX))
+        self.play.setToolTip(tr("Pause") if playing else tr("Play"))
+        self.play.setAccessibleName(self.play.toolTip())
+        self.play.setEnabled(info is not None)
+        self.again.setEnabled(info is not None)
+        self.tick_media()
+
+    def media_playing(self) -> bool:
+        return bool(self.media) and self.media.get("state") == "playing"
+
+    def tick_media(self) -> None:
+        """Move the line on from the last read (position + time since x speed), without asking the player."""
+        info = self.media or {}
+        duration = info.get("duration") or 0.0
+        position = float(info.get("position") or 0.0)
+        if self.media_playing():
+            position += (time.monotonic() - info["read_at"]) * float(info.get("speed") or 1.0)
+            if duration:
+                position = position % duration if info.get("loop") else min(position, duration)
+        stopped = not info or info.get("state") == "stopped"
+        self.line.set_fraction(position / duration if duration and not stopped else 0.0)
+        if duration:
+            text = _clock(duration) if stopped else "−" + _clock(max(0.0, duration - position))
+        else:
+            text = "" if stopped else _clock(position)
+        if self.left.text() != text:
+            self.left.setText(text)
+    def set_compact(self, on: bool) -> None:
+        """A short window's strip (SHORT_STRIP_H): the same parts, a shorter fader, the tag line's words in the name's
+        tooltip instead of a line of their own."""
+        if on == self.compact:
+            return
+        self.compact = on
+        self.setFixedSize(STRIP_W, SHORT_STRIP_H if on else STRIP_H)
+        self.col.setContentsMargins(STRIP_SIDE, 6 if on else 10, STRIP_SIDE, 6 if on else 10)
+        self.col.setSpacing(2 if on else 4)
+        self.chip_row.setContentsMargins(0, 0 if on else 2, 0, 0)
+        self.tag.setVisible(not on)
+        self._name_tip()
+
+    def _name_tip(self) -> None:
+        where = self.tag.toolTip() if self.compact and self.tag_text else ""
+        self.name.setToolTip("\n".join(t for t in (getattr(self, "_tip", ""), where) if t))
+
     def set_tag(self, text: str) -> None:
         """Where it plays, when that isn't every bloom ("Gaming", "2 blooms")."""
         if getattr(self, "tag_text", None) == text:
@@ -309,6 +484,8 @@ class Strip(QFrame):
         metrics = QFontMetrics(self.tag.font())
         self.tag.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, STRIP_W - 20))
         self.tag.setToolTip((tr("Plays in {text}", text=text) if text else tr("Plays in every bloom")))
+        if self.compact:
+            self._name_tip()
 
     def _mute_clicked(self, on: bool) -> None:
         """Show it at once on this strip; the rest of the window catches up when changes settle."""
@@ -354,9 +531,11 @@ class Strip(QFrame):
             return  # nothing to redo: every change used to reset every strip's labels and icons
         self._shown = shown
         self.full_name = sound.name
-        metrics = QFontMetrics(_bold(self.name.font()))
-        self.name.setText(metrics.elidedText(sound.name, Qt.TextElideMode.ElideRight, STRIP_W - 48))  # its button less the icon and padding
-        self.name.setToolTip(tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group))))  # the type in words too
+        # cut to the button's own room: at a fixed STRIP_W - 48 it gave up 14 px, and "Desktop audio" showed as
+        # "Desktop a…" with room beside it (Lichen, build 19)
+        self.name.set_full(sound.name)
+        self._tip = tr("{name} ({value}): open its controls", name=sound.name, value=tr(type_of(sound.group)))  # the type in words too
+        self._name_tip()
         if self.fader.db != sound.volume_db:
             self.fader.db = sound.volume_db
         self.fader.muted = sound.muted
@@ -452,6 +631,14 @@ class SoundStrips(QFrame):
         self.on_menu = on_menu or (lambda _sid, _at: None)  # (sound id, or None for + Add; where)
         self.selected: str | None = None
         self.strips: dict[str, Strip] = {}
+        # (user 2026-12-16) sound files' Play / Pause on their strips: the window sets on_media (media_control).
+        # Their lines move on every MEDIA_TICK_MS while one plays and the card shows; the player is asked every
+        # MEDIA_READ_S (Root: the engine's player can wait under load), and every MEDIA_IDLE_S while none plays
+        # (a hotkey may start one).
+        self.on_media: Callable | None = None
+        self._media_timer = QTimer(self)
+        self._media_timer.timeout.connect(self._media_tick)
+        self._media_read = 0.0
         self._shape: tuple = ()
         col = QVBoxLayout(self)
         col.setContentsMargins(17, 11, 13, 13)  # with the card's 1 px edge: 18, 12, 14, 14 as before
@@ -461,6 +648,7 @@ class SoundStrips(QFrame):
         self.toggle.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT_BRIGHT};"
                                   " font-weight: 700; font-size: 16px; text-align: left; padding: 0 4px; }")
         self.toggle.clicked.connect(lambda: self.set_open(not self.is_open))
+        self.short = False  # (user 2026-12-16) a short window: shorter strips, tighter card (set_short)
         # (V1 mockup 10) One row: Sound, then the search, All | This Bloom, the type and the green Add. A narrow
         # card puts the search and its pills on a line of their own under it.
         self.head = head = QHBoxLayout()
@@ -478,7 +666,9 @@ class SoundStrips(QFrame):
         self.add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add.setToolTip(tr("Add a mic, desktop sound, app sound or sound file"))
         self.add.setAccessibleName(tr("Add a sound"))
-        self.add.setStyleSheet(theme.BARE_ICON_STYLE)
+        # (Lichen, build 16: cut to 30x18 in a short Vertical window) the bare style's "min-height: 0" undid the
+        # fixed size once the look was applied, so a squeezed row squashed it: the style keeps it 30x30 too
+        self.add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton { min-width: 26px; min-height: 26px; }")  # (+ 2 px edge)
         self.add.clicked.connect(lambda: self.on_menu(None, self.add.mapToGlobal(self.add.rect().bottomLeft())))
         head.addWidget(self.add)
         col.addLayout(head)
@@ -504,6 +694,7 @@ class SoundStrips(QFrame):
                                   f" border-radius: 12px; padding: 0px 6px; color: {theme.TEXT_BRIGHT}; }}"
                                   f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         self.search.textChanged.connect(lambda _t: self._filter())
+        self.search.setMinimumWidth(self._search_whole())  # its words whole, never "Find a so…"
         find.addWidget(self.search, 1)
         pill = QFrame()
         pill.setObjectName("soundShow")
@@ -591,10 +782,17 @@ class SoundStrips(QFrame):
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
         self.set_open(self.is_open)
 
-    def set_where(self, bloom: str) -> None:
-        """"Plays in <bloom>": whose sound you're hearing while you build."""
-        self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
-        self.chips["here"].setToolTip(tr("Only the sounds that play in {bloom}", bloom=bloom) if bloom else "")
+    def set_where(self, bloom: str, sprig: bool = False) -> None:
+        """"Plays in <bloom>": whose sound you're hearing while you build. sprig: a sprig is open, so the chip is
+        This Sprig and the line says "In <sprig>" (its own leaves' sounds; user 2026-12-16)."""
+        if sprig:
+            self.where.setText(tr("In {sprig}", sprig=bloom) if bloom else "")
+            self.chips["here"].setText(tt("This Sprig"))
+            self.chips["here"].setToolTip(tr("Only the sounds of the leaves in {sprig}", sprig=bloom) if bloom else "")
+        else:
+            self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
+            self.chips["here"].setText(tt("This Bloom"))
+            self.chips["here"].setToolTip(tr("Only the sounds that play in {bloom}", bloom=bloom) if bloom else "")
         self._fit_head()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -607,7 +805,9 @@ class SoundStrips(QFrame):
         then the search and its pills on a line of their own, "Plays in…" back beside the title; and in a
         half-screen window (Mac, 840 wide) the type pill moves up beside +, so nothing is squashed or cut."""
         room = self.width() - 32
-        if room <= 0 or getattr(self, "_fitting", False):
+        if room <= 0 or getattr(self, "_fitting", False) or not self.is_open:
+            # (Lichen, build 18) folded, the search and its pills are hidden and measure nothing: fitting then put
+            # them back on the title's row, and opening Sound again in a narrow Vertical window showed them cut
             return
         self._fitting = True
         try:
@@ -633,18 +833,50 @@ class SoundStrips(QFrame):
 
         self._kind_up(False)
         self._wrap(False)
+        self._snug(False)
         self.where.setVisible(bool(words))
         if needs() <= room:
             return
         self.where.hide()
         if needs() <= room:
             return
+        if self.short:
+            # (user 2026-12-17, build 19: the Vertical canvas still small in a short window) one line is a line of
+            # height for the canvas: a narrower search and closer gaps before the search takes a line of its own
+            self._snug(True)
+            edge = self.layout().contentsMargins()
+            if needs() <= self.width() - edge.left() - edge.right():  # (the short card's margins: 24 px, not 32)
+                return
+            self._snug(False)
         self._wrap(True)
         if second() > room:
             self._kind_up(True)
         self.where.setVisible(bool(words))
         if needs() > room:
             self.where.hide()
+
+    def _snug(self, on: bool) -> None:
+        """The title's row a little tighter: the search down to SNUG_SEARCH wide (its words still whole) and closer
+        gaps, so a short window keeps Sound's search on the title's line."""
+        if on == getattr(self, "_snugged", False):
+            return
+        self._snugged = on
+        whole = self._search_whole()
+        self.search.setMinimumWidth(whole)
+        self.search.setMaximumWidth(max(SNUG_SEARCH, whole) if on else max(172, whole))
+        self.head.setSpacing(6 if on else 8)
+        self.finder.layout().setSpacing(6 if on else 8)
+        for widget in (self.search, self.finder):  # measured as they are now, not as remembered
+            widget.updateGeometry()
+
+    def _search_whole(self) -> int:
+        """How wide the search must be for "Find a sound" to show whole in its font as styled: Lichen's Ubuntu
+        (build 19) showed "Find a so…" at the fixed SNUG_SEARCH. The box's own edges, icon and clear button are its
+        least width less the widest letter it allows for."""
+        box = self.search
+        box.ensurePolished()
+        metrics = box.fontMetrics()
+        return box.minimumSizeHint().width() - metrics.maxWidth() + metrics.horizontalAdvance(box.placeholderText()) + 4
 
     def _kind_up(self, on: bool) -> None:
         find = self.finder.layout()
@@ -662,12 +894,19 @@ class SoundStrips(QFrame):
         if on == self.wrapped:
             return
         self.wrapped = on
+        # (Lichen, build 16) two header lines take a row's height: closer rows give it back, so a short window
+        # keeps the + whole without growing
+        self._spacing()
         if on:
             self.head.removeWidget(self.finder)
             self.second.addWidget(self.finder)
         else:
             self.second.removeWidget(self.finder)
             self.head.insertWidget(self.head.indexOf(self.add), self.finder)
+
+    def _spacing(self) -> None:
+        """Rows closer when the header wraps (4) or the window is short (6), else 10."""
+        self.layout().setSpacing(4 if self.wrapped else 6 if self.short else 10)
 
     def _place_fade(self) -> None:
         bar = self.scroller.horizontalScrollBar()
@@ -676,6 +915,22 @@ class SoundStrips(QFrame):
         self.none_found.setGeometry(self.scroller.rect())
         self.fade.setVisible(more)
         self.fade.raise_()
+
+    def set_short(self, on: bool) -> None:
+        """(user 2026-12-16 "why is this so small", then "scaled for smaller screen ... so that everything is
+        visible") a short window keeps Sound open with shorter strips and a tighter card, so the canvas gets the
+        height and every sound is still there."""
+        if on == self.short:
+            return
+        self.short = on
+        self.layout().setContentsMargins(*((13, 7, 11, 9) if on else (17, 11, 13, 13)))
+        self._spacing()
+        high = SHORT_STRIP_H if on else STRIP_H
+        self.scroller.setFixedHeight(high + 6 + theme.SCROLL_GAP + 3)
+        self.empty.setFixedHeight(high)
+        for strip in self.strips.values():
+            strip.set_compact(on)
+        self._fit_head()  # short or not, the title's row may fit on one line now (_snug)
 
     def set_open(self, on: bool) -> None:
         self.is_open = on
@@ -686,6 +941,10 @@ class SoundStrips(QFrame):
         self.finder.setVisible(on and bool(self.strips))
         self.kind.setVisible(on and bool(self.strips))
         self._filter()
+        if on:
+            self._fit_head()  # what fits now that the search and its pills show again
+        if on and self._media_strips():
+            self._media_soon()
 
     def _pick(self, key: str) -> None:
         self.showing = key
@@ -781,6 +1040,10 @@ class SoundStrips(QFrame):
                     made += 1
                     strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
                                   self.on_rename, self.on_filters, self.on_select)
+                    strip.set_compact(self.short)
+                    if kinds.get(sound.id) == "media" and self.on_media is not None:
+                        strip.add_media(self.on_media)
+                        self._media_soon()
                 else:
                     self.row.removeWidget(strip)
                 self.row.insertWidget(len(self.strips), strip)
@@ -815,6 +1078,36 @@ class SoundStrips(QFrame):
         self.selected = source_id
         for sid, strip in self.strips.items():
             strip.set_selected(sid == source_id)
+
+    def _media_strips(self) -> list:
+        return [strip for strip in self.strips.values() if strip.on_media is not None]
+
+    def _media_soon(self) -> None:
+        """Read the sound files now (on the next turn) and keep their lines moving while shown."""
+        self._media_read = 0.0
+        if not self._media_timer.isActive():
+            self._media_timer.start(MEDIA_TICK_MS)
+
+    def _media_tick(self) -> None:
+        strips = self._media_strips()
+        if not strips or not self.isVisible() or not self.is_open:
+            self._media_timer.stop()  # showEvent and set_open start it again
+            return
+        now = time.monotonic()
+        playing = any(strip.media_playing() for strip in strips)
+        if now - self._media_read >= (MEDIA_READ_S if playing else MEDIA_IDLE_S):
+            self._media_read = now
+            for strip in strips:
+                strip.show_media(self.on_media(strip.sound_id, "info", None) if self.on_media else None)
+        else:
+            for strip in strips:
+                if strip.media_playing():
+                    strip.tick_media()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._media_strips():
+            self._media_soon()
 
     def set_levels(self, levels: dict[str, tuple[float, float]]) -> None:
         if not self.is_open:

@@ -44,6 +44,54 @@ CARD_SECONDS = 3.0  # a new source waits this long for the engine to say which c
 _PACING_OK: bool | None = None  # does this Windows take minimum_update_interval? None until a capture tried
 
 
+class CaptureRate:
+    """How many new pictures a capture delivers a second, for the log (Dew, build 16 game test: nothing said whether
+    the game looked smooth on stream). Looked at each minute; said after the first minute, then every SAY_S, as
+    "N new pictures a second (least N, most N in a minute); each shown about N times at the canvas's N fps". A
+    still window delivers few and that is fine: the line only tells, it never acts. SPRIGCAST_NO_CAPTURE_RATE_LINE=1
+    says nothing."""
+
+    LOOK_S = 60.0
+    SAY_S = 600.0
+
+    def __init__(self, name: str, how: str, canvas_fps: float, now: float | None = None) -> None:
+        self.name, self.how, self.canvas_fps = name, how, float(canvas_fps or 60)
+        now = time.monotonic() if now is None else now
+        self.start = self.looked = self.said = now
+        self.frames_said: int | None = None
+        self.frames_looked: int | None = None
+        self.minutes: list[float] = []
+        self.first = True
+        self.off = os.environ.get("SPRIGCAST_NO_CAPTURE_RATE_LINE", "0") not in ("", "0")
+
+    def feed(self, frames: int, now: float | None = None) -> str | None:
+        """The capture's picture count now; the line, when one is due (also logged)."""
+        if self.off:
+            return None
+        now = time.monotonic() if now is None else now
+        if self.frames_looked is None or frames < self.frames_looked:  # the first count, or a new capture
+            self.frames_looked = self.frames_said = frames
+            self.looked = self.said = now
+            return None
+        if now - self.looked < self.LOOK_S:
+            return None
+        self.minutes.append((frames - self.frames_looked) / (now - self.looked))
+        self.frames_looked, self.looked = frames, now
+        if not (self.first or now - self.said >= self.SAY_S):
+            return None
+        span = now - self.said
+        rate = (frames - self.frames_said) / span if span > 0 else 0.0
+        shown = self.canvas_fps / rate if rate > 0 else 0.0
+        line = (f"{self.name}: the last {span / 60:.0f} min, {rate:.1f} new pictures a second "
+                f"(least {min(self.minutes):.1f}, most {max(self.minutes):.1f} in a minute), {self.how}; "
+                + (f"each shown about {shown:.1f} times at the canvas's {self.canvas_fps:.0f} fps" if rate > 0
+                   else "nothing new (a still or covered window)"))
+        log.info("capture: %s", line)
+        self.first = False
+        self.said, self.frames_said, self.minutes = now, frames, []
+        return line
+
+
 def _paced(ok: bool, error: Exception | None = None) -> None:
     global _PACING_OK
     if _PACING_OK is None:
@@ -195,6 +243,11 @@ class _CaptureSource(Source):
         feed = self._feed
         return feed if feed is not None and feed.told else None
 
+    def _what(self, window: int) -> str:
+        """How this capture reads, for the capture rate line: "game capture, a window, Windows Graphics Capture"."""
+        kind = str(getattr(self, "kind", "") or "capture").replace("_", " ")
+        return f"{kind}, {'a window' if window else 'a display'}, Windows Graphics Capture"
+
     def engine_tick(self) -> None:
         """Render thread, on a tick the engine showed the picture itself: nothing to do (the supervisor keeps the
         status and size)."""
@@ -264,10 +317,12 @@ class _CaptureSource(Source):
                                        interval_ms=self._engine_interval_ms(), serial=self._serial)
         self._engine_target = made
         began = time.monotonic()
+        rate = CaptureRate(self.id, f"captured by the engine ({self._what(window)})", self.canvas_fps, began)
         try:
             while not (stop.is_set() or self._restart.is_set() or self._should_retarget()):
-                state, width, height, _frames = made.state()
+                state, width, height, frames = made.state()
                 if state == sprigcore.SCREEN_RUNNING:
+                    rate.feed(frames)
                     if self.status != "capturing" and not self.status.startswith("capturing "):
                         self.status = "capturing"
                     if width > 0 and height > 0:
@@ -312,10 +367,12 @@ class _CaptureSource(Source):
             return "refused"
         self._feed = feed
         began = time.monotonic()
+        rate = CaptureRate(self.id, f"captured by the capture helper ({self._what(window)})", self.canvas_fps, began)
         try:
             while not (stop.is_set() or self._restart.is_set() or self._should_retarget()):
-                state, width, height, _frames = feed.state()
+                state, width, height, frames = feed.state()
                 if state == sprigcore.SCREEN_RUNNING:
+                    rate.feed(frames)
                     if self.status != "capturing" and not self.status.startswith("capturing "):
                         self.status = "capturing"
                     if width > 0 and height > 0:

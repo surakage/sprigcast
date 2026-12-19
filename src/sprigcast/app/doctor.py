@@ -118,6 +118,8 @@ class Checkup:
     slow_sources: dict[str, float] = field(default_factory=dict)  # source id -> ms per picture, drawn less often
     # (source id, changes): a mixer change made for you (a one-click fix), saved like the mixer's own
     set_sound: Callable[[str, dict], None] | None = None
+    # (source id, settings changes): a source's settings changed for you (a one-click fix), saved and reopened
+    set_source: Callable[[str, dict], None] | None = None
     weak: list[str] = field(default_factory=list)  # why this is a weak or older PC (lowend.weak_now), [] when not
 
 
@@ -151,7 +153,10 @@ def examine(c: Checkup) -> list[Finding]:
     found += _encoder(c)
     found += _audio(c)
     found += _sources(c)
-    found += _oversized(c)
+    small: set[str] = set()
+    soft = _undersized_cards(c, small)
+    found += _oversized(c, small)  # a card read too small isn't told to send less as well (Dew, build 18)
+    found += soft
     found += _busy(c)
     found += _slow_drawing(c)
     found += _slow_sources(c)
@@ -228,9 +233,47 @@ def _upload(c: Checkup) -> list[Finding]:
             found.append(Finding("bad", tr("Encoder"), tr("Last stream to {value} dropped {loss_pct}% because encoding was too slow: lower its resolution or frame rate.", value=_label(tr(o)), loss_pct=format(last.loss_pct, '.0f'))))
     found += _all_places(c)
     found += _shared_higher(c)
+    found += _too_little(c)
     if not c.last_streams and any(o.enabled and o.type == "stream" for o in c.collection.outputs):
         found.append(Finding("info", tr("Upload"), tr("No stream measured yet: a short test stream lets the doctor "
                                                "check your upload (Twitch has a bandwidth test mode in its settings).")))
+    return found
+
+
+def _too_little(c: Checkup) -> list[Finding]:
+    """A place set to too little bitrate for its size and frame rate looks blurry whenever the picture moves: Twitch
+    at 1080p60 on 2,400 kbps (Zoosie, build 15). Says what fixes it: more bitrate where the upload carries it, else
+    a size and frame rate the bitrate carries."""
+    from sprigcast.app.optimize import (
+        bitrate_too_low,
+        fits_kbps,
+        needed_kbps,
+        step_text,
+    )
+
+    outputs = [o for o in c.collection.outputs if o.type == "stream" and o.enabled and not o.enhanced]
+    canvases = {cv.id: cv for cv in c.collection.canvases}
+    audio = c.collection.stream_encoder.audio_kbps
+    found = []
+    for o in outputs:
+        canvas = canvases.get(o.canvas)
+        if canvas is None:
+            continue
+        size = o.size or (canvas.width, canvas.height)
+        short, fps = min(size), o.fps or canvas.fps
+        if not bitrate_too_low(short, fps, o.bitrate_kbps):
+            continue
+        need = min(needed_kbps(short, fps), SERVICES.get(o.service or "custom", SERVICES["custom"]).max_kbps)
+        share = c.upload_kbps / len(outputs) - audio if c.upload_kbps else 0
+        if share >= need:
+            fix = tr("raise it to about {need} kbps (your upload carries that)", need=need)
+        else:
+            step = fits_kbps(max(o.bitrate_kbps, share))
+            fix = tr("send {step} instead, or raise the bitrate to about {need} kbps if your upload allows",
+                     step=step_text(step), need=need)
+        found.append(Finding("warning", tr("Bitrate"), tr(
+            "{label} sends {short}p at {fps} fps on {kbps} kbps, which looks blurry when the picture moves: {fix}.",
+            label=_label(o), short=short, fps=fps, kbps=o.bitrate_kbps, fix=fix)))
     return found
 
 
@@ -420,16 +463,67 @@ def _sources(c: Checkup) -> list[Finding]:
 OVERSIZED = 2.5  # a device delivering this many times the pixels its source uses gets a hint (1440p for 720p: 4)
 
 
-def _oversized(c: Checkup) -> list[Finding]:
+def _oversized(c: Checkup, skip: set[str] = frozenset()) -> list[Finding]:
     """A capture device sending a much bigger picture than its source uses: every picture is taken in whole and
     shrunk, for nothing (the PC's HD60 X sent 2560x1440 for a 1280x720 source, 2026-11-21)."""
     found = []
     for s in c.collection.sources:
         given, used = c.camera_sizes.get(s.id) or ((0, 0), (0, 0))
+        if s.id in skip:
+            continue
         if min(*given, *used) <= 0 or given[0] * given[1] < OVERSIZED * used[0] * used[1]:
             continue
         smaller = " or ".join(f"{p}p" for p in (1080, 720) if min(used) <= p < min(given)) or f"{min(used)}p"
         found.append(Finding("info", tr("Sources"), tr("{name} sends {value} x {value2} for a {value3} x {value4} source: set the device or console to output {smaller}.", name=s.name, value=given[0], value2=given[1], value3=used[0], value4=used[1], smaller=smaller)))
+    return found
+
+
+def _undersized_cards(c: Checkup, flagged: set[str] | None = None) -> list[Finding]:
+    """A capture card asked for a smaller picture than it's drawn at in what's sent: blown up, soft and smeared
+    however high the bitrate (Mikedog151: "fifine Video Capture" read at 640x480 on a 1280x720 canvas, 2026-12-16
+    "not crystal clear compared to OBS"). Only capture cards, on a bloom on air: a small camera corner is fine."""
+    from sprigcast.output.picture_log import UPSCALED, flat_items
+    from sprigcast.sources.camera import is_capture_card
+
+    cards = {s.id: s for s in c.collection.sources
+             if s.kind == "camera" and is_capture_card(str((s.settings or {}).get("name") or s.name))}
+    if not cards:
+        return []
+    sizes = {}
+    for sid, s in cards.items():
+        used = (c.camera_sizes.get(sid) or (None, None))[1]
+        if not used:
+            used = (int((s.settings or {}).get("width", 1280)), int((s.settings or {}).get("height", 720)))
+        sizes[sid] = used
+    found, said = [], set()
+    for canvas in c.collection.canvases:
+        scene_id = c.collection.active_scenes.get(canvas.id)
+        if not canvas.enabled or not scene_id:
+            continue
+        try:
+            items = [(i, k) for i, k in flat_items(c.collection, c.collection.scene(scene_id)) if i.source in cards]
+        except KeyError:
+            continue
+        out = canvas.output_size()
+        for item, k in items:
+            sid = item.source
+            sx, sy = item.picture_scale(sizes[sid])
+            up = max(abs(sx), abs(sy)) * k * min(out[0] / max(1, canvas.width), out[1] / max(1, canvas.height))
+            if sid in said or up < UPSCALED:
+                continue
+            said.add(sid)
+            if flagged is not None:
+                flagged.add(sid)
+            w, h = sizes[sid]
+            bigger = "1920 x 1080" if max(out) > 1280 else "1280 x 720 or 1920 x 1080"
+            act = None
+            if c.set_source is not None:
+                from sprigcast.sources.camera import card_cover_size
+
+                want = card_cover_size(out)
+                act = (tr("Use {w} x {h}", w=want[0], h=want[1]),
+                       lambda sid=sid, want=want: c.set_source(sid, {"width": want[0], "height": want[1]}))
+            found.append(Finding("warning", tr("Sources"), tr("{name} is read at {w} x {h} but filled into a {ow} x {oh} picture, so it looks soft and smeared: set its Size to {bigger}.", name=cards[sid].name, w=w, h=h, ow=out[0], oh=out[1], bigger=bigger), act=act))
     return found
 
 
@@ -542,6 +636,8 @@ def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
     History shows it (macOS keeps it on each IOAccelerator; no special rights needed). Garden Check showed "GPU,
     all apps" with no number on the Mac (Bramble, build 41, 2026-12-04): this was Windows and NVIDIA only."""
     if ioreg_text is None:
+        ioreg_text = _mac_cards_from_engine()
+    if ioreg_text is None:
         try:
             ioreg_text = subprocess.run(["/usr/sbin/ioreg", "-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"],
                                         capture_output=True, text=True, timeout=2).stdout
@@ -552,6 +648,33 @@ def mac_gpu_load(ioreg_text: str | None = None) -> float | None:
     mac_cards = cards
     found = [pct for _name, pct in cards]
     return float(min(100, max(found))) if found else None
+
+
+def _mac_cards_from_engine() -> str | None:
+    """ioreg's IOAccelerator figures read by the engine library in this process (sc_mac_gpu_cards), or None to start
+    ioreg. Starting ioreg forks SprigCast's whole Python process, and each fork held the engine's frame thread up: 28
+    of 28 late frames in a minute came right after one, every few seconds, worse as memory grew (Maple, build 18,
+    2018 MacBook Pro). SPRIGCAST_GPU_LOAD_BY_IOREG=1 starts ioreg as before."""
+    import os
+
+    if sys.platform != "darwin" or os.environ.get("SPRIGCAST_GPU_LOAD_BY_IOREG"):
+        return None
+    try:
+        import ctypes
+
+        from sprigcast import sprigcore
+
+        lib = sprigcore._media_lib()
+        if lib is None or not hasattr(lib, "sc_mac_gpu_cards"):
+            return None
+        fn = lib.sc_mac_gpu_cards
+        fn.restype, fn.argtypes = ctypes.c_int, [ctypes.c_char_p, ctypes.c_int]
+        buf = ctypes.create_string_buffer(8192)
+        if fn(buf, len(buf)) <= 0:
+            return None  # nothing read: ioreg says what it can
+        return buf.value.decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001 (only a reading: ioreg as before)
+        return None
 
 
 mac_cards: list[tuple[str, int]] = []  # each graphics chip's load at the last read: the "by card" log lines
@@ -623,7 +746,9 @@ def gpu_load() -> float | None:
     if exe is None:
         return None
     try:
-        out = subprocess.run([exe, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+        from sprigcast.core.processes import run_light
+
+        out = run_light([exe, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=2,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
         return max(float(v) for v in out.stdout.split() if v.strip())
@@ -890,7 +1015,10 @@ def _finding_card(f: Finding) -> QWidget:
             fix_button.setEnabled(False)
 
         fix_button.clicked.connect(fixed)
-        layout.addWidget(fix_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        # (Dew, build 19) under the words, not beside them: beside, the words' width and the button pushed the area
+        # chip off the card's right edge
+        words.addSpacing(6)
+        words.addWidget(fix_button, 0, Qt.AlignmentFlag.AlignLeft)
     chip = QLabel((tr(f.area) if f.area != "All" else tr("All clear")))
     chip.setObjectName("chip")
     layout.addWidget(chip, 0, Qt.AlignmentFlag.AlignTop)

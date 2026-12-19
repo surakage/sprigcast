@@ -145,8 +145,29 @@ def test_paused_keeps_the_jars_hidden_and_a_critter_already_out_keeps_them_shown
     assert cc.STATE.visit is None and not [c for c in cc.calls if c[0] == "change_reward"]
 
 
+def test_the_first_catch_ends_the_visit_by_default(cc):
+    """(user 2026-12-17) A caught critter came straight back: the first catch now ends the visit by default."""
+    s = cc._SETTINGS
+    assert cc.CritterCatchSource.defaults["first_catch_only"] is True
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert cc.STATE.visit.status == "caught"
+    assert cc.throw(s, "kick:9", "Pal", "jar", 2.0, paid=False, rng=Rolls([0.0])) == "none"
+
+
+def test_an_older_leaf_that_saved_the_old_default_gets_the_new_one(cc):
+    """(Dew, build 18) older leaves saved "first_only": False (the old default): the new key isn't in them, so the
+    first catch ends their visit too."""
+    s = {k: v for k, v in cc._SETTINGS.items() if k != "first_catch_only"}
+    s["first_only"] = False
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert cc.STATE.visit.status == "caught"
+
+
 def test_throws_catch_miss_cooldown_and_journal(cc):
     s = cc._SETTINGS
+    s["first_catch_only"] = False  # everyone may catch it once a visit
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.9])) == "missed"
     assert cc.throw(s, "twitch:1", "Fern", "jar", 5.0, paid=False, rng=Rolls([0.0])) == "cooldown"

@@ -28,6 +28,7 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
+START_SLOW_MS = 50.0  # a helper start slower than this is logged with how long it took
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
 HELPER_DOWN = "Page helper keeps stopping"  # a page's status while its helper ends at start again and again
@@ -233,6 +234,7 @@ class RemoteHost:
                     self._sandbox_off = True
                 if self._sandbox_off:
                     command = [*command, "--no-sandbox"]
+            began = time.perf_counter()
             try:
                 self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True, env=env)
@@ -264,6 +266,10 @@ class RemoteHost:
 
             # The guest page's calls find the guest on the same Wi-Fi (its own address, not a made-up one)
             self._send({"op": "local_ips", "urls": [guest.SERVER]})
+            took = (time.perf_counter() - began) * 1000
+            if took >= START_SLOW_MS:  # Dew b16: garden-switch holds came while the helper was starting again
+                log.info("browser helper: starting it took %.0f ms on the %s thread", took,
+                         "window" if threading.current_thread() is threading.main_thread() else "a helper")
             return True
 
     def _send(self, message: dict) -> None:
@@ -332,6 +338,14 @@ class RemoteHost:
             self._frames.clear()
             again = bool(self._wanted) and not self._shut
         if again:
+            from sprigcast.core import windows_session
+
+            if windows_session.noticed() or windows_session.ending(proc.returncode):
+                # Windows is signing out or shutting down: it ended the helper, and a new one couldn't start
+                # (report SC-YKNQEC). No restart: SprigCast closes with Windows instead.
+                windows_session.notice(f"page helper ended, code {proc.returncode:#x}" if proc.returncode is not None
+                                       and proc.returncode >= 0 else f"page helper ended, code {proc.returncode}")
+                return
             if getattr(self, "_by_watchdog", False):
                 self._by_watchdog = False
                 log.info("browser helper restarted by the watchdog: opening its pages again")
@@ -490,6 +504,10 @@ class RemoteHost:
                 return
             proc, self.proc = self.proc, None
             self._empty_since = None
+            if proc is not None and time.monotonic() - self._started_at >= QUICK_END_S:
+                # It ran well and ends because no page is open: an earlier quick end no longer counts toward
+                # turning the sandbox off (Dew, build 18: two crashes 15 min apart, with good runs between, did).
+                self._quick_ends = 0
         if proc is not None:
             log.info("browser helper ended (no pages for %.0f s)", LINGER_S)
             self._quit(proc)

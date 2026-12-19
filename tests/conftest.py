@@ -27,6 +27,7 @@ if sys.platform == "win32":
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "real_accounts: plugin rewards checked per Twitch account")
     _collect_on_main_thread()
     _settings_in_a_folder()
 
@@ -67,6 +68,18 @@ def _no_link_watch():
 
 
 _no_link_watch()
+
+
+@pytest.fixture(autouse=True)
+def _rewards_on_any_account(monkeypatch, request):
+    """Plugin rewards are per Twitch account (community.on_this_account, user 2026-12-16); tests that aren't about
+    that use their picked ids as they are. tests/test_reward_gone.py checks the real thing."""
+    if "real_accounts" in request.keywords:
+        return
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
+    monkeypatch.setattr(community, "on_this_account", lambda reward_id: bool(reward_id))
 
 
 @pytest.fixture(autouse=True)
@@ -176,11 +189,20 @@ def _chat_bot_fresh(monkeypatch):
     chat_bot._BROADCASTERS.clear()
     chat_bot.RUN.reset()
     chat_bot._LEDGER.clear()
+    chat_bot._STORE.clear()
+    chat_bot._OWNERS.update(at=-1e9, now=None)
+    monkeypatch.setattr(chat_bot, "_signed_in", lambda platform: "me")  # points need an account on that place
     monkeypatch.setattr(chat_bot, "_ledger_path", lambda: None)
     from sprigcast import chat_extras
 
     monkeypatch.setattr(chat_extras, "_path", lambda: None)
+    # A window left by an earlier test streams nowhere: timed messages would go nowhere (tests that care set it)
+    monkeypatch.setattr(chat_extras, "live_places", lambda: None)
     chat_extras.reset()
+    from sprigcast import chat_unfollows
+
+    monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
+    chat_unfollows.reset()
 
 
 @pytest.fixture(autouse=True)

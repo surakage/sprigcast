@@ -1131,6 +1131,11 @@ class Engine:
                                 statuses={sid: "idle" if src.idle and src.status == "ok" else src.status
                                           for sid, src in self._sources.items()},
                                 idle=frozenset(sid for sid, src in self._sources.items() if src.idle),
+                                asleep=frozenset(sid for sid, src in self._sources.items()
+                                                 if getattr(src, "asleep", False)),
+                                unmeasured=frozenset(sid for sid, src in self._sources.items()
+                                                     if getattr(src, "measured", True) is False
+                                                     or (not hasattr(src, "measured") and getattr(src, "asleep", False))),
                             )
                         )
                     except Exception:  # the once-a-second report must never end the drawing thread
@@ -3349,6 +3354,10 @@ class Engine:
                     if frame is not None:  # a plugin with nothing to show now: Build shows its sample instead
                         was_idle = source.idle
                         source.idle = type(frame) is _Clear
+                        if not source.idle:
+                            source.measured = True  # its size is its card's now (see SourceInfo.unmeasured)
+                        elif not hasattr(source, "measured"):
+                            source.measured = False
                         if was_idle != source.idle:
                             frame = self._triggered(source_id, frame, showing=not source.idle)
                     frame = self._hold_clear(source_id, frame)

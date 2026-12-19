@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/model.dart' show ChatPart;
 import '../log.dart';
+import '../i18n.dart';
 
 class Emote {
   const Emote(this.url, [this.ratio = 1]);
@@ -174,13 +175,14 @@ class ExtraEmotes {
     _tried[key] = DateTime.now();
     final ok = RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(room);
     final lists = <(String, Map<String, Emote> Function(Object?), String)>[
-      if (platform == 'twitch') ...[('FFZ', parseFfz, _ffzGlobal), ('BTTV', parseBttv, _bttvGlobal)],
-      ('7TV', parse7tv, _seventvGlobal),
+      if (platform == 'twitch') ...[(t('FFZ'), parseFfz, _ffzGlobal), (t('BTTV'), parseBttv, _bttvGlobal)],
+      (t('7TV'), parse7tv, _seventvGlobal),
       if (ok && platform == 'twitch') ...[
-        ('FFZ channel', parseFfz, _ffzChannel.replaceAll('{room}', room)),
-        ('BTTV channel', parseBttv, _bttvChannel.replaceAll('{room}', room)),
+        (t('FFZ channel'), parseFfz, _ffzChannel.replaceAll('{room}', room)),
+        (t('BTTV channel'), parseBttv, _bttvChannel.replaceAll('{room}', room)),
       ],
-      if (ok) ('7TV channel', parse7tv, _seventvChannel.replaceAll('{platform}', platform).replaceAll('{room}', room)),
+      if (ok)
+        (t('7TV channel'), parse7tv, _seventvChannel.replaceAll('{platform}', platform).replaceAll('{room}', room)),
     ];
     final all = <String, Emote>{};
     final counts = <String>[];

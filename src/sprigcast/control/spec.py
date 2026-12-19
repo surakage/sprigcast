@@ -115,6 +115,16 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "streamDb": {"type": "number"},
     "headphoneDb": {"type": "number"},
     "leaf": {"type": "string", "accepts": "name or id"},
+    # Build's faster setup (bloom.quickLayout, sprig.addToBlooms...) and the Chat Bot's Saps
+    "layout": {"type": "string", "values": ["camCorner", "gameCam", "justChatting"]},
+    "blooms": {"type": "array", "items": "string"},
+    "sap": {"type": "string", "accepts": "a Sap's name (chatbot.saps)"},
+    "field": {"type": "string"},
+    "who": {"type": "string", "values": ["everyone", "subscribers", "vips", "moderators"]},
+    "draw": {"type": "boolean"},
+    "track": {"type": "boolean"},
+    "checkNow": {"type": "boolean"},
+    "forget": {"type": "string", "accepts": "a viewer id from unfollows, or all"},
 }
 
 # Event fields' types, where the field isn't one actions take too (FIELD_TYPES covers those).
@@ -161,6 +171,7 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     **{(name, "id"): {"type": "string", "accepts": "chat line id (chat.received)"} for name in ("chat.delete", "chat.pin")},
     ("sound.monitor", "mode"): {"type": "string", "values": ["off", "on", "only"]},
     ("audioSplit.setChannel", "mode"): {"type": "string", "values": ["stream", "me", "both"]},
+    ("bloom.startFromCanvas", "shape"): {"type": "string", "values": ["horizontal", "vertical"]},
     ("transition.set", "kind"): {"type": "string", "values": list(TRANSITION_KINDS)},
     ("hang.start", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
     ("hang.toggle", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
@@ -261,19 +272,21 @@ EVENTS: dict[str, dict[str, Any]] = {
                         "fields": ["plugins", "added", "removed"]},
     "meters": {"group": "meters", "about": "Sound levels, about 15 a second; only when asked for by name.",
                "fields": ["levels"]},
-    # Stream events from Twitch, Kick and YouTube (group "alert"; events.test sends made-up ones with test true).
+    # Stream events from Twitch, Kick, YouTube and TikTok through TikFinity (group "alert"; events.test sends made-up ones with test true).
     **{f"alert.{kind}": {"group": "alert", "about": about, "fields": _ALERT_FIELDS} for kind, about in (
         ("follow", "Someone followed."), ("sub", "Someone subscribed (tier says which; YouTube: a new member)."),
         ("resub", "Someone subscribed again; amount is their months in all, text their message."),
         ("gift", "Someone gifted subs; amount says how many (user empty: anonymous)."),
-        ("cheer", "Someone cheered: Twitch bits (amount), a YouTube Super Chat or Kick's Kicks (money says what was "
-                  "paid, as the platform shows it)."),
+        ("cheer", "Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift "
+                  "(money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward)."),
         ("raid", "Someone raided in; amount is how many viewers came."),
         ("redeem", "A viewer redeemed a channel point reward: reward, reward_id, amount (points), text (what they "
                    "typed); ref is the redemption's id."),
+        ("share", "Someone shared your TikTok LIVE (once a viewer a session)."),
+        ("likes", "Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it."),
         ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."))},
     # Chat lines (group "chat": high volume, only for apps that ask for it by name).
-    "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube or Kick, as the Chat panel shows it "
+    "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it "
                       "(parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). "
                       "badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). "
                       "first: their first line in this channel (Twitch). notice: an event the platform announced "
@@ -292,6 +305,8 @@ EVENTS: dict[str, dict[str, Any]] = {
     "chatbot.changed": {"group": "chat", "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto "
                         "Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list "
                         "again).", "fields": ["timersPaused", "automod"]},
+    "chatbot.unfollows.changed": {"group": "chat", "about": "The Unfollows list changed (a look found who left "
+                                  "or came back): read chatbot.unfollows again.", "fields": []},
     "chat.modes.changed": {"group": "chat", "about": "Chat modes changed (chat.modes.set): places as chat.modes.get.",
                            "fields": ["places"]},
     "chat.unpinned": {"group": "chat", "about": "The pinned chat line came down (chat.unpin or its seconds ran out).",
@@ -363,7 +378,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                  ("api", "integer", "the API version"), ("preview", "boolean", "true until the API settles"),
                  ("shapes", "array", "the shapes that are on: horizontal, vertical"),
                  ("canvases", "array", "{id, width, height, fps, enabled} for each shape"),
-                 ("events", "array", "the event groups"), ("features", "array", "every feature name (see Features)")],
+                 ("events", "array", "the event groups"), ("features", "array", "every feature name (see Features)"),
+                 ("streaming", "boolean", "SprigCast itself is sending a stream (not the channel live from a phone or "
+                  "another program)"), ("recording", "boolean", "SprigCast is recording")],
     "app.protocol": [("app", "string", "SprigCast"), ("actions", "array", "this page, for programs (and more keys: "
                       "see protocol.json)")],
     "app.stats": [("activeFps", "number", "frames per second now"),
@@ -464,8 +481,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type}"),
                     ("ducking", "boolean", "Ducking is on"),
                     ("soundTypes", "array", "your Sound types in order: {name, color}")],
-    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, group?, asks?}"),
-                     ("timers", "array", "{id, name, everyMin, on}"), ("timersPaused", "boolean", "timed messages paused"),
+    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, places, group?, asks?}"),
+                     ("timers", "array", "{id, name, everyMin, on, places}"), ("timersPaused", "boolean", "timed messages paused"),
                      ("automod", "object", "{on}")],
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
@@ -474,6 +491,19 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
                        ("modes", "array", "stream, me, both")],
+    "chatbot.stats": [("commands", "object", "{name: {used, top}} this stream"), ("timers", "object", "{id: times sent}"),
+                      ("never", "array", "turned-on commands nobody used"), ("last", "object", "the stream before's")],
+    "chatbot.try": [("reply", "string", "what the bot would say (empty: nothing)"),
+                    ("does", "array", "what Also Does would do"), ("why", "string", "why there's no reply")],
+    "chatbot.raffle": [("entries", "integer", "how many joined"),
+                       ("winner", ["object", "null"], "{user, platform} with draw true; null when nobody joined")],
+    "chatbot.unfollows": [("on", "boolean", "tracking unfollows"), ("login", "string", "the Twitch account"),
+                          ("checked", "integer", "last look, Unix seconds (0: not yet)"),
+                          ("followers", "integer", "followers at the last look"),
+                          ("problem", "string", "why the last look didn't work (empty when it did)"),
+                          ("unfollows", "array", "{id, name, left, back} newest first; left/back Unix seconds, back 0 "
+                           "until they follow again")],
+    "chatbot.saps": [("saps", "array", "{name, site, style, cacheS, hasKey, preset}; never keys or links")],
     "leafRecord.list": [("leaves", "array", "{leafId, leaf, sounds [{soundId, sound}]}: leaves with a file of their own"),
                         ("most", "integer", "how many can at once here (3, or 1 on the CPU)"),
                         ("recording", "boolean", "recording now (changes wait until it stops)")],
