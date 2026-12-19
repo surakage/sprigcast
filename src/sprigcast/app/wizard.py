@@ -969,7 +969,7 @@ class OptimizeWizard(CardWindow):
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
-        box.addWidget(_label(tr("Set For This PC"), KICKER_STYLE))
+        box.addWidget(_label(tt("Set For This PC"), KICKER_STYLE))
         self.done_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
         box.addWidget(self.done_title)
         self.done_why = _label("", f"color: {theme.LABEL};")

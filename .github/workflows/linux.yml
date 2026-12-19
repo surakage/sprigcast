@@ -52,6 +52,9 @@ jobs:
         run: |
           uv sync --frozen
           set -o pipefail
+          # The engine's media library, built once here: each test group built its own (about 18 s apiece)
+          uv run --frozen python tests/test_native_media.py "$RUNNER_TEMP/libsprigmedia.so"
+          export SPRIGCAST_MEDIA_LIB="$RUNNER_TEMP/libsprigmedia.so"
           # A test that hangs prints where every thread is after 5 minutes (a run was cancelled at the 30 minute
           # limit with nothing to say which test it was, 2026-11-28).
           # A group that ends badly says which files it ran and how it ended (a crash after its summary used to

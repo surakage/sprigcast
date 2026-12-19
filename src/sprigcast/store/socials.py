@@ -6,8 +6,8 @@ Socials: one line each, the platform, a colon, then what to show:
     Twitch: @Suraruisuh
     YouTube: @Suraruisuh
     Website: slothbloom.com
-Platforms with an icon: Facebook, GitHub, Instagram, Kick, Patreon, PlayStation, Reddit, Snapchat, Steam, TikTok,
-Twitch, X (or Twitter), Xbox and YouTube; anything else gets the globe (a website). The small words under the handle
+Platforms with an icon: Discord, Facebook, GitHub, Instagram, Kick, Patreon, PlayStation, Reddit, Snapchat, Steam,
+TikTok, Twitch, X (or Twitter), Xbox and YouTube; anything else gets the globe (a website). The small words under the handle
 are the platform's name, or Label words of your own after a second colon ("Discord: sloths.gg: Join us").
 
 Every: seconds each one shows (8). Brand colors: the card's rim takes the platform's color.
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import replace
 import time
 from pathlib import Path
 from typing import Any
@@ -34,10 +35,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "socials", "name": "Socials", "version": 3, "adds": "Source",
+PLUGIN = {"id": "socials", "name": "Socials", "version": 4, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your handles one at a time, each with its platform's icon, in a small card on stream.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "A Discord logo, and the words start right after each logo (a short handle sat far from it before)."}
 
 KIND = "socials"
 H = cards.H
@@ -45,6 +46,7 @@ W = 640
 ASSETS = Path(__file__).resolve().parent / "assets" / "socials"
 
 PLATFORMS = {  # key -> (name shown, icon, brand color)
+    "discord": ("Discord", "discord", "#5865f2"),
     "facebook": ("Facebook", "facebook", "#1877f2"), "github": ("GitHub", "github", "#c9d1d9"),
     "instagram": ("Instagram", "instagram", "#e1306c"), "kick": ("Kick", "kick", "#53fc18"),
     "patreon": ("Patreon", "patreon", "#f96854"), "playstation": ("PlayStation", "playstation", "#0070d1"),
@@ -108,6 +110,10 @@ def paint_fitted(shown: list[dict[str, str]], index: int, settings: dict[str, An
     if settings.get("brand_colors", True):
         settings = {**settings, "accent_color": entry["color"]}
     look = cards.look_of(settings)
+    if "align" not in str(settings.get("custom_look") or "").lower():
+        # (Maple, Mac build 21) the words start right after the logo: centred in a card as wide as the longest
+        # handle, a short one sat far from its logo. Style Rules "align: center" still centres them.
+        look = replace(look, align="left")
     width = cards.card_width([words_for(e) for e in shown], look)
     return cards.paint(width, words_for(entry), detail=detail, look=look)
 

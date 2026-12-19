@@ -376,6 +376,39 @@ def test_a_refused_line_shows_in_amber_on_its_row(window, monkeypatch):
     assert row.refused.isHidden() and row.height() == cbw.CommandRow.HIGH
 
 
+def test_a_command_also_answers_when_chat_says_a_phrase(window):
+    """(24/7 stream) Says phrases and their wait are edited under the command and kept with it."""
+    assert not window.says_wait_col.isEnabled()  # no phrase yet: its wait is greyed
+    window.says.setText("What Game Is This?, which game")
+    window.says.textEdited.emit(window.says.text())
+    assert window.says_wait_col.isEnabled()
+    window.says_wait.setValue(120)
+    window._apply_command()
+    saved = next(c for c in chat_bot.load()["commands"] if c["name"] == "lurk")
+    assert saved["says"] == ["what game is this", "which game"] and saved["says_cooldown_s"] == 120
+    window.pick("")
+    assert window.says.text() == "" and window.says_wait.value() == chat_bot.SAYS_COOLDOWN_S
+    window.pick("lurk")
+    assert window.says.text() == "what game is this, which game" and window.says_wait.value() == 120
+
+
+def test_first_time_hello_and_thank_yous_are_kept(window):
+    """(24/7 stream) the Bot Account tab's hello for first-time chatters, and a thank-you line per event kind
+    (an empty line skips that kind)."""
+    window.show_page(_page("account"))
+    assert window.first_text.isHidden() and window.thanks_box.isHidden()  # both off by default
+    window.first_on.setChecked(True)
+    window.first_text.setText("Hi {user}, welcome!")
+    window.thanks_on.setChecked(True)
+    assert not window.thanks_box.isHidden() and set(window.thanks_text) == set(chat_bot.THANKS_KINDS)
+    window.thanks_text["raid"].setText("")
+    window._keep_settings()
+    data = chat_bot.load()
+    assert data["first"] == {"enabled": True, "text": "Hi {user}, welcome!"}
+    assert data["thanks"]["enabled"] and data["thanks"]["raid"] == ""
+    assert data["thanks"]["follow"] == chat_bot.THANKS_TEXT["follow"]
+
+
 def test_a_new_command_answers_as_the_bot_only_while_one_is_signed_in(window, monkeypatch):
     """(user 2026-12-19) a bot signed in: new commands answer as the bot; signed out: as your own account."""
     window.pick("")

@@ -831,6 +831,10 @@
  "Fade In": "Entrada gradual",
  "Fade Out": "Salida gradual",
  "Seconds, 0 for none. Type a number or scroll on it.": "Segundos, 0 para ninguno. Escribe un número o desplázate sobre él.",
+ "Copies the camera into Program Files and registers it with Windows, which asks for permission once.": "Copia la cámara en Archivos de programa y la registra en Windows, que pide permiso una vez.",
+ "Turns on SprigCast's camera extension. macOS asks you to allow it once in System Settings.": "Activa la extensión de cámara de SprigCast. macOS te pide permitirla una vez en Ajustes del Sistema.",
+ "Loads the v4l2loopback camera module, which asks for your password once.": "Carga el módulo de cámara v4l2loopback, que pide tu contraseña una vez.",
+ "It uses no memory or CPU until an app opens it.": "No usa memoria ni CPU hasta que una app la abre.",
  "Turn On a Filter…": "Activar un filtro…",
  "Turn On {name}": "Activar {name}",
  "No filters in your garden yet. Add one to a leaf first (its Filters).": "Aún no hay filtros en tu jardín. Añade uno a una hoja primero (sus Filtros).",
@@ -5430,5 +5434,16 @@
  "{place} reply": "Respuesta de {place}",
  "{target} fps is too much for this PC: with {why} and the CPU encoding, set the canvas to {fps} fps in Settings → Video, or press Optimize.": "{target} fps es demasiado para este PC: con {why} y la CPU codificando, pon el lienzo a {fps} fps en Ajustes → Vídeo, o pulsa Optimizar.",
  "{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. The Plugin store adds overlays like Alerts and Critter Catch: search it or browse by category, and click a card to see everything about it. Brand Kit keeps your colors, fonts and pictures so every overlay matches.": "{where} Herramientas: Primeros pasos, el Doctor del directo, Atajos, Seeds y Buscar actualizaciones. La Tienda de plugins añade overlays como Alertas y Critter Catch: búscalos o explora por categoría, y haz clic en una tarjeta para ver todo sobre él. El Kit de marca guarda tus colores, fuentes e imágenes para que todos los overlays combinen.",
- "‹ All Plugins": "‹ Todos los plugins"
+ "‹ All Plugins": "‹ Todos los plugins",
+  "Phrases split by commas (up to {count}). A chat line holding one gets this command's reply, without the !command.": "Frases separadas por comas (hasta {count}). Una línea del chat que tenga una recibe la respuesta de este comando, sin el !comando.",
+  "Also Answers When Chat Says": "También responde cuando el chat dice",
+  "Seconds before a phrase can answer again": "Segundos antes de que una frase pueda responder otra vez",
+  "Phrases Wait": "Espera de frases",
+  "First-Time Hello": "Saludo de primera vez",
+  "The first time someone ever chats, the bot says this once": "La primera vez que alguien escribe en el chat, el bot dice esto una vez",
+  "{user} is their name": "{user} es su nombre",
+  "Thank-Yous": "Agradecimientos",
+  "The bot thanks viewers for follows, subs, gifts, raids and cheers. Leave a line empty to skip that one.": "El bot agradece a los espectadores los follows, suscripciones, regalos, raids y cheers. Deja una línea vacía para saltarla.",
+  "{user} is their name, {amount} how many, {what} what they gave": "{user} es su nombre, {amount} cuántos, {what} lo que dieron",
+  "Gift Subs": "Suscripciones regaladas"
 }
