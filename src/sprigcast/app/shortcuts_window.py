@@ -37,6 +37,28 @@ def grouped(lines: list[tuple[str, str]]) -> list[tuple[str, list[tuple[str, str
     return [(title, rows) for title, rows in out.items() if rows]
 
 
+# (Maple, Mac build 21) a Mac's keys by their own marks: Qt's Ctrl is Command there, Alt is Option, Meta is Control
+MAC_KEYS = {"Ctrl": "⌘", "Alt": "⌥", "Shift": "⇧", "Meta": "⌃", "Cmd": "⌘", "Option": "⌥", "wheel": "scroll"}
+MAC_MARKS = "⌃⌥⇧⌘"
+
+
+def on_mac() -> bool:
+    import sys
+
+    return sys.platform == "darwin"
+
+
+def mac_bits(bits: list[str]) -> list[str]:
+    """The same keys as a Mac shows them: ⌘ for Ctrl, ⌥ for Alt, and a menu's "⇧⌘V" one cap per key."""
+    out: list[str] = []
+    for bit in bits:
+        while len(bit) > 1 and bit[0] in MAC_MARKS:  # Qt's native text runs the marks together: ⇧⌘V
+            out.append(bit[0])
+            bit = bit[1:]
+        out.append(MAC_KEYS.get(bit, bit))
+    return out
+
+
 def _keys(keys: str) -> QWidget:
     """Each key in its own cap: Ctrl+Shift+D as three, "Space + drag" as a cap and the words after it."""
     holder = QWidget()
@@ -50,10 +72,12 @@ def _keys(keys: str) -> QWidget:
         bits = [b.strip() for b in (part.split(" + ") if " + " in part else part.split("+"))]
         if part.endswith("+"):  # "Ctrl++"
             bits = [*part[:-2].split("+"), "+"]
+        if on_mac():
+            bits = mac_bits(bits)
         for i, bit in enumerate(b for b in bits if b):
             if i:
                 row.addWidget(pop_look.text("+", pop_look.NOTE, wrap=False))
-            is_key = len(bit) == 1 or bit[0].isupper()  # Ctrl, Shift, F5, ",": a cap; "drag a side": words
+            is_key = len(bit) == 1 or bit[0].isupper() or bit[0] in MAC_MARKS  # Ctrl, Shift, F5, ",": a cap; "drag a side": words
             label = QLabel(tr(bit))
             label.setStyleSheet(KEYCAP if is_key else pop_look.NOTE)
             row.addWidget(label)
