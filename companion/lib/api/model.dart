@@ -168,6 +168,15 @@ class Sound {
   bool muted;
 }
 
+/// A video or sound file on the PC (media.list): what it's doing now (playing, paused, stopped, ended, unloaded).
+class MediaFile {
+  MediaFile(this.id, this.name, this.state, {this.video = false});
+  final String id, name;
+  String state;
+  final bool video;
+  bool get playing => state == 'playing';
+}
+
 class Health {
   const Health({this.places = const [], this.droppedPercent = 0, this.reconnecting = false});
   final List<Map<String, dynamic>> places;
@@ -229,6 +238,7 @@ class CompanionModel extends ChangeNotifier {
     'output',
     'bloom',
     'sound',
+    'media',
     'alert',
     'phone.keyframe',
     'phone.health',
@@ -243,6 +253,9 @@ class CompanionModel extends ChangeNotifier {
   Health health = const Health();
   List<Bloom> blooms = [];
   List<Sound> sounds = [];
+
+  /// Videos and sound files the Deck can play and pause (media.list; Root 2026-12-19).
+  List<MediaFile> media = [];
   final List<ChatLine> chat = [];
   Map<String, dynamic> reading = {};
 
@@ -279,6 +292,7 @@ class CompanionModel extends ChangeNotifier {
         loadBlooms(),
         _loadChat(),
         loadSounds(),
+        loadMedia(),
       ].map((f) => f.catchError((_) {})),
     );
     await _refreshPins().catchError((_) {});
@@ -470,6 +484,17 @@ class CompanionModel extends ChangeNotifier {
 
   Sound? sound(String id) => sounds.where((s) => s.id == id).firstOrNull;
 
+  Future<void> loadMedia() async {
+    final r = await client.ask('media.list');
+    media = ((r['media'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => MediaFile('${m['id']}', '${m['media']}', '${m['state'] ?? 'unloaded'}', video: m['video'] == true))
+        .toList();
+    notifyListeners();
+  }
+
+  MediaFile? mediaFile(String id) => media.where((f) => f.id == id).firstOrNull;
+
   /// The PC's Chat Bot as the phone's Chat Bot card shows it (chatbot.list; null: this PC has no "chatbot.phone").
   ChatBot? chatBot;
 
@@ -658,6 +683,13 @@ class CompanionModel extends ChangeNotifier {
           return;
         }
         if (e.data.containsKey('muted')) known.muted = e.data['muted'] == true;
+      case 'media.changed':
+        final known = mediaFile('${e.data['id']}');
+        if (known == null) {
+          loadMedia().catchError((_) {});
+          return;
+        }
+        if (e.data['state'] != null) known.state = '${e.data['state']}';
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
         return;

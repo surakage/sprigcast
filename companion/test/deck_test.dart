@@ -115,6 +115,12 @@ void main() {
         ],
         'reading': {'twitch': 'live'},
       }
+      ..answers['media.list'] = {
+        'media': [
+          {'media': 'Intro Music', 'id': 'm1', 'state': 'stopped'},
+          {'media': 'Air Horn', 'id': 'm2', 'state': 'paused'},
+        ],
+      }
       ..answers['hotkey.list'] = {
         'hotkeys': [
           {'id': 'break.start', 'about': 'Start Break'},
@@ -250,6 +256,80 @@ void main() {
       });
     }
   }
+
+  // user 2026-12-19: play and pause sound files from the Deck (Root: media.toggle / restart / stop, media.changed)
+  test('a video or sound file key keeps what it presses', () {
+    const k = DeckKey(KeyKind.media, id: 'm1', label: 'Intro Music', op: 'restart');
+    final back = DeckKey.fromJson(k.toJson())!;
+    expect((back.kind, back.id, back.op), (KeyKind.media, 'm1', 'restart'));
+    expect(DeckKey.fromJson({'kind': 'media', 'id': 'm1'})!.op, 'toggle');
+    expect(DeckKey.fromJson({'kind': 'media', 'id': 'm1', 'op': 'explode'})!.op, 'toggle');
+    expect(const DeckKey(KeyKind.media, id: 'm1').toJson().containsKey('op'), isFalse);
+  });
+
+  testWidgets('sound file keys: add, play/pause, light up while playing, From Start and Stop', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = const Size(915, 412) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    Canopy.use(true);
+    final (model, pc) = await connect(tester);
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: const ValueKey('shot'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: Canopy.theme(),
+          builder: fitTextToScreen,
+          home: Scaffold(body: DeckTab(model: model, turn: false)),
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(model.media.map((f) => f.name), ['Intro Music', 'Air Horn']);
+    await tester.tap(find.bySemanticsLabel('Add a button here').first);
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'intro');
+    await settle(tester);
+    expect(find.text('VIDEOS & SOUND FILES'), findsOneWidget);
+    await shot(tester, 'deck-media-add');
+    await tester.tap(find.text('Intro Music'));
+    await settle(tester);
+    pc.got.clear();
+    await tester.tap(find.text('Intro Music'));
+    await settle(tester);
+    expect(pc.got.any((m) => m['do'] == 'media.toggle' && (m['data'] as Map)['media'] == 'm1'), isTrue);
+
+    // the PC says it plays: the key shows Pause and Playing
+    pc.event('media.changed', {'media': 'Intro Music', 'id': 'm1', 'state': 'playing'});
+    await settle(tester);
+    expect(model.mediaFile('m1')!.playing, isTrue);
+    expect(find.text('Playing'), findsOneWidget);
+    expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+    await shot(tester, 'deck-media-playing');
+
+    // From Start
+    await tester.longPress(find.text('Intro Music'));
+    await settle(tester);
+    expect(find.text('Play / Pause'), findsOneWidget);
+    await shot(tester, 'deck-media-settings');
+    await tester.tap(find.byKey(const Key('mediaOp-restart')));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    pc.got.clear();
+    await tester.tap(find.text('Intro Music'));
+    await settle(tester);
+    expect(pc.got.any((m) => m['do'] == 'media.restart'), isTrue);
+    expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    model.client.close();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 40));
+  });
 
   for (final dark in [true, false]) {
     testWidgets('the whole app on the Deck, sideways, ${dark ? 'Dark' : 'Light'}', (tester) async {
