@@ -81,18 +81,39 @@ def rows_of(root: str, every: frozenset[str], blocked: set[str] = frozenset(),
     return sorted(kept, key=lambda w: (len(w), w))
 
 
+def roots_of(size: int, blocked: set[str] = frozenset()) -> list[str]:
+    easy, _every = words()
+    return sorted(w for w in easy if len(w) == size and len(set(w)) >= size - 1 and w not in blocked)
+
+
+def deal(size: int, deck: dict | None, rng: random.Random, blocked: set[str] = frozenset()) -> str | None:
+    """The next bloom word of this size from the deck: every word comes up once, in a shuffled order, before any
+    comes back (then a new order). deck = {"<size>": [seed, next]}, kept in the board's file."""
+    roots = roots_of(size, blocked)
+    if not roots:
+        return None
+    if deck is None:
+        return rng.choice(roots)
+    seed, at = deck.get(str(size)) or [rng.randrange(1 << 30), 0]
+    if at >= len(roots):
+        seed, at = rng.randrange(1 << 30), 0
+    order = roots[:]
+    random.Random(seed).shuffle(order)
+    deck[str(size)] = [seed, at + 1]
+    return order[at]
+
+
 def make_level(number: int, rng: random.Random | None = None, blocked: set[str] = frozenset(),
-               tries: int = 60) -> "Level | None":
+               tries: int = 60, deck: dict | None = None) -> "Level | None":
     """A new level: a familiar word of the level's size (its letters shuffled) with enough words inside it."""
     rng = rng or random.Random()
     easy, every = words()
     size = letters_for(number)
-    roots = sorted(w for w in easy if len(w) == size and len(set(w)) >= size - 1 and w not in blocked)
-    if not roots:
+    if not roots_of(size, blocked):
         return None
     best = None
     for _ in range(tries):
-        root = rng.choice(roots)
+        root = deal(size, deck, rng, blocked)
         rows = rows_of(root, every, blocked, easy)
         if FEWEST_SLOTS <= len(rows):
             best = (root, rows)
@@ -189,6 +210,7 @@ class Game:
         self.waits: dict[str, float] = {}
         self.lines: list[tuple[str, str]] = []  # the card's last few happenings: (kind, words)
         self.version = 0  # goes up with each change (the card is painted again only then)
+        self.deck: dict | None = None  # the bloom words still to come (Book.deck: none repeat until all are used)
 
     def changed(self) -> None:
         self.version += 1
@@ -201,7 +223,7 @@ class Game:
               blocked: set[str] = frozenset()) -> Level | None:
         if number is not None:
             self.number = max(1, int(number))
-        level = make_level(self.number, self.rng, blocked)
+        level = make_level(self.number, self.rng, blocked, deck=self.deck)
         if level is None:
             return None
         level.started = now
@@ -301,11 +323,13 @@ class Book:
         self.best: dict[str, dict] = dict(data.get("best") or {})
         self.winners: list[dict] = list(data.get("winners") or [])[-24:]
         self.level = int(data.get("level") or 1)  # where the game was (it carries on from here next time)
+        self.deck: dict = dict(data.get("deck") or {})  # {"<letters>": [seed, next]}: no bloom word repeats early
 
     def save(self) -> None:
         if self._save is not None and self.path is not None:
             self._save(self.path, {"month": self.month, "rows": self.rows, "best": self.best,
-                                   "winners": self.winners[-24:], "level": self.level})
+                                   "winners": self.winners[-24:], "level": self.level,
+                                   "deck": self.deck})
 
     def turn_month(self, month: str, monthly: bool = True) -> dict | None:
         if not self.month:

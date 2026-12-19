@@ -70,11 +70,15 @@ WINNER_WORDS = "{name} won Word Bloom for {month} with {leaves} letters found!"
 class Book(word_bloom.Book):
     def __init__(self, path=None):
         super().__init__(path, community.load_json, community.save_json)
+        game = globals().get("GAME")
+        if game is not None:  # another Twitch account's board: its own place in the game and its own deck
+            game.number, game.deck = self.level, self.deck
 
 
 BOOK = community.board("word_bloom.json", Book(community.account_file("word_bloom.json")), Book.__init__)
 GAME = word_bloom.Game()
 GAME.number = BOOK.level
+GAME.deck = BOOK.deck
 _STATE: dict[str, Any] = {"held": False, "seen": None, "version": -1, "mixed": 0.0, "settings": {}}
 
 

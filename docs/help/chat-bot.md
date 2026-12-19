@@ -82,7 +82,7 @@ Reach the goal (the star on the bar) to pass the level with 1 star. Finding more
 - **Chat:** `!bloom` says the letters, `!bloom mix` shuffles the petals, `!bloom best` says your best round and this month's rank. Moderators can also use `!bloom next`, `!bloom again`, `!bloom start` and `!bloom stop`.
 - **Boards:** this month's board counts the letters each viewer found and starts again on the 1st (chat hears the winner). Each viewer's best round is kept too: their single highest score in one level, never added up and never reset. Twitch viewers see this month's board in the SprigCast Twitch extension.
 
-Your own blocked chat words (Chat → Blocked Words) never come up in the game.
+No bloom word comes back until every one of its size has been played (about 5,200 in all). Your own blocked chat words (Chat → Blocked Words) never come up in the game.
 
 ## Character limits
 

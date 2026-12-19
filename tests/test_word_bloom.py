@@ -32,6 +32,22 @@ def test_a_level_hides_words_in_its_letters(number, size):
     assert 0 <= level.hidden < size and level.shown_letters().count("?") == 1
 
 
+def test_no_bloom_word_repeats_until_all_are_used():
+    rng, deck = random.Random(1), {}
+    count = len(wb.roots_of(5))
+    seen = [wb.deal(5, deck, rng) for _ in range(count)]
+    assert len(set(seen)) == count  # every one once
+    assert wb.deal(5, deck, rng) in seen and deck["5"][1] == 1  # then a new order starts
+
+
+def test_the_deck_carries_on_from_the_book():
+    book = wb.Book()
+    game = wb.Game(random.Random(2))
+    game.deck = book.deck
+    game.start(0.0, SETTINGS, 1)
+    assert book.deck["5"][1] >= 1
+
+
 def test_blocked_words_never_come_up():
     level = wb.make_level(3, random.Random(2))
     blocked = {level.rows[0], level.root}
