@@ -1228,7 +1228,7 @@ def _games_tick(now: float) -> None:
 def _earn(now: float) -> None:
     """Points for the viewers who chatted lately, every `every_min` minutes while live."""
     points = load()["points"]
-    if not points["enabled"] or _live_since() is None:
+    if not points["enabled"] or not _viewers_live():
         RUN.earn_at = None
         return
     every = points["every_min"] * 60.0
@@ -1283,6 +1283,12 @@ def _live_since() -> float | None:
     from sprigcast.plugin_hooks import output_since
 
     return output_since("stream")
+
+
+def _viewers_live() -> bool:
+    """Live where viewers see it: not only Twitch's bandwidth test (Dew, build 21: a hidden test stream counted as
+    a stream). Unknown places (no window yet) count as live, as before. The window's thread only."""
+    return _live_since() is not None and chat_extras.live_places() != set()
 
 
 def uptime(now_mono: float | None = None) -> str:
@@ -1359,6 +1365,8 @@ def _new_stream_check() -> bool:
     """True once when a new stream started (or the first look): per-stream things start over."""
     since = _live_since()
     if since is not None and since != RUN.stream_since:
+        if chat_extras.live_places() == set():  # only test streams viewers never see: not a stream (Dew, b21)
+            return False  # looked at again each second, so a real place joining later still counts it
         RUN.stream_since = since
         RUN.kept.clear()
         return True
@@ -1868,7 +1876,7 @@ def _asked(key: str, platform: str, message, args) -> str:
 def _chatted(message, now: float) -> None:
     """A chat line: its viewer counts as watching (for points), and earns per_message while live."""
     points = load()["points"]
-    if not points["enabled"] or message.platform not in points["places"] or _live_since() is None:
+    if not points["enabled"] or message.platform not in points["places"] or not _viewers_live():
         return
     key = viewer_key(message)
     RUN.active[key] = (message.user, now)
@@ -1917,7 +1925,7 @@ def tick(now: float | None = None) -> None:
 def _welcome_back(message) -> None:
     """Regulars: on a viewer's first line of a stream, after 3 or more streams in a row (the streak's min), the
     welcome back line. Only while live, never for the bot's or your own lines."""
-    if _live_since() is None or getattr(message, "notice", False):
+    if not _viewers_live() or getattr(message, "notice", False):
         return
     if str(getattr(message, "user", "")).lower() in bot_names() | {(_channel(message.platform) or "").lower()}:
         return

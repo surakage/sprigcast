@@ -153,9 +153,17 @@ def live_places() -> set[str] | None:
         if col is None or running is None:
             return None
         sending = running() or {}
-        return {str(o.service) for o in col.outputs if o.type == "stream" and o.id in sending}
+        return {str(o.service) for o in col.outputs if o.type == "stream" and o.id in sending and not test_only(o)}
     except Exception:  # noqa: BLE001 (a window still starting: unknown)
         return None
+
+
+def test_only(output) -> bool:
+    """A stream viewers never see: Twitch's bandwidth test (Dew, build 21: one bumped the stream count)."""
+    from sprigcast.output.stream import SERVICES
+
+    service = SERVICES.get(str(getattr(output, "service", "")))
+    return bool(getattr(output, "bandwidth_test", False) and service is not None and service.bandwidth_test)
 
 
 def recording() -> str:
