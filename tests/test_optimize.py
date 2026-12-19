@@ -675,7 +675,7 @@ def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     assert w.wants_stream.isChecked()  # the path streams
     w.test_upload.setChecked(False)
     app.processEvents()  # the checks start by themselves
-    assert w.pages.currentIndex() == 3 and w.go.text() == "Done" and w.cancel.isHidden()
+    assert w.pages.currentIndex() == 3 and w.go.text() == "Apply" and not w.cancel.isHidden()
     assert not w.back.isHidden() and w.back.text() == "Adjust"
     w.back.click()  # the hands-on suggestions, then back to what it sets
     assert w.pages.currentIndex() == 2 and w.back.text() == "Back"
@@ -684,8 +684,8 @@ def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     assert w.chosen and all(ch in w.plan.changes for ch in w.chosen)
     assert w.done_rows.count() == len(w.chosen)  # one row for each change, was and now
     assert w.done_title.text().startswith(optimize.STAGE_NAME[w.plan.quality])
-    w.reject()  # closing the done page keeps what it set
-    assert w.result() == QDialog.DialogCode.Accepted
+    w.reject()  # (Maple, Mac build 21) ×, Escape or Cancel on this page changes nothing
+    assert w.result() == QDialog.DialogCode.Rejected
 
 
 def test_a_pc_that_draws_on_its_cpu_keeps_room_for_drawing():

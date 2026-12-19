@@ -381,7 +381,7 @@ class OptimizeWizard(CardWindow):
                  one_click: bool = False):
         # one_click (user 2026-12-01: Optimize and Auto setup are one thing): no questions. It checks the PC for
         # what this path does (its places, recording if it records) and shows what it sets and why (page 3);
-        # Adjust opens the hands-on suggestions (page 2), Done keeps what it set.
+        # Adjust opens the hands-on suggestions (page 2), Apply sets them; Cancel, × or Escape changes nothing.
         super().__init__("Optimize for this PC", parent, (680, 620))
         self.one_click = one_click
         self.setMinimumSize(640, 600)
@@ -704,9 +704,11 @@ class OptimizeWizard(CardWindow):
             self.go.setText(tr("Apply"))
             self.go.setEnabled(bool(self.plan and self.plan.changes))
         elif page == 3:
-            self.go.setText(tr("Done"))
+            # (Maple, Mac build 21) this page's button sets the changes, so it says so; Cancel, × and Escape leave
+            # without them
+            self.go.setText(tr("Apply"))
             self.go.setEnabled(True)
-        self.cancel.setVisible(page != 3)
+        self.cancel.setVisible(True)
 
     def _next(self) -> None:
         if self.pages.currentIndex() == 0:
@@ -1096,12 +1098,6 @@ class OptimizeWizard(CardWindow):
     def _apply(self) -> None:
         self.chosen = self._ticked()
         self.accept()
-
-    def reject(self) -> None:
-        if self.pages.currentIndex() == 3:  # Auto setup's done page: closing it keeps what it set
-            self.accept()
-            return
-        super().reject()
 
     def done(self, result: int) -> None:
         self._timer.stop()
