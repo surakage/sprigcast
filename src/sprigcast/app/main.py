@@ -66,6 +66,7 @@ def load_collection(path: Path) -> SceneCollection:
             collection = _from_backup(path)
             if collection is not None:
                 collection.wrap_blooms()
+                collection.sound_files_off_leaves()
                 return collection
             logging.warning("no backup of %s could be read: starting fresh", path.name)
         else:
@@ -74,6 +75,14 @@ def load_collection(path: Path) -> SceneCollection:
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
+            moved = collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
+            if moved:
+                backup = path.with_suffix(".before-sound-files.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: %d sound file%s moved out of Leaves (they play with the same blooms)",
+                             len(moved), "" if len(moved) == 1 else "s")
             return collection
     text = resources.files("sprigcast.data").joinpath("default_scenes.json").read_text(encoding="utf-8")
     collection = SceneCollection.from_json(text)
