@@ -345,8 +345,13 @@ def _encoder(c: Checkup) -> list[Finding]:
     if c.codec == "libx264":
         # Info, not a warning: many PCs have no graphics-card encoder at all, and a CPU that keeps up is fine (the
         # encoder watch says when it doesn't). "Update the driver" told those PCs to fix what isn't broken.
-        found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
-                                                "working: if your graphics card has one, updating its driver may bring it back.")))
+        if sys.platform.startswith("linux"):  # (Lichen, Ubuntu build 21) no driver updates to chase on Linux
+            found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
+                                                    "working: on Linux that takes NVIDIA's own driver (Ubuntu: Additional "
+                                                    "Drivers), or VA-API for Intel and AMD graphics.")))
+        else:
+            found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
+                                                    "working: if your graphics card has one, updating its driver may bring it back.")))
     target = max((cv.fps for cv in c.collection.canvases if cv.enabled), default=60)
     from sprigcast.app import lowend
 

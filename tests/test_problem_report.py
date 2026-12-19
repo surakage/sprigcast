@@ -53,7 +53,7 @@ def test_with_the_box_ticked_it_is_the_export_report_plus_the_note(app, logs, tm
     assert "surar" not in "".join(files.values())
     rows = problem_report.contents(path)
     assert rows[0][0] == "Your note"
-    system = {"win32": "Windows build", "darwin": "macOS version"}.get(sys.platform, "Linux version")
+    system = {"win32": "Windows build", "darwin": "macOS version"}.get(sys.platform, "Linux distro and version")
     assert ("summary.txt", f"Version, {system}, what crashed") in rows  # each system's own (Maple, Mac build 21)
     assert any(name == "Log" for name, _ in rows)
 

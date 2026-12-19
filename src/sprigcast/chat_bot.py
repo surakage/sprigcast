@@ -135,11 +135,15 @@ ACTION_NAMES = {"": "Nothing Else", "shoutout": "Shout-Out", "clip": "Save a Cli
 ACTION_RUNNERS: dict[str, Callable] = {}
 # Also Does (user 2026-12-16): any number of things a command does, each with its own cooldown and level. Those in
 # TARGET_KINDS name what they act on (a sound or media leaf, a card leaf, a bloom), handed to the runner as target=.
-ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "shoutout", "timeout", "ban")
-TARGET_KINDS = ("sound", "card", "bloom")
+ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "shoutout", "timeout", "ban")
+TARGET_KINDS = ("sound", "card", "bloom", "filter")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+# Go Back After (Maple 2026-12-19, 24/7 stream): a bloom comes back off air, a card hides again, after back_s seconds
+BACK_KINDS = ("card", "bloom", "filter")
+BACK_MAX_S = 3600
 ALSO_MAX = 5
 ALSO_WORDS = {"clip": "Saves a clip", "marker": "Adds a stream marker", "sound": "Plays {target}",
               "card": "Shows {target} on screen", "bloom": "Switches to the {target} bloom",
+              "filter": "Turns on {target}",
               "shoutout": "Gives a shout-out", "timeout": "Times them out everywhere", "ban": "Bans them everywhere"}
 STREAK_TEXT = "Welcome back {user}, {streak} streams in a row! 🔥"
 
@@ -303,8 +307,12 @@ def _also_of(raw: dict, name: str) -> dict:
         if kind in TARGET_KINDS and not target:
             raise ValueError(f"!{name}'s {ALSO_WORDS[kind].split()[0].lower()} needs something to act on.")
         default_who = "moderators" if kind in ("bloom", "timeout", "ban") else "everyone"
-        picked.append({"kind": kind, "target": target, "cooldown_s": _int(item.get("cooldown_s"), 0, 0, 3600),
-                       "who": item.get("who") if item.get("who") in WHO else default_who})
+        row = {"kind": kind, "target": target, "cooldown_s": _int(item.get("cooldown_s"), 0, 0, 3600),
+               "who": item.get("who") if item.get("who") in WHO else default_who}
+        if kind in BACK_KINDS and item.get("back_s"):
+            row["back_s"] = _int(item.get("back_s"), 0, 0, BACK_MAX_S)
+            row["cooldown_s"] = max(row["cooldown_s"], row["back_s"])  # not again before it went back
+        picked.append(row)
     action = raw.get("action") if raw.get("action") in ACTIONS else ""
     if not picked and action:
         picked = [{"kind": action, "target": "", "cooldown_s": 0, "who": "everyone"}]
@@ -1608,7 +1616,12 @@ def _also_now(command: dict, message, now: float, dry: bool = False) -> list[dic
 
 
 def does_words(items: list[dict]) -> list[str]:
-    return [ALSO_WORDS[i["kind"]].replace("{target}", i["target"] or "it") for i in items]
+    return [ALSO_WORDS[i["kind"]].replace("{target}", i["target"] or "it")
+            + (f", back after {_seconds_words(i['back_s'])}" if i.get("back_s") else "") for i in items]
+
+
+def _seconds_words(seconds: int) -> str:
+    return f"{seconds} s" if seconds < 60 or seconds % 60 else f"{seconds // 60} min"
 
 
 def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None) -> bool:
@@ -1633,7 +1646,8 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
         extras = []
         for item, runner in runners:
             try:
-                extra = (runner(message, list(args), target=item["target"]) if item["kind"] in TARGET_KINDS
+                extra = (runner(message, list(args), target=item["target"], **(
+                    {"back_s": item["back_s"]} if item.get("back_s") else {})) if item["kind"] in TARGET_KINDS
                          else runner(message, list(args)))
             except Exception as exc:  # noqa: BLE001 (worded for chat by the runner, or logged)
                 log.info("chat bot: !%s's %s didn't work (%s)", command["name"], item["kind"], exc)

@@ -83,6 +83,15 @@ def test_also_does_runs_each_with_its_own_level_and_cooldown(sent, monkeypatch, 
     assert ran[3:] == [("sound", "Airhorn"), ("bloom", "Hype Cam"), ("clip", "")]
 
 
+def test_go_back_after_is_kept_and_holds_the_cooldown():
+    data = setup([{"name": "tour", "reply": "Touring!", "also": [
+        {"kind": "bloom", "target": "Tour", "back_s": 45, "who": "everyone"},
+        {"kind": "sound", "target": "Airhorn", "back_s": 9}]}])  # a sound has no going back
+    bloom, sound = data["commands"][0]["also"]
+    assert bloom["back_s"] == 45 and bloom["cooldown_s"] == 45 and "back_s" not in sound
+    assert chat_bot.does_words([bloom]) == ["Switches to the Tour bloom, back after 45 s"]
+
+
 def test_an_old_single_action_is_read_as_one_also():
     data = setup([{"name": "so", "reply": "go see {target}", "action": "shoutout"}])
     command = data["commands"][0]
