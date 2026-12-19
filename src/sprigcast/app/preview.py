@@ -148,11 +148,19 @@ def set_show_samples(on: bool) -> None:
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
+    import shiboken6
+
     QSettings().setValue(SAMPLES_KEY, bool(on))
     for widget in QApplication.allWidgets():
-        if isinstance(widget, Preview) and widget.show_samples != bool(on):
-            widget.show_samples = bool(on)
-            widget.update()
+        # allWidgets() can hold one whose window is being torn down: touching it crashed (CI, PR 2044)
+        if not isinstance(widget, Preview) or not shiboken6.isValid(widget):
+            continue
+        try:
+            if widget.show_samples != bool(on):
+                widget.show_samples = bool(on)
+                widget.update()
+        except RuntimeError:  # deleted under us
+            continue
 
 
 class Preview(QWidget):
