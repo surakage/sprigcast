@@ -15,6 +15,10 @@ def _as(monkeypatch, platform):
 
 
 def test_windows_has_everything_and_others_only_theirs(monkeypatch):
+    from sprigcast.output import enhanced
+
+    monkeypatch.setattr(enhanced, "_CHIP", [False])  # an Intel Mac (an Apple chip's is in test_mac_enhanced.py)
+    monkeypatch.delenv("SPRIGCAST_TRY_ENHANCED", raising=False)
     _as(monkeypatch, "win32")
     assert all(systems.has(f) for f in ("virtual_camera", "screen_capture", "process_priority",
                                         "enhanced_broadcasting"))

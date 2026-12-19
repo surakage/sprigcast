@@ -742,11 +742,20 @@ class StreamPage(QWidget):
         form.setRowVisible(extra_row, vertical_allowed())
         self.enhanced_note = QLabel(
             tr("Twitch sets sizes and bitrates; the Video settings above are the fallback. Needs an NVIDIA or Intel Arc GPU.")
+            if sys.platform != "darwin" else
+            tr("Twitch sets sizes and bitrates; the Video settings above are the fallback. Works on Macs with an Apple chip.")
         )
         self.enhanced_note.setWordWrap(True)
         self.enhanced_note.setObjectName("streamMuted")
         form.addRow("", self.enhanced_note)
         groups.addWidget(self.enhanced_box)
+        from sprigcast.output.enhanced import INTEL_MAC
+
+        self.intel_mac_note = QLabel(tr(INTEL_MAC) + " " + tr("Twitch gets the horizontal canvas as one quality."))
+        self.intel_mac_note.setWordWrap(True)
+        self.intel_mac_note.setObjectName("streamMuted")
+        self.intel_mac_note.hide()
+        groups.addWidget(self.intel_mac_note)
 
         # (V1: no Extras card. Ignore limits sits in Picture, an Expert setting; keys are kept in the system's
         # credential store, never in the scenes file.)
@@ -1044,6 +1053,8 @@ class StreamPage(QWidget):
         self.twitch_row.setVisible(is_twitch)
         self.account_label.setVisible(is_twitch)
         self.enhanced_box.setVisible(is_twitch and systems.has("enhanced_broadcasting"))  # Twitch: Windows + NVIDIA
+        # An Intel Mac: why there's no Enhanced Broadcasting, said once under Twitch's sign-in (Maple, Mac build 21)
+        self.intel_mac_note.setVisible(is_twitch and sys.platform == "darwin" and not systems.has("enhanced_broadcasting"))
         self._picture_form.setRowVisible(self._audio_row, not (is_twitch and output.enhanced))  # Enhanced: everything
         for widget in (self.enhanced_kbps_auto, self.enhanced_tracks_auto, self.extra_canvas, self.enhanced_note,
                        self.let_twitch):

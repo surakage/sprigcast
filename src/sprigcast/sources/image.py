@@ -9,6 +9,7 @@ Qt decodes it (already loaded for the window), so Pillow is only loaded for form
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -69,8 +70,18 @@ def _on_window_thread() -> bool:
     return threading.current_thread() is threading.main_thread()
 
 
+# Two workers making a QImageReader at the same moment crashed SprigCast (pngtuber tiles, CI and here 1 run in 8:
+# both in QImageReader(...) / size(), "Segmentation fault"). Readers are made one at a time; decoding runs side by side.
+READER_LOCK = threading.Lock()
+
+
 def _reader(data: bytes):
     """A reader over bytes already in memory (kept alive with it: the reader doesn't own its buffer)."""
+    with READER_LOCK:
+        return _make_reader(data)
+
+
+def _make_reader(data: bytes):
     from PySide6.QtCore import QBuffer, QByteArray
     from PySide6.QtGui import QImageReader
 
@@ -86,8 +97,9 @@ def _reader(data: bytes):
 def _size_from(data: bytes) -> tuple[int, int] | None:
     from PySide6.QtGui import QImageIOHandler
 
-    reader = _reader(data)
-    size = reader.size()
+    with READER_LOCK:
+        reader = _make_reader(data)
+        size = reader.size()
     if not size.isValid():
         return None
     turned = reader.transformation() & QImageIOHandler.Transformation.TransformationRotate90
