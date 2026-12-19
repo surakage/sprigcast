@@ -293,18 +293,25 @@ def test_a_refused_bot_line_goes_out_as_your_own_account(monkeypatch):
     monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "sprigbot")
     monkeypatch.setattr(chat_bot, "_refused", lambda what, platform, why: refused.append(why))
 
+    kick_bot = moderation.ModerationError("Sign the Kick bot in again (Tools > Chat Bot).")
+
     def send(platform, channel, text, as_bot=False):
         if as_bot:
-            raise RuntimeError("bot sign-in expired")
+            raise kick_bot
         said.append(platform)
 
     def bot_send(channel, text):
-        raise RuntimeError("bot token refused")
+        raise chat_bot.BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat Bot).")
 
     monkeypatch.setattr(moderation, "say", send)
     monkeypatch.setattr(chat_bot, "_bot_send", bot_send)
     chat_bot._send_now("hi", ("kick", "twitch"), what="command:x")
     assert said == ["kick", "twitch"] and refused == ["", ""]
+    # (Fir) the place refusing the line itself stays a refusal: no second post as you, the amber note stays
+    kick_bot = moderation.ModerationError("Kick doesn't allow links from this account.")
+    said.clear(), refused.clear()
+    chat_bot._send_now("hi", ("kick",), what="command:x")
+    assert said == [] and refused == ["Kick doesn't allow links from this account."]
 
 
 def test_a_bot_line_on_kick_uses_the_bot_sign_in(monkeypatch):

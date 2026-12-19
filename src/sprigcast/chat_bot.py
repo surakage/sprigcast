@@ -890,10 +890,26 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
             _refused(what, platform, "")
 
 
+BOT_SIGNED_OUT = ("No bot account is signed in", "sign-in expired", "bot in again")  # BotError / ModerationError words
+
+
+def _bot_unusable(exc: Exception) -> bool:
+    """The bot can't send at all (not signed in, sign-in expired, a scope missing), as opposed to the place refusing
+    the line (Kick's no-links rule, a ban, a timeout after the line may already be up): only the first falls back."""
+    from sprigcast.chat import moderation
+    from sprigcast.output import stream_details, twitch_auth
+
+    if isinstance(exc, (moderation.NeedsAllow, stream_details.NeedsSignIn, twitch_auth.NeedsReconnect,
+                        twitch_auth.MissingScope)):
+        return True
+    return isinstance(exc, (BotError, moderation.ModerationError)) and any(w in str(exc) for w in BOT_SIGNED_OUT)
+
+
 def _bot_say(platform: str, channel: str, part: str, as_bot: bool) -> bool:
     """Send one part as the bot; False when it should go as your own account instead: no bot signed in there, or the
-    bot's send was refused (user 2026-12-19 "so it never sends an error if a bot isnt signed in": an expired or
-    refused bot sign-in falls back to your account rather than showing a refusal)."""
+    bot's sign-in is unusable (user 2026-12-19 "so it never sends an error if a bot isnt signed in"). A refusal by
+    the place itself (Fir: Kick's NO_LINKS_ERROR, a network error after the line went up) stays a refusal, so the
+    amber note can still say to mod the bot and nothing posts twice or slips past the channel's rules."""
     from sprigcast.chat import moderation
 
     if not as_bot:
@@ -905,8 +921,10 @@ def _bot_say(platform: str, channel: str, part: str, as_bot: bool) -> bool:
         if platform in BROWSER_BOTS and bot_account(platform):
             moderation.say(platform, channel, part, as_bot=True)
             return True
-    except Exception as exc:  # noqa: BLE001 - your own account tries next
-        log.info("chat bot: the %s bot couldn't send (%s), sending as your account", platform, exc)
+    except Exception as exc:
+        if not _bot_unusable(exc):
+            raise
+        log.info("chat bot: the %s bot isn't signed in (%s), sending as your account", platform, exc)
     return False
 
 
