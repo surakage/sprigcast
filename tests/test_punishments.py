@@ -123,6 +123,21 @@ def test_an_exercise_counts_down_switches_and_comes_back_on_done(pu):
     assert api.ran[-1] == ("bloom.show", {"bloom": "scene-1"})
 
 
+def test_done_starts_the_next_owed_exercise(pu):
+    """User 2026-12-19: "when multiple is redeemed it only shows one and when i press done for that it does not
+    trigger the next one"."""
+    api = Api()
+    pu.heard(buy("10 Pushups"), now=100.0)
+    pu.heard(buy("20 Squats", user="Moss", ref="b"), now=101.0)
+    assert pu.TRACK.now["name"] == "Pushups" and [o["name"] for o in pu.TRACK.owed] == ["Squats"]
+    pu.tick(api, pu._SETTINGS, 131.0)
+    assert pu.command("!done", boss=True, settings=pu._SETTINGS, api=api) == "done"
+    assert pu.TRACK.now["name"] == "Squats" and pu.TRACK.now["phase"] == "grace" and pu.TRACK.owed == []
+    app = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="punishments", settings={})]), run=api.run)
+    assert pu._done(app, {})["month"] == {"Pushups": 10, "Squats": 20}  # punish.done (a Stream Deck key) too
+    assert pu.TRACK.now is None
+
+
 def test_the_stream_limit_refunds(pu):
     pu.heard(buy("10 Pushups"), now=1.0)
     pu.heard(buy("20 Squats", ref="b"), now=2.0)

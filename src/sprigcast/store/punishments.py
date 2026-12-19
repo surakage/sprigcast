@@ -14,7 +14,8 @@ than Effects that can wait (5) are refunded, and so is one that can't run (its p
 An exercise joins the owed list. When none is in progress the first one starts: a card counts down Grace (30 s) so
 you can get somewhere safe in your game, then SprigCast switches to your Bloom for exercises (empty: stay put) and
 the card says what to do. You or a moderator types !done in Twitch chat (or a Stream Deck key runs punish.done) and
-it switches back (Switch back when done, unless you've moved on). !punish next starts the next owed one, !punish off
+it switches back (Switch back when done, unless you've moved on), and the next owed one starts with its own
+grace. !punish next starts the next owed one, !punish off
 puts the one in progress back on the list, !punish clear clears the list, and anyone may type !punishments for this
 month's totals and what's owed. Most exercises per stream (5, all exercises together; 0 for no limit): more are
 refunded. Ending the stream puts an exercise in progress back on the list; the list and the month's totals are kept.
@@ -54,12 +55,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 21, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 22, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "On Screen can be Chat Message Only: the card never shows, screen effects and chat replies still work."
-                 "leaf is."}
+          "new": "Several exercises redeemed: pressing Done (or !done) starts the next one, with its own grace."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -306,6 +306,9 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
                 api.run("bloom.show", {"bloom": back})
         except ApiError as exc:
             log.info("punishments: couldn't switch back (%s)", exc.message)
+    # The next owed one starts on its own, its grace countdown first (user 2026-12-19: "when multiple is redeemed
+    # it only shows one and when i press done for that it does not trigger the next one").
+    start_next(settings, time.monotonic())
     return current
 
 
