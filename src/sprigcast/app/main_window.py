@@ -281,6 +281,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
 
 SAMPLE_BUDGET_MS = 12  # plugin samples painted per engine poll at most this long (the rest next poll)
 MEDIA_KEY_PREFIX = "media:"  # app/hotkeys.MEDIA_PREFIX: "media:<source id>:<toggle|restart|stop>"
+SIDE_SOUND_W = 250  # Sound's width beside a tall canvas in a short window (_sound_side)
 SHORT_CANVAS = 860  # a window this short gets Build's short look (shorter Sound strips, tighter gaps): the canvas was under ~390 px
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
@@ -4321,6 +4322,7 @@ class MainWindow(QMainWindow):
         self.build_canvas = self.sprig_canvas = canvas_id
         self.selected_folder_id = None
         QSettings().setValue("build/canvas", canvas_id)
+        self._sound_side()
         scene = self._scene()
         if scene is not None and scene.kind == "part" and scene.canvas != canvas_id:
             # A sprig is open: its layout for this canvas when it has one, else this canvas's bloom. It stayed on
@@ -11765,6 +11767,23 @@ class MainWindow(QMainWindow):
             short = self.height() < SHORT_CANVAS  # and Sound stays open ("so that everything is visible")
             strips.set_short(short)
             self.build_stage.set_short(short)
+            self._sound_side()
+
+    def _sound_side(self) -> None:
+        """(user 2026-12-19 "in short windows move them to the side") a short window building a tall canvas: Sound
+        beside it, its strips as rows, so the canvas gets the column's whole height (12% -> 20% at 1085x690)."""
+        strips = getattr(self, "sound_strips", None)
+        stage = getattr(self, "build_stage", None)
+        if strips is None or stage is None:
+            return
+        try:
+            canvas = self.collection.canvas(self.build_canvas)
+            tall = canvas.height > canvas.width
+        except Exception:
+            tall = False
+        on = tall and self.height() < SHORT_CANVAS
+        stage.set_sound_beside(strips, on, SIDE_SOUND_W)
+        strips.set_side(on)
 
     # Streaming -----------------------------------------------------------------
 

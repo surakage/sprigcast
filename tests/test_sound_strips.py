@@ -413,3 +413,56 @@ def test_a_short_window_keeps_the_search_on_the_title_line_when_a_snug_row_fits(
     app.processEvents()
     assert not strips.wrapped and strips.search.maximumWidth() == 172
     strips.deleteLater()
+
+
+def test_a_short_window_puts_sound_beside_a_tall_canvas_as_rows(tmp_path, monkeypatch):
+    """(user 2026-12-19) a short window: Horizontal keeps Sound under the canvas; Vertical puts it at the side,
+    its strips as rows with a fader left to right, and its search, picks and type as icons."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastStripsSideTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        sources=[SourceConfig(id="mic", kind="audio_input", name="Mic", settings={"device": "default"})],
+        scenes=[Scene(id="a", name="A", canvas="horizontal"), Scene(id="b", name="B", canvas="vertical")],
+        active_scenes={"horizontal": "a", "vertical": "b"},
+    )
+    w = MainWindow(col, tmp_path / "scenes.json")
+    try:
+        w._refresh_audio()
+        w._set_mode("build")
+        w.resize(1085, 690)
+        w.show()
+        app.processEvents()
+        sound, stage = w.sound_strips, w.build_stage
+        assert not stage.sound_beside and not sound.side  # Horizontal: under the canvas
+        w.canvas_tabs.setCurrentIndex(1)
+        app.processEvents()
+        assert stage.sound_beside and sound.side
+        strip = sound.strips["mic"]
+        assert strip.row_mode and strip.fader.across
+        assert sound.chips["all"].text() == "" and not sound.chips["all"].icon().isNull()
+        assert sound.kind.text() == "" and sound.find_button.isVisible() and not sound.search.isVisible()
+        fader = strip.fader
+        fader.resize(200, 28)
+        fader._set_from(fader._y(-12.0))  # the same travel, lying down
+        assert col.source("mic").settings["volume_db"] == pytest.approx(-12.0, abs=1.5)
+        w.canvas_tabs.setCurrentIndex(0)
+        app.processEvents()
+        assert not stage.sound_beside and not sound.side and not strip.row_mode
+        assert sound.chips["all"].text().startswith("All")
+        w.canvas_tabs.setCurrentIndex(1)
+        w.resize(1440, 900)  # a tall window: under the canvas again
+        app.processEvents()
+        assert not sound.side
+    finally:
+        w.close()
+        w.deleteLater()
