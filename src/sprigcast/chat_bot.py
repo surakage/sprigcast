@@ -2472,6 +2472,12 @@ def tick(now: float | None = None) -> None:
             RUN.newest = newest
             if ai_on and chat_ai.learn_wanted():
                 _ai_learn()
+    from sprigcast.events import EVENTS
+
+    if EVENTS.gate is not None:
+        from sprigcast.chat import follow_flood
+
+        follow_flood.one().tick()  # a quiet flood ends (Shield Mode off again)
     if _new_stream_check():
         chat_extras.went_live()
         _went_live()
@@ -2667,6 +2673,9 @@ def start(hub=None, on_wanted: Callable[[], None] | None = None) -> None:
     plugin_hooks.register_event_watcher(_no_event, wants=wanted)
     from sprigcast.events import EVENTS
 
+    from sprigcast.chat import follow_flood
+
+    EVENTS.gate = follow_flood.one().allow  # follow floods reach no alert, goal or thank-you
     EVENTS.listen(_thanked)  # thank-yous for follows, subs, raids... (off until you turn them on)
     thanks_wanted()
     from sprigcast.core import workers
