@@ -6,7 +6,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from sprigcast.sources.media import MediaSource, is_sound_file
+from sprigcast.sources.media import MediaSource, is_sound_file, starts_playing
 
 av = pytest.importorskip("av")
 
@@ -160,6 +160,26 @@ def test_a_sound_file_waits_for_play(tmp_path):
         assert _play(autoplay, 0.3) > 10
     finally:
         autoplay.stop()
+
+
+def test_a_video_set_to_play_by_hand_waits_and_shows_nothing(tmp_path):
+    """A reward clip (plays "hand") stays stopped and see-through until it's played, then plays once and clears."""
+    assert starts_playing({}, True) and not starts_playing({"plays": "hand"}, True)
+    assert not starts_playing({}, False) and starts_playing({"plays": "open"}, False)
+    source = MediaSource("r", {"path": _video(tmp_path / "clip.mp4", seconds=0.5), "plays": "hand",
+                               "clear_on_end": True, "restart_on_show": False})
+    source.start()
+    try:
+        frames = []
+        _play(source, 0.3, frames)
+        assert source.state == "stopped" and all(f.max() == 0 for f in frames)
+        source.play()
+        _play(source, 0.9)
+        assert source.state == "ended"
+        source.play()  # its reward again: from the top
+        assert source.state == "playing" and source.position < 0.1
+    finally:
+        source.stop()
 
 
 def test_a_video_sleeps_off_screen_and_starts_over(tmp_path):

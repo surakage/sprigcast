@@ -247,6 +247,16 @@ def plays_mode(settings: dict[str, Any]) -> str:
     return "open" if settings.get("play_on_start") else "bloom"
 
 
+def starts_playing(settings: dict[str, Any], has_video: bool) -> bool:
+    """Whether the file plays as soon as it's opened. A sound file waits unless it plays from opening (plays_mode);
+    a video plays at once, as always, unless `plays` is "hand" (only Play, its hotkey, media.play or a Chat Bot
+    command starts it): a see-through reward clip that must not run every time the garden opens (24/7 garden,
+    user 2026-12-19). Such a video shows nothing until it's played."""
+    if has_video:
+        return settings.get("plays") != "hand"
+    return plays_mode(settings) == "open"
+
+
 def fade_seconds(settings: dict[str, Any], way: str | None = None) -> float:
     """The fade in ("in") or out ("out"), in seconds. (user 2026-12-19 "fade in and out should be numerical value and
     should be separate") fade_in_s and fade_out_s each set one; a file saved before them keeps one fade_s for both.
@@ -307,8 +317,10 @@ class MediaSource(Source):
         self._fade_in_at: float | None = None  # monotonic time the sound began fading in (fade_s)
         self._fade_out_at: float | None = None  # ... began fading out; the pause or stop lands when it's silent
         self._fade_timer: threading.Timer | None = None
-        if not self.has_video and plays_mode(settings) != "open":
+        if not starts_playing(settings, self.has_video):
             self._state = "stopped"
+            if self.has_video:
+                self._blank = np.zeros((2, 2, 4), dtype=np.uint8)
         elif not self.has_video and fade_seconds(settings, "in") > 0:
             self._fade_in_at = time.monotonic()
         self._native = self._open_native()  # the engine's own player (sprigcore.MediaPlayer), or None: this one
@@ -563,7 +575,7 @@ class MediaSource(Source):
                 if new_file:
                     self.has_video = not is_sound_file(settings.get("path", ""))
                     self._native.set_file(str(settings.get("path", "")), self.has_video,
-                                          bool(self.has_video or plays_mode(settings) == "open"))
+                                          starts_playing(settings, self.has_video))
                     self._control(sprigcore.MEDIA_START, 1)
                 elif clamp_speed(settings.get("speed", 1.0)) != self._speed:
                     self._control(sprigcore.MEDIA_RESPEED, ensure=True)
@@ -575,7 +587,7 @@ class MediaSource(Source):
             self.duration = None
             self._size = (0, 0)
             self.status = "starting" if settings.get("path") else "no file"
-            self._jump(0.0, "playing" if self.has_video or plays_mode(settings) == "open" else "stopped")
+            self._jump(0.0, "playing" if starts_playing(settings, self.has_video) else "stopped")
             self._ensure_thread()
         elif reopen or clamp_speed(settings.get("speed", 1.0)) != self._speed:
             with self._lock:  # decode again from here: new speed (its sound is resampled for it) or decoder
