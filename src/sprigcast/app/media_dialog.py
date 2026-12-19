@@ -56,7 +56,8 @@ HEAR = ((False, "Off"), (True, "On"), ("only", "Only"))  # Monitor: off, on, or 
 # (user 2026-12-16 "a more user friendly and improved way to play audio files") when a sound file plays, one choice
 PLAYS = (("bloom", "With Its Bloom"), ("hand", "When I Press Play"), ("open", "When SprigCast Opens"))
 PLAYS_NOTES = {
-    "bloom": "Starts when its bloom goes on air and stops when it goes off.",
+    "bloom": "Starts when one of its blooms goes on air (the ones picked in Plays In, else the ones it's placed in)"
+             " and stops when none is.",
     "hand": "Waits for Play on its strip or its key.",
     "open": "Plays from when SprigCast opens, whatever is on air.",
 }
@@ -134,7 +135,10 @@ class MediaDialog(CardDialog):
     """New or change a video or sound file. values() gives the settings to save."""
 
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save",
-                 only: str | None = None, blooms: list[tuple[str, str]] | None = None, hotkey: str | None = None):
+                 only: str | None = None, blooms: list[tuple[str, str]] | None = None, hotkey: str | None = None,
+                 sound_blooms: list[tuple[str, str]] | None = None):
+        """sound_blooms: (id, name) of the blooms a sound file's Plays In can pick (collection.bloom_choices()); the
+        same picks as its strip's Plays In (settings "blooms")."""
         super().__init__(title, parent, width=490)
         s = {**MediaSource.defaults, **settings}
         # + Add's Audio File and Video File leaves pick only their own kind of file (user, 2026-11-20)
@@ -177,12 +181,29 @@ class MediaDialog(CardDialog):
         self.hw = self._switch("hw_decode", bool(s.get("hw_decode", False)))
         self.hw.setToolTip(tr("Decode on the graphics card: lighter on the CPU for big videos"))
         self.plays = Choice(PLAYS, plays_mode(s), pill=True)
+        # (user 2026-12-19 "auto play on specific blooms", Starting Soon music played by hand) Plays In, as on its
+        # strip: quiet in other blooms, and With Its Bloom starts and stops with these, placed in them or not
+        self.sound_blooms = list(sound_blooms or ())
+        picked = s.get("blooms")
+        known = {i for i, _n in self.sound_blooms}
+        self.picked_blooms = [str(b) for b in picked if str(b) in known] if isinstance(picked, (list, tuple)) else []
+        self.plays_on = QPushButton()
+        self.plays_on.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
+        self.plays_on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.plays_on.setAutoDefault(False)
+        from sprigcast.app.rewards_window import _stay_menu
+
+        self.plays_on_menu = _stay_menu(self)
+        self.plays_on_menu.aboutToShow.connect(self._fill_plays_on)
+        self.plays_on.setMenu(self.plays_on_menu)
+        self._show_plays_on()
         self.plays_note = QLabel()
         self.plays_note.setWordWrap(True)
         self.plays_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.plays_note.setText(tr(PLAYS_NOTES[plays_mode(s)]))
         for value in dict(PLAYS):
             self.plays.chip(value).clicked.connect(lambda _=False, v=value: self.plays_note.setText(tr(PLAYS_NOTES[v])))
+            self.plays.chip(value).clicked.connect(self._fit_to_file)
         fade = fade_seconds(s) if "fade_s" in settings or s.get("path") else NEW_FADE_S
         self.fade = QSlider(Qt.Orientation.Horizontal)
         self.fade.setRange(0, int(FADE_MAX_S * 10))  # tenths of a second
@@ -220,7 +241,8 @@ class MediaDialog(CardDialog):
         self.rows: dict[str, tuple[QLabel, QWidget]] = {}
         self.row_boxes: dict[str, QWidget] = {}
         # (mockup 48) the switches first, name left and switch right; each set of choices under its name
-        rows = (("plays", "Plays", self.plays), ("plays_note", "", self.plays_note), ("loop", "Loop", self.loop),
+        rows = (("plays", "Plays", self.plays), ("plays_note", "", self.plays_note), ("plays_on", "Plays In", self.plays_on),
+                ("loop", "Loop", self.loop),
                 ("fade", "Fade In and Out", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
                 ("play_on_start", "Play at launch", self.on_start),
                                   ("hw_decode", "Use graphics card", self.hw),
@@ -230,7 +252,7 @@ class MediaDialog(CardDialog):
             # One row widget each, so hiding a row leaves no gap.
             holder = QWidget()
             holder.setStyleSheet("background: transparent;")
-            switch = isinstance(widget, Switch) or key in ("fade", "key")  # name left, the control right
+            switch = isinstance(widget, Switch) or key in ("fade", "key", "plays_on")  # name left, the control right
             line = QHBoxLayout(holder) if switch else QVBoxLayout(holder)
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(14 if switch else 6)
@@ -321,14 +343,58 @@ class MediaDialog(CardDialog):
         sound = is_sound_file(path) if path else self.only == "sound"
         leaf = self.only == "sound"  # an Audio File leaf plays while its bloom is on air: When shown, not at launch
         # A sound file: when it plays is one choice, with a fade and its key (user 2026-12-16); a video keeps its own
-        for key, shown in (("play_on_start", False), ("ends", not sound), ("shown", not sound),
+        with_bloom = sound and str(self.plays.value()) == "bloom"
+        # (user 2026-12-19, OBS's "Restart playback when source becomes active") a sound file that plays with its
+        # blooms starts over or carries on when one comes back on air
+        for key, shown in (("play_on_start", False), ("ends", not sound), ("shown", not sound or with_bloom),
                            ("hw_decode", not sound), ("plays", sound), ("plays_note", sound), ("fade", sound),
-                           ("key", sound)):
+                           ("key", sound), ("plays_on", sound and bool(self.sound_blooms))):
             if key in self.row_boxes:
                 self.row_boxes[key].setVisible(shown)
+        if "shown" in self.rows:
+            self.rows["shown"][0].setText(tt("Back On Air") if sound else tt("When shown"))
         del leaf
         self.ends.setEnabled(not self.loop.isChecked())
         self.rows["ends"][0].setEnabled(not self.loop.isChecked())
+
+    def _show_plays_on(self) -> None:
+        """The Plays In pill's words: Every Bloom, the bloom ticked, or how many."""
+        names = dict(self.sound_blooms)
+        picked = [names[b] for b in self.picked_blooms if b in names]
+        words = (tt("Every Bloom") if not picked else picked[0] if len(picked) == 1
+                 else tr("{count} Blooms", count=len(picked)))
+        self.plays_on.setText(_Metrics(self.plays_on.font()).elidedText(words, Qt.TextElideMode.ElideRight, 220))
+        self.plays_on.setToolTip(", ".join(picked) if picked else tr("Heard in every bloom"))
+
+    def _fill_plays_on(self) -> None:
+        """The garden's blooms with ticks; a click ticks or unticks and the menu stays open."""
+        menu = self.plays_on_menu
+        menu.clear()
+        placed = menu.addAction(tt("Every Bloom"))
+        placed.setCheckable(True)
+        placed.setChecked(not self.picked_blooms)
+        placed.setToolTip(tr("Heard in every bloom"))
+        menu.addSeparator()
+        actions = {}
+        for bloom_id, name in self.sound_blooms:
+            action = menu.addAction(name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(bloom_id in self.picked_blooms)
+            actions[bloom_id] = action
+
+        def save() -> None:
+            self.picked_blooms = [b for b, a in actions.items() if a.isChecked()]
+            placed.setChecked(not self.picked_blooms)
+            self._show_plays_on()
+
+        def clear() -> None:
+            for action in actions.values():
+                action.setChecked(False)
+            save()
+
+        for action in actions.values():
+            action.toggled.connect(save)
+        placed.triggered.connect(clear)
 
     def _show_fade(self) -> None:
         tenths = self.fade.value()
@@ -357,8 +423,16 @@ class MediaDialog(CardDialog):
         if sound:  # plays, not play_on_start (kept in step for older builds reading the same garden)
             plays = str(self.plays.value())
             return {**self._values(), "plays": plays, "play_on_start": plays == "open",
-                    "fade_s": self.fade.value() / 10}
+                    "fade_s": self.fade.value() / 10, **self._blooms_value()}
         return self._values()
+
+    def _blooms_value(self) -> dict[str, Any]:
+        """Plays In as its strip saves it: the ids in list order; every bloom (or none ticked) saves none."""
+        if not self.sound_blooms:
+            return {}  # no garden given: its picks stay as they are
+        order = [i for i, _n in self.sound_blooms]
+        picked = [b for b in order if b in self.picked_blooms]
+        return {"blooms": picked if picked and len(picked) < len(order) else []}
 
     def _values(self) -> dict[str, Any]:
         return {
