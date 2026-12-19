@@ -61,6 +61,9 @@ SPAM_BOT_PHRASES = (
     "want to become famous", "get more viewers at", "promote your channel at", "grow your channel fast",
     "bot liva", "botliva", "!noads", "ai-powered chatbot", "make your stream fire",
     "chat stays active around the clock", "viewers and followers", "upgrade your stream",
+    # The Kick AI bot wave of 2026-12-18 (Laurel's list A; user: "take the key phrases ... and then ban them")
+    "liva com", "livacom", "bot liva com", "with our ai service", "chat stays online 24/7",
+    "your chat stays online 24/7", "to stop receiving messages", "simply type !noads",
 )
 # List B: sellers' words a real viewer might also type ("do people really buy followers?"). With a link, a seller's
 # site or a list A phrase in the same line it is a spam bot (banned); alone the line is only deleted and logged.
@@ -123,6 +126,7 @@ REGULARS_FILE = "auto-mod-regulars.json"
 REGULARS_KEEP = 20000
 BANS_FILE = "auto-mod-bans.json"
 BANS_KEEP = 50
+RECENT_KEEP = 10  # each chatter's last lines kept for the sweep
 _HOST = re.compile(r"(?:https?://)?(?:www\.)?((?:[\w-]+\.)+[a-z]{2,})(?:[/:?#]\S*)?", re.IGNORECASE)
 _LETTERS = re.compile(r"(.)\1+", re.DOTALL)
 _LOG = Every(300)
@@ -141,6 +145,14 @@ def clean(text: str) -> str:
     text = text.lower()
     text = _DOT.sub(".", text)
     return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), text)
+
+
+_LOOSE = re.compile(r"[\"'`\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u00ab\u00bb.\u00b7\u2022\u2026]+")
+
+
+def loose(plain: str) -> str:
+    """clean()'s line with quotes and dots as spaces, for the spam-bot phrases: '"Bot Liva.com"' -> 'bot liva com'."""
+    return " ".join(_LOOSE.sub(" ", plain).split())
 
 
 def _words(value: Any, fallback: list[str], site: bool = False) -> list[str]:
@@ -246,6 +258,9 @@ class AutoMod:
         self._acted_at: dict[tuple[str, str], float] = {}
         self._minute: deque = deque()
         self._chatted: set[tuple[str, str]] = set()  # who has chatted this session (first_link off Twitch)
+        # (place, user id) -> their recent lines this session [(message id, words)]: a spam bot's friendly warm-up
+        # lines ("Hey king, how's your day?") go too once it's banned (the sweep)
+        self._recent: dict[tuple[str, str], deque] = {}
         self.counts: dict[str, int] = {"matched": 0, "acted": 0, "failed": 0, "held_back": 0}
         self.by_rule: dict[str, int] = {}
         self.run = self._run_on_worker  # tests swap this to see the actions
@@ -314,7 +329,7 @@ class AutoMod:
         out: list[str] = []
         plain = clean(text)
         hosts = [m.group(1).lower() for m in _HOST.finditer(plain)] if "." in plain else []
-        bot = self._bot is not None and bool(self._bot.search(plain))
+        bot = self._bot is not None and bool(self._bot.search(plain) or self._bot.search(loose(plain)))
         site = any(_listed(h, self._sites) for h in hosts)
         if rules.get("sales") and self._sales is not None and self._sales.search(plain):
             # a seller's words: with a link, a seller's site or a list A phrase it's a spam bot; else only deleted
@@ -494,6 +509,7 @@ class AutoMod:
         try:
             self._chatted_today(message)
             if self.trusted(message):
+                self._recent.pop((message.platform, message.user_id), None)
                 self._chatted.add((message.platform, message.user.lower()))
                 return ""
             broken = self.rules_for(message.text, message.platform, tuple(message.badges), message.user,
@@ -501,6 +517,11 @@ class AutoMod:
         except Exception:  # noqa: BLE001  (Auto Mod never stops chat)
             log.debug("auto mod: a line couldn't be checked", exc_info=True)
             return ""
+        if message.user_id and message.id:
+            recent = self._recent.setdefault((message.platform, message.user_id), deque(maxlen=RECENT_KEEP))
+            recent.append((message.id, message.text))
+            if len(self._recent) > 5000:
+                self._recent.clear()
         if not broken:
             return ""
         rule = broken[0]
@@ -523,6 +544,17 @@ class AutoMod:
             return rule
         self.run(message, rule, action, seconds)
         return rule
+
+    def sweeps(self, rule: str) -> bool:
+        """A spam bot that's banned has everything it said this session taken off chat on stream and the panel
+        too (the hub does that at once, before the line shows), and off the platform (act())."""
+        s = self.settings
+        return rule == "bot" and bool(s["act"] and s["bot_ban"])
+
+    def _earlier(self, message: Any) -> list[tuple[str, str]]:
+        """The sender's other lines this session (not this one), oldest first, and forgets them."""
+        lines = self._recent.pop((message.platform, message.user_id), None) or ()
+        return [(i, t) for i, t in lines if i != message.id]
 
     def _action(self, message: Any, rule: str) -> tuple[str, int]:
         s = self.settings
@@ -585,6 +617,9 @@ class AutoMod:
                         time.sleep(chat_bot.PART_GAP_S)
                     moderation.say(platform, channel, part)
             elif action in moderation.POWERS.get(platform, ()):
+                sweep = action == "ban" and self.sweeps(rule)
+                if sweep:  # the line itself first (a ban on YouTube or Kick leaves it in chat), then the ban
+                    self._delete(platform, channel, message.id, message.text)
                 ban_id = moderation.act(platform, channel, action, user_id=message.user_id, message_id=message.id,
                                         seconds=seconds, text=message.text)
                 if action == "ban":
@@ -592,6 +627,11 @@ class AutoMod:
                     if rule == "bot":
                         places.update(self._ban_elsewhere(message))
                     self._remember_ban(message, rule, places)
+                if sweep:
+                    swept = sum(self._delete(platform, channel, i, t) for i, t in self._earlier(message))
+                    if swept:
+                        log.info("auto mod: spam bot's %d earlier line%s deleted on %s", swept,
+                                 "" if swept == 1 else "s", platform)
             else:
                 log.info("auto mod: %s on %s: %s can't %s through its API, so the line is only kept off your stream",
                          RULE_WORDS[rule], platform, platform.title(), action)
@@ -605,6 +645,24 @@ class AutoMod:
             "warn": "warned", "delete": "deleted", "ban": "banned"}.get(action, action)
         log.info("auto mod: %s on %s: %s", RULE_WORDS[rule], platform, what)  # no names, no words
         return True
+
+    def _delete(self, platform: str, channel: str, message_id: str, text: str) -> bool:
+        """Delete one line on the platform, where SprigCast can (Twitch's ban clears the banned chatter's lines
+        itself; Kick only with the sign-in allowing it). Never raises."""
+        from sprigcast.chat import moderation
+
+        if platform == "twitch" or not message_id:
+            return False
+        try:
+            if platform == "kick":
+                return moderation.kick_delete(channel, message_id)
+            if "delete" in moderation.POWERS.get(platform, ()):
+                moderation.act(platform, channel, "delete", message_id=message_id, text=text)
+                return True
+        except Exception as exc:  # noqa: BLE001  (the ban still goes ahead)
+            log.info("auto mod: a spam line on %s couldn't be deleted (%s)", platform,
+                     str(exc) if isinstance(exc, moderation.ModerationError) else type(exc).__name__)
+        return False
 
     def _ban_elsewhere(self, message: Any) -> dict[str, dict[str, str]]:
         """A spam bot's name seen on the other places' chats is banned there too (the Chat Bot's "Also Does")."""

@@ -251,6 +251,27 @@ def test_the_replies_pop_up_has_a_box_per_place_with_its_limit():
     pop.deleteLater()
 
 
+def test_kick_box_says_its_link_is_left_out(monkeypatch):
+    """(Fir, owner's build 19 log) Kick refuses a link from a bot that isn't a moderator: the pop-up says so and
+    shows what Kick gets."""
+    import re
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.chat_bot_window import RepliesDialog
+    from sprigcast.chat import moderation
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(moderation, "kick_safe",
+                        lambda text, drop: " ".join(re.sub(r"https?://\S+", "", text).split()), raising=False)
+    pop = RepliesDialog(None, {"twitch": "Join us https://discord.gg/abc"}, ["twitch", "kick"], timed=True)
+    assert not pop.kick_note.isHidden() and "Add Kick wording" in pop.kick_note.text()
+    assert "https" not in pop.previews["kick"].text() and "https" in pop.previews["twitch"].text()
+    pop.boxes["kick"].setPlainText("Join us in Discord, link in the panels")
+    assert pop.kick_note.isHidden()
+    pop.deleteLater()
+
+
 def test_commands_sit_in_groups_that_fold_and_ready_made_ones_join_them(window, monkeypatch):
     """(user 2026-12-13) "ability to organize by type and ability to minimize and maximize type along with organizing
     them in alphabetical order" and "add preset commands like 8ball, hug, love"."""

@@ -1,4 +1,6 @@
 {
+ "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Make the bot a Kick moderator to keep it.": "Kick ne laisse pas un bot qui n'est pas modérateur publier des liens, donc Kick reçoit ceci sans le lien. Faites du bot un modérateur Kick pour le garder.",
+ "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Add Kick wording, or make the bot a Kick moderator.": "Kick ne laisse pas un bot qui n'est pas modérateur publier des liens, donc Kick reçoit ceci sans le lien. Ajoutez un texte pour Kick, ou faites du bot un modérateur Kick.",
  "Paused clips save memory and graphics work. They come back when you go live or record.": "Les clips en pause économisent la mémoire et le travail graphique. Ils reviennent quand vous passez en direct ou enregistrez.",
  "Menu bar": "Barre des menus",
  "Show in the menu bar": "Afficher dans la barre des menus",

@@ -152,6 +152,7 @@ from sprigcast.core.events import (
     SwitchBlooms,
 )
 from sprigcast.core import awake
+from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
 from sprigcast.core import workers as _workers_now  # noqa: F401
@@ -283,6 +284,13 @@ MEDIA_KEY_PREFIX = "media:"  # app/hotkeys.MEDIA_PREFIX: "media:<source id>:<tog
 SHORT_CANVAS = 860  # a window this short gets Build's short look (shorter Sound strips, tighter gaps): the canvas was under ~390 px
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
+
+
+def lost_device(status: str) -> bool:
+    """A sound's status that says its device is gone: the engine's "no device named ..." / "... went away (...),
+    retrying", or a capture's "disconnected"."""
+    said = str(status or "").lower()
+    return said.startswith("no device named") or " went away (" in said or "disconnected" in said
 
 
 def measured_sizes(event) -> dict[str, tuple[int, int]]:
@@ -1746,7 +1754,9 @@ class MainWindow(QMainWindow):
         The device lists are read when their submenu opens, so opening + Add stays instant."""
         menu = self.add_source_menu
         self._add_filled_at = time.monotonic()
-        menu.clear()
+        from sprigcast.app.menu_look import clear_all
+
+        clear_all(menu)  # its old submenus too (13 more stayed alive on every press: Mike's E2 PC, build 19)
         if systems.is_mac():  # screens listed on a worker now, not when the Display capture card opens (row 189)
             from sprigcast.sources import mac_screen
 
@@ -5156,6 +5166,7 @@ class MainWindow(QMainWindow):
                 if self._start_sizes:
                     self._place_new_sources(event.sizes)
                 self._say_share_question(event.statuses)
+                self._say_lost_sounds(event.statuses)
                 self._say_sound_notes()
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
@@ -8572,6 +8583,38 @@ class MainWindow(QMainWindow):
             # answered or canceled: the note goes with the question (it stayed its full 20 s, 0.6 test build 10)
             self.saved_note.let_go("Your desktop is asking which screen to share")
         self._share_asked = asking
+
+    def _say_lost_sounds(self, statuses: dict) -> None:
+        """A mic or desktop sound that was working and whose device went away: a note says so, and another when
+        it's back. Mikedog151's mic was gone 2 min 50 s mid-stream (build 19, a USB hiccup) and only the Build
+        list's tag said so."""
+        from sprigcast.core.scene import AUDIO_DEVICE_KINDS
+
+        working = getattr(self, "_sounds_working", set())
+        gone = getattr(self, "_sounds_gone", {})
+        now_working, now_gone = set(), {}
+        for config in self.collection.sources:
+            if config.kind not in AUDIO_DEVICE_KINDS or config.id not in statuses:
+                continue
+            status = str(statuses.get(config.id) or "")
+            if status.startswith("capturing"):
+                now_working.add(config.id)
+            elif lost_device(status) and (config.id in working or config.id in gone):
+                now_gone[config.id] = gone.get(config.id, time.monotonic())
+        for sid in now_gone.keys() - gone.keys():
+            name = self.collection.source(sid).name
+            log.warning("sound %s: its device went away (%s); SprigCast takes it back as soon as it returns", sid,
+                        statuses.get(sid))
+            self._saved_note(tr("{name} is gone", name=name), kind="warn", ms=20000, detail=tr(
+                "Its device went away (unplugged, or its USB connection dropped). SprigCast picks it up again as "
+                "soon as this {machine} sees it.", machine=systems.MACHINE))
+        for sid in gone.keys() & now_working:
+            away = time.monotonic() - gone[sid]
+            log.info("sound %s: its device is back after %.0f s", sid, away)
+            self._saved_note(tr("{name} is back", name=self.collection.source(sid).name),
+                             detail=tr("It was gone for {seconds} s.", seconds=f"{away:.0f}"), kind="info", ms=8000)
+        self._sounds_working = (working | now_working) - now_gone.keys()
+        self._sounds_gone = {sid: t for sid, t in now_gone.items() if sid not in now_working}
 
     def _start_size_of(self, source_id: str, size):
         """The size a new source is placed by. A picture is placed by its file's own size, read from the file:
@@ -12970,6 +13013,7 @@ class MainWindow(QMainWindow):
         theme.keep_own_look()  # (a desktop's font settings can arrive before the window: Ubuntu's GNOME, Lichen)
         if not getattr(self, "_privacy_set", False):
             self._privacy_set = True
+            screen_power.install(int(self.winId()))  # Windows: when the screens turn off or on (stall lines)
             from sprigcast.app.card import name_icon_buttons
 
             QTimer.singleShot(0, self, lambda: name_icon_buttons(self))  # icon buttons heard by screen readers
@@ -13061,6 +13105,10 @@ class MainWindow(QMainWindow):
             out.update(live=True,
                        stream_frames=max(0, now["sent"] - before.get("sent", now["sent"])),
                        stream_dropped=max(0, now["dropped"] - before.get("dropped", now["dropped"])),
+                       # Seconds of picture waiting to be sent: the connection, not the encoder (Mikedog151's 4 s
+                       # backlog read "the connection or the encoder", build 19)
+                       stream_backlog=max((float(st.backlog_seconds()) for st in streamers
+                                           if callable(getattr(st, "backlog_seconds", None))), default=0.0),
                        # Only a place that was live once is reconnecting: the first connect said "Struggling (the
                        # stream is reconnecting)" 0.5 s before it finished, with no reconnect all run (Mac, V1 build 6).
                        reconnecting=any(not getattr(st, "connected", True)
@@ -13111,7 +13159,8 @@ class MainWindow(QMainWindow):
         word, cause = judge.feed(Second(fps=float(event.fps), target=float(target), late=late,
                                         render_ms=float(event.render_ms),
                                         gpu=float(gpu) if isinstance(gpu, (int, float)) else None,
-                                        cpu=100 * cpu if cpu is not None else None, **output))
+                                        cpu=100 * cpu if cpu is not None else None,
+                                        screens=screen_power.changed_within(screen_power.NEAR_S), **output))
         if word != getattr(self, "_render_word", "Smooth"):
             log.info("status word: %s%s", word, f" ({cause})" if cause else "")
         colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)

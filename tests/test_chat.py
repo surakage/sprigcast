@@ -589,7 +589,8 @@ def test_kick_sign_in_asks_for_chat_and_moderation_only_once_chosen(app, monkeyp
     QSettings().setValue(service_signin.KICK_POWERS, False)
     assert service_signin.kick_scopes() == service_signin.KICK_SCOPES
     QSettings().setValue(service_signin.KICK_POWERS, True)
-    assert service_signin.kick_scopes().split()[-2:] == ["chat:write", "moderation:ban"]
+    assert service_signin.kick_scopes().split()[-3:] == [
+        "chat:write", "moderation:ban", "moderation:chat_message:manage"]
     service_signin._powers_refused("kick")  # that sign-in didn't finish: the next asks for the usual only
     assert service_signin.kick_scopes() == service_signin.KICK_SCOPES
 

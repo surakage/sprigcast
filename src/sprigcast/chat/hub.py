@@ -149,7 +149,10 @@ class ChatHub(QObject):
         if message.kind == follows.KIND:
             self.activity.emit(message)
             return
-        automod.one().check(message)  # Auto Mod: a matched line stays off your stream; acting goes to a worker
+        mod = automod.one()
+        rule = mod.check(message)  # Auto Mod: a matched line stays off your stream; acting goes to a worker
+        if rule and message.user_id and mod.sweeps(rule):  # a spam bot: its earlier lines go too, before this shows
+            self._cleared(message.platform, message.user_id)
         if EXTRA.enabled:  # 7TV, BetterTTV and FrankerFaceZ words become pictures
             self._extra(message.platform)
             EXTRA.apply(message)
