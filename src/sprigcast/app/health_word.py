@@ -66,6 +66,7 @@ class Second:
     record_start: bool = False  # one of the recording's first START_S seconds (its encoder is starting)
     gpu: float | None = None  # the graphics card's use in % (the meter), None when it can't be read
     cpu: float | None = None  # the whole PC's CPU use in % that second, None when it can't be read
+    screens: bool = False  # the screens turned on or off around this second (core/screens.py)
 
 
 def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
@@ -139,7 +140,12 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
         used = [s.gpu for s in seconds if s.gpu is not None]
         cpus = [s.cpu for s in seconds if s.cpu is not None]
         cpu = sum(cpus) / len(cpus) if cpus else 0.0
-        if cpu >= BUSY_CPU:
+        if any(s.screens for s in seconds):
+            # Windows waking the monitors holds the drawing ~750 ms (owner's PC, build 19): that, not a busy card
+            from sprigcast.core import screens
+
+            causes.append((1, f"{late} frames drawn late in the last {span}, while {screens.waking_words()}"))
+        elif cpu >= BUSY_CPU:
             # The CPU was full: the drawing thread waited for its turn, not on the graphics card. An E2-7110 at
             # 95-100% said "waited on the graphics card while it was only 3% used" all stream (report 2026-12-13).
             causes.append((1, f"{late} frames drawn late in the last {span}, with the CPU {cpu:.0f}% busy"))
