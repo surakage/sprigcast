@@ -75,6 +75,7 @@ class LinkWatch:
         self._fails: dict[tuple[str, int], int] = {}
         self._rest: dict[tuple[str, int], tuple[float, float]] = {}  # server -> (not asked before, next wait)
         self._steady: dict[tuple[str, int], float] = {}  # server -> answering without a miss since
+        self._rest_wait = threading.Event()  # never set: the watch's pause between rounds
         self.enabled = True  # the tests switch the shared one off: they make streams to servers that don't exist
 
     def add(self, link) -> None:
@@ -90,7 +91,9 @@ class LinkWatch:
     def _run(self) -> None:
         idle = 0
         while idle < 3:  # ends by itself a little after the last stream has gone
-            time.sleep(PROBE_S)
+            # (Mike, build 20) a wait, not time.sleep: a sleep is C code with no frame of its own, so the stall
+            # watch saw this thread "at link_watch.py _run" and named it busy in every "everything waited" line
+            self._rest_wait.wait(PROBE_S)
             with self._lock:
                 links = list(self._links)
             idle = 0 if links else idle + 1

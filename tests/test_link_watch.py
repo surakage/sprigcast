@@ -97,3 +97,22 @@ def test_servers_and_answers():
     listener.close()
     assert answers(("127.0.0.1", port), timeout=2) is True  # refused: the PC is reachable, that is an answer
     assert answers(("no-such-host.invalid", 1935), timeout=2) is False  # the name no longer resolves
+
+
+def test_the_watch_resting_between_rounds_is_not_named_busy():
+    """(Mike, build 20) a time.sleep has no frame, so the stall watch named this thread busy in every stall line."""
+    import time as _time
+
+    from sprigcast.core.pacing import busy_stacks
+
+    class Link:
+        connected, bytes_out, _url, name = True, 0, "rtmp://live.example/app/key", "Twitch"
+
+        def link_lost(self, reason):
+            pass
+
+    watch = LinkWatch(ask=lambda server: True)
+    link = Link()
+    watch.add(link)
+    _time.sleep(0.3)
+    assert "sprigcast-link-watch" not in busy_stacks()

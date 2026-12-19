@@ -530,6 +530,10 @@ def run() -> None:
     priority.apply()  # stay smooth next to games: CPU priority from Settings, GPU work scheduled first
     from sprigcast.plugins import ensure_example, load_plugins
 
+    from sprigcast.core import pacing as _pacing
+
+    # (Mike, build 20) 24 s went between the app and its garden on a 4 GB PC with nothing to say where
+    loading = _pacing.watch_slow_step("loading plugins and the garden")
     apply_theme(app)
     from sprigcast.app import wheel_guard
 
@@ -572,6 +576,7 @@ def run() -> None:
         from sprigcast.app import message as msgbox
 
         stop_starting()
+        loading()
         msgbox.critical(None, tr("SprigCast"), tr("Could not load scenes:\n{exc}", exc=exc))
         sys.exit(1)
 
@@ -605,8 +610,7 @@ def run() -> None:
     except OSError as exc:
         logging.warning("could not save the path: %s", exc)
     garden_at = time.perf_counter() - began
-    from sprigcast.core import pacing as _pacing
-
+    loading()
     made = _pacing.watch_slow_step("making the window")  # says where it is if this takes over 5 s
     try:
         window = MainWindow(collection, scenes_path, plugins_dir, shelf=shelf)
