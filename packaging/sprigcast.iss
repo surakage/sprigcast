@@ -29,6 +29,10 @@ UsePreviousPrivileges=yes
 OutputBaseFilename=SprigCast-Setup-{#AppVersion}
 SetupIconFile={#BuildDir}\sprigcast.ico
 UninstallDisplayIcon={app}\sprigcast.ico
+; Each install writes a fresh uninstall log instead of adding to the old one (Inno's default appends: one PC's
+; unins000.dat had reached 61 MB naming SprigCast.exe 134 times, Dew 2026-12-19). Nothing is lost: [UninstallDelete]
+; removes {app}\python and {app}\previous whole, and the desktop shortcut by name, so what older installs left goes too.
+UninstallLogMode=overwrite
 Compression=lzma2/max
 SolidCompression=yes
 ; Dark all the way through, in the app's Night Canopy colours, with no white page or divider lines.
@@ -138,6 +142,8 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/f /im SprigCastCaptions.exe"; Flag
 Type: filesandordirs; Name: "{app}\python"
 ; The version an update replaced, kept for going back in one click (KeepPreviousVersion below)
 Type: filesandordirs; Name: "{app}\previous"
+; A desktop shortcut an earlier install made, when this one was set up without it (the fresh log doesn't list it)
+Type: files; Name: "{autodesktop}\SprigCast.lnk"
 Type: dirifempty; Name: "{app}"
 
 [Code]
