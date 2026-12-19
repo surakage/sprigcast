@@ -42,6 +42,21 @@ def test_behind_while_the_network_waits_little_keeps_the_bitrate():
     assert machine_words("the PC was too busy to send, not the network") in line and "0:00:02" in line and "Optimize" in line
 
 
+def test_dropped_frames_and_a_busy_pc_get_one_verdict():
+    """Mike, build 21: "this stream had network trouble: 92 frames dropped ...; fell behind because the PC was too
+    busy to send, not the network". Frames dropped (a 5 s stall): the busy moments are named as other times."""
+    from sprigcast.app.optimize import network_trouble
+    from types import SimpleNamespace
+
+    ap = Autopilot(4000)
+    for t in range(1, 5):
+        ap.update(t, 2.0, sending=0.01)
+    st = SimpleNamespace(name="Twitch", frames=68941, dropped=92, reconnects=0, autopilot=ap)
+    line = network_trouble([st], started=0.0)[0]
+    assert "92 frames dropped" in line and "not the network" not in line
+    assert machine_words("at other times it fell behind because the PC was too busy to send") in line
+
+
 def test_the_busy_pc_hold_needs_the_whole_pc_busy(monkeypatch):
     """A stalled upload on a quiet PC adds no sending time until its write returns: only a busy PC holds."""
     from sprigcast.output import autopilot
