@@ -216,27 +216,22 @@ class MediaDialog(CardDialog):
         for value in dict(PLAYS):
             self.plays.chip(value).clicked.connect(lambda _=False, v=value: self.plays_note.setText(tr(PLAYS_NOTES[v])))
             self.plays.chip(value).clicked.connect(self._fit_to_file)
-        fade = fade_seconds(s) if "fade_s" in settings or s.get("path") else NEW_FADE_S
-        self.fade = QSlider(Qt.Orientation.Horizontal)
-        self.fade.setRange(0, int(FADE_MAX_S * 10))  # tenths of a second
-        self.fade.setPageStep(5)
-        self.fade.setValue(round(fade * 10))
-        self.fade.setFixedWidth(150)
-        self.fade.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.fade_note = QLabel()
-        self.fade_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.fade_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: {theme.FIELD};"
-                                     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 2px 8px;")
-        self.fade_note.setMinimumWidth(_Metrics(self.fade_note.font()).horizontalAdvance(tr("10.0 s")) + 26)
-        self.fade.valueChanged.connect(self._show_fade)
-        self._show_fade()
+        # (user 2026-12-19 "fade in and out should be numerical value and should be separate") two number boxes on
+        # one line, Fade In and Fade Out, each typed or stepped in tenths of a second (0 = none)
+        new = not ({"fade_s", "fade_in_s", "fade_out_s"} & set(settings)) and not s.get("path")
+        self.fade_in = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "in"), "Fade In")
+        self.fade_out = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "out"), "Fade Out")
         fade_box = QWidget()
         fade_box.setStyleSheet("background: transparent;")
         fade_line = QHBoxLayout(fade_box)
         fade_line.setContentsMargins(0, 0, 0, 0)
         fade_line.setSpacing(10)
-        fade_line.addWidget(self.fade)
-        fade_line.addWidget(self.fade_note)
+        fade_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)  # the whole row
+        fade_line.addWidget(_name(tt("Fade In")))
+        fade_line.addWidget(self.fade_in)
+        fade_line.addStretch(1)
+        fade_line.addWidget(_name(tt("Fade Out")))
+        fade_line.addWidget(self.fade_out)
         self.key = None
         if hotkey is not None:  # the Play / Pause key, right here (the Hotkeys page has the same one)
             from PySide6.QtGui import QKeySequence
@@ -255,7 +250,7 @@ class MediaDialog(CardDialog):
         # (mockup 48) the switches first, name left and switch right; each set of choices under its name
         rows = (("plays", "Plays", self.plays), ("plays_note", "", self.plays_note), ("plays_on", "Plays In", self.plays_on),
                 ("loop", "Loop", self.loop),
-                ("fade", "Fade In and Out", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
+                ("fade", "", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
                 ("play_on_start", "Play at launch", self.on_start),
                                   ("hw_decode", "Use graphics card", self.hw),
                                   ("shown", "When shown", self.shown), ("ends", "When it ends", self.ends),
@@ -700,9 +695,37 @@ class MediaDialog(CardDialog):
             action.toggled.connect(save)
         placed.triggered.connect(clear)
 
-    def _show_fade(self) -> None:
-        tenths = self.fade.value()
-        self.fade_note.setText(tr("{value} s", value=format(tenths / 10, ".1f")) if tenths else tr("Off"))
+    def _fade_box(self, seconds: float, name: str):
+        """A fade's number box: 0 to FADE_MAX_S seconds in tenths, typed or stepped with the wheel/arrow keys, the
+        number off the box's edge, as wide as its longest value ("10.0 s")."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox
+
+        box = QDoubleSpinBox()
+        box.setObjectName("fadeBox")
+        box.setRange(0.0, FADE_MAX_S)
+        box.setDecimals(1)
+        box.setSingleStep(0.1)
+        box.setSuffix(tr(" s"))
+        box.setValue(round(seconds, 1))
+        box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        box.setAccessibleName(tt(name))
+        box.setToolTip(tr("Seconds, 0 for none. Type a number or scroll on it."))
+        box.setStyleSheet(
+            f"QDoubleSpinBox#fadeBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 10px; padding: 4px 0px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
+            f"QDoubleSpinBox#fadeBox:focus {{ border-color: {theme.ACCENT}; }}"
+            "QDoubleSpinBox#fadeBox::up-button, QDoubleSpinBox#fadeBox::down-button { subcontrol-origin: margin;"
+            " width: 0px; height: 0px; border: none; }")  # (as Delay's: no arrows, the number keeps the room)
+        box.lineEdit().setTextMargins(10, 0, 10, 0)
+        box.lineEdit().setStyleSheet("background: transparent; border: none; padding: 0;")
+        from PySide6.QtGui import QFont
+
+        bold = QFont(box.font())
+        bold.setWeight(QFont.Weight.Bold)
+        box.setFixedWidth(_Metrics(bold).horizontalAdvance(tr("10.0 s")) + 2 * 10 + 6)
+        box.setMinimumHeight(30)
+        box.setCursor(Qt.CursorShape.IBeamCursor)
+        return box
 
     def key_combo(self) -> str | None:
         """The Play / Pause key as hotkeys write it ("" for none), or None when the card has no key box."""
@@ -727,7 +750,9 @@ class MediaDialog(CardDialog):
         if sound:  # plays, not play_on_start (kept in step for older builds reading the same garden)
             plays = str(self.plays.value())
             return {**self._values(), "plays": plays, "play_on_start": plays == "open",
-                    "fade_s": self.fade.value() / 10, **self._blooms_value(), **self._playlist_values()}
+                    "fade_in_s": self.fade_in.value(), "fade_out_s": self.fade_out.value(),
+                    # the longer one as fade_s too, for an older build reading the same garden
+                    "fade_s": max(self.fade_in.value(), self.fade_out.value()), **self._blooms_value(), **self._playlist_values()}
         return self._values()
 
     def _blooms_value(self) -> dict[str, Any]:

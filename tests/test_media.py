@@ -1105,3 +1105,15 @@ def test_without_a_fade_pause_is_straight_away(tmp_path):
         assert source.state == "paused" and source.gain == 1.0
     finally:
         source.stop()
+
+
+def test_fade_in_and_fade_out_are_separate():
+    """(user 2026-12-19) "fade in and out should be numerical value and should be separate"."""
+    from sprigcast.sources.media import fade_seconds
+
+    s = {"fade_in_s": 0.5, "fade_out_s": 4.0}
+    assert fade_seconds(s, "in") == 0.5 and fade_seconds(s, "out") == 4.0 and fade_seconds(s) == 4.0
+    old = {"fade_s": 2.0}  # saved before the two: one fade both ways
+    assert fade_seconds(old, "in") == 2.0 and fade_seconds(old, "out") == 2.0
+    assert fade_seconds({"fade_in_s": 0, "fade_s": 3.0}, "in") == 0.0  # its own 0 wins over the old one
+    assert fade_seconds({"fade_out_s": 99}, "out") == 10.0

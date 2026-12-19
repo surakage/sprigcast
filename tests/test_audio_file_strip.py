@@ -56,10 +56,14 @@ def test_the_card_saves_plays_fade_and_its_key():
     assert old.values()["fade_s"] == 0.0  # and gets no fade it didn't have
     assert old.key_combo() == "F8"
     old.plays.chip("hand").click()
-    old.fade.setValue(15)
+    old.fade_in.setValue(1.5)
+    old.fade_out.setValue(3.0)  # (user 2026-12-19) each its own number
     values = old.values()
-    assert values["plays"] == "hand" and not values["play_on_start"] and values["fade_s"] == 1.5
+    assert values["plays"] == "hand" and not values["play_on_start"]
+    assert values["fade_in_s"] == 1.5 and values["fade_out_s"] == 3.0 and values["fade_s"] == 3.0
     new = MediaDialog("Song", {}, only="sound")
-    assert new.values()["fade_s"] == 0.5 and new.key_combo() is None
+    assert new.values()["fade_in_s"] == 0.5 and new.values()["fade_out_s"] == 0.5 and new.key_combo() is None
+    both = MediaDialog("Song", {"path": "song.mp3", "fade_s": 2.0}, only="sound")  # an older single fade: both
+    assert both.fade_in.value() == 2.0 and both.fade_out.value() == 2.0
     video = MediaDialog("Clip", {"path": "clip.mp4"})
     assert "plays" not in video.values()
