@@ -13836,8 +13836,8 @@ class MainWindow(QMainWindow):
             return
         if not why:
             return
-        log.info("light reminder: this PC has %s and no light settings yet", ", ".join(why))
-        self._saved_note(tr("This PC runs smoother with lighter settings"), detail="Optimize sets them in a minute",
+        log.info("light reminder: this %s has %s and no light settings yet", systems.MACHINE, ", ".join(why))
+        self._saved_note(tr("This {machine} runs smoother with lighter settings", machine=systems.MACHINE), detail="Optimize sets them in a minute",
                          link="Optimize", on_click=lambda: self.open_optimizer(), kind="warn", ms=30000)
 
     def take_tour(self) -> None:

@@ -445,3 +445,21 @@ def test_silence_hint_names_the_console_only_for_a_capture_cards_sound():
 
     assert _card_sound("Digital Audio Interface (fifine Audio Capture)")
     assert not _card_sound("Microphone (fifine Microphone)") and not _card_sound(None)
+
+
+def test_a_held_back_mixer_keeps_the_sound_as_long_as_the_picture(player_lib, monkeypatch):  # noqa: F811
+    """Held back 1.5 s (a busy PC), the clocked mixer used to skip those blocks: pictures are numbered by the clock,
+    so all the sound after it came earlier than its picture for the rest of the stream (Mikedog151's VOD, build 19:
+    "the sound is ahead of the video ... most noticeable at the end"). That time now goes out as silence."""
+    monkeypatch.setenv("SPRIGCAST_MIXER_HOLD_MS", "1500")
+    m = sprigcore.SoundMixer(clocked=True)
+    try:
+        start_at = time.monotonic()
+        m.wait(-1, 1000)
+        time.sleep(2.5)
+        ticks = m.wait(-1, 1000)
+        elapsed = time.monotonic() - start_at
+        expected = elapsed * 48000 / BLOCK
+        assert ticks == pytest.approx(expected, abs=0.25 * 48000 / BLOCK)  # within 250 ms; skipping lost 1.5 s
+    finally:
+        m.close()

@@ -19,6 +19,8 @@ import logging
 import sys
 import threading
 
+from sprigcast.core import systems
+
 log = logging.getLogger(__name__)
 
 WAIT_S = 1.5  # how long a call may hold its caller (the window's thread, at start)
@@ -84,7 +86,7 @@ def ask(what: str, call, wait_s: float | None = None):
                     none_here = type(exc).__name__ == "NoKeyringError"
                     log.log(logging.INFO if none_here else logging.WARNING,
                             "password store: %s (%s). Stream keys and sign-ins can't be read or saved until %s",
-                            _off, what, "this PC has one (GNOME Keyring or KWallet)" if none_here else
+                            _off, what, f"this {systems.MACHINE} has one (GNOME Keyring or KWallet)" if none_here else
                             "SprigCast starts again with the store unlocked")
 
     thread = threading.Thread(target=work, name="sprigcast-password-store", daemon=True)

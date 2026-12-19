@@ -306,9 +306,9 @@ size_t spare_bytes_cap() {
         if (on) {
             char text[200];
             std::snprintf(text, sizeof text,
-                          "media: this PC has %.1f GB of memory, so the engine keeps less in hand (spare pictures, "
+                          "media: this %s has %.1f GB of memory, so the engine keeps less in hand (spare pictures, "
                           "pictures decoded ahead, a held-back camera at most 64 MB)",
-                          static_cast<double>(sc::memory_total()) / (1024.0 * 1024.0 * 1024.0));
+                          sc::machine_word(), static_cast<double>(sc::memory_total()) / (1024.0 * 1024.0 * 1024.0));
             sc::log_line(SC_LOG_INFO, text);
         }
         return on;
