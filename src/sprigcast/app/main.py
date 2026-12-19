@@ -479,6 +479,12 @@ def run() -> None:
         from sprigcast.app.starting import show_starting
 
         starting = show_starting(brand_mark())
+    from sprigcast.app import warm_files
+
+    # The parts loaded later, read ahead off the window's thread (virus scans, cold disks: app/warm_files.py). Started
+    # before the garden and the window, not after: on a 4 GB PC most of the 45 s they took was the window's thread
+    # waiting on the disk for files it imports (Mike, build 20: find_spec/_path_stat under MainWindow.__init__).
+    warm_files.start()
     shown: list = []  # the window, once it exists (a second launch before then just waits)
     server = single_instance.listen(lambda: shown and single_instance.bring_forward(shown[0]), app)
     from sprigcast.app import control_server
@@ -530,6 +536,10 @@ def run() -> None:
     priority.apply()  # stay smooth next to games: CPU priority from Settings, GPU work scheduled first
     from sprigcast.plugins import ensure_example, load_plugins
 
+    from sprigcast.core import pacing as _pacing
+
+    # (Mike, build 20) 24 s went between the app and its garden on a 4 GB PC with nothing to say where
+    loading = _pacing.watch_slow_step("loading plugins and the garden")
     apply_theme(app)
     from sprigcast.app import wheel_guard
 
@@ -572,6 +582,7 @@ def run() -> None:
         from sprigcast.app import message as msgbox
 
         stop_starting()
+        loading()
         msgbox.critical(None, tr("SprigCast"), tr("Could not load scenes:\n{exc}", exc=exc))
         sys.exit(1)
 
@@ -605,8 +616,7 @@ def run() -> None:
     except OSError as exc:
         logging.warning("could not save the path: %s", exc)
     garden_at = time.perf_counter() - began
-    from sprigcast.core import pacing as _pacing
-
+    loading()
     made = _pacing.watch_slow_step("making the window")  # says where it is if this takes over 5 s
     try:
         window = MainWindow(collection, scenes_path, plugins_dir, shelf=shelf)
@@ -637,12 +647,9 @@ def run() -> None:
     if safe:
         window.setWindowTitle(tr("{value} (safe mode)", value=window.windowTitle()))
     autostart.refresh()
-    from sprigcast.app import warm_files
-
     from sprigcast.core import watchdog
 
     watchdog.start()  # a helper past a safe memory limit restarts on its own (upgrade list S2)
-    warm_files.start()  # the parts loaded later, read ahead off the window's thread (virus scans, app/warm_files.py)
     # Said each start: the tester's PC took close to a minute and nothing told where (2026-11-22)
     logging.info("start-up: window up after %.1f s (app made at %.1f s, garden loaded at %.1f s, window made at "
                  "%.1f s)%s", time.perf_counter() - began, app_at, garden_at, window_at, since_launch())

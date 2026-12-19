@@ -1,4 +1,4 @@
-"""Read SprigCast's own code files once in the background, just after the window shows.
+"""Read SprigCast's own code files once in the background, from early in start-up.
 
 Parts of the window are loaded the first time they're used (pop-outs, the status word...). Right after an install
 the first read of each file waited on the PC's virus scanner while the window stood still: 4.3 s at reopen_projectors
@@ -21,7 +21,11 @@ log = logging.getLogger(__name__)
 CHUNK = 1 << 20
 FIRST = ("app", "store", "output", "sources")  # where the parts loaded later live, read first
 # Loaded within seconds of the window showing, and seen waiting on the scanner there: read before anything else.
-SOONEST = ("app/projector", "app/health_word", "app/garden_check", "app/stats_panel")
+# (Mike, build 20) read ahead from before the garden loads now: the window's own file, and the ones it imports as it is
+# made that waited on a cold disk there (zoom_control, keys, updates, chat_bot, menu_look, chat_panel, stinger).
+WINDOW = ("app/main_window", "app/zoom_control", "app/keys", "app/updates", "core/update", "app/chat_bot",
+          "app/menu_look", "app/chat_panel", "render/stinger", "app/transitions_panel")
+SOONEST = (*WINDOW, "app/projector", "app/health_word", "app/garden_check", "app/stats_panel")
 # Other packages SprigCast loads within seconds, read right after SOONEST: the chat card's first sample picture
 # imported PIL's ImageOps on the window's thread and the window stood still 6.8 s, 15 s after start (PC, 0.6 build
 # 5, Dew: "loading main > ImageOps > ImagePalette").

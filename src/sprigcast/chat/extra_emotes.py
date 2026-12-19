@@ -188,6 +188,9 @@ class ExtraEmotes:
         self._rooms: dict[str, str] = {}  # platform -> the room its messages are marked from
         self._again: dict[tuple[str, str], float] = {}
         self._loading: set[tuple[str, str]] = set()
+        # (Mike, build 20) each list as last read, for FRESH_S: a chat asked for before its channel was known and
+        # again a second later read the lists for everyone twice ("111 extra emotes" at 00:19:40 and :41)
+        self._read: dict[str, tuple[float, dict[str, Emote]]] = {}  # address -> (read until, its emotes)
         self.enabled = True
 
     def want(self, platform: str, room: str = "", wait: bool = False) -> None:
@@ -207,10 +210,17 @@ class ExtraEmotes:
         found: dict[str, Emote] = {}
         failed = []
         for what, parse, url in lists_for(*chat):
+            with self._lock:
+                kept = self._read.get(url)
+            if kept is not None and self._clock() < kept[0]:
+                found.update(kept[1])
+                continue
             try:
                 data = self._fetch(url)
-                if data is not None:
-                    found.update(parse(data))
+                got = parse(data) if data is not None else {}
+                found.update(got)
+                with self._lock:
+                    self._read[url] = (self._clock() + FRESH_S, got)
             except Exception as exc:  # noqa: BLE001 (unreachable, or an answer in another shape: the rest still count)
                 failed.append(f"{what} ({type(exc).__name__})")
         if len(found) > MOST:
