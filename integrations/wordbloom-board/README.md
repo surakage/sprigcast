@@ -21,9 +21,23 @@ SprigCast is open source, so it can't hold a secret, and anyone could call the W
 - every word must be spelled from the round's letters and be in the game's own word list
   (`src/sprigcast/store/assets/word_bloom/words.txt.gz`, bundled into the Worker as it is);
 - the score is worked out again with the game's rule: a Leaf per letter, the bloom word (all the letters) double;
-- the level must have that many letters (5 at first, up to 8), at most 40 words a viewer;
-- a round needs **3 players or more** who found something;
-- one round per channel every 20 seconds, and 20 calls a minute per address.
+- the level must have that many letters (5 at first, up to 8);
+- a round needs **3 players or more** who found something, and can't have more finds than a real level
+  (16 different words at most, a word shared by 3 viewers at most, 24 viewers who found something at most);
+- one round per channel every 20 seconds, and 10 rounds or hides a minute per address.
+
+## Cost and leaks
+
+The account is on Cloudflare's **free plan**, which never bills: past a daily limit, calls just fail until the next
+day. The limits that matter are shared with the other Workers (the website included): 100,000 Worker calls a day,
+and D1's 100,000 writes a day. So the Worker keeps both small, also against someone calling it on purpose:
+
+- a body over 64 KB is refused before it's read;
+- the top list is one D1 read a minute per data center, whatever `n` is asked;
+- a round writes one row for the channel and only the viewers who beat their own best;
+- a made-up round is refused before any write (see above), and one address can send 10 a minute.
+
+Nothing grows in memory: the word list is read once per Worker start and nothing else is kept between calls.
 
 It keeps only a viewer's platform id, shown name, best score and when, plus each channel's last round time. No chat,
 no IPs (the IP is read only for the rate limit). Cost: free (Workers free plan; D1 free tier is 5 million reads

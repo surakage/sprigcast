@@ -19,6 +19,7 @@ import WORDS_GZ from "../../src/sprigcast/store/assets/word_bloom/words.txt.gz";
 import { ROUND_GAP_MS, checkRound, wordSet } from "./board.js";
 
 const TOP_SECONDS = 60;
+const TOP_MOST = 100;
 const MAX_BODY = 64 * 1024;
 const KEY = /^(twitch|youtube|kick):[A-Za-z0-9_-]{1,64}$/;
 const CORS = { "access-control-allow-origin": "*" };
@@ -39,6 +40,9 @@ function json(body, status = 200, more = {}) {
 }
 
 async function readJson(request) {
+  // Refuse a big body before reading it, so nobody can make the Worker read megabytes.
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > MAX_BODY) return null;
   const text = await request.text();
   if (text.length > MAX_BODY) return null;
   try {
@@ -73,20 +77,23 @@ async function round(request, env) {
   return json({ ok: true, counted: result.players.length });
 }
 
+// One copy of the top 100 for every n, so asking with different n can't make the Worker read D1 more often.
 async function top(url, env, ctx) {
-  const n = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("n") || "50", 10) || 50));
+  const n = Math.min(TOP_MOST, Math.max(1, Number.parseInt(url.searchParams.get("n") || "50", 10) || 50));
   const cache = caches.default;
-  const key = new Request(`${url.origin}/wordbloom/top?n=${n}`);
+  const key = new Request(`${url.origin}/wordbloom/top`);
+  let rows = null;
   const hit = await cache.match(key);
-  if (hit) return hit;
-  const { results } = await env.DB.prepare(
-    "SELECT name, place, score, at FROM best WHERE hidden = 0 ORDER BY score DESC, at ASC LIMIT ?1",
-  )
-    .bind(n)
-    .all();
-  const response = json(results, 200, { "cache-control": `public, max-age=${TOP_SECONDS}` });
-  ctx.waitUntil(cache.put(key, response.clone()));
-  return response;
+  if (hit) rows = await hit.json();
+  else {
+    ({ results: rows } = await env.DB.prepare(
+      "SELECT name, place, score, at FROM best WHERE hidden = 0 ORDER BY score DESC, at ASC LIMIT ?1",
+    )
+      .bind(TOP_MOST)
+      .all());
+    ctx.waitUntil(cache.put(key, json(rows, 200, { "cache-control": `public, max-age=${TOP_SECONDS}` })));
+  }
+  return json(rows.slice(0, n), 200, { "cache-control": `public, max-age=${TOP_SECONDS}` });
 }
 
 async function hide(request, env) {
