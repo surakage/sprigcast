@@ -30,6 +30,15 @@ MEDIA_SOURCES = ("base.cpp", "ffmpeg.cpp", "media.cpp", "writer.cpp", "mixer.cpp
                  "memory_cap.cpp")  # the PC's memory (memory_cap.h)
 
 
+def build_media_lib(out, compiler: str = "g++") -> None:
+    """The engine's media parts as one library at out. Linux CI builds it once before the tests
+    (python tests/test_native_media.py <path>, .github/workflows/linux.yml) instead of once per test group."""
+    subprocess.run([compiler, "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
+                    f"-I{CORE / 'include'}", f"-I{ROOT / 'native' / 'third_party' / 'ffmpeg' / 'include'}",
+                    "-o", str(out), *(str(CORE / "src" / name) for name in MEDIA_SOURCES),
+                    "-ldl", "-pthread"], check=True)
+
+
 @pytest.fixture(scope="session")
 def player_lib(tmp_path_factory):
     """Makes sure sprigcore can reach a media player, building one on Linux."""
@@ -38,10 +47,7 @@ def player_lib(tmp_path_factory):
         if compiler is None:
             pytest.skip("no g++ to build the player with")
         out = tmp_path_factory.mktemp("sprigmedia") / "libsprigmedia.so"
-        subprocess.run([compiler, "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
-                        f"-I{CORE / 'include'}", f"-I{ROOT / 'native' / 'third_party' / 'ffmpeg' / 'include'}",
-                        "-o", str(out), *(str(CORE / "src" / name) for name in MEDIA_SOURCES),
-                        "-ldl", "-pthread"], check=True)
+        build_media_lib(out, compiler)
         os.environ["SPRIGCAST_MEDIA_LIB"] = str(out)
         sprigcore._media_lib.cache_clear()
         sprigcore.media_ready.cache_clear()
@@ -819,3 +825,7 @@ def test_a_small_pc_keeps_less_in_hand_and_plays_the_same(player_lib, files, tmp
     assert "decoded 60" in out and "ended" in out, out[-2000:]
     assert "keeps less in hand" in out, out[-2000:]
     logging.getLogger(__name__).info(out)
+
+
+if __name__ == "__main__":
+    build_media_lib(sys.argv[1])
