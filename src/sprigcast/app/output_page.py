@@ -1423,8 +1423,16 @@ class CameraTab(QWidget):
         self.allow_row = QWidget()
         self.allow_row.setLayout(allow_row)
         setup_form.addRow(tt("Allow"), self.allow_row)
-        self.setup.setToolTip(tr("Copies the camera into Program Files and registers it with Windows, which asks for "
-                              "permission once.\nIt uses no memory or CPU until an app opens it."))
+        # (Lichen, Ubuntu build 21) each system's own setup: Program Files on Windows, a camera extension on a Mac,
+        # the v4l2loopback camera module on Linux
+        import sys
+
+        how = {"win32": "Copies the camera into Program Files and registers it with Windows, which asks for "
+                        "permission once.",
+               "darwin": "Turns on SprigCast's camera extension. macOS asks you to allow it once in System "
+                         "Settings."}.get(sys.platform, "Loads the v4l2loopback camera module, which asks for your "
+                                                        "password once.")
+        self.setup.setToolTip(tr(how) + "\n" + tr("It uses no memory or CPU until an app opens it."))
         from sprigcast.app.settings_window import CardColumns
 
         self.cards = CardColumns()
