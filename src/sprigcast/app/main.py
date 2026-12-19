@@ -727,7 +727,8 @@ def run() -> None:
     QTimer.singleShot(warm_after + 1_000, lambda: warm_card_shadow(window))  # the shadow pop-ups share
     QTimer.singleShot(warm_after + 3_000, window.warm_settings)  # Settings opens faster the first time
     if warm_after != warm.WARM_AFTER_MS:
-        logging.getLogger(__name__).info("warm-up: in %d s, slowly (this PC has little memory)", warm_after // 1000)
+        logging.getLogger(__name__).info("warm-up: in %d s, slowly (this %s has little memory)", warm_after // 1000,
+                                         systems.MACHINE)
     workers.run(warm.warm_keyring, name="warm-keyring")  # now: a stream key or chat sign-in may want it soon
     QTimer.singleShot(20_000, pacing.trim_working_set_later)  # start-up's one-time pages (imports, shaders) go back
     from sprigcast.app import engine_warning

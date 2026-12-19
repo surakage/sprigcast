@@ -297,6 +297,22 @@ struct Core {
         if (device) static_cast<IUnknown *>(device)->Release();
 #endif
     }
+    // At the end: how long the picture and the sound ran. Pictures are numbered by the clock, sound by its samples:
+    // apart by more than a few frames means one of them lost time on the way (the sound mixer held back, a camera
+    // that fell behind), which a viewer hears as sound ahead of or behind the picture.
+    void say_lengths() {
+        if (audio.empty() || last_pts < 0 || fps_num < 1) return;
+        const double picture_s = static_cast<double>(last_pts + 1) * fps_den / fps_num;
+        const double sound_s = static_cast<double>(audio[0].next_pts) / RATE;
+        const double apart_ms = (picture_s - sound_s) * 1000.0;
+        char text[300];
+        std::snprintf(text, sizeof text, "writer: the picture ran %.1f s, the sound %.1f s (%s)", picture_s, sound_s,
+                      std::fabs(apart_ms) < 200.0 ? "in step"
+                      : apart_ms > 0          ? "the sound came up short: it ran ahead of the picture by the end"
+                                              : "the sound ran longer: it fell behind the picture by the end");
+        sc::log_line(std::fabs(apart_ms) < 200.0 ? SC_LOG_INFO : SC_LOG_WARNING, text);
+    }
+
     void set_failed(const std::string &why) {
         std::lock_guard<std::mutex> hold(lock);
         if (error.empty()) error = why;
@@ -2117,6 +2133,7 @@ void Core::run() {
             encode_video(nullptr);
             for (Track &t : audio) encode_sound(t, true);
         }
+        say_lengths();  // also when closed without finishing (a stream that ended: nothing takes its last packets)
         close_all(!abort.load());
     } catch (const std::exception &e) {
         set_failed(e.what());

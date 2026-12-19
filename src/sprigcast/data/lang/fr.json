@@ -2371,7 +2371,7 @@
  "Things we checked": "Ce que nous avons vérifié",
  "This PC": "Ce PC",
  "This PC can't reach the internet right now, so no place would connect.": "Ce PC n'a pas accès à internet en ce moment, aucune plateforme ne se connecterait.",
- "This PC runs smoother with lighter settings": "Ce PC tourne mieux avec des réglages légers",
+ "This {machine} runs smoother with lighter settings": "Ce {machine} tourne mieux avec des réglages légers",
  "This bloom": "Ce bloom",
  "This copy of SprigCast came without the camera. Reinstall from the latest installer.": "Cette copie de SprigCast est arrivée sans la caméra. Réinstallez avec le dernier installateur.",
  "This device was removed in SprigCast.": "Cet appareil a été retiré dans SprigCast.",
