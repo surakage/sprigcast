@@ -46,6 +46,7 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
 from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
+NAME_PX, NAME_LEAST_PX = 12, 10  # a strip's name, and as small as it goes before "…"
 STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
 STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
@@ -153,6 +154,14 @@ class _NameButton(QPushButton):
 
     rename_wanted = Signal()
     full = ""
+    px = NAME_PX
+    _sheet = None
+
+    def set_sheet(self, sheet) -> None:
+        """sheet(px) -> the button's style at that text size: a long name gets a step or two smaller first."""
+        self._sheet = sheet
+        self.px = NAME_PX
+        self.setStyleSheet(sheet(NAME_PX))
 
     def set_full(self, text: str) -> None:
         """The whole name: shown whole when it fits, else cut with "…" to the button's own room (its width less
@@ -163,7 +172,14 @@ class _NameButton(QPushButton):
     def _fit(self) -> None:
         room = (self.width() if self.width() > 0 else STRIP_W - 2 * STRIP_SIDE)
         room -= (self.iconSize().width() + 8) if not self.icon().isNull() else 0
-        metrics = QFontMetrics(_bold(self.font()))
+        # (Lichen, Ubuntu build 21: "Desktop aud…" in a short window's strip) a step or two smaller before "…"
+        px = NAME_PX
+        while px > NAME_LEAST_PX and QFontMetrics(_bold(self.font(), px)).horizontalAdvance(self.full) > room:
+            px -= 1
+        if px != self.px and self._sheet is not None:
+            self.px = px
+            self.setStyleSheet(self._sheet(px))
+        metrics = QFontMetrics(_bold(self.font(), px))
         text = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, max(1, room))
         if text != self.text():
             self.setText(text)
@@ -282,9 +298,9 @@ class Strip(QFrame):
         self.name.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name.rename_wanted.connect(self.start_rename)
         self.name.setIcon(icons.icon(_kind_icon(kind), group_colour(self.group), 14))  # coloured by its group
-        self.name.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT};"
-                                " font-weight: 600; font-size: 12px; padding: 0; text-align: center; }"
-                                f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
+        self.name.set_sheet(lambda px: f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT};"
+                            f" font-weight: 600; font-size: {px}px; padding: 0; text-align: center; }}"
+                            f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
         self.name.clicked.connect(lambda: (self.on_select or self.on_open)(self.sound_id))
         col.addWidget(self.name)
         self.tag = QLabel()
@@ -580,10 +596,10 @@ def _dot(colour: str):
     return QIcon(pix)
 
 
-def _bold(font: QFont) -> QFont:
+def _bold(font: QFont, px: int = 12) -> QFont:
     font = QFont(font)
     font.setWeight(QFont.Weight.DemiBold)
-    font.setPixelSize(12)
+    font.setPixelSize(px)
     return font
 
 
