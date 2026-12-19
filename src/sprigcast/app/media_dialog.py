@@ -144,6 +144,7 @@ class MediaDialog(CardDialog):
         2026-12-19: "add the play pause in the settings as well so you can play it from live or pause or stop it")."""
         super().__init__(title, parent, width=490)
         s = {**MediaSource.defaults, **settings}
+        self._had_plays = "plays" in settings  # a video saves plays only to wait for Play, or to stop waiting
         # + Add's Audio File and Video File leaves pick only their own kind of file (user, 2026-11-20)
         self.only = only if only in ("sound", "video") else None
         self.what = {"sound": "a sound file", "video": "a video"}.get(self.only, "a video or sound file")
@@ -761,7 +762,10 @@ class MediaDialog(CardDialog):
                     # the longer one as fade_s too, for an older build reading the same garden
                     "fade_s": max(self.fade_in.value(), self.fade_out.value()), **self._blooms_value(), **self._playlist_values()}
         shown = self.shown.value()
-        return {**self._values(), "restart_on_show": shown is not False, "plays": "hand" if shown == "hand" else "bloom"}
+        values = {**self._values(), "restart_on_show": shown is not False}
+        if shown == "hand" or self._had_plays:
+            values["plays"] = "hand" if shown == "hand" else "bloom"
+        return values
 
     def _blooms_value(self) -> dict[str, Any]:
         """Plays In as its strip saves it: the ids in list order; every bloom (or none ticked) saves none."""

@@ -14,9 +14,9 @@ from sprigcast.sources import image
 
 @pytest.fixture
 def picture(tmp_path):
-    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication
 
-    QGuiApplication.instance() or QGuiApplication([])
+    QApplication.instance() or QApplication([])
     path = tmp_path / "background.png"
     out = QImage(40, 20, QImage.Format.Format_RGBA8888)
     out.fill(QColor(10, 200, 30, 255))

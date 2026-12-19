@@ -21,7 +21,7 @@ def test_a_video_keeps_and_returns_its_settings(app):
     values = d.values()
     assert values == {"path": "C:/v/clip.webm", "loop": False, "restart_on_show": False, "clear_on_end": True,
                       "play_on_start": False, "speed": 1.5, "hw_decode": True, "volume_db": -9.0, "muted": False,
-                      "monitor": "only", "plays": "bloom"}
+                      "monitor": "only"}
     assert d.rows["shown"][1].isVisible() and not d.rows["play_on_start"][1].isVisible()
     assert d.shown.chip("hand").isVisible()  # a video can wait for Play (Maple, Mac build 21 reward clips)
     d.shown.chip("hand").click()
