@@ -1,0 +1,30 @@
+# Deploy steps: README.md in this folder.
+name = "sprigcast-wordbloom"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# slothbloom.com's DNS is on Cloudflare: this makes https://wordbloom.slothbloom.com (SprigCast sends rounds there).
+routes = [{ pattern = "wordbloom.slothbloom.com", custom_domain = true }]
+
+# The word list SprigCast ships (src/sprigcast/store/assets/word_bloom/words.txt.gz), bundled as it is, so the
+# Worker checks words against exactly the same list as the game.
+rules = [{ type = "Data", globs = ["**/*.gz"], fallthrough = true }]
+# (Top-level keys must stay above the [[...]] tables below, or TOML files them under the last table.)
+
+# One row per viewer (their best round) and one per channel (when it last sent a round). Made 2026-12-19 with
+# "npx wrangler d1 create sprigcast-wordbloom"; its tables with:
+#   npx wrangler d1 execute sprigcast-wordbloom --remote --file schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "sprigcast-wordbloom"
+database_id = "fe3a6013-2c86-45d3-8d70-d94454642fd9"
+
+# At most 20 calls a minute from one address.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "4460"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60

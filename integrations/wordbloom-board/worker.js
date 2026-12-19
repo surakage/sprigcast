@@ -1,0 +1,122 @@
+// SprigCast Word Bloom global board: https://wordbloom.slothbloom.com
+//
+// One board across every streamer's channel that never resets: each viewer's single best round (not summed).
+//
+//   POST /wordbloom/round  {channel: "twitch:<login>", level, letters, players: [{key: "twitch:<id>", name, words: [...]}]}
+//        -> {ok: true, counted: n}   (each word checked, score worked out again: board.js)
+//   GET  /wordbloom/top?n=50   -> [{name, place, score, at}]   (kept 60 s at the edge)
+//   POST /wordbloom/hide   {key, hidden?: true|false}   (a viewer's "!bloom hide"; false shows them again)
+//   GET  /v1/health        -> {ok: true}
+//
+// Light on purpose (free plan): the word list is loaded once per Worker start, a round is one D1 batch, the top
+// list is one indexed read a minute per data center. It keeps only a viewer's platform id, shown name, best score
+// and when; no chat, no IPs (the IP is read only for the rate limit).
+//
+// Anyone can call it (SprigCast is open source, so it can't hold a secret); the checks are what keeps it fair:
+// real words from the round's letters, the game's own scoring, 3 players or more, one round per channel per 20 s.
+
+import WORDS_GZ from "../../src/sprigcast/store/assets/word_bloom/words.txt.gz";
+import { ROUND_GAP_MS, checkRound, wordSet } from "./board.js";
+
+const TOP_SECONDS = 60;
+const MAX_BODY = 64 * 1024;
+const KEY = /^(twitch|youtube|kick):[A-Za-z0-9_-]{1,64}$/;
+const CORS = { "access-control-allow-origin": "*" };
+
+let wordsPromise = null;
+function words() {
+  wordsPromise ??= new Response(new Blob([WORDS_GZ]).stream().pipeThrough(new DecompressionStream("gzip")))
+    .text()
+    .then(wordSet);
+  return wordsPromise;
+}
+
+function json(body, status = 200, more = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store", ...CORS, ...more },
+  });
+}
+
+async function readJson(request) {
+  const text = await request.text();
+  if (text.length > MAX_BODY) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function round(request, env) {
+  const body = await readJson(request);
+  if (!body) return json({ error: "send JSON (at most 64 KB)" }, 400);
+  const result = checkRound(body, await words());
+  if (result.error) return json({ ok: false, error: result.error }, result.soft ? 200 : 400);
+
+  const now = Date.now();
+  // One round per channel per 20 seconds: only takes the slot if the last round is old enough.
+  const slot = await env.DB.prepare(
+    "INSERT INTO channels (channel, last) VALUES (?1, ?2) ON CONFLICT(channel) DO UPDATE SET last = ?2 WHERE last <= ?3",
+  )
+    .bind(result.channel, now, now - ROUND_GAP_MS)
+    .run();
+  if (!slot.meta.changes) return json({ ok: false, error: "one round per channel every 20 seconds" }, 429);
+
+  // Keep each viewer's best: a better round replaces score, name and when; a lower one changes nothing.
+  const upsert = env.DB.prepare(
+    `INSERT INTO best (key, name, place, score, at) VALUES (?1, ?2, ?3, ?4, ?5)
+     ON CONFLICT(key) DO UPDATE SET name = excluded.name, score = excluded.score, at = excluded.at
+     WHERE excluded.score > best.score`,
+  );
+  await env.DB.batch(result.players.map((p) => upsert.bind(p.key, p.name, p.place, p.score, now)));
+  return json({ ok: true, counted: result.players.length });
+}
+
+async function top(url, env, ctx) {
+  const n = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get("n") || "50", 10) || 50));
+  const cache = caches.default;
+  const key = new Request(`${url.origin}/wordbloom/top?n=${n}`);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const { results } = await env.DB.prepare(
+    "SELECT name, place, score, at FROM best WHERE hidden = 0 ORDER BY score DESC, at ASC LIMIT ?1",
+  )
+    .bind(n)
+    .all();
+  const response = json(results, 200, { "cache-control": `public, max-age=${TOP_SECONDS}` });
+  ctx.waitUntil(cache.put(key, response.clone()));
+  return response;
+}
+
+async function hide(request, env) {
+  const body = await readJson(request);
+  const key = String(body?.key ?? "");
+  if (!KEY.test(key)) return json({ error: "key must look like twitch:<id>" }, 400);
+  const hidden = body.hidden === false ? 0 : 1;
+  // A viewer who isn't on the board yet is remembered as hidden, so their later rounds stay off it too.
+  await env.DB.prepare(
+    `INSERT INTO best (key, name, place, score, at, hidden) VALUES (?1, '', ?2, 0, 0, ?3)
+     ON CONFLICT(key) DO UPDATE SET hidden = ?3`,
+  )
+    .bind(key, key.split(":")[0], hidden)
+    .run();
+  return json({ ok: true, hidden: Boolean(hidden) });
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") {
+      return new Response(null, { headers: { ...CORS, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" } });
+    }
+    if (url.pathname === "/v1/health") return json({ ok: true });
+    if (request.method === "GET" && url.pathname === "/wordbloom/top") return top(url, env, ctx);
+    if (request.method !== "POST" || (url.pathname !== "/wordbloom/round" && url.pathname !== "/wordbloom/hide")) {
+      return json({ error: "not found" }, 404);
+    }
+    const ip = request.headers.get("cf-connecting-ip") || "unknown";
+    if (env.LIMITER && !(await env.LIMITER.limit({ key: ip })).success) return json({ error: "too many calls; try again in a minute" }, 429);
+    return url.pathname === "/wordbloom/round" ? round(request, env) : hide(request, env);
+  },
+};
