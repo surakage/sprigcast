@@ -215,17 +215,31 @@ WINDOWS_PARTS = {"audiodg", "dwm", "memory compression", "svchost", "backgroundt
                  "registry", "fontdrvhost", "runtimebroker", "sihost", "taskhostw", "wininit", "winlogon", "lsass",
                  "services", "smss", "conhost", "dllhost", "ctfmon", "searchhost", "startmenuexperiencehost",
                  "shellexperiencehost", "textinputhost", "wmiprvse", "system interrupts", "explorer"}
+# The same for Linux and Mac: the desktop itself and its sound and window servers. Stream Doctor told an Ubuntu VM
+# to close gnome-shell, Ubuntu's own desktop (Lichen, build 21).
+DESKTOP_PARTS = {"gnome-shell", "plasmashell", "xwayland", "xorg", "mutter", "kwin_x11", "kwin_wayland", "kwin",
+                 "gnome-session-binary", "gnome-session", "gsd-xsettings", "gnome-software", "tracker-miner-fs-3",
+                 "pipewire", "pipewire-pulse", "wireplumber", "pulseaudio", "systemd", "systemd-journald", "dbus-daemon",
+                 "dbus-broker", "xdg-desktop-portal", "xdg-desktop-portal-gnome", "xdg-desktop-portal-kde", "kworker",
+                 "ksoftirqd", "kswapd0", "windowserver", "kernel_task", "coreaudiod", "launchd", "mds", "mds_stores",
+                 "mdworker", "mdworker_shared", "dock", "finder", "systemuiserver", "loginwindow"}
+SYSTEM_PARTS = WINDOWS_PARTS | DESKTOP_PARTS
+
+
+def system_part(name: str) -> bool:
+    """A part of the system nobody can close (by the name friendly() gives it)."""
+    return name.lower().removesuffix(".exe") in SYSTEM_PARTS
 
 
 def busy_message(apps: list[str], cpu: float | None, gpu: float | None, own: float | None = None) -> str:
     """`own`: SprigCast's share of the whole CPU with its helpers. When SprigCast itself is most of a busy CPU, that
     is said, not "dropped frames come from other apps, not from SprigCast" (user 2026-12-03: nothing told to
     streamers may mislead)."""
-    apps = [a for a in apps if a in ADVICE or a.lower().removesuffix(".exe") not in WINDOWS_PARTS]
+    apps = [a for a in apps if a in ADVICE or not system_part(a)]
     cpu_busy = cpu is not None and cpu >= BUSY_PCT
     if cpu_busy and own is not None and own >= cpu / 2:
         return (f"Your {MACHINE} is busy (CPU {cpu:.0f}%), and SprigCast is {own:.0f}% of that. Optimize can pick "
-                "lighter settings for this PC.")
+                f"lighter settings for this {MACHINE}.")
     parts = []
     if cpu is not None and cpu >= BUSY_PCT:
         parts.append(f"CPU {cpu:.0f}%")
