@@ -256,7 +256,9 @@ class _RowsScroll(QScrollArea):
         return QSize(self.widget().sizeHint().width(), self._tall(SHOW_ROWS))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.widget().minimumSizeHint().width(), self._tall(1))
+        # (user 2026-12-19, Punishments' Exercises: the second row cut in half) every row up to SHOW_ROWS shows whole;
+        # past that the rows scroll, never a row cut part way
+        return QSize(self.widget().minimumSizeHint().width(), self._tall(SHOW_ROWS))
 
 
 class TableEditor(QWidget):
@@ -309,6 +311,16 @@ class TableEditor(QWidget):
         self.add.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
         self.setText(text)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """Never shorter than its whole rows (up to SHOW_ROWS) and the Add tile under them: squeezed, the tile was
+        drawn a few pixels tall under the last row."""
+        least = super().minimumSizeHint()
+        box = self.layout()
+        tall = self.rows_scroll.minimumSizeHint().height() + box.spacing() + self.add.sizeHint().height()
+        if not self.stacked:
+            tall += box.spacing() + max((box.itemAt(0).sizeHint().height() if box.count() else 0), 0)
+        return QSize(least.width(), max(least.height(), tall))
 
     def _add_row(self, parts: list[str], focus: bool = False) -> None:
         row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked)
