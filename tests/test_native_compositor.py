@@ -866,6 +866,11 @@ def test_a_look_too_slow_for_the_card_is_turned_off_and_a_quick_one_stays(device
     caplog.clear()
     reds = red_after(quick, 45)
     sprigcore.drain_log()
+    assert reds[0] < 20, reds  # a quick look starts on
+    if sprigcore.software_only():
+        # The CPU draws here (Apple Software Renderer, llvmpipe on CI): its time per frame is the runner's load, not
+        # the look's, so even the quick look can cross the budget on a busy runner (PRs 2043/2044/2049, Mac).
+        return
     assert max(reds) < 20, reds
     assert not [r for r in caplog.records if "turned off" in r.getMessage()]
 
