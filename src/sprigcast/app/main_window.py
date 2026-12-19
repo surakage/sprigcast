@@ -12205,6 +12205,13 @@ class MainWindow(QMainWindow):
         # its five places in the summary).
         lines += [f"{line} (switched off {at // 3600}:{at // 60 % 60:02d}:{at % 60:02d} in)"
                   for at, line in getattr(session, "left", [])]
+        late = int(getattr(session, "late", 0) or 0)
+        if late and seconds:  # (Dew, owner's build 20: "0 dropped" said nothing of 2,432 frames drawn late)
+            from sprigcast.core.scene import drawing_fps
+
+            share = late / max(1.0, seconds * max(1, drawing_fps(self.collection.canvases)))
+            lines.append(f"{late:,} frames drawn late ({share:.1%}): this {systems.MACHINE} couldn't draw"
+                         " them on time, so the picture before stayed a moment longer")
         doctor.save_last_streams(QSettings(), session.streamers)
         from sprigcast.app import optimize
 

@@ -907,6 +907,12 @@ class StreamSession:
         self.engine = engine
         self.streamers = streamers  # (canvas id, streamer)
         self.started_at = time.monotonic()
+        self._late_at_start = int(getattr(engine, "late_ticks", 0) or 0)
+
+    @property
+    def late(self) -> int:
+        """Frames drawn late since the stream started (the engine's late ticks), as RecordingSession.missed."""
+        return max(0, int(getattr(self.engine, "late_ticks", 0) or 0) - self._late_at_start)
 
     @classmethod
     def start(cls, engine, targets: list[StreamTarget], codec: str, encoder=None,
@@ -978,6 +984,9 @@ class StreamSession:
                 link = StreamLink(t.name, t.server, t.key, enc, t.bandwidth_test)
                 link.output_id = t.output_id or t.name
                 link.delay_s = delay_s
+                # (Dew, owner's build 20 stream: Kick set 4500 went out at 5000 with YouTube, untold) its summary
+                # says when the shared encoder's bitrate isn't its own
+                link.own_kbps, link.shares_with = int(t.bitrate_kbps), [o.name for o in group if o is not t]
                 enc.links.append(link)
                 streamers.append((c.id, link))
                 done.add(id(t))
@@ -1065,6 +1074,7 @@ class StreamSession:
             link = StreamLink(target.name, target.server, target.key, enc, target.bandwidth_test)
             link.output_id = target.output_id or target.name
             link.delay_s = delay_s
+            link.own_kbps, link.shares_with = int(target.bitrate_kbps), [o.name for o in enc.links]
             enc.links.append(link)
             self.streamers.append((target.canvas.id, link))
             return link
