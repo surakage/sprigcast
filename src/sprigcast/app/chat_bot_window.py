@@ -19,6 +19,7 @@ from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -40,6 +41,9 @@ from sprigcast.app.rewards_window import TEXT_BOX, _counted, _Runner, _switch_ro
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
+
+THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift Subs", "raid": "Raid",
+                "cheer": "Cheer"}
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
          ("points", "Points"), ("games", "Games"),
@@ -1029,6 +1033,37 @@ class ChatBotWindow(CardDialog):
         self.streak_text.setToolTip(tr("{user} is their name, {streak} how many streams in a row"))
         self.streak_text.textEdited.connect(self._settings_changed)
         box.addWidget(self.streak_text)
+        # (24/7 stream, Fir's first / thanks) a one-time hello for first-time chatters, and thank-yous
+        self.first_on = _switch_row(box, "First-Time Hello", "The first time someone ever chats, the bot says "
+                                    "this once")
+        self.first_on.toggled.connect(self._settings_changed)
+        self.first_on.toggled.connect(lambda on: self.first_text.setVisible(on))
+        self.first_text = _line(_bot().FIRST_TEXT)
+        self.first_text.setMaxLength(_bot().REPLY_MAX)
+        self.first_text.setToolTip(tr("{user} is their name"))
+        self.first_text.textEdited.connect(self._settings_changed)
+        box.addWidget(self.first_text)
+        self.thanks_on = _switch_row(box, "Thank-Yous", "The bot thanks viewers for follows, subs, gifts, raids "
+                                     "and cheers. Leave a line empty to skip that one.")
+        self.thanks_on.toggled.connect(self._settings_changed)
+        self.thanks_on.toggled.connect(lambda on: self.thanks_box.setVisible(on))
+        self.thanks_box = QWidget()
+        self.thanks_box.setStyleSheet("background: transparent;")
+        grid = QGridLayout(self.thanks_box)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        self.thanks_text: dict[str, QLineEdit] = {}
+        for at, kind in enumerate(_bot().THANKS_KINDS):
+            grid.addWidget(field_label(THANKS_NAMES[kind]), at, 0)
+            edit = _line(_bot().THANKS_TEXT[kind])
+            edit.setMaxLength(_bot().REPLY_MAX)
+            edit.setToolTip(tr("{user} is their name, {amount} how many, {what} what they gave"))
+            edit.textEdited.connect(self._settings_changed)
+            grid.addWidget(edit, at, 1)
+            self.thanks_text[kind] = edit
+        grid.setColumnStretch(1, 1)
+        box.addWidget(self.thanks_box)
         box.addStretch(1)
         row.addWidget(frame, 2)
         return page
@@ -1341,6 +1376,23 @@ class ChatBotWindow(CardDialog):
         three.addLayout(_column("Where in Line", self.where, fill=True), 3)
         three.addLayout(_column("Answer As", self.send_as, fill=True), 2)
         box.addLayout(three)
+        # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
+        says = QHBoxLayout()
+        says.setSpacing(12)
+        self.says = _line("what game is this, which game")
+        self.says.setToolTip(tr("Phrases split by commas (up to {count}). A chat line holding one gets this "
+                                "command's reply, without the !command.").format(count=_bot().SAYS_MAX))
+        self.says.textEdited.connect(lambda _text: self._says_changed())
+        says.addLayout(_column("Also Answers When Chat Says", self.says, fill=True), 1)
+        self.says_wait = _number(_bot().SAYS_COOLDOWN_S, 0, 3600)
+        self.says_wait.setToolTip(tr("Seconds before a phrase can answer again"))
+        self.says_wait_col = QWidget()
+        self.says_wait_col.setStyleSheet("background: transparent;")
+        wait_col = _column("Phrases Wait", self.says_wait, unit="sec")
+        wait_col.setContentsMargins(0, 0, 0, 0)
+        self.says_wait_col.setLayout(wait_col)
+        says.addWidget(self.says_wait_col)
+        box.addLayout(says)
         four = QHBoxLayout()
         four.setSpacing(12)
         self.wait_all = _number(30, 0, 3600)
@@ -1862,6 +1914,17 @@ class ChatBotWindow(CardDialog):
             self.streak_on.setChecked(streak.get("enabled", True))
             self.streak_text.setText(streak.get("text") or _bot().STREAK_TEXT)
             self.streak_text.setVisible(self.streak_on.isChecked())
+            first = self.data.get("first") or {}
+            self.first_on.setChecked(first.get("enabled", False))
+            self.first_text.setText(first.get("text") or _bot().FIRST_TEXT)
+            self.first_text.setVisible(self.first_on.isChecked())
+            thanks = self.data.get("thanks") or {}
+            self.thanks_on.setChecked(thanks.get("enabled", False))
+            for kind, edit in self.thanks_text.items():
+                edit.setText(thanks.get(kind, _bot().THANKS_TEXT[kind]) or "")
+            for edit in (self.streak_text, self.first_text, *self.thanks_text.values()):
+                edit.setCursorPosition(0)  # a long line shows its start, not its last letters
+            self.thanks_box.setVisible(self.thanks_on.isChecked())
             points = self.data["points"]
             self.points_on.setChecked(points["enabled"])
             self.points_name.setText(points["name"])
@@ -2225,11 +2288,21 @@ class ChatBotWindow(CardDialog):
             self.wait_all.setValue(command["cooldown_s"])
             self.wait_one.setValue(command["viewer_cooldown_s"])
             self.cost.setValue(command["cost"])
+            self.says.setText(", ".join(command.get("says") or []))
+            self.says_wait.setValue(command.get("says_cooldown_s", _bot().SAYS_COOLDOWN_S))
         finally:
             self._filling = was
         self.delete_button.setVisible(bool(name))
         self.problem.hide()
+        self._says_changed()
         self._reply_changed()
+
+    def _says_phrases(self) -> list[str]:
+        return [p.strip() for p in self.says.text().split(",") if p.strip()][:_bot().SAYS_MAX]
+
+    def _says_changed(self) -> None:
+        """Phrases Wait only means something once there is a phrase (its room is kept, so nothing jumps)."""
+        self.says_wait_col.setEnabled(bool(self._says_phrases()))
 
     def draft(self) -> dict:
         """The editor's command, as chat_bot keeps one."""
@@ -2242,6 +2315,7 @@ class ChatBotWindow(CardDialog):
                 "viewer_cooldown_s": self.wait_one.value(), "cost": self.cost.value(),
                 "enabled": old.get("enabled", True), "count": old.get("count", 0),
                 "group": self.group.currentText().strip(), "blooms": list(self.works_in.currentData() or []),
+                "says": self._says_phrases(), "says_cooldown_s": self.says_wait.value(),
                 **self._also_draft()}
 
     # Also Does, Works In and Test Chat (user 2026-12-16, Chat Bot upgrades) ------------------------------------
@@ -2540,6 +2614,9 @@ class ChatBotWindow(CardDialog):
         unsaved = [i for i in self.data["timed"]["items"] if not i["text"].strip()]
         streak = {**(self.data.get("streak") or {}), "enabled": self.streak_on.isChecked(),
                   "text": self.streak_text.text().strip() or _bot().STREAK_TEXT}
+        first = {"enabled": self.first_on.isChecked(), "text": self.first_text.text().strip() or _bot().FIRST_TEXT}
+        thanks = {"enabled": self.thanks_on.isChecked(),
+                  **{kind: edit.text().strip() for kind, edit in self.thanks_text.items()}}
         old = self.data.get("games") or {}
         games = {**old, "enabled": self.games_on.isChecked(), "live_only": self.games_live.isChecked(),
                  "min_bet": self.min_bet.value(), "max_bet": max(self.min_bet.value(), self.max_bet.value()),
@@ -2549,7 +2626,7 @@ class ChatBotWindow(CardDialog):
                  "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
                            for g, e in self.game_words.items()}}
         if self._keep({**self.data, "timed": timed, "points": points, "typo_help": self.typo_help.isChecked(),
-                       "streak": streak, "games": games}):
+                       "streak": streak, "first": first, "thanks": thanks, "games": games}):
             self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
             self._name_points()
             self._say(tr("Saved."))
