@@ -33,7 +33,31 @@ CUSTOM = [  # (name, aliases, reply, group)
     ("games", ["play"], "Earn {pointsname} just by hanging out, then play: !slots !roulette !coinflip !duel @name "
      "!pot. Check yours with !points and the leaders with !top 🍃", "SprigCast 24/7"),
     ("website", ["site"], "SlothBloom: slothbloom.com 🌿", "SprigCast 24/7"),
+    ("free", ["cost", "price"], f"Yes, SprigCast is free and open source: no accounts, ads or tracking. {SITE} 💚",
+     "SprigCast 24/7"),
+    ("platforms", ["mac", "linux", "windows"], f"SprigCast runs on Windows, Mac and Linux, with the same features on "
+     f"each. {SITE} 💻", "SprigCast 24/7"),
 ]
+# Says (needs the Chat Bot update with "Says"): the bot answers plain lines that hold these words, no "!" needed.
+# Whole words, case and punctuation ignored; its own cooldown (says_cooldown_s), never for bots or the Ignore List.
+SAYS = {
+    "sprigcast": ["what app", "which app", "what software", "what program", "what is this", "is this obs"],
+    "download": ["download", "where can i get", "how do i get", "link to the app"],
+    "free": ["is it free", "how much", "does it cost"],
+    "platforms": ["mac", "macbook", "linux", "windows", "ubuntu"],
+    "games": ["how do i play", "what can i do", "how do i get points"],
+    "walk": ["how do i walk", "my critter"],
+    "music": ["what song", "what music", "song name"],
+}
+FIRST = {"enabled": True, "text": "Welcome to the garden, {user}! 🌱 This whole stream is SprigCast, the free "
+         "streaming app. Try !walk and !games"}
+THANKS = {"enabled": True,
+          "follow": "Thanks for the follow, {user}! 💚 Your critter walks the garden when you chat",
+          "sub": "{user} just subscribed, thank you! 🌱",
+          "resub": "{user} resubscribed for {amount} months, thank you! 🌿",
+          "gift": "{user} gifted {amount} subs to the garden, thank you! 🎁",
+          "raid": "Welcome raiders! Thanks for the raid, {user} 🎉 Everything here is SprigCast: type !sprigcast",
+          "cheer": "{user} cheered {what}, thank you! ✨"}
 # Rewards bought with Leaves: each plays its see-through clip in the SprigCast Showcase bloom (Also Does: Plays <leaf>)
 REWARDS = [  # (name, aliases, cost, leaf, reply)
     ("rain", ["rainy"], 100, "Reward: Rain", "🌧️ {user} brought the rain to the garden. Cozy!"),
@@ -78,6 +102,21 @@ def main() -> int:
                                  "also": [{"kind": "sound", "target": leaf, "cooldown_s": 0, "who": "everyone"}]})
         have.update([name, *free])
         added.append(f"!{name} ({cost} Leaves)")
+    says_added = []
+    for command in data["commands"]:
+        words = SAYS.get(command.get("name"))
+        if words and not command.get("says"):  # yours (or a list you made) is kept
+            command["says"] = words
+            command.setdefault("says_cooldown_s", 90)
+            says_added.append("!" + command["name"])
+    first = data.get("first") or {}  # load() fills in the switched-off defaults: replace only those
+    if not first.get("enabled") and first.get("text", getattr(chat_bot, "FIRST_TEXT", "")) == getattr(
+            chat_bot, "FIRST_TEXT", ""):
+        data["first"] = dict(FIRST)
+    thanks = data.get("thanks") or {}
+    stock = getattr(chat_bot, "THANKS_TEXT", {})
+    if not thanks.get("enabled") and all(thanks.get(k, v) == v for k, v in stock.items()):
+        data["thanks"] = dict(THANKS)
     data, presets = chat_bot.add_presets(data, [p for p in PRESETS if p not in have])
     added += ["!" + p for p in presets]
     data["points"] = {**data["points"], "enabled": True}
@@ -93,6 +132,11 @@ def main() -> int:
     cleaned = chat_bot.clean(data)  # raises on a clash, before anything is written
     print("chat bot file:", path)
     print("commands added:", ", ".join(added) or "none")
+    knows = any(c.get("says") for c in cleaned["commands"])
+    print("says (plain-line replies):", ", ".join(says_added) or "none new",
+          "" if knows else "| this SprigCast has no Says, First-time hello or Thank-yous yet: kept out until it does")
+    print("first-time hello:", "on" if (cleaned.get("first") or {}).get("enabled") else "not in this SprigCast",
+          "| thank-yous:", "on" if (cleaned.get("thanks") or {}).get("enabled") else "not in this SprigCast")
     print("timed messages added:", len(new_timed), "(every 20 min, after 2 chat lines)")
     print("points on as", cleaned["points"]["name"], "| games on:",
           ", ".join(sorted(chat_games_words(cleaned))))

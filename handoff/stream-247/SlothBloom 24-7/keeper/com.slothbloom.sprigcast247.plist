@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.slothbloom.sprigcast247</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Applications/SprigCast.app/Contents/MacOS/SprigCast</string>
+    <string>--python</string>
+    <string>/Users/surakage/Documents/SprigCast/SlothBloom 24-7/keeper/keeper_247.py</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/surakage/Documents/SprigCast/SlothBloom 24-7/keeper</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/Users/surakage/Documents/SprigCast/SlothBloom 24-7/keeper/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/surakage/Documents/SprigCast/SlothBloom 24-7/keeper/launchd.log</string>
+</dict>
+</plist>
