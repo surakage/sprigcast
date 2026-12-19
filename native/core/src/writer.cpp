@@ -2132,8 +2132,8 @@ void Core::run() {
         if (!abort.load()) {
             encode_video(nullptr);
             for (Track &t : audio) encode_sound(t, true);
-            say_lengths();
         }
+        say_lengths();  // also when closed without finishing (a stream that ended: nothing takes its last packets)
         close_all(!abort.load());
     } catch (const std::exception &e) {
         set_failed(e.what());
