@@ -41,6 +41,10 @@ STACK_OVER = 3  # more parts than this don't fit one line beside the Preview: ea
 # (user 2026-12-12: Punishments' Screen Effects squeezed with each row added, the names over the boxes) every row keeps
 # its full height; the pop-up grows for up to this many, then the rows scroll inside the table
 SHOW_ROWS = 3
+# (Dew, build 20: Streamer Punishments' settings held 557 ms opening while live, making its rows) the rows that show
+# are made at once; the rest a couple at a time just after, so no one hold makes them all
+FIRST_ROWS = SHOW_ROWS + 1
+LATER_ROWS = 2
 
 
 def leaf_names(collection: Any) -> list[str]:
@@ -297,6 +301,7 @@ class TableEditor(QWidget):
                 if widget is not None:
                     widget.deleteLater()
         self.rows: list[_Row] = []
+        self._later: list[list[str]] = []  # rows still to make (their parts), after the ones made
         holder = QWidget()
         self.rows_box = QVBoxLayout(holder)
         self.rows_box.setContentsMargins(0, 0, 0, 0)
@@ -307,7 +312,7 @@ class TableEditor(QWidget):
         from sprigcast.app.pngtuber_dialog import _add_tile
 
         self.add = _add_tile(add_tip)
-        self.add.clicked.connect(lambda: self._add_row([], focus=True))
+        self.add.clicked.connect(lambda: (self._all_rows(), self._add_row([], focus=True)))
         self.add.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
         self.setText(text)
@@ -350,16 +355,37 @@ class TableEditor(QWidget):
             QTimer.singleShot(0, top, getattr(top, "_fit_in_place", top.adjustSize))
 
     def text(self) -> str:
-        return "\n".join(line for line in (r.line() for r in self.rows) if line)
+        lines = [r.line() for r in self.rows] + [" | ".join(parts) for parts in self._later]
+        return "\n".join(line for line in lines if line)
+
+    def _more_rows(self) -> None:
+        """Make the next few rows still to make (a fresh setText may have emptied the list since)."""
+        for parts in self._later[:LATER_ROWS]:
+            self._add_row(parts)
+        del self._later[:LATER_ROWS]
+        if self._later:
+            QTimer.singleShot(0, self, self._more_rows)
+
+    def _all_rows(self) -> None:
+        """Every row made now (before one is added at the end, or a row is looked at)."""
+        later, self._later = self._later, []
+        for parts in later:
+            self._add_row(parts)
 
     def setText(self, text: str) -> None:  # noqa: N802
         for row in list(self.rows):
             row.setParent(None)
             row.deleteLater()
         self.rows.clear()  # the same list the scroll counts
+        self._later = []
         for raw in str(text or "").splitlines():
             parts = [p.strip() for p in raw.split("|")]
             if parts and parts[0]:
-                self._add_row(parts)
+                if len(self.rows) < FIRST_ROWS:
+                    self._add_row(parts)
+                else:
+                    self._later.append(parts)
+        if self._later:
+            QTimer.singleShot(0, self, self._more_rows)
         if not self.rows:
             self._add_row([])

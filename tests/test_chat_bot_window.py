@@ -90,7 +90,9 @@ def test_timed_messages_and_points_are_kept_as_you_change_them(window):
     assert [i["text"] for i in data["timed"]["items"]] == ["Stay hydrated!"]
     assert data["timed"]["every_min"] == 20
     assert data["points"]["enabled"] and data["points"]["name"] == "Acorns"
-    assert window.period.chip("points").text() == "Acorns" and not window.cost_row.isHidden()
+    assert not window.cost_row.isHidden()
+    window.show_page(_page("leaders"))  # (made the first time it opens)
+    assert window.period.chip("points").text() == "Acorns"
 
 
 def test_leaderboard_and_change_points(window):
