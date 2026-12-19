@@ -71,7 +71,7 @@ class _MenuSheetState extends State<MenuSheet> {
 
   /// The answer shows in the sheet itself (a SnackBar would land behind it). Away from the PC, the logs open in the
   /// phone's Share sheet instead (email, Discord, Drive), so they can still be sent.
-  Future<void> _sendNow() async {
+  Future<void> _sendNow([RenderBox? from]) async {
     HapticFeedback.lightImpact();
     setState(() {
       sending = true;
@@ -79,7 +79,7 @@ class _MenuSheetState extends State<MenuSheet> {
     });
     final model = widget.model;
     if (model == null || model.link != Link.connected) {
-      final said = await _shareLogs();
+      final said = await _shareLogs(from);
       if (!mounted) return;
       setState(() {
         sending = false;
@@ -100,8 +100,9 @@ class _MenuSheetState extends State<MenuSheet> {
     });
   }
 
-  Future<({bool ok, String words})> _shareLogs() async {
-    final box = context.findRenderObject() as RenderBox?;
+  /// [from] is the Send Logs button, so the iPad's Share pop-over points at it (else the whole sheet).
+  Future<({bool ok, String words})> _shareLogs([RenderBox? from]) async {
+    final box = from ?? context.findRenderObject() as RenderBox?;
     try {
       final file = await PhoneLog.shareFile(buildLabel);
       final r = await SharePlus.instance.share(
@@ -256,13 +257,15 @@ class _MenuSheetState extends State<MenuSheet> {
                         nav.push(MaterialPageRoute(builder: (_) => const GuestScreen()));
                       },
                     ),
-                    ActionDisc(
-                      key: const Key('menuSendLogs'),
-                      icon: sending ? Icons.hourglass_top_rounded : Icons.description_rounded,
-                      label: sending ? t('Sending…') : t('Send Logs'),
-                      color: Canopy.logs,
-                      size: disc,
-                      onTap: sending ? null : _sendNow,
+                    Builder(
+                      builder: (button) => ActionDisc(
+                        key: const Key('menuSendLogs'),
+                        icon: sending ? Icons.hourglass_top_rounded : Icons.description_rounded,
+                        label: sending ? t('Sending…') : t('Send Logs'),
+                        color: Canopy.logs,
+                        size: disc,
+                        onTap: sending ? null : () => _sendNow(button.findRenderObject() as RenderBox?),
+                      ),
                     ),
                     ActionDisc(
                       key: const Key('menuWhatsNew'),
