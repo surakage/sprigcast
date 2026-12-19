@@ -176,11 +176,18 @@ def tt(text: str, /, **values) -> str:
     if not isinstance(text, str):
         return text
     if _chosen == ENGLISH or chosen() == ENGLISH:
-        text = machine_words(title_case(text), title=True)
+        text = _english_title(text, _machine())
         # Our own words ({SHOW} = "bloom") are capitalized like the rest; a user's name keeps its own case.
         values = {k: (title_case(v) if k.isupper() and isinstance(v, str) else v) for k, v in values.items()}
         return tr(text, **values) if values else text
     return tr(text, **values)
+
+
+@cache
+def _english_title(text: str, machine: str) -> str:  # machine: in the key, so a test's other system is its own
+    """Title Case and this system's words, worked out once per string (Mike's E2, build 21: tt was in the holds
+    opening Settings and the sound file pop-up; the same few hundred strings come back on every open)."""
+    return machine_words(title_case(text), title=True)
 
 
 _qt_translator = None  # kept, or Qt drops it
