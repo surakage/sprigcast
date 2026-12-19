@@ -49,7 +49,10 @@ def _load() -> dict[str, Any]:
                          viewers={str(k): {"last": int(v.get("last") or 0), "streak": int(v.get("streak") or 0)}
                                   for k, v in viewers.items() if isinstance(v, dict)},
                          quotes=[q for q in raw.get("quotes") or [] if isinstance(q, dict) and q.get("text")],
-                         last_stats=raw.get("last_stats") if isinstance(raw.get("last_stats"), dict) else {})
+                         last_stats=raw.get("last_stats") if isinstance(raw.get("last_stats"), dict) else {},
+                         greeted={str(k): [str(x) for x in v][-GREETED_MAX:] for k, v in
+                                  (raw.get("greeted") if isinstance(raw.get("greeted"), dict) else {}).items()
+                                  if isinstance(v, list)})
         return _DATA
 
 
@@ -192,6 +195,24 @@ def first_line(key: str) -> int:
             data["viewers"].pop(next(iter(data["viewers"])))
         _save()
         return row["streak"]
+
+
+GREETED_MAX = 20000  # first-time hellos remembered per account (the oldest drop off first)
+
+
+def first_time(owner: str, key: str, known: bool) -> bool:
+    """True once per viewer ever on `owner` (the account signed in there, chat_bot.owners()): their first-time
+    hello is due. known: SprigCast or the platform already knows them (Twitch's own first-line mark, points, a
+    streak), so they're only remembered. The hello list lives in chat-bot-extras.json's "greeted"."""
+    with _LOCK:
+        data = _load()
+        greeted = data.setdefault("greeted", {}).setdefault(owner, [])
+        if key in greeted:
+            return False
+        greeted.append(key)
+        del greeted[:-GREETED_MAX]
+        _save()
+        return not known
 
 
 def streak_of(key: str) -> int:
