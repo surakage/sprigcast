@@ -1367,7 +1367,7 @@ class ChatBotWindow(CardDialog):
         self.also_target = ""
         five = QHBoxLayout()
         five.setSpacing(12)
-        self.works_in = combo(7)
+        self.works_in = combo(11)  # (Lichen, Ubuntu build 21) "Every Bloom" whole, not "Every Bloom" cut
         self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
         five.addLayout(_column("Works In", self.works_in, fill=True), 3)
         self.action_wait = _number(0, 0, 3600)
@@ -1861,6 +1861,7 @@ class ChatBotWindow(CardDialog):
             streak = self.data.get("streak") or {}
             self.streak_on.setChecked(streak.get("enabled", True))
             self.streak_text.setText(streak.get("text") or _bot().STREAK_TEXT)
+            self.streak_text.setCursorPosition(0)  # (Lichen, Ubuntu build 21) the start, not "elcome back"
             self.streak_text.setVisible(self.streak_on.isChecked())
             points = self.data["points"]
             self.points_on.setChecked(points["enabled"])
