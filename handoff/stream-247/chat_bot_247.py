@@ -1,4 +1,4 @@
-"""Add the SlothBloom 24/7 commands, points, points games and timed messages to SprigCast's Chat Bot.
+"""Add the SprigCast 24/7 commands, points, points games and timed messages to SprigCast's Chat Bot.
 
 Run with SprigCast closed, using SprigCast's own Python:
     <SprigCast> --python -I chat_bot_247.py            (prints what it would change)
@@ -20,20 +20,21 @@ from sprigcast import chat_bot  # noqa: E402
 ALL = ["twitch", "youtube", "kick"]
 SITE = "sprigcast.slothbloom.com"
 CUSTOM = [  # (name, aliases, reply, group)
-    ("sprigcast", ["app", "software"], "This whole garden runs on SprigCast: a free, open-source streaming app for "
-     f"Windows, Mac and Linux. No accounts, ads or tracking. Get it at {SITE} 🌱", "SlothBloom 24/7"),
-    ("download", ["get"], f"Download SprigCast free: {SITE} 💚", "SlothBloom 24/7"),
-    ("music", ["song", "lofi"], "All the lofi here was made for the SlothBloom Lofi Garden, playing on shuffle 24/7 "
-     "🎶", "SlothBloom 24/7"),
-    ("garden", ["about"], "Welcome to the SlothBloom Lofi Garden 🦥 Chill beats, a sleepy sloth and chat games all "
-     "day. Type !walk to see what you can do!", "SlothBloom 24/7"),
+    ("sprigcast", ["app", "software"], "Everything on this stream is SprigCast: a free, open-source streaming app for "
+     f"Windows, Mac and Linux. Multistream, horizontal + vertical at once, plugins and a chat bot. No accounts, ads or "
+     f"tracking. Get it at {SITE} 🌱", "SprigCast 24/7"),
+    ("download", ["get"], f"Download SprigCast free: {SITE} 💚", "SprigCast 24/7"),
+    ("music", ["song"], "The music was made for this stream. It plays from a SprigCast sound file playlist on shuffle, "
+     "with Music Mode on 🎶", "SprigCast 24/7"),
+    ("garden", ["about"], "Welcome to SprigCast 24/7 🦥 a live demo of SprigCast, the free streaming app. Chat to "
+     "walk, play for Leaves, and trigger effects with !rain !fireflies !confetti !wakeup", "SprigCast 24/7"),
     ("walk", ["walkers", "critter"], "Chat and your Village Critter walks the garden! Then try !jump !wave !dance "
-     "!sleep, or !walker to see which critter you are 🐾", "SlothBloom 24/7"),
+     "!sleep, or !walker to see which critter you are 🐾", "SprigCast 24/7"),
     ("games", ["play"], "Earn {pointsname} just by hanging out, then play: !slots !roulette !coinflip !duel @name "
-     "!pot. Check yours with !points and the leaders with !top 🍃", "SlothBloom 24/7"),
-    ("website", ["site"], "SlothBloom: slothbloom.com 🌿", "SlothBloom 24/7"),
+     "!pot. Check yours with !points and the leaders with !top 🍃", "SprigCast 24/7"),
+    ("website", ["site"], "SlothBloom: slothbloom.com 🌿", "SprigCast 24/7"),
 ]
-# Rewards bought with Leaves: each plays its see-through clip in the Lofi Garden (Also Does: Plays <leaf>)
+# Rewards bought with Leaves: each plays its see-through clip in the SprigCast Showcase bloom (Also Does: Plays <leaf>)
 REWARDS = [  # (name, aliases, cost, leaf, reply)
     ("rain", ["rainy"], 100, "Reward: Rain", "🌧️ {user} brought the rain to the garden. Cozy!"),
     ("fireflies", ["fireflie", "glow"], 75, "Reward: Fireflies", "✨ {user} called the fireflies!"),
@@ -43,14 +44,13 @@ REWARDS = [  # (name, aliases, cost, leaf, reply)
 PRESETS = ["lurk", "unlurk", "hug", "highfive", "bonk", "love", "8ball", "roll", "hydrate", "uptime", "commands",
            "so", "quote", "addquote", "raidwelcome"]  # not "coinflip": the points game owns !coinflip
 TIMED = [
-    "🦥 Welcome to the SlothBloom Lofi Garden! Chill beats 24/7. Say hi and your critter walks in 🐾",
-    f"🌱 This stream runs on SprigCast, a free streaming app for Windows, Mac and Linux: {SITE}",
-    "🍃 You earn {pointsname} just by hanging out. Try !slots, !roulette or !coinflip, or !duel @friend",
-    "🐾 Walker tricks: !jump !wave !dance !sleep. Type !walker to see your critter",
-    "💧 Little reminder: drink some water and stretch. The sloth approves",
-    "🎶 Studying, working or relaxing? Type !lurk and stay as long as you like",
+    f"🌱 You're watching SprigCast 24/7: a free, open-source streaming app for Windows, Mac and Linux. Get it at {SITE}",
+    "🐾 Everything on screen is SprigCast. Say hi and watch your Village Critter walk in (Chat Walkers plugin)",
+    "📺 SprigCast streams to Twitch, YouTube, Kick, TikTok and X at once, horizontal and vertical together. Type !sprigcast",
+    "🍃 Chatting earns {pointsname} from SprigCast's chat bot. Try !slots, !roulette, !coinflip or !duel @friend",
+    "🌧️ Spend {pointsname} to trigger SprigCast effects: !fireflies (75), !rain (100), !confetti (150), !wakeup (250)",
+    "🔌 Bringing scenes from OBS, Streamlabs or Meld? SprigCast imports them. Free at " + SITE,
     "🏆 Who has the most {pointsname}? Type !top to see the leaderboard",
-    "🌧️ Spend your {pointsname} on the garden: !fireflies (75), !rain (100), !confetti (150) or !wakeup the sloth (250)",
 ]
 
 
@@ -74,7 +74,7 @@ def main() -> int:
         free = [a for a in aliases if a not in have]
         data["commands"].append({"name": name, "aliases": free, "reply": reply, "places": ALL, "who": "everyone",
                                  "cooldown_s": 45, "viewer_cooldown_s": 120, "enabled": True, "cost": cost,
-                                 "group": "SlothBloom 24/7 Rewards",
+                                 "group": "SprigCast 24/7 Rewards",
                                  "also": [{"kind": "sound", "target": leaf, "cooldown_s": 0, "who": "everyone"}]})
         have.update([name, *free])
         added.append(f"!{name} ({cost} Leaves)")
@@ -87,7 +87,7 @@ def main() -> int:
     timed = data["timed"]
     texts = {t.get("text") for t in timed["items"]}
     new_timed = [t for t in TIMED if t not in texts]
-    timed["items"] += [{"id": f"sb247-{n}", "text": t, "places": ALL, "enabled": True, "group": "SlothBloom 24/7"}
+    timed["items"] += [{"id": f"sb247-{n}", "text": t, "places": ALL, "enabled": True, "group": "SprigCast 24/7"}
                        for n, t in enumerate(new_timed, 1)]
     timed.update(enabled=True, every_min=20, min_lines=2, shuffle=True)
     cleaned = chat_bot.clean(data)  # raises on a clash, before anything is written
