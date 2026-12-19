@@ -1436,7 +1436,7 @@ def _joinable(key: tuple) -> _Feed | None:
     """The open feed of the same camera that a source with this key can share (feeds lock held): one side reads
     the camera in Auto, the other in a Custom device mode, so both can be one reader in the Custom mode (Dew, owner's
     PC, build 21: the horizontal Facecam and HD60 X Custom, the vertical ones Auto, so still four readers). Two
-    different Custom modes stay apart. None: none, or SPRIGCAST_CAMERA_FEED_ALL_KEYS=1."""
+    Custom modes the camera reads alike are one reader too (_one_custom_mode); different ones stay apart. None: none, or SPRIGCAST_CAMERA_FEED_ALL_KEYS=1."""
     if os.environ.get("SPRIGCAST_CAMERA_FEED_ALL_KEYS") or os.environ.get("SPRIGCAST_CAMERA_AUTO_APART"):
         return None
     mine = dict(key)
@@ -1446,9 +1446,19 @@ def _joinable(key: tuple) -> _Feed | None:
         if {k: v for k, v in dict(other_key).items() if not k.startswith("capture_")} != same:
             continue
         theirs = dict(_feed_key(feed.settings))  # what the feed reads now (an Auto feed a Custom source joined)
-        if not custom or theirs.get("capture_mode") != repr("custom"):
+        if not custom or theirs.get("capture_mode") != repr("custom") or _one_custom_mode(mine, theirs):
             return feed
     return None
+
+
+def _one_custom_mode(mine: dict, theirs: dict) -> bool:
+    """Two Custom device modes the camera reads alike: the same size and rate, and the same format or one of them
+    Automatic ("": the camera's own pick). The owner's Facecam, build 21: nv12 for the horizontal canvas and
+    Automatic for the vertical kept it read twice."""
+    if any(mine.get(k) != theirs.get(k) for k in ("capture_size", "capture_fps")):
+        return False
+    a, b = mine.get("capture_format", repr("")), theirs.get("capture_format", repr(""))
+    return a == b or repr("") in (a, b)
 
 
 @register("camera")
@@ -1509,9 +1519,12 @@ class CameraSource(Source):
                 feed = _joinable(key)
                 if feed is not None:
                     _feeds[key] = feed  # (one feed, two keys: an Auto and a Custom source of one camera)
-                    if self.settings.get("capture_mode") == "custom" and feed.settings.get("capture_mode") != "custom":
-                        log.info("%s: shares %s's reading of the camera, now in its Custom device mode",
-                                 self.id, feed.id)
+                    if self.settings.get("capture_mode") == "custom" and (
+                            feed.settings.get("capture_mode") != "custom"
+                            or (self.settings.get("capture_format") and not feed.settings.get("capture_format"))):
+                        log.info("%s: shares %s's reading of the camera, now in its Custom device mode%s",
+                                 self.id, feed.id, f" ({self.settings['capture_format']})"
+                                 if self.settings.get("capture_format") else "")
                         feed.settings = {**feed.settings, **{k: v for k, v in self.settings.items()
                                                              if k.startswith("capture_")}}
                         feed._restart.set()
