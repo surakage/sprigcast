@@ -445,6 +445,15 @@ def quiet_live_flv() -> None:
 
 
 class _Formatter(logging.Formatter):
+    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802 (logging's name)
+        # (Maple, Mac build 21: "phones can find this PC", "this PC's key" in a Mac's log) each system's own word
+        # for the machine in the log file too; the message only, never a traceback
+        from sprigcast.core.lang import machine_words
+
+        if "PC" in record.message:
+            record.message = machine_words(record.message, keys=False)
+        return super().formatMessage(record)
+
     def format(self, record: logging.LogRecord) -> str:
         text = super().format(record)
         held = getattr(record, "sprig_held", 0)

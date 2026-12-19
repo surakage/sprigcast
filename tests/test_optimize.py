@@ -1,4 +1,4 @@
-from sprigcast.core.lang import machine_words
+from sprigcast.core.lang import machine_words, tr
 import os
 
 import pytest
@@ -372,7 +372,7 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         assert w.grow_label.text() == "YOUR UPLOAD CAN CARRY" and "2100 kbps" in w.stage_title.text()
         w.test_again.click()  # by hand, without starting over
         assert w.upload.value() == 24.3 and w.profile.upload_kbps == 24300
-        assert w.grow_label.text() == "YOUR PC CAN GROW TO"
+        assert w.grow_label.text() == tr("YOUR PC CAN GROW TO")  # YOUR MAC / YOUR COMPUTER off Windows
         assert w.plan.quality == (1080, 60) and w.test_again.isEnabled() and w.test_again.text() == "Test again"
         w.test_again.click()  # offline now: what was measured stays
         assert w.profile.upload_kbps == 24300 and "Couldn't measure" in w.upload_label.text()

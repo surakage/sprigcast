@@ -152,6 +152,14 @@ class Check:
     run: Callable[[PcProfile], str]  # fills in the profile, returns a short result: "16 threads"
     when: Callable[[PcProfile], bool] = lambda p: True
     background: bool = True  # False: must run on the UI thread (e.g. touches the GPU encoder cache)
+    # The label for this run, when it depends on the setup (read on the window's thread: keep it light)
+    describe: Callable[[PcProfile], str] | None = None
+
+    def label_for(self, p: PcProfile) -> str:
+        try:
+            return self.describe(p) if self.describe is not None else self.label
+        except Exception:  # noqa: BLE001 (a label never stops Optimize)
+            return self.label
 
 
 CHECKS: list[Check] = []
@@ -193,10 +201,10 @@ def _check_memory(p: PcProfile) -> str:
 
 
 def _check_graphics(p: PcProfile) -> str:
-    from sprigcast.app.lowend import gpu_names, short_gpu
+    from sprigcast.app.lowend import gpu_names_shown, short_gpu
 
     try:
-        p.extra["gpus"] = gpu_names()
+        p.extra["gpus"] = gpu_names_shown()
     except Exception:
         p.extra["gpus"] = ()
     found = ", ".join(short_gpu(g) for g in p.extra["gpus"]) or "Couldn't tell"
@@ -563,6 +571,15 @@ def _within_load(p: PcProfile, t: "Target") -> "Target":
     return Target(LADDER[-1], t.preset, t.light)
 
 
+def _upload_label(p: PcProfile) -> str:
+    """(Maple, Mac build 21: the test stream went to Twitch without a word) says so before it runs. Only whether a
+    Twitch place is set up: its key is read on the worker, never here."""
+    collection = p.extra.get("collection")
+    twitch = collection is not None and any(o.type == "stream" and o.service == "twitch" for o in collection.outputs)
+    return tr("Upload speed (a short hidden test stream to Twitch: viewers never see it)") if twitch \
+        else tr("Upload speed")
+
+
 def _check_upload(p: PcProfile) -> str:
     """Twitch's bandwidth test when a Twitch key is set (a real stream, never shown), else Cloudflare's."""
     text = _measure_upload(p)
@@ -600,7 +617,8 @@ for _check in (
     Check("x264", tr("CPU encoding speed"), tr(_check_x264), when=lambda p: not p.hardware),
     Check("load", tr("How busy this PC is"), tr(_check_load)),
     Check("drawing", tr("Drawing speed"), tr(_check_drawing), when=lambda p: _speed_test() is not None),
-    Check("upload", tr("Upload speed"), tr(_check_upload), when=lambda p: p.wants_stream and p.extra.get("test_upload", True)),
+    Check("upload", tr("Upload speed"), tr(_check_upload), when=lambda p: p.wants_stream and p.extra.get("test_upload", True),
+          describe=_upload_label),
 ):
     register_check(_check)
 

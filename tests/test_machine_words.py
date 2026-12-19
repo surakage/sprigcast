@@ -44,3 +44,35 @@ def test_help_puts_this_systems_steps_first():
     assert own_system_first(body, "darwin").split("\n")[1:4] == [
         "- **Mac:** open the .dmg", "- **Windows:** run the .exe", "- **Linux:** unpack the .tar.gz"]
     assert own_system_first(body, "win32") == body
+
+
+def test_every_pc_left_says_this_systems_word(on):
+    """(Maple, Mac build 21) only set phrases changed: "a slower PC", "PC name", "YOUR PC CAN GROW TO" stayed."""
+    on("darwin")
+    assert lang.machine_words("On a slower PC, keep it at 15") == "On a slower Mac, keep it at 15"
+    assert lang.machine_words("PC room used") == "Mac room used"
+    assert lang.machine_words("YOUR PC CAN GROW TO") == "YOUR MAC CAN GROW TO"
+    assert lang.machine_words("PC name, Windows build") == "Mac name, Windows build"
+    assert lang.machine_words("made on a Windows PC") == "made on a Windows PC"  # about Windows itself
+    assert lang.machine_words("PCM sound, two PCs") == "PCM sound, two Macs"
+    assert lang.machine_words("Hold Ctrl to snap freely") == "Hold ⌘ to snap freely"
+    on("linux")
+    assert lang.machine_words("PC room used") == "Computer room used"
+    assert lang.machine_words("on a slower PC") == "on a slower computer"
+    assert lang.machine_words("Hold Ctrl to snap freely") == "Hold Ctrl to snap freely"
+    on("win32")
+    assert lang.machine_words("PC room used") == "PC room used"
+
+
+def test_the_log_file_says_this_systems_word(on):
+    import logging
+
+    from sprigcast.app.logbook import FORMAT, _Formatter
+
+    on("darwin")
+    record = logging.LogRecord("sprigcast.x", logging.INFO, __file__, 1, "phone link: phones can find this PC (%s)",
+                               ("port 4467",), None)
+    assert _Formatter(FORMAT).format(record).endswith("phones can find this Mac (port 4467)")
+    on("win32")
+    record = logging.LogRecord("sprigcast.x", logging.INFO, __file__, 1, "the PC carries up to 720p60", (), None)
+    assert _Formatter(FORMAT).format(record).endswith("the PC carries up to 720p60")
