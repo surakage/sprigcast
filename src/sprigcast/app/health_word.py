@@ -17,6 +17,8 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 
+from sprigcast.core.systems import MACHINE
+
 WINDOW_S = 10  # seconds the word is judged over
 CLEAR_S = 5  # seconds in a row that must be fine before Struggling lets go
 # The first seconds after start-up or a wake: the drawing alone says Busy at most. The Mac said "Struggling (drawing
@@ -40,6 +42,7 @@ VERY_SLOW_CLEAR = 0.9
 STREAM_LOSS = 0.01  # a stream dropping this share of its frames (or more) is Struggling; any at all is Busy
 RECORD_LOSS = 0.05  # a recording missing this share of its frames is Struggling; 1% is Busy
 RECORD_SOME = 0.01
+BACKLOG_S = 1.0  # this much picture waiting to go out: frames dropped then are the connection's
 FEW_LOST = 10  # fewer missed frames than this are named by count
 START_S = 3.0  # a recording's first seconds: frames missed while its encoder starts say Busy at most
 
@@ -55,6 +58,7 @@ class Second:
     live: bool = False
     stream_frames: int = 0
     stream_dropped: int = 0
+    stream_backlog: float = 0.0  # seconds of picture waiting to be sent (the connection), the most of any place
     reconnecting: bool = False
     recording: bool = False
     record_due: float = 0.0
@@ -85,8 +89,13 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
     dropped = sum(s.stream_dropped for s in seconds)
     if live and dropped:
         share = dropped / max(1, sent + dropped)
+        backlog = max(s.stream_backlog for s in seconds)
+        # Which one, from what was waiting: picture queued to send is the connection (Mikedog151, build 19: a 4 s
+        # backlog, 3.2 ms encodes, said "the connection or the encoder")
+        why = (f"the connection: {backlog:.1f} s of picture waiting to be sent" if backlog >= BACKLOG_S else
+               f"the encoder or this {MACHINE} couldn't keep up")
         causes.append((2 if share >= STREAM_LOSS else 1,
-                       f"the stream dropped {dropped} frames in the last {span} (the connection or the encoder)"))
+                       f"the stream dropped {dropped} frames in the last {span} ({why})"))
     record_due = sum(s.record_due for s in seconds)
     lost = sum(s.record_lost for s in seconds)
     if recording and record_due and lost:
@@ -142,8 +151,11 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
             causes.append((1, f"{late} frames drawn late in the last {span}, with the CPU {cpu:.0f}% busy"))
         elif used and render <= budget * HEAVY_CLEAR and max(used) < LIGHT_GPU:
             # What was measured, not a guess at whose work went first (said ~200 times on the Mac; Maple, build 9)
-            causes.append((1, f"{late} frames waited on the graphics card in the last {span}, while it was only "
-                              f"{max(used):.0f}% used"))
+            # Both numbers, no guess: "waited on the graphics card" while it was 7% used blamed the card on an
+            # E2-7110 with 4 GB that was paging and its CPU busy (Mikedog151, build 19)
+            busy = f", the CPU {cpu:.0f}% busy" if cpus else ""
+            causes.append((1, f"{late} frames drawn late in the last {span} (the graphics card only "
+                              f"{max(used):.0f}% used{busy})"))
         else:
             causes.append((1, f"{late} frames drawn late in the last {span}"))
     if render > budget * (HEAVY_CLEAR if holding else HEAVY):

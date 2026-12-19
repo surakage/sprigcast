@@ -593,7 +593,7 @@ class _Sound:
     """One sound as the engine knows it."""
 
     __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "direct", "direct_gain",
-                 "filters", "id", "media", "obj", "refused", "settings")
+                 "filters", "id", "media", "obj", "refused", "settings", "was_gone")
 
     def __init__(self, obj, native_id: int):
         self.obj = obj
@@ -611,6 +611,7 @@ class _Sound:
         self.cushion = 0  # frames the engine keeps queued ahead of it at least (PY_CUSHION for Python's sounds)
         self.direct = None  # low delay: its own playback, fed straight by its capture (sprigcore.SoundPlayback)
         self.direct_gain = 1.0
+        self.was_gone = False  # its device went away since the last gap was said (a gap after that isn't a pause)
 
 
 class NativeMixer:
@@ -1106,6 +1107,8 @@ class NativeMixer:
             except Exception as exc:  # noqa: BLE001
                 self._problem("a capture's state", exc)
                 continue
+            if st["state"] in ("lost", "not found"):
+                sound.was_gone = True  # its device went away: the gap that follows isn't the sound system pausing
             if st["state"] == "capturing":
                 name = getattr(source, "name", None) or getattr(source, "id", "?")
                 self.__dict__.setdefault("_capture_now", {})[name] = (now, st["frames"], st["gaps"], st["rate"],
@@ -1151,9 +1154,11 @@ class NativeMixer:
 
             # A warning while live or recording: those seconds of silence went out (Maple's Mac, build 9: 10 of
             # 655 during a test stream, said only as INFO)
+            gone, sound.was_gone = sound.was_gone, False
+            # Mikedog151's mic, build 19: unplugged for 169.5 s was put down to "its sound system paused"
             (log.warning if awake.held() else log.info)(
-                "sound %s: %s gave nothing for %.1f s, then went on (its sound system paused)", sid, device,
-                watch.paused_s)
+                "sound %s: %s gave nothing for %.1f s, then went on (%s)", sid, device, watch.paused_s,
+                "its device was gone, then came back" if gone else "its sound system paused")
         elif said == "steady":
             log.info("sound %s: %s delivers a steady %s, opened again or not; left as it is (the engine evens a "
                      "steady rate out)", sid, device, delivered)
