@@ -1213,8 +1213,10 @@ def _games_command(word: str, args: list[str], message, data: dict, now: float,
         return (other, _ledger()["viewers"][other]["name"]) if other else ("", "")
 
     boss = bool(set(getattr(message, "badges", ()) or ()) & MODS)
+    # heard() says the answer it gets back, so play() itself stays quiet here: saying it in both places posted every
+    # game result twice (user 2026-12-19, !roulette and !slots)
     return chat_games.play(game, args, key, message.user, message.platform, boss, data["games"], _bank(), now,
-                           _live_since() is not None, lambda text: say(text, (message.platform,)), find)
+                           _live_since() is not None, lambda text: None, find)
 
 
 def _games_tick(now: float) -> None:
