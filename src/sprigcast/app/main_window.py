@@ -5200,7 +5200,9 @@ class MainWindow(QMainWindow):
                 # reports a start width (Ad Break 560) while its sample, and the card itself, are wider (638): its box,
                 # its sprig's crop and its selection follow the sample until the real card has drawn
                 drawn_sizes = sample_sizes(samples, getattr(event, "unmeasured", frozenset()))
-                card_sizes = {**card_sizes, **drawn_sizes}
+                # ...for the box and selection only: never to move or save its places. A sample isn't the card (its
+                # words differ), so places laid out for it moved again once the real card drew, and were saved there
+                # (Maple, Mac build 21: Hydration 216 -> 94, Streamer Punishments 0 -> 191 on first opening T Plugins)
                 moved, touched = self.collection.keep_cards_put(card_sizes)  # a clock card's box grew or shrank
                 # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
                 # size: user 2026-12-08 "why is the outline longer than the actual overlay")
