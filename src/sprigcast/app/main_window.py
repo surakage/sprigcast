@@ -13169,7 +13169,7 @@ class MainWindow(QMainWindow):
         why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
         eased = int(getattr(event, "preview_fps", 0) or 0)
         if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
-            why += tr("Previews eased to {fps} pictures a second to protect the stream", fps=eased) + "\n"
+            why += tr("Previews eased to {fps} pictures a second to keep the canvas frames on time", fps=eased) + "\n"
         self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
