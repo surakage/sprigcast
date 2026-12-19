@@ -9,8 +9,10 @@ export const MIN_PLAYERS = 3; // a round with fewer viewers doesn't count (one p
 export const ROUND_GAP_MS = 20_000; // one round per channel every 20 seconds
 export const MIN_LETTERS = 5; // a bloom has 5 to 8 letters (word_bloom.letters_for)
 export const MAX_LETTERS = 8;
-export const MAX_PLAYERS = 200;
-export const MAX_WORDS = 40; // a level has at most 16 rows (MOST_SLOTS); room to spare
+export const MAX_PLAYERS = 200; // viewers in one round as sent (most found nothing)
+export const MAX_WORDS = 16; // a level has at most 16 rows (word_bloom.MOST_SLOTS)
+export const MAX_SHARES = 3; // the same word this close together is shared (TIE_S); more than 3 finders is made up
+export const MAX_SCORERS = 24; // viewers who found something: at most 16 rows, plus a few shared finds
 export const MAX_NAME = 40;
 export const PLACES = new Set(["twitch", "youtube", "kick"]);
 const KEY = /^(twitch|youtube|kick):[A-Za-z0-9_-]{1,64}$/;
@@ -84,10 +86,17 @@ export function checkRound(body, words) {
       score += leavesOf(word, letters);
     }
     const name = cleanName(player.name) || key.split(":")[1];
-    players.push({ key, name, place: key.split(":")[0], score });
+    players.push({ key, name, place: key.split(":")[0], score, found: [...mine] });
   }
   // Only viewers who found something are playing.
   const playing = players.filter((p) => p.score > 0);
+  // A real round has at most 16 words, each found by one viewer (or a few at the same moment). A round with
+  // more is made up: refused, so it can't fill the board (or use up the free plan's daily writes).
+  const finders = {};
+  for (const p of playing) for (const word of p.found) finders[word] = (finders[word] || 0) + 1;
+  if (Object.keys(finders).length > MAX_WORDS || Object.values(finders).some((n) => n > MAX_SHARES) || playing.length > MAX_SCORERS) {
+    return { error: "more finds than a round can have" };
+  }
   if (playing.length < MIN_PLAYERS) return { error: `a round needs at least ${MIN_PLAYERS} players to count`, soft: true };
-  return { channel, players: playing };
+  return { channel, players: playing.map(({ found, ...p }) => p) };
 }

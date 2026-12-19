@@ -20,11 +20,11 @@ binding = "DB"
 database_name = "sprigcast-wordbloom"
 database_id = "fe3a6013-2c86-45d3-8d70-d94454642fd9"
 
-# At most 20 calls a minute from one address.
+# At most 10 rounds or hides a minute from one address (a channel sends one round every 20 s at most).
 [[ratelimits]]
 name = "LIMITER"
 namespace_id = "4460"
 
   [ratelimits.simple]
-  limit = 20
+  limit = 10
   period = 60

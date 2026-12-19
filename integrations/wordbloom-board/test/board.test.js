@@ -62,3 +62,16 @@ test("the game's own word list loads", { skip: !existsSync(listFile) && "word li
   assert.ok(all.size > 20_000);
   assert.ok(all.has("abandon") && !all.has("#"));
 });
+
+test("made-up rounds with more finds than a level can have are refused", () => {
+  const many = new Set(["ant", "tan", "nap", "pan", "pat", "tap", "apt", "lap", "pal", "alp", "pant", "plan", "plat", "talp", "nalp", "plant", "lant"]);
+  // 17 different words: a level has at most 16 rows
+  const tooManyWords = checkRound(round([player(1, [...many].slice(0, 9)), player(2, [...many].slice(9)), player(3, ["ant"])]), many);
+  assert.equal(tooManyWords.soft, undefined);
+  assert.ok(tooManyWords.error);
+  // the same word from 4 viewers: only a few can tie
+  const tooManyShares = checkRound(round([1, 2, 3, 4].map((id) => player(id, ["ant"]))), words);
+  assert.ok(tooManyShares.error);
+  // 3 viewers sharing one word is fine
+  assert.equal(checkRound(round([1, 2, 3].map((id) => player(id, ["ant"]))), words).players.length, 3);
+});
