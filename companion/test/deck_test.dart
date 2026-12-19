@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/deck/deck.dart';
+import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/deck_chat.dart';
 import 'package:sprigcast_companion/ui/deck_tab.dart';
 import 'package:sprigcast_companion/ui/home.dart';
@@ -267,69 +268,79 @@ void main() {
     expect(const DeckKey(KeyKind.media, id: 'm1').toJson().containsKey('op'), isFalse);
   });
 
-  testWidgets('sound file keys: add, play/pause, light up while playing, From Start and Stop', (tester) async {
-    FlutterSecureStorage.setMockInitialValues({});
-    tester.view.physicalSize = const Size(915, 412) * 3;
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    Canopy.use(true);
-    final (model, pc) = await connect(tester);
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: const ValueKey('shot'),
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: Canopy.theme(),
-          builder: fitTextToScreen,
-          home: Scaffold(body: DeckTab(model: model, turn: false)),
+  // user 2026-12-19 "make sure nothing is clipped": a small phone sideways (568 x 320) and a big one
+  for (final (name, size) in [('915', const Size(915, 412)), ('568', const Size(568, 320))]) {
+    testWidgets('sound file keys: add, play/pause, light up while playing, From Start and Stop, $name', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      tester.view.physicalSize = size * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      Canopy.use(true);
+      final (model, pc) = await connect(tester);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: Canopy.theme(),
+            builder: fitTextToScreen,
+            home: Scaffold(body: DeckTab(model: model, turn: false)),
+          ),
         ),
-      ),
-    );
-    await settle(tester);
-    expect(model.media.map((f) => f.name), ['Intro Music', 'Air Horn']);
-    await tester.tap(find.bySemanticsLabel('Add a button here').first);
-    await settle(tester);
-    await tester.enterText(find.byType(TextField), 'intro');
-    await settle(tester);
-    expect(find.text('VIDEOS & SOUND FILES'), findsOneWidget);
-    await shot(tester, 'deck-media-add');
-    await tester.tap(find.text('Intro Music'));
-    await settle(tester);
-    pc.got.clear();
-    await tester.tap(find.text('Intro Music'));
-    await settle(tester);
-    expect(pc.got.any((m) => m['do'] == 'media.toggle' && (m['data'] as Map)['media'] == 'm1'), isTrue);
+      );
+      await settle(tester);
+      expect(model.media.map((f) => f.name), ['Intro Music', 'Air Horn']);
+      await tester.tap(find.bySemanticsLabel(t('Add a button here')).first);
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'intro');
+      await settle(tester);
+      expect(find.text(t('Videos & Sound Files').toUpperCase()), findsOneWidget);
+      await shot(tester, 'deck-media-add-$name');
+      await tester.tap(find.text('Intro Music'));
+      await settle(tester);
+      pc.got.clear();
+      await tester.tap(find.text('Intro Music'));
+      await settle(tester);
+      expect(pc.got.any((m) => m['do'] == 'media.toggle' && (m['data'] as Map)['media'] == 'm1'), isTrue);
 
-    // the PC says it plays: the key shows Pause and Playing
-    pc.event('media.changed', {'media': 'Intro Music', 'id': 'm1', 'state': 'playing'});
-    await settle(tester);
-    expect(model.mediaFile('m1')!.playing, isTrue);
-    expect(find.text('Playing'), findsOneWidget);
-    expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
-    await shot(tester, 'deck-media-playing');
+      // the PC says it plays: the key shows Pause and Playing
+      pc.event('media.changed', {'media': 'Intro Music', 'id': 'm1', 'state': 'playing'});
+      await settle(tester);
+      expect(model.mediaFile('m1')!.playing, isTrue);
+      expect(find.text(t('Playing')), findsOneWidget);
+      expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+      await shot(tester, 'deck-media-playing-$name');
 
-    // From Start
-    await tester.longPress(find.text('Intro Music'));
-    await settle(tester);
-    expect(find.text('Play / Pause'), findsOneWidget);
-    await shot(tester, 'deck-media-settings');
-    await tester.tap(find.byKey(const Key('mediaOp-restart')));
-    await tester.pump();
-    await tester.ensureVisible(find.text('Save'));
-    await tester.pump();
-    await tester.tap(find.text('Save'));
-    await settle(tester);
-    pc.got.clear();
-    await tester.tap(find.text('Intro Music'));
-    await settle(tester);
-    expect(pc.got.any((m) => m['do'] == 'media.restart'), isTrue);
-    expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
-    expect(tester.takeException(), isNull);
+      // From Start
+      await tester.longPress(find.text('Intro Music'));
+      await settle(tester);
+      expect(find.text(t('Play / Pause')), findsOneWidget);
+      await shot(tester, 'deck-media-settings-$name');
+      await tester.tap(find.byKey(const Key('mediaOp-restart')));
+      await tester.pump();
+      // the settings list builds as it scrolls: on a short phone Save is further down
+      await tester.scrollUntilVisible(
+        find.widgetWithText(CanopyButton, t('Save')),
+        80,
+        scrollable: find
+            .ancestor(of: find.byKey(const Key('mediaOp-restart')), matching: find.byType(Scrollable))
+            .first,
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(CanopyButton, t('Save')));
+      await settle(tester);
+      pc.got.clear();
+      await tester.tap(find.text('Intro Music'));
+      await settle(tester);
+      expect(pc.got.any((m) => m['do'] == 'media.restart'), isTrue);
+      expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-    model.client.close();
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 40));
-  });
+      model.client.close();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 40));
+    });
+  }
 
   for (final dark in [true, false]) {
     testWidgets('the whole app on the Deck, sideways, ${dark ? 'Dark' : 'Light'}', (tester) async {
