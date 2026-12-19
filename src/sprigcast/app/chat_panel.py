@@ -1307,6 +1307,7 @@ class ChatPanel(QWidget):
     # Chatting back -----------------------------------------------------------------------
 
     sent = Signal(str)  # "" when sent, else why not (from the sending thread)
+    slashed = Signal(str, bool)  # a slash command's note, and whether something went wrong (from the worker)
 
     def _say_row(self) -> QWidget:
         """A box under the chat to say something on Twitch or Kick as your signed-in account."""
@@ -1334,6 +1335,7 @@ class ChatPanel(QWidget):
         self.say_button.clicked.connect(self.send)
         layout.addWidget(self.say_button)
         self.sent.connect(self._sent)
+        self.slashed.connect(self._slashed)
         self._sending = False
         row.hide()
         self.say_row = row
@@ -1479,7 +1481,7 @@ class ChatPanel(QWidget):
             self.say_button.setStyleSheet(GO_STYLE)
 
     def send(self) -> None:
-        from sprigcast.chat import moderation
+        from sprigcast.chat import moderation, slash
         from sprigcast.output import twitch_auth
 
         target = self._say_target()
@@ -1487,12 +1489,14 @@ class ChatPanel(QWidget):
             return
         sends = self._send_to() or [target]
         platform, channel = target
-        if any(p == "twitch" for p, _ in sends) and (not self._account() or not twitch_auth.can_send_chat()):
-            self.say.setToolTip(tr("SprigCast needs your OK once to send chat: sign in to Twitch again."))
-            self._connect()
-            return
         text = self.say.text().strip()
         if not text:
+            return
+        command = slash.parse(text)  # (user 2026-12-19) /clear, /ban name...: each site's own call, never words
+        if command is None and any(p == "twitch" for p, _ in sends) and (
+                not self._account() or not twitch_auth.can_send_chat()):
+            self.say.setToolTip(tr("SprigCast needs your OK once to send chat: sign in to Twitch again."))
+            self._connect()
             return
         video = getattr(self.hub.readers.get("youtube"), "video", "") or ""  # YouTube sends to the live video's chat
         if not video and len(sends) > 1:  # All, before YouTube's live chat is found: the others still go
@@ -1500,6 +1504,12 @@ class ChatPanel(QWidget):
         sends = [(p, video if p == "youtube" else name) for p, name in sends]
         self._sending = True
         self.say.setEnabled(False)
+        from sprigcast.core import workers
+
+        if command is not None:
+            workers.run(lambda: self.slashed.emit(*slash.run(command, sends)), name="chat-send")
+            return
+        text = slash.plain(text)  # "//x" sends "/x"
 
         def work():
             try:
@@ -1512,9 +1522,17 @@ class ChatPanel(QWidget):
             except Exception as exc:  # worded for you, or a surprise
                 self.sent.emit(str(exc) or "Couldn't send")
 
-        from sprigcast.core import workers
-
         workers.run(work, name="chat-send")
+
+    def _slashed(self, note: str, bad: bool) -> None:
+        """A slash command ran (or couldn't): what happened on each place, in the panel's top line."""
+        self._sending = False
+        self.say.setEnabled(True)
+        if not bad:
+            self.say.clear()
+        self.say.setToolTip(note if bad else "")
+        self._say_so(note, bad=bad)
+        self.say.setFocus()
 
     def _sent(self, problem: str) -> None:
         self._sending = False

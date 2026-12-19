@@ -316,6 +316,21 @@ def test_chat_back_on_twitch(app, monkeypatch):
     panel.send()
     assert connects == [1] and len(sent) == 1
 
+    # (user 2026-12-19) a slash command runs through Twitch's own API and never goes into chat as words
+    import time
+
+    cleared = []
+    monkeypatch.setattr(twitch_auth, "clear_chat", lambda channel: cleared.append(channel))
+    panel.say.setText("/clear")
+    panel.send()
+    for _ in range(50):
+        app.processEvents()
+        if cleared and panel.say.isEnabled():
+            break
+        time.sleep(0.01)
+    app.processEvents()
+    assert cleared == ["surakage"] and len(sent) == 1 and panel.say.text() == ""
+
 
 def test_send_chat_needs_the_scope_and_finds_the_channel(monkeypatch):
     from sprigcast.output import twitch_auth

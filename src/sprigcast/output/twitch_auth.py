@@ -49,9 +49,14 @@ FOLLOWERS_SCOPE = "moderator:read:followers"  # new follows on the Activity tab 
 # Stream events for plugins (alerts, the Emote wall's showers): follows, subs and gifts, and cheers.
 EVENT_SCOPES = ("moderator:read:followers", "channel:read:subscriptions", "bits:read")
 MODS_SCOPE = "moderation:read"  # Fan Crown's "Moderators may take it" (off): who your moderators are
+# Slash commands typed in the Chat panel (chat/slash.py): /announce, /mod and /unmod, /vip and /unvip
+ANNOUNCE_SCOPE = "moderator:manage:announcements"
+MODERATORS_SCOPE = "channel:manage:moderators"
+VIPS_SCOPE = "channel:manage:vips"
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
-          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} {SHOUTOUT_SCOPE} " + " ".join(EVENT_SCOPES))
+          + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} {SHOUTOUT_SCOPE} " + " ".join(EVENT_SCOPES)
+          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
