@@ -100,16 +100,8 @@ def notes_html(markdown: str) -> str:
     from PySide6.QtGui import QTextDocument
 
     doc = QTextDocument()
-    doc.setMarkdown(_without_install_steps(markdown))
+    doc.setMarkdown(markdown)
     return doc.toHtml()
-
-
-def _without_install_steps(markdown: str) -> str:
-    """(Lichen, Ubuntu build 21) a test build's notes are the tester guide, whose first part is how to download and
-    install it, for Windows first: someone updating from inside SprigCast doesn't need it, on any system."""
-    import re
-
-    return re.sub(r"(?ms)^##\s*(\d+\.\s*)?Download and install\b.*?(?=^##\s|\Z)", "", markdown)
 
 
 def update_unix_hint(why_not: str) -> str:
