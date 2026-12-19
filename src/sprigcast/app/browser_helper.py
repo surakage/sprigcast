@@ -28,6 +28,7 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
+PAGE_MEMORY_EVERY_S = 1800.0  # each open page's script memory goes in the log this often (Dew: which page grows)
 START_SLOW_MS = 50.0  # a helper start slower than this is logged with how long it took
 LINGER_S = 90.0  # the helper stays this long after its last page closed, then ends (its memory goes back)
 RESTART_AFTER_S = 2.0  # a helper that stopped is started again this long after, with the same pages
@@ -229,6 +230,8 @@ class RemoteHost:
                 command = cef_pages.command(self.cef, self.card)
                 if self.starts == 0:  # the last run's, before this run's first helper starts it again
                     cef_pages.keep_log("chromium-previous.log")
+                    threading.Thread(target=cef_pages.forget_qt_pages, name="sprigcast-old-pages",
+                                     daemon=True).start()
                 elif getattr(self, "_last_code", 0) not in (0, None):  # the one that just stopped
                     cef_pages.keep_log("chromium-stopped.log")
                 if self._quick_ends >= SANDBOX_OFF_AFTER:  # (a test's stand-in command is left as it is)
@@ -663,6 +666,11 @@ class RemoteHost:
     # What pages see in window.sprigcast ------------------------------------------------------
 
     def _check_state(self) -> None:
+        if self._wanted and time.monotonic() - getattr(self, "_memory_at", time.monotonic()) >= PAGE_MEMORY_EVERY_S:
+            self._memory_at = time.monotonic()
+            threading.Thread(target=self._log_page_memory, name="sprigcast-page-memory", daemon=True).start()
+        elif not hasattr(self, "_memory_at"):
+            self._memory_at = time.monotonic()
         if not self._wanted or self.state_of is None:
             return
         try:
@@ -673,6 +681,25 @@ class RemoteHost:
         if now != self._state:
             self._state = now
             self._send({"op": "state", "state": now})
+
+    def _log_page_memory(self) -> None:
+        """One line: each open page's script memory (Chromium's own figure) and its change since the last line, the
+        biggest first. Page memory climbed ~7 MB/h on the PC with the same pages and the log couldn't say which
+        (Dew, build 19)."""
+        before = getattr(self, "_page_memory", {})
+        now: dict[str, float] = {}
+        for source_id in list(self._wanted):
+            ok, used = self.eval(source_id, "performance.memory ? performance.memory.usedJSHeapSize : -1", 3.0)
+            if ok and isinstance(used, (int, float)) and used >= 0:
+                now[source_id] = used / 1e6
+        self._page_memory = now
+        if not now:
+            return
+        parts = []
+        for source_id, mb in sorted(now.items(), key=lambda item: -item[1]):
+            change = f" ({mb - before[source_id]:+.0f})" if source_id in before else ""
+            parts.append(f"{source_id} {mb:.0f} MB{change}")
+        log.info("page script memory: %s", ", ".join(parts))
 
     def shutdown(self) -> None:
         with self._lock:
