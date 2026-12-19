@@ -458,11 +458,12 @@ def test_a_short_window_puts_sound_beside_a_tall_canvas_as_rows(tmp_path, monkey
         w.canvas_tabs.setCurrentIndex(0)
         app.processEvents()
         assert not stage.sound_beside and not sound.side and not strip.row_mode
-        assert sound.chips["all"].text().startswith("All")
+        assert sound.icons and sound.chips["all"].text() == ""  # a short window: icons under the canvas too
         w.canvas_tabs.setCurrentIndex(1)
-        w.resize(1440, 900)  # a tall window: under the canvas again
+        w.resize(1440, 900)  # a tall window: under the canvas again, with words
         app.processEvents()
-        assert not sound.side
+        assert not sound.side and not sound.icons and sound.chips["all"].text().startswith("All")
+        assert sound.search.isVisible() and not sound.find_button.isVisible()
     finally:
         w.close()
         w.deleteLater()

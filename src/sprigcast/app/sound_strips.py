@@ -975,13 +975,25 @@ class SoundStrips(QFrame):
             strip.set_row(on)
         self.setSizePolicy(QSizePolicy.Policy.Fixed if on else QSizePolicy.Policy.Ignored,
                            QSizePolicy.Policy.Expanding if on else QSizePolicy.Policy.Preferred)
+        self._place_fade()
+        self._set_icons()
+
+    icons = False
+
+    def _set_icons(self) -> None:
+        """(user 2026-12-19 "same with all smaller screens use icons to save space") a short window, or Sound beside
+        a tall canvas: the search is a magnifier that opens the box, All | This Bloom and the type are icons, so the
+        title row keeps one line."""
+        on = self.short or self.side
+        if on == self.icons:
+            return
+        self.icons = on
         self.find_button.setVisible(on)
         self.find_button.setChecked(bool(self.search.text()))
-        self._kind_words()
         self.search.setVisible(not on or bool(self.search.text()))
         self.search.setMinimumWidth(self._search_whole())
+        self._kind_words()
         self._chip_words()
-        self._place_fade()
         self._fit_head()
 
     def _heights(self) -> None:
@@ -996,7 +1008,7 @@ class SoundStrips(QFrame):
             self.empty.setFixedHeight(high)
 
     def _find_toggled(self, on: bool) -> None:
-        if not self.side:
+        if not self.icons:
             return
         self.search.setVisible(on)
         self.search.setMinimumWidth(self._search_whole())
@@ -1014,7 +1026,7 @@ class SoundStrips(QFrame):
         for key, chip in self.chips.items():
             if chip.text():
                 self._chip_text[key] = chip.text()
-        if self.side:
+        if self.icons:
             sprig = getattr(self, "_sprig_open", False)
             for key, chip in self.chips.items():
                 name = {"all": "speaker", "here": "sprig" if (key == "here" and sprig) else "bloom"}[key]
@@ -1107,7 +1119,7 @@ class SoundStrips(QFrame):
         """How wide the search must be for "Find a sound" to show whole in its font as styled: Lichen's Ubuntu
         (build 19) showed "Find a so…" at the fixed SNUG_SEARCH. The box's own edges, icon and clear button are its
         least width less the widest letter it allows for."""
-        if self.side:  # opened from its magnifier in a narrow card: it takes the room the pills leave
+        if self.icons:  # opened from its magnifier: it takes the room the pills leave
             return 64
         box = self.search
         box.ensurePolished()
@@ -1164,6 +1176,7 @@ class SoundStrips(QFrame):
         self._heights()
         for strip in self.strips.values():
             strip.set_compact(on)
+        self._set_icons()
         self._fit_head()  # short or not, the title's row may fit on one line now (_snug)
 
     def set_open(self, on: bool) -> None:
@@ -1182,7 +1195,7 @@ class SoundStrips(QFrame):
 
     def _pick(self, key: str) -> None:
         self.showing = key
-        if self.side:
+        if self.icons:
             QTimer.singleShot(0, self, self._chip_words)  # the lit pill's icon dark once it shows lit
         QSettings().setValue(SHOW_KEY, key)
         self._filter()
@@ -1217,7 +1230,7 @@ class SoundStrips(QFrame):
         """Beside a tall canvas the type pill is an icon: the type's own dot when one is shown, else the sliders;
         its words go in the tooltip."""
         words = tr(self.type_shown) if self.type_shown else tt("All Types")
-        if self.side:
+        if self.icons:
             self.kind.setText("")
             self.kind.setIcon(_dot(group_colour(self.type_shown)) if self.type_shown
                               else icons.icon("sliders", theme.TEXT, 16))
