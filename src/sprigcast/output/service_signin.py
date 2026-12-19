@@ -64,7 +64,7 @@ KICK_DETAILS_SCOPES = KICK_SCOPES
 KICK_CHAT_SCOPES = "chat:write moderation:ban"
 # Deleting chat lines on Kick (Auto Mod's spam sweep) needs "moderation:chat_message:manage" ticked in SprigCast's
 # Kick app first (kick.com/settings/developer); once it is, this turns True and the chat sign-in asks for it.
-KICK_DELETE_READY = False
+KICK_DELETE_READY = True  # user 2026-12-18: ticked in the Kick app
 KICK_POWERS = "kick/chat_powers"  # QSettings
 KICK_BOT_SCOPES = "user:read channel:read chat:write"  # the Chat Bot's own Kick account: it only talks
 
