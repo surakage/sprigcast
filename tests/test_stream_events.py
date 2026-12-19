@@ -177,3 +177,41 @@ def test_a_lost_sign_in_backs_off_instead_of_retrying_every_12_seconds(link, mon
     link._on_subscribed([], "")  # subscribed at last: a later drop starts over
     link._dropped("disconnected")
     assert waits[-1] == te.BACKOFF[0]
+
+
+def test_an_expired_sign_in_waits_for_twitch_to_be_connected_again(link, monkeypatch):
+    """Owner's PC, build 18: with the sign-in expired the link reconnected about once a minute all night, and 3,386
+    of the day's 8,390 log lines were "not followed (Twitch sign-in expired...)"."""
+    from sprigcast.chat import twitch_events as te
+    from sprigcast.output import twitch_auth
+
+    waits = []
+    monkeypatch.setattr(link._retry, "start", lambda ms: waits.append(ms // 1000))
+    monkeypatch.setattr(link, "_close", lambda s: None)
+    link._on_subscribed([], te.EXPIRED)
+    assert link.socket is None and link.state == f"offline: {te.EXPIRED}" and waits == [te.EXPIRED_LOOK_S]
+    monkeypatch.setattr(twitch_auth, "renew_refused", lambda: True)
+    link._open()  # still expired: no link, just another look later
+    assert link.socket is None and waits == [te.EXPIRED_LOOK_S] * 2
+    monkeypatch.setattr(twitch_auth, "renew_refused", lambda: False)
+    link._open()  # connected again: the link opens
+    assert link.socket is not None and link.state == "connecting"
+    link.stop()
+
+
+def test_subscribing_stops_at_the_first_expired_answer(monkeypatch):
+    from sprigcast.chat import twitch_events as te
+    from sprigcast.output import twitch_auth
+
+    sent = []
+    monkeypatch.setattr(twitch_auth, "_load", lambda: {"user_id": "1", "scope": ["bits:read"]})
+    monkeypatch.setattr(twitch_auth, "renew_refused", lambda: True)
+
+    def refuse(*a):
+        sent.append(a)
+        raise twitch_auth.TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
+
+    monkeypatch.setattr(twitch_auth, "helix_send", refuse)
+    answers = []
+    te._subscribe("S", lambda missing, error: answers.append(error))
+    assert len(sent) == 1 and answers == [te.EXPIRED]

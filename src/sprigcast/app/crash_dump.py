@@ -79,6 +79,42 @@ def _launcher_guard(path: str) -> bool:
     return bool(guard(path))
 
 
+# Windows Error Reporting keeps its own dumps of SprigCast's programs in %LOCALAPPDATA%\CrashDumps (full ones, about
+# 52 MB each for SprigCast.exe): the owner's PC held 112 MB of them from build 18, with nothing to clear them.
+WER_PROGRAMS = ("SprigCast.exe", "SprigCastPages.exe")
+WER_KEEP = 1  # the newest of each program
+WER_DAYS = 14  # and nothing older than the logs keep
+
+
+def prune_windows_dumps(folder: Path | None = None, now: float | None = None) -> int:
+    """Clear Windows' own crash dumps of SprigCast's programs past the newest one or older than WER_DAYS. Returns how
+    many were removed. Other programs' dumps are never touched."""
+    if folder is None:
+        local = os.environ.get("LOCALAPPDATA")
+        if not local:
+            return 0
+        folder = Path(local) / "CrashDumps"
+    if not folder.is_dir():
+        return 0
+    now = time.time() if now is None else now
+    removed = 0
+    for program in WER_PROGRAMS:
+        try:
+            dumps = sorted(folder.glob(f"{program}.*.dmp"), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            continue
+        for i, dump in enumerate(dumps):
+            try:
+                if i >= WER_KEEP or now - dump.stat().st_mtime > WER_DAYS * 86400:
+                    dump.unlink()
+                    removed += 1
+            except OSError:
+                pass
+    if removed:
+        log.info("crash dumps: cleared %d of Windows' old dumps of SprigCast (CrashDumps)", removed)
+    return removed
+
+
 def install(folder: Path) -> bool:
     """Write a minidump into folder if SprigCast crashes in native code. True when set up (Windows only).
 
@@ -90,6 +126,9 @@ def install(folder: Path) -> bool:
     try:
         folder.mkdir(parents=True, exist_ok=True)
         prune(folder)
+        import threading
+
+        threading.Thread(target=prune_windows_dumps, name="crash-dump-tidy", daemon=True).start()
         target = str(folder / dump_name())
         if _launcher_guard(target):
             _installed.update(path=target, by="launcher")
