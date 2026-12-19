@@ -5,7 +5,8 @@ Three tabs:
 - AI Replies: the free runner on this computer (address, model, Test) beside how the bot answers (persona, names,
   who, places, waits). The setup steps from docs/help/ai.md sit on top until a Test worked.
 - Chat Summary: sum up the last 10, 30 or 60 minutes of chat, just for you, and the !recap switch for viewers.
-- Memory: the notes the model learned (or you wrote), each changed or forgotten in place, and Learn From Chat.
+- Memory: one locked file only the AI reads and writes (user 2026-12-19): how much it holds, Back Up… and Clear
+  Memory, and Learn From Chat. Single notes are never shown or edited here.
 
 On a computer that can't run a model (chat_ai.can_run() on a worker, once), every tab is greyed and says why.
 Every model call runs on a worker (_Runner), so the window never waits for the runner.
@@ -21,7 +22,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -87,38 +87,6 @@ def _words_label(text: str = "", css: str = "") -> QLabel:
     label.setWordWrap(True)
     label.setStyleSheet(css or (NOTE_CSS + f"color: {theme.TEXT};"))
     return label
-
-
-class NoteRow(QFrame):
-    """One memory note: its words (changed in place), who wrote it and who it's about, and Forget."""
-
-    def __init__(self, note: dict, on_change: Callable[[str, str], None], on_forget: Callable[[str], None]):
-        super().__init__()
-        self.note_id = str(note.get("id", ""))
-        self.setObjectName("noteRow")
-        self.setStyleSheet(f"#noteRow {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
-                           " border-radius: 12px; }")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(10, 6, 8, 6)
-        row.setSpacing(8)
-        self.text = QLineEdit(str(note.get("text", "")))
-        self.text.setStyleSheet(FIELD_STYLE)
-        self.text.setFixedHeight(34)
-        self.text.setMaxLength(_ai().NOTE_LEN)
-        self.text.setCursorPosition(0)
-        self.text.editingFinished.connect(lambda: on_change(self.note_id, self.text.text()))
-        row.addWidget(self.text, 1)
-        about = str(note.get("about") or "")
-        tag = tr("You wrote it") if note.get("by") == "you" else tr("Learned")
-        if about:
-            tag += " · " + about.partition(":")[2]
-        self.tag = QLabel(tag)
-        self.tag.setStyleSheet(QUIET)
-        self.tag.setToolTip(tr("About {who}", who=about.partition(":")[2]) if about else tr("About the channel"))
-        row.addWidget(self.tag)
-        self.forget = _remove_pill("Forget", small=True)
-        self.forget.clicked.connect(lambda: on_forget(self.note_id))
-        row.addWidget(self.forget)
 
 
 class AIWindow(CardDialog):
@@ -309,46 +277,52 @@ class AIWindow(CardDialog):
         return page
 
     def _memory_page(self) -> QWidget:
+        """(user 2026-12-19 "let the bot memory be locked to that... only can clear the memory or back it up") the
+        notes live in one compact file only the AI reads and writes: here you see how much it holds, back it up or
+        clear it, never edit single notes."""
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
-        frame, box = section(tt("Chat Memory"), 10)
-        self.learn = _switch_row(box, "Learn From Chat", "Every 150 lines or so the model keeps up to 5 short notes "
-                                 "worth remembering. Off: no new notes, the ones here are still used.")
+        frame, box = section(tt("Chat Memory"), 12)
+        self.learn = _switch_row(box, "Learn From Chat", "Every 150 lines or so the model keeps a few short notes "
+                                 "worth remembering. Off: no new notes, the ones it has are still used.")
         self.learn.toggled.connect(self._changed)
-        add = QHBoxLayout()
-        add.setSpacing(8)
-        self.new_note = _line("Add a note, like: our community is called the Sprouts")
-        self.new_note.setMaxLength(_ai().NOTE_LEN)
-        self.new_note.returnPressed.connect(self._add_note)
-        add.addWidget(self.new_note, 1)
-        self.add_note = _pill("Add", theme.APPLY_COLORS, "A note of your own, always kept")
-        self.add_note.clicked.connect(self._add_note)
-        add.addWidget(self.add_note)
-        box.addLayout(add)
-        self.notes_box = QWidget()
-        self.notes_box.setStyleSheet("background: transparent;")
-        self.notes = QVBoxLayout(self.notes_box)
-        self.notes.setContentsMargins(0, 0, 0, 0)
-        self.notes.setSpacing(6)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setStyleSheet("QScrollArea { background: transparent; }" + theme.SCROLL_BARS)
-        scroll.setWidget(self.notes_box)
-        box.addWidget(scroll, 1)
-        bottom = QHBoxLayout()
-        self.notes_count = QLabel()
-        self.notes_count.setStyleSheet(QUIET)
-        bottom.addWidget(self.notes_count)
-        bottom.addStretch(1)
-        self.forget_all = _remove_pill("Forget All", small=True)
-        self.forget_all.clicked.connect(lambda: self._forget(None))
-        bottom.addWidget(self.forget_all)
-        box.addLayout(bottom)
+        tile = QFrame()
+        tile.setObjectName("memoryFile")
+        tile.setStyleSheet(f"#memoryFile {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 14px; }")
+        line = QHBoxLayout(tile)
+        line.setContentsMargins(14, 12, 14, 12)
+        line.setSpacing(12)
+        lock = QLabel("🔒")
+        lock.setStyleSheet("background: transparent; font-size: 22px;")
+        line.addWidget(lock, 0, Qt.AlignmentFlag.AlignTop)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        title = QLabel(tt("Memory File"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        words.addWidget(title)
+        self.memory_size = QLabel()
+        self.memory_size.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
+        words.addWidget(self.memory_size)
+        locked = _words_label(tr("Locked: only the AI reads and writes it. You can back it up or clear it."), QUIET)
+        words.addWidget(locked)
+        line.addLayout(words, 1)
+        box.addWidget(tile)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(10)
+        self.back_up = _pill("Back Up…", theme.APPLY_COLORS, "Save a copy of the memory file somewhere you choose")
+        self.back_up.clicked.connect(self._back_up)
+        buttons.addWidget(self.back_up)
+        buttons.addStretch(1)
+        self.clear_memory = _remove_pill("Clear Memory")
+        self.clear_memory.clicked.connect(self._clear_memory)
+        buttons.addWidget(self.clear_memory)
+        box.addLayout(buttons)
         box.addWidget(_words_label(tr("Never keeps things that look private, like e-mail addresses, phone numbers or "
-                                      "where someone lives. Notes stay on this computer."), QUIET))
+                                      "where someone lives. The file stays on this computer."), QUIET))
+        box.addStretch(1)
         outer.addWidget(frame)
         return page
 
@@ -356,7 +330,7 @@ class AIWindow(CardDialog):
         self.tabs.group.button(index).setChecked(True)
         self.pages.setCurrentIndex(index)
         if PAGES[index][0] == "memory":
-            self.fill_notes()
+            self.fill_memory()
 
     # Filling and keeping ------------------------------------------------------------------------------------
 
@@ -527,41 +501,71 @@ class AIWindow(CardDialog):
 
     # Memory -------------------------------------------------------------------------------------------------
 
-    def fill_notes(self) -> None:
-        while self.notes.count():
-            item = self.notes.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
-        notes = _ai().memory()
-        for note in notes:
-            self.notes.addWidget(NoteRow(note, self._change_note, self._forget))
-        if not notes:
-            self.notes.addWidget(_words_label(tr("No notes yet. They come as chat talks, or add your own."), QUIET))
-        self.notes.addStretch(1)
-        learned = sum(1 for n in notes if n.get("by") != "you")
-        self.notes_count.setText(tr("{count} notes, {learned} learned (up to {most})", count=len(notes),
-                                    learned=learned, most=_ai().MEMORY_MAX))
-        self.forget_all.setEnabled(bool(notes))
+    def fill_memory(self) -> None:
+        found = _memory_stats()
+        size = found["bytes"]
+        shown = f"{size / 2**20:.1f} MB" if size >= 2**20 else f"{max(1, round(size / 1024)) if size else 0} KB"
+        self.memory_size.setText(tr("{count} notes · {size}", count=found["count"], size=shown)
+                                 if found["count"] else tr("Empty. Notes come as chat talks."))
+        self.back_up.setEnabled(bool(found["count"]))
+        self.clear_memory.setEnabled(bool(found["count"]))
 
-    def _add_note(self) -> None:
-        text = self.new_note.text().strip()
-        if not text:
+    def _back_up(self) -> None:
+        from datetime import date
+
+        from PySide6.QtWidgets import QFileDialog
+
+        from sprigcast.app.file_pick import quiet_file_pickers
+
+        quiet_file_pickers()
+        name = f"SprigCast Chat Memory {date.today().isoformat()}.jsonl"
+        path, _kind = QFileDialog.getSaveFileName(self, tt("Back Up Chat Memory"), name,
+                                                  tr("Chat memory (*.jsonl)"))
+        if not path:
             return
-        if _ai().remember(text) is None:
-            self._say(tr("That note looks private or is already kept, so it wasn't added."), theme.WARN)
+        try:
+            _back_up_memory(path)
+        except OSError as exc:
+            self._say(tr("Couldn't save the copy: {why}", why=exc.strerror or str(exc)), theme.WARN)
             return
-        self.new_note.clear()
-        self.fill_notes()
-        self._say(tr("Saved."))
+        self._say(tr("Backed up."))
 
-    def _change_note(self, note_id: str, text: str) -> None:
-        if _ai().change(note_id, text.strip()):
-            self._say(tr("Saved. It's now yours and always kept."))
+    def _clear_memory(self) -> None:
+        from sprigcast.app.message import confirm
 
-    def _forget(self, note_id: str | None) -> None:
-        gone = _ai().forget(note_id)
-        self.fill_notes()
-        self._say(tr("Forgot {count} notes.", count=gone) if note_id is None else tr("Forgotten."))
+        count = _memory_stats()["count"]
+        if not confirm(self, tr("Clear Memory"), tr("Forget all {count} notes? The AI starts learning your chat "
+                                                     "again from nothing. Back it up first to keep a copy.",
+                                                     count=count), tr("Clear"), tr("Keep")):
+            return
+        gone = _ai().forget()
+        self.fill_memory()
+        self._say(tr("Cleared {count} notes.", count=gone))
+
+
+def _memory_stats() -> dict[str, Any]:
+    """{"count", "bytes"} of the memory file: chat_ai.memory_stats() once Fir's storage lands, else counted here."""
+    ai = _ai()
+    if hasattr(ai, "memory_stats"):
+        return dict(ai.memory_stats())
+    try:
+        size = ai._memory_path().stat().st_size
+    except (OSError, AttributeError):  # no file yet (or no data folder)
+        size = 0
+    return {"count": len(ai.memory()), "bytes": size}
+
+
+def _back_up_memory(path: str) -> None:
+    """A plain copy of the memory, one note a line (chat_ai.backup() once Fir's storage lands)."""
+    ai = _ai()
+    if hasattr(ai, "backup"):
+        ai.backup(path)
+        return
+    import json
+
+    with open(path, "w", encoding="utf-8") as out:
+        for note in reversed(ai.memory()):
+            out.write(json.dumps(note, ensure_ascii=False) + "\n")
 
 
 def open_ai(window, page: str = "replies") -> AIWindow:

@@ -74,14 +74,24 @@ def test_sum_up_chat_shows_the_points(window, monkeypatch):
     assert "•  Talked about the boss fight" in window.summary.text() and "42" in window.summary_count.text()
 
 
-def test_memory_notes_are_added_changed_and_forgotten(window):
+def test_memory_is_locked_and_can_only_be_backed_up_or_cleared(window, monkeypatch, tmp_path):
+    """(user 2026-12-19) no note rows to edit: the file's size, Back Up… and Clear Memory."""
+    import json
+
     window.show_page(2)
-    window.new_note.setText("Our community is called the Sprouts")
-    window._add_note()
-    rows = [window.notes.itemAt(i).widget() for i in range(window.notes.count())
-            if window.notes.itemAt(i).widget() is not None and hasattr(window.notes.itemAt(i).widget(), "note_id")]
-    assert len(rows) == 1 and rows[0].text.text() == "Our community is called the Sprouts"
-    window._change_note(rows[0].note_id, "We're the Sprouts")
-    assert chat_ai.memory()[0]["text"] == "We're the Sprouts"
-    window._forget(None)
-    assert chat_ai.memory() == []
+    assert window.memory_size.text().startswith("Empty") and not window.clear_memory.isEnabled()
+    chat_ai.remember("Our community is called the Sprouts")
+    chat_ai.remember("Running joke: the cat steals the cam", by="learned")
+    window.fill_memory()
+    assert window.memory_size.text().startswith("2 notes") and window.back_up.isEnabled()
+    assert not hasattr(window, "new_note")  # nothing to type into
+    copy = tmp_path / "backup.jsonl"
+    from PySide6.QtWidgets import QFileDialog
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(copy), ""))
+    window._back_up()
+    lines = [json.loads(line) for line in copy.read_text(encoding="utf-8").splitlines()]
+    assert [n["text"] for n in lines] == ["Our community is called the Sprouts", "Running joke: the cat steals the cam"]
+    monkeypatch.setattr("sprigcast.app.message.confirm", lambda *a, **k: True)
+    window._clear_memory()
+    assert chat_ai.memory() == [] and "Cleared 2 notes" in window.note.text()
