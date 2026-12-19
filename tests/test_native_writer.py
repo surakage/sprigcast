@@ -385,21 +385,31 @@ def test_frames_keep_coming_while_the_encoder_opens_again(player_lib, tmp_path, 
     path = tmp_path / "held.mkv"
     writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_options={"preset": "ultrafast"},
                               audio_tracks=0, queue_frames=8)
+    late = 0  # frames this test itself handed over a frame or more late (a busy CI runner): each may be a repeat
     try:
+        start = time.perf_counter()
         for n in range(60):
+            due = start + n / 30  # on a fixed grid: a slow sleep doesn't push every later frame back
+            now = time.perf_counter()
+            if now < due:
+                time.sleep(due - now)
+            elif now - due >= 1 / 30:
+                late += 1
             assert writer.video(nv12(16 + 3 * n), n) == sprigcore.SC_OK  # never SC_WRITER_DROPPED
-            time.sleep(1 / 30)
         stats = finished(writer)
     finally:
         writer.close()
     assert stats.state_name == "finished", stats.error_text
     # While it opens, more pictures than queue_frames wait (PC 2026-11-18: a 0.4 s still before): every frame is
-    # its own picture, none a repeat.
-    assert stats.recoveries == 1 and stats.frames_dropped == 0 and stats.frames_repeated == 0
+    # its own picture, none a repeat, unless the test was late handing it over (Windows CI: 2 and 8 repeats on a
+    # loaded runner, from time.sleep(1/30) running long)
+    assert stats.recoveries == 1 and stats.frames_dropped == 0 and stats.frames_repeated <= late, (
+        stats.frames_repeated, late)
     assert stats.frames_written == 60
     with av.open(str(path)) as f:
         lumas = [int(frame.to_ndarray()[:H].mean()) for frame in f.decode(video=0)]
-    assert len(lumas) >= 59 and all(b > a for a, b in zip(lumas[12:], lumas[13:]))  # moving through the reopen
+    steps = list(zip(lumas[12:], lumas[13:]))  # moving through the reopen (a repeat above stays put once)
+    assert len(lumas) >= 59 and all(b >= a for a, b in steps) and sum(b == a for a, b in steps) <= late
     sprigcore.drain_log()
     assert any("goes on from memory (opened again in" in r.getMessage() and "while the old one finished in"
                in r.getMessage() for r in caplog.records)
