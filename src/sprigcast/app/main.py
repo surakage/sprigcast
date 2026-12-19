@@ -677,6 +677,9 @@ def run() -> None:
     pacing.watch_gc()  # logs slow garbage collections (they made the late frames in long streams)
     beat_ms, watch_s = pacing.watch_window()  # SPRIGCAST_UI_STALL_MS=50: every window stall from 50 ms, with where
     pacing.watch_stalls(interval=watch_s)  # names the thread whenever something holds everything up for 200 ms
+    from sprigcast.app.file_pick import quiet_file_pickers
+
+    quiet_file_pickers()  # (Mike, build 20) browsing for a file in the system's picker isn't the window stuck
     beat = QTimer(window)  # and whenever the window itself stops answering, where it was (pacing.ui_beat)
     if beat_ms < pacing.UI_BEAT_MS:
         beat.setTimerType(Qt.PreciseTimer)

@@ -357,6 +357,8 @@ def needed(collection, plugins_dir: Path | None, store_dir: Path = STORE_DIR) ->
             for f in getattr(item, "effects", []):
                 if filter_kind(f.kind) is None:
                     waiting.setdefault(f.kind, []).append(scene.name)
+    if not waiting:  # (Mikedog151, build 20: reading every store plugin's file held start 971 ms) nothing waits
+        return []
     out = []
     for plugin in catalog(store_dir):
         if installed_version(plugins_dir, plugin.id) is not None:
