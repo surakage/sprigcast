@@ -3,7 +3,7 @@ title: Chat bot commands and timed messages
 group: Using SprigCast
 order: 6
 summary: Make chat commands and timed messages that fill in names, your title, game, viewers and more, on Twitch, YouTube and Kick.
-keywords: chat bot, command, commands, timed, timer, variables, fill-in, shoutout, so, uptime, followage, character limit, points, games, gamble, roulette, slots, coin flip, duel, pot
+keywords: chat bot, command, commands, timed, timer, variables, fill-in, shoutout, so, uptime, followage, character limit, points, games, gamble, roulette, slots, coin flip, duel, pot, word game, word bloom, leaderboard
 opens: tool:chat-bot
 ---
 
@@ -70,6 +70,19 @@ With **Points** on, the **Games** tab lets viewers play with their points in cha
 A bet can be a number, `all`, `half` or a percent like `25%`, between your Smallest and Biggest Bet. Each viewer can play once per Wait Between Plays, and with Only While Live on the games open only while you stream. Points move only when a game ends, so nobody loses more than they still have.
 
 Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**.
+
+## Word Bloom
+
+**Word Bloom** (+ Add → Plugins → Word Bloom) is a word game your whole chat plays together, on Twitch, YouTube and Kick at once. Letters sit on the petals of a flower, and each word they spell has a row of empty boxes. Viewers just type a word in chat. The first one to find a word fills its row with their name and gets a Leaf (a Chat Bot point, while Points are on) for each letter. The bloom word, the one that uses every letter, gives double. One petal starts hidden and opens halfway through.
+
+Reach the goal (the star on the bar) to pass the level with 1 star. Finding more gives 2 stars and finding every word gives 3, and with **Stars Skip Levels** on, the stars jump that many levels ahead. Levels start with 5 letters and grow to 8. After a find, a viewer waits a few seconds (**Wait After a Find**) so one fast typist can't take the whole board. Chat reaches SprigCast a little later from some places, so two viewers who type the same word within a second and a half both get it.
+
+- **Restart On Its Own** (on): the next level starts after **Pause Between Levels**. A level that runs out of **Level Time** starts again with new letters. Turn it off to start each level yourself.
+- **Controls:** right-click the leaf, or use Tools → Hotkeys → Plugins, the Stream Deck's Run action or the phone's deck: Next Level, Restart Level, Start Over at Level 1, Shuffle the Petals, Pause and Carry On (`wordbloom.next`, `wordbloom.restart`, `wordbloom.startOver`, `wordbloom.shuffle`, `wordbloom.pause`, `wordbloom.resume`).
+- **Chat:** `!bloom` says the letters, `!bloom mix` shuffles the petals, `!bloom best` says your best round and this month's rank. Moderators can also use `!bloom next`, `!bloom again`, `!bloom start` and `!bloom stop`.
+- **Boards:** this month's board counts the letters each viewer found and starts again on the 1st (chat hears the winner). Each viewer's best round is kept too: their single highest score in one level, never added up and never reset. Twitch viewers see this month's board in the SprigCast Twitch extension.
+
+Your own blocked chat words (Chat → Blocked Words) never come up in the game.
 
 ## Character limits
 

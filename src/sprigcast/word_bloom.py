@@ -1,0 +1,344 @@
+"""Word Bloom's rules: the word list, levels, finds and the boards (no Qt here, so it tests fast).
+
+A level is a bloom of 5 to 8 letters on petals. Chat finds the words hidden in it: every word of 3 letters or more
+that those letters spell, each in its own row of empty boxes. The first viewer to type a word fills its row and gets
+a Leaf for each letter (the bloom word, all the letters, gives double). One petal starts hidden and opens halfway.
+The group has a goal (most of the Leaves on the board): reach it and the level passes with 1 star, more found
+gives 2, all of them 3, and the stars skip levels ahead. A level runs out of time (or never does), and the next one
+starts on its own after a short pause, or when the streamer says (Restart On Its Own off).
+
+Boards: this month's (letters found this month, starts again on the 1st) and each viewer's best round ever (their
+single highest score in one level, never summed and never reset), kept per Twitch account like the other plugins.
+"""
+
+from __future__ import annotations
+
+import gzip
+import random
+import threading
+from collections import Counter
+from pathlib import Path
+from typing import Any, Callable
+
+WORDS_FILE = Path(__file__).resolve().parent / "store" / "assets" / "word_bloom" / "words.txt.gz"
+MOST_SLOTS = 16
+FEWEST_SLOTS = 5
+MAX_LETTERS = 8
+WAIT_DEFAULT = 5  # seconds a viewer waits after a find (so one fast typist can't take the whole board)
+LEVEL_S_DEFAULT = 180
+NEXT_S_DEFAULT = 12  # the pause between levels (the result shows)
+GOAL_SHARE = 0.6
+TWO_STARS = 0.8
+ROUND_ROWS = 5
+TIE_S = 1.5  # chat reaches SprigCast later from some places than others: the same word this soon after shares the find
+FEED_ROWS = 4
+
+_LOCK = threading.Lock()
+_WORDS: tuple[frozenset[str], frozenset[str]] | None = None
+
+
+def words() -> tuple[frozenset[str], frozenset[str]]:
+    """(familiar words, all words): the familiar ones are the bloom words; any of all can be a row."""
+    global _WORDS
+    with _LOCK:
+        if _WORDS is None:
+            easy, rest = set(), set()
+            try:
+                text = gzip.decompress(WORDS_FILE.read_bytes()).decode("ascii")
+            except OSError:
+                text = ""
+            into = easy
+            for line in text.split("\n"):
+                if line == "#":
+                    into = rest
+                elif line:
+                    into.add(line)
+            _WORDS = (frozenset(easy), frozenset(easy | rest))
+        return _WORDS
+
+
+def letters_for(level: int) -> int:
+    """How many petals a level has: 5 at first, up to 8."""
+    return 5 if level <= 5 else 6 if level <= 15 else 7 if level <= 40 else 8
+
+
+def spells(word: str, have: Counter) -> bool:
+    need = Counter(word)
+    return all(have[c] >= n for c, n in need.items())
+
+
+def rows_of(root: str, every: frozenset[str], blocked: set[str] = frozenset(),
+            easy: frozenset[str] = frozenset()) -> list[str]:
+    """The words a bloom hides: 3+ letters (3-letter ones only from the familiar words, so no odd short ones),
+    longest kept first when there are too many, shown short to long."""
+    have = Counter(root)
+    found = [w for w in every if len(w) <= len(root) and w not in blocked and (len(w) > 3 or not easy or w in easy)
+             and spells(w, have)]
+    found.sort(key=lambda w: (-len(w), w))
+    kept = found[:MOST_SLOTS]
+    if root not in kept and root in found:
+        kept[-1] = root
+    return sorted(kept, key=lambda w: (len(w), w))
+
+
+def make_level(number: int, rng: random.Random | None = None, blocked: set[str] = frozenset(),
+               tries: int = 60) -> "Level | None":
+    """A new level: a familiar word of the level's size (its letters shuffled) with enough words inside it."""
+    rng = rng or random.Random()
+    easy, every = words()
+    size = letters_for(number)
+    roots = sorted(w for w in easy if len(w) == size and len(set(w)) >= size - 1 and w not in blocked)
+    if not roots:
+        return None
+    best = None
+    for _ in range(tries):
+        root = rng.choice(roots)
+        rows = rows_of(root, every, blocked, easy)
+        if FEWEST_SLOTS <= len(rows):
+            best = (root, rows)
+            break
+        if best is None or len(rows) > len(best[1]):
+            best = (root, rows)
+    root, rows = best
+    letters = list(root)
+    while True:
+        rng.shuffle(letters)
+        if "".join(letters) != root or len(set(letters)) == 1:
+            break
+    hidden = rng.randrange(len(letters))
+    return Level(number, root, letters, rows, hidden)
+
+
+class Level:
+    def __init__(self, number: int, root: str, letters: list[str], rows: list[str], hidden: int):
+        self.number = number
+        self.root = root
+        self.letters = letters
+        self.rows = rows
+        self.hidden = hidden  # the petal that starts hidden (index in letters), -1 once open
+        self.found: dict[str, dict] = {}  # word -> {"key", "name", "platform", "leaves"}
+        self.started = 0.0
+        self.ends: float | None = None  # None: no time limit
+        self.scores: dict[str, dict] = {}  # this round: key -> {"name", "leaves", "words"}
+
+    @staticmethod
+    def leaves_of(word: str, root: str) -> int:
+        return len(word) * (2 if len(word) == len(root) else 1)
+
+    def total(self) -> int:
+        return sum(self.leaves_of(w, self.root) for w in self.rows)
+
+    def goal(self) -> int:
+        return max(1, round(self.total() * GOAL_SHARE))
+
+    def earned(self) -> int:
+        return sum(row["leaves"] for row in self.found.values())  # a shared find counts once toward the goal
+
+    def stars(self) -> int:
+        earned, total = self.earned(), self.total()
+        if len(self.found) == len(self.rows):
+            return 3
+        if earned >= total * TWO_STARS:
+            return 2
+        return 1 if earned >= self.goal() else 0
+
+    def shown_letters(self) -> list[str]:
+        return [("?" if i == self.hidden else c) for i, c in enumerate(self.letters)]
+
+    def open_hidden(self) -> bool:
+        if self.hidden < 0:
+            return False
+        self.hidden = -1
+        return True
+
+    def shuffle(self, rng: random.Random | None = None) -> None:
+        rng = rng or random.Random()
+        keep = self.letters[self.hidden] if self.hidden >= 0 else None
+        rng.shuffle(self.letters)
+        if keep is not None:
+            self.hidden = self.letters.index(keep)
+
+    def halfway(self, now: float) -> bool:
+        if len(self.found) * 2 >= len(self.rows):
+            return True
+        return self.ends is not None and now >= self.started + (self.ends - self.started) / 2
+
+    def ranked(self) -> list[dict]:
+        return sorted(self.scores.values(), key=lambda r: (-r["leaves"], r["first"]))
+
+
+def guess_of(text: str) -> str:
+    """The word a chat line guesses ("" for none): one word of letters, any case, with "!" or punctuation around it
+    left off."""
+    word = str(text or "").strip().strip("!.?,;:'\"").lower()
+    if not (3 <= len(word) <= MAX_LETTERS) or not word.isascii() or not word.isalpha():
+        return ""
+    return word
+
+
+class Game:
+    """One Word Bloom game: the level on now, between levels, or stopped. Changed on the window thread only."""
+
+    def __init__(self, rng: random.Random | None = None):
+        self.rng = rng or random.Random()
+        self.level: Level | None = None
+        self.number = 1
+        self.state = "stopped"  # "playing", "between" (the result shows), "waiting" (for the streamer), "stopped"
+        self.result: dict | None = None  # the last level's {"number", "stars", "passed", "found", "rows", "top"}
+        self.next_at: float | None = None
+        self.waits: dict[str, float] = {}
+        self.lines: list[tuple[str, str]] = []  # the card's last few happenings: (kind, words)
+        self.version = 0  # goes up with each change (the card is painted again only then)
+
+    def changed(self) -> None:
+        self.version += 1
+
+    def note(self, kind: str, words_: str) -> None:
+        self.lines = [*self.lines, (kind, words_)][-FEED_ROWS:]
+        self.changed()
+
+    def start(self, now: float, settings: dict[str, Any], number: int | None = None,
+              blocked: set[str] = frozenset()) -> Level | None:
+        if number is not None:
+            self.number = max(1, int(number))
+        level = make_level(self.number, self.rng, blocked)
+        if level is None:
+            return None
+        level.started = now
+        seconds = int(settings.get("level_s", LEVEL_S_DEFAULT) or 0)
+        level.ends = now + seconds if seconds > 0 else None
+        self.level, self.state, self.next_at, self.waits = level, "playing", None, {}
+        self.lines = []
+        self.note("level", f"Level {level.number}: {len(level.rows)} words to find")
+        return level
+
+    def stop(self) -> None:
+        self.level, self.state, self.next_at, self.result = None, "stopped", None, None
+        self.changed()
+
+    def guess(self, word: str, key: str, name: str, platform: str, now: float,
+              settings: dict[str, Any]) -> dict | None:
+        """A viewer's guess: the find ({"word", "leaves", "name", "bloom", "opened"}) or None (not a row, found
+        already, or they're waiting)."""
+        level = self.level
+        if self.state != "playing" or level is None or word not in level.rows:
+            return None
+        if self.waits.get(key, 0.0) > now:
+            return None
+        leaves = Level.leaves_of(word, level.root)
+        first = level.found.get(word)
+        if first is not None:  # a tie (Twitch, YouTube and Kick chat arrive with different delays): both get it
+            if first["key"] == key or key in first["also"] or now - first["at"] > TIE_S:
+                return None
+            first["also"].append(key)
+        else:
+            level.found[word] = {"key": key, "name": name, "platform": platform, "leaves": leaves, "at": now,
+                                 "also": []}
+        row = level.scores.setdefault(key, {"key": key, "name": name, "leaves": 0, "words": 0, "first": now,
+                                            "platform": platform})
+        row.update(name=name, leaves=row["leaves"] + leaves, words=row["words"] + 1)
+        wait = float(settings.get("find_wait_s", WAIT_DEFAULT) or 0)
+        if wait > 0:
+            self.waits[key] = now + wait
+        opened = level.hidden >= 0 and level.letters[level.hidden] in word and level.open_hidden()
+        bloom = len(word) == len(level.root)
+        self.note("find", f"{name} {'also found' if first is not None else 'found'} {word.upper()} +{leaves}")
+        return {"word": word, "leaves": leaves, "name": name, "bloom": bloom, "opened": opened,
+                "tie": first is not None}
+
+    def end_level(self, now: float, settings: dict[str, Any]) -> dict:
+        level = self.level
+        stars = level.stars() if level else 0
+        top = level.ranked()[:ROUND_ROWS] if level else []
+        self.result = {"number": level.number if level else self.number, "stars": stars, "passed": stars > 0,
+                       "found": len(level.found) if level else 0, "rows": len(level.rows) if level else 0,
+                       "top": top, "root": level.root if level else "", "scores": list(level.scores.values()) if level else []}
+        if stars > 0:
+            self.number += stars if settings.get("stars_skip", True) else 1
+        if settings.get("auto_restart", True):
+            self.state = "between"
+            self.next_at = now + max(3, int(settings.get("next_s", NEXT_S_DEFAULT) or NEXT_S_DEFAULT))
+        else:
+            self.state, self.next_at = "waiting", None
+        self.changed()
+        return self.result
+
+    def tick(self, now: float, settings: dict[str, Any]) -> dict | None:
+        """Once a second: the hidden petal opens halfway, a level ends (all found, or time up), the next starts.
+        The ended level's result when one ends now."""
+        level = self.level
+        if self.state == "playing" and level is not None:
+            if level.hidden >= 0 and level.halfway(now):
+                level.open_hidden()
+                self.note("open", "The hidden petal opened")
+            if len(level.found) == len(level.rows) or (level.ends is not None and now >= level.ends):
+                return self.end_level(now, settings)
+        elif self.state == "between" and self.next_at is not None and now >= self.next_at:
+            self.start(now, settings)
+        return None
+
+
+def seconds_left(level: Level | None, now: float) -> int | None:
+    if level is None or level.ends is None:
+        return None
+    return max(0, int(level.ends - now + 0.999))
+
+
+def clock(seconds: int | None) -> str:
+    return "" if seconds is None else f"{seconds // 60}:{seconds % 60:02d}"
+
+
+class Book:
+    """The boards: this month's (key -> {"name", "leaves", "words", "first"}, starts again each month) and each
+    viewer's best round ever (key -> {"name", "best", "level", "at"}, never reset)."""
+
+    def __init__(self, path=None, load: Callable[[Any], dict] | None = None, save: Callable[[Any, dict], None] | None = None):
+        self.path = path
+        self._save = save
+        data = (load(path) if load and path is not None else {}) or {}
+        self.month = str(data.get("month") or "")
+        self.rows: dict[str, dict] = dict(data.get("rows") or {})
+        self.best: dict[str, dict] = dict(data.get("best") or {})
+        self.winners: list[dict] = list(data.get("winners") or [])[-24:]
+        self.level = int(data.get("level") or 1)  # where the game was (it carries on from here next time)
+
+    def save(self) -> None:
+        if self._save is not None and self.path is not None:
+            self._save(self.path, {"month": self.month, "rows": self.rows, "best": self.best,
+                                   "winners": self.winners[-24:], "level": self.level})
+
+    def turn_month(self, month: str, monthly: bool = True) -> dict | None:
+        if not self.month:
+            self.month = month
+            return None
+        if month == self.month or not monthly:
+            return None
+        winner = None
+        if self.rows:
+            key, row = min(self.rows.items(), key=lambda kv: (-kv[1].get("leaves", 0), kv[1].get("first", 0)))
+            winner = {"month": self.month, "key": key, "name": row.get("name", ""), "leaves": row.get("leaves", 0)}
+            self.winners.append(winner)
+        self.month, self.rows = month, {}
+        self.save()
+        return winner
+
+    def add_round(self, scores: list[dict], number: int, now: float) -> None:
+        """A level's scores into this month's board and each viewer's best round."""
+        for score in scores:
+            key, name, leaves = score["key"], score["name"], int(score["leaves"])
+            row = self.rows.setdefault(key, {"name": name, "leaves": 0, "words": 0, "first": now})
+            row.update(name=name, leaves=row["leaves"] + leaves, words=row["words"] + int(score["words"]))
+            best = self.best.get(key)
+            if best is None or leaves > int(best.get("best", 0)):
+                self.best[key] = {"name": name, "best": leaves, "level": number, "at": now}
+            elif best.get("name") != name:
+                best["name"] = name
+
+    def ranked(self) -> list[tuple[str, dict]]:
+        return sorted(self.rows.items(), key=lambda kv: (-kv[1].get("leaves", 0), kv[1].get("first", 0)))
+
+    def best_ranked(self) -> list[tuple[str, dict]]:
+        return sorted(self.best.items(), key=lambda kv: (-kv[1].get("best", 0), kv[1].get("at", 0)))
+
+    def rank(self, key: str) -> int:
+        return next((i for i, (k, _) in enumerate(self.ranked(), 1) if k == key), 0)

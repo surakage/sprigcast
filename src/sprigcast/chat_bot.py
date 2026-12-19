@@ -117,10 +117,11 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "critter_catch": ("command", "catch"),
     "chat_walkers": ("command", "walker"),
     "text_to_speech": ("chat_command", "tts"),
+    "word_bloom": ("command", "bloom"),
 }
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
-                "punishments": "Punishments"}
+                "punishments": "Punishments", "word_bloom": "Word Bloom"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
 # organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
