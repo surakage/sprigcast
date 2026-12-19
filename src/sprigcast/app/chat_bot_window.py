@@ -579,6 +579,13 @@ def _line(placeholder: str = "", width: int | None = None) -> QLineEdit:
     return edit
 
 
+def _answer_as() -> str:
+    """A new command's or timed message's Answer As (user 2026-12-19 "if its signed in uses the bot account", "no
+    only if its signed out" for your own): Bot while a bot account is signed in on any place, else You."""
+    bot = _bot()
+    return "bot" if any(bot.bot_account(p) for p, _label in BOT_PLACES) else "main"
+
+
 def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLayout:
     """A field's name over its box (and a unit beside the box)."""
     col = QVBoxLayout()
@@ -2198,7 +2205,7 @@ class ChatBotWindow(CardDialog):
                 self.edit_title.setText(tt("New Command"))
                 command = {"name": "", "aliases": [], "reply": "", "places": ["twitch"], "who": "everyone",
                            "cooldown_s": 30, "viewer_cooldown_s": 5, "cost": 0, "location": "start",
-                           "send_as": "bot"}
+                           "send_as": _answer_as()}
             else:
                 self.edit_title.setText("!" + command["name"])
             self.name.setText(command["name"])
@@ -2475,7 +2482,7 @@ class ChatBotWindow(CardDialog):
         key = f"t{len(items) + 1}"
         while any(i["id"] == key for i in items):
             key += "x"
-        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": "bot", "group": ""}
+        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": _answer_as(), "group": ""}
         items.append(item)
         self.fill_timed()  # a new one starts in My Messages, at the top of it (no words yet)
         row = self.timed_by_id[key]
