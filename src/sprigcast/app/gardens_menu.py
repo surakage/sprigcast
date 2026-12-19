@@ -407,7 +407,9 @@ class GardenControl:
         refresh(menu, (kind, len(entries) > 1, others), lambda: self._build(menu, kind, entries))
 
     def _build(self, menu: QMenu, kind: str, entries) -> None:
-        menu.clear()
+        from sprigcast.app.menu_look import clear_all
+
+        clear_all(menu)  # with the Import, Export and Restore submenus of the last fill
         if kind == "path":  # one click: the settings for this path's places that fit this PC (app/wizard.py)
             from sprigcast.app import icons
             from sprigcast.app.wizard import SET_UP

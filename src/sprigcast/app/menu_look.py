@@ -84,6 +84,14 @@ def line_icon(name: str, size: int = 17) -> QIcon:
     return made
 
 
+def clear_all(menu: QMenu) -> None:
+    """menu.clear(), and the submenus made for its last fill go too: clear() leaves them alive under the menu, so a
+    menu filled each time it opens kept one more set per open (Mike's E2 PC, build 19: + Add took 1,035 ms)."""
+    menu.clear()
+    for old in menu.findChildren(QMenu, options=Qt.FindChildOption.FindDirectChildrenOnly):
+        old.deleteLater()
+
+
 def caps_of(action: QAction) -> list[str]:
     keys = action.shortcut()
     if keys.isEmpty():
