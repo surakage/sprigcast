@@ -190,3 +190,34 @@ def test_a_twitch_account_found_by_name_is_checked_for_moderator_first(seen, mon
     monkeypatch.setattr(chat_actions, "_twitch_id", lambda name: "me1")
     with pytest.raises(chat_actions.ActionError, match="owner or a moderator"):
         chat_actions.ban(_line(), ["mychannel"])
+
+
+def test_go_back_after_returns_the_bloom_and_hides_the_card(monkeypatch):
+    """(Maple 2026-12-19, 24/7 stream) !tour can't leave an unattended stream stuck: the bloom on air before comes
+    back after back_s, only in a shape still showing this one, and a card hides again."""
+    on_air = {"main": {"id": "home"}, "vertical": {"id": "home-v"}}
+    calls = []
+
+    def api(name, data):
+        calls.append((name, dict(data)))
+        if name == "bloom.current":
+            return {"onAir": {k: dict(v) for k, v in on_air.items()}}
+        if name == "bloom.show" and data["bloom"] == "Tour":
+            on_air.update(main={"id": "tour"}, vertical={"id": "tour-v"})
+            return {"shapes": {"main": "tour", "vertical": "tour-v"}}
+        return {}
+
+    later = []
+    monkeypatch.setattr(chat_actions, "_api_run", api)
+    monkeypatch.setattr(chat_actions, "_later", lambda s, job, what: later.append((s, job)))
+    chat_actions.bloom(_line(), [], target="Tour", back_s=30)
+    assert [s for s, _ in later] == [30]
+    on_air["vertical"] = {"id": "other"}  # someone switched Vertical since: left alone
+    later[0][1]()
+    assert calls[-1] == ("bloom.show", {"bloom": "home", "shape": "main"})
+    assert not any(c == ("bloom.show", {"bloom": "home-v", "shape": "vertical"}) for c in calls)
+    chat_actions.card(_line(), [], target="Spin", back_s=10)
+    later[1][1]()
+    assert calls[-2:] == [("item.show", {"item": "Spin"}), ("item.hide", {"item": "Spin"})]
+    chat_actions.bloom(_line(), [], target="Tour")  # no back_s: no timer, no extra look
+    assert len(later) == 2 and calls[-1] == ("bloom.show", {"bloom": "Tour"})

@@ -215,19 +215,48 @@ def sound(message: Any, args: list[str], target: str = "") -> str | None:
     return None
 
 
-def card(message: Any, args: list[str], target: str = "") -> str | None:
-    """Also Does: show a leaf (a card, a picture) by its name."""
+def _later(seconds: float, job: Callable[[], None], what: str) -> None:
+    """job after `seconds` on a timer thread (Go Back After); a failure is logged, never raised."""
+    def run() -> None:
+        try:
+            job()
+            log.info("chat bot: %s went back", what)
+        except Exception as exc:  # noqa: BLE001 (the window closed, the bloom was removed...)
+            log.info("chat bot: %s couldn't go back (%s)", what, exc)
+
+    timer = threading.Timer(max(1.0, float(seconds)), run)
+    timer.daemon = True
+    timer.start()
+
+
+def card(message: Any, args: list[str], target: str = "", back_s: int = 0) -> str | None:
+    """Also Does: show a leaf (a card, a picture) by its name; back_s: hidden again after that many seconds."""
     del message, args
     _api_run("item.show", {"item": target})
     log.info("chat bot: card shown")
+    if back_s:
+        _later(back_s, lambda: _api_run("item.hide", {"item": target}), "card")
     return None
 
 
-def bloom(message: Any, args: list[str], target: str = "") -> str | None:
-    """Also Does: put a bloom on air (Mods only unless you pick otherwise)."""
+def bloom(message: Any, args: list[str], target: str = "", back_s: int = 0) -> str | None:
+    """Also Does: put a bloom on air (Mods only unless you pick otherwise). back_s (Maple 2026-12-19, for a 24/7
+    stream nobody watches over: !tour can't leave it stuck): after that many seconds the bloom that was on air before
+    comes back, in each shape still showing this one (a shape someone switched since is left alone)."""
     del message, args
-    _api_run("bloom.show", {"bloom": target})
+    before = (_api_run("bloom.current", {}) or {}).get("onAir") or {} if back_s else {}
+    shown = _api_run("bloom.show", {"bloom": target}) or {}
     log.info("chat bot: bloom switched")
+    if back_s:
+        ours = dict(shown.get("shapes") or {})
+
+        def back() -> None:
+            now = (_api_run("bloom.current", {}) or {}).get("onAir") or {}
+            for shape, old in before.items():
+                if old and old.get("id") != ours.get(shape) and (now.get(shape) or {}).get("id") == ours.get(shape):
+                    _api_run("bloom.show", {"bloom": old["id"], "shape": shape})
+
+        _later(back_s, back, "bloom")
     return None
 
 
