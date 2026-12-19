@@ -145,6 +145,61 @@ def processor_name() -> str:
     return _PROCESSOR[0]
 
 
+# Macs (Maple, Mac build 21, 2026-12-19: the 24/7 stream wants Twitch's vertical from a Mac). Twitch's Enhanced
+# Broadcasting takes Macs with an Apple chip, where the chip is the CPU and the graphics in one (Apple's vendor id,
+# device 0); Intel Macs aren't on its list. SPRIGCAST_TRY_ENHANCED=1 asks Twitch anyway, to test an Intel Mac hidden.
+APPLE_VENDOR = 0x106B
+MAC_RELEASES = {11: "Big Sur", 12: "Monterey", 13: "Ventura", 14: "Sonoma", 15: "Sequoia", 26: "Tahoe"}
+INTEL_MAC = "Twitch's Enhanced Broadcasting works on Macs with an Apple chip. This Mac has an Intel chip."
+
+
+_CHIP: list[bool] = []  # asked once a run (sysctl)
+
+
+def apple_chip(machine: str | None = None) -> bool:
+    if machine is not None:
+        return machine.lower() in ("arm64", "aarch64")
+    if not _CHIP:
+        from sprigcast import update_unix
+
+        _CHIP.append(update_unix._apple_chip())  # an arm64 Mac, also when SprigCast runs under Rosetta
+    return _CHIP[0]
+
+
+def mac_offer(machine: str | None = None, environ=None) -> str:
+    """"" when this Mac can ask Twitch for Enhanced Broadcasting, else why not (said where the switch would be)."""
+    environ = os.environ if environ is None else environ
+    if apple_chip(machine) or environ.get("SPRIGCAST_TRY_ENHANCED") == "1":
+        return ""
+    return INTEL_MAC
+
+
+def _mac_system(version: str | None = None) -> dict:
+    version = version or platform.mac_ver()[0] or "0"
+    try:
+        major = int(version.split(".")[0])
+    except ValueError:
+        major = 0
+    return {"name": "macOS", "version": version, "release": MAC_RELEASES.get(major, "unknown"), "build": 0,
+            "revision": "0", "bits": 64, "arm": apple_chip(), "armEmulation": False}
+
+
+def _mac_gpus(chip: str) -> list[dict]:
+    """The graphics Twitch is told about: on an Apple chip the chip itself; on an Intel Mac (tried by hand) the
+    chips IOKit lists, by name."""
+    if apple_chip():
+        return [{"model": chip or "Apple", "vendor_id": APPLE_VENDOR, "device_id": 0}]
+    try:
+        from sprigcast.app import lowend
+
+        names = lowend.gpu_names_shown()
+    except Exception:  # noqa: BLE001 (no names: Twitch is told none)
+        names = []
+    vendors = {"intel": 0x8086, "amd": 0x1002, "radeon": 0x1002, "nvidia": 0x10DE}
+    return [{"model": n, "vendor_id": next((v for k, v in vendors.items() if k in n.lower()), 0), "device_id": 0}
+            for n in names]
+
+
 def capabilities() -> dict:
     """What GetClientConfiguration wants to know about this PC."""
     import psutil
@@ -177,6 +232,16 @@ def capabilities() -> dict:
             caps["gpu"] = gpus
         except OSError as exc:
             log.warning("could not read the GPU list: %s", exc)
+    elif platform.system() == "Darwin":
+        system = _mac_system()
+        from sprigcast.app import lowend
+
+        chip = lowend.cpu_name()  # "Apple M2 Pro"; platform.processor() says only "arm" there
+        if chip:
+            cpu["name"] = chip
+        if apple_chip():
+            cpu.pop("speed", None)  # an Apple chip doesn't report one
+        caps["gpu"] = _mac_gpus(chip)
     caps["system"] = system
     return caps
 
@@ -338,6 +403,13 @@ def _encoder(kind: str, codec: str) -> str:
         return codec if codec.startswith("h264") else "h264_nvenc"
     if "nvenc" in kind and "av1" not in kind:
         return "h264_nvenc"
+    if "videotoolbox" in kind or kind.startswith("com.apple"):  # an Apple chip's encoder (OBS's ids name it)
+        if "hevc" in kind:
+            from sprigcast.output.recorder import encoder_works
+
+            if engine_sends() and encoder_works("hevc_videotoolbox"):
+                return "hevc_videotoolbox"
+        return "h264_videotoolbox"
     if "x264" in kind:
         return "libx264"
     return codec  # fall back to whatever SprigCast picked (NVENC when it works)

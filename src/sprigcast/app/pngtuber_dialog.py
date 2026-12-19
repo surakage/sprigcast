@@ -220,10 +220,15 @@ def _decode(path: str):
     """On a worker: the picture decoded at about tile size (a full decode of six pictures on the window's thread
     stalled it 346 ms opening the card on the PC, 2026-11-25)."""
     from PySide6.QtCore import QSize
-    from PySide6.QtGui import QImageReader
 
-    reader = QImageReader(path)
-    size = reader.size()
+    from sprigcast.sources import image as pictures
+
+    data = pictures._bytes(Path(path))  # read by Python, which lets go of the lock while the disk waits
+    if not data:
+        return None
+    with pictures.READER_LOCK:  # two tiles' readers made at once crashed SprigCast (test_pngtuber_upgrade, CI)
+        reader = pictures._make_reader(data)
+        size = reader.size()
     if size.isValid() and size.width() > 0 and size.height() > 0:
         reader.setScaledSize(size.scaled(QSize(THUMB * 2, THUMB * 2), Qt.AspectRatioMode.KeepAspectRatio))
     image = reader.read()

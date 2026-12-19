@@ -135,13 +135,30 @@ ACTION_NAMES = {"": "Nothing Else", "shoutout": "Shout-Out", "clip": "Save a Cli
 ACTION_RUNNERS: dict[str, Callable] = {}
 # Also Does (user 2026-12-16): any number of things a command does, each with its own cooldown and level. Those in
 # TARGET_KINDS name what they act on (a sound or media leaf, a card leaf, a bloom), handed to the runner as target=.
-ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "shoutout", "timeout", "ban")
-TARGET_KINDS = ("sound", "card", "bloom")
+ALSO_KINDS = ("clip", "marker", "sound", "card", "bloom", "filter", "shoutout", "timeout", "ban")
+TARGET_KINDS = ("sound", "card", "bloom", "filter")  # filter: "<source> / <filter>" (chat_actions.FILTER_SPLIT)
+# Go Back After (Maple 2026-12-19, 24/7 stream): a bloom comes back off air, a card hides again, after back_s seconds
+BACK_KINDS = ("card", "bloom", "filter")
+BACK_MAX_S = 3600
 ALSO_MAX = 5
 ALSO_WORDS = {"clip": "Saves a clip", "marker": "Adds a stream marker", "sound": "Plays {target}",
               "card": "Shows {target} on screen", "bloom": "Switches to the {target} bloom",
+              "filter": "Turns on {target}",
               "shoutout": "Gives a shout-out", "timeout": "Times them out everywhere", "ban": "Bans them everywhere"}
 STREAK_TEXT = "Welcome back {user}, {streak} streams in a row! 🔥"
+# Feels responsive to chat (user 2026-12-19, 24/7 stream "begin"): each off until you turn it on.
+# Says: a command also answers a plain line holding one of its phrases ("is it free"), no "!" needed.
+SAYS_MAX = 10
+SAYS_LEN = 80
+SAYS_COOLDOWN_S = 60
+# First-time chatters: one hello per viewer ever, per signed-in account (chat_extras.first_time).
+FIRST_TEXT = "Welcome to the stream, {user}! 🌱"
+# Thank-yous for stream events, words per kind ("" = none for that kind). {user}, {amount}, {what}, {tier}.
+THANKS_KINDS = ("follow", "sub", "resub", "gift", "raid", "cheer")
+THANKS_TEXT = {"follow": "Thanks for the follow, {user}! 💚", "sub": "Thanks for subscribing, {user}! 🎉",
+               "resub": "Thanks for {amount} months, {user}! 🎉", "gift": "Thanks for the {amount} gifts, {user}! 🎁",
+               "raid": "Thanks for the raid, {user}! Welcome in, raiders! 🎉", "cheer": "Thanks for the {what}, {user}! ✨"}
+THANKS_GAP_S = 5.0  # one thank-you a kind per place this often at most (a follow wave says one, not fifty)
 
 # Ready-made commands anyone can add (user 2026-12-13 "add preset commands like 8ball, hug, love etc... that is
 # universal so that the user can have ready set commands prepared"); words by Laurel (chat/preset-commands.md),
@@ -229,6 +246,8 @@ POINT_DEFAULTS = {"enabled": False, "name": "Leaves", "amount": 10, "every_min":
 def defaults() -> dict[str, Any]:
     return {"enabled": True, "bot": {}, "commands": [], "saps": [], "typo_help": True,
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
+            "first": {"enabled": False, "text": FIRST_TEXT},
+            "thanks": {"enabled": False, **THANKS_TEXT},
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
             "points": dict(POINT_DEFAULTS), "games": chat_games.clean({})}
@@ -288,7 +307,23 @@ def _command(raw: dict) -> dict:
             "send_as": raw.get("send_as") if raw.get("send_as") in SEND_AS else "bot",
             "group": str(raw.get("group") or "").strip()[:GROUP_MAX],
             "blooms": [str(b).strip()[:80] for b in raw.get("blooms") or [] if str(b).strip()][:50],
+            "says": _says_of(raw.get("says")),
+            "says_cooldown_s": _int(raw.get("says_cooldown_s"), SAYS_COOLDOWN_S, 0, 3600),
             **_also_of(raw, name)}
+
+
+def plain_words(text: str) -> str:
+    """Lower case, letters and numbers only, single spaces: how a Says phrase and a chat line are compared."""
+    return " ".join(re.sub(r"[^\w]+", " ", str(text or "").lower()).split())
+
+
+def _says_of(raw) -> list[str]:
+    out = []
+    for phrase in raw if isinstance(raw, list) else []:
+        words = plain_words(phrase)[:SAYS_LEN]
+        if words and words not in out:
+            out.append(words)
+    return out[:SAYS_MAX]
 
 
 def _also_of(raw: dict, name: str) -> dict:
@@ -303,8 +338,12 @@ def _also_of(raw: dict, name: str) -> dict:
         if kind in TARGET_KINDS and not target:
             raise ValueError(f"!{name}'s {ALSO_WORDS[kind].split()[0].lower()} needs something to act on.")
         default_who = "moderators" if kind in ("bloom", "timeout", "ban") else "everyone"
-        picked.append({"kind": kind, "target": target, "cooldown_s": _int(item.get("cooldown_s"), 0, 0, 3600),
-                       "who": item.get("who") if item.get("who") in WHO else default_who})
+        row = {"kind": kind, "target": target, "cooldown_s": _int(item.get("cooldown_s"), 0, 0, 3600),
+               "who": item.get("who") if item.get("who") in WHO else default_who}
+        if kind in BACK_KINDS and item.get("back_s"):
+            row["back_s"] = _int(item.get("back_s"), 0, 0, BACK_MAX_S)
+            row["cooldown_s"] = max(row["cooldown_s"], row["back_s"])  # not again before it went back
+        picked.append(row)
     action = raw.get("action") if raw.get("action") in ACTIONS else ""
     if not picked and action:
         picked = [{"kind": action, "target": "", "cooldown_s": 0, "who": "everyone"}]
@@ -378,6 +417,12 @@ def clean(data: dict) -> dict:
     out["streak"] = {"enabled": bool(streak.get("enabled", True)),
                      "text": chat_sap.convert(str(streak.get("text") or "").strip())[:REPLY_MAX] or STREAK_TEXT,
                      "min": _int(streak.get("min"), 3, 2, 100)}
+    first = data.get("first") if isinstance(data.get("first"), dict) else {}
+    out["first"] = {"enabled": bool(first.get("enabled", False)),
+                    "text": chat_sap.convert(str(first.get("text") or "").strip())[:REPLY_MAX] or FIRST_TEXT}
+    thanks = data.get("thanks") if isinstance(data.get("thanks"), dict) else {}
+    out["thanks"] = {"enabled": bool(thanks.get("enabled", False)),
+                     **{k: str(thanks.get(k, THANKS_TEXT[k]) or "").strip()[:REPLY_MAX] for k in THANKS_KINDS}}
     out["points"] = _points(data.get("points") if isinstance(data.get("points"), dict) else {})
     if out["points"]["enabled"]:
         for key in ("points_word", "top_word", "give_word"):
@@ -441,6 +486,7 @@ def save(data: dict, taken: dict[str, str] | None = None) -> dict[str, Any]:
         _write()
     RUN.bag.clear()  # timed messages changed: a fresh round
     _chat_wanted_changed()
+    thanks_wanted()
     _tell_apps(checked["timed"]["enabled"])
     log.info("chat bot: saved (%d commands, %d timed messages)", len(checked["commands"]),
              len(checked["timed"]["items"]))
@@ -870,11 +916,7 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
             if n:
                 time.sleep(PART_GAP_S)  # (a helper thread)
             try:
-                if platform == "twitch" and as_bot and bot_account():
-                    _bot_send(channel, part)
-                elif as_bot and platform in BROWSER_BOTS and bot_account(platform):
-                    moderation.say(platform, channel, part, as_bot=True)
-                else:
+                if not _bot_say(platform, channel, part, as_bot):
                     moderation.say(platform, channel, part)
             except Exception as exc:  # worded for the streamer; never stops the other places
                 log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
@@ -884,6 +926,44 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
         if went:
             log.info("chat bot: line sent on %s", platform)  # no words
             _refused(what, platform, "")
+
+
+BOT_SIGNED_OUT = ("No bot account is signed in", "sign-in expired", "bot in again")  # BotError / ModerationError words
+
+
+def _bot_unusable(exc: Exception) -> bool:
+    """The bot can't send at all (not signed in, sign-in expired, a scope missing), as opposed to the place refusing
+    the line (Kick's no-links rule, a ban, a timeout after the line may already be up): only the first falls back."""
+    from sprigcast.chat import moderation
+    from sprigcast.output import stream_details, twitch_auth
+
+    if isinstance(exc, (moderation.NeedsAllow, stream_details.NeedsSignIn, twitch_auth.NeedsReconnect,
+                        twitch_auth.MissingScope)):
+        return True
+    return isinstance(exc, (BotError, moderation.ModerationError)) and any(w in str(exc) for w in BOT_SIGNED_OUT)
+
+
+def _bot_say(platform: str, channel: str, part: str, as_bot: bool) -> bool:
+    """Send one part as the bot; False when it should go as your own account instead: no bot signed in there, or the
+    bot's sign-in is unusable (user 2026-12-19 "so it never sends an error if a bot isnt signed in"). A refusal by
+    the place itself (Fir: Kick's NO_LINKS_ERROR, a network error after the line went up) stays a refusal, so the
+    amber note can still say to mod the bot and nothing posts twice or slips past the channel's rules."""
+    from sprigcast.chat import moderation
+
+    if not as_bot:
+        return False
+    try:
+        if platform == "twitch" and bot_account():
+            _bot_send(channel, part)
+            return True
+        if platform in BROWSER_BOTS and bot_account(platform):
+            moderation.say(platform, channel, part, as_bot=True)
+            return True
+    except Exception as exc:
+        if not _bot_unusable(exc):
+            raise
+        log.info("chat bot: the %s bot isn't signed in (%s), sending as your account", platform, exc)
+    return False
 
 
 def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> None:
@@ -1271,6 +1351,8 @@ class _Run:
         self.kept: dict[tuple[str, ...], int] = {}  # {random:a-b:keep}: (command, viewer, range) -> number
         self.also_used: dict[tuple[str, int], float] = {}  # (command, its n-th Also Does) -> when it last ran
         self.last_timed = ""  # the timed message sent last: never twice in a row
+        self.says_used: dict[str, float] = {}  # command -> when a Says phrase last answered
+        self.thanked: dict[tuple[str, str], float] = {}  # (kind, place) -> when it last thanked
 
     def reset(self) -> None:
         self.__init__()
@@ -1499,13 +1581,45 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     """One chat line: the bot's answer ("" for none), already sent. now: time.monotonic()."""
     now = time.monotonic() if now is None else now
     text = str(getattr(message, "text", "") or "")
-    if getattr(message, "notice", False) or "!" not in text:
+    if getattr(message, "notice", False):
         return ""
     data = load()
     if not data["enabled"]:
         return ""
-    badges = set(getattr(message, "badges", ()) or ())
-    boss = bool(badges & MODS)
+    if "!" not in text:
+        found = _says(text, message, data, now)
+        return _answer(found, message, data, now, taken) if found else ""
+    return _bang(text, message, data, now, taken)
+
+
+def _says(text: str, message, data: dict, now: float):
+    """A plain line holding a command's Says phrase: (command, its name, []), or None. Never for a bot, the Ignore
+    List or your own lines, never for a line starting with "!", and each command's Says waits says_cooldown_s."""
+    if text.lstrip().startswith("!") or getattr(message, "ignored", ""):
+        return None
+    if str(getattr(message, "user", "")).lower() in bot_names() | {(_channel(message.platform) or "").lower()}:
+        return None
+    command = says_command(text, data, message.platform)
+    if command is None:
+        return None
+    if now - RUN.says_used.get(command["name"], -1e9) < command.get("says_cooldown_s", SAYS_COOLDOWN_S):
+        return None
+    RUN.says_used[command["name"]] = now
+    log.info("chat bot: !%s answered a Says phrase", command["name"])
+    return command, command["name"], []
+
+
+def says_command(text: str, data: dict, platform: str) -> dict | None:
+    """The first turned-on command on `platform` with a Says phrase in the plain line `text` (whole words)."""
+    line = f" {plain_words(text)} "
+    for command in data["commands"]:
+        if command.get("says") and command["enabled"] and platform in command["places"] \
+                and any(f" {phrase} " in line for phrase in command["says"]):
+            return command
+    return None
+
+
+def _bang(text: str, message, data: dict, now: float, taken) -> str:
     parts = text[1:].split() if text.startswith("!") else []
     if parts:
         answer = _points_command(parts[0].lower(), parts[1:], message, data)
@@ -1522,6 +1636,13 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
         if answer:
             say(answer, (message.platform,))
         return answer
+    return _answer(found, message, data, now, taken)
+
+
+def _answer(found, message, data: dict, now: float, taken) -> str:
+    """One command's answer to a line (its "!" word or a Says phrase), with every check a command has."""
+    badges = set(getattr(message, "badges", ()) or ())
+    boss = bool(badges & MODS)
     command, word, args = found
     if not command["enabled"] or message.platform not in command["places"]:
         return ""
@@ -1608,7 +1729,12 @@ def _also_now(command: dict, message, now: float, dry: bool = False) -> list[dic
 
 
 def does_words(items: list[dict]) -> list[str]:
-    return [ALSO_WORDS[i["kind"]].replace("{target}", i["target"] or "it") for i in items]
+    return [ALSO_WORDS[i["kind"]].replace("{target}", i["target"] or "it")
+            + (f", back after {_seconds_words(i['back_s'])}" if i.get("back_s") else "") for i in items]
+
+
+def _seconds_words(seconds: int) -> str:
+    return f"{seconds} s" if seconds < 60 or seconds % 60 else f"{seconds // 60} min"
 
 
 def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: float | None = None) -> bool:
@@ -1633,7 +1759,8 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
         extras = []
         for item, runner in runners:
             try:
-                extra = (runner(message, list(args), target=item["target"]) if item["kind"] in TARGET_KINDS
+                extra = (runner(message, list(args), target=item["target"], **(
+                    {"back_s": item["back_s"]} if item.get("back_s") else {})) if item["kind"] in TARGET_KINDS
                          else runner(message, list(args)))
             except Exception as exc:  # noqa: BLE001 (worded for chat by the runner, or logged)
                 log.info("chat bot: !%s's %s didn't work (%s)", command["name"], item["kind"], exc)
@@ -1736,7 +1863,7 @@ def _tiktok_live() -> bool:
     """TikFinity is reading a TikTok LIVE now (you may go live there from TikTok LIVE Studio, not SprigCast)."""
     from sprigcast.chat import tikfinity
 
-    return tikfinity.STATUS[0] == "live"
+    return tikfinity.tiktok_live()
 
 
 def _info(platform: str, key: str) -> str:
@@ -1895,6 +2022,7 @@ def tick(now: float | None = None) -> None:
             RUN.newest = max((line.at for line in lines), default=0.0)
         else:
             newest, taken = RUN.newest, None
+            says = any(c.get("says") for c in load()["commands"])  # a plain line may be a Says phrase
             for line in lines:
                 if line.at <= RUN.newest or line.message.notice:
                     continue
@@ -1904,8 +2032,9 @@ def tick(now: float | None = None) -> None:
                 ignored = getattr(line.message, "ignored", "")
                 if not ignored:
                     _chatted(line.message, now)
+                    _first_time(line.message)
                     _welcome_back(line.message)
-                if "!" in line.message.text and ignored in ("", "own"):
+                if ("!" in line.message.text or says) and ignored in ("", "own"):
                     taken = plugin_words() if taken is None else taken
                     try:
                         heard(line.message, now, taken)
@@ -1920,6 +2049,66 @@ def tick(now: float | None = None) -> None:
     _earn(now)
     _games_tick(now)
     chat_unfollows.tick(now)
+
+
+def _first_time(message) -> None:
+    """(user 2026-12-19, 24/7 stream) a viewer's first line ever in your chat (on the account signed in there): the
+    first-time hello. Only while live, never for the bot's or your own lines. Twitch marks a first line itself; on
+    the others it's a viewer SprigCast has never seen chat or earn points there."""
+    data = load()
+    setting = data.get("first") or {}
+    if not data["enabled"] or not setting.get("enabled") or not _viewers_live() or getattr(message, "notice", False):
+        return
+    if str(getattr(message, "user", "")).lower() in bot_names() | {(_channel(message.platform) or "").lower()}:
+        return
+    key = viewer_key(message)
+    owner = owners().get(message.platform) or f"{message.platform}:"
+    known = key in (_ledger().get("viewers") or {}) or chat_extras.streak_of(key) > 0
+    if message.platform == "twitch":
+        known = "first" not in set(getattr(message, "badges", ()) or ())
+    if not chat_extras.first_time(owner, key, known):
+        return
+    log.info("chat bot: first-time hello on %s", message.platform)  # no names
+    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+
+
+def _thanks_words(event) -> str:
+    """The thank-you for a stream event, filled ("" for none: off, a kind without words, a test, anonymous...)."""
+    data = load()
+    setting = data.get("thanks") or {}
+    kind = "sub" if event.kind == "sub" else event.kind
+    words = setting.get(kind, "") if data["enabled"] and setting.get("enabled") else ""
+    if not words or getattr(event, "test", False) or event.platform not in SAY_PLACES:
+        return ""
+    user = event.user or "someone"
+    what = event.money or event.reward or (f"{event.amount:,} bits" if event.amount else "")
+    for key, value in (("{user}", user), ("{amount}", f"{event.amount:,}" if event.amount else ""),
+                       ("{what}", what), ("{tier}", "Prime" if event.tier == "prime" else event.tier)):
+        words = words.replace(key, value)
+    return " ".join(fill_words(words, event.platform, data=data).split())[:REPLY_MAX]
+
+
+def _thanked(event) -> None:
+    """EVENTS listener (UI thread): follows, subs, gifts, raids and cheers get their thank-you, while live."""
+    if event.kind not in THANKS_KINDS or not _viewers_live():
+        return
+    now = time.monotonic()
+    if now - RUN.thanked.get((event.kind, event.platform), -1e9) < THANKS_GAP_S:
+        return
+    words = _thanks_words(event)
+    if not words:
+        return
+    RUN.thanked[(event.kind, event.platform)] = now
+    log.info("chat bot: thanked a %s on %s", event.kind, event.platform)  # no names
+    say(words, (event.platform,))
+
+
+def thanks_wanted() -> None:
+    """Thank-yous need the stream events link running (EVENTS.want), only while they're on."""
+    from sprigcast.events import EVENTS
+
+    data = load()
+    EVENTS.want("chat bot thanks", bool(data["enabled"] and (data.get("thanks") or {}).get("enabled")))
 
 
 def _welcome_back(message) -> None:
@@ -1980,6 +2169,10 @@ def start(hub=None, on_wanted: Callable[[], None] | None = None) -> None:
     if on_wanted is not None and on_wanted not in _ON_WANTED:
         _ON_WANTED.append(on_wanted)
     plugin_hooks.register_event_watcher(_no_event, wants=wanted)
+    from sprigcast.events import EVENTS
+
+    EVENTS.listen(_thanked)  # thank-yous for follows, subs, raids... (off until you turn them on)
+    thanks_wanted()
     if _TIMER[0] is None:
         try:
             from PySide6.QtCore import QTimer
@@ -2062,6 +2255,9 @@ def _try_line(text: str, platform: str, who: str, user: str) -> dict[str, Any]:
                 _TRYING.on = False
             return out
     found = _match(message.text, data)
+    if found is None and "!" not in message.text:
+        said = says_command(message.text, data, platform)
+        found = (said, said["name"], []) if said else None
     if found is None:
         guess = _typo(message.text, message, data, plugin_words(), time.monotonic()) if \
             chat_extras.may_tell("try:" + str(time.monotonic()), time.monotonic()) else ""

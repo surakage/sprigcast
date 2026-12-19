@@ -94,10 +94,13 @@ WHO = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"
 WHERE = (("start", "At the Start"), ("anywhere", "Anywhere"), ("exact", "Whole Line"))
 SEND_AS = (("bot", "Bot"), ("main", "You"))
 # Also Does that act on something of yours (chat_bot.TARGET_KINDS): picked from your garden by name
-TARGET_PICKS = (("sound", "Play a Sound…"), ("card", "Show a Card…"), ("bloom", "Switch Bloom…"))
-TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch to {name}"}
+TARGET_PICKS = (("sound", "Play a Sound…"), ("card", "Show a Card…"), ("bloom", "Switch Bloom…"),
+                ("filter", "Turn On a Filter…"))
+TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch to {name}", "filter": "Turn On {name}"}
 TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video leaf first.",
-               "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet."}
+               "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet.",
+               "filter": "No filters in your garden yet. Add one to a leaf first (its Filters)."}
+FILTER_SPLIT = " / "  # (Fir PR 2091) a filter item's target: "<source> / <filter>", as chat_actions.FILTER_SPLIT
 LIST_W, EDIT_W = 470, 470
 # The window around the two columns: the card's shadow (2 x 20), the scroll area's bar and edge (24) and the body's
 # margins (24 + 20). (user 2026-12-17, Games tab picture: "make sure this does not clip") it used to count 56, so
@@ -574,6 +577,13 @@ def _line(placeholder: str = "", width: int | None = None) -> QLineEdit:
     if width:
         edit.setFixedWidth(width)
     return edit
+
+
+def _answer_as() -> str:
+    """A new command's or timed message's Answer As (user 2026-12-19 "if its signed in uses the bot account", "no
+    only if its signed out" for your own): Bot while a bot account is signed in on any place, else You."""
+    bot = _bot()
+    return "bot" if any(bot.bot_account(p) for p, _label in BOT_PLACES) else "main"
 
 
 def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLayout:
@@ -1368,7 +1378,26 @@ class ChatBotWindow(CardDialog):
             self.action_for.addItem(tr(words), value)
         self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
         five.addLayout(_column("Action For", self.action_for, fill=True), 3)
+        # (Fir 2026-12-19, for the 24/7 stream's !tour) a bloom or card Also Does can go back after a while: the
+        # earlier bloom comes back, the card hides again. 0 = it stays. Shown only for those two.
+        self.go_back = _number(0, 0, _bot().BACK_MAX_S)
+        self.go_back.setToolTip(tr("Seconds before the earlier bloom comes back, or the card hides again. 0 keeps "
+                                   "it."))
+        # A line of its own under Works In (row five has no room left on a snug window): name, box, a short note
+        self.go_back_box = QWidget()
+        self.go_back_box.setStyleSheet("background: transparent;")
+        back_line = QHBoxLayout(self.go_back_box)
+        back_line.setContentsMargins(0, 0, 0, 0)
+        back_line.setSpacing(10)
+        back_line.addWidget(field_label("Go Back After"))
+        back_line.addWidget(self.go_back)
+        back_line.addWidget(_unit("sec"))
+        back_note = QLabel(tr("0 keeps it"))
+        back_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        back_line.addWidget(back_note)
+        back_line.addStretch(1)
         box.addLayout(five)
+        box.addWidget(self.go_back_box)
         box.addWidget(self._test_card())
         self.cost_row = QWidget()
         self.cost_row.setStyleSheet("background: transparent;")
@@ -2176,7 +2205,7 @@ class ChatBotWindow(CardDialog):
                 self.edit_title.setText(tt("New Command"))
                 command = {"name": "", "aliases": [], "reply": "", "places": ["twitch"], "who": "everyone",
                            "cooldown_s": 30, "viewer_cooldown_s": 5, "cost": 0, "location": "start",
-                           "send_as": "bot"}
+                           "send_as": _answer_as()}
             else:
                 self.edit_title.setText("!" + command["name"])
             self.name.setText(command["name"])
@@ -2222,7 +2251,9 @@ class ChatBotWindow(CardDialog):
         build knows (chat_bot reads "also" first)."""
         kind = self.action.currentData() or ""
         first = [{"kind": kind, "target": self.also_target if kind in TARGET_SAYS else "",
-                  "cooldown_s": self.action_wait.value(), "who": self.action_for.currentData()}] if kind else []
+                  "cooldown_s": self.action_wait.value(), "who": self.action_for.currentData(),
+                  **({"back_s": self.go_back.value()}
+                     if kind in _bot().BACK_KINDS and self.go_back.value() else {})}] if kind else []
         also = first + [dict(a) for a in self.also[1:]]
         return {"also": also, "action": next((a["kind"] for a in also if a["kind"] in _bot().ACTIONS), "")}
 
@@ -2231,6 +2262,7 @@ class ChatBotWindow(CardDialog):
         self.also_target = first.get("target") or ""
         self.action.setCurrentIndex(max(0, self.action.findData(self._kind)))
         self.action_wait.setValue(int(first.get("cooldown_s") or 0))
+        self.go_back.setValue(int(first.get("back_s") or 0))
         default = "moderators" if self._kind in ("bloom", "timeout", "ban") else "everyone"
         self.action_for.setCurrentIndex(max(0, self.action_for.findData(first.get("who") or default)))
         self._name_targets()
@@ -2244,6 +2276,7 @@ class ChatBotWindow(CardDialog):
         acts = bool(self._kind)
         self.action_wait.setEnabled(acts)
         self.action_for.setEnabled(acts)
+        self.go_back_box.setVisible(self._kind in _bot().BACK_KINDS)
 
     def _action_picked(self, index: int) -> None:
         kind = self.action.itemData(index) or ""
@@ -2266,6 +2299,13 @@ class ChatBotWindow(CardDialog):
         garden = getattr(self.parent(), "collection", None)
         if garden is None:
             return []
+        if kind == "filter":  # "<source> / <filter>", each source's own filters (a canvas's own ones too)
+            out = set()
+            for c in garden.sources:
+                lists = [getattr(c, "filters", None) or []] + list((getattr(c, "canvas_filters", None) or {}).values())
+                for f in (f for one in lists for f in one):
+                    out.add(f"{c.name}{FILTER_SPLIT}{f.name}")
+            return sorted(out, key=str.lower)
         if kind == "bloom":
             shows = [s for s in garden.scenes if s.kind == "show"]
             ids = {s.id for s in shows}
@@ -2285,6 +2325,23 @@ class ChatBotWindow(CardDialog):
         from sprigcast.app.menu_look import V1Menu
 
         menu = V1Menu(self)
+        if kind == "filter":  # a source picker, then that source's filters (user/Fir: "a source then its filters")
+            sources: dict[str, list[str]] = {}
+            for name in names:
+                source, _, filt = name.partition(FILTER_SPLIT)
+                sources.setdefault(source, []).append(filt)
+            for source, filters in sources.items():
+                sub = V1Menu(menu)
+                sub.setTitle(source)
+                for filt in filters:
+                    act = sub.addAction(filt)
+                    act.setData(f"{source}{FILTER_SPLIT}{filt}")
+                    if act.data() == self.also_target:
+                        act.setCheckable(True)
+                        act.setChecked(True)
+                menu.addMenu(sub)
+            chosen = menu.exec(self.action.mapToGlobal(self.action.rect().bottomLeft()))
+            return str(chosen.data()) if chosen is not None else ""
         for name in names:
             act = menu.addAction(name)
             act.setData(name)
@@ -2425,7 +2482,7 @@ class ChatBotWindow(CardDialog):
         key = f"t{len(items) + 1}"
         while any(i["id"] == key for i in items):
             key += "x"
-        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": "bot", "group": ""}
+        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": _answer_as(), "group": ""}
         items.append(item)
         self.fill_timed()  # a new one starts in My Messages, at the top of it (no words yet)
         row = self.timed_by_id[key]
