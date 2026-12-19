@@ -44,7 +44,8 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
-from sprigcast.sources.media import FADE_MAX_S, MediaSource, clamp_speed, fade_seconds, file_filter, is_sound_file, plays_mode
+from sprigcast.sources.media import (FADE_MAX_S, MediaSource, clamp_speed, fade_seconds, file_filter, is_sound_file,
+                                     plays_mode, waits_for_play)
 from sprigcast.core.lang import tr, tt
 
 CHIP = theme.button_style(15, "7px 14px")
@@ -143,6 +144,7 @@ class MediaDialog(CardDialog):
         2026-12-19: "add the play pause in the settings as well so you can play it from live or pause or stop it")."""
         super().__init__(title, parent, width=490)
         s = {**MediaSource.defaults, **settings}
+        self._had_plays = "plays" in settings  # a video saves plays only to wait for Play, or to stop waiting
         # + Add's Audio File and Video File leaves pick only their own kind of file (user, 2026-11-20)
         self.only = only if only in ("sound", "video") else None
         self.what = {"sound": "a sound file", "video": "a video"}.get(self.only, "a video or sound file")
@@ -185,7 +187,10 @@ class MediaDialog(CardDialog):
         play, box = _section(tt("Playback"))
         self.loop = self._switch("loop", bool(s["loop"]))
         self.on_start = self._switch("play_on_start", bool(s["play_on_start"]))
-        self.shown = Choice(((True, "Restart"), (False, "Resume")), bool(s["restart_on_show"]), pill=True)
+        # (Maple, Mac build 21: see-through reward clips all played when the garden opened) a video can wait for
+        # Play, its key or a Chat Bot action: plays "hand", as a sound file says it
+        shown_now = "hand" if waits_for_play(s) else bool(s["restart_on_show"])
+        self.shown = Choice(((True, "Restart"), (False, "Resume"), ("hand", "Wait For Play")), shown_now, pill=True)
         self.ends = Choice(((False, "Last picture"), (True, "Nothing")), bool(s["clear_on_end"]), pill=True)
         speed = clamp_speed(s.get("speed", 1.0))
         speeds = SPEEDS if any(abs(v - speed) < 1e-6 for v, _ in SPEEDS) else (*SPEEDS, (speed, f"{speed:g}×"))
@@ -368,6 +373,9 @@ class MediaDialog(CardDialog):
                 self.row_boxes[key].setVisible(shown)
         if "shown" in self.rows:
             self.rows["shown"][0].setText(tt("Back On Air") if sound else tt("When shown"))
+        self.shown.chip("hand").setVisible(not sound)  # a sound file says it under Plays
+        if sound and self.shown.value() == "hand":
+            self.shown.set_value(True)
         del leaf
         self.ends.setEnabled(not self.loop.isChecked())
         self.rows["ends"][0].setEnabled(not self.loop.isChecked())
@@ -753,7 +761,11 @@ class MediaDialog(CardDialog):
                     "fade_in_s": self.fade_in.value(), "fade_out_s": self.fade_out.value(),
                     # the longer one as fade_s too, for an older build reading the same garden
                     "fade_s": max(self.fade_in.value(), self.fade_out.value()), **self._blooms_value(), **self._playlist_values()}
-        return self._values()
+        shown = self.shown.value()
+        values = {**self._values(), "restart_on_show": shown is not False}
+        if shown == "hand" or self._had_plays:
+            values["plays"] = "hand" if shown == "hand" else "bloom"
+        return values
 
     def _blooms_value(self) -> dict[str, Any]:
         """Plays In as its strip saves it: the ids in list order; every bloom (or none ticked) saves none."""

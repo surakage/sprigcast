@@ -26,10 +26,10 @@ import numpy as np
 from sprigcast.core.source import Source, register
 from sprigcast.sources.image import load_rgba
 
-PLUGIN = {"id": "slide_show", "name": "Slide show", "version": 6, "adds": "Source",
+PLUGIN = {"id": "slide_show", "name": "Slide show", "version": 7, "adds": "Source",
           "works_with": "A folder of pictures",
           "about": "Plays every picture in a folder, one after another: seconds per picture, shuffle and loop.",
-          "new": "An empty picture folder no longer shows pictures from another folder."}
+          "new": "A picture iCloud is still downloading no longer freezes SprigCast on a Mac."}
 
 log = logging.getLogger(__name__)
 
@@ -122,7 +122,10 @@ class SlideShowSource(Source):
         scale = min(640 / max(1, w), 640 / max(1, h)) * detail
         box_w, box_h = max(2, round(w * scale)), max(2, round(h * scale))
         first = next(iter(pictures_in(str(s.get("folder", "")))), None)
-        image = QImage(str(first)) if first is not None else QImage()
+        from sprigcast.sources.image import not_here_yet
+
+        # (a picture iCloud hasn't downloaded yet isn't opened here: the window waited minutes on one, Mac build 21)
+        image = QImage(str(first)) if first is not None and not not_here_yet(first) else QImage()
         if image.isNull():
             image = QImage(sample_art("budling"))
         out = QImage(box_w, box_h, QImage.Format.Format_ARGB32_Premultiplied)

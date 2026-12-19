@@ -39,24 +39,84 @@ def _missing() -> np.ndarray:
     return frame
 
 
-def _reader(path: Path):
+# Bytes are read in Python, which lets go of Python's lock while it waits on the disk; Qt's own QFile open() inside
+# QImageReader.size() holds it. A picture in an iCloud folder on a Mac took 3.5 minutes to open, and the whole window
+# froze waiting for the lock a worker held while it waited (Maple, Mac build 21, 2026-12-19).
+HEAD_BYTES = 1 << 20  # a picture's size is in its first bytes (a JPEG's can sit after a big EXIF block)
+_DATALESS = 0x40000000  # SF_DATALESS (macOS): only a placeholder is here; opening it waits for the download
+_waiting_said: set[str] = set()
+
+
+def _bytes(path: Path, most: int | None = None) -> bytes | None:
+    try:
+        with open(path, "rb") as f:
+            return f.read() if most is None else f.read(most)
+    except (OSError, ValueError):
+        return None
+
+
+def not_here_yet(path: Path) -> bool:
+    """Whether the file is only a cloud placeholder (iCloud on a Mac): reading it waits for the download."""
+    try:
+        return bool(getattr(path.stat(), "st_flags", 0) & _DATALESS)
+    except (OSError, ValueError):
+        return False
+
+
+def _on_window_thread() -> bool:
+    import threading
+
+    return threading.current_thread() is threading.main_thread()
+
+
+def _reader(data: bytes):
+    """A reader over bytes already in memory (kept alive with it: the reader doesn't own its buffer)."""
+    from PySide6.QtCore import QBuffer, QByteArray
     from PySide6.QtGui import QImageReader
 
-    reader = QImageReader(str(path))
+    buffer = QBuffer()
+    buffer.setData(QByteArray(data))
+    buffer.open(QBuffer.OpenModeFlag.ReadOnly)
+    reader = QImageReader(buffer)
     reader.setAutoTransform(True)  # honour a photo's rotation tag
+    reader._buffer = buffer
     return reader
 
 
-def image_size(path: Path) -> tuple[int, int] | None:
-    """The picture's size from its header (no decoding), or None if it can't be read."""
-    try:
-        from PySide6.QtGui import QImageIOHandler
+def _size_from(data: bytes) -> tuple[int, int] | None:
+    from PySide6.QtGui import QImageIOHandler
 
-        reader = _reader(path)
-        size = reader.size()
-        if size.isValid():
-            turned = reader.transformation() & QImageIOHandler.Transformation.TransformationRotate90
-            return (size.height(), size.width()) if turned else (size.width(), size.height())
+    reader = _reader(data)
+    size = reader.size()
+    if not size.isValid():
+        return None
+    turned = reader.transformation() & QImageIOHandler.Transformation.TransformationRotate90
+    return (size.height(), size.width()) if turned else (size.width(), size.height())
+
+
+def image_size(path: Path) -> tuple[int, int] | None:
+    """The picture's size from its header (no decoding), or None if it can't be read.
+
+    On the window thread a file that isn't downloaded yet isn't opened at all (None): the picture's size comes
+    when a worker has decoded it."""
+    if _on_window_thread() and not_here_yet(path):
+        if str(path) not in _waiting_said:
+            _waiting_said.add(str(path))
+            import logging
+
+            logging.getLogger(__name__).info("picture %s is still downloading from iCloud: it shows once it's here",
+                                             path.name)
+        return None
+    head = _bytes(path, HEAD_BYTES)
+    if not head:
+        return None
+    try:
+        size = _size_from(head)
+        if size is None and len(head) >= HEAD_BYTES:
+            whole = _bytes(path)
+            size = _size_from(whole) if whole else None
+        if size is not None:
+            return size
     except ImportError:
         pass
     try:
@@ -112,7 +172,10 @@ def load_rgba(path: Path) -> np.ndarray | None:
         from PySide6.QtCore import QSize
         from PySide6.QtGui import QImage, QImageIOHandler
 
-        reader = _reader(path)
+        data = _bytes(path)
+        if not data:
+            return None
+        reader = _reader(data)
         if scaled:
             turned = reader.transformation() & QImageIOHandler.Transformation.TransformationRotate90
             reader.setScaledSize(QSize(held[1], held[0]) if turned else QSize(*held))  # in the file's own turn

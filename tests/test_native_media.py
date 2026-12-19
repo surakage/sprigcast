@@ -642,6 +642,37 @@ def test_media_source_plays_through_the_engine(player_lib, files, monkeypatch):
     source.stop()
 
 
+@pytest.mark.parametrize("engine", ["native", "python"])
+def test_a_video_that_waits_for_play_starts_only_when_asked(player_lib, files, monkeypatch, engine):
+    """(Maple, Mac build 21, 2026-12-19) see-through reward clips set to wait for Play all played when the garden
+    opened. Opened, woken or shown again, one stays stopped and shows nothing; Play plays it."""
+    from sprigcast.sources.media import MediaSource
+
+    monkeypatch.setenv("SPRIGCAST_ENGINE", engine)
+    source = MediaSource("w1", {**MediaSource.defaults, "path": files["video"], "plays": "hand", "clear_on_end": True})
+    assert (source._native is not None) == (engine == "native")
+    source.start()
+    source.wake()
+    source.set_hidden(True)
+    source.set_hidden(False)
+    end = time.monotonic() + 1.0
+    while time.monotonic() < end:
+        frame = source.video_frame()
+        assert frame is None or (frame.shape == (2, 2, 4) and not frame.any())
+        source.read_block(240)
+        time.sleep(0.01)
+    assert source.state == "stopped"
+    source.play()
+    pictures, end = 0, time.monotonic() + 3
+    while pictures < 5 and time.monotonic() < end:
+        frame = source.video_frame()
+        pictures += int(frame is not None and frame.shape != (2, 2, 4))
+        source.read_block(240)
+        time.sleep(0.005)
+    assert pictures >= 5 and source.state == "playing"
+    source.stop()
+
+
 def test_media_source_keeps_the_python_player_otherwise(player_lib, files, monkeypatch):
     from sprigcast.sources.media import MediaSource
 
