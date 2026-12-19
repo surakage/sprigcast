@@ -131,6 +131,7 @@ void main() {
       'output',
       'bloom',
       'sound',
+      'media',
       'alert',
       'phone.keyframe',
       'phone.health',

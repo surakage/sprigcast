@@ -296,6 +296,8 @@ class _DeckTabState extends State<DeckTab> {
         await _run('item.toggle', {'item': k.id, if (k.bloom != null) 'bloom': k.bloom});
       case KeyKind.action:
         await _run('hotkey.run', {'hotkey': k.id});
+      case KeyKind.media:
+        await _run('media.${mediaOps.contains(k.op) ? k.op : 'toggle'}', {'media': k.id});
     }
   }
 
@@ -335,6 +337,7 @@ class _DeckTabState extends State<DeckTab> {
         )
         .catchError((Object _) => <DeckKey>[]);
     m.loadSounds().catchError((_) {});
+    m.loadMedia().catchError((_) {});
     setState(() => panel = (page: p, slot: slot, add: add));
   }
 
@@ -644,6 +647,29 @@ class _Key extends StatelessWidget {
         icon = Icons.visibility_outlined;
       case KeyKind.action:
         icon = Icons.bolt_rounded;
+      case KeyKind.media:
+        // one colour per job: play/start green, pause Stand By amber, stop red; the key lights while it plays
+        final f = m.mediaFile(k.id);
+        final playing = f?.playing ?? false;
+        switch (k.op) {
+          case 'restart':
+            icon = Icons.replay_rounded;
+            iconColor = Canopy.save.fill;
+          case 'stop':
+            icon = Icons.stop_rounded;
+            iconColor = Canopy.remove.fill;
+          default:
+            icon = playing ? Icons.pause_rounded : Icons.play_arrow_rounded;
+            iconColor = playing ? Canopy.standBy : Canopy.save.fill;
+        }
+        if (playing) edge = Canopy.save.edge;
+        under = f == null
+            ? (m.media.isNotEmpty ? t('Not Found') : null)
+            : switch (f.state) {
+                'playing' => t('Playing'),
+                'paused' => t('Paused'),
+                _ => null,
+              };
     }
     return Semantics(
       button: true,
@@ -788,6 +814,7 @@ class _AddPanelState extends State<_AddPanel> {
       ),
       (t('Blooms'), [for (final b in m.blooms) DeckKey(KeyKind.bloom, id: b.id, label: b.name)]),
       (t('Sound'), [for (final s in m.sounds) DeckKey(KeyKind.sound, id: s.id, label: s.name)]),
+      (t('Videos & Sound Files'), [for (final f in m.media) DeckKey(KeyKind.media, id: f.id, label: f.name)]),
       (t('Actions'), widget.hotkeys),
     ];
     return ListView(
@@ -910,6 +937,7 @@ class _KeyPanel extends StatefulWidget {
 class _KeyPanelState extends State<_KeyPanel> {
   late final label = TextEditingController(text: widget.deckKey.title);
   late bool hold = widget.deckKey.hold;
+  late String op = widget.deckKey.op;
 
   @override
   void dispose() {
@@ -926,6 +954,7 @@ class _KeyPanelState extends State<_KeyPanel> {
     KeyKind.sound => t('Mute / Unmute'),
     KeyKind.item => t('Show / Hide a Leaf'),
     KeyKind.action => t('Run Action'),
+    KeyKind.media => t('Play a File'),
   };
 
   @override
@@ -985,6 +1014,30 @@ class _KeyPanelState extends State<_KeyPanel> {
             ),
           ),
         ],
+        if (k.kind == KeyKind.media) ...[
+          const SizedBox(height: 10),
+          Text(t('Press'), style: small),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              for (final (i, (id, words)) in [
+                ('toggle', t('Play / Pause')),
+                ('restart', t('From Start')),
+                ('stop', t('Stop')),
+              ].indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: Chip2(
+                    key: Key('mediaOp-$id'),
+                    label: words,
+                    on: op == id,
+                    onTap: () => setState(() => op = id),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
         if (k.kind != KeyKind.live)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -1026,7 +1079,7 @@ class _KeyPanelState extends State<_KeyPanel> {
               child: CanopyButton.job(
                 Canopy.save,
                 label: t('Save'),
-                onTap: () => widget.onSave(k.copy(label: fixed ? null : label.text.trim(), hold: hold)),
+                onTap: () => widget.onSave(k.copy(label: fixed ? null : label.text.trim(), hold: hold, op: op)),
               ),
             ),
           ],

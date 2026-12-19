@@ -1,6 +1,7 @@
 // The Deck: pages of big keys that press SprigCast things, like a Stream Deck (user 2026-12-10, first version).
 // Keys use the same Control API actions as the Stream Deck plugin (bloom.show, sound.toggle, stream.start/stop,
-// record.start/stop, clip.save, stream.marker / record.chapter, item.toggle, hotkey.run), so nothing new on the PC.
+// record.start/stop, clip.save, stream.marker / record.chapter, item.toggle, hotkey.run, media.toggle/restart/stop),
+// so nothing new on the PC.
 // The layout is kept on the phone.
 import 'dart:convert';
 
@@ -9,13 +10,20 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../api/model.dart';
 import '../i18n.dart';
 
-/// What a key does. [id] names the bloom, sound, item or action; [bloom] is the bloom an item sits in.
-enum KeyKind { live, record, clip, mark, bloom, sound, item, action }
+/// What a key does. [id] names the bloom, sound, item, action or video/sound file; [bloom] is the bloom an item
+/// sits in. [media] keys (user 2026-12-19: "play and pause" audio files from the Deck) do [op].
+enum KeyKind { live, record, clip, mark, bloom, sound, item, action, media }
+
+/// What a video or sound file key does: Play / Pause, Play From Start, or Stop (media.toggle / restart / stop).
+const mediaOps = ['toggle', 'restart', 'stop'];
 
 class DeckKey {
-  const DeckKey(this.kind, {this.id = '', this.label = '', this.bloom, this.hold = false});
+  const DeckKey(this.kind, {this.id = '', this.label = '', this.bloom, this.hold = false, this.op = 'toggle'});
   final KeyKind kind;
   final String id, label;
+
+  /// A media key's press ([mediaOps]); other keys ignore it.
+  final String op;
   final String? bloom;
 
   /// Hold for a second to press (Go Live and End Stream always do).
@@ -23,8 +31,8 @@ class DeckKey {
 
   bool get holds => hold || kind == KeyKind.live;
 
-  DeckKey copy({String? label, bool? hold}) =>
-      DeckKey(kind, id: id, label: label ?? this.label, bloom: bloom, hold: hold ?? this.hold);
+  DeckKey copy({String? label, bool? hold, String? op}) =>
+      DeckKey(kind, id: id, label: label ?? this.label, bloom: bloom, hold: hold ?? this.hold, op: op ?? this.op);
 
   Map<String, String> toJson() => {
     'kind': kind.name,
@@ -32,6 +40,7 @@ class DeckKey {
     if (label.isNotEmpty) 'label': label,
     'bloom': ?bloom,
     if (hold) 'hold': 'yes',
+    if (kind == KeyKind.media && op != 'toggle') 'op': op,
   };
 
   static DeckKey? fromJson(Object? j) {
@@ -44,6 +53,7 @@ class DeckKey {
       label: '${j['label'] ?? ''}',
       bloom: j['bloom'] as String?,
       hold: j['hold'] == 'yes',
+      op: mediaOps.contains(j['op']) ? '${j['op']}' : 'toggle',
     );
   }
 
