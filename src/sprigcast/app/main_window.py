@@ -302,6 +302,22 @@ def measured_sizes(event) -> dict[str, tuple[int, int]]:
     return {sid: size for sid, size in event.sizes.items() if sid not in unmeasured}
 
 
+def sample_sizes(samples: dict[str, tuple], unmeasured) -> dict[str, tuple[int, int]]:
+    """The box of each plugin that hasn't drawn its card yet, from its sample picture (in box units): its start
+    size is only a stand-in. Leaves that have drawn keep the engine's size; a sample that isn't a picture is skipped."""
+    from sprigcast.core import painted
+
+    out: dict[str, tuple[int, int]] = {}
+    for sid in unmeasured:
+        picture = samples.get(sid, (None, ""))[0]
+        if picture is None or not hasattr(picture, "isNull") or picture.isNull():
+            continue
+        box = painted.box_of(picture) or (picture.width(), picture.height())
+        if box[0] > 0 and box[1] > 0:
+            out[sid] = (int(box[0]), int(box[1]))
+    return out
+
+
 def _has_sample(collection, source_id: str) -> bool:
     """Whether a leaf's kind paints a sample of its own (a plugin's), not the plain stand-in."""
     source = next((s for s in collection.sources if s.id == source_id), None)
@@ -5172,6 +5188,12 @@ class MainWindow(QMainWindow):
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
                 card_sizes = measured_sizes(event)  # not a card's start width before it first drew
+                samples = self._idle_samples()
+                # (user 2026-12-19 "the border does not actually cover the leaf properly") a card that hasn't drawn yet
+                # reports a start width (Ad Break 560) while its sample, and the card itself, are wider (638): its box,
+                # its sprig's crop and its selection follow the sample until the real card has drawn
+                drawn_sizes = sample_sizes(samples, getattr(event, "unmeasured", frozenset()))
+                card_sizes = {**card_sizes, **drawn_sizes}
                 moved, touched = self.collection.keep_cards_put(card_sizes)  # a clock card's box grew or shrank
                 # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
                 # size: user 2026-12-08 "why is the outline longer than the actual overlay")
@@ -5181,9 +5203,9 @@ class MainWindow(QMainWindow):
                     self._changed()  # its places moved so the card stays put
                 elif touched:
                     self._settings_changed(touched)  # only the width it's laid out for: the light way
-                samples = self._idle_samples()
+                shown_sizes = {**self.source_sizes, **drawn_sizes} if drawn_sizes else self.source_sizes
                 for preview in [*self.previews.values(), self.part_preview]:
-                    preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
+                    preview.sizes, preview.statuses = shown_sizes, self.source_statuses
                     preview.samples = samples
                     preview.idle_ids = self.source_idle
                     # (the sprig editor's preview is "part:<id>": its sprigs are drawn in the layout for the canvas
