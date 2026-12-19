@@ -15,7 +15,6 @@ import '../ui/chat_tab.dart' show PlatformMark;
 import '../ui/menu_sheet.dart';
 import '../ui/action_disc.dart' show raisedFill;
 import '../ui/theme.dart';
-import '../ui/tip.dart';
 import 'net_check.dart';
 import '../ui/details_sheet.dart' show Ask, DetailsSheet, detailsPlatforms;
 import '../log.dart';
@@ -46,7 +45,7 @@ class GoHeader extends StatelessWidget {
   /// While true, Back does nothing (the stream is starting).
   final bool Function()? backBlocked;
 
-  /// The linked PC: the violet menu needs it (a phone that isn't linked has no menu yet).
+  /// The linked PC, or null: the violet menu leaves out its PC-only rows without one.
   final CompanionModel? model;
 
   @override
@@ -95,18 +94,18 @@ class GoHeader extends StatelessWidget {
               ),
             ),
           ),
-          // the Tip heart is in the menu (overhaul); a phone with no PC linked has no menu, so it stays up here
-          if (model == null) const TipButton(),
-          if (model != null)
-            IconButton(
-              tooltip: t('Menu'),
-              padding: EdgeInsets.symmetric(horizontal: 4),
-              onPressed: () => showMenuSheet(context, model!, () {
-                Navigator.of(context).popUntil((r) => r.isFirst);
-                goForget?.call();
-              }),
-              icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
-            ),
+          // the menu shows with or without a linked PC (user 2026-12-19: phone-only streamers need Updates + Send Logs);
+          // the Tip heart lives inside it
+          IconButton(
+            key: const Key('goMenu'),
+            tooltip: t('Menu'),
+            padding: EdgeInsets.symmetric(horizontal: 4),
+            onPressed: () => showMenuSheet(context, model, () {
+              Navigator.of(context).popUntil((r) => r.isFirst);
+              goForget?.call();
+            }),
+            icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
+          ),
         ],
       ),
     );
