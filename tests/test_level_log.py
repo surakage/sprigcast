@@ -53,12 +53,13 @@ def test_an_open_input_that_gives_only_silence_is_said_once(caplog):
 
 def test_nvidia_broadcast_silence_is_said_as_normal(caplog):
     log = LevelLog(now=0.0, inputs=lambda: {"mic-1": "Microphone (NVIDIA Broadcast)"})
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("INFO"):
         for minute in range(1, 5):
             log.feed({"mic-1": (-60.0, -60.0)}, now=minute * 60.0 - 1)
             log.feed({}, now=minute * 60.0 + 1)
-    said = [r.getMessage() for r in caplog.records]
-    assert len(said) == 1 and "hears no voice" in said[0]
+    said = [r for r in caplog.records if "only silence" in r.getMessage()]
+    assert len(said) == 1 and "hears no voice" in said[0].getMessage()
+    assert said[0].levelname == "INFO"  # its usual silence is no warning (owner, build 19)
 
 
 def test_a_muted_input_is_not_an_open_input_giving_silence():

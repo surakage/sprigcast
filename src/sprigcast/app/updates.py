@@ -314,6 +314,9 @@ class Updater(QObject):
         report = update.helper_report(downloads_dir())
         if report:  # how the last update went, in this run's log (the helper can't write ours)
             log.info("update: last update's helper said:\n%s", report)
+        # The installer that already ran stayed in Updates until the next download (owner, build 19 -> 20: 216 MB
+        # kept): once SprigCast is open again it has done its job.
+        threading.Thread(target=update.clear_old, args=(downloads_dir(),), name="update-tidy", daemon=True).start()
         from sprigcast import go_back
 
         back = go_back.report()
@@ -603,6 +606,11 @@ class Updater(QObject):
             return
         if self._dialog is not None:
             self._dialog.accept()
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.setProperty("sprigcast_update", True)  # the log's closing line names the update (close_reason)
         self.window.close()  # closeEvent calls install_on_quit
 
     def install_on_quit(self) -> bool:

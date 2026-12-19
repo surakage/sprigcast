@@ -198,7 +198,7 @@ def twitch_can_edit() -> bool:
 # Tokens for YouTube and Kick ---------------------------------------------------------------------------
 
 
-def save_tokens(service: str, reply: dict, name: str) -> None:
+def save_tokens(service: str, reply: dict, name: str, renewed: bool = False) -> None:
     """Keep a sign-in (the helper's answer) for Stream details. Raises DetailsError without a refresh token."""
     if not reply.get("refresh_token"):
         raise DetailsError(tr("{label} didn't let SprigCast stay signed in. Sign in again.", label=LABELS[service]))
@@ -207,7 +207,9 @@ def save_tokens(service: str, reply: dict, name: str) -> None:
               "scope": str(reply.get("scope") or "")}  # what the sign-in allowed (Kick: chat and moderation)
     set_key(TOKEN_REF[service], json.dumps(tokens))
     _remember(service, name)
-    log.info("stream details: %s signed in", service)
+    # A renewal (about every hour) isn't a sign-in: the owner's log said "youtube signed in" 16 times (build 19).
+    log.log(logging.DEBUG if renewed else logging.INFO, "stream details: %s %s", service,
+            "sign-in renewed" if renewed else "signed in")
 
 
 def sign_out(service: str) -> None:
@@ -288,7 +290,7 @@ def _refresh(service: str, old: dict) -> dict:
         reply.setdefault("refresh_token", latest.get("refresh_token", ""))  # Google keeps the same one
         if not reply.get("scope"):
             reply["scope"] = latest.get("scope", "")
-        save_tokens(service, reply, latest.get("account", ""))
+        save_tokens(service, reply, latest.get("account", ""), renewed=True)
         return _tokens(service)
 
 

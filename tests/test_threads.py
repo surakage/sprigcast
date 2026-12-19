@@ -493,3 +493,20 @@ def test_a_helpers_processes_are_found_without_psutils_walk():
     parents = {10: [11, 12], 11: [13], 13: [10], 99: [100]}  # 13 -> 10: a reused pid never loops
     assert sorted(pacing.descendants(10, parents)) == [11, 12, 13]
     assert pacing.descendants(42, parents) == []
+
+
+def test_an_hour_of_kept_aside_objects_says_which_kinds_piled_up(monkeypatch):
+    """Owner's PC, build 19: 499,000 objects kept aside after 8 hours, with nothing to say which kind."""
+    import gc
+
+    from sprigcast.core import pacing
+
+    monkeypatch.setattr(pacing, "_kept_since", None)
+    monkeypatch.setattr(pacing, "_kept_kinds", {})
+    counts = iter([1000, 1000, 50_000])
+    monkeypatch.setattr(gc, "get_freeze_count", lambda: next(counts))
+    assert pacing._note_kept([(1,)] * 10, now=0.0) is None
+    assert pacing._note_kept([{}] * 3, now=1800.0) is None
+    line = pacing._note_kept([(2,)] * 5, now=3700.0)
+    assert line.startswith("python objects kept aside grew 49,000 in 62 min to 50,000; 18 went aside, most of them "
+                           "tuple 15, dict 3")

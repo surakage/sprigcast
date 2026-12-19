@@ -243,3 +243,14 @@ def test_dropped_frames_name_the_connection_when_picture_waited_to_be_sent():
     assert cause == "the stream dropped 20 frames in the last 10 s (the connection: 4.0 s of picture waiting to be sent)"
     _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, stream_dropped=2)] * 10)
     assert cause == f"the stream dropped 20 frames in the last 10 s (the encoder or this {MACHINE} couldn't keep up)"
+
+
+def test_dropped_frames_and_reconnects_name_the_place():
+    """Owner, build 19: only TikTok's connection dropped, and the word named no place."""
+    live = dict(fps=30, target=30, live=True, stream_frames=29)
+    _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, stream_dropped=2, stream_backlog=4.0,
+                                                       stream_places=("TikTok",))] * 10)
+    assert cause.startswith("the stream to TikTok dropped 20 frames in the last 10 s (the connection")
+    _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, reconnecting=True,
+                                                       reconnecting_places=("Twitch", "TikTok"))] * 3)
+    assert cause == "the stream to Twitch and TikTok is reconnecting"

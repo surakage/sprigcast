@@ -93,6 +93,26 @@ def test_stream_report_writes_setup_lines_every_5_s_and_the_summary(tmp_path):
     assert "SECRET" not in text
 
 
+def test_a_link_that_says_connected_but_sends_nothing_isnt_called_live(tmp_path):
+    """Owner, build 19: a dead TikTok link read "live, 0 kbps, network 0%" for the rest of the stream."""
+    from sprigcast.core.events import Stats
+
+    now = [100.0]
+    st = _St("TikTok", "key")
+    report = logbook.StreamReport(_Session([("horizontal", st)]), folder=tmp_path, clock=lambda: now[0],
+                                  now=datetime(2026, 11, 14, 21, 0, 0))
+    for second in range(1, 31):
+        now[0] = 100.0 + second
+        if second <= 10:
+            st.bytes_out += 750_000
+            st.frames += 60
+        report.tick(Stats(60.0, 3.2, 0))
+    report.finish([])
+    text = report.path.read_text(encoding="utf-8")
+    assert "TikTok: live, " in text  # while it sent
+    assert "TikTok: connected, but nothing sent for 10 s" in text and "nothing sent for 15 s" in text
+
+
 def test_crash_notes_on_windows_read_only_the_crashing_threads_stack():
     """A handled COM exception (0x8001010d, UI Automation during a menu) made faulthandler read every running
     thread's stack on Windows; the render thread's changed under it and SprigCast died (2026-11-17 20:57)."""

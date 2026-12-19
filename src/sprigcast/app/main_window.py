@@ -610,6 +610,8 @@ def close_reason(user: bool, app=None) -> str:
     own close (×, Alt+F4, the tray's Quit). StreamBridge 2026-11-20 couldn't tell a deliberate close from a crash."""
     if app is not None and app.property("sprigcast_restart"):
         return "SprigCast restarts (Settings' Restart now)"
+    if app is not None and app.property("sprigcast_update"):
+        return "SprigCast closes to install its update (Update now)"
     if app is not None and app.property("sprigcast_signal"):
         return f"the system asked it to close ({app.property('sprigcast_signal')}: signing out, shutting down or kill)"
     if app is not None and app.property("sprigcast_session_end"):
@@ -4841,7 +4843,8 @@ class MainWindow(QMainWindow):
         self._check_busy_pc()
         from sprigcast.core import pacing
 
-        pacing.hold_working_set(self.streaming is not None or self.recording is not None)  # low-memory PCs only
+        pacing.SHOW_ON = self.streaming is not None or self.recording is not None
+        pacing.hold_working_set(pacing.SHOW_ON)  # low-memory PCs only
 
     def _undrawn_share(self) -> float:
         """The share of the stream's frames the engine left undrawn since the last look (0 to 1)."""
@@ -13151,7 +13154,18 @@ class MainWindow(QMainWindow):
             streamers = list({id(st): st for _, st in session.streamers}.values())
             now["sent"] = max((int(getattr(st, "frames", 0) or 0) for st in streamers), default=0)
             now["dropped"] = max((int(getattr(st, "dropped", 0) or 0) for st in streamers), default=0)
+            # Which places lost frames, for the word's cause (owner, build 19: only TikTok's connection dropped, and
+            # it said "the connection or the encoder" with no place)
+            for st in streamers:
+                now[("dropped", id(st))] = int(getattr(st, "dropped", 0) or 0)
+            losing = tuple(str(getattr(st, "name", "") or "") for st in streamers
+                           if now[("dropped", id(st))] > before.get(("dropped", id(st)), now[("dropped", id(st))]))
             out.update(live=True,
+                       stream_places=tuple(p for p in losing if p),
+                       reconnecting_places=tuple(str(getattr(st, "name", "") or "") for st in streamers
+                                                 if not getattr(st, "connected", True)
+                                                 and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
+                                                 and not getattr(st, "delay_left", lambda: 0.0)()),
                        stream_frames=max(0, now["sent"] - before.get("sent", now["sent"])),
                        stream_dropped=max(0, now["dropped"] - before.get("dropped", now["dropped"])),
                        # Seconds of picture waiting to be sent: the connection, not the encoder (Mikedog151's 4 s
