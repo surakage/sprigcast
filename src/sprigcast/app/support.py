@@ -18,7 +18,7 @@ from sprigcast.core.lang import tr, tt
 
 TIP_URL = "https://slothbloom.com/tip"
 SOURCE_URL = f"{SITE_URL}/source"  # the GPL source offer; that page links to the code
-DISCORD_URL = "https://discord.gg/fgMD33XrhM"  # the SprigCast server: #help, #bug-reports, #feature-ideas
+DISCORD_URL = "https://discord.gg/56RQ4XqmYh"  # the SprigCast server: #help, #bug-reports, #feature-ideas
 
 HEADING = "Thank you for being here"
 MESSAGE = (

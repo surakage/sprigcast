@@ -43,7 +43,7 @@ styles. Keys go dark while SprigCast is closed and come back when it opens.
 | --- | --- |
 | Website | https://sprigcast.slothbloom.com |
 | Download SprigCast | https://sprigcast.slothbloom.com/download |
-| Support (Discord) | https://discord.gg/fgMD33XrhM |
+| Support (Discord) | https://discord.gg/56RQ4XqmYh |
 | Changelog | https://sprigcast.slothbloom.com/changelog |
 | Source code | https://sprigcast.slothbloom.com/source |
 

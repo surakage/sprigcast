@@ -747,7 +747,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         opened = []
         monkeypatch.setattr("PySide6.QtGui.QDesktopServices.openUrl", lambda url: opened.append(url.toString()))
         next(a for a in help_menu.actions() if a.text() == "Get Help on Discord").trigger()
-        assert opened == ["https://discord.gg/fgMD33XrhM"]
+        assert opened == ["https://discord.gg/56RQ4XqmYh"]
         for menu_action in w.menuBar().actions():  # no tick column on the left of any top menu
             assert not any(a.isCheckable() for a in menu_action.menu().actions())
     finally:

@@ -19,7 +19,7 @@ The installer isn't signed yet, so Windows may show "Windows protected your PC".
 
 ## Community
 
-Join the [SprigCast Discord](https://discord.gg/fgMD33XrhM) to ask questions, report bugs, share ideas and show off
+Join the [SprigCast Discord](https://discord.gg/56RQ4XqmYh) to ask questions, report bugs, share ideas and show off
 your stream.
 
 ## What it needs

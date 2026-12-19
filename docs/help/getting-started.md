@@ -49,4 +49,4 @@ When the stream starts, a "You're live!" card with the sloth says hello.
 
 - [Blooms and sprigs](https://sprigcast.slothbloom.com/guide/blooms-and-sprigs): the two ideas everything else builds on.
 - [Moving from OBS](https://sprigcast.slothbloom.com/guide/moving-from-obs): bring your scenes with you.
-- [SprigCast Discord](https://discord.gg/fgMD33XrhM): ask questions, report bugs and share your stream.
+- [SprigCast Discord](https://discord.gg/56RQ4XqmYh): ask questions, report bugs and share your stream.

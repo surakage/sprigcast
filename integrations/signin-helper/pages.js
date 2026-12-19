@@ -9,7 +9,7 @@ export const UPDATED = "November 27, 2026";
 // People are always sent to the website, never to GitHub (user, 2026-11-25). /source links to the code (GPL).
 const SITE = "https://sprigcast.slothbloom.com";
 const SOURCE = `${SITE}/source`;
-const CONTACT = "https://discord.gg/fgMD33XrhM";
+const CONTACT = "https://discord.gg/56RQ4XqmYh";
 
 const STYLE = `
 :root { color-scheme: dark; --bg: #0c1812; --bg2: #10211a; --card: #142a20; --card2: #183226; --line: #22402f;
