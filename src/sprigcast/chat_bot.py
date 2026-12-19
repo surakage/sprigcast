@@ -1829,7 +1829,7 @@ def _tiktok_live() -> bool:
     """TikFinity is reading a TikTok LIVE now (you may go live there from TikTok LIVE Studio, not SprigCast)."""
     from sprigcast.chat import tikfinity
 
-    return tikfinity.STATUS[0] == "live"
+    return tikfinity.tiktok_live()
 
 
 def _info(platform: str, key: str) -> str:
