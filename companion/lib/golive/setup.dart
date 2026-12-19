@@ -1,5 +1,7 @@
 // Go Live On Phone setup (user 2026-12-12 overhaul, one page): what the stream shows, the places with their keys, the
 // quality line, then Go Live.
+import 'dart:io' show File;
+
 import 'package:flutter/services.dart' show Clipboard, HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -16,6 +18,7 @@ import 'phone_details.dart';
 import 'phone_live.dart';
 import 'read_aloud.dart';
 import 'sign_in.dart';
+import 'my_pictures.dart';
 import 'stand_by.dart';
 import '../i18n.dart';
 
@@ -1366,8 +1369,47 @@ class StandByPicker extends StatefulWidget {
 class _StandByPickerState extends State<StandByPicker> {
   late final _own = TextEditingController(text: widget.setup.standByOwn);
 
+  /// Where the streamer's own pictures live (read once; the thumbnails show the copies).
+  String? _folder;
+  bool _picking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    myPicturesFolder().then((d) {
+      if (mounted) setState(() => _folder = d.path);
+    }, onError: (_) {});
+  }
+
+  Future<void> _add() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final names = await pickMyPictures(myPicturesMost - widget.setup.myPictures.length);
+      widget.setup.addMyPictures(names);
+    } catch (e) {
+      PhoneLog.add('stand by: photo picker failed (${e.runtimeType})');
+    }
+    if (mounted) setState(() => _picking = false);
+  }
+
+  File? _file(String name) => _folder == null ? null : File('$_folder/$name');
+
+  // the picker follows the setup by itself, so adding or removing a picture shows at once wherever it sits
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    widget.setup.removeListener(_changed);
+    widget.setup.addListener(_changed);
+  }
+
   @override
   void dispose() {
+    widget.setup.removeListener(_changed);
     _own.dispose();
     super.dispose();
   }
@@ -1390,8 +1432,15 @@ class _StandByPickerState extends State<StandByPicker> {
             key: const Key('standByStyles'),
             scrollDirection: Axis.horizontal,
             children: [
-              for (final (i, id) in [surprise, ...standByStyles].indexed) ...[
-                if (i > 0) SizedBox(width: 8),
+              _MyPicturesThumb(
+                key: const Key('standBy-$myPicturesStyle'),
+                first: setup.myPictures.isEmpty ? null : _file(setup.myPictures.first),
+                on: setup.standByStyle == myPicturesStyle,
+                busy: _picking,
+                onTap: () => setup.myPictures.isEmpty ? _add() : setup.setStandBy(style: myPicturesStyle),
+              ),
+              for (final id in [surprise, ...standByStyles]) ...[
+                SizedBox(width: 8),
                 _StandByThumb(
                   key: Key('standBy-$id'),
                   style: id,
@@ -1402,6 +1451,48 @@ class _StandByPickerState extends State<StandByPicker> {
             ],
           ),
         ),
+        if (setup.standByStyle == myPicturesStyle && setup.myPictures.isNotEmpty) ...[
+          SizedBox(height: 10),
+          _MyPicturesRow(
+            names: setup.myPictures,
+            file: _file,
+            busy: _picking,
+            onAdd: setup.myPictures.length < myPicturesMost ? _add : null,
+            onRemove: setup.removeMyPicture,
+          ),
+          if (setup.myPictures.length > 1) ...[
+            SizedBox(height: 8),
+            Text(
+              t('Change Picture'),
+              style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            SizedBox(height: 6),
+            Row(
+              children: [
+                for (final (i, id) in myPictureEveryChoices.indexed) ...[
+                  if (i > 0) SizedBox(width: 8),
+                  Expanded(
+                    child: _Tile(
+                      key: Key('standByEvery-$id'),
+                      on: setup.myPictureEvery == id,
+                      onTap: () => setup.setMyPictureEvery(id),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            id == 'pause' ? t('Each Pause') : t('{0} s', [id]),
+                            maxLines: 1,
+                            style: GoLiveSetup._tileWords(setup.myPictureEvery == id),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
         SizedBox(height: 10),
         Row(
           children: [
@@ -1500,6 +1591,182 @@ class _StandByThumb extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// How a kept picture is shown in the picker (tests read the bytes at once: a file read on the test clock never ends).
+@visibleForTesting
+ImageProvider Function(File) myPictureImage = (f) => FileImage(f);
+
+/// My Pictures: the streamer's first own picture as the thumb, or a + to pick some (user 2026-12-19).
+class _MyPicturesThumb extends StatelessWidget {
+  const _MyPicturesThumb({super.key, required this.first, required this.on, required this.busy, required this.onTap});
+  final File? first;
+  final bool on, busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    label: t('My Pictures'),
+    child: GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: SizedBox(
+        width: 112,
+        child: Column(
+          children: [
+            Container(
+              width: 112,
+              height: 63,
+              decoration: BoxDecoration(
+                color: Canopy.button,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: on ? 3 : 1.5),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: busy
+                  ? Center(
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Canopy.add),
+                      ),
+                    )
+                  : first == null
+                  ? Center(child: Icon(Icons.add_photo_alternate_rounded, size: 30, color: Canopy.add))
+                  : Image(
+                      image: ResizeImage(myPictureImage(first!), width: 240),
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    ),
+            ),
+            SizedBox(height: 5),
+            Text(
+              t('My Pictures'),
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: on ? Canopy.bright : Canopy.muted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The kept pictures in a row, each with a red x to take it away, and a green + while there's room.
+class _MyPicturesRow extends StatelessWidget {
+  const _MyPicturesRow({
+    required this.names,
+    required this.file,
+    required this.busy,
+    required this.onAdd,
+    required this.onRemove,
+  });
+  final List<String> names;
+  final File? Function(String) file;
+  final bool busy;
+  final VoidCallback? onAdd;
+  final void Function(String) onRemove;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        names.length == 1
+            ? t('Your picture covers the whole stream while paused.')
+            : t('{0} pictures, one at a time, never the same twice in a row.', [names.length]),
+        style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      SizedBox(height: 6),
+      SizedBox(
+        height: 58,
+        child: ListView(
+          key: const Key('myPictures'),
+          scrollDirection: Axis.horizontal,
+          children: [
+            for (final name in names) ...[
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 92,
+                    height: 52,
+                    margin: EdgeInsets.only(top: 6, right: 6),
+                    decoration: BoxDecoration(
+                      color: Canopy.button,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Canopy.buttonEdge, width: 1.5),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: file(name) == null
+                        ? null
+                        : Image(
+                            image: ResizeImage(myPictureImage(file(name)!), width: 200),
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                          ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: Semantics(
+                      button: true,
+                      label: t('Remove'),
+                      child: GestureDetector(
+                        key: Key('myPictureRemove-$name'),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onRemove(name);
+                        },
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(color: Canopy.remove.fill, shape: BoxShape.circle),
+                          child: Icon(Icons.close_rounded, size: 15, color: Canopy.remove.ink),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(width: 6),
+            ],
+            if (onAdd != null)
+              Semantics(
+                button: true,
+                label: t('Add Pictures'),
+                child: GestureDetector(
+                  key: const Key('myPicturesAdd'),
+                  onTap: busy
+                      ? null
+                      : () {
+                          HapticFeedback.selectionClick();
+                          onAdd!();
+                        },
+                  child: Container(
+                    width: 52,
+                    height: 52,
+                    margin: EdgeInsets.only(top: 6),
+                    decoration: BoxDecoration(
+                      color: Canopy.button,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Canopy.add, width: 1.5),
+                    ),
+                    child: Icon(Icons.add_rounded, size: 26, color: Canopy.add),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ],
   );
 }
 
