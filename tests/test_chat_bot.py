@@ -15,7 +15,7 @@ from sprigcast.chat import ChatMessage
 @pytest.fixture
 def sent(monkeypatch):
     lines = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True:
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="":
                         lines.append((text, tuple(places))))
     return lines
 
@@ -90,7 +90,7 @@ def test_where_in_a_line_a_command_counts_like_streamer_bot(sent):
 
 def test_a_command_answers_as_the_bot_or_your_own_account(monkeypatch):
     calls = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True: calls.append(as_bot))
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="": calls.append(as_bot))
     setup([{"name": "a", "reply": "x", "cooldown_s": 0, "viewer_cooldown_s": 0},
            {"name": "b", "reply": "y", "send_as": "main", "cooldown_s": 0, "viewer_cooldown_s": 0}])
     chat_bot.heard(msg("!a"), taken={})
@@ -207,7 +207,7 @@ def test_plugin_lines_come_from_the_bot_once_it_is_signed_in(monkeypatch):
     calls = []
     monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
     monkeypatch.setattr(community, "twitch_call", lambda job, *args: calls.append(("own", args)))
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",): calls.append(("bot", (text, places))))
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), what="": calls.append(("bot", (text, places))))
     community.say("Fern won!")
     chat_bot._BOT_TOKENS[0] = {"login": "sprigbot", "user_id": "9", "access_token": "t"}
     community.say("Moss won!")
@@ -377,7 +377,7 @@ def test_shout_out_and_follow_age_are_asked_off_the_window_thread(monkeypatch):
 
     later, out = [], []
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append((text, places)))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": out.append((text, places)))
     monkeypatch.setattr(chat_bot, "_target_game", lambda platform, name: "Celeste" if name == "@Moss" else "")
     monkeypatch.setattr(chat_bot, "_follow_age", lambda platform, message: "2 years, 3 months")
     setup([{"name": "so", "reply": "Go see {target}, last seen playing {targetgame}!"},
@@ -400,7 +400,7 @@ def test_a_command_action_runs_after_its_reply(sent, monkeypatch):
 
     later, out, ran = [], [], []
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append((text, places)))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": out.append((text, places)))
 
     class ActionError(Exception):
         pass
@@ -425,7 +425,7 @@ def test_a_commands_reply_waits_for_its_action_to_work(sent, monkeypatch):
 
     later, out = [], []
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": out.append(text))
     monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "ban", lambda message, args: "Done on Twitch; Kick: Sign in again.")
     data, _ = chat_bot.add_presets(chat_bot.defaults(), ["ban"])
     chat_bot.save(data, taken={})

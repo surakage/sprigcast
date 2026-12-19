@@ -817,13 +817,55 @@ def parts_for(text: str, platform: str) -> list[str]:
     return split_message(text, CHAT_LIMITS.get(platform, 500), MOST_PARTS_ON.get(platform, MOST_PARTS))
 
 
-def _send_now(text: str, places, as_bot: bool = True) -> None:
+# What a place refused, so the Chat Bot window and the phone can say so on the row (Dew, 2026-12-18: 8 Kick refusals
+# in the logs and the streamer was never told). {"timer:<id>" | "command:<name>": {place: {"why", "at"}}}; a line
+# that goes out on that place clears it.
+_REFUSED: dict[str, dict[str, dict[str, Any]]] = {}
+_REFUSED_LOCK = threading.Lock()
+
+
+def refusals() -> dict[str, dict[str, str]]:
+    """{"timer:<id>" | "command:<name>": {place: why}} for lines a place refused last time."""
+    with _REFUSED_LOCK:
+        return {what: {p: row["why"] for p, row in places.items()} for what, places in _REFUSED.items() if places}
+
+
+_PLAIN_REFUSALS = (  # a place's own code -> words for the streamer (shown on the row)
+    ("NO_LINKS_ERROR", "it doesn't take links from the bot here. Make the bot a moderator, or give it its own "
+                       "wording without the link."),
+    ("MAX_SPECIAL_CHARS_ERROR", "too many emoji or symbols. Use fewer, or give it its own wording."),
+)
+
+
+def plain_refusal(why: str) -> str:
+    """A refusal as the streamer reads it: Kick's codes in words; anything else as the place worded it."""
+    for code, words in _PLAIN_REFUSALS:
+        if code in why:
+            return words
+    return why
+
+
+def _refused(what: str, platform: str, why: str) -> None:
+    if not what:
+        return
+    why = plain_refusal(why)
+    with _REFUSED_LOCK:
+        if why:
+            _REFUSED.setdefault(what, {})[platform] = {"why": why[:300], "at": time.time()}
+        elif what in _REFUSED:
+            _REFUSED[what].pop(platform, None)
+
+
+def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
+    """Send on each place (a helper thread). what ("timer:<id>", "command:<name>"): whose line, so a refusal shows on
+    its row."""
     from sprigcast.chat import moderation
 
     for platform in places:
         channel = _channel(platform)
         if not channel:
             continue
+        went = True
         for n, part in enumerate(parts_for(text, platform)):
             if n:
                 time.sleep(PART_GAP_S)  # (a helper thread)
@@ -836,10 +878,15 @@ def _send_now(text: str, places, as_bot: bool = True) -> None:
                     moderation.say(platform, channel, part)
             except Exception as exc:  # worded for the streamer; never stops the other places
                 log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
+                _refused(what, platform, str(exc) or type(exc).__name__)
+                went = False
                 break
+        if went:
+            log.info("chat bot: line sent on %s", platform)  # no words
+            _refused(what, platform, "")
 
 
-def say(text: str, places=("twitch",), as_bot: bool = True) -> None:
+def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> None:
     """The one path every bot line takes, on a helper thread: on each place the bot account when one is signed in
     there, else your own account."""
     text = str(text or "").strip()[:REPLY_MAX]
@@ -847,7 +894,7 @@ def say(text: str, places=("twitch",), as_bot: bool = True) -> None:
         return
     from sprigcast.core import workers
 
-    workers.run(_send_now, text, tuple(p for p in places if p in SAY_PLACES), as_bot, name="chat-bot")
+    workers.run(_send_now, text, tuple(p for p in places if p in SAY_PLACES), as_bot, what, name="chat-bot")
 
 
 # Points and leaderboards ------------------------------------------------------------------------------------
@@ -1503,15 +1550,16 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
             said = fill_words(reply, message.platform, message, args, count, slow=True, command=name)
             said = str(said or "").strip()[:REPLY_MAX]
             if said:
-                _send_now(said, (message.platform,), as_bot)
+                _send_now(said, (message.platform,), as_bot, f"command:{name}")
 
         if not _act(command, message, args, as_bot, then=later):
             workers.run(later, name="chat-bot")
         return fill(reply, message, args, command["count"], command["name"])
     answer = fill(reply, message, args, command["count"], command["name"])
+    what = f"command:{command['name']}"
     if not _act(command, message, args, as_bot,
-                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot)):
-        say(answer, (message.platform,), as_bot=as_bot)
+                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot, what)):
+        say(answer, (message.platform,), as_bot=as_bot, what=what)
     return answer
 
 
@@ -1647,7 +1695,7 @@ def timed(now: float | None = None) -> str:
     RUN.next_at, RUN.lines = now + every, 0
     if item is None:
         return ""
-    log.info("chat bot: timed message sent")
+    log.info("chat bot: timed message going out")  # each place logs "line sent" once it's taken
     chat_extras.timer_sent(item["id"])
     said = ""
     as_bot = item.get("send_as", "bot") == "bot"
@@ -1666,11 +1714,11 @@ def timed(now: float | None = None) -> str:
             def later(words=words, platform=platform):
                 text = fill_words(words, platform, data=data, slow=True).strip()[:REPLY_MAX]
                 if text:
-                    _send_now(text, (platform,), as_bot)
+                    _send_now(text, (platform,), as_bot, f"timer:{item['id']}")
 
             workers.run(later, name="chat-bot")
             continue
-        say(said, (platform,), as_bot=as_bot)
+        say(said, (platform,), as_bot=as_bot, what=f"timer:{item['id']}")
     return said
 
 
@@ -2066,6 +2114,7 @@ def phone_list() -> dict[str, Any]:
     youtube, kick, tiktok). asks: "user" when the reply names someone
     ({target}), "words" when it uses what's typed after ({args}, {1}..), so the phone can ask first."""
     data = load()
+    refused_now = refusals()
     commands = []
     for c in data["commands"]:
         row: dict[str, Any] = {"name": "!" + c["name"], "level": LEVELS.get(c["who"], "everyone"), "on": c["enabled"],
@@ -2078,6 +2127,9 @@ def phone_list() -> dict[str, Any]:
             row["alsoDoes"] = ", ".join(does)
         if c.get("group"):
             row["group"] = c["group"]
+        refused = refused_now.get(f"command:{c['name']}")
+        if refused:
+            row["refused"] = refused
         reply = " ".join(words_for(c, p) for p in c["places"])
         if _ASKS_USER.search(reply):
             row["asks"] = "user"
@@ -2085,7 +2137,9 @@ def phone_list() -> dict[str, Any]:
             row["asks"] = "words"
         commands.append(row)
     timers = [{"id": t["id"], "name": " ".join(t["text"].split())[:40], "everyMin": data["timed"]["every_min"],
-               "on": t["enabled"], "places": list(t["places"])} for t in data["timed"]["items"]]
+               "on": t["enabled"], "places": list(t["places"]),
+               **({"refused": refused_now[f"timer:{t['id']}"]} if refused_now.get(f"timer:{t['id']}") else {})}
+              for t in data["timed"]["items"]]
     try:
         from sprigcast.chat import automod
 
@@ -2126,7 +2180,7 @@ def phone_run(name: str, args: str = "") -> dict[str, Any]:
             said = fill_words(reply, platform, me, words, command["count"], slow=True,
                               command=command["name"]).strip()[:REPLY_MAX]
             if said:
-                _send_now(said, (platform,), as_bot)
+                _send_now(said, (platform,), as_bot, f"command:{command['name']}")
 
         if n == 0 and _act(command, me, words, as_bot, then=send):
             continue  # Also Does runs once, then the first place's reply

@@ -716,8 +716,8 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `commands` | array | {name, about?, level, alsoDoes?, on, places, group?, asks?} |
-| `timers` | array | {id, name, everyMin, on, places} |
+| `commands` | array | {name, about?, level, alsoDoes?, on, places, group?, asks?, refused?} |
+| `timers` | array | {id, name, everyMin, on, places, refused?} (refused: {place: why} for a line a place turned down last time) |
 | `timersPaused` | boolean | timed messages paused |
 | `automod` | object | {on} |
 

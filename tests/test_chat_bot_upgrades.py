@@ -13,8 +13,8 @@ from sprigcast.chat import ChatMessage
 @pytest.fixture
 def sent(monkeypatch):
     lines = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True: lines.append(text))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: lines.append(text))
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="": lines.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": lines.append(text))
     from sprigcast.core import workers
 
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
@@ -208,7 +208,7 @@ def test_the_phone_lists_runs_and_pauses(sent, on_air, monkeypatch):
 def test_timed_messages_go_only_where_you_are_live(sent, on_air, live, monkeypatch, caplog):
     """(Dew 2026-12-16, build 16) Kick refused a timed message while the stream went to Twitch and YouTube."""
     places = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, p=("twitch",), as_bot=True: places.append(tuple(p)))
+    monkeypatch.setattr(chat_bot, "say", lambda text, p=("twitch",), as_bot=True, what="": places.append(tuple(p)))
     monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch", "youtube"})
     data = setup(timed=[{"id": "t1", "text": "hi", "places": ["twitch", "youtube", "kick"]}])
     data["timed"].update(min_lines=0, every_min=1)
@@ -300,3 +300,31 @@ def test_deaths_reads_the_death_count_plugin(monkeypatch):
     # a !deaths saved before keeps working, now with the plugin's number
     old = dict(chat_bot.load()["commands"][0], reply="Deaths this game: {count} 💀")
     assert chat_bot._command(old)["reply"] == "Deaths this game: {deaths} 💀"
+
+
+def test_a_place_refusing_a_line_shows_on_its_row_until_one_goes(monkeypatch, caplog):
+    """Dew 2026-12-18: Kick refused 8 lines over a week and the streamer was never told; "sent" was logged first."""
+    import logging
+
+    from sprigcast.chat import moderation
+
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    refuse = [True]
+
+    def say(platform, channel, text, as_bot=False):
+        if refuse[0]:
+            raise moderation.ModerationError("Kick said 400: Bad Request (code: NO_LINKS_ERROR).")
+
+    monkeypatch.setattr(moderation, "say", say)
+    setup([{"name": "discord", "reply": "Join us!"}], [{"id": "t1", "text": "Stay hydrated", "places": ["kick"]}])
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot._send_now("Stay hydrated", ("kick",), what="timer:t1")
+    assert "line sent" not in caplog.text
+    why = "it doesn't take links from the bot here. Make the bot a moderator, or give it its own wording without the link."
+    assert chat_bot.refusals() == {"timer:t1": {"kick": why}}
+    assert chat_bot.phone_list()["timers"][0]["refused"] == {"kick": why}
+    assert "refused" not in chat_bot.phone_list()["commands"][0]
+    refuse[0] = False
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot._send_now("Stay hydrated", ("kick",), what="timer:t1")
+    assert "chat bot: line sent on kick" in caplog.text and chat_bot.refusals() == {}

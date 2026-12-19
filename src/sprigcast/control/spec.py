@@ -481,8 +481,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type}"),
                     ("ducking", "boolean", "Ducking is on"),
                     ("soundTypes", "array", "your Sound types in order: {name, color}")],
-    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, places, group?, asks?}"),
-                     ("timers", "array", "{id, name, everyMin, on, places}"), ("timersPaused", "boolean", "timed messages paused"),
+    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, places, group?, asks?, refused?}"),
+                     ("timers", "array", "{id, name, everyMin, on, places, refused?} (refused: {place: why} for a line "
+                      "a place turned down last time)"), ("timersPaused", "boolean", "timed messages paused"),
                      ("automod", "object", "{on}")],
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
