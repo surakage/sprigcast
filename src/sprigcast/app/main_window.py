@@ -8531,13 +8531,14 @@ class MainWindow(QMainWindow):
 
         said = getattr(self, "_picture_leaves_said", None) or {}
         names = {s.id: s.name for s in self.collection.sources}
+        sizes = self._sizes_that_can_be_soft()
         for canvas in self.collection.canvases:
             scene_id = self.collection.active_scenes.get(canvas.id)
             if not canvas.enabled or not scene_id:
                 continue
             try:
                 scene = self.collection.scene(scene_id)
-                soft = soft_leaves(flat_items(self.collection, scene), self.source_sizes, names,
+                soft = soft_leaves(flat_items(self.collection, scene), sizes, names,
                                    (canvas.width, canvas.height), canvas.output_size())
                 line = leaves_line(canvas.id, scene.name, soft)
             except Exception as exc:  # noqa: BLE001 - a log line never gets in the way
@@ -10536,6 +10537,25 @@ class MainWindow(QMainWindow):
         length = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" if seconds >= 3600 \
             else f"{seconds // 60}:{seconds % 60:02d}"
         self.live_cheer.goodbye(f"Live for {length}")
+
+    def _sizes_that_can_be_soft(self) -> dict[str, tuple[int, int]]:
+        """Leaf sizes for the "picture leaves" log line, leaving out sharp leaves (text, Countdown and other cards):
+        their size is a layout box, and they draw as many pixels as they're shown at, so a Countdown made bigger
+        stays crisp. The owner's build 19 log called a 2x Countdown "soft" (Dew's deep dive, 12-19)."""
+        from sprigcast.core.source import source_class
+
+        kinds = {s.id: s.kind for s in self.collection.sources}
+        sharp: dict[str, bool] = {}
+
+        def is_sharp(kind: str | None) -> bool:
+            if kind not in sharp:
+                try:
+                    sharp[kind] = bool(getattr(source_class(kind), "sharp", False)) if kind else False
+                except Exception:  # noqa: BLE001 - an unknown kind is judged like a picture
+                    sharp[kind] = False
+            return sharp[kind]
+
+        return {sid: size for sid, size in self.source_sizes.items() if not is_sharp(kinds.get(sid))}
 
     def _say(self, text: str) -> None:
         """A short note in the status bar, drawn now (the next step may keep the UI busy a moment)."""
