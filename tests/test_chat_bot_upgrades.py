@@ -320,8 +320,9 @@ def test_a_place_refusing_a_line_shows_on_its_row_until_one_goes(monkeypatch, ca
     with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
         chat_bot._send_now("Stay hydrated", ("kick",), what="timer:t1")
     assert "line sent" not in caplog.text
-    assert chat_bot.refusals() == {"timer:t1": {"kick": "Kick said 400: Bad Request (code: NO_LINKS_ERROR)."}}
-    assert chat_bot.phone_list()["timers"][0]["refused"] == {"kick": "Kick said 400: Bad Request (code: NO_LINKS_ERROR)."}
+    why = "it doesn't take links from the bot here. Make the bot a moderator, or give it its own wording without the link."
+    assert chat_bot.refusals() == {"timer:t1": {"kick": why}}
+    assert chat_bot.phone_list()["timers"][0]["refused"] == {"kick": why}
     assert "refused" not in chat_bot.phone_list()["commands"][0]
     refuse[0] = False
     with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
