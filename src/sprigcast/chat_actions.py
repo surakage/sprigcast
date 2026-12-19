@@ -260,8 +260,33 @@ def bloom(message: Any, args: list[str], target: str = "", back_s: int = 0) -> s
     return None
 
 
+FILTER_SPLIT = " / "  # a filter item's target: "<source or leaf> / <filter name or kind>"
+
+
+def filter_on(message: Any, args: list[str], target: str = "", back_s: int = 0) -> str | None:
+    """Also Does: turn a filter on (a Prism look such as Old Tube on a leaf: Maple 2026-12-19, 24/7 stream);
+    back_s: as it was again after that many seconds."""
+    del message, args
+    source, _, name = target.partition(FILTER_SPLIT)
+    if not source.strip() or not name.strip():
+        raise ActionError(f"Name the filter as <source>{FILTER_SPLIT}<filter>.")
+    where = {"source": source.strip(), "filter": name.strip()}
+    was = None
+    if back_s:
+        wanted = name.strip().lower()
+        rows = (_api_run("filters.list", {"source": where["source"]}) or {}).get("filters") or []
+        was = next((bool(f.get("on")) for f in rows if wanted in (str(f.get("name", "")).lower(),
+                                                                  str(f.get("id", "")).lower(),
+                                                                  str(f.get("kind", "")).lower())), None)
+    _api_run("filter.set", {**where, "on": True})
+    log.info("chat bot: filter turned on")
+    if back_s and was is False:  # already on before: nothing to undo
+        _later(back_s, lambda: _api_run("filter.set", {**where, "on": False}), "filter")
+    return None
+
+
 RUNNERS = {"shoutout": shoutout, "clip": clip, "marker": marker, "timeout": timeout, "ban": ban, "sound": sound,
-           "card": card, "bloom": bloom}
+           "card": card, "bloom": bloom, "filter": filter_on}
 
 
 def register() -> None:

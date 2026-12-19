@@ -221,3 +221,28 @@ def test_go_back_after_returns_the_bloom_and_hides_the_card(monkeypatch):
     assert calls[-2:] == [("item.show", {"item": "Spin"}), ("item.hide", {"item": "Spin"})]
     chat_actions.bloom(_line(), [], target="Tour")  # no back_s: no timer, no extra look
     assert len(later) == 2 and calls[-1] == ("bloom.show", {"bloom": "Tour"})
+
+
+def test_a_filter_look_turns_on_and_off_again(monkeypatch):
+    """(Maple 2026-12-19) !look: a Prism look is a filter on a leaf. On now, off again after back_s; one that
+    was already on stays on."""
+    calls, later = [], []
+    state = {"on": False}
+
+    def api(name, data):
+        calls.append((name, dict(data)))
+        if name == "filters.list":
+            return {"filters": [{"id": "f1", "name": "Old Tube", "kind": "crt", "on": state["on"]}]}
+        return {}
+
+    monkeypatch.setattr(chat_actions, "_api_run", api)
+    monkeypatch.setattr(chat_actions, "_later", lambda s, job, what: later.append((s, job)))
+    chat_actions.filter_on(_line(), [], target="Camera / Old Tube", back_s=20)
+    assert ("filter.set", {"source": "Camera", "filter": "Old Tube", "on": True}) in calls and len(later) == 1
+    later[0][1]()
+    assert calls[-1] == ("filter.set", {"source": "Camera", "filter": "Old Tube", "on": False})
+    state["on"] = True
+    chat_actions.filter_on(_line(), [], target="Camera / old tube", back_s=20)
+    assert len(later) == 1  # it was on already: nothing to undo
+    with pytest.raises(chat_actions.ActionError, match="<source> / <filter>"):
+        chat_actions.filter_on(_line(), [], target="Old Tube")
