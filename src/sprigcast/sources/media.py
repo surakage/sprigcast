@@ -247,9 +247,17 @@ def plays_mode(settings: dict[str, Any]) -> str:
     return "open" if settings.get("play_on_start") else "bloom"
 
 
-def fade_seconds(settings: dict[str, Any]) -> float:
+def fade_seconds(settings: dict[str, Any], way: str | None = None) -> float:
+    """The fade in ("in") or out ("out"), in seconds. (user 2026-12-19 "fade in and out should be numerical value and
+    should be separate") fade_in_s and fade_out_s each set one; a file saved before them keeps one fade_s for both.
+    No way given: the longer of the two."""
+    if way is None:
+        return max(fade_seconds(settings, "in"), fade_seconds(settings, "out"))
+    value = settings.get(f"fade_{way}_s")
+    if value is None:
+        value = settings.get("fade_s", 0.0)
     try:
-        return min(max(float(settings.get("fade_s", 0.0) or 0.0), 0.0), FADE_MAX_S)
+        return min(max(float(value or 0.0), 0.0), FADE_MAX_S)
     except (TypeError, ValueError):
         return 0.0
 
@@ -258,8 +266,8 @@ def fade_seconds(settings: dict[str, Any]) -> float:
 class MediaSource(Source):
     """Settings: path, loop, restart_on_show (start over each time it comes on screen or is shown again),
     clear_on_end (show nothing once it ends instead of the last picture), play_on_start (sound files: start
-    playing when SprigCast opens; otherwise they wait for play; `plays` says it now, see plays_mode), fade_s (sound
-    fades in on play and out on pause or stop over this many seconds; 0 = none), speed (0.25 to 2; sound changes pitch with it),
+    playing when SprigCast opens; otherwise they wait for play; `plays` says it now, see plays_mode), fade_in_s /
+    fade_out_s (sound fades in on play and out on pause or stop over this many seconds; 0 = none; older fade_s = both), speed (0.25 to 2; sound changes pitch with it),
     hw_decode (decode on the graphics card), volume_db, muted, monitor."""
 
     label = "Video or sound file"
@@ -301,7 +309,7 @@ class MediaSource(Source):
         self._fade_timer: threading.Timer | None = None
         if not self.has_video and plays_mode(settings) != "open":
             self._state = "stopped"
-        elif not self.has_video and fade_seconds(settings) > 0:
+        elif not self.has_video and fade_seconds(settings, "in") > 0:
             self._fade_in_at = time.monotonic()
         self._native = self._open_native()  # the engine's own player (sprigcore.MediaPlayer), or None: this one
         self._fault_logged = False
@@ -408,26 +416,24 @@ class MediaSource(Source):
         nothing once it's over."""
         if self._fade_in_at is None and self._fade_out_at is None:
             return 1.0
-        fade_s = self._fade_s()
-        if fade_s <= 0:
-            self._fade_in_at = None
-            return 1.0
         now = time.monotonic()
         level = 1.0
         began = self._fade_in_at
         if began is not None:
-            level = (now - began) / fade_s
+            fade_in = self._fade_s("in")
+            level = (now - began) / fade_in if fade_in > 0 else 1.0
             if level >= 1.0:
                 self._fade_in_at = None
                 level = 1.0
         out = self._fade_out_at
         if out is not None:
-            level = min(level, 1.0 - (now - out) / fade_s)
+            fade_out = self._fade_s("out")
+            level = min(level, 1.0 - (now - out) / fade_out) if fade_out > 0 else level
         return min(max(level, 0.0), 1.0)
 
-    def _fade_s(self) -> float:
-        """A sound file's fade; a video pauses and stops straight away (its picture would carry on meanwhile)."""
-        return 0.0 if self.has_video else fade_seconds(self.settings)
+    def _fade_s(self, way: str) -> float:
+        """A sound file's fade in or out; a video pauses and stops straight away (its picture would carry on)."""
+        return 0.0 if self.has_video else fade_seconds(self.settings, way)
 
     def _cancel_fade(self) -> None:
         timer, self._fade_timer = self._fade_timer, None
@@ -438,11 +444,11 @@ class MediaSource(Source):
     def _fade_in(self) -> None:
         """Playing starts (or carries on): cancel a fade out that hadn't landed and fade in from silence."""
         self._cancel_fade()
-        self._fade_in_at = time.monotonic() if self._fade_s() > 0 else None
+        self._fade_in_at = time.monotonic() if self._fade_s("in") > 0 else None
 
     def _fade_out_then(self, action) -> None:
         """Fade the sound out over fade_s, then pause or stop. Straight away without a fade (or when not playing)."""
-        fade_s = self._fade_s()
+        fade_s = self._fade_s("out")
         if fade_s <= 0 or self.state != "playing":
             self._cancel_fade()
             self._fade_in_at = None
@@ -720,7 +726,8 @@ class MediaSource(Source):
                 "duration": round(self.duration, 3) if self.duration else None,
                 "loop": bool(self.settings.get("loop")), "video": self.has_video, "status": self.status,
                 "speed": self._speed, "hidden": self._hidden, "plays": plays_mode(self.settings),
-                "fade_s": fade_seconds(self.settings), "fading_out": self._fade_timer is not None}
+                "fade_s": fade_seconds(self.settings), "fade_in_s": fade_seconds(self.settings, "in"),
+                "fade_out_s": fade_seconds(self.settings, "out"), "fading_out": self._fade_timer is not None}
 
     # Clock (call with the lock held) ---------------------------------------------------------------
 

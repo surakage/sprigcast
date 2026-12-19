@@ -163,11 +163,13 @@ class MediaDialog(CardDialog):
         row.addWidget(self.file_tile, 1)
         box.addLayout(row)
         self.body.addWidget(where)
+        self.file_section = where  # (a sound file's one settings window, SoundPop, takes its sections)
         self.playlist_box = None
         if self.only == "sound" or (self.only is None and is_sound_file(str(s.get("path", "") or ""))):
             self._add_playlist(s)
         self.on_media = on_media
         self.now = None
+        self.now_section = None
         if on_media is not None and (self.only == "sound" or (self.only is None
                                                              and is_sound_file(str(s.get("path", "") or "")))):
             self._add_now_playing()
@@ -214,27 +216,22 @@ class MediaDialog(CardDialog):
         for value in dict(PLAYS):
             self.plays.chip(value).clicked.connect(lambda _=False, v=value: self.plays_note.setText(tr(PLAYS_NOTES[v])))
             self.plays.chip(value).clicked.connect(self._fit_to_file)
-        fade = fade_seconds(s) if "fade_s" in settings or s.get("path") else NEW_FADE_S
-        self.fade = QSlider(Qt.Orientation.Horizontal)
-        self.fade.setRange(0, int(FADE_MAX_S * 10))  # tenths of a second
-        self.fade.setPageStep(5)
-        self.fade.setValue(round(fade * 10))
-        self.fade.setFixedWidth(150)
-        self.fade.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.fade_note = QLabel()
-        self.fade_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.fade_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: {theme.FIELD};"
-                                     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 2px 8px;")
-        self.fade_note.setMinimumWidth(_Metrics(self.fade_note.font()).horizontalAdvance(tr("10.0 s")) + 26)
-        self.fade.valueChanged.connect(self._show_fade)
-        self._show_fade()
+        # (user 2026-12-19 "fade in and out should be numerical value and should be separate") two number boxes on
+        # one line, Fade In and Fade Out, each typed or stepped in tenths of a second (0 = none)
+        new = not ({"fade_s", "fade_in_s", "fade_out_s"} & set(settings)) and not s.get("path")
+        self.fade_in = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "in"), "Fade In")
+        self.fade_out = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "out"), "Fade Out")
         fade_box = QWidget()
         fade_box.setStyleSheet("background: transparent;")
         fade_line = QHBoxLayout(fade_box)
         fade_line.setContentsMargins(0, 0, 0, 0)
         fade_line.setSpacing(10)
-        fade_line.addWidget(self.fade)
-        fade_line.addWidget(self.fade_note)
+        fade_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)  # the whole row
+        fade_line.addWidget(_name(tt("Fade In")))
+        fade_line.addWidget(self.fade_in)
+        fade_line.addStretch(1)
+        fade_line.addWidget(_name(tt("Fade Out")))
+        fade_line.addWidget(self.fade_out)
         self.key = None
         if hotkey is not None:  # the Play / Pause key, right here (the Hotkeys page has the same one)
             from PySide6.QtGui import QKeySequence
@@ -253,7 +250,7 @@ class MediaDialog(CardDialog):
         # (mockup 48) the switches first, name left and switch right; each set of choices under its name
         rows = (("plays", "Plays", self.plays), ("plays_note", "", self.plays_note), ("plays_on", "Plays In", self.plays_on),
                 ("loop", "Loop", self.loop),
-                ("fade", "Fade In and Out", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
+                ("fade", "", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
                 ("play_on_start", "Play at launch", self.on_start),
                                   ("hw_decode", "Use graphics card", self.hw),
                                   ("shown", "When shown", self.shown), ("ends", "When it ends", self.ends),
@@ -273,7 +270,10 @@ class MediaDialog(CardDialog):
             box.addWidget(holder)
             self.rows[key] = (label, widget)
             self.row_boxes[key] = holder
+            if key == "loop" and self.playlist_box is not None:
+                box.addWidget(self.shuffle_row)
         self.body.addWidget(play)
+        self.play_section = play
         if self.playlist_box is not None:
             # A playlist keeps its own loop (loop_list): the file itself never loops, the list does.
             if self.loop_list is not None:
@@ -405,6 +405,7 @@ class MediaDialog(CardDialog):
         line.addWidget(self.now, 1)
         box.addLayout(line)
         self.body.addWidget(now)
+        self.now_section = now
         self._play_icon = None
         self._media("info")
         self._media_timer = QTimer(self)  # where it's got, twice a second while the settings are open
@@ -462,7 +463,7 @@ class MediaDialog(CardDialog):
         from sprigcast import playlist
 
         box_frame, box = _section(tt("Playlist"))
-        note = QLabel(tr("Add more files to play them in turn. Drag to change the order."))
+        note = self.playlist_note = QLabel()
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         box.addWidget(note)
@@ -477,36 +478,48 @@ class MediaDialog(CardDialog):
         self.playlist_list.setStyleSheet(
             f"QListWidget {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
             f" padding: 4px; color: {theme.TEXT_BRIGHT}; }} QListWidget::item {{ padding: 5px 6px; }}"
-            f" QListWidget::item:selected {{ background: {theme.FIELD_EDGE}; border-radius: 6px; }}")
-        files = playlist.tracks(s) or ([str(s.get("path"))] if s.get("path") else [])
+            f" QListWidget::item:selected {{ background: {theme.FIELD_EDGE}; border-radius: 6px; }}"
+            + theme.SCROLL_BARS)  # the app's thin bar once a long list scrolls
+        # (user 2026-12-19 "play from a folder as well along with adding tracks") a list from a folder plays the
+        # folder's sound files as they are now, A-Z: shown here, not dragged or picked one by one
+        self.playlist_folder = playlist.folder(s)
+        files = playlist.tracks(s) or ([str(s.get("path"))] if s.get("path") and not self.playlist_folder else [])
         for path in files:
             self._playlist_row(path)
         box.addWidget(self.playlist_list)
         tools = QHBoxLayout()
         tools.setSpacing(8)
         self.playlist_add = QPushButton(tt("+ Add Files"))
+        self.playlist_add_folder = QPushButton(tt("+ Add Folder"))
+        self.playlist_add_folder.setToolTip(tr("Play every sound file in a folder. Files you put in it later join "
+                                               "on their own."))
         self.playlist_remove = QPushButton(tt("Remove"))
         # (V1) an add row's dashed pill, and Remove red as everywhere
-        self.playlist_add.setStyleSheet(
-            f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT}; border: 1.5px dashed {theme.ACCENT};"
-            f" border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 700; }}"
-            f"QPushButton:hover {{ background: {theme.FIELD}; }}")
+        for add in (self.playlist_add, self.playlist_add_folder):
+            add.setStyleSheet(
+                f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT};"
+                f" border: 1.5px dashed {theme.ACCENT}; border-radius: 15px; padding: 5px 16px; min-height: 20px;"
+                f" font-weight: 700; }} QPushButton:hover {{ background: {theme.FIELD}; }}")
         self.playlist_remove.setStyleSheet(theme.REMOVE_PILL)
-        for button in (self.playlist_add, self.playlist_remove):
+        for button in (self.playlist_add, self.playlist_add_folder, self.playlist_remove):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
             tools.addWidget(button)
         tools.addStretch(1)
         box.addLayout(tools)
-        # Shuffle as a switch row of its own, name left and switch right, like Loop the List
-        shuffle_row = QHBoxLayout()
+        # Shuffle as a switch row of its own, name left and switch right, under Loop the List in Playback (how the
+        # list plays sits with how it plays; the Playlist card stays short enough for a 768-high screen)
+        self.shuffle_row = QWidget()
+        self.shuffle_row.setStyleSheet("background: transparent;")
+        shuffle_row = QHBoxLayout(self.shuffle_row)
+        shuffle_row.setContentsMargins(0, 0, 0, 0)
         shuffle_row.setSpacing(14)
         self.shuffle = self._switch("shuffle", bool(s.get("shuffle")))
         self.shuffle_name = _name(tt("Shuffle"))
         shuffle_row.addWidget(self.shuffle_name, 1)
         shuffle_row.addWidget(self.shuffle)
-        box.addLayout(shuffle_row)
         self.playlist_add.clicked.connect(self._add_files)
+        self.playlist_add_folder.clicked.connect(self._add_folder)
         self.playlist_remove.clicked.connect(self._remove_files)
         self.playlist_list.model().rowsMoved.connect(self._fit_playlist)
         self.playlist_box = box_frame
@@ -537,6 +550,10 @@ class MediaDialog(CardDialog):
 
         start = pick_start(self.path.text(), "sound")
         paths, _ = QFileDialog.getOpenFileNames(self, tr("Add sound files"), start, file_filter("sound"))
+        if not paths:
+            return
+        if self.playlist_folder:  # files added to a folder's list: it becomes a list of its own, folder's files first
+            self.playlist_folder = ""
         have = set(self._playlist())
         if not have and self.path.text().strip():
             self._playlist_row(self.path.text().strip())  # the file it had comes first
@@ -547,7 +564,33 @@ class MediaDialog(CardDialog):
                 have.add(path)
         self._fit_playlist()
 
+    def _add_folder(self) -> None:
+        """Play every sound file in a folder, A-Z (the list it had makes way for the folder's)."""
+        from pathlib import Path
+
+        from sprigcast import playlist
+        from sprigcast.app.open_folder import pick_start
+
+        start = pick_start(self.path.text(), "sound")
+        picked = QFileDialog.getExistingDirectory(self, tr("Play from a folder"), start)
+        if not picked:
+            return
+        picked = str(Path(picked))
+        self.playlist_folder = picked
+        files = playlist.folder_files(picked, fresh=True)
+        self.playlist_list.clear()
+        for path in files:
+            self._playlist_row(path)
+        if files and self.path.text().strip() not in files:
+            self.path.setText(files[0])
+        self._fit_playlist()
+
     def _remove_files(self) -> None:
+        if self.playlist_folder:  # a folder's list: Remove Folder takes the folder away (its files stay on disk)
+            self.playlist_folder = ""
+            self.playlist_list.clear()
+            self._fit_playlist()
+            return
         for item in self.playlist_list.selectedItems():
             self.playlist_list.takeItem(self.playlist_list.row(item))
         files = self._playlist()
@@ -556,18 +599,35 @@ class MediaDialog(CardDialog):
         self._fit_playlist()
 
     def _fit_playlist(self, *_args) -> None:
-        """The list as tall as its files (up to 6 rows), Shuffle only with two or more."""
-        count = self.playlist_list.count()
-        row = self.playlist_list.sizeHintForRow(0) if count else 28
-        self.playlist_list.setFixedHeight(min(6, max(1, count)) * max(row, 24) + 12)
-        self.playlist_list.setVisible(count > 0)
-        several = count >= 2
-        self.shuffle.setVisible(several)
-        self.shuffle_name.setVisible(several)
-        self.playlist_remove.setEnabled(count > 0)
-        playing = self.path.text().strip()
+        """The list as tall as its files (up to 3 rows, then it scrolls), Shuffle only with two or more."""
         from pathlib import Path
 
+        from PySide6.QtWidgets import QAbstractItemView
+
+        count = self.playlist_list.count()
+        row = self.playlist_list.sizeHintForRow(0) if count else 28
+        self.playlist_list.setFixedHeight(min(3, max(1, count)) * max(row, 24) + 12)
+        self.playlist_list.setVisible(count > 0)
+        several = count >= 2
+        self.shuffle_row.setVisible(several)
+        from_folder = bool(self.playlist_folder)
+        self.playlist_remove.setEnabled(count > 0 or from_folder)
+        self.playlist_remove.setText(tt("Remove Folder") if from_folder else tt("Remove"))
+        self.playlist_list.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop if from_folder
+                                           else QAbstractItemView.DragDropMode.InternalMove)
+        self.playlist_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection if from_folder
+                                            else QAbstractItemView.SelectionMode.ExtendedSelection)
+        if from_folder:
+            folder_name = Path(self.playlist_folder).name or self.playlist_folder
+            self.playlist_note.setText(
+                tr("Plays every sound file in {folder} ({count}), A-Z. Files you put in it later join on their own.")
+                .format(folder=folder_name, count=tr("1 file") if count == 1 else tr("{n} files").format(n=count)))
+            self.playlist_note.setToolTip(self.playlist_folder)
+        else:
+            self.playlist_note.setText(tr("Add more files, or a folder, to play them in turn. Drag to change the "
+                                          "order."))
+            self.playlist_note.setToolTip("")
+        playing = self.path.text().strip()
         from PySide6.QtGui import QColor
 
         for i in range(count):  # the file playing now: bold and green, with a play mark
@@ -586,10 +646,14 @@ class MediaDialog(CardDialog):
         if self.playlist_box is None:
             return {}
         files = self._playlist()
-        if len(files) < 2:
-            return {"playlist": [], "loop_list": True}
+        folder = self.playlist_folder
+        if len(files) < 2 and not folder:
+            return {"playlist": [], "playlist_folder": "", "loop_list": True}
         path = self.path.text().strip()
-        return {"playlist": files, "shuffle": self.shuffle.isChecked(), "loop_list": self.loop.isChecked(),
+        if len(files) < 2:  # a folder with one file or none yet: kept, the file plays (and loops) as it is
+            return {"playlist": [], "playlist_folder": folder, "loop_list": True,
+                    **({"path": files[0]} if files else {})}
+        return {"playlist": [] if folder else files, "playlist_folder": folder, "shuffle": self.shuffle.isChecked(), "loop_list": self.loop.isChecked(),
                 "loop": False, "path": path if path in files else files[0]}
 
     def _show_plays_on(self) -> None:
@@ -631,9 +695,37 @@ class MediaDialog(CardDialog):
             action.toggled.connect(save)
         placed.triggered.connect(clear)
 
-    def _show_fade(self) -> None:
-        tenths = self.fade.value()
-        self.fade_note.setText(tr("{value} s", value=format(tenths / 10, ".1f")) if tenths else tr("Off"))
+    def _fade_box(self, seconds: float, name: str):
+        """A fade's number box: 0 to FADE_MAX_S seconds in tenths, typed or stepped with the wheel/arrow keys, the
+        number off the box's edge, as wide as its longest value ("10.0 s")."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox
+
+        box = QDoubleSpinBox()
+        box.setObjectName("fadeBox")
+        box.setRange(0.0, FADE_MAX_S)
+        box.setDecimals(1)
+        box.setSingleStep(0.1)
+        box.setSuffix(tr(" s"))
+        box.setValue(round(seconds, 1))
+        box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        box.setAccessibleName(tt(name))
+        box.setToolTip(tr("Seconds, 0 for none. Type a number or scroll on it."))
+        box.setStyleSheet(
+            f"QDoubleSpinBox#fadeBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 10px; padding: 4px 0px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
+            f"QDoubleSpinBox#fadeBox:focus {{ border-color: {theme.ACCENT}; }}"
+            "QDoubleSpinBox#fadeBox::up-button, QDoubleSpinBox#fadeBox::down-button { subcontrol-origin: margin;"
+            " width: 0px; height: 0px; border: none; }")  # (as Delay's: no arrows, the number keeps the room)
+        box.lineEdit().setTextMargins(10, 0, 10, 0)
+        box.lineEdit().setStyleSheet("background: transparent; border: none; padding: 0;")
+        from PySide6.QtGui import QFont
+
+        bold = QFont(box.font())
+        bold.setWeight(QFont.Weight.Bold)
+        box.setFixedWidth(_Metrics(bold).horizontalAdvance(tr("10.0 s")) + 2 * 10 + 6)
+        box.setMinimumHeight(30)
+        box.setCursor(Qt.CursorShape.IBeamCursor)
+        return box
 
     def key_combo(self) -> str | None:
         """The Play / Pause key as hotkeys write it ("" for none), or None when the card has no key box."""
@@ -658,7 +750,9 @@ class MediaDialog(CardDialog):
         if sound:  # plays, not play_on_start (kept in step for older builds reading the same garden)
             plays = str(self.plays.value())
             return {**self._values(), "plays": plays, "play_on_start": plays == "open",
-                    "fade_s": self.fade.value() / 10, **self._blooms_value(), **self._playlist_values()}
+                    "fade_in_s": self.fade_in.value(), "fade_out_s": self.fade_out.value(),
+                    # the longer one as fade_s too, for an older build reading the same garden
+                    "fade_s": max(self.fade_in.value(), self.fade_out.value()), **self._blooms_value(), **self._playlist_values()}
         return self._values()
 
     def _blooms_value(self) -> dict[str, Any]:

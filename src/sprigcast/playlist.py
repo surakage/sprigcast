@@ -5,7 +5,8 @@ A sound file's settings may hold `playlist`, the files in order. The leaf's `pat
 player itself never changes: when it ends, the next file becomes its path and plays (MainWindow's playlist look,
 app/playlists.py). `shuffle` plays them in a mixed order, a new one each time round; `loop_list` (on) starts the list
 again after the last, off it stops there. A file's own loop is off while a list plays, or the first file would
-never end. Next and Previous step through it (media.next / media.previous, hotkeys media:<id>:next / :previous).
+never end. `playlist_folder` instead plays every sound file in one folder, A-Z (files added later join).
+Next and Previous step through it (media.next / media.previous, hotkeys media:<id>:next / :previous).
 
 Light: nothing runs for a leaf without a list; with one, a look twice a second at what its player already says.
 """
@@ -18,8 +19,52 @@ from typing import Any
 PREVIOUS_RESTARTS_S = 3.0  # Previous this far into a file starts it over, as music players do; sooner, the one before
 
 
+FOLDER = "playlist_folder"  # (user 2026-12-19 "play from a folder as well along with adding tracks")
+FOLDER_LOOK_S = 5.0  # a folder's change time is looked at no more often than this (the list look runs 2/s)
+_folders: dict[str, tuple[float, int, list[str]]] = {}  # folder -> (looked at, its change time, sound files A-Z)
+
+
+def folder(settings: dict[str, Any] | None) -> str:
+    """The folder a playlist plays from, or "" for a list of picked files."""
+    return str((settings or {}).get(FOLDER) or "").strip()
+
+
+def folder_files(path: str, fresh: bool = False) -> list[str]:
+    """Every sound file right in this folder, A-Z by name. The window's thread asks twice a second, so the folder is
+    looked at (one stat) at most every FOLDER_LOOK_S and read again only when it changed (a file added, removed or
+    renamed): a cold disk or network folder can't hold the window. fresh: look now (a folder just picked)."""
+    import time
+    from pathlib import Path
+
+    from sprigcast.sources.media import AUDIO_EXTS
+
+    now = time.monotonic()
+    kept = _folders.get(path)
+    if kept is not None and not fresh and now - kept[0] < FOLDER_LOOK_S:
+        return kept[2]
+    where = Path(path)
+    try:
+        changed = where.stat().st_mtime_ns
+    except OSError:
+        _folders[path] = (now, 0, [])
+        return []
+    if kept is not None and kept[1] == changed:
+        _folders[path] = (now, changed, kept[2])
+        return kept[2]
+    try:
+        files = sorted((str(f) for f in where.iterdir() if f.suffix.lower() in AUDIO_EXTS and f.is_file()),
+                       key=lambda f: Path(f).name.lower())
+    except OSError:
+        files = []
+    _folders[path] = (now, changed, files)
+    return files
+
+
 def tracks(settings: dict[str, Any] | None) -> list[str]:
-    """The playlist's files, in order (blanks and repeats of one file left out). Fewer than two: no playlist."""
+    """The playlist's files, in order (blanks and repeats of one file left out). Fewer than two: no playlist. A
+    playlist from a folder is that folder's sound files now, A-Z, so files put in it later join on their own."""
+    if folder(settings):
+        return folder_files(folder(settings))
     names = (settings or {}).get("playlist")
     if not isinstance(names, (list, tuple)):
         return []

@@ -183,11 +183,11 @@ def test_the_settings_card_holds_the_list(monkeypatch):
 
     one = MediaDialog("Lofi", {"path": FILES[0]}, only="sound")
     one.show()
-    assert one.playlist_list.count() == 1 and not one.shuffle.isVisible()
+    assert one.playlist_list.count() == 1 and not one.shuffle_row.isVisible()
     assert one.rows["loop"][0].text() == "Loop" and one.values()["playlist"] == []
     monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a, **k: (FILES[1:3], ""))
     one._add_files()
-    assert one.playlist_list.count() == 3 and one.shuffle.isVisible()
+    assert one.playlist_list.count() == 3 and one.shuffle_row.isVisible()
     assert one.rows["loop"][0].text() == "Loop the List"
     values = one.values()
     assert values["playlist"] == FILES[:3] and values["loop"] is False and values["path"] == FILES[0]
@@ -200,3 +200,49 @@ def test_the_settings_card_holds_the_list(monkeypatch):
     values = d.values()
     assert FILES[1] not in values["playlist"] and values["path"] == FILES[0] and values["loop_list"] is False
     assert MediaDialog("Clip", {"path": "C:/v/a.mp4"}).playlist_box is None  # a video has none
+
+
+def test_a_playlist_plays_from_a_folder(tmp_path, monkeypatch):
+    """(user 2026-12-19) "for the playlist add a feature to play from a folder as well along with adding tracks"."""
+    import os
+    import time
+
+    folder = tmp_path / "Lofi"
+    folder.mkdir()
+    for name in ("b.mp3", "A.wav", "notes.txt"):
+        (folder / name).write_bytes(b"")
+    s = {"path": str(folder / "A.wav"), "playlist_folder": str(folder)}
+    assert playlist.tracks(s) == [str(folder / "A.wav"), str(folder / "b.mp3")]  # its sound files, A-Z
+    assert playlist.is_playlist(s)
+    (folder / "c.ogg").write_bytes(b"")  # a file put in later joins on its own
+    later = time.time_ns() + 2_000_000_000
+    os.utime(folder, ns=(later, later))
+    assert len(playlist.tracks(s)) == 2  # looked at again only after FOLDER_LOOK_S (the window's thread asks 2/s)
+    monkeypatch.setattr(playlist, "FOLDER_LOOK_S", 0.0)
+    assert playlist.tracks(s)[-1] == str(folder / "c.ogg")
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication, QFileDialog
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.media_dialog import MediaDialog
+
+    d = MediaDialog("Lofi", {"path": FILES[0]}, only="sound")
+    d.show()
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: str(folder))
+    d._add_folder()
+    assert d.playlist_list.count() == 3 and d.playlist_remove.text() == "Remove Folder"
+    assert "Lofi" in d.playlist_note.text()
+    values = d.values()
+    assert values["playlist_folder"] == str(folder) and values["playlist"] == []
+    assert values["path"] == str(folder / "A.wav") and values["loop"] is False
+    # Adding files to it makes a list of its own, the folder's files first
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a, **k: (FILES[1:2], ""))
+    d._add_files()
+    values = d.values()
+    assert values["playlist_folder"] == "" and values["playlist"][-1] == FILES[1] and len(values["playlist"]) == 4
+    # Remove Folder takes the folder away
+    d2 = MediaDialog("Lofi", s, only="sound")
+    d2.show()
+    d2._remove_files()
+    assert d2.values()["playlist_folder"] == ""
