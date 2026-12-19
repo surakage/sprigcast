@@ -6,6 +6,9 @@ The plugin keeps its own text: text() / setText() read and write the same lines,
 parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, each column (title, kind, extra):
     ("Name", "text", placeholder)    ("Seconds", "number", (least, most, default))
     ("Effect", "choice", ((value, label), ...))    ("Leaf or Sprig", "leaf", placeholder): the garden's names
+    ("Reward", "reward", (platform, none)): the rewards made in Tools → Rewards on that platform, by name; None saves
+    `none` once picked (an empty part left as it is stays empty, for the plugin to fill in: a line from before the
+    column)
 """
 
 from __future__ import annotations
@@ -122,6 +125,22 @@ class _Row(QWidget):
                 except (TypeError, ValueError):
                     box.setValue(default)
                 box.valueChanged.connect(self.changed)
+            elif kind == "reward":
+                box = combo(9)
+                place, none = extra
+                from sprigcast import community
+
+                for key, label in community.reward_choices(place):
+                    box.addItem(tt(label) if not key else str(label), key or none)
+                at = box.findData(value or none)
+                if at < 0:  # picked while another account was signed in, or not read from Twitch yet
+                    box.addItem(tt("A Reward Not Listed"), value)
+                    at = box.count() - 1
+                box.setCurrentIndex(at)
+                if not value:  # left as it was, a line from before the column stays empty: its plugin fills it in
+                    box.setProperty("as_was", at)
+                box.setToolTip(tr("Make rewards in Tools → Rewards, then pick one here."))
+                box.currentIndexChanged.connect(self.changed)
             elif kind in ("choice", "leaf"):
                 box = combo(9)
                 if kind == "choice":
@@ -193,6 +212,8 @@ class _Row(QWidget):
                 out.append(str(box.value()))
             elif isinstance(box, QComboBox) and box.isEditable():
                 out.append(box.currentText().strip())
+            elif isinstance(box, QComboBox) and box.property("as_was") == box.currentIndex():
+                out.append("")
             elif isinstance(box, QComboBox):
                 out.append(str(box.currentData() or ""))
             else:
@@ -201,7 +222,13 @@ class _Row(QWidget):
 
     def line(self) -> str:
         parts = self.parts()
+        while len(parts) > 1 and not parts[-1] and self.as_was(len(parts) - 1):
+            parts.pop()  # a Reward left empty as it was: the line comes out as it went in
         return " | ".join(parts) if parts and parts[0] else ""  # a row with no name isn't kept
+
+    def as_was(self, at: int) -> bool:
+        box = self.boxes[at] if at < len(self.boxes) else None
+        return isinstance(box, QComboBox) and box.property("as_was") is not None
 
 
 class _RowsScroll(QScrollArea):
@@ -244,7 +271,7 @@ class TableEditor(QWidget):
         self.field_style = field_style
         self.names = leaf_names(collection)
         # numbers and fixed lists keep a set width; text and leaf names share what's left
-        self.widths = [NUMBER_WIDTH if kind == "number" else 118 if kind in ("choice", "leaf") else 0
+        self.widths = [NUMBER_WIDTH if kind == "number" else 118 if kind in ("choice", "leaf", "reward") else 0
                        for _t, kind, _e in self.columns]
         self.stacked = len(self.columns) > STACK_OVER
         box = QVBoxLayout(self)

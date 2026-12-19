@@ -215,8 +215,8 @@ def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):
     (saved), and only a cost changed in SprigCast afterwards goes to Twitch."""
     from sprigcast.core.scene import SourceConfig
 
-    settings = {**pu.PunishmentsSource.defaults, "effects": "Barrel Roll | roll | Game | 10 | 150",
-                "exercises": "Pushups | 10 | 1000"}
+    settings = {**pu.PunishmentsSource.defaults, "effects": "Barrel Roll | roll | Game | 10 | 150 | r1",
+                "exercises": "Pushups | 10 | 1000 | 10 Pushups"}
     source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments", settings=dict(settings))
     commits = []
     api = SimpleNamespace(col=SimpleNamespace(sources=[source]), host=SimpleNamespace(commit=commits.append),
@@ -227,10 +227,10 @@ def test_a_cost_set_on_twitch_shows_and_an_old_setting_never_writes_over_it(pu):
     pushups = pu.REWARDS["10 Pushups"]
     pushups.live_cost, pushups._cost_given = 1000, 1000
     pu.look_now(api)
-    assert source.settings["effects"] == "Barrel Roll | roll | Game | 10 | 1000"
-    assert source.settings["exercises"] == "Pushups | 10 | 1000" and commits == ["sources"]
+    assert source.settings["effects"] == "Barrel Roll | roll | Game | 10 | 1000 | r1"
+    assert source.settings["exercises"] == "Pushups | 10 | 1000 | 10 Pushups" and commits == ["sources"]
     assert not [c for c in pu.calls if c[0] == "change_reward"]  # 150 never went to Twitch
-    source.settings = {**source.settings, "effects": "Barrel Roll | roll | Game | 10 | 800"}
+    source.settings = {**source.settings, "effects": "Barrel Roll | roll | Game | 10 | 800 | r1"}
     pu.look_now(api)
     assert ("change_reward", ("r1", None, 800, None)) in pu.calls  # changed here: Twitch follows
 
@@ -267,3 +267,35 @@ def test_rewards_show_only_while_a_bloom_on_air_holds_it(pu):
     col.scenes[2].items[0].visible = False  # its eye off: not active
     pu.open_rewards(api)
     assert {a[-1] for a in told()} == {False}
+
+
+def test_each_line_answers_to_the_reward_picked_in_its_reward_column(pu, monkeypatch, caplog):
+    """User 2026-12-19: a Situps redeem "was not registered". Its reward was made in Tools → Rewards, but nothing
+    linked it to the Situps line (Punishments had no reward drop-down), so the redeem looked like another app's.
+    Each line now picks its reward; one picked for no line is left alone and said once in the log."""
+    import logging
+
+    from sprigcast.core.scene import SourceConfig
+
+    assert pu.parse_exercises("Situps | 15 | 500 | rw-sit\nPushups | 10 | 1000 | none\nSquats | 20")[0].reward == "rw-sit"
+    assert pu._pick("none", None, "x") == "" and pu._pick("rw", None, "x") == "rw"
+    assert pu._pick("", None, "x") is None and pu._pick("", {"x": "old"}, "x") == "old"
+    given = []
+    monkeypatch.setattr(community.OwnReward, "ensure", lambda self, title=None, cost=None, picked=None:
+                        (given.append((title, picked)), setattr(self, "id", picked or self.id or "")))
+    settings = {**pu.PunishmentsSource.defaults, "effects": "", "exercises": "Situps | 15 | 500 | rw-sit\nPushups | 10 | 1000"}
+    source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments", settings=dict(settings))
+    commits = []
+    api = SimpleNamespace(col=SimpleNamespace(sources=[source], canvases=None),
+                          host=SimpleNamespace(commit=commits.append), run=lambda *a: {"onAir": {}})
+    monkeypatch.setattr(community, "settings_of", lambda *_a: dict(source.settings))
+    pu.look_now(api)
+    assert ("15 Situps", "rw-sit") in given and ("10 Pushups", None) in given  # older line: the one made before
+    # the older line gets the reward it runs on written in, so the settings show it
+    assert source.settings["exercises"] == "Situps | 15 | 500 | rw-sit\nPushups | 10 | 1000 | 10 Pushups"
+    assert pu.heard(buy("rw-sit", ref="s1"), now=0.0) == "owed"
+    assert pu.TRACK.now["name"] == "Situps"
+    with caplog.at_level(logging.INFO, logger=pu.log.name):
+        other = StreamEvent("redeem", "twitch", user="Fern", reward="Situps", reward_id="rw-other", ref="s2")
+        assert pu.heard(other) is None and pu.heard(other) is None
+    assert sum("isn't picked on any line" in r.message for r in caplog.records) == 1
