@@ -1220,13 +1220,15 @@ void Link::session(AVFormatContext *&ctx) {
         std::unique_lock<std::mutex> hold(lock);
         backlog_bytes -= std::min<uint64_t>(backlog_bytes, p->size);
         if (!sent) continue;
+        // A send the server never took counts as the stall it was: TikTok's 5 s of nothing before it reconnected
+        // said "longest stall 1.0 s" (owner's stream, build 19)
+        send_seconds += spent;
+        longest_send = std::max(longest_send, spent);
         if (w < 0) {
             broken = true;
             throw Error(stop.load() ? "stopped" : "sending: " + av_text(w));
         }
         const double done_at = now_s();
-        send_seconds += spent;
-        longest_send = std::max(longest_send, spent);
         if (sent_at >= 0 && static_cast<double>(backlog_bytes) / bytes_per_s >= behind_s)
             behind_seconds += done_at - sent_at;
         sent_at = done_at;

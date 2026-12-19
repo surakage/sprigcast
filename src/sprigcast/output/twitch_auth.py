@@ -176,12 +176,37 @@ def poll_device_flow(code: DeviceCode, cid: str | None = None) -> dict:
     return _save_tokens(reply, cid)
 
 
-def _save_tokens(reply: dict, cid: str, account: dict | None = None) -> dict:
+def _mark(token: str) -> str:
+    """A short mark for a refresh token in the log: the same token always gets the same mark, and the token can't
+    be read back from it."""
+    import hashlib
+
+    return "#" + hashlib.sha256(token.encode()).hexdigest()[:8] if token else "(none)"
+
+
+def _how_saved(tokens: dict) -> str:
+    """When and by what the saved sign-in was written, for the log."""
+    at = tokens.get("saved_at")
+    if not at:
+        return "saved before SprigCast noted when"
+    import os
+
+    when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(at)))
+    run = "this run" if tokens.get("saved_pid") == os.getpid() else f"an earlier run (process {tokens.get('saved_pid')})"
+    return f"saved {when} by {tokens.get('saved_by', '?')} in {run}"
+
+
+def _save_tokens(reply: dict, cid: str, account: dict | None = None, by: str = "a sign-in") -> dict:
+    import os
+
     tokens = {
         "access_token": reply["access_token"],
         "refresh_token": reply.get("refresh_token", ""),
         "expires_at": time.time() + int(reply.get("expires_in", 3600)) - 60,
         "scope": list(reply.get("scope") or []),
+        # Why a saved sign-in stops working (Twitch "Invalid refresh token" twice in 2 days, owner's PC, build 19):
+        # who wrote it and when goes with it, so the log can say
+        "saved_at": time.time(), "saved_pid": os.getpid(), "saved_by": by,
     }
     if account is None:
         users = _get("/users", tokens["access_token"], cid).get("data") or []
@@ -290,20 +315,64 @@ def _refresh(tokens: dict, cid: str) -> dict:
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
         if _turned_down and _turned_down == latest["refresh_token"]:  # already refused: Twitch isn't asked again
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
-        reply = _post(
-            TOKEN_URL, {"client_id": cid, "grant_type": "refresh_token", "refresh_token": latest["refresh_token"]}
-        )
+        import os
+
+        old = _mark(latest["refresh_token"])
+        log.info("twitch: renewing the sign-in (token %s, %s)", old, _how_saved(latest))
+        # Noted before Twitch is asked: Twitch spends the old token on its answer, so a renewal that never saved
+        # (SprigCast closed, the answer lost) shows at the next start as this note left behind
+        _note_renewal(latest, {"since": time.time(), "pid": os.getpid(), "token": old})
+        try:
+            reply = _post(
+                TOKEN_URL, {"client_id": cid, "grant_type": "refresh_token", "refresh_token": latest["refresh_token"]}
+            )
+        except TwitchAuthError as exc:
+            log.warning("twitch: renewing the sign-in got no answer (%s): Twitch may have used token %s already", exc,
+                        old)
+            raise
         if "error" in reply:
             again = _load()  # another SprigCast (an update starting while the old one closes) used it first
             if again and again.get("refresh_token") != latest["refresh_token"] and again.get("access_token"):
                 return again
             error = reply["error"] if isinstance(reply["error"], dict) else {"message": str(reply["error"])}
             _say_refused(f"Twitch answered {error.get('status', '?')}: "
-                         f"{str(error.get('message') or error.get('error') or 'no reason')[:120]}")
+                         f"{str(error.get('message') or error.get('error') or 'no reason')[:120]}; token {old}, "
+                         f"{_how_saved(latest)}{_unfinished(latest)}")
             _turned_down = latest["refresh_token"]
+            _clear_renewal(latest)  # answered (no): nothing left unfinished
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
         reply.setdefault("refresh_token", latest["refresh_token"])  # not every answer repeats it
-        return _save_tokens(reply, cid, {"login": latest["login"], "user_id": latest["user_id"]})
+        saved = _save_tokens(reply, cid, {"login": latest["login"], "user_id": latest["user_id"]}, by="a renewal")
+        log.info("twitch: sign-in renewed and saved (token %s -> %s)", old, _mark(saved["refresh_token"]))
+        return saved
+
+
+def _note_renewal(tokens: dict, note: dict) -> None:
+    """Saves the sign-in with a renewal under way noted in it (best effort: the renewal goes ahead regardless)."""
+    try:
+        set_key(TOKEN_REF, json.dumps({**tokens, "renewing": note}))
+    except Exception as exc:  # noqa: BLE001
+        log.info("twitch: couldn't note the renewal before asking (%s)", exc)
+
+
+def _clear_renewal(tokens: dict) -> None:
+    try:
+        set_key(TOKEN_REF, json.dumps({k: v for k, v in tokens.items() if k != "renewing"}))
+    except Exception as exc:  # noqa: BLE001
+        log.info("twitch: couldn't clear the renewal note (%s)", exc)
+
+
+def _unfinished(tokens: dict) -> str:
+    """A renewal noted in the saved sign-in that never saved its answer: why its token was already used."""
+    note = tokens.get("renewing")
+    if not isinstance(note, dict) or not note.get("since"):
+        return ""
+    import os
+
+    when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(note["since"])))
+    who = "this run" if note.get("pid") == os.getpid() else f"an earlier run (process {note.get('pid')})"
+    return (f"; a renewal of token {note.get('token')} started {when} in {who} and never saved its answer, so "
+            f"Twitch had already used it")
 
 
 def fetch_stream_key(cid: str | None = None) -> str:

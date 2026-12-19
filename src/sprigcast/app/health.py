@@ -30,6 +30,7 @@ class PlaceHealth:
     lowest_kbps: int = 0  # auto-pilot's lowest bitrate; 0 when it never stepped down
     target_kbps: int = 0
     steps_down: int = 0
+    lowered_s: int = 0  # seconds auto-pilot kept the bitrate under the set one (a softer picture)
     comebacks: int = -1  # times it came back live after dropping (`reconnects` counts every try); -1: not kept then
     stopped_after: int = 0  # seconds into the stream when it stopped for good; 0: it ran to the end
     offline_s: int = -1  # seconds it was down in all; -1: not kept then
@@ -174,6 +175,7 @@ class SessionHealth:
                 lowest_kbps=pilot.lowest_kbps if pilot is not None and pilot.steps_down else 0,
                 target_kbps=pilot.target_kbps if pilot is not None else int(getattr(st, "bitrate_kbps", 0) or 0),
                 steps_down=pilot.steps_down if pilot is not None else 0,
+                lowered_s=round(getattr(pilot, "lowered_s", 0.0)) if pilot is not None else 0,
                 comebacks=int(getattr(st, "comebacks", 0)))
             live.add(st.name)
             entry = self._seen.get(st.name)
@@ -228,7 +230,7 @@ def _sum(before: PlaceHealth | None, now: PlaceHealth) -> PlaceHealth:
         name=now.name, frames=before.frames + now.frames, dropped=before.dropped + now.dropped,
         reconnects=before.reconnects + now.reconnects, lowest_kbps=min(lows) if lows else 0,
         target_kbps=now.target_kbps or before.target_kbps, steps_down=before.steps_down + now.steps_down,
-        comebacks=max(0, before.comebacks) + max(0, now.comebacks))
+        lowered_s=before.lowered_s + now.lowered_s, comebacks=max(0, before.comebacks) + max(0, now.comebacks))
 
 
 def _memory_mb() -> float:

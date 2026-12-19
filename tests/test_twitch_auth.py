@@ -148,8 +148,10 @@ def test_a_turned_down_refresh_says_why_once_and_twitch_isnt_asked_again(twitch,
             with pytest.raises(t.TwitchAuthError, match="expired"):
                 t._refresh(tokens, "cid")
     said = [r.getMessage() for r in caplog.records if "couldn't be renewed" in r.getMessage()]
-    assert said == [("twitch: the sign-in couldn't be renewed (Twitch answered 400: Invalid refresh token); "
-                     "connect Twitch again in Settings → Stream")]
+    assert len(said) == 1 and said[0].startswith(
+        f"twitch: the sign-in couldn't be renewed (Twitch answered 400: Invalid refresh token; token {t._mark('ref1')}, "
+        "saved ") and " by a sign-in in this run)" in said[0]
+    assert "never saved its answer" not in said[0]
     assert "ref1" not in caplog.text and "tok1" not in caplog.text
     assert len(asked) == 1  # the refused token isn't sent to Twitch again
 
@@ -325,3 +327,41 @@ def test_a_redemption_already_settled_is_no_failure(monkeypatch, caplog):
     monkeypatch.setattr(twitch_auth, "helix_send", offline)
     with pytest.raises(twitch_auth.TwitchAuthError):
         twitch_auth.settle("rw", "rd", True)
+
+
+def test_a_renewal_whose_answer_was_lost_is_named_when_its_token_is_refused(twitch, store, monkeypatch, caplog):
+    """Owner's PC, build 19: Twitch "Invalid refresh token" at start-up twice in 2 days, and nothing said why. A
+    renewal notes itself before asking, so one that never saved (closed, or the answer lost) is named next time."""
+    monkeypatch.setattr(t, "_turned_down", "")
+    monkeypatch.setattr(t, "_refused_said", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+
+    def lost(url, fields):
+        raise t.TwitchAuthError("Couldn't reach Twitch: timed out")
+
+    monkeypatch.setattr(t, "_post", lost)
+    with caplog.at_level("INFO", logger=t.log.name), pytest.raises(t.TwitchAuthError):
+        t._refresh(tokens, "cid")
+    assert "Twitch may have used token " + t._mark("ref1") in caplog.text
+    left = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    assert left["refresh_token"] == "ref1" and left["renewing"]["token"] == t._mark("ref1")
+
+    monkeypatch.setattr(t, "_post", lambda url, fields: {"error": {"status": 400, "message": "Invalid refresh token"}})
+    with caplog.at_level("WARNING", logger=t.log.name), pytest.raises(t.TwitchAuthError, match="expired"):
+        t._refresh(left, "cid")
+    assert "never saved its answer, so Twitch had already used it" in caplog.text
+    assert "ref1" not in caplog.text and "tok1" not in caplog.text
+    assert "renewing" not in json.loads(store[("SprigCast", t.TOKEN_REF)])  # answered: the note goes
+
+
+def test_a_renewal_logs_old_and_new_marks(twitch, store, monkeypatch, caplog):
+    monkeypatch.setattr(t, "_turned_down", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    with caplog.at_level("INFO", logger=t.log.name):
+        fresh = t._refresh(tokens, "cid")
+    assert f"sign-in renewed and saved (token {t._mark('ref1')} -> {t._mark('ref2')})" in caplog.text
+    assert fresh["saved_by"] == "a renewal" and "renewing" not in json.loads(store[("SprigCast", t.TOKEN_REF)])
