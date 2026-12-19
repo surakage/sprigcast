@@ -1,12 +1,15 @@
 """Streamer Punishments: viewers spend channel points on short screen effects or on-camera exercises.
 
-Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Twitch (Settings → Stream). SprigCast makes
-one channel point reward for each line of Screen effects and Exercises (its own, so it may refund them).
+Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Twitch (Settings → Stream). Make a channel
+point reward for each line of Screen effects and Exercises in Tools → Rewards (SprigCast's own, so it may refund them)
+and pick it in that line's Reward column. A redeem of a reward no line has picked is left alone (said once in the log).
 
-    Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost
+    Screen effects, one a line:   Name | effect | leaf or sprig | seconds | cost | reward
         effect: blackout, pixelate (Hide it), roll (Barrel roll), freeze (Freeze), flip (Hang). Add that plugin too.
-        e.g.  Blackout | blackout | Game | 10 | 500
-    Exercises, one a line:        Name | reps | cost              e.g.  Pushups | 10 | 1000
+        e.g.  Blackout | blackout | Game | 10 | 500 | <reward id>
+    Exercises, one a line:        Name | reps | cost | reward     e.g.  Pushups | 10 | 1000 | <reward id>
+    reward: the picked reward's id, "none" for none. Left out (lines from before the column): the reward SprigCast
+    made for that line before rewards were picked, written in once it's found.
 
 A screen effect runs at once on that leaf or sprig for its seconds, one at a time (Gap between effects, 1 s); more
 than Effects that can wait (5) are refunded, and so is one that can't run (its plugin isn't added, no such leaf).
@@ -14,7 +17,8 @@ than Effects that can wait (5) are refunded, and so is one that can't run (its p
 An exercise joins the owed list. When none is in progress the first one starts: a card counts down Grace (30 s) so
 you can get somewhere safe in your game, then SprigCast switches to your Bloom for exercises (empty: stay put) and
 the card says what to do. You or a moderator types !done in Twitch chat (or a Stream Deck key runs punish.done) and
-it switches back (Switch back when done, unless you've moved on). !punish next starts the next owed one, !punish off
+it switches back (Switch back when done, unless you've moved on), and the next owed one starts with its own
+grace. !punish next starts the next owed one, !punish off
 puts the one in progress back on the list, !punish clear clears the list, and anyone may type !punishments for this
 month's totals and what's owed. Most exercises per stream (5, all exercises together; 0 for no limit): more are
 refunded. Ending the stream puts an exercise in progress back on the list; the list and the month's totals are kept.
@@ -54,12 +58,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 21, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 22, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "On Screen can be Chat Message Only: the card never shows, screen effects and chat replies still work."
-                 "leaf is."}
+          "new": "Several exercises redeemed: pressing Done (or !done) starts the next one, with its own grace."
+                 " Each line picks its reward in a new Reward column (make them in Tools → Rewards)."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -77,6 +81,7 @@ DONE = "{reps} {name} done! {name} this month: {month}."
 LEFT = "{remaining} of {limit} exercises left this stream."
 NONE_LEFT = "No exercises left this stream ({used} of {limit} used). Your points are back."
 REFUNDED = "{viewer}, {name} couldn't run: {reason}. Your points are back."
+NONE = "none"  # a line's Reward column set to None: no reward (kept apart from "", a line from before the column)
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,7 @@ class Effect:
     target: str
     seconds: float
     cost: int
+    reward: str = ""  # the Twitch reward picked for this line (its id), NONE for none, "" never picked (older lines)
 
 
 @dataclass(frozen=True)
@@ -93,6 +99,7 @@ class Exercise:
     name: str
     reps: int
     cost: int
+    reward: str = ""  # as Effect.reward
 
     @property
     def title(self) -> str:
@@ -114,7 +121,8 @@ def parse_effects(text: str) -> list[Effect]:
             continue
         seconds = _int(parts[3] if len(parts) > 3 else "", 10, 1, 600)
         out.append(Effect(parts[0][:45], parts[1].lower(), parts[2], seconds,
-                          _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000)))
+                          _int(parts[4] if len(parts) > 4 else "", 500, 1, 1_000_000),
+                          parts[5] if len(parts) > 5 else ""))
     return out
 
 
@@ -125,7 +133,8 @@ def parse_exercises(text: str) -> list[Exercise]:
         if not parts[0]:
             continue
         out.append(Exercise(parts[0][:38], _int(parts[1] if len(parts) > 1 else "", 10, 1, 10_000),
-                            _int(parts[2] if len(parts) > 2 else "", 1000, 1, 1_000_000)))
+                            _int(parts[2] if len(parts) > 2 else "", 1000, 1, 1_000_000),
+                            parts[3] if len(parts) > 3 else ""))
     return out
 
 
@@ -224,6 +233,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
         return None
     bought, reward = _bought(settings, event.reward_id)
     if bought is None:
+        _not_linked(settings, event)
         return None
     if why := community.gated(event, KIND, reward):
         return why
@@ -251,6 +261,22 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     if TRACK.now is None:
         start_next(settings, time.monotonic() if now is None else now)
     return "owed"
+
+
+_UNLINKED: set[str] = set()  # reward ids already said to be named like a line but not picked for it
+
+
+def _not_linked(settings: dict[str, Any], event: StreamEvent) -> None:
+    """(user 2026-12-19: a Situps redeem "was not registered") a redeem of a reward named like one of the lines, but
+    not the reward picked for that line: said once in the log, so the cause is plain."""
+    title = str(event.reward or "").strip().lower()
+    names = [e.name for e in parse_effects(settings.get("effects", ""))]
+    names += [n for x in parse_exercises(settings.get("exercises", "")) for n in (x.name, x.title)]
+    if not title or event.reward_id in _UNLINKED or not any(title == n.lower() or n.lower() in title for n in names):
+        return
+    _UNLINKED.add(event.reward_id)
+    log.info("punishments: a redeem of \"%s\" came in, but that reward isn't picked on any line, so it was left"
+             " alone; pick it in that line's Reward column (Streamer Punishments' settings)", event.reward)
 
 
 def _refund(settings, reward, event: StreamEvent, name: str, reason: str) -> str:
@@ -306,6 +332,9 @@ def done(settings: dict[str, Any], api=None) -> dict | None:
                 api.run("bloom.show", {"bloom": back})
         except ApiError as exc:
             log.info("punishments: couldn't switch back (%s)", exc.message)
+    # The next owed one starts on its own, its grace countdown first (user 2026-12-19: "when multiple is redeemed
+    # it only shows one and when i press done for that it does not trigger the next one").
+    start_next(settings, time.monotonic())
     return current
 
 
@@ -434,22 +463,33 @@ def look_now(api) -> None:
         open_rewards(api)  # its last leaf removed: its rewards hide too
         return
     _SETTINGS.update(settings)
-    picked = settings.get("reward_ids")  # {effect or exercise name: the reward picked for it}; None: the ones made before
-    picked = picked if isinstance(picked, dict) else None
+    old = settings.get("reward_ids")  # (older setups) {effect or exercise name: the reward picked for it}
+    old = old if isinstance(old, dict) else None
     for effect in parse_effects(settings.get("effects", "")):
         REWARDS.setdefault(effect.name, community.OwnReward(effect.name, effect.cost, "A screen effect"))
-        REWARDS[effect.name].ensure(effect.name, effect.cost,
-                                    picked=None if picked is None else str(picked.get(effect.name) or ""))
+        REWARDS[effect.name].ensure(effect.name, effect.cost, picked=_pick(effect.reward, old, effect.name))
     for exercise in parse_exercises(settings.get("exercises", "")):
         REWARDS.setdefault(exercise.title, community.OwnReward(exercise.title, exercise.cost, "An exercise"))
         REWARDS[exercise.title].ensure(exercise.title, exercise.cost,
-                                       picked=None if picked is None else str(picked.get(exercise.title) or ""))
+                                       picked=_pick(exercise.reward, old, exercise.title))
+    _fill_rewards(api, settings)
     _take_twitch_costs(api, settings)
     tick(api, settings, time.monotonic())
 
 
-def with_costs(text: str, costs: dict[str, int], name_of, cost_at: int) -> str:
-    """The list text with each named line's cost (field cost_at) set to costs[name]; other lines as they are."""
+def _pick(line_reward: str, old: dict | None, name: str) -> str | None:
+    """The reward id a line uses: its Reward column's; None there, none; a line from before the column, the pick an
+    older setup kept by name, else (None) the reward SprigCast made for it before rewards were picked."""
+    if line_reward == NONE:
+        return ""
+    if line_reward:
+        return line_reward
+    return None if old is None else str(old.get(name) or "")
+
+
+def with_costs(text: str, costs: dict[str, Any], name_of, cost_at: int) -> str:
+    """The list text with each named line's cost (field cost_at) set to costs[name]; other lines as they are. Also
+    sets any other field: the Reward column (field 5 or 3) filled in the same way."""
     out = []
     for line in str(text or "").splitlines():
         parts = [p.strip() for p in line.split("|")]
@@ -460,6 +500,37 @@ def with_costs(text: str, costs: dict[str, int], name_of, cost_at: int) -> str:
             line = " | ".join(parts)
         out.append(line)
     return "\n".join(out)
+
+
+def _effect_name(parts: list[str]) -> str:
+    return parts[0][:45] if parts and parts[0] else ""
+
+
+def _exercise_title(parts: list[str]) -> str:
+    return f"{_int(parts[1] if len(parts) > 1 else '', 10, 1, 10_000)} {parts[0][:38]}" if parts and parts[0] else ""
+
+
+def _fill_rewards(api, settings: dict[str, Any]) -> None:
+    """A line from before the Reward column (none written there) gets the reward it runs on written in, once it has
+    one (the one SprigCast made for it before, or an older setup's pick), so the settings show which reward each line
+    answers to. One without a reward yet stays as it is (the account's reward list may not be read yet)."""
+    effects = {e.name: REWARDS[e.name].id for e in parse_effects(settings.get("effects", ""))
+               if not e.reward and REWARDS.get(e.name) is not None and REWARDS[e.name].id}
+    exercises = {x.title: REWARDS[x.title].id for x in parse_exercises(settings.get("exercises", ""))
+                 if not x.reward and REWARDS.get(x.title) is not None and REWARDS[x.title].id}
+    if not (effects or exercises) or api is None:
+        return
+    source = next((s for s in getattr(api.col, "sources", ()) if s.kind == KIND), None)
+    if source is None:
+        return
+    settings["effects"] = with_costs(settings.get("effects", ""), effects, _effect_name, 5)
+    settings["exercises"] = with_costs(settings.get("exercises", ""), exercises, _exercise_title, 3)
+    source.settings = {**source.settings, "effects": settings["effects"], "exercises": settings["exercises"]}
+    _SETTINGS.update(effects=settings["effects"], exercises=settings["exercises"])
+    log.info("punishments: the Reward column filled in for %d lines", len(effects) + len(exercises))
+    host = getattr(api, "host", None)
+    if host is not None:
+        host.commit("sources")
 
 
 def _take_twitch_costs(api, settings: dict[str, Any]) -> None:
@@ -480,10 +551,9 @@ def _take_twitch_costs(api, settings: dict[str, Any]) -> None:
         return
     new = dict(source.settings)
     new["effects"] = with_costs(settings.get("effects", ""), {k: v for k, v in take.items() if k in effects},
-                                lambda p: p[0][:45] if p and p[0] else "", 4)
+                                _effect_name, 4)
     new["exercises"] = with_costs(settings.get("exercises", ""), {k: v for k, v in take.items() if k in exercises},
-                                  lambda p: f"{_int(p[1] if len(p) > 1 else '', 10, 1, 10_000)} {p[0][:38]}"
-                                  if p and p[0] else "", 2)
+                                  _exercise_title, 2)
     source.settings = new
     log.info("punishments: %d costs taken from Twitch", len(take))
     host = getattr(api, "host", None)
@@ -549,10 +619,10 @@ class PunishmentsSource(Source):
                     ("Effect", "choice", (("blackout", "Blackout"), ("pixelate", "Hide It"), ("roll", "Barrel Roll"),
                                           ("freeze", "Freeze"), ("flip", "Hang"))),
                     ("Leaf or Sprig", "leaf", "Game"), ("Seconds", "number", (1, 600, 10)),
-                    ("Cost", "number", (1, 1_000_000, 500))),
+                    ("Cost", "number", (1, 1_000_000, 500)), ("Reward", "reward", ("twitch", NONE))),
         "exercises": (("Name", "text", "Pushups"), ("Reps", "number", (1, 10_000, 10)),
-                      ("Cost", "number", (1, 1_000_000, 1000))),
-    }
+                      ("Cost", "number", (1, 1_000_000, 1000)), ("Reward", "reward", ("twitch", NONE))),
+    }  # (user 2026-12-19: a Situps redeem wasn't counted) each line picks the reward it answers to
     cards = (
         ("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
         ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
