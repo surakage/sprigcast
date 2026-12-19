@@ -278,8 +278,14 @@ def log_gpu_users_later(stalled_ms: float) -> None:
                 time.sleep(1.0)
                 counter.read()
                 counter.close()
+            from sprigcast.core import screens
             from sprigcast.core.pacing import memory_pressure
 
+            # The screens turning on or off (Windows' screen-off) holds the card for ~750 ms; said as that
+            if screens.changed_within(screens.NEAR_S + STALL_LOOK_S + 1.0):
+                log.info("drawing stopped %.0f ms while %s, not SprigCast or the card's load; programs using the "
+                         "card then: %s", stalled_ms, screens.waking_words(), describe_processes(counter.processes))
+                return
             log.info("graphics card stalled %.0f ms; programs using it then: %s%s", stalled_ms,
                      describe_processes(counter.processes), memory_pressure())
         except Exception as exc:  # noqa: BLE001 (a diagnostic: never in the way)

@@ -152,6 +152,7 @@ from sprigcast.core.events import (
     SwitchBlooms,
 )
 from sprigcast.core import awake
+from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
 from sprigcast.core import workers as _workers_now  # noqa: F401
@@ -12970,6 +12971,7 @@ class MainWindow(QMainWindow):
         theme.keep_own_look()  # (a desktop's font settings can arrive before the window: Ubuntu's GNOME, Lichen)
         if not getattr(self, "_privacy_set", False):
             self._privacy_set = True
+            screen_power.install(int(self.winId()))  # Windows: when the screens turn off or on (stall lines)
             from sprigcast.app.card import name_icon_buttons
 
             QTimer.singleShot(0, self, lambda: name_icon_buttons(self))  # icon buttons heard by screen readers
@@ -13111,7 +13113,8 @@ class MainWindow(QMainWindow):
         word, cause = judge.feed(Second(fps=float(event.fps), target=float(target), late=late,
                                         render_ms=float(event.render_ms),
                                         gpu=float(gpu) if isinstance(gpu, (int, float)) else None,
-                                        cpu=100 * cpu if cpu is not None else None, **output))
+                                        cpu=100 * cpu if cpu is not None else None,
+                                        screens=screen_power.changed_within(screen_power.NEAR_S), **output))
         if word != getattr(self, "_render_word", "Smooth"):
             log.info("status word: %s%s", word, f" ({cause})" if cause else "")
         colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)
