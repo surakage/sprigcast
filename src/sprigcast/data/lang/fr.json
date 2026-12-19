@@ -5411,5 +5411,16 @@
  "{place} reply": "Réponse {place}",
  "{target} fps is too much for this PC: with {why} and the CPU encoding, set the canvas to {fps} fps in Settings → Video, or press Optimize.": "{target} fps, c'est trop pour ce PC : avec {why} et l'encodage processeur, réglez le canevas sur {fps} fps dans Réglages → Vidéo, ou appuyez sur Optimiser.",
  "{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. The Plugin store adds overlays like Alerts and Critter Catch: search it or browse by category, and click a card to see everything about it. Brand Kit keeps your colors, fonts and pictures so every overlay matches.": "{where} Outils : Démarrer, le Docteur du stream, Raccourcis, Seeds et Rechercher des mises à jour. La Boutique de plugins ajoute des overlays comme Alertes et Critter Catch : cherchez-y ou parcourez par catégorie, et cliquez sur une carte pour tout voir. Le Kit de marque garde vos couleurs, polices et images pour que chaque overlay s'accorde.",
- "‹ All Plugins": "‹ Tous les plugins"
+ "‹ All Plugins": "‹ Tous les plugins",
+  "Phrases split by commas (up to {count}). A chat line holding one gets this command's reply, without the !command.": "Phrases séparées par des virgules (jusqu'à {count}). Une ligne du chat qui en contient une reçoit la réponse de cette commande, sans la !commande.",
+  "Also Answers When Chat Says": "Répond aussi quand le chat dit",
+  "Seconds before a phrase can answer again": "Secondes avant qu'une phrase puisse répondre à nouveau",
+  "Phrases Wait": "Attente des phrases",
+  "First-Time Hello": "Bonjour de première fois",
+  "The first time someone ever chats, the bot says this once": "La première fois que quelqu'un écrit dans le chat, le bot dit ceci une fois",
+  "{user} is their name": "{user} est son nom",
+  "Thank-Yous": "Remerciements",
+  "The bot thanks viewers for follows, subs, gifts, raids and cheers. Leave a line empty to skip that one.": "Le bot remercie les spectateurs pour les follows, abonnements, cadeaux, raids et cheers. Laissez une ligne vide pour la sauter.",
+  "{user} is their name, {amount} how many, {what} what they gave": "{user} est son nom, {amount} combien, {what} ce qu'il a donné",
+  "Gift Subs": "Abonnements offerts"
 }
