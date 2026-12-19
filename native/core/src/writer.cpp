@@ -909,6 +909,7 @@ struct Link {
     std::deque<std::shared_ptr<const Packet>> early;
     int state = SC_LINK_CONNECTING;
     bool started = false, congested = false, finishing = false, done = false;
+    bool rejoin_asked = false;  // congested: a keyframe was asked for once it caught up
     std::string error, ended;  // ended: the writer closed (says why)
     double zero = 0;           // the writer's seconds of the keyframe this connection started at
     uint64_t frames = 0, dropped = 0, bytes = 0, backlog_bytes = 0;
@@ -951,10 +952,18 @@ struct Link {
                 congested = false;  // caught up: carry on from this keyframe
             } else {
                 if (picture) ++dropped;
+                // Caught up between keyframes: the keyframe asked for when it fell behind was skipped with the
+                // rest, and waiting for the next regular one left up to a whole keyframe interval more out
+                // (Mikedog151, build 19: "keyframes (longest 6.0 s apart)" after a 4 s stall). Ask once more now.
+                if (picture && backlog < resume_backlog && !rejoin_asked) {
+                    rejoin_asked = true;
+                    return true;
+                }
                 return false;
             }
         } else if (backlog > max_backlog) {
             congested = true;
+            rejoin_asked = false;
             if (picture) ++dropped;
             return true;
         }
