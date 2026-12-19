@@ -329,13 +329,20 @@ class SoundPop(CardDialog):
             " width: 0px; height: 0px; border: none; }")
         tune.delay.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         tune.delay.lineEdit().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        tune.delay.setFixedWidth(_value_width("2000 ms") + 4)
+        # (user 2026-12-19 "not sticking to the edge and sized properly") the number sits 10 px in from the edge
+        # (a spin box's own padding misses its line box on some systems), and the box is as wide as Volume's and
+        # Balance's, under them at the right
+        tune.delay.lineEdit().setTextMargins(10, 0, 10, 0)
+        tune.delay.lineEdit().setStyleSheet("background: transparent; border: none; padding: 0;")
+        tune.delay.setFixedWidth(max(_value_width("2000 ms"), self.values["volume"].width()))
+        tune.delay.setFixedHeight(self.values["volume"].sizeHint().height())
         self.mono = Switch()
         self.mono.setAccessibleName(tr("Mono"))
         self.mono.setToolTip(tune.mono.toolTip())
         self.mono.toggled.connect(tune.mono.setChecked)  # the page's own box sends the change
         tune.mono.hide()
-        box.addLayout(_row(_label("Delay"), tune.delay, None, _label("Mono", None), self.mono))
+        box.addLayout(_row(_label("Delay"), None, tune.delay))
+        box.addLayout(_row(_label("Mono"), None, self.mono))
 
         # More: Type, Always show, Lowers others when it talks
         _more, box = self._box(left, "More")
