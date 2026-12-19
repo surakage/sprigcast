@@ -7044,7 +7044,9 @@ class MainWindow(QMainWindow):
             from sprigcast.app.media_dialog import MediaDialog
 
             only = config.settings.get("only") or ("sound" if is_sound_file(str(config.settings.get("path", ""))) else None)
-            dialog = MediaDialog(config.name, config.settings, self, only=only, hotkey=self._media_key(config.id))
+            dialog = MediaDialog(config.name, config.settings, self, only=only, hotkey=self._media_key(config.id),
+                                 sound_blooms=self._sound_bloom_choices(),
+                                 on_media=lambda what, sid=config.id: self.media_control(sid, what))
             if not modal(dialog):
                 return
             old_stem = Path(str(config.settings.get("path", "") or "")).stem
@@ -9371,6 +9373,13 @@ class MainWindow(QMainWindow):
         loop.setChecked(bool(config.settings.get("loop")))
         loop.toggled.connect(lambda on: self._set_media_loop(source_id, on))
 
+    def _sound_bloom_choices(self) -> list[tuple[str, str]]:
+        """(id, name) of the blooms a sound file's Plays In can pick, as the strip's Plays In lists them."""
+        several = len(self.collection.canvases) > 1
+        first = self.collection.canvases[0].id if self.collection.canvases else ""
+        return [(b.id, b.name if not several or b.canvas == first else f"{b.name}  ({b.canvas})")
+                for b in self.collection.bloom_choices()]
+
     def _media_key(self, source_id: str) -> str:
         """A sound file's Play / Pause key (the Hotkeys page's media:<id>:toggle), "" for none."""
         return self.collection.hotkeys.get(f"{MEDIA_KEY_PREFIX}{source_id}:toggle", "")
@@ -10480,7 +10489,9 @@ class MainWindow(QMainWindow):
                 from sprigcast.app.by_bloom import bloom_list
 
                 dialog = MediaDialog(config.name, config.settings, self, only=config.settings.get("only"),
-                                     blooms=bloom_list(self.collection), hotkey=self._media_key(config.id))
+                                     blooms=bloom_list(self.collection), hotkey=self._media_key(config.id),
+                                     sound_blooms=self._sound_bloom_choices(),
+                                     on_media=lambda what, sid=config.id: self.media_control(sid, what))
             elif config.kind == "text":
                 from sprigcast.app.text_leaf_dialog import TextLeafDialog
 
