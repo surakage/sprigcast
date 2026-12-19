@@ -562,6 +562,28 @@ def test_a_link_behind_skips_until_a_keyframe_and_a_delay_holds_packets(player_l
         writer.close()
 
 
+def test_a_link_that_caught_up_between_keyframes_asks_for_one(player_lib, tmp_path, monkeypatch):  # noqa: F811
+    """The keyframe asked for when a link fell behind was skipped with the rest; caught up, it asks once more
+    instead of waiting for the next regular one (Mikedog151, build 19: keyframes 6.0 s apart after a 4 s stall)."""
+    monkeypatch.setenv("SPRIGCAST_LINK_SLOW_MS", "40")
+    writer = _packets_writer(tmp_path)  # a regular keyframe only every 3000 frames
+    link = None
+    try:
+        link = writer.link(str(tmp_path / "late.flv"), 1, delay_s=0, max_backlog_s=0.001, resume_backlog_s=1e-9)
+        _until(lambda: link.stats().state_name == "ready")
+        _fed(writer, 60, pace=0.005)
+        _until(lambda: link.stats().backlog_bytes == 0)
+        _fed(writer, 30, start=60, pace=0.05)  # slow enough that every picture goes out
+        _until(lambda: writer.stats().frames_written >= 90)
+        _until(lambda: link.stats().backlog_bytes == 0)
+        stats = link.stats()
+        assert stats.dropped > 0 and stats.frames >= 10  # back on: without the ask it stayed off (1 picture)
+    finally:
+        if link is not None:
+            link.close()
+        writer.close()
+
+
 def _packets_writer(tmp_path, tracks=1, keyframes=3000):
     return sprigcore.Writer(str(tmp_path / "streams.nut"), "libx264", W, H, fps=30,
                             video_options={"preset": "ultrafast", "forced-idr": "1"}, video_kbps=300,
