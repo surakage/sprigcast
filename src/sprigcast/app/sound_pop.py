@@ -323,7 +323,7 @@ class SoundPop(CardDialog):
         # Delay: up to four numbers, at the right with a gap before the edge (user 2026-12-02)
         tune.delay.setStyleSheet(
             f"QSpinBox#tuneDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-            f" border-radius: 10px; padding: 4px 10px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
+            f" border-radius: 10px; padding: 4px 0px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
             f"QSpinBox#tuneDelay:focus {{ border-color: {theme.ACCENT}; }}"
             "QSpinBox#tuneDelay::up-button, QSpinBox#tuneDelay::down-button { subcontrol-origin: margin;"
             " width: 0px; height: 0px; border: none; }")
@@ -331,10 +331,11 @@ class SoundPop(CardDialog):
         tune.delay.lineEdit().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         # (user 2026-12-19 "not sticking to the edge and sized properly") the number sits 10 px in from the edge
         # (a spin box's own padding misses its line box on some systems), and the box is as wide as Volume's and
-        # Balance's, under them at the right
+        # Balance's, under them at the right (later: snug to "2000 ms", not Volume's width)
         tune.delay.lineEdit().setTextMargins(10, 0, 10, 0)
         tune.delay.lineEdit().setStyleSheet("background: transparent; border: none; padding: 0;")
-        tune.delay.setFixedWidth(max(_value_width("2000 ms"), self.values["volume"].width()))
+        # (user 2026-12-19 "does delay need that much space?") just its longest value, "2000 ms", and the gap
+        tune.delay.setFixedWidth(_value_width("2000 ms"))
         tune.delay.setFixedHeight(self.values["volume"].sizeHint().height())
         self.mono = Switch()
         self.mono.setAccessibleName(tr("Mono"))
@@ -507,7 +508,7 @@ class SoundPop(CardDialog):
         left.setSpacing(16)
         right.setSpacing(16)
         # The file, its playlist and Now Playing on the left, when it plays on the right: about as tall, so the
-        # window stays short enough for a 768-high screen
+        # window stays short enough for a 768-high screen (a folder's long list scrolls after three rows)
         for column, sections in ((left, (parts.file_section, parts.playlist_box, parts.now_section)),
                                  (right, (parts.play_section,))):
             for section in sections:

@@ -275,6 +275,8 @@ class MediaDialog(CardDialog):
             box.addWidget(holder)
             self.rows[key] = (label, widget)
             self.row_boxes[key] = holder
+            if key == "loop" and self.playlist_box is not None:
+                box.addWidget(self.shuffle_row)
         self.body.addWidget(play)
         self.play_section = play
         if self.playlist_box is not None:
@@ -466,7 +468,7 @@ class MediaDialog(CardDialog):
         from sprigcast import playlist
 
         box_frame, box = _section(tt("Playlist"))
-        note = QLabel(tr("Add more files to play them in turn. Drag to change the order."))
+        note = self.playlist_note = QLabel()
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         box.addWidget(note)
@@ -481,36 +483,48 @@ class MediaDialog(CardDialog):
         self.playlist_list.setStyleSheet(
             f"QListWidget {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
             f" padding: 4px; color: {theme.TEXT_BRIGHT}; }} QListWidget::item {{ padding: 5px 6px; }}"
-            f" QListWidget::item:selected {{ background: {theme.FIELD_EDGE}; border-radius: 6px; }}")
-        files = playlist.tracks(s) or ([str(s.get("path"))] if s.get("path") else [])
+            f" QListWidget::item:selected {{ background: {theme.FIELD_EDGE}; border-radius: 6px; }}"
+            + theme.SCROLL_BARS)  # the app's thin bar once a long list scrolls
+        # (user 2026-12-19 "play from a folder as well along with adding tracks") a list from a folder plays the
+        # folder's sound files as they are now, A-Z: shown here, not dragged or picked one by one
+        self.playlist_folder = playlist.folder(s)
+        files = playlist.tracks(s) or ([str(s.get("path"))] if s.get("path") and not self.playlist_folder else [])
         for path in files:
             self._playlist_row(path)
         box.addWidget(self.playlist_list)
         tools = QHBoxLayout()
         tools.setSpacing(8)
         self.playlist_add = QPushButton(tt("+ Add Files"))
+        self.playlist_add_folder = QPushButton(tt("+ Add Folder"))
+        self.playlist_add_folder.setToolTip(tr("Play every sound file in a folder. Files you put in it later join "
+                                               "on their own."))
         self.playlist_remove = QPushButton(tt("Remove"))
         # (V1) an add row's dashed pill, and Remove red as everywhere
-        self.playlist_add.setStyleSheet(
-            f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT}; border: 1.5px dashed {theme.ACCENT};"
-            f" border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 700; }}"
-            f"QPushButton:hover {{ background: {theme.FIELD}; }}")
+        for add in (self.playlist_add, self.playlist_add_folder):
+            add.setStyleSheet(
+                f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT};"
+                f" border: 1.5px dashed {theme.ACCENT}; border-radius: 15px; padding: 5px 16px; min-height: 20px;"
+                f" font-weight: 700; }} QPushButton:hover {{ background: {theme.FIELD}; }}")
         self.playlist_remove.setStyleSheet(theme.REMOVE_PILL)
-        for button in (self.playlist_add, self.playlist_remove):
+        for button in (self.playlist_add, self.playlist_add_folder, self.playlist_remove):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
             tools.addWidget(button)
         tools.addStretch(1)
         box.addLayout(tools)
-        # Shuffle as a switch row of its own, name left and switch right, like Loop the List
-        shuffle_row = QHBoxLayout()
+        # Shuffle as a switch row of its own, name left and switch right, under Loop the List in Playback (how the
+        # list plays sits with how it plays; the Playlist card stays short enough for a 768-high screen)
+        self.shuffle_row = QWidget()
+        self.shuffle_row.setStyleSheet("background: transparent;")
+        shuffle_row = QHBoxLayout(self.shuffle_row)
+        shuffle_row.setContentsMargins(0, 0, 0, 0)
         shuffle_row.setSpacing(14)
         self.shuffle = self._switch("shuffle", bool(s.get("shuffle")))
         self.shuffle_name = _name(tt("Shuffle"))
         shuffle_row.addWidget(self.shuffle_name, 1)
         shuffle_row.addWidget(self.shuffle)
-        box.addLayout(shuffle_row)
         self.playlist_add.clicked.connect(self._add_files)
+        self.playlist_add_folder.clicked.connect(self._add_folder)
         self.playlist_remove.clicked.connect(self._remove_files)
         self.playlist_list.model().rowsMoved.connect(self._fit_playlist)
         self.playlist_box = box_frame
@@ -541,6 +555,10 @@ class MediaDialog(CardDialog):
 
         start = pick_start(self.path.text(), "sound")
         paths, _ = QFileDialog.getOpenFileNames(self, tr("Add sound files"), start, file_filter("sound"))
+        if not paths:
+            return
+        if self.playlist_folder:  # files added to a folder's list: it becomes a list of its own, folder's files first
+            self.playlist_folder = ""
         have = set(self._playlist())
         if not have and self.path.text().strip():
             self._playlist_row(self.path.text().strip())  # the file it had comes first
@@ -551,7 +569,33 @@ class MediaDialog(CardDialog):
                 have.add(path)
         self._fit_playlist()
 
+    def _add_folder(self) -> None:
+        """Play every sound file in a folder, A-Z (the list it had makes way for the folder's)."""
+        from pathlib import Path
+
+        from sprigcast import playlist
+        from sprigcast.app.open_folder import pick_start
+
+        start = pick_start(self.path.text(), "sound")
+        picked = QFileDialog.getExistingDirectory(self, tr("Play from a folder"), start)
+        if not picked:
+            return
+        picked = str(Path(picked))
+        self.playlist_folder = picked
+        files = playlist.folder_files(picked)
+        self.playlist_list.clear()
+        for path in files:
+            self._playlist_row(path)
+        if files and self.path.text().strip() not in files:
+            self.path.setText(files[0])
+        self._fit_playlist()
+
     def _remove_files(self) -> None:
+        if self.playlist_folder:  # a folder's list: Remove Folder takes the folder away (its files stay on disk)
+            self.playlist_folder = ""
+            self.playlist_list.clear()
+            self._fit_playlist()
+            return
         for item in self.playlist_list.selectedItems():
             self.playlist_list.takeItem(self.playlist_list.row(item))
         files = self._playlist()
@@ -560,18 +604,35 @@ class MediaDialog(CardDialog):
         self._fit_playlist()
 
     def _fit_playlist(self, *_args) -> None:
-        """The list as tall as its files (up to 6 rows), Shuffle only with two or more."""
-        count = self.playlist_list.count()
-        row = self.playlist_list.sizeHintForRow(0) if count else 28
-        self.playlist_list.setFixedHeight(min(6, max(1, count)) * max(row, 24) + 12)
-        self.playlist_list.setVisible(count > 0)
-        several = count >= 2
-        self.shuffle.setVisible(several)
-        self.shuffle_name.setVisible(several)
-        self.playlist_remove.setEnabled(count > 0)
-        playing = self.path.text().strip()
+        """The list as tall as its files (up to 3 rows, then it scrolls), Shuffle only with two or more."""
         from pathlib import Path
 
+        from PySide6.QtWidgets import QAbstractItemView
+
+        count = self.playlist_list.count()
+        row = self.playlist_list.sizeHintForRow(0) if count else 28
+        self.playlist_list.setFixedHeight(min(3, max(1, count)) * max(row, 24) + 12)
+        self.playlist_list.setVisible(count > 0)
+        several = count >= 2
+        self.shuffle_row.setVisible(several)
+        from_folder = bool(self.playlist_folder)
+        self.playlist_remove.setEnabled(count > 0 or from_folder)
+        self.playlist_remove.setText(tt("Remove Folder") if from_folder else tt("Remove"))
+        self.playlist_list.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop if from_folder
+                                           else QAbstractItemView.DragDropMode.InternalMove)
+        self.playlist_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection if from_folder
+                                            else QAbstractItemView.SelectionMode.ExtendedSelection)
+        if from_folder:
+            folder_name = Path(self.playlist_folder).name or self.playlist_folder
+            self.playlist_note.setText(
+                tr("Plays every sound file in {folder} ({count}), A-Z. Files you put in it later join on their own.")
+                .format(folder=folder_name, count=tr("1 file") if count == 1 else tr("{n} files").format(n=count)))
+            self.playlist_note.setToolTip(self.playlist_folder)
+        else:
+            self.playlist_note.setText(tr("Add more files, or a folder, to play them in turn. Drag to change the "
+                                          "order."))
+            self.playlist_note.setToolTip("")
+        playing = self.path.text().strip()
         from PySide6.QtGui import QColor
 
         for i in range(count):  # the file playing now: bold and green, with a play mark
@@ -590,10 +651,14 @@ class MediaDialog(CardDialog):
         if self.playlist_box is None:
             return {}
         files = self._playlist()
-        if len(files) < 2:
-            return {"playlist": [], "loop_list": True}
+        folder = self.playlist_folder
+        if len(files) < 2 and not folder:
+            return {"playlist": [], "playlist_folder": "", "loop_list": True}
         path = self.path.text().strip()
-        return {"playlist": files, "shuffle": self.shuffle.isChecked(), "loop_list": self.loop.isChecked(),
+        if len(files) < 2:  # a folder with one file or none yet: kept, the file plays (and loops) as it is
+            return {"playlist": [], "playlist_folder": folder, "loop_list": True,
+                    **({"path": files[0]} if files else {})}
+        return {"playlist": [] if folder else files, "playlist_folder": folder, "shuffle": self.shuffle.isChecked(), "loop_list": self.loop.isChecked(),
                 "loop": False, "path": path if path in files else files[0]}
 
     def _show_plays_on(self) -> None:
