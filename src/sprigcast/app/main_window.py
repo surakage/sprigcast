@@ -4547,6 +4547,8 @@ class MainWindow(QMainWindow):
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
             entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
+        # (user 2026-12-19, 0.7) free AI for chat in its own section, beside the Chat Bot rather than inside it
+        entry(tools_menu, "star", tt("AI…")).triggered.connect(lambda: self.open_ai())
         entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
         entry(tools_menu, "speaker", tt("Loudness Meter…")).triggered.connect(lambda: self.open_loudness())
         tools_menu.addSeparator()
@@ -12643,6 +12645,13 @@ class MainWindow(QMainWindow):
         from sprigcast.app.chat_bot_window import open_chat_bot
 
         open_chat_bot(self, page=page)
+
+    def open_ai(self, page: str = "replies") -> None:
+        """Tools → AI (0.7): free AI replies, Chat Summary and Chat Memory (app/ai_window.py on sprigcast/chat_ai.py).
+        Help's "Go There" for docs/help/ai.md opens it too."""
+        from sprigcast.app.ai_window import open_ai
+
+        open_ai(self, page=page)
 
     def open_audio_split(self) -> None:
         """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""
