@@ -20,7 +20,8 @@ PREVIOUS_RESTARTS_S = 3.0  # Previous this far into a file starts it over, as mu
 
 
 FOLDER = "playlist_folder"  # (user 2026-12-19 "play from a folder as well along with adding tracks")
-_folders: dict[str, tuple[int, list[str]]] = {}  # folder -> (its change time, its sound files A-Z)
+FOLDER_LOOK_S = 5.0  # a folder's change time is looked at no more often than this (the list look runs 2/s)
+_folders: dict[str, tuple[float, int, list[str]]] = {}  # folder -> (looked at, its change time, sound files A-Z)
 
 
 def folder(settings: dict[str, Any] | None) -> str:
@@ -28,27 +29,34 @@ def folder(settings: dict[str, Any] | None) -> str:
     return str((settings or {}).get(FOLDER) or "").strip()
 
 
-def folder_files(path: str) -> list[str]:
-    """Every sound file right in this folder, A-Z by name. Read again only when the folder changes (a file added,
-    removed or renamed), so the twice-a-second look costs one stat."""
+def folder_files(path: str, fresh: bool = False) -> list[str]:
+    """Every sound file right in this folder, A-Z by name. The window's thread asks twice a second, so the folder is
+    looked at (one stat) at most every FOLDER_LOOK_S and read again only when it changed (a file added, removed or
+    renamed): a cold disk or network folder can't hold the window. fresh: look now (a folder just picked)."""
+    import time
     from pathlib import Path
 
     from sprigcast.sources.media import AUDIO_EXTS
 
+    now = time.monotonic()
+    kept = _folders.get(path)
+    if kept is not None and not fresh and now - kept[0] < FOLDER_LOOK_S:
+        return kept[2]
     where = Path(path)
     try:
         changed = where.stat().st_mtime_ns
     except OSError:
+        _folders[path] = (now, 0, [])
         return []
-    kept = _folders.get(path)
-    if kept is not None and kept[0] == changed:
-        return kept[1]
+    if kept is not None and kept[1] == changed:
+        _folders[path] = (now, changed, kept[2])
+        return kept[2]
     try:
         files = sorted((str(f) for f in where.iterdir() if f.suffix.lower() in AUDIO_EXTS and f.is_file()),
                        key=lambda f: Path(f).name.lower())
     except OSError:
         files = []
-    _folders[path] = (changed, files)
+    _folders[path] = (now, changed, files)
     return files
 
 

@@ -217,6 +217,8 @@ def test_a_playlist_plays_from_a_folder(tmp_path, monkeypatch):
     (folder / "c.ogg").write_bytes(b"")  # a file put in later joins on its own
     later = time.time_ns() + 2_000_000_000
     os.utime(folder, ns=(later, later))
+    assert len(playlist.tracks(s)) == 2  # looked at again only after FOLDER_LOOK_S (the window's thread asks 2/s)
+    monkeypatch.setattr(playlist, "FOLDER_LOOK_S", 0.0)
     assert playlist.tracks(s)[-1] == str(folder / "c.ogg")
 
     pytest.importorskip("PySide6")

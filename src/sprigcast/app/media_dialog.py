@@ -577,7 +577,7 @@ class MediaDialog(CardDialog):
             return
         picked = str(Path(picked))
         self.playlist_folder = picked
-        files = playlist.folder_files(picked)
+        files = playlist.folder_files(picked, fresh=True)
         self.playlist_list.clear()
         for path in files:
             self._playlist_row(path)
