@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
@@ -143,17 +144,19 @@ def show_samples_setting() -> bool:
     return str(QSettings().value(SAMPLES_KEY, True)).lower() in ("true", "1")
 
 
+_OPEN: weakref.WeakSet = weakref.WeakSet()  # every Preview made, gone with it
+
+
 def set_show_samples(on: bool) -> None:
     """Remember it and redraw every canvas open now."""
-    from PySide6.QtCore import QSettings
-    from PySide6.QtWidgets import QApplication
-
     import shiboken6
+    from PySide6.QtCore import QSettings
 
     QSettings().setValue(SAMPLES_KEY, bool(on))
-    for widget in QApplication.allWidgets():
-        # allWidgets() can hold one whose window is being torn down: touching it crashed (CI, PR 2044)
-        if not isinstance(widget, Preview) or not shiboken6.isValid(widget):
+    # Its own list, not QApplication.allWidgets(): walking every widget made Python wrappers for ones being torn
+    # down and crashed (CI segfault in test_updates.py, 2026-12-19); this is also lighter
+    for widget in list(_OPEN):
+        if not shiboken6.isValid(widget):
             continue
         try:
             if widget.show_samples != bool(on):
@@ -186,6 +189,7 @@ class Preview(QWidget):
 
     def __init__(self, canvas_id: str, title: str, aspect: tuple[int, int], parent: QWidget | None = None):
         super().__init__(parent)
+        _OPEN.add(self)
         self.canvas_id = canvas_id
         self.title = title
         self.subtitle = ""
