@@ -136,9 +136,11 @@ class MediaDialog(CardDialog):
 
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save",
                  only: str | None = None, blooms: list[tuple[str, str]] | None = None, hotkey: str | None = None,
-                 sound_blooms: list[tuple[str, str]] | None = None):
+                 sound_blooms: list[tuple[str, str]] | None = None, on_media=None):
         """sound_blooms: (id, name) of the blooms a sound file's Plays In can pick (collection.bloom_choices()); the
-        same picks as its strip's Plays In (settings "blooms")."""
+        same picks as its strip's Plays In (settings "blooms"). on_media(what) -> MediaSource.info() or None, what one of
+        "toggle", "restart", "stop", "info": a sound file's Play / Pause, Start Over and Stop right here (user
+        2026-12-19: "add the play pause in the settings as well so you can play it from live or pause or stop it")."""
         super().__init__(title, parent, width=490)
         s = {**MediaSource.defaults, **settings}
         # + Add's Audio File and Video File leaves pick only their own kind of file (user, 2026-11-20)
@@ -161,6 +163,11 @@ class MediaDialog(CardDialog):
         row.addWidget(self.file_tile, 1)
         box.addLayout(row)
         self.body.addWidget(where)
+        self.on_media = on_media
+        self.now = None
+        if on_media is not None and (self.only == "sound" or (self.only is None
+                                                             and is_sound_file(str(s.get("path", "") or "")))):
+            self._add_now_playing()
         # Another file in some blooms (a video only: a sound file plays where it's placed).
         self.by_bloom = None
         if blooms and self.only != "sound":
@@ -356,6 +363,79 @@ class MediaDialog(CardDialog):
         del leaf
         self.ends.setEnabled(not self.loop.isChecked())
         self.rows["ends"][0].setEnabled(not self.loop.isChecked())
+
+    # Now Playing: Play / Pause, Start Over, Stop and where it's got, as its strip has them --------------------------
+
+    def _add_now_playing(self) -> None:
+        from PySide6.QtCore import QSize, QTimer
+
+        from sprigcast.app import icons
+
+        now, box = _section(tt("Now Playing"))
+        line = QHBoxLayout()
+        line.setSpacing(10)
+        self.media_buttons: dict[str, QPushButton] = {}
+        for what, icon, tip in (("toggle", "pack:play", "Play"), ("restart", "pack:replay", "Start Over"),
+                                ("stop", "pack:stop", "Stop")):
+            button = QPushButton()
+            button.setFixedSize(34, 34)
+            button.setIconSize(QSize(16, 16))
+            button.setIcon(icons.icon(icon, theme.ACCENT if what == "toggle" else theme.MUTE_ON_INK, 16))
+            button.setStyleSheet(theme.pearl_mute_disc(34))  # the strip's pearls
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoDefault(False)
+            button.setToolTip(tr(tip))
+            button.setAccessibleName(tr(tip))
+            button.clicked.connect(lambda _=False, w=what: self._media(w))
+            line.addWidget(button)
+            self.media_buttons[what] = button
+        self.now = QLabel()
+        self.now.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        line.addWidget(self.now, 1)
+        box.addLayout(line)
+        self.body.addWidget(now)
+        self._play_icon = None
+        self._media("info")
+        self._media_timer = QTimer(self)  # where it's got, twice a second while the settings are open
+        self._media_timer.setInterval(500)
+        self._media_timer.timeout.connect(lambda: self._media("info"))
+        self._media_timer.start()
+
+    def _media(self, what: str) -> None:
+        try:
+            info = self.on_media(what) if self.on_media is not None else None
+        except Exception:  # noqa: BLE001 (gone from the garden while open: nothing to play)
+            info = None
+        self.show_media(info)
+
+    def show_media(self, info: dict | None) -> None:
+        """The buttons and words for what info() said: None, not loaded (not saved yet, or no file)."""
+        if self.now is None:
+            return
+        from sprigcast.app import icons
+        from sprigcast.app.sound_strips import PAUSE_INK, _clock
+
+        state = (info or {}).get("state")
+        playing = state == "playing" and not (info or {}).get("fading_out")
+        icon = ("pack:pause", PAUSE_INK) if playing else ("pack:play", theme.ACCENT)
+        toggle = self.media_buttons["toggle"]
+        if self._play_icon != icon:
+            self._play_icon = icon
+            toggle.setIcon(icons.icon(icon[0], icon[1], 16))
+        toggle.setToolTip(tr("Pause") if playing else tr("Play"))
+        toggle.setAccessibleName(toggle.toolTip())
+        for button in self.media_buttons.values():
+            button.setEnabled(info is not None)
+        self.media_buttons["stop"].setEnabled(info is not None and state != "stopped")
+        if info is None:
+            words = tr("Save first, then play it from here.")
+        else:
+            position, duration = float(info.get("position") or 0.0), float(info.get("duration") or 0.0)
+            where = tr("{at} of {total}", at=_clock(position), total=_clock(duration)) if duration else _clock(position)
+            words = {"playing": tr("Playing · {where}", where=where), "paused": tr("Paused · {where}", where=where),
+                     "ended": tr("Ended")}.get(str(state), tr("Stopped"))
+        if self.now.text() != words:
+            self.now.setText(words)
 
     def _show_plays_on(self) -> None:
         """The Plays In pill's words: Every Bloom, the bloom ticked, or how many."""

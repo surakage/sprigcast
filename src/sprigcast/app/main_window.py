@@ -7045,7 +7045,8 @@ class MainWindow(QMainWindow):
 
             only = config.settings.get("only") or ("sound" if is_sound_file(str(config.settings.get("path", ""))) else None)
             dialog = MediaDialog(config.name, config.settings, self, only=only, hotkey=self._media_key(config.id),
-                                 sound_blooms=self._sound_bloom_choices())
+                                 sound_blooms=self._sound_bloom_choices(),
+                                 on_media=lambda what, sid=config.id: self.media_control(sid, what))
             if not modal(dialog):
                 return
             old_stem = Path(str(config.settings.get("path", "") or "")).stem
@@ -10489,7 +10490,8 @@ class MainWindow(QMainWindow):
 
                 dialog = MediaDialog(config.name, config.settings, self, only=config.settings.get("only"),
                                      blooms=bloom_list(self.collection), hotkey=self._media_key(config.id),
-                                     sound_blooms=self._sound_bloom_choices())
+                                     sound_blooms=self._sound_bloom_choices(),
+                                     on_media=lambda what, sid=config.id: self.media_control(sid, what))
             elif config.kind == "text":
                 from sprigcast.app.text_leaf_dialog import TextLeafDialog
 

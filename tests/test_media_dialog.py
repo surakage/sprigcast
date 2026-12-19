@@ -68,3 +68,38 @@ def test_a_sound_file_picks_its_blooms_and_back_on_air(app):
     d.plays.chip("hand").click()
     assert not d.rows["shown"][1].isVisible() and d.rows["plays_on"][1].isVisible()  # by hand: no Back On Air
     assert "blooms" not in MediaDialog("Music", {"path": "C:/s/lofi.mp3", "blooms": ["soon"]}).values()
+
+
+def test_a_sound_files_settings_play_pause_and_stop_it(app):
+    """User 2026-12-19: "add the play pause in the settings as well so you can play it from live or pause or stop it"."""
+    from sprigcast.app.media_dialog import MediaDialog
+
+    asked = []
+    state = {"state": "stopped", "position": 0.0, "duration": 180.0}
+
+    def on_media(what):
+        asked.append(what)
+        if what == "toggle":
+            state["state"] = "paused" if state["state"] == "playing" else "playing"
+        elif what == "stop":
+            state.update(state="stopped", position=0.0)
+        elif what == "restart":
+            state.update(state="playing", position=0.0)
+        return dict(state)
+
+    d = MediaDialog("Music", {"path": "C:/s/lofi.mp3"}, only="sound", on_media=on_media)
+    assert d.now.text() == "Stopped" and not d.media_buttons["stop"].isEnabled()
+    d.media_buttons["toggle"].click()
+    assert d.now.text() == "Playing · 0:00 of 3:00" and d.media_buttons["toggle"].toolTip() == "Pause"
+    state["position"] = 83.0
+    d.media_buttons["toggle"].click()
+    assert d.now.text() == "Paused · 1:23 of 3:00"
+    d.media_buttons["stop"].click()
+    assert d.now.text() == "Stopped" and asked[-1] == "stop"
+    d.media_buttons["restart"].click()
+    assert asked[-1] == "restart" and d.now.text().startswith("Playing")
+    d._media_timer.stop()
+    none = MediaDialog("Music", {"path": "C:/s/lofi.mp3"}, only="sound", on_media=lambda what: None)
+    assert none.now.text() == "Save first, then play it from here." and not none.media_buttons["toggle"].isEnabled()
+    none._media_timer.stop()
+    assert MediaDialog("Clip", {"path": "C:/v/a.mp4"}, on_media=on_media).now is None  # a video: its own controls
