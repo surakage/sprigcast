@@ -201,10 +201,10 @@ def _check_memory(p: PcProfile) -> str:
 
 
 def _check_graphics(p: PcProfile) -> str:
-    from sprigcast.app.lowend import gpu_names, short_gpu
+    from sprigcast.app.lowend import gpu_names_shown, short_gpu
 
     try:
-        p.extra["gpus"] = gpu_names()
+        p.extra["gpus"] = gpu_names_shown()
     except Exception:
         p.extra["gpus"] = ()
     found = ", ".join(short_gpu(g) for g in p.extra["gpus"]) or "Couldn't tell"

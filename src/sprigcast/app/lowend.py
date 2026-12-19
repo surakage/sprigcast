@@ -101,6 +101,38 @@ def gpu_names() -> tuple[str, ...]:
     return tuple(names)
 
 
+def gpu_names_shown() -> tuple[str, ...]:
+    """The graphics chips by name for Optimize to show, on every system. Windows: gpu_names(). A Mac or Linux:
+    what draws, by OpenGL's own name ("AMD Radeon Pro 555X"), and on a Mac the other chips IOKit lists (read in
+    this process by the engine, never by starting ioreg). It said "Couldn't tell" on a Mac (Maple, build 21)."""
+    if sys.platform == "win32":
+        return gpu_names()
+    names: list[str] = []
+    try:
+        from sprigcast.render import compositor
+
+        renderer = compositor.RENDERER or ""
+    except Exception:  # noqa: BLE001
+        renderer = ""
+    drawing = re.sub(r"\s*(OpenGL Engine|\(0x[0-9a-f]+\))\s*$", "", renderer, flags=re.IGNORECASE).strip()
+    if drawing and not software_drawing(renderer):
+        names.append(drawing.removeprefix("Mesa ").strip())
+    if sys.platform == "darwin":
+        try:
+            from sprigcast.app import doctor
+
+            text = doctor._mac_cards_from_engine()
+            chips = [chip for chip, _pct in doctor.mac_card_loads(text)] if text else []
+        except Exception:  # noqa: BLE001
+            chips = []
+        for chip in chips:
+            family = chip.split()[0].lower()
+            if family in ("graphics", "?") or any(family in n.lower() for n in names):
+                continue  # the one drawing, already named in full
+            names.append(f"{chip} graphics" if chip in ("Intel", "Apple") else chip)
+    return tuple(dict.fromkeys(names))
+
+
 # Drawing done by the CPU: Mesa's llvmpipe/softpipe (a Linux PC or virtual PC with no graphics driver), Chrome's
 # SwiftShader, Windows' basic driver. An Ubuntu virtual PC with 4 CPUs drew the defaults (two canvases, 60 fps) at
 # 22 fps with the CPU at 278% (test build 16, 2026-11-28).

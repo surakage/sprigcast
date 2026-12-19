@@ -39,7 +39,7 @@ from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app import pop_look, theme, tester_report
 from sprigcast.app.card import CardDialog, field_label
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import machine_words, tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -403,13 +403,15 @@ def contents(path: Path) -> list[tuple[str, str]]:
             elif name == "attachments/clip.mp4":
                 rows.append(("Clip", f"Screen clip, {size}"))
             elif name == "summary.txt":
-                rows.append(("summary.txt", "Version, Windows build, what crashed"))
+                # (Maple, Mac build 21) each system's own words: "macOS version", "Mac, GPU, settings"
+                system = {"win32": "Windows build", "darwin": "macOS version"}.get(sys.platform, "Linux version")
+                rows.append(("summary.txt", f"Version, {system}, what crashed"))
             elif name == "about.txt":
-                rows.append(("about.txt", "PC, GPU, settings"))
+                rows.append(("about.txt", machine_words("PC, GPU, settings")))
             elif name == "logs/crash.log":
                 rows.append(("crash.log", f"Last runs, {size}"))
             elif name == "logs/crash dump.txt":
-                rows.append(("Crash dump", "Where it crashed (the dump itself stays on this PC)"))
+                rows.append(("Crash dump", machine_words("Where it crashed (the dump itself stays on this PC)")))
             elif name.startswith("logs/sprigcast "):
                 rows.append(("Log", f"{name.removeprefix('logs/sprigcast ').removesuffix('.log')}, {size}"))
             elif name.startswith("logs/stream "):
