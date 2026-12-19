@@ -156,6 +156,22 @@ def test_regulars_get_a_welcome_back_after_three_streams_in_a_row(sent, live):
     assert len(sent) == 2 and chat_extras.streak_of("twitch:u1") == 1
 
 
+def test_a_bandwidth_test_stream_isnt_a_stream(sent, live, monkeypatch):
+    """(Dew, build 21) a hidden Twitch bandwidth test bumped the stream count: only a stream viewers see counts."""
+    from types import SimpleNamespace
+
+    setup()
+    assert chat_extras.test_only(SimpleNamespace(service="twitch", bandwidth_test=True))
+    assert not chat_extras.test_only(SimpleNamespace(service="twitch", bandwidth_test=False))
+    monkeypatch.setattr(chat_extras, "live_places", lambda: set())  # only the test stream is going
+    live["stream"] = 1.0
+    assert not chat_bot._new_stream_check() and not chat_bot._viewers_live()
+    chat_bot._welcome_back(msg("hi"))
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch"})  # a real place joined
+    assert chat_bot._new_stream_check() and chat_bot._viewers_live()
+    assert sent == []
+
+
 def test_raffle_draws_from_every_place_and_quotes_add_up(sent, monkeypatch):
     added = chat_bot.add_presets(chat_bot.defaults(), ["join", "raffle", "quote", "addquote"])[0]
     for command in added["commands"]:
