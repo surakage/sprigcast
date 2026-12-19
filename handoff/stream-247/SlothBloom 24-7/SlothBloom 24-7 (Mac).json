@@ -1,0 +1,948 @@
+{
+  "version": 2,
+  "canvases": [
+    {
+      "id": "horizontal",
+      "width": 1280,
+      "height": 720,
+      "fps": 30,
+      "enabled": true,
+      "output_short_side": null,
+      "downscale": "bicubic"
+    },
+    {
+      "id": "vertical",
+      "width": 1080,
+      "height": 1920,
+      "fps": 60,
+      "enabled": false,
+      "output_short_side": null,
+      "downscale": "bicubic"
+    }
+  ],
+  "sources": [
+    {
+      "id": "part-src-1",
+      "kind": "scene",
+      "name": "Lofi Garden",
+      "settings": {
+        "scene": "part-1"
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "image-1",
+      "kind": "image",
+      "name": "Garden background",
+      "settings": {
+        "path": "/Users/surakage/Documents/SprigCast/SlothBloom 24-7/background.png"
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "slideshow-1",
+      "kind": "slideshow",
+      "name": "SprigCast slides",
+      "settings": {
+        "folder": "/Users/surakage/Documents/SprigCast/SlothBloom 24-7/slides",
+        "seconds": 12.0,
+        "shuffle": false,
+        "loop": true,
+        "width": 560,
+        "height": 340
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "audio-visualizer-1",
+      "kind": "audio_visualizer",
+      "name": "Visualizer",
+      "settings": {
+        "sound": "mix",
+        "style": "bars",
+        "color": "#4fd88f",
+        "peak_color": "#bff3d6",
+        "bars": 40,
+        "smoothing": 0.6,
+        "mirror": true,
+        "sensitivity": 1.0,
+        "card_w": 1280.0
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "part-src-2",
+      "kind": "scene",
+      "name": "Visualizer",
+      "settings": {
+        "scene": "part-2",
+        "hug": [
+          318,
+          366,
+          318,
+          149
+        ]
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "ticker-1",
+      "kind": "ticker",
+      "name": "Commands ticker",
+      "settings": {
+        "messages": "Welcome to the SlothBloom Lofi Garden: chill beats around the clock\nChat to walk: !jump  !wave  !dance  !sleep  !walker\nPoints games: !points  !slots  !roulette  !coinflip  !duel @name  !pot\nThis stream is made with SprigCast, free for Windows, Mac and Linux: sprigcast.slothbloom.com\nMusic made for SlothBloom",
+        "label": "Garden",
+        "speed": 4,
+        "bar_height": 56,
+        "separator": "dot",
+        "text_color": "#f2f7f3",
+        "card_color": "#151c19e8",
+        "accent_color": "#4fd88f",
+        "font": "",
+        "text_scale": 100,
+        "corners": "round",
+        "show_label": true,
+        "custom_look": "",
+        "card_w": 1920.0
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "part-src-3",
+      "kind": "scene",
+      "name": "Commands ticker",
+      "settings": {
+        "scene": "part-3",
+        "hug": [
+          0,
+          680,
+          0,
+          0
+        ]
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "local-time-1",
+      "kind": "local_time",
+      "name": "Garden clock",
+      "settings": {
+        "show_date": true,
+        "hour_24": false,
+        "seconds": false,
+        "time_zone": false,
+        "text_color": "#f2f7f3",
+        "card_color": "#151c19e0",
+        "accent_color": "#4fd88f",
+        "font": "",
+        "text_scale": 100,
+        "corners": "leaf",
+        "custom_look": "",
+        "card_w": 501.0
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "part-src-4",
+      "kind": "scene",
+      "name": "Garden clock",
+      "settings": {
+        "scene": "part-4",
+        "hug": [
+          1023,
+          23,
+          23,
+          591
+        ]
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "emote-wall-1",
+      "kind": "emote_wall",
+      "name": "Emote wall",
+      "settings": {
+        "per_message": 10,
+        "on_screen": 50,
+        "show_for": 10,
+        "size": 100,
+        "speed": 6,
+        "animate": true,
+        "movement": "random",
+        "platform_twitch": true,
+        "platform_youtube": true,
+        "platform_kick": true,
+        "plain_emoji": true
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "part-src-5",
+      "kind": "scene",
+      "name": "Emote wall",
+      "settings": {
+        "scene": "part-5"
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "chat-walkers-1",
+      "kind": "chat_walkers",
+      "name": "Chat Walkers",
+      "settings": {
+        "most_walkers": 25,
+        "idle_minutes": 10,
+        "size": 100,
+        "bubbles": true,
+        "names": true,
+        "command": "walker",
+        "only_caught": true,
+        "duels": true,
+        "chat_replies": true,
+        "royale": false,
+        "duel_max_stake": 100,
+        "royale_join_s": 60,
+        "win_bonus": 50,
+        "bubble_letters": 40,
+        "hide_bots": true,
+        "hidden_accounts": "",
+        "text_color": "#f2f7f3",
+        "card_color": "#151c19e0",
+        "extension_code": ""
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "part-src-6",
+      "kind": "scene",
+      "name": "Chat Walkers",
+      "settings": {
+        "scene": "part-6"
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene-1",
+      "name": "Lofi Garden",
+      "canvas": "horizontal",
+      "kind": "show",
+      "linked_to": null,
+      "shape_of": null,
+      "folder": null,
+      "states": [],
+      "state": null,
+      "overlay": true,
+      "items": [
+        {
+          "source": "part-src-1",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "part-src-2",
+          "x": 690.0,
+          "y": 495.0,
+          "scale": 0.85,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            318,
+            366,
+            318,
+            149
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "part-src-3",
+          "x": 0.0,
+          "y": 680.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            680,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "part-src-4",
+          "x": 1023.0,
+          "y": 23.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            1023,
+            23,
+            23,
+            591
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "part-src-5",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "part-src-6",
+          "x": 0.0,
+          "y": -38.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "part-1",
+      "name": "Lofi Garden",
+      "canvas": "horizontal",
+      "kind": "part",
+      "linked_to": null,
+      "shape_of": null,
+      "folder": "folder-1",
+      "states": [],
+      "state": null,
+      "overlay": true,
+      "items": [
+        {
+          "source": "image-1",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "slideshow-1",
+          "x": 690.0,
+          "y": 150.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "part-2",
+      "name": "Visualizer",
+      "canvas": "horizontal",
+      "kind": "part",
+      "linked_to": null,
+      "shape_of": null,
+      "folder": "folder-2",
+      "states": [],
+      "state": null,
+      "overlay": true,
+      "items": [
+        {
+          "source": "audio-visualizer-1",
+          "x": 320.0,
+          "y": 368.79999999999995,
+          "scale": 0.5,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "part-3",
+      "name": "Commands ticker",
+      "canvas": "horizontal",
+      "kind": "part",
+      "linked_to": null,
+      "shape_of": null,
+      "folder": "folder-2",
+      "states": [],
+      "state": null,
+      "overlay": true,
+      "items": [
+        {
+          "source": "ticker-1",
+          "x": 0.0,
+          "y": 682.6666666666666,
+          "scale": 0.6666666666666666,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "part-4",
+      "name": "Garden clock",
+      "canvas": "horizontal",
+      "kind": "part",
+      "linked_to": null,
+      "shape_of": null,
+      "folder": "folder-2",
+      "states": [],
+      "state": null,
+      "overlay": true,
+      "items": [
+        {
+          "source": "local-time-1",
+          "x": 1025.250909090909,
+          "y": 25.200000000000003,
+          "scale": 0.45818181818181825,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "part-5",
+      "name": "Emote wall",
+      "canvas": "horizontal",
+      "kind": "part",
+      "linked_to": null,
+      "shape_of": null,
+      "folder": "folder-2",
+      "states": [],
+      "state": null,
+      "overlay": true,
+      "items": [
+        {
+          "source": "emote-wall-1",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 0.6666666666666666,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        }
+      ]
+    },
+    {
+      "id": "part-6",
+      "name": "Chat Walkers",
+      "canvas": "horizontal",
+      "kind": "part",
+      "linked_to": null,
+      "shape_of": null,
+      "folder": "folder-2",
+      "states": [],
+      "state": null,
+      "overlay": true,
+      "items": [
+        {
+          "source": "chat-walkers-1",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 0.6666666666666666,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        }
+      ]
+    }
+  ],
+  "folders": [
+    {
+      "id": "folder-1",
+      "name": "Nested Scenes",
+      "canvas": "horizontal",
+      "colour": "#3ddc84",
+      "collapsed": false,
+      "live": false,
+      "holds": "part"
+    },
+    {
+      "id": "folder-2",
+      "name": "Plugins",
+      "canvas": "horizontal",
+      "colour": "#4cc9f0",
+      "collapsed": false,
+      "live": false,
+      "holds": "part"
+    }
+  ],
+  "active_scenes": {
+    "horizontal": "scene-1"
+  },
+  "outputs": [
+    {
+      "id": "out-twitch",
+      "type": "stream",
+      "service": "twitch",
+      "account": "",
+      "canvas": "horizontal",
+      "bitrate_kbps": 6000,
+      "key_ref": "sprigcast/twitch",
+      "server": "",
+      "enabled": true,
+      "size": null,
+      "fps": null,
+      "bandwidth_test": false,
+      "twitch_account": false,
+      "enhanced": false,
+      "enhanced_vertical": false,
+      "enhanced_max_tracks": 0,
+      "enhanced_max_kbps": 0,
+      "ignore_recommendations": false,
+      "auto_bitrate": true,
+      "audio": "stream",
+      "optimize_cut": null
+    },
+    {
+      "id": "out-tiktok",
+      "type": "stream",
+      "service": "tiktok",
+      "account": "",
+      "canvas": "vertical",
+      "bitrate_kbps": 4500,
+      "key_ref": "sprigcast/tiktok",
+      "server": "",
+      "enabled": false,
+      "size": null,
+      "fps": null,
+      "bandwidth_test": false,
+      "twitch_account": false,
+      "enhanced": false,
+      "enhanced_vertical": false,
+      "enhanced_max_tracks": 0,
+      "enhanced_max_kbps": 0,
+      "ignore_recommendations": false,
+      "auto_bitrate": true,
+      "audio": "stream",
+      "optimize_cut": null
+    }
+  ],
+  "recording": {
+    "folder": "",
+    "canvases": [
+      "horizontal",
+      "vertical"
+    ],
+    "bitrate_kbps": 12000,
+    "container": "mkv",
+    "replay_seconds": 30,
+    "clips_folder": "",
+    "clip_shapes": "both",
+    "clips_on_start": false,
+    "clips_idle_minutes": 15,
+    "keep_screenshots": 0,
+    "keep_clips": 0,
+    "voice_track": true,
+    "audio_tracks": [
+      1,
+      3
+    ],
+    "clip_tracks": [
+      0
+    ],
+    "source_record": false,
+    "source_record_hide": [],
+    "short_side": null,
+    "same_as_stream": true,
+    "record_when_live": false,
+    "sound_only": "off",
+    "mic_files": false,
+    "split_minutes": 0,
+    "split_gb": 0.0,
+    "encoder": {
+      "encoder": "auto",
+      "x264_preset": "veryfast",
+      "x264_tune": "",
+      "rate_control": "vbr",
+      "cq_level": 20,
+      "keyint_sec": 2,
+      "preset": "p5",
+      "tuning": "hq",
+      "multipass": "disabled",
+      "profile": "high",
+      "lookahead": false,
+      "adaptive_quant": true,
+      "steady_bitrate": true,
+      "b_frames": 0,
+      "audio_kbps": 192
+    }
+  },
+  "stream_encoder": {
+    "encoder": "auto",
+    "x264_preset": "veryfast",
+    "x264_tune": "",
+    "rate_control": "cbr",
+    "cq_level": 20,
+    "keyint_sec": 2,
+    "preset": "p5",
+    "tuning": "hq",
+    "multipass": "disabled",
+    "profile": "high",
+    "lookahead": false,
+    "adaptive_quant": true,
+    "steady_bitrate": true,
+    "b_frames": 0,
+    "audio_kbps": 160
+  },
+  "transition": {
+    "kind": "fade",
+    "duration_ms": 300,
+    "direction": "left",
+    "softness": 0.15,
+    "wipe_image": "",
+    "easing": "smooth",
+    "unmatched": "fade",
+    "stinger": {
+      "path": "",
+      "vertical_path": "",
+      "cut_ms": 500,
+      "matte": "none",
+      "matte_only": false,
+      "volume_db": 0.0,
+      "muted": false
+    }
+  },
+  "transition_rules": [],
+  "audio": {
+    "ducking": false,
+    "duck_amount_db": -14.0,
+    "duck_threshold_db": -38.0,
+    "duck_attack_ms": 250.0,
+    "duck_release_ms": 900.0,
+    "duck_hold_ms": 400.0,
+    "track_names": [
+      "Track 1",
+      "Track 2",
+      "Track 3",
+      "Track 4",
+      "Track 5"
+    ],
+    "sound_types": [
+      {
+        "name": "Game",
+        "color": "blue"
+      },
+      {
+        "name": "Music",
+        "color": "violet"
+      },
+      {
+        "name": "Other",
+        "color": "gray"
+      },
+      {
+        "name": "Plugins",
+        "color": "brown"
+      },
+      {
+        "name": "SFX",
+        "color": "yellow"
+      },
+      {
+        "name": "TTS",
+        "color": "orange"
+      },
+      {
+        "name": "Voice",
+        "color": "green"
+      },
+      {
+        "name": "Web Pages",
+        "color": "teal"
+      }
+    ],
+    "plugins_type_added": true,
+    "split_off": [],
+    "split_blank": true,
+    "split_on": true,
+    "web_pages_named": true,
+    "global_devices": true,
+    "global_sources": null,
+    "monitor_device": "",
+    "windows_ducking_off": true,
+    "push_mode": "off",
+    "push_key": "",
+    "push_release_ms": 250
+  },
+  "hotkeys": {},
+  "overlay": null
+}
