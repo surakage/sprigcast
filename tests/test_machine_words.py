@@ -76,3 +76,12 @@ def test_the_log_file_says_this_systems_word(on):
     on("win32")
     record = logging.LogRecord("sprigcast.x", logging.INFO, __file__, 1, "the PC carries up to 720p60", (), None)
     assert _Formatter(FORMAT).format(record).endswith("the PC carries up to 720p60")
+
+
+def test_pc_alone_is_a_word_not_a_heading(on):
+    """(Lichen, Ubuntu build 21) Stream Doctor's "PC" chip read "COMPUTER"."""
+    on("linux")
+    assert lang.machine_words("PC") == "Computer"
+    assert lang.machine_words("YOUR PC CAN GROW TO") == "YOUR COMPUTER CAN GROW TO"
+    on("darwin")
+    assert lang.machine_words("PC") == "Mac"

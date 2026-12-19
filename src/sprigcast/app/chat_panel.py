@@ -1028,6 +1028,46 @@ def save_names(names: dict[str, str]) -> None:
     QSettings().remove(OLD_CHANNEL)
 
 
+
+def _scrolls(page: QWidget, buttons) -> QWidget:
+    """(Lichen, Ubuntu build 21: Paste a Link's help drawn over its box and cut by Cancel/Use in a short chat
+    panel) a form's words keep their own height and scroll when the panel is shorter, so nothing overlaps; its
+    Cancel / Use row stays in sight right under them. With room, the form sits in the middle as before."""
+    from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy
+
+    class _Holder(QWidget):
+        """Caps the words' scroll area at the words' own height for this width, so with room there is no
+        scroll bar and the words sit together; shorter than that, they scroll and the buttons stay put."""
+
+        def resizeEvent(self, event) -> None:
+            lay = page.layout()
+            width = max(1, self.width())
+            whole = lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+            scroll.setMaximumHeight(max(whole, lay.totalMinimumSize().height()) + 2)
+            super().resizeEvent(event)
+
+    page.setObjectName("chatForm")
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    scroll.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget#qt_scrollarea_viewport,"
+                         " #chatForm { background: transparent; }" + theme.SCROLL_BARS)
+    scroll.setWidget(page)
+    holder = _Holder()
+    holder.setObjectName("chatFormHolder")
+    holder.setStyleSheet("#chatFormHolder { background: transparent; }")
+    box = QVBoxLayout(holder)
+    box.setContentsMargins(0, 0, 0, 8)
+    box.setSpacing(6)
+    box.addStretch(1)
+    box.addWidget(scroll, 100)
+    buttons.setContentsMargins(8, 0, 8, 0)
+    box.addLayout(buttons)
+    box.addStretch(2)
+    return holder
+
 class ChatPanel(QWidget):
     """The Chat panel's body. Nothing connects or loads until the panel is first shown (activate)."""
 
@@ -1716,7 +1756,6 @@ class ChatPanel(QWidget):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(10)
-        layout.addStretch(1)
         label = QLabel(tr("Chat link"))
         label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600")
         layout.addWidget(label)
@@ -1729,16 +1768,13 @@ class ChatPanel(QWidget):
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(hint)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Use", GO_STYLE, self._use_link)))
-        layout.addStretch(2)
-        return page
+        return _scrolls(page, self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Use", GO_STYLE, self._use_link)))
 
     def _names_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(10)
-        layout.addStretch(1)
         label = QLabel(tr("Chat from"))
         label.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600")
         layout.addWidget(label)
@@ -1768,9 +1804,7 @@ class ChatPanel(QWidget):
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {theme.MUTED}")
         layout.addWidget(hint)
-        layout.addLayout(self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Use", GO_STYLE, self._use_names)))
-        layout.addStretch(2)
-        return page
+        return _scrolls(page, self._buttons(("Cancel", CHIP_STYLE, self.refresh), ("Use", GO_STYLE, self._use_names)))
 
     # Choosing a source --------------------------------------------------------------------
 
