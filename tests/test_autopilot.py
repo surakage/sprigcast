@@ -197,3 +197,12 @@ def test_a_frozen_pc_holds_the_bitrate_for_a_while(monkeypatch):
     assert pacing.stalled_within(15.0, 1000.0, now=now + 13) is False  # 16 s after: the upload's again
     pacing.note_stall(400.0, at=now)
     assert not pacing.stalled_within(15.0, 1000.0, now=now)  # a short wait isn't a frozen PC
+
+
+def test_a_step_down_says_what_it_went_by():
+    from sprigcast.output.autopilot import why_lowered
+
+    owner = type("O", (), {})()
+    owner._cpu_last = 0.95
+    assert why_lowered(owner, 0.24).startswith("sending 24%") and "CPU 95%" in why_lowered(owner, 0.24)
+    assert "not judged" in why_lowered(owner, None)

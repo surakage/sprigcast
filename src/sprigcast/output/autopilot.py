@@ -76,7 +76,20 @@ class CpuWatch:
 def pc_busy(owner) -> bool:
     """The PC was BUSY_CPU busy since this owner's (a stream's, a shared encoder's) last look."""
     cpu = owner.__dict__.setdefault("_cpu_watch", CpuWatch()).share()
+    owner.__dict__["_cpu_last"] = cpu
     return cpu is not None and cpu >= BUSY_CPU
+
+
+def why_lowered(owner, sending: float | None) -> str:
+    """The readings a step down went by, for its log line: "sending 24%, PC CPU 95%". Mike, build 21: 20 steps
+    down on a 2-core PC near 95% CPU, with nothing in the log to tell the upload from the PC."""
+    cpu = owner.__dict__.get("_cpu_last")
+    parts = [f"sending {sending:.0%}" if sending is not None else "sending not judged (the PC wasn't busy)"]
+    if cpu is not None:
+        from sprigcast.core.systems import MACHINE
+
+        parts.append(f"{MACHINE} CPU {cpu:.0%}")
+    return ", ".join(parts)
 
 
 def sending_share(owner, now: float, mux_seconds: float, busy: bool, key: str = "") -> float | None:

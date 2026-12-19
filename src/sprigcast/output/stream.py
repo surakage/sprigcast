@@ -628,7 +628,10 @@ class Streamer(LiveClock, Recorder):
         self._autopilot_at = now
         kbps = self.autopilot.update(now, backlog, sending)
         if kbps is not None:
-            log.info("stream %s: auto-pilot bitrate %d kbps", self.name, kbps)
+            from sprigcast.output.autopilot import why_lowered
+
+            why = f" (behind {backlog:.2f} s; {why_lowered(self, sending)})" if kbps < self._want_kbps else ""
+            log.info("stream %s: auto-pilot bitrate %d kbps%s", self.name, kbps, why)
             self._want_kbps = kbps
 
     def _write_video(self, container, stream, frame, pts: int | None = None) -> None:
