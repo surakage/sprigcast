@@ -1321,7 +1321,7 @@ def test_previews_eased_by_the_engine_are_said_plainly(monkeypatch, caplog):
         seen.append(bridge.preview_cap_fps)
     assert seen == [0, 15, 15, 0]
     said = [r.getMessage() for r in caplog.records if "previews eased" in r.getMessage() or "full speed" in r.getMessage()]
-    assert said == ["native engine: previews eased to 15 pictures a second to protect the stream",
+    assert said == ["native engine: previews eased to 15 pictures a second to keep the canvas frames on time",
                     "native engine: previews back to full speed"]  # once each way, not every second
 
 

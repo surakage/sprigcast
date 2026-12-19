@@ -23,6 +23,18 @@ void name_thread(const wchar_t *name);
 void sound_thread_priority();
 void sender_thread_priority();  // a stream's sender: above normal, so a busy PC doesn't look like a slow network
 
+// This machine as the log names it to its owner: "PC" on Windows, "Mac" on a Mac, "computer" on Linux (as
+// sprigcast.core.systems.MACHINE).
+inline const char *machine_word() {
+#if defined(_WIN32)
+    return "PC";
+#elif defined(__APPLE__)
+    return "Mac";
+#else
+    return "computer";
+#endif
+}
+
 // A writer's way in for sound from the mixer (sc_mixer_tap_writer): (track, interleaved stereo, frames) -> what
 // sc_writer_audio answers. Keeps the writer's encoder alive by itself, so a writer closed first is only refused.
 // *tracks: the writer's sound tracks.

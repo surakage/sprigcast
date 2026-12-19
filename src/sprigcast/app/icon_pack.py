@@ -87,6 +87,9 @@ PATHS = {
     # (user 2026-12-04: Record and Pause as icons alone) two bars: pause; a triangle: carry on
     'pause': '<rect S_ x="6.5" y="5" width="4" height="14" rx="1.4"/><rect S_ x="13.5" y="5" width="4" height="14" rx="1.4"/>',
     'play': '<path S_ d="M8 5.2v13.6c0 .8.9 1.3 1.6.8l10-6.8c.6-.4.6-1.2 0-1.6l-10-6.8C8.9 3.9 8 4.4 8 5.2z"/>',
+    'stop': '<rect S_ x="6" y="6" width="12" height="12" rx="2"/>',
+    'next': '<path S_ d="M5.5 6.2v11.6c0 .7.8 1.1 1.4.7l8-5.8c.5-.4.5-1.1 0-1.4l-8-5.8c-.6-.4-1.4 0-1.4.7z"/><rect S_ x="16.2" y="5.5" width="2.6" height="13" rx="1"/>',
+    'previous': '<path S_ d="M18.5 6.2v11.6c0 .7-.8 1.1-1.4.7l-8-5.8c-.5-.4-.5-1.1 0-1.4l8-5.8c.6-.4 1.4 0 1.4.7z"/><rect S_ x="5.2" y="5.5" width="2.6" height="13" rx="1"/>',
 }
 
 # The tile colours (top, bottom, edge and lines), as in the mockups.

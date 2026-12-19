@@ -414,7 +414,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      ("loop", "boolean", "loops"),
                      ("state", "string", "playing, paused, stopped, ended, or unloaded (its bloom hasn't been on "
                       "screen yet)"), ("position", "number", "seconds in (when loaded)"),
-                     ("duration", "number", "seconds long (when loaded)"), ("video", "boolean", "has pictures")],
+                     ("duration", "number", "seconds long (when loaded)"), ("video", "boolean", "has pictures"),
+                     ("playlist", "array", "a sound file's playlist: its files in order (only when it has one)"),
+                     ("shuffle", "boolean", "the playlist plays in a mixed order (only with a playlist)"),
+                     ("track", "string", "the playlist's file now, as \"Name (2 of 5)\" (loaded, with a playlist)"),
+                     ("tracks", "number", "how many files the playlist has (loaded, with a playlist)")],
     "paths.list": [("path", "string", "the one in use"), ("paths", "array", "every path's name")],
     "places.list": [("places", "array", "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, "
                      "fps}, plus enhanced and bandwidth_test where the service has them")],
@@ -481,8 +485,9 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "sounds.list": [("sounds", "array", "{id, name, kind, muted, volumeDb, balance, monitor, vodSafe, musicMode, type}"),
                     ("ducking", "boolean", "Ducking is on"),
                     ("soundTypes", "array", "your Sound types in order: {name, color}")],
-    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, places, group?, asks?}"),
-                     ("timers", "array", "{id, name, everyMin, on, places}"), ("timersPaused", "boolean", "timed messages paused"),
+    "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, places, group?, asks?, refused?}"),
+                     ("timers", "array", "{id, name, everyMin, on, places, refused?} (refused: {place: why} for a line "
+                      "a place turned down last time)"), ("timersPaused", "boolean", "timed messages paused"),
                      ("automod", "object", "{on}")],
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],

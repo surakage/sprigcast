@@ -302,6 +302,22 @@ def measured_sizes(event) -> dict[str, tuple[int, int]]:
     return {sid: size for sid, size in event.sizes.items() if sid not in unmeasured}
 
 
+def sample_sizes(samples: dict[str, tuple], unmeasured) -> dict[str, tuple[int, int]]:
+    """The box of each plugin that hasn't drawn its card yet, from its sample picture (in box units): its start
+    size is only a stand-in. Leaves that have drawn keep the engine's size; a sample that isn't a picture is skipped."""
+    from sprigcast.core import painted
+
+    out: dict[str, tuple[int, int]] = {}
+    for sid in unmeasured:
+        picture = samples.get(sid, (None, ""))[0]
+        if picture is None or not hasattr(picture, "isNull") or picture.isNull():
+            continue
+        box = painted.box_of(picture) or (picture.width(), picture.height())
+        if box[0] > 0 and box[1] > 0:
+            out[sid] = (int(box[0]), int(box[1]))
+    return out
+
+
 def _has_sample(collection, source_id: str) -> bool:
     """Whether a leaf's kind paints a sample of its own (a plugin's), not the plain stand-in."""
     source = next((s for s in collection.sources if s.id == source_id), None)
@@ -594,6 +610,8 @@ def close_reason(user: bool, app=None) -> str:
     own close (×, Alt+F4, the tray's Quit). StreamBridge 2026-11-20 couldn't tell a deliberate close from a crash."""
     if app is not None and app.property("sprigcast_restart"):
         return "SprigCast restarts (Settings' Restart now)"
+    if app is not None and app.property("sprigcast_update"):
+        return "SprigCast closes to install its update (Update now)"
     if app is not None and app.property("sprigcast_signal"):
         return f"the system asked it to close ({app.property('sprigcast_signal')}: signing out, shutting down or kill)"
     if app is not None and app.property("sprigcast_session_end"):
@@ -921,6 +939,10 @@ class MainWindow(QMainWindow):
                                         self._edit_sound_type, self._set_sound_name,
                                         lambda sid: self._open_filters(sid, "audio"), self._open_build_sound)
         self.sound_strips.on_media = self.media_control  # sound files' Play / Pause, time left, Start Over
+        from sprigcast.app.playlists import Playlists
+
+        self.playlists = Playlists(self)  # a sound file's playlist: the next file when one ends, Next / Previous
+        QTimer.singleShot(0, self.playlists, self.playlists.watch)  # the garden it opened with
         self.build_stage.below_card.addWidget(self.sound_strips)
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
@@ -1051,6 +1073,7 @@ class MainWindow(QMainWindow):
 
             QTimer.singleShot(3500, lambda: mac_move.offer(self))
         QTimer.singleShot(3000, self._needed_plugins_note)  # leaves waiting on a plugin this PC hasn't added
+        QTimer.singleShot(4000, self._ready_live_cheer)  # "You're live!" built before Go Live (Mike b19: 723 ms there)
         from sprigcast.app import features
 
         if self.collection.recording.clips_on_start and features.on("clips"):  # once the renderer has frames
@@ -3403,6 +3426,7 @@ class MainWindow(QMainWindow):
         self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
         self.live_side.sound.on_rename = self._rename_sound
         self.live_side.sound.on_apps = self._change_sound_source
+        self.live_side.sound.file_parts_for = self._sound_file_parts
         self.live_side.sound.devices = self._sound_devices
         self.live_side.sound.on_device = self._set_sound_device
         self.live_side.on_health = lambda: self._open_health()
@@ -4824,7 +4848,8 @@ class MainWindow(QMainWindow):
         self._check_busy_pc()
         from sprigcast.core import pacing
 
-        pacing.hold_working_set(self.streaming is not None or self.recording is not None)  # low-memory PCs only
+        pacing.SHOW_ON = self.streaming is not None or self.recording is not None
+        pacing.hold_working_set(pacing.SHOW_ON)  # low-memory PCs only
 
     def _undrawn_share(self) -> float:
         """The share of the stream's frames the engine left undrawn since the last look (0 to 1)."""
@@ -4928,10 +4953,10 @@ class MainWindow(QMainWindow):
                 mine = busy_pc._own_family(os.getpid(), {p.pid: p.parent for p in processes.snapshot()})
             except OSError:
                 mine = {os.getpid()}
-            if pid in mine or name.lower().removesuffix(".exe") in busy_pc.WINDOWS_PARTS \
+            if pid in mine or busy_pc.system_part(name) \
                     or name.lower() in busy_pc.IGNORE:
                 log.info("graphics card: %d frames missed in %d reads while %s used it (%s, not named)", frames,
-                         reads, name, "SprigCast's own" if pid in mine else "Windows' own")
+                         reads, name, "SprigCast's own" if pid in mine else "the system's own")
                 watch.let_off(pid)
                 return
             speech = busy_pc.runs_speech_on_card(pid)
@@ -5171,6 +5196,14 @@ class MainWindow(QMainWindow):
                 turned = self._turn_phone_screens(event.sizes, event.statuses) | self._turn_phone_cameras()
                 turned = self._follow_hdr() or turned
                 card_sizes = measured_sizes(event)  # not a card's start width before it first drew
+                samples = self._idle_samples()
+                # (user 2026-12-19 "the border does not actually cover the leaf properly") a card that hasn't drawn yet
+                # reports a start width (Ad Break 560) while its sample, and the card itself, are wider (638): its box,
+                # its sprig's crop and its selection follow the sample until the real card has drawn
+                drawn_sizes = sample_sizes(samples, getattr(event, "unmeasured", frozenset()))
+                # ...for the box and selection only: never to move or save its places. A sample isn't the card (its
+                # words differ), so places laid out for it moved again once the real card drew, and were saved there
+                # (Maple, Mac build 21: Hydration 216 -> 94, Streamer Punishments 0 -> 191 on first opening T Plugins)
                 moved, touched = self.collection.keep_cards_put(card_sizes)  # a clock card's box grew or shrank
                 # a plugin card's crop follows its card (#1308; lost when V1 joined main, so boxes kept an old card's
                 # size: user 2026-12-08 "why is the outline longer than the actual overlay")
@@ -5180,9 +5213,9 @@ class MainWindow(QMainWindow):
                     self._changed()  # its places moved so the card stays put
                 elif touched:
                     self._settings_changed(touched)  # only the width it's laid out for: the light way
-                samples = self._idle_samples()
+                shown_sizes = {**self.source_sizes, **drawn_sizes} if drawn_sizes else self.source_sizes
                 for preview in [*self.previews.values(), self.part_preview]:
-                    preview.sizes, preview.statuses = self.source_sizes, self.source_statuses
+                    preview.sizes, preview.statuses = shown_sizes, self.source_statuses
                     preview.samples = samples
                     preview.idle_ids = self.source_idle
                     # (the sprig editor's preview is "part:<id>": its sprigs are drawn in the layout for the canvas
@@ -5411,6 +5444,9 @@ class MainWindow(QMainWindow):
             self._sync_phones()
             self._tidy_guests()
             self._tidy_screen_recording()
+            playlists = getattr(self, "playlists", None)
+            if playlists is not None:
+                playlists.watch()
         if not save:  # mid-drag: at most one copy per frame, the newest (copying on every mouse move lagged)
             timer = getattr(self, "_drag_send", None)
             if timer is None:
@@ -7018,7 +7054,9 @@ class MainWindow(QMainWindow):
             from sprigcast.app.media_dialog import MediaDialog
 
             only = config.settings.get("only") or ("sound" if is_sound_file(str(config.settings.get("path", ""))) else None)
-            dialog = MediaDialog(config.name, config.settings, self, only=only, hotkey=self._media_key(config.id))
+            dialog = MediaDialog(config.name, config.settings, self, only=only, hotkey=self._media_key(config.id),
+                                 sound_blooms=self._sound_bloom_choices(),
+                                 on_media=lambda what, sid=config.id: self.media_control(sid, what))
             if not modal(dialog):
                 return
             old_stem = Path(str(config.settings.get("path", "") or "")).stem
@@ -7937,15 +7975,52 @@ class MainWindow(QMainWindow):
         if config is None or getattr(self, "_sound_pop", None) is not None:
             return
         self._open_build_sound(source_id)
+        parts, on_file = self._sound_file_parts(source_id) or (None, None)
         self._sound_pop = SoundPop(self._sound_item(config), self._build_tune_changed,
                                    lambda sid: self._open_filters(sid, "audio"), self._rename_sound, self,
                                    self._change_sound_source, on_blooms=self._plays_in_popup,
                                    devices=self._sound_devices, on_device=self._set_sound_device,
-                                   plays_in=lambda: self._sound_plays_in(source_id))
+                                   plays_in=lambda: self._sound_plays_in(source_id), file_parts=parts,
+                                   on_file=on_file)
         try:
             modal(self._sound_pop)
         finally:
             self._sound_pop = None
+        self._refresh_audio_soon()
+
+    def _is_sound_file(self, config) -> bool:
+        """A media leaf that is a sound file (picked as one, or its file is one)."""
+        if config is None or config.kind != "media":
+            return False
+        path = str(config.settings.get("path", "") or "")
+        return is_sound_file(path) if path else config.settings.get("only") == "sound"
+
+    def _sound_file_parts(self, source_id: str):
+        """A sound file's File & Playback parts for its one settings window (user 2026-12-19: "it should not have
+        two separate settings, combine both settings"), and what keeps their changes; None for other sounds."""
+        config = self.collection.source(source_id)
+        if not self._is_sound_file(config):
+            return None
+        from sprigcast.app.media_dialog import MediaDialog
+
+        parts = MediaDialog(config.name, config.settings, self, only="sound", hotkey=self._media_key(config.id),
+                            sound_blooms=self._sound_bloom_choices(),
+                            on_media=lambda what, sid=config.id: self.media_control(sid, what))
+        return parts, self._keep_sound_file
+
+    def _keep_sound_file(self, source_id: str, changes: dict, parts) -> None:
+        """A change on a sound file's File & Playback tab, kept as it's made."""
+        config = self.collection.source(source_id)
+        if config is None:
+            return
+        if changes:
+            old_stem = Path(str(config.settings.get("path", "") or "")).stem
+            config.settings = {**config.settings, **changes}
+            new_stem = Path(str(config.settings.get("path", "") or "")).stem
+            if new_stem and config.name in (old_stem, old_stem.replace("_", " ")):  # named after its file: follows it
+                config.name = new_stem.replace("_", " ")
+        self._keep_media_key(config.id, parts)
+        self._changed()
         self._refresh_audio_soon()
 
     def _warm_mac_sound_list(self) -> None:
@@ -8531,13 +8606,14 @@ class MainWindow(QMainWindow):
 
         said = getattr(self, "_picture_leaves_said", None) or {}
         names = {s.id: s.name for s in self.collection.sources}
+        sizes = self._sizes_that_can_be_soft()
         for canvas in self.collection.canvases:
             scene_id = self.collection.active_scenes.get(canvas.id)
             if not canvas.enabled or not scene_id:
                 continue
             try:
                 scene = self.collection.scene(scene_id)
-                soft = soft_leaves(flat_items(self.collection, scene), self.source_sizes, names,
+                soft = soft_leaves(flat_items(self.collection, scene), sizes, names,
                                    (canvas.width, canvas.height), canvas.output_size())
                 line = leaves_line(canvas.id, scene.name, soft)
             except Exception as exc:  # noqa: BLE001 - a log line never gets in the way
@@ -9278,12 +9354,17 @@ class MainWindow(QMainWindow):
             self._changed()
             self._say(tr("{name} is in Sound. Right-click it to play.", name=repr(config.name)))
         elif is_sound_file(path):
-            # Sound's + Audio File (user 2026-12-16: "added an audio file but it does not play"): it went into Sound
-            # alone and waited for a right-click Play. Now it's a leaf of the bloom in view, like + Add's Audio File:
-            # it plays while that bloom is on air.
-            config.settings["only"] = "sound"
-            self._add_item(config)
-            bloom = self._scene()
+            # Sound's + Audio File (user 2026-12-16: "added an audio file but it does not play") plays while the
+            # bloom in view is on air. (user 2026-12-19 "make sure when you add audio file it does not create a leaf
+            # in the leaves area") it's in Sound only, with that bloom as its Plays In: the engine plays a sound
+            # file with blooms picked while one of them is on air, placed or not.
+            # The bloom in view: the Build canvas's, not a sprig open in it (Plays In lists blooms)
+            bloom_id = self.collection.bloom_key(self.collection.active_scenes.get(self.build_canvas)
+                                                 or self.selected_scene_id)
+            bloom = next((b for b in self.collection.scenes if b.id == bloom_id), None)
+            config.settings.update(only="sound", plays="bloom", blooms=[bloom_id] if bloom_id else [])
+            self.collection.sources.append(config)
+            self._changed()
             self._say(tr("{name} plays while {bloom} is on air.", name=repr(config.name),
                          bloom=repr(bloom.name) if bloom is not None else tr("its bloom")))
         else:
@@ -9292,6 +9373,16 @@ class MainWindow(QMainWindow):
         # doing both here held the window ~0.3 s on the PC (2026-11-20) with a garden of 89 blooms.
         self._refresh_audio_soon()
         QTimer.singleShot(1, self, self._refresh_scenes)
+
+    def _with_track(self, source_id: str, info: dict | None) -> dict | None:
+        """info with a playlist's track ("Song (2 of 5)") and its length, for Now Playing and the API."""
+        from sprigcast import playlist
+
+        config = next((c for c in self.collection.sources if c.id == source_id), None)
+        if info is None or config is None or not playlist.is_playlist(config.settings):
+            return info
+        return {**info, "track": playlist.label(config.settings, str(config.settings.get("path", ""))),
+                "tracks": len(playlist.tracks(config.settings))}
 
     def media_source(self, source_id: str):
         """The playing media source (from the engine), or None."""
@@ -9305,7 +9396,13 @@ class MainWindow(QMainWindow):
         if source is None:
             return None
         if what == "info":
-            return source.info()
+            return self._with_track(source_id, source.info())
+        if what in ("next", "previous"):  # a playlist's (sprigcast/playlist.py); a single file starts over
+            if not self.playlists.step(source_id, 1 if what == "next" else -1):
+                source.restart() if what == "previous" else None
+            if getattr(self, "control", None) is not None:
+                self.control.soon()
+            return self._with_track(source_id, source.info())
         if what == "seek":
             source.seek(float(seconds or 0.0))
         else:
@@ -9313,7 +9410,7 @@ class MainWindow(QMainWindow):
              "stop": source.stop_playing}[what]()
         if getattr(self, "control", None) is not None:
             self.control.soon()
-        return source.info()
+        return self._with_track(source_id, source.info())
 
     @property
     def api(self):
@@ -9343,6 +9440,13 @@ class MainWindow(QMainWindow):
         loop.setCheckable(True)
         loop.setChecked(bool(config.settings.get("loop")))
         loop.toggled.connect(lambda on: self._set_media_loop(source_id, on))
+
+    def _sound_bloom_choices(self) -> list[tuple[str, str]]:
+        """(id, name) of the blooms a sound file's Plays In can pick, as the strip's Plays In lists them."""
+        several = len(self.collection.canvases) > 1
+        first = self.collection.canvases[0].id if self.collection.canvases else ""
+        return [(b.id, b.name if not several or b.canvas == first else f"{b.name}  ({b.canvas})")
+                for b in self.collection.bloom_choices()]
 
     def _media_key(self, source_id: str) -> str:
         """A sound file's Play / Pause key (the Hotkeys page's media:<id>:toggle), "" for none."""
@@ -10321,6 +10425,9 @@ class MainWindow(QMainWindow):
                 self._open_part_item()
                 return False
             config = inner
+        if self._is_sound_file(config):  # (user 2026-12-19) a sound file has one settings window: its Sound one
+            self._open_sound_pop(config.id)
+            return False
         blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
         if config.kind == "app_audio":
@@ -10453,7 +10560,9 @@ class MainWindow(QMainWindow):
                 from sprigcast.app.by_bloom import bloom_list
 
                 dialog = MediaDialog(config.name, config.settings, self, only=config.settings.get("only"),
-                                     blooms=bloom_list(self.collection), hotkey=self._media_key(config.id))
+                                     blooms=bloom_list(self.collection), hotkey=self._media_key(config.id),
+                                     sound_blooms=self._sound_bloom_choices(),
+                                     on_media=lambda what, sid=config.id: self.media_control(sid, what))
             elif config.kind == "text":
                 from sprigcast.app.text_leaf_dialog import TextLeafDialog
 
@@ -10518,24 +10627,49 @@ class MainWindow(QMainWindow):
         videos = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation)
         return str(Path(videos or Path.home()) / "SprigCast")
 
-    def _cheer_live(self) -> None:
-        """A few seconds of "You're live!" over the Live screen, naming where it goes."""
-        from sprigcast.app.empty import LiveCheer
+    def _ready_live_cheer(self) -> None:
+        """Build the "You're live!" card (and read its two sloth pictures on a worker) while nothing is happening,
+        so pressing Go Live never waits on it: on a 4 GB E2 it held the window 723 ms (Mike's build 19 log)."""
+        from sprigcast.app import empty
 
         if getattr(self, "live_cheer", None) is None:
-            self.live_cheer = LiveCheer(self.live_stage)
+            self.live_cheer = empty.LiveCheer(self.live_stage)
+        for name in ("live", "ending"):
+            empty._read_later(name)
+
+    def _cheer_live(self) -> None:
+        """A few seconds of "You're live!" over the Live screen, naming where it goes."""
+        if self.streaming is None:  # asked a moment after the stream started; it ended already
+            return
+        self._ready_live_cheer()
         names = [st.name for _, st in self.streaming.streamers] if self.streaming is not None else []
         self.live_cheer.cheer(", ".join(dict.fromkeys(names)))
 
     def _cheer_goodbye(self, seconds: int) -> None:
         """A few seconds of "Nice stream!" with the goodnight sloth when a stream ends."""
-        from sprigcast.app.empty import LiveCheer
-
-        if getattr(self, "live_cheer", None) is None:
-            self.live_cheer = LiveCheer(self.live_stage)
+        self._ready_live_cheer()
         length = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" if seconds >= 3600 \
             else f"{seconds // 60}:{seconds % 60:02d}"
         self.live_cheer.goodbye(f"Live for {length}")
+
+    def _sizes_that_can_be_soft(self) -> dict[str, tuple[int, int]]:
+        """Leaf sizes for the "picture leaves" log line, leaving out sharp leaves (text, Countdown and other cards):
+        their size is a layout box, and they draw as many pixels as they're shown at, so a Countdown made bigger
+        stays crisp. The owner's build 19 log called a 2x Countdown "soft" (Dew's deep dive, 12-19)."""
+        from sprigcast.core.source import source_class
+
+        kinds = {s.id: s.kind for s in self.collection.sources}
+        sharp: dict[str, bool] = {}
+
+        def is_sharp(kind: str | None) -> bool:
+            if kind not in sharp:
+                try:
+                    sharp[kind] = bool(getattr(source_class(kind), "sharp", False)) if kind else False
+                except Exception:  # noqa: BLE001 - an unknown kind is judged like a picture
+                    sharp[kind] = False
+            return sharp[kind]
+
+        return {sid: size for sid, size in self.source_sizes.items() if not is_sharp(kinds.get(sid))}
 
     def _say(self, text: str) -> None:
         """A short note in the status bar, drawn now (the next step may keep the UI busy a moment)."""
@@ -11811,7 +11945,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app import transitions_panel
 
         transitions_panel.set_quiet(True)  # its picture plays only when pointed at while live
-        self._cheer_live()
+        QTimer.singleShot(0, self._cheer_live)  # after Go Live has finished its own work
         # Chats still waiting for your stream to start look again once the platforms have noticed it.
         for seconds in (15, 45):
             QTimer.singleShot(seconds * 1000, self.chat_panel.hub.check_now)
@@ -12153,6 +12287,13 @@ class MainWindow(QMainWindow):
         # its five places in the summary).
         lines += [f"{line} (switched off {at // 3600}:{at // 60 % 60:02d}:{at % 60:02d} in)"
                   for at, line in getattr(session, "left", [])]
+        late = int(getattr(session, "late", 0) or 0)
+        if late and seconds:  # (Dew, owner's build 20: "0 dropped" said nothing of 2,432 frames drawn late)
+            from sprigcast.core.scene import drawing_fps
+
+            share = late / max(1.0, seconds * max(1, drawing_fps(self.collection.canvases)))
+            lines.append(f"{late:,} frames drawn late ({share:.1%}): this {systems.MACHINE} couldn't draw"
+                         " them on time, so the picture before stayed a moment longer")
         doctor.save_last_streams(QSettings(), session.streamers)
         from sprigcast.app import optimize
 
@@ -13102,7 +13243,18 @@ class MainWindow(QMainWindow):
             streamers = list({id(st): st for _, st in session.streamers}.values())
             now["sent"] = max((int(getattr(st, "frames", 0) or 0) for st in streamers), default=0)
             now["dropped"] = max((int(getattr(st, "dropped", 0) or 0) for st in streamers), default=0)
+            # Which places lost frames, for the word's cause (owner, build 19: only TikTok's connection dropped, and
+            # it said "the connection or the encoder" with no place)
+            for st in streamers:
+                now[("dropped", id(st))] = int(getattr(st, "dropped", 0) or 0)
+            losing = tuple(str(getattr(st, "name", "") or "") for st in streamers
+                           if now[("dropped", id(st))] > before.get(("dropped", id(st)), now[("dropped", id(st))]))
             out.update(live=True,
+                       stream_places=tuple(p for p in losing if p),
+                       reconnecting_places=tuple(str(getattr(st, "name", "") or "") for st in streamers
+                                                 if not getattr(st, "connected", True)
+                                                 and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
+                                                 and not getattr(st, "delay_left", lambda: 0.0)()),
                        stream_frames=max(0, now["sent"] - before.get("sent", now["sent"])),
                        stream_dropped=max(0, now["dropped"] - before.get("dropped", now["dropped"])),
                        # Seconds of picture waiting to be sent: the connection, not the encoder (Mikedog151's 4 s
@@ -13169,7 +13321,7 @@ class MainWindow(QMainWindow):
         why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
         eased = int(getattr(event, "preview_fps", 0) or 0)
         if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
-            why += tr("Previews eased to {fps} pictures a second to protect the stream", fps=eased) + "\n"
+            why += tr("Previews eased to {fps} pictures a second to keep the canvas frames on time", fps=eased) + "\n"
         self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
@@ -13836,8 +13988,8 @@ class MainWindow(QMainWindow):
             return
         if not why:
             return
-        log.info("light reminder: this PC has %s and no light settings yet", ", ".join(why))
-        self._saved_note(tr("This PC runs smoother with lighter settings"), detail="Optimize sets them in a minute",
+        log.info("light reminder: this %s has %s and no light settings yet", systems.MACHINE, ", ".join(why))
+        self._saved_note(tr("This {machine} runs smoother with lighter settings", machine=systems.MACHINE), detail="Optimize sets them in a minute",
                          link="Optimize", on_click=lambda: self.open_optimizer(), kind="warn", ms=30000)
 
     def take_tour(self) -> None:

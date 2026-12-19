@@ -399,10 +399,13 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | --- | --- | --- |
 | `media.list` | Every video and sound file, with what it's doing (playing, paused, stopped, ended). | none |
 | `media.loop` | Loop it or not (no on: toggle). | `media`: name or id, `on` (optional): true or false |
+| `media.next` | A playlist's next file (a single file: nothing). | `media`: name or id |
 | `media.pause` | Pause where it is. | `media`: name or id |
 | `media.play` | Play (from the start if it ended or was stopped). | `media`: name or id |
+| `media.previous` | A playlist's file before, or this one from the start when it's a few seconds in. | `media`: name or id |
 | `media.restart` | Play from the start. | `media`: name or id |
 | `media.seek` | Jump to a time. | `media`: name or id, `seconds` (optional): time from the start, `change` (optional): seconds to move (negative: back) |
+| `media.shuffle` | Play a playlist in a mixed order or as listed (no on: toggle). | `media`: name or id, `on` (optional): true or false |
 | `media.status` | What a video or sound file is doing, where it is and how long it is. | `media`: name or id |
 | `media.stop` | Stop and show nothing (play starts from the beginning). | `media`: name or id |
 | `media.toggle` | Pause if playing, else play. | `media`: name or id |
@@ -545,7 +548,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `automod.test` | Which rules a line would break, nothing done to anyone: `rules` (keys) and `words` (as the tab shows them). | `text` |
 | `automod.bans` | Auto Mod's ban log (the tab's Recent Bans, kept across restarts), newest first: `id`, `when` (seconds since 1970), `platform`, `user`, `rule`, `text`, `places`, `undone`. | none |
 | `automod.unban` | Undo one of those bans everywhere it was made, as Recent Bans' Undo. A connected app gets `undone` once every place answered (`failed` if one didn't); a web link or step gets `queued`. | `ban`: its id from `automod.bans` |
-| `chatbot.list` | The Chat Bot for the phone's Bot tab: `commands` (`name` with `!`, `about` (the reply, short), `level` `everyone`, `subs` or `mods` (VIP-only shows as `subs`), `alsoDoes` (what else it does, in words), `on`, `places` (where it's said: `twitch`, `youtube`, `kick`, `tiktok`), `group`, `asks`: `user` when the reply names someone, `words` when it uses what's typed after it), `timers` (`id`, `name`, `everyMin`, `on`, `places`), `timersPaused` and `automod` (`on`). The `chatbot.changed` event (group `chat`) says when it changed: `timersPaused`, `automod`, or neither when commands were added, removed or renamed. | none |
+| `chatbot.list` | The Chat Bot for the phone's Bot tab: `commands` (`name` with `!`, `about` (the reply, short), `level` `everyone`, `subs` or `mods` (VIP-only shows as `subs`), `alsoDoes` (what else it does, in words), `on`, `places` (where it's said: `twitch`, `youtube`, `kick`, `tiktok`), `group`, `asks`: `user` when the reply names someone, `words` when it uses what's typed after it), `timers` (`id`, `name`, `everyMin`, `on`, `places`; commands and timers also carry `refused` `{place: why}` when a place turned their last line down), `timersPaused` and `automod` (`on`). The `chatbot.changed` event (group `chat`) says when it changed: `timersPaused`, `automod`, or neither when commands were added, removed or renamed. | none |
 | `chatbot.run` | Run a command as you: Mod level, no cooldown, on each place it's on (its Also Does once). Answers `sent`, and `why` when it couldn't. | `command` (with or without `!`), `args` (optional: the words after it) |
 | `chatbot.timers` | Pause or resume every timed message. Answers `paused` and sends `chatbot.changed`. | `paused` |
 | `chatbot.unfollows` | Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your whole follower list every 30 minutes while tracking is on (off at first). Answers `on`, `login`, `checked`, `followers`, `problem` and `unfollows` (`{id, name, left, back}` newest first). | `track` (optional): true / false; `checkNow` (optional): true to look again now; `forget` (optional): a viewer id, or `all` |

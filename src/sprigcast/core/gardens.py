@@ -382,6 +382,7 @@ class Shelf:
     def load_garden(self, entry: Entry) -> SceneCollection:
         collection = SceneCollection.load(self.garden_file(entry))
         collection.wrap_blooms()
+        collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
         return collection
 
     def new_garden(self, name: str, collection: SceneCollection, copy: Entry | None = None) -> Entry:

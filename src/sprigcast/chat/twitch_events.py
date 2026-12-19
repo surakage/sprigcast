@@ -21,6 +21,11 @@ log = logging.getLogger(__name__)
 
 URL = "wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30"
 BACKOFF = (2, 4, 8, 15, 30, 60)
+# The sign-in expired: the link isn't opened again until Twitch is connected again, looked at every
+# EXPIRED_LOOK_S without the network (twitch_auth.renew_refused). It reconnected about once a minute all night,
+# and 3,386 of the day's 8,390 log lines were "not followed (Twitch sign-in expired...)" (owner's PC, build 18).
+EXPIRED = "the Twitch sign-in expired: connect Twitch again in Settings → Stream"
+EXPIRED_LOOK_S = 30
 READ_FOLLOWERS = "moderator:read:followers"
 READ_SUBS = "channel:read:subscriptions"
 READ_BITS = "bits:read"
@@ -80,6 +85,10 @@ def _subscribe(session_id: str, done) -> None:
             try:
                 twitch_auth.helix_send("POST", lambda uid: "/eventsub/subscriptions", sent)
             except twitch_auth.TwitchAuthError as exc:
+                if twitch_auth.renew_refused():  # expired: the rest would only fail the same way, one line each
+                    log.info("twitch events: nothing followed (%s)", exc)
+                    done(missing, EXPIRED)
+                    return
                 log.info("twitch events: %s not followed (%s)", body["type"], exc)
                 failed.append(body["type"])
         done(missing, "" if len(failed) < len(bodies) or not bodies else "Twitch turned the events down")
@@ -146,7 +155,15 @@ class TwitchEvents(QObject):
     def _open(self) -> None:
         from PySide6.QtWebSockets import QWebSocket
 
+        from sprigcast.output import twitch_auth
+
         if not self._wanted:
+            return
+        if twitch_auth.renew_refused():
+            if self.state != f"offline: {EXPIRED}":
+                log.info("twitch events: waiting until Twitch is connected again (the sign-in expired)")
+            self._say(f"offline: {EXPIRED}")
+            self._retry.start(EXPIRED_LOOK_S * 1000)
             return
         self._say("connecting")
         socket = QWebSocket()
@@ -225,6 +242,14 @@ class TwitchEvents(QObject):
 
         self.missing = list(missing)
         events.TWITCH_MISSING[0] = missing_words(missing) if missing and not error else ""
+        if error == EXPIRED:  # closed here, opened again once Twitch is connected again (_open)
+            self._say(f"offline: {EXPIRED}")
+            socket, self.socket = self.socket, None
+            self._close(socket)
+            self._quiet.stop()
+            log.info("twitch events: waiting until Twitch is connected again (the sign-in expired)")
+            self._retry.start(EXPIRED_LOOK_S * 1000)
+            return
         if error:
             self._say(f"offline: {error}")
             return

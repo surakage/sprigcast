@@ -36,12 +36,23 @@ def _package(python_dir: Path) -> Path:
     return python_dir / "Lib" / "site-packages" / "sprigcast"
 
 
-def kept(app: Path | None = None) -> Kept | None:
+_KNOWN: dict[Path, Kept | None] = {}
+
+
+def kept(app: Path | None = None, fresh: bool = False) -> Kept | None:
     """The version kept by the last update, or None when there is none to go back to (no folder, or no program in
-    it): the button stays hidden then."""
+    it): the button stays hidden then. Read once a run (Mikedog151, build 20: the three small reads held Settings
+    983 ms on a slow disk); an update that changes it restarts SprigCast. fresh: read it again."""
     app = update.installed_dir() if app is None else app
     if app is None:
         return None
+    if not fresh and app in _KNOWN:
+        return _KNOWN[app]
+    _KNOWN[app] = found = _read_kept(app)
+    return found
+
+
+def _read_kept(app: Path) -> Kept | None:
     python = app / KEPT / "python"
     if not (python / "SprigCast.exe").is_file():
         return None

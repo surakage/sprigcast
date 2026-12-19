@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from functools import cache
 from importlib import resources
 
@@ -93,9 +94,35 @@ def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
         for old, new in _PC_WORDS:
             if old in text:
                 text = text.replace(old, new.format(word))
-    if keys and "Ctrl+" in text and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
-        text = text.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+Alt+", "⌥⌘").replace("Ctrl+", "⌘")
+        if "PC" in text:  # (Maple, Mac build 21) "a slower PC", "PC name", "YOUR PC CAN GROW TO", "PC room used"
+            text = _ANY_PC.sub(lambda m: _pc_word(text, m, title), text)
+    if keys and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
+        if "Ctrl+" in text:
+            text = text.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+Alt+", "⌥⌘").replace("Ctrl+", "⌘")
+        if "Ctrl" in text:  # "Hold Ctrl to snap freely"
+            text = _CTRL.sub("⌘", text)
     return text
+
+
+_ANY_PC = re.compile(r"(?<![\w-])PC(s?)(?![\w-])")
+_CTRL = re.compile(r"(?<![\w-])Ctrl(?![\w-])")
+_WINDOWS_PC = re.compile(r"Windows\s+$")
+
+
+def _pc_word(text: str, m: re.Match, title: bool) -> str:
+    """One "PC" left after the set phrases, as this system says it: plural kept, capitals as around it ("YOUR PC"
+    in a heading), capital at the start of a sentence or in a title. "a Windows PC" stays: it's about Windows."""
+    if _WINDOWS_PC.search(text[:m.start()]):
+        return m.group(0)
+    word = _machine() + m.group(1)
+    before = text[:m.start()].rstrip()
+    shouting = any(w.isalpha() and len(w) > 1 for w in re.findall(r"[A-Za-z]+", text)) and \
+        all(w.isupper() for w in re.findall(r"[A-Za-z]{2,}", text) if w not in ("PC", "PCs"))
+    if shouting:
+        return word.upper()
+    if title or not before or before[-1] in ".!?:" or before.endswith("\n"):
+        return word[0].upper() + word[1:]
+    return word
 
 
 def tr(text: str, /, **values) -> str:

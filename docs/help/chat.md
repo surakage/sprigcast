@@ -15,6 +15,16 @@ The **Chat** panel mixes Twitch, YouTube and Kick in one place. The channel name
 
 You can reply on Twitch right from the panel.
 
+## Slash commands
+
+Type a mod command in the send box, such as `/clear`, `/ban name`, `/timeout name 10m` or `/slow 30`. SprigCast runs it with each site's own moderation tools, so it never shows up in chat as words. Each site allows different commands:
+
+- **Twitch:** /ban, /unban, /timeout, /untimeout, /clear, /slow, /slowoff, /followers, /followersoff, /subscribers, /subscribersoff, /emoteonly, /emoteonlyoff, /shield, /shieldoff, /announce, /shoutout, /mod, /unmod, /vip, /unvip, /raid, /marker
+- **Kick:** /ban, /unban, /timeout, /untimeout
+- **YouTube:** /ban, /timeout, /mod, /unmod (unban in YouTube Studio)
+
+When you send to all chats, a site that can't run a command says so at the top of the panel. To send words that start with a slash, type two slashes: `//shrug` sends `/shrug`. On Twitch, /announce, /mod and /vip need you to sign in to Twitch once more.
+
 ## Hide an account
 
 Hide an account, such as a bot, and its messages stay out of the panel and out of chat on your stream.

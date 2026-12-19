@@ -7,6 +7,7 @@
 // builds a new device and gives it everything again from its own copies. Five rebuilds within a minute and it
 // stops trying and says so (faulted), and Python switches to its own engine.
 #include "frame_budget.h"
+#include "late_steps.h"
 #include "power.h"
 #include "internal.h"
 #include "marquee.h"  // after internal.h: it says the library is being built (SC_API exports)
@@ -591,6 +592,8 @@ struct sc_engine {
     sc::FrameBudget budget;  // the frame thread's (frame_budget.h); its step is copied into stats
     sc::PowerWatch power;    // the frame thread's (power.h): battery and heat
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
+    sc::LateSteps late_steps;  // the frame thread's (late_steps.h): where late frames' time went, once a minute
+    int64_t frame_due_at = 0, frame_began = 0;  // this frame's time on the grid and when its drawing began
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
@@ -688,11 +691,16 @@ sc_snapshot view_of(const SnapData &s) {
 
 // An engine call's answer, from the frame thread: a bad value was already logged and the frame goes on; a
 // faulted or lost device ends the frame and the engine rebuilds.
+double qpc_ms(int64_t ticks) { return static_cast<double>(ticks) * 1000.0 / static_cast<double>(qpf()); }
+
 void at(sc_engine &e, const char *what, uint64_t id = 0) {
-    if (e.cost_id) {
+    if (e.cost_id || sc::late_steps_on()) {
         const int64_t now = qpc();
-        e.cost_run[e.cost_id] += now - e.cost_from;
-        e.cost_id = 0;
+        if (e.cost_id) {
+            e.cost_run[e.cost_id] += now - e.cost_from;
+            e.cost_id = 0;
+        }
+        if (sc::late_steps_on()) e.late_steps.step(what, qpc_ms(now));
     }
     e.doing_id.store(id, std::memory_order_relaxed);
     e.doing.store(what, std::memory_order_release);
@@ -2113,6 +2121,9 @@ void tick(sc_engine &e) {
     std::lock_guard<std::timed_mutex> frame(e.frame);
     const int64_t start = qpc();
     e.tick_started.store(start);
+    e.frame_began = start;
+    if (sc::late_steps_on())
+        e.late_steps.begin(qpc_ms(start), e.frame_due_at ? qpc_ms(std::max<int64_t>(0, start - e.frame_due_at)) : 0.0);
     e.cost_id = 0;  // (a frame that ended early left one open: the time between frames is nobody's)
     e.cost_run.clear();
     const double seconds = static_cast<double>(start - e.born) / static_cast<double>(qpf());
@@ -2256,9 +2267,14 @@ DWORD WINAPI frame_main(void *arg) {
                 if (woke == WAIT_OBJECT_0 || woke == WAIT_OBJECT_0 + 1) continue;  // stop, or a change: look again
                 if (!timer) continue;  // no timer at all: 1 ms naps until the frame is due
             }
+            e.frame_due_at = due;
             tick(e);
             now = qpc();
             const int64_t at = frame_at(start, now, num, den);
+            if (sc::late_steps_on() &&
+                e.late_steps.end(qpc_ms(now), qpc_ms(now - e.frame_began), at > n,
+                                 static_cast<double>(now - e.born) / static_cast<double>(qpf())))
+                log_line(SC_LOG_INFO, e.late_steps.line().c_str());
             if (at > n) {  // the frame ran into the next frame's time: skip those, never queue them up
                 std::lock_guard<std::mutex> lock(e.state);
                 e.stats.late += static_cast<uint64_t>(at - n);

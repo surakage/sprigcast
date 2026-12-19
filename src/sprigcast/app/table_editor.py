@@ -6,6 +6,9 @@ The plugin keeps its own text: text() / setText() read and write the same lines,
 parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, each column (title, kind, extra):
     ("Name", "text", placeholder)    ("Seconds", "number", (least, most, default))
     ("Effect", "choice", ((value, label), ...))    ("Leaf or Sprig", "leaf", placeholder): the garden's names
+    ("Reward", "reward", (platform, none)): the rewards made in Tools → Rewards on that platform, by name; None saves
+    `none` once picked (an empty part left as it is stays empty, for the plugin to fill in: a line from before the
+    column)
 """
 
 from __future__ import annotations
@@ -38,6 +41,10 @@ STACK_OVER = 3  # more parts than this don't fit one line beside the Preview: ea
 # (user 2026-12-12: Punishments' Screen Effects squeezed with each row added, the names over the boxes) every row keeps
 # its full height; the pop-up grows for up to this many, then the rows scroll inside the table
 SHOW_ROWS = 3
+# (Dew, build 20: Streamer Punishments' settings held 557 ms opening while live, making its rows) the rows that show
+# are made at once; the rest a couple at a time just after, so no one hold makes them all
+FIRST_ROWS = SHOW_ROWS + 1
+LATER_ROWS = 2
 
 
 def leaf_names(collection: Any) -> list[str]:
@@ -122,6 +129,22 @@ class _Row(QWidget):
                 except (TypeError, ValueError):
                     box.setValue(default)
                 box.valueChanged.connect(self.changed)
+            elif kind == "reward":
+                box = combo(9)
+                place, none = extra
+                from sprigcast import community
+
+                for key, label in community.reward_choices(place):
+                    box.addItem(tt(label) if not key else str(label), key or none)
+                at = box.findData(value or none)
+                if at < 0:  # picked while another account was signed in, or not read from Twitch yet
+                    box.addItem(tt("A Reward Not Listed"), value)
+                    at = box.count() - 1
+                box.setCurrentIndex(at)
+                if not value:  # left as it was, a line from before the column stays empty: its plugin fills it in
+                    box.setProperty("as_was", at)
+                box.setToolTip(tr("Make rewards in Tools → Rewards, then pick one here."))
+                box.currentIndexChanged.connect(self.changed)
             elif kind in ("choice", "leaf"):
                 box = combo(9)
                 if kind == "choice":
@@ -193,6 +216,8 @@ class _Row(QWidget):
                 out.append(str(box.value()))
             elif isinstance(box, QComboBox) and box.isEditable():
                 out.append(box.currentText().strip())
+            elif isinstance(box, QComboBox) and box.property("as_was") == box.currentIndex():
+                out.append("")
             elif isinstance(box, QComboBox):
                 out.append(str(box.currentData() or ""))
             else:
@@ -201,7 +226,13 @@ class _Row(QWidget):
 
     def line(self) -> str:
         parts = self.parts()
+        while len(parts) > 1 and not parts[-1] and self.as_was(len(parts) - 1):
+            parts.pop()  # a Reward left empty as it was: the line comes out as it went in
         return " | ".join(parts) if parts and parts[0] else ""  # a row with no name isn't kept
+
+    def as_was(self, at: int) -> bool:
+        box = self.boxes[at] if at < len(self.boxes) else None
+        return isinstance(box, QComboBox) and box.property("as_was") is not None
 
 
 class _RowsScroll(QScrollArea):
@@ -229,7 +260,9 @@ class _RowsScroll(QScrollArea):
         return QSize(self.widget().sizeHint().width(), self._tall(SHOW_ROWS))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.widget().minimumSizeHint().width(), self._tall(1))
+        # (user 2026-12-19, Punishments' Exercises: the second row cut in half) every row up to SHOW_ROWS shows whole;
+        # past that the rows scroll, never a row cut part way
+        return QSize(self.widget().minimumSizeHint().width(), self._tall(SHOW_ROWS))
 
 
 class TableEditor(QWidget):
@@ -244,7 +277,7 @@ class TableEditor(QWidget):
         self.field_style = field_style
         self.names = leaf_names(collection)
         # numbers and fixed lists keep a set width; text and leaf names share what's left
-        self.widths = [NUMBER_WIDTH if kind == "number" else 118 if kind in ("choice", "leaf") else 0
+        self.widths = [NUMBER_WIDTH if kind == "number" else 118 if kind in ("choice", "leaf", "reward") else 0
                        for _t, kind, _e in self.columns]
         self.stacked = len(self.columns) > STACK_OVER
         box = QVBoxLayout(self)
@@ -268,6 +301,7 @@ class TableEditor(QWidget):
                 if widget is not None:
                     widget.deleteLater()
         self.rows: list[_Row] = []
+        self._later: list[list[str]] = []  # rows still to make (their parts), after the ones made
         holder = QWidget()
         self.rows_box = QVBoxLayout(holder)
         self.rows_box.setContentsMargins(0, 0, 0, 0)
@@ -278,10 +312,20 @@ class TableEditor(QWidget):
         from sprigcast.app.pngtuber_dialog import _add_tile
 
         self.add = _add_tile(add_tip)
-        self.add.clicked.connect(lambda: self._add_row([], focus=True))
+        self.add.clicked.connect(lambda: (self._all_rows(), self._add_row([], focus=True)))
         self.add.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
         self.setText(text)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        """Never shorter than its whole rows (up to SHOW_ROWS) and the Add tile under them: squeezed, the tile was
+        drawn a few pixels tall under the last row."""
+        least = super().minimumSizeHint()
+        box = self.layout()
+        tall = self.rows_scroll.minimumSizeHint().height() + box.spacing() + self.add.sizeHint().height()
+        if not self.stacked:
+            tall += box.spacing() + max((box.itemAt(0).sizeHint().height() if box.count() else 0), 0)
+        return QSize(least.width(), max(least.height(), tall))
 
     def _add_row(self, parts: list[str], focus: bool = False) -> None:
         row = _Row(self.columns, parts, self.names, self.field_style, self.widths, self.stacked)
@@ -311,16 +355,37 @@ class TableEditor(QWidget):
             QTimer.singleShot(0, top, getattr(top, "_fit_in_place", top.adjustSize))
 
     def text(self) -> str:
-        return "\n".join(line for line in (r.line() for r in self.rows) if line)
+        lines = [r.line() for r in self.rows] + [" | ".join(parts) for parts in self._later]
+        return "\n".join(line for line in lines if line)
+
+    def _more_rows(self) -> None:
+        """Make the next few rows still to make (a fresh setText may have emptied the list since)."""
+        for parts in self._later[:LATER_ROWS]:
+            self._add_row(parts)
+        del self._later[:LATER_ROWS]
+        if self._later:
+            QTimer.singleShot(0, self, self._more_rows)
+
+    def _all_rows(self) -> None:
+        """Every row made now (before one is added at the end, or a row is looked at)."""
+        later, self._later = self._later, []
+        for parts in later:
+            self._add_row(parts)
 
     def setText(self, text: str) -> None:  # noqa: N802
         for row in list(self.rows):
             row.setParent(None)
             row.deleteLater()
         self.rows.clear()  # the same list the scroll counts
+        self._later = []
         for raw in str(text or "").splitlines():
             parts = [p.strip() for p in raw.split("|")]
             if parts and parts[0]:
-                self._add_row(parts)
+                if len(self.rows) < FIRST_ROWS:
+                    self._add_row(parts)
+                else:
+                    self._later.append(parts)
+        if self._later:
+            QTimer.singleShot(0, self, self._more_rows)
         if not self.rows:
             self._add_row([])

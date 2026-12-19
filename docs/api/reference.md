@@ -28,7 +28,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.swap`](#itemswap), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
-  - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
+  - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
@@ -716,8 +716,8 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `commands` | array | {name, about?, level, alsoDoes?, on, places, group?, asks?} |
-| `timers` | array | {id, name, everyMin, on, places} |
+| `commands` | array | {name, about?, level, alsoDoes?, on, places, group?, asks?, refused?} |
+| `timers` | array | {id, name, everyMin, on, places, refused?} (refused: {place: why} for a line a place turned down last time) |
 | `timersPaused` | boolean | timed messages paused |
 | `automod` | object | {on} |
 
@@ -1509,6 +1509,18 @@ Loop it or not (no on: toggle).
 {"id": "1", "do": "media.loop", "media": "Name"}
 ```
 
+#### `media.next`
+
+A playlist's next file (a single file: nothing).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `media` | yes | string | name or id |
+
+```json
+{"id": "1", "do": "media.next", "media": "Name"}
+```
+
 #### `media.pause`
 
 Pause where it is.
@@ -1531,6 +1543,18 @@ Play (from the start if it ended or was stopped).
 
 ```json
 {"id": "1", "do": "media.play", "media": "Name"}
+```
+
+#### `media.previous`
+
+A playlist's file before, or this one from the start when it's a few seconds in.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `media` | yes | string | name or id |
+
+```json
+{"id": "1", "do": "media.previous", "media": "Name"}
 ```
 
 #### `media.restart`
@@ -1559,6 +1583,19 @@ Jump to a time.
 {"id": "1", "do": "media.seek", "media": "Name"}
 ```
 
+#### `media.shuffle`
+
+Play a playlist in a mixed order or as listed (no on: toggle).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `media` | yes | string | name or id |
+| `on` | no | boolean | true or false |
+
+```json
+{"id": "1", "do": "media.shuffle", "media": "Name"}
+```
+
 #### `media.status`
 
 What a video or sound file is doing, where it is and how long it is. *(looks only)*
@@ -1577,6 +1614,10 @@ What a video or sound file is doing, where it is and how long it is. *(looks onl
 | `position` | number | seconds in (when loaded) |
 | `duration` | number | seconds long (when loaded) |
 | `video` | boolean | has pictures |
+| `playlist` | array | a sound file's playlist: its files in order (only when it has one) |
+| `shuffle` | boolean | the playlist plays in a mixed order (only with a playlist) |
+| `track` | string | the playlist's file now, as "Name (2 of 5)" (loaded, with a playlist) |
+| `tracks` | number | how many files the playlist has (loaded, with a playlist) |
 
 ```json
 {"id": "1", "do": "media.status", "media": "Name"}

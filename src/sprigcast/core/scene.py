@@ -1655,6 +1655,49 @@ class SceneCollection(BaseModel):
         kinds = [sources[i.source].kind for i in part.items if i.source in sources]
         return bool(kinds) and all(getattr(source_class(k), "own_sprig", None) for k in kinds)
 
+    def sound_files_off_leaves(self) -> list[str]:
+        """(user 2026-12-19, via Bramble: sound files live in Sound only, no leaf in Leaves) A sound file still placed
+        as a leaf is taken out of every scene it is in; the blooms it played in through those leaves become its
+        Plays In picks (kept: picks it already had), so it still starts and stops with them. A file set to play by
+        hand or from opening keeps that. Returns the ids moved."""
+        from sprigcast.sources.media import is_sound_file, plays_mode
+
+        sound = {c.id: c for c in self.sources if c.kind == "media"
+                 and (c.settings.get("only") == "sound" or is_sound_file(str(c.settings.get("path", "") or "")))}
+        if not sound:
+            return []
+        holders: dict[str, list[Scene]] = {}
+        for scene in self.scenes:
+            for item in scene.items:
+                if item.source in sound:
+                    holders.setdefault(item.source, [])
+                    if item.visible and scene not in holders[item.source]:
+                        holders[item.source].append(scene)
+        if not holders:
+            return []
+        shows = [s for s in self.scenes if s.kind == "show"]
+        for source_id, scenes in holders.items():
+            config = sound[source_id]
+            blooms: list[str] = [str(b) for b in (config.settings.get("blooms") or [])]
+            for scene in scenes:
+                main = self.main_part(scene)
+                within = [main] if main.kind == "show" else [s for s in shows if self.contains(s, main.id)]
+                for show in within:
+                    key = self.bloom_key(show.id)
+                    if key and key not in blooms:
+                        blooms.append(key)
+            settings = dict(config.settings)
+            if plays_mode(settings) not in ("hand", "open"):
+                settings["plays"] = "bloom"
+                if blooms:
+                    settings["blooms"] = blooms
+            settings.setdefault("only", "sound")
+            config.settings = settings
+        for scene in self.scenes:
+            scene.items = [i for i in scene.items if i.source not in holders]
+        _BY_ID.pop(id(self), None)
+        return list(holders)
+
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)

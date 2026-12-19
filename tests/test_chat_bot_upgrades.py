@@ -13,8 +13,8 @@ from sprigcast.chat import ChatMessage
 @pytest.fixture
 def sent(monkeypatch):
     lines = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True: lines.append(text))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: lines.append(text))
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="": lines.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": lines.append(text))
     from sprigcast.core import workers
 
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
@@ -81,6 +81,15 @@ def test_also_does_runs_each_with_its_own_level_and_cooldown(sent, monkeypatch, 
     assert ran[2:] == [("clip", "")]
     chat_bot.heard(msg("!hype", badges=("moderator",)), now=11.0, taken={})
     assert ran[3:] == [("sound", "Airhorn"), ("bloom", "Hype Cam"), ("clip", "")]
+
+
+def test_go_back_after_is_kept_and_holds_the_cooldown():
+    data = setup([{"name": "tour", "reply": "Touring!", "also": [
+        {"kind": "bloom", "target": "Tour", "back_s": 45, "who": "everyone"},
+        {"kind": "sound", "target": "Airhorn", "back_s": 9}]}])  # a sound has no going back
+    bloom, sound = data["commands"][0]["also"]
+    assert bloom["back_s"] == 45 and bloom["cooldown_s"] == 45 and "back_s" not in sound
+    assert chat_bot.does_words([bloom]) == ["Switches to the Tour bloom, back after 45 s"]
 
 
 def test_an_old_single_action_is_read_as_one_also():
@@ -156,6 +165,22 @@ def test_regulars_get_a_welcome_back_after_three_streams_in_a_row(sent, live):
     assert len(sent) == 2 and chat_extras.streak_of("twitch:u1") == 1
 
 
+def test_a_bandwidth_test_stream_isnt_a_stream(sent, live, monkeypatch):
+    """(Dew, build 21) a hidden Twitch bandwidth test bumped the stream count: only a stream viewers see counts."""
+    from types import SimpleNamespace
+
+    setup()
+    assert chat_extras.test_only(SimpleNamespace(service="twitch", bandwidth_test=True))
+    assert not chat_extras.test_only(SimpleNamespace(service="twitch", bandwidth_test=False))
+    monkeypatch.setattr(chat_extras, "live_places", lambda: set())  # only the test stream is going
+    live["stream"] = 1.0
+    assert not chat_bot._new_stream_check() and not chat_bot._viewers_live()
+    chat_bot._welcome_back(msg("hi"))
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch"})  # a real place joined
+    assert chat_bot._new_stream_check() and chat_bot._viewers_live()
+    assert sent == []
+
+
 def test_raffle_draws_from_every_place_and_quotes_add_up(sent, monkeypatch):
     added = chat_bot.add_presets(chat_bot.defaults(), ["join", "raffle", "quote", "addquote"])[0]
     for command in added["commands"]:
@@ -208,7 +233,7 @@ def test_the_phone_lists_runs_and_pauses(sent, on_air, monkeypatch):
 def test_timed_messages_go_only_where_you_are_live(sent, on_air, live, monkeypatch, caplog):
     """(Dew 2026-12-16, build 16) Kick refused a timed message while the stream went to Twitch and YouTube."""
     places = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, p=("twitch",), as_bot=True: places.append(tuple(p)))
+    monkeypatch.setattr(chat_bot, "say", lambda text, p=("twitch",), as_bot=True, what="": places.append(tuple(p)))
     monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch", "youtube"})
     data = setup(timed=[{"id": "t1", "text": "hi", "places": ["twitch", "youtube", "kick"]}])
     data["timed"].update(min_lines=0, every_min=1)
@@ -300,3 +325,31 @@ def test_deaths_reads_the_death_count_plugin(monkeypatch):
     # a !deaths saved before keeps working, now with the plugin's number
     old = dict(chat_bot.load()["commands"][0], reply="Deaths this game: {count} 💀")
     assert chat_bot._command(old)["reply"] == "Deaths this game: {deaths} 💀"
+
+
+def test_a_place_refusing_a_line_shows_on_its_row_until_one_goes(monkeypatch, caplog):
+    """Dew 2026-12-18: Kick refused 8 lines over a week and the streamer was never told; "sent" was logged first."""
+    import logging
+
+    from sprigcast.chat import moderation
+
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    refuse = [True]
+
+    def say(platform, channel, text, as_bot=False):
+        if refuse[0]:
+            raise moderation.ModerationError("Kick said 400: Bad Request (code: NO_LINKS_ERROR).")
+
+    monkeypatch.setattr(moderation, "say", say)
+    setup([{"name": "discord", "reply": "Join us!"}], [{"id": "t1", "text": "Stay hydrated", "places": ["kick"]}])
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot._send_now("Stay hydrated", ("kick",), what="timer:t1")
+    assert "line sent" not in caplog.text
+    why = "it doesn't take links from the bot here. Make the bot a moderator, or give it its own wording without the link."
+    assert chat_bot.refusals() == {"timer:t1": {"kick": why}}
+    assert chat_bot.phone_list()["timers"][0]["refused"] == {"kick": why}
+    assert "refused" not in chat_bot.phone_list()["commands"][0]
+    refuse[0] = False
+    with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
+        chat_bot._send_now("Stay hydrated", ("kick",), what="timer:t1")
+    assert "chat bot: line sent on kick" in caplog.text and chat_bot.refusals() == {}

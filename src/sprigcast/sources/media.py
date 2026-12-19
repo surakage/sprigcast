@@ -247,9 +247,29 @@ def plays_mode(settings: dict[str, Any]) -> str:
     return "open" if settings.get("play_on_start") else "bloom"
 
 
-def fade_seconds(settings: dict[str, Any]) -> float:
+def waits_for_play(settings: dict[str, Any]) -> bool:
+    """A video that plays only when asked (Play, its key, media.play, a Chat Bot action): it starts stopped, shows
+    nothing until then, and coming on screen doesn't start it. (Maple, Mac build 21, 2026-12-19: four see-through
+    reward clips all played at once every time the 24/7 garden opened.) A sound file says it with plays too."""
+    return plays_mode(settings) == "hand" and not is_sound_file(settings.get("path", ""))
+
+
+def restarts_on_show(settings: dict[str, Any]) -> bool:
+    """Whether coming on screen starts it over. One that waits for play never starts by itself."""
+    return bool(settings.get("restart_on_show", True)) and not waits_for_play(settings)
+
+
+def fade_seconds(settings: dict[str, Any], way: str | None = None) -> float:
+    """The fade in ("in") or out ("out"), in seconds. (user 2026-12-19 "fade in and out should be numerical value and
+    should be separate") fade_in_s and fade_out_s each set one; a file saved before them keeps one fade_s for both.
+    No way given: the longer of the two."""
+    if way is None:
+        return max(fade_seconds(settings, "in"), fade_seconds(settings, "out"))
+    value = settings.get(f"fade_{way}_s")
+    if value is None:
+        value = settings.get("fade_s", 0.0)
     try:
-        return min(max(float(settings.get("fade_s", 0.0) or 0.0), 0.0), FADE_MAX_S)
+        return min(max(float(value or 0.0), 0.0), FADE_MAX_S)
     except (TypeError, ValueError):
         return 0.0
 
@@ -258,8 +278,8 @@ def fade_seconds(settings: dict[str, Any]) -> float:
 class MediaSource(Source):
     """Settings: path, loop, restart_on_show (start over each time it comes on screen or is shown again),
     clear_on_end (show nothing once it ends instead of the last picture), play_on_start (sound files: start
-    playing when SprigCast opens; otherwise they wait for play; `plays` says it now, see plays_mode), fade_s (sound
-    fades in on play and out on pause or stop over this many seconds; 0 = none), speed (0.25 to 2; sound changes pitch with it),
+    playing when SprigCast opens; otherwise they wait for play; `plays` says it now, see plays_mode), fade_in_s /
+    fade_out_s (sound fades in on play and out on pause or stop over this many seconds; 0 = none; older fade_s = both), speed (0.25 to 2; sound changes pitch with it),
     hw_decode (decode on the graphics card), volume_db, muted, monitor."""
 
     label = "Video or sound file"
@@ -299,9 +319,11 @@ class MediaSource(Source):
         self._fade_in_at: float | None = None  # monotonic time the sound began fading in (fade_s)
         self._fade_out_at: float | None = None  # ... began fading out; the pause or stop lands when it's silent
         self._fade_timer: threading.Timer | None = None
-        if not self.has_video and plays_mode(settings) != "open":
+        if (not self.has_video and plays_mode(settings) != "open") or waits_for_play(settings):
             self._state = "stopped"
-        elif not self.has_video and fade_seconds(settings) > 0:
+            if self.has_video:
+                self._blank = np.zeros((2, 2, 4), dtype=np.uint8)  # nothing on screen until Play
+        elif not self.has_video and fade_seconds(settings, "in") > 0:
             self._fade_in_at = time.monotonic()
         self._native = self._open_native()  # the engine's own player (sprigcore.MediaPlayer), or None: this one
         self._fault_logged = False
@@ -323,7 +345,7 @@ class MediaSource(Source):
 
     def _send_options(self, player) -> None:
         s = self.settings
-        player.set_options(bool(s.get("loop")), bool(s.get("clear_on_end")), bool(s.get("restart_on_show", True)),
+        player.set_options(bool(s.get("loop")), bool(s.get("clear_on_end")), restarts_on_show(s),
                            clamp_speed(s.get("speed", 1.0)))
 
     def _control(self, what: int, value: float = 0.0, ensure: bool = False) -> None:
@@ -408,26 +430,24 @@ class MediaSource(Source):
         nothing once it's over."""
         if self._fade_in_at is None and self._fade_out_at is None:
             return 1.0
-        fade_s = self._fade_s()
-        if fade_s <= 0:
-            self._fade_in_at = None
-            return 1.0
         now = time.monotonic()
         level = 1.0
         began = self._fade_in_at
         if began is not None:
-            level = (now - began) / fade_s
+            fade_in = self._fade_s("in")
+            level = (now - began) / fade_in if fade_in > 0 else 1.0
             if level >= 1.0:
                 self._fade_in_at = None
                 level = 1.0
         out = self._fade_out_at
         if out is not None:
-            level = min(level, 1.0 - (now - out) / fade_s)
+            fade_out = self._fade_s("out")
+            level = min(level, 1.0 - (now - out) / fade_out) if fade_out > 0 else level
         return min(max(level, 0.0), 1.0)
 
-    def _fade_s(self) -> float:
-        """A sound file's fade; a video pauses and stops straight away (its picture would carry on meanwhile)."""
-        return 0.0 if self.has_video else fade_seconds(self.settings)
+    def _fade_s(self, way: str) -> float:
+        """A sound file's fade in or out; a video pauses and stops straight away (its picture would carry on)."""
+        return 0.0 if self.has_video else fade_seconds(self.settings, way)
 
     def _cancel_fade(self) -> None:
         timer, self._fade_timer = self._fade_timer, None
@@ -438,11 +458,11 @@ class MediaSource(Source):
     def _fade_in(self) -> None:
         """Playing starts (or carries on): cancel a fade out that hadn't landed and fade in from silence."""
         self._cancel_fade()
-        self._fade_in_at = time.monotonic() if self._fade_s() > 0 else None
+        self._fade_in_at = time.monotonic() if self._fade_s("in") > 0 else None
 
     def _fade_out_then(self, action) -> None:
         """Fade the sound out over fade_s, then pause or stop. Straight away without a fade (or when not playing)."""
-        fade_s = self._fade_s()
+        fade_s = self._fade_s("out")
         if fade_s <= 0 or self.state != "playing":
             self._cancel_fade()
             self._fade_in_at = None
@@ -529,7 +549,7 @@ class MediaSource(Source):
             resume = self._paused_by_hide  # its eye was off when it went to sleep: it plays again when shown
             self._hidden = self._paused_by_hide = False  # the renderer says again if its eye is off
             self._parked = False
-            if self.settings.get("restart_on_show", True):
+            if restarts_on_show(self.settings):
                 self._jump_locked(0.0, "playing")
             elif self._state == "ended":
                 if self.settings.get("clear_on_end") or not self.duration:
@@ -557,7 +577,7 @@ class MediaSource(Source):
                 if new_file:
                     self.has_video = not is_sound_file(settings.get("path", ""))
                     self._native.set_file(str(settings.get("path", "")), self.has_video,
-                                          bool(self.has_video or plays_mode(settings) == "open"))
+                                          self._plays_at_once(settings))
                     self._control(sprigcore.MEDIA_START, 1)
                 elif clamp_speed(settings.get("speed", 1.0)) != self._speed:
                     self._control(sprigcore.MEDIA_RESPEED, ensure=True)
@@ -569,7 +589,7 @@ class MediaSource(Source):
             self.duration = None
             self._size = (0, 0)
             self.status = "starting" if settings.get("path") else "no file"
-            self._jump(0.0, "playing" if self.has_video or plays_mode(settings) == "open" else "stopped")
+            self._jump(0.0, "playing" if self._plays_at_once(settings) else "stopped")
             self._ensure_thread()
         elif reopen or clamp_speed(settings.get("speed", 1.0)) != self._speed:
             with self._lock:  # decode again from here: new speed (its sound is resampled for it) or decoder
@@ -580,6 +600,10 @@ class MediaSource(Source):
                 else:
                     self._speed = clamp_speed(settings.get("speed", 1.0))
             self._ensure_thread()
+
+    def _plays_at_once(self, settings: dict[str, Any]) -> bool:
+        """A new file plays at once: a video unless it waits for play, a sound file set to play from opening."""
+        return (self.has_video and not waits_for_play(settings)) or (not self.has_video and plays_mode(settings) == "open")
 
     @property
     def follows_air(self) -> bool:
@@ -610,7 +634,7 @@ class MediaSource(Source):
                     self._pause_clock()
                     self._state = "paused"
                     self._paused_by_hide = True
-            elif self.settings.get("restart_on_show", True):
+            elif restarts_on_show(self.settings):
                 self._jump_locked(0.0, "playing")
             elif self._paused_by_hide:
                 self._paused_by_hide = False
@@ -720,7 +744,8 @@ class MediaSource(Source):
                 "duration": round(self.duration, 3) if self.duration else None,
                 "loop": bool(self.settings.get("loop")), "video": self.has_video, "status": self.status,
                 "speed": self._speed, "hidden": self._hidden, "plays": plays_mode(self.settings),
-                "fade_s": fade_seconds(self.settings), "fading_out": self._fade_timer is not None}
+                "fade_s": fade_seconds(self.settings), "fade_in_s": fade_seconds(self.settings, "in"),
+                "fade_out_s": fade_seconds(self.settings, "out"), "fading_out": self._fade_timer is not None}
 
     # Clock (call with the lock held) ---------------------------------------------------------------
 

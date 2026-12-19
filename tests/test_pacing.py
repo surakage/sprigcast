@@ -571,3 +571,17 @@ def test_a_ui_burst_never_starts_a_thread_of_its_own(monkeypatch):
             time.sleep(0.02)
         assert not theme.bursting() and sys.getswitchinterval() == usual
     assert started == []
+
+
+def test_slow_tidies_are_said_once_every_ten_minutes_with_a_count(monkeypatch, caplog):
+    """Owner, build 19: 653 "tidy took" lines, and pacing wrote 46% of the log."""
+    import logging
+
+    from sprigcast.core import pacing
+
+    monkeypatch.setattr(pacing, "_tidy_said", (float("-inf"), 0, 0.0))
+    with caplog.at_level(logging.INFO, logger="sprigcast.core.pacing"):
+        said = [pacing._say_tidy(ms, now=t) for t, ms in ((0, 20), (10, 22), (20, 31), (700, 19), (710, 90))]
+    assert said == [True, False, False, True, True]  # 90 ms is far slower than usual: said at once
+    lines = [r.getMessage() for r in caplog.records]
+    assert "2 more over 15 ms since the last line, the longest 31 ms" in lines[1]

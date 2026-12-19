@@ -297,6 +297,30 @@ struct Core {
         if (device) static_cast<IUnknown *>(device)->Release();
 #endif
     }
+    // At the end: how long the picture and the sound ran. Pictures are numbered by the clock, sound by its samples:
+    // apart by more than a few frames means one of them lost time on the way (the sound mixer held back, a camera
+    // that fell behind), which a viewer hears as sound ahead of or behind the picture.
+    void say_lengths() {
+        if (audio.empty() || last_pts < 0 || fps_num < 1) return;
+        const double picture_s = static_cast<double>(last_pts + 1) * fps_den / fps_num;
+        const double sound_s = static_cast<double>(audio[0].next_pts) / RATE;
+        char text[300];
+        if (audio[0].next_pts <= 0) {
+            // (build 21) An Enhanced Broadcasting quality's encoder: its sound goes to Twitch apart from it, and its
+            // own track only takes some when another place borrows this quality. Handed none: nothing came up short.
+            std::snprintf(text, sizeof text, "writer: the picture ran %.1f s; this encoder was handed no sound",
+                          picture_s);
+            sc::log_line(SC_LOG_INFO, text);
+            return;
+        }
+        const double apart_ms = (picture_s - sound_s) * 1000.0;
+        std::snprintf(text, sizeof text, "writer: the picture ran %.1f s, the sound %.1f s (%s)", picture_s, sound_s,
+                      std::fabs(apart_ms) < 200.0 ? "in step"
+                      : apart_ms > 0          ? "the sound came up short: it ran ahead of the picture by the end"
+                                              : "the sound ran longer: it fell behind the picture by the end");
+        sc::log_line(std::fabs(apart_ms) < 200.0 ? SC_LOG_INFO : SC_LOG_WARNING, text);
+    }
+
     void set_failed(const std::string &why) {
         std::lock_guard<std::mutex> hold(lock);
         if (error.empty()) error = why;
@@ -909,6 +933,7 @@ struct Link {
     std::deque<std::shared_ptr<const Packet>> early;
     int state = SC_LINK_CONNECTING;
     bool started = false, congested = false, finishing = false, done = false;
+    bool rejoin_asked = false;  // congested: a keyframe was asked for once it caught up
     std::string error, ended;  // ended: the writer closed (says why)
     double zero = 0;           // the writer's seconds of the keyframe this connection started at
     uint64_t frames = 0, dropped = 0, bytes = 0, backlog_bytes = 0;
@@ -951,10 +976,18 @@ struct Link {
                 congested = false;  // caught up: carry on from this keyframe
             } else {
                 if (picture) ++dropped;
+                // Caught up between keyframes: the keyframe asked for when it fell behind was skipped with the
+                // rest, and waiting for the next regular one left up to a whole keyframe interval more out
+                // (Mikedog151, build 19: "keyframes (longest 6.0 s apart)" after a 4 s stall). Ask once more now.
+                if (picture && backlog < resume_backlog && !rejoin_asked) {
+                    rejoin_asked = true;
+                    return true;
+                }
                 return false;
             }
         } else if (backlog > max_backlog) {
             congested = true;
+            rejoin_asked = false;
             if (picture) ++dropped;
             return true;
         }
@@ -2117,6 +2150,7 @@ void Core::run() {
             encode_video(nullptr);
             for (Track &t : audio) encode_sound(t, true);
         }
+        say_lengths();  // also when closed without finishing (a stream that ended: nothing takes its last packets)
         close_all(!abort.load());
     } catch (const std::exception &e) {
         set_failed(e.what());

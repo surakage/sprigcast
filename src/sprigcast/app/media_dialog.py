@@ -44,7 +44,8 @@ from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, field_label
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
-from sprigcast.sources.media import FADE_MAX_S, MediaSource, clamp_speed, fade_seconds, file_filter, is_sound_file, plays_mode
+from sprigcast.sources.media import (FADE_MAX_S, MediaSource, clamp_speed, fade_seconds, file_filter, is_sound_file,
+                                     plays_mode, waits_for_play)
 from sprigcast.core.lang import tr, tt
 
 CHIP = theme.button_style(15, "7px 14px")
@@ -56,7 +57,8 @@ HEAR = ((False, "Off"), (True, "On"), ("only", "Only"))  # Monitor: off, on, or 
 # (user 2026-12-16 "a more user friendly and improved way to play audio files") when a sound file plays, one choice
 PLAYS = (("bloom", "With Its Bloom"), ("hand", "When I Press Play"), ("open", "When SprigCast Opens"))
 PLAYS_NOTES = {
-    "bloom": "Starts when its bloom goes on air and stops when it goes off.",
+    "bloom": "Starts when one of its blooms goes on air (the ones picked in Plays In, else the ones it's placed in)"
+             " and stops when none is.",
     "hand": "Waits for Play on its strip or its key.",
     "open": "Plays from when SprigCast opens, whatever is on air.",
 }
@@ -134,9 +136,15 @@ class MediaDialog(CardDialog):
     """New or change a video or sound file. values() gives the settings to save."""
 
     def __init__(self, title: str, settings: dict[str, Any], parent: QWidget | None = None, primary: str = "Save",
-                 only: str | None = None, blooms: list[tuple[str, str]] | None = None, hotkey: str | None = None):
+                 only: str | None = None, blooms: list[tuple[str, str]] | None = None, hotkey: str | None = None,
+                 sound_blooms: list[tuple[str, str]] | None = None, on_media=None):
+        """sound_blooms: (id, name) of the blooms a sound file's Plays In can pick (collection.bloom_choices()); the
+        same picks as its strip's Plays In (settings "blooms"). on_media(what) -> MediaSource.info() or None, what one of
+        "toggle", "restart", "stop", "info": a sound file's Play / Pause, Start Over and Stop right here (user
+        2026-12-19: "add the play pause in the settings as well so you can play it from live or pause or stop it")."""
         super().__init__(title, parent, width=490)
         s = {**MediaSource.defaults, **settings}
+        self._had_plays = "plays" in settings  # a video saves plays only to wait for Play, or to stop waiting
         # + Add's Audio File and Video File leaves pick only their own kind of file (user, 2026-11-20)
         self.only = only if only in ("sound", "video") else None
         self.what = {"sound": "a sound file", "video": "a video"}.get(self.only, "a video or sound file")
@@ -157,6 +165,16 @@ class MediaDialog(CardDialog):
         row.addWidget(self.file_tile, 1)
         box.addLayout(row)
         self.body.addWidget(where)
+        self.file_section = where  # (a sound file's one settings window, SoundPop, takes its sections)
+        self.playlist_box = None
+        if self.only == "sound" or (self.only is None and is_sound_file(str(s.get("path", "") or ""))):
+            self._add_playlist(s)
+        self.on_media = on_media
+        self.now = None
+        self.now_section = None
+        if on_media is not None and (self.only == "sound" or (self.only is None
+                                                             and is_sound_file(str(s.get("path", "") or "")))):
+            self._add_now_playing()
         # Another file in some blooms (a video only: a sound file plays where it's placed).
         self.by_bloom = None
         if blooms and self.only != "sound":
@@ -169,7 +187,10 @@ class MediaDialog(CardDialog):
         play, box = _section(tt("Playback"))
         self.loop = self._switch("loop", bool(s["loop"]))
         self.on_start = self._switch("play_on_start", bool(s["play_on_start"]))
-        self.shown = Choice(((True, "Restart"), (False, "Resume")), bool(s["restart_on_show"]), pill=True)
+        # (Maple, Mac build 21: see-through reward clips all played when the garden opened) a video can wait for
+        # Play, its key or a Chat Bot action: plays "hand", as a sound file says it
+        shown_now = "hand" if waits_for_play(s) else bool(s["restart_on_show"])
+        self.shown = Choice(((True, "Restart"), (False, "Resume"), ("hand", "Wait For Play")), shown_now, pill=True)
         self.ends = Choice(((False, "Last picture"), (True, "Nothing")), bool(s["clear_on_end"]), pill=True)
         speed = clamp_speed(s.get("speed", 1.0))
         speeds = SPEEDS if any(abs(v - speed) < 1e-6 for v, _ in SPEEDS) else (*SPEEDS, (speed, f"{speed:g}×"))
@@ -177,33 +198,45 @@ class MediaDialog(CardDialog):
         self.hw = self._switch("hw_decode", bool(s.get("hw_decode", False)))
         self.hw.setToolTip(tr("Decode on the graphics card: lighter on the CPU for big videos"))
         self.plays = Choice(PLAYS, plays_mode(s), pill=True)
+        # (user 2026-12-19 "auto play on specific blooms", Starting Soon music played by hand) Plays In, as on its
+        # strip: quiet in other blooms, and With Its Bloom starts and stops with these, placed in them or not
+        self.sound_blooms = list(sound_blooms or ())
+        picked = s.get("blooms")
+        known = {i for i, _n in self.sound_blooms}
+        self.picked_blooms = [str(b) for b in picked if str(b) in known] if isinstance(picked, (list, tuple)) else []
+        self.plays_on = QPushButton()
+        self.plays_on.setStyleSheet(theme.SMALL_PILL_STYLE + theme.menu_arrow_style())
+        self.plays_on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.plays_on.setAutoDefault(False)
+        from sprigcast.app.rewards_window import _stay_menu
+
+        self.plays_on_menu = _stay_menu(self)
+        self.plays_on_menu.aboutToShow.connect(self._fill_plays_on)
+        self.plays_on.setMenu(self.plays_on_menu)
+        self._show_plays_on()
         self.plays_note = QLabel()
         self.plays_note.setWordWrap(True)
         self.plays_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
         self.plays_note.setText(tr(PLAYS_NOTES[plays_mode(s)]))
         for value in dict(PLAYS):
             self.plays.chip(value).clicked.connect(lambda _=False, v=value: self.plays_note.setText(tr(PLAYS_NOTES[v])))
-        fade = fade_seconds(s) if "fade_s" in settings or s.get("path") else NEW_FADE_S
-        self.fade = QSlider(Qt.Orientation.Horizontal)
-        self.fade.setRange(0, int(FADE_MAX_S * 10))  # tenths of a second
-        self.fade.setPageStep(5)
-        self.fade.setValue(round(fade * 10))
-        self.fade.setFixedWidth(150)
-        self.fade.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.fade_note = QLabel()
-        self.fade_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.fade_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: {theme.FIELD};"
-                                     f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 2px 8px;")
-        self.fade_note.setMinimumWidth(_Metrics(self.fade_note.font()).horizontalAdvance(tr("10.0 s")) + 26)
-        self.fade.valueChanged.connect(self._show_fade)
-        self._show_fade()
+            self.plays.chip(value).clicked.connect(self._fit_to_file)
+        # (user 2026-12-19 "fade in and out should be numerical value and should be separate") two number boxes on
+        # one line, Fade In and Fade Out, each typed or stepped in tenths of a second (0 = none)
+        new = not ({"fade_s", "fade_in_s", "fade_out_s"} & set(settings)) and not s.get("path")
+        self.fade_in = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "in"), "Fade In")
+        self.fade_out = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "out"), "Fade Out")
         fade_box = QWidget()
         fade_box.setStyleSheet("background: transparent;")
         fade_line = QHBoxLayout(fade_box)
         fade_line.setContentsMargins(0, 0, 0, 0)
         fade_line.setSpacing(10)
-        fade_line.addWidget(self.fade)
-        fade_line.addWidget(self.fade_note)
+        fade_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)  # the whole row
+        fade_line.addWidget(_name(tt("Fade In")))
+        fade_line.addWidget(self.fade_in)
+        fade_line.addStretch(1)
+        fade_line.addWidget(_name(tt("Fade Out")))
+        fade_line.addWidget(self.fade_out)
         self.key = None
         if hotkey is not None:  # the Play / Pause key, right here (the Hotkeys page has the same one)
             from PySide6.QtGui import QKeySequence
@@ -220,8 +253,9 @@ class MediaDialog(CardDialog):
         self.rows: dict[str, tuple[QLabel, QWidget]] = {}
         self.row_boxes: dict[str, QWidget] = {}
         # (mockup 48) the switches first, name left and switch right; each set of choices under its name
-        rows = (("plays", "Plays", self.plays), ("plays_note", "", self.plays_note), ("loop", "Loop", self.loop),
-                ("fade", "Fade In and Out", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
+        rows = (("plays", "Plays", self.plays), ("plays_note", "", self.plays_note), ("plays_on", "Plays In", self.plays_on),
+                ("loop", "Loop", self.loop),
+                ("fade", "", fade_box), *((("key", "Play / Pause Key", self.key),) if self.key else ()),
                 ("play_on_start", "Play at launch", self.on_start),
                                   ("hw_decode", "Use graphics card", self.hw),
                                   ("shown", "When shown", self.shown), ("ends", "When it ends", self.ends),
@@ -230,7 +264,7 @@ class MediaDialog(CardDialog):
             # One row widget each, so hiding a row leaves no gap.
             holder = QWidget()
             holder.setStyleSheet("background: transparent;")
-            switch = isinstance(widget, Switch) or key in ("fade", "key")  # name left, the control right
+            switch = isinstance(widget, Switch) or key in ("fade", "key", "plays_on")  # name left, the control right
             line = QHBoxLayout(holder) if switch else QVBoxLayout(holder)
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(14 if switch else 6)
@@ -241,7 +275,15 @@ class MediaDialog(CardDialog):
             box.addWidget(holder)
             self.rows[key] = (label, widget)
             self.row_boxes[key] = holder
+            if key == "loop" and self.playlist_box is not None:
+                box.addWidget(self.shuffle_row)
         self.body.addWidget(play)
+        self.play_section = play
+        if self.playlist_box is not None:
+            # A playlist keeps its own loop (loop_list): the file itself never loops, the list does.
+            if self.loop_list is not None:
+                self.loop.setChecked(self.loop_list)
+            self._fit_playlist()
 
         # Its sound: the same volume, mute and who-hears-it as its strip under the canvas.
         sound, box = _section(tt("Sound"))
@@ -321,18 +363,377 @@ class MediaDialog(CardDialog):
         sound = is_sound_file(path) if path else self.only == "sound"
         leaf = self.only == "sound"  # an Audio File leaf plays while its bloom is on air: When shown, not at launch
         # A sound file: when it plays is one choice, with a fade and its key (user 2026-12-16); a video keeps its own
-        for key, shown in (("play_on_start", False), ("ends", not sound), ("shown", not sound),
+        with_bloom = sound and str(self.plays.value()) == "bloom"
+        # (user 2026-12-19, OBS's "Restart playback when source becomes active") a sound file that plays with its
+        # blooms starts over or carries on when one comes back on air
+        for key, shown in (("play_on_start", False), ("ends", not sound), ("shown", not sound or with_bloom),
                            ("hw_decode", not sound), ("plays", sound), ("plays_note", sound), ("fade", sound),
-                           ("key", sound)):
+                           ("key", sound), ("plays_on", sound and bool(self.sound_blooms))):
             if key in self.row_boxes:
                 self.row_boxes[key].setVisible(shown)
+        if "shown" in self.rows:
+            self.rows["shown"][0].setText(tt("Back On Air") if sound else tt("When shown"))
+        self.shown.chip("hand").setVisible(not sound)  # a sound file says it under Plays
+        if sound and self.shown.value() == "hand":
+            self.shown.set_value(True)
         del leaf
         self.ends.setEnabled(not self.loop.isChecked())
         self.rows["ends"][0].setEnabled(not self.loop.isChecked())
 
-    def _show_fade(self) -> None:
-        tenths = self.fade.value()
-        self.fade_note.setText(tr("{value} s", value=format(tenths / 10, ".1f")) if tenths else tr("Off"))
+    # Now Playing: Play / Pause, Start Over, Stop and where it's got, as its strip has them --------------------------
+
+    def _add_now_playing(self) -> None:
+        from PySide6.QtCore import QSize, QTimer
+
+        from sprigcast.app import icons
+
+        now, box = _section(tt("Now Playing"))
+        line = QHBoxLayout()
+        line.setSpacing(10)
+        self.media_buttons: dict[str, QPushButton] = {}
+        for what, icon, tip in (("previous", "pack:previous", "Previous"), ("toggle", "pack:play", "Play"),
+                                ("next", "pack:next", "Next"), ("restart", "pack:replay", "Start Over"),
+                                ("stop", "pack:stop", "Stop")):
+            button = QPushButton()
+            button.setFixedSize(34, 34)
+            button.setIconSize(QSize(16, 16))
+            button.setIcon(icons.icon(icon, theme.ACCENT if what == "toggle" else theme.MUTE_ON_INK, 16))
+            button.setStyleSheet(theme.pearl_mute_disc(34))  # the strip's pearls
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoDefault(False)
+            button.setToolTip(tr(tip))
+            button.setAccessibleName(tr(tip))
+            button.clicked.connect(lambda _=False, w=what: self._media(w))
+            line.addWidget(button)
+            self.media_buttons[what] = button
+        self.now = QLabel()
+        self.now.setMinimumWidth(0)
+        self.now.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # never wider than the card
+        self.now.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+        line.addWidget(self.now, 1)
+        box.addLayout(line)
+        self.body.addWidget(now)
+        self.now_section = now
+        self._play_icon = None
+        self._media("info")
+        self._media_timer = QTimer(self)  # where it's got, twice a second while the settings are open
+        self._media_timer.setInterval(500)
+        self._media_timer.timeout.connect(lambda: self._media("info"))
+        self._media_timer.start()
+
+    def _media(self, what: str) -> None:
+        try:
+            info = self.on_media(what) if self.on_media is not None else None
+        except Exception:  # noqa: BLE001 (gone from the garden while open: nothing to play)
+            info = None
+        self.show_media(info)
+
+    def show_media(self, info: dict | None) -> None:
+        """The buttons and words for what info() said: None, not loaded (not saved yet, or no file)."""
+        if self.now is None:
+            return
+        from sprigcast.app import icons
+        from sprigcast.app.sound_strips import PAUSE_INK, _clock
+
+        state = (info or {}).get("state")
+        playing = state == "playing" and not (info or {}).get("fading_out")
+        icon = ("pack:pause", PAUSE_INK) if playing else ("pack:play", theme.ACCENT)
+        toggle = self.media_buttons["toggle"]
+        if self._play_icon != icon:
+            self._play_icon = icon
+            toggle.setIcon(icons.icon(icon[0], icon[1], 16))
+        toggle.setToolTip(tr("Pause") if playing else tr("Play"))
+        toggle.setAccessibleName(toggle.toolTip())
+        for button in self.media_buttons.values():
+            button.setEnabled(info is not None)
+        self.media_buttons["stop"].setEnabled(info is not None and state != "stopped")
+        listed = self._playlist() if self.playlist_box is not None else []
+        for what in ("previous", "next"):  # a playlist's: shown only with two files or more
+            self.media_buttons[what].setVisible(len(listed) >= 2)
+        if info is None:
+            words = tr("Save first, then play it from here.")
+        else:
+            position, duration = float(info.get("position") or 0.0), float(info.get("duration") or 0.0)
+            where = tr("{at} of {total}", at=_clock(position), total=_clock(duration)) if duration else _clock(position)
+            words = {"playing": tr("Playing · {where}", where=where), "paused": tr("Paused · {where}", where=where),
+                     "ended": tr("Ended")}.get(str(state), tr("Stopped"))
+            if info.get("track"):  # a playlist's file now: "Song (2 of 5)"
+                track = _Metrics(self.now.font()).elidedText(str(info["track"]), Qt.TextElideMode.ElideMiddle, 230)
+                words = f"{track}\n{words}"
+        if self.now.text() != words:
+            self.now.setText(words)
+
+    # Playlist: several sound files in turn (user 2026-12-19, OBS's VLC-style playlist) -----------------------------
+
+    def _add_playlist(self, s: dict[str, Any]) -> None:
+        from PySide6.QtWidgets import QAbstractItemView, QListWidget
+
+        from sprigcast import playlist
+
+        box_frame, box = _section(tt("Playlist"))
+        note = self.playlist_note = QLabel()
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        box.addWidget(note)
+        self.playlist_list = QListWidget()
+        self.playlist_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.playlist_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        # Long names give way (cut in the middle) rather than widen the card past the window.
+        self.playlist_list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.playlist_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.playlist_list.setMinimumWidth(0)
+        self.playlist_list.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.playlist_list.setStyleSheet(
+            f"QListWidget {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+            f" padding: 4px; color: {theme.TEXT_BRIGHT}; }} QListWidget::item {{ padding: 5px 6px; }}"
+            f" QListWidget::item:selected {{ background: {theme.FIELD_EDGE}; border-radius: 6px; }}"
+            + theme.SCROLL_BARS)  # the app's thin bar once a long list scrolls
+        # (user 2026-12-19 "play from a folder as well along with adding tracks") a list from a folder plays the
+        # folder's sound files as they are now, A-Z: shown here, not dragged or picked one by one
+        self.playlist_folder = playlist.folder(s)
+        files = playlist.tracks(s) or ([str(s.get("path"))] if s.get("path") and not self.playlist_folder else [])
+        for path in files:
+            self._playlist_row(path)
+        box.addWidget(self.playlist_list)
+        tools = QHBoxLayout()
+        tools.setSpacing(8)
+        self.playlist_add = QPushButton(tt("+ Add Files"))
+        self.playlist_add_folder = QPushButton(tt("+ Add Folder"))
+        self.playlist_add_folder.setToolTip(tr("Play every sound file in a folder. Files you put in it later join "
+                                               "on their own."))
+        self.playlist_remove = QPushButton(tt("Remove"))
+        # (V1) an add row's dashed pill, and Remove red as everywhere
+        for add in (self.playlist_add, self.playlist_add_folder):
+            add.setStyleSheet(
+                f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT};"
+                f" border: 1.5px dashed {theme.ACCENT}; border-radius: 15px; padding: 5px 16px; min-height: 20px;"
+                f" font-weight: 700; }} QPushButton:hover {{ background: {theme.FIELD}; }}")
+        self.playlist_remove.setStyleSheet(theme.REMOVE_PILL)
+        for button in (self.playlist_add, self.playlist_add_folder, self.playlist_remove):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setAutoDefault(False)
+            tools.addWidget(button)
+        tools.addStretch(1)
+        box.addLayout(tools)
+        # Shuffle as a switch row of its own, name left and switch right, under Loop the List in Playback (how the
+        # list plays sits with how it plays; the Playlist card stays short enough for a 768-high screen)
+        self.shuffle_row = QWidget()
+        self.shuffle_row.setStyleSheet("background: transparent;")
+        shuffle_row = QHBoxLayout(self.shuffle_row)
+        shuffle_row.setContentsMargins(0, 0, 0, 0)
+        shuffle_row.setSpacing(14)
+        self.shuffle = self._switch("shuffle", bool(s.get("shuffle")))
+        self.shuffle_name = _name(tt("Shuffle"))
+        shuffle_row.addWidget(self.shuffle_name, 1)
+        shuffle_row.addWidget(self.shuffle)
+        self.playlist_add.clicked.connect(self._add_files)
+        self.playlist_add_folder.clicked.connect(self._add_folder)
+        self.playlist_remove.clicked.connect(self._remove_files)
+        self.playlist_list.model().rowsMoved.connect(self._fit_playlist)
+        self.playlist_box = box_frame
+        self.body.addWidget(box_frame)
+        self.loop_list = bool(s.get("loop_list", True)) if playlist.is_playlist(s) else None
+        self._fit_playlist()
+
+    def _playlist_row(self, path: str) -> None:
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QListWidgetItem
+
+        item = QListWidgetItem(Path(path).name)
+        item.setData(Qt.ItemDataRole.UserRole, path)
+        item.setToolTip(path)
+        self.playlist_list.addItem(item)
+
+    def _playlist(self) -> list[str]:
+        out = []
+        for row in range(self.playlist_list.count()):
+            path = str(self.playlist_list.item(row).data(Qt.ItemDataRole.UserRole) or "")
+            if path and path not in out:
+                out.append(path)
+        return out
+
+    def _add_files(self) -> None:
+        from sprigcast.app.open_folder import pick_start
+
+        start = pick_start(self.path.text(), "sound")
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("Add sound files"), start, file_filter("sound"))
+        if not paths:
+            return
+        if self.playlist_folder:  # files added to a folder's list: it becomes a list of its own, folder's files first
+            self.playlist_folder = ""
+        have = set(self._playlist())
+        if not have and self.path.text().strip():
+            self._playlist_row(self.path.text().strip())  # the file it had comes first
+            have.add(self.path.text().strip())
+        for path in paths:
+            if path not in have:
+                self._playlist_row(path)
+                have.add(path)
+        self._fit_playlist()
+
+    def _add_folder(self) -> None:
+        """Play every sound file in a folder, A-Z (the list it had makes way for the folder's)."""
+        from pathlib import Path
+
+        from sprigcast import playlist
+        from sprigcast.app.open_folder import pick_start
+
+        start = pick_start(self.path.text(), "sound")
+        picked = QFileDialog.getExistingDirectory(self, tr("Play from a folder"), start)
+        if not picked:
+            return
+        picked = str(Path(picked))
+        self.playlist_folder = picked
+        files = playlist.folder_files(picked, fresh=True)
+        self.playlist_list.clear()
+        for path in files:
+            self._playlist_row(path)
+        if files and self.path.text().strip() not in files:
+            self.path.setText(files[0])
+        self._fit_playlist()
+
+    def _remove_files(self) -> None:
+        if self.playlist_folder:  # a folder's list: Remove Folder takes the folder away (its files stay on disk)
+            self.playlist_folder = ""
+            self.playlist_list.clear()
+            self._fit_playlist()
+            return
+        for item in self.playlist_list.selectedItems():
+            self.playlist_list.takeItem(self.playlist_list.row(item))
+        files = self._playlist()
+        if files and self.path.text().strip() not in files:
+            self.path.setText(files[0])
+        self._fit_playlist()
+
+    def _fit_playlist(self, *_args) -> None:
+        """The list as tall as its files (up to 3 rows, then it scrolls), Shuffle only with two or more."""
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QAbstractItemView
+
+        count = self.playlist_list.count()
+        row = self.playlist_list.sizeHintForRow(0) if count else 28
+        self.playlist_list.setFixedHeight(min(3, max(1, count)) * max(row, 24) + 12)
+        self.playlist_list.setVisible(count > 0)
+        several = count >= 2
+        self.shuffle_row.setVisible(several)
+        from_folder = bool(self.playlist_folder)
+        self.playlist_remove.setEnabled(count > 0 or from_folder)
+        self.playlist_remove.setText(tt("Remove Folder") if from_folder else tt("Remove"))
+        self.playlist_list.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop if from_folder
+                                           else QAbstractItemView.DragDropMode.InternalMove)
+        self.playlist_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection if from_folder
+                                            else QAbstractItemView.SelectionMode.ExtendedSelection)
+        if from_folder:
+            folder_name = Path(self.playlist_folder).name or self.playlist_folder
+            self.playlist_note.setText(
+                tr("Plays every sound file in {folder} ({count}), A-Z. Files you put in it later join on their own.")
+                .format(folder=folder_name, count=tr("1 file") if count == 1 else tr("{n} files").format(n=count)))
+            self.playlist_note.setToolTip(self.playlist_folder)
+        else:
+            self.playlist_note.setText(tr("Add more files, or a folder, to play them in turn. Drag to change the "
+                                          "order."))
+            self.playlist_note.setToolTip("")
+        playing = self.path.text().strip()
+        from PySide6.QtGui import QColor
+
+        for i in range(count):  # the file playing now: bold and green, with a play mark
+            item = self.playlist_list.item(i)
+            now = item.data(Qt.ItemDataRole.UserRole) == playing and several
+            font = item.font()
+            font.setBold(now)
+            item.setFont(font)
+            name = Path(str(item.data(Qt.ItemDataRole.UserRole))).name
+            item.setText(f"\u25B6  {name}" if now else name)
+            item.setForeground(QColor(theme.ACCENT) if now else QColor(theme.TEXT_BRIGHT))
+        if "loop" in getattr(self, "rows", {}):
+            self.rows["loop"][0].setText(tt("Loop the List") if several else tt("Loop"))
+
+    def _playlist_values(self) -> dict[str, Any]:
+        if self.playlist_box is None:
+            return {}
+        files = self._playlist()
+        folder = self.playlist_folder
+        if len(files) < 2 and not folder:
+            return {"playlist": [], "playlist_folder": "", "loop_list": True}
+        path = self.path.text().strip()
+        if len(files) < 2:  # a folder with one file or none yet: kept, the file plays (and loops) as it is
+            return {"playlist": [], "playlist_folder": folder, "loop_list": True,
+                    **({"path": files[0]} if files else {})}
+        return {"playlist": [] if folder else files, "playlist_folder": folder, "shuffle": self.shuffle.isChecked(), "loop_list": self.loop.isChecked(),
+                "loop": False, "path": path if path in files else files[0]}
+
+    def _show_plays_on(self) -> None:
+        """The Plays In pill's words: Every Bloom, the bloom ticked, or how many."""
+        names = dict(self.sound_blooms)
+        picked = [names[b] for b in self.picked_blooms if b in names]
+        words = (tt("Every Bloom") if not picked else picked[0] if len(picked) == 1
+                 else tr("{count} Blooms", count=len(picked)))
+        self.plays_on.setText(_Metrics(self.plays_on.font()).elidedText(words, Qt.TextElideMode.ElideRight, 220))
+        self.plays_on.setToolTip(", ".join(picked) if picked else tr("Heard in every bloom"))
+
+    def _fill_plays_on(self) -> None:
+        """The garden's blooms with ticks; a click ticks or unticks and the menu stays open."""
+        menu = self.plays_on_menu
+        menu.clear()
+        placed = menu.addAction(tt("Every Bloom"))
+        placed.setCheckable(True)
+        placed.setChecked(not self.picked_blooms)
+        placed.setToolTip(tr("Heard in every bloom"))
+        menu.addSeparator()
+        actions = {}
+        for bloom_id, name in self.sound_blooms:
+            action = menu.addAction(name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(bloom_id in self.picked_blooms)
+            actions[bloom_id] = action
+
+        def save() -> None:
+            self.picked_blooms = [b for b, a in actions.items() if a.isChecked()]
+            placed.setChecked(not self.picked_blooms)
+            self._show_plays_on()
+
+        def clear() -> None:
+            for action in actions.values():
+                action.setChecked(False)
+            save()
+
+        for action in actions.values():
+            action.toggled.connect(save)
+        placed.triggered.connect(clear)
+
+    def _fade_box(self, seconds: float, name: str):
+        """A fade's number box: 0 to FADE_MAX_S seconds in tenths, typed or stepped with the wheel/arrow keys, the
+        number off the box's edge, as wide as its longest value ("10.0 s")."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox
+
+        box = QDoubleSpinBox()
+        box.setObjectName("fadeBox")
+        box.setRange(0.0, FADE_MAX_S)
+        box.setDecimals(1)
+        box.setSingleStep(0.1)
+        box.setSuffix(tr(" s"))
+        box.setValue(round(seconds, 1))
+        box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        box.setAccessibleName(tt(name))
+        box.setToolTip(tr("Seconds, 0 for none. Type a number or scroll on it."))
+        box.setStyleSheet(
+            f"QDoubleSpinBox#fadeBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 10px; padding: 4px 0px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
+            f"QDoubleSpinBox#fadeBox:focus {{ border-color: {theme.ACCENT}; }}"
+            "QDoubleSpinBox#fadeBox::up-button, QDoubleSpinBox#fadeBox::down-button { subcontrol-origin: margin;"
+            " width: 0px; height: 0px; border: none; }")  # (as Delay's: no arrows, the number keeps the room)
+        box.lineEdit().setTextMargins(10, 0, 10, 0)
+        box.lineEdit().setStyleSheet("background: transparent; border: none; padding: 0;")
+        from PySide6.QtGui import QFont
+
+        bold = QFont(box.font())
+        bold.setWeight(QFont.Weight.Bold)
+        box.setFixedWidth(_Metrics(bold).horizontalAdvance(tr("10.0 s")) + 2 * 10 + 6)
+        box.setMinimumHeight(30)
+        box.setCursor(Qt.CursorShape.IBeamCursor)
+        return box
 
     def key_combo(self) -> str | None:
         """The Play / Pause key as hotkeys write it ("" for none), or None when the card has no key box."""
@@ -357,8 +758,22 @@ class MediaDialog(CardDialog):
         if sound:  # plays, not play_on_start (kept in step for older builds reading the same garden)
             plays = str(self.plays.value())
             return {**self._values(), "plays": plays, "play_on_start": plays == "open",
-                    "fade_s": self.fade.value() / 10}
-        return self._values()
+                    "fade_in_s": self.fade_in.value(), "fade_out_s": self.fade_out.value(),
+                    # the longer one as fade_s too, for an older build reading the same garden
+                    "fade_s": max(self.fade_in.value(), self.fade_out.value()), **self._blooms_value(), **self._playlist_values()}
+        shown = self.shown.value()
+        values = {**self._values(), "restart_on_show": shown is not False}
+        if shown == "hand" or self._had_plays:
+            values["plays"] = "hand" if shown == "hand" else "bloom"
+        return values
+
+    def _blooms_value(self) -> dict[str, Any]:
+        """Plays In as its strip saves it: the ids in list order; every bloom (or none ticked) saves none."""
+        if not self.sound_blooms:
+            return {}  # no garden given: its picks stay as they are
+        order = [i for i, _n in self.sound_blooms]
+        picked = [b for b in order if b in self.picked_blooms]
+        return {"blooms": picked if picked and len(picked) < len(order) else []}
 
     def _values(self) -> dict[str, Any]:
         return {

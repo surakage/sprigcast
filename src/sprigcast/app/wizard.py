@@ -208,7 +208,7 @@ class Gauge(QWidget):
 
     def __init__(self, title: str):
         super().__init__()
-        self.title, self.pct, self.caption = title, None, ""
+        self.title, self.pct, self.caption = tr(title), None, ""  # "Mac room used" on a Mac (Maple, build 21)
         self.setMinimumSize(QSize(200, 136))
         self.setFixedHeight(136)
 
@@ -381,7 +381,7 @@ class OptimizeWizard(CardWindow):
                  one_click: bool = False):
         # one_click (user 2026-12-01: Optimize and Auto setup are one thing): no questions. It checks the PC for
         # what this path does (its places, recording if it records) and shows what it sets and why (page 3);
-        # Adjust opens the hands-on suggestions (page 2), Done keeps what it set.
+        # Adjust opens the hands-on suggestions (page 2), Apply sets them; Cancel, × or Escape changes nothing.
         super().__init__("Optimize for this PC", parent, (680, 620))
         self.one_click = one_click
         self.setMinimumSize(640, 600)
@@ -395,6 +395,7 @@ class OptimizeWizard(CardWindow):
         self.chosen: list[optimize.Change] = []
         self._results: queue.Queue = queue.Queue()
         self._rows: dict[str, QListWidgetItem] = {}
+        self._labels: dict[str, str] = {}  # each check's label as shown for this run (Check.label_for)
         self._pending: list[optimize.Check] = []
 
         self.pages = QStackedWidget()
@@ -703,9 +704,11 @@ class OptimizeWizard(CardWindow):
             self.go.setText(tr("Apply"))
             self.go.setEnabled(bool(self.plan and self.plan.changes))
         elif page == 3:
-            self.go.setText(tr("Done"))
+            # (Maple, Mac build 21) this page's button sets the changes, so it says so; Cancel, × and Escape leave
+            # without them
+            self.go.setText(tr("Apply"))
             self.go.setEnabled(True)
-        self.cancel.setVisible(page != 3)
+        self.cancel.setVisible(True)
 
     def _next(self) -> None:
         if self.pages.currentIndex() == 0:
@@ -756,8 +759,10 @@ class OptimizeWizard(CardWindow):
             if not check.when(self.profile):
                 self.progress.setMaximum(self.progress.maximum() - 1)
                 continue
-            self._rows[check.key] = QListWidgetItem(tr("⋯   {label}", label=check.label), self.check_list)
-            self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(check.label), "", False))
+            label = check.label_for(self.profile)
+            self._labels[check.key] = label
+            self._rows[check.key] = QListWidgetItem(tr("⋯   {label}", label=label), self.check_list)
+            self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(label), "", False))
             if check.background and self.run_in_thread:
                 # the worker gets the check, the profile and the queue: never this window (see _check_on_worker)
                 threading.Thread(target=_check_on_worker, args=(check, self.profile, self._results), daemon=True,
@@ -779,8 +784,9 @@ class OptimizeWizard(CardWindow):
             check, result = self._results.get_nowait()
         except queue.Empty:
             return
-        self._rows[check.key].setText(tr("✓   {label}:  {result}", label=check.label, result=result))
-        self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(check.label), tr(str(result)), True))
+        label = self._labels.get(check.key, check.label)
+        self._rows[check.key].setText(tr("✓   {label}:  {result}", label=label, result=result))
+        self._rows[check.key].setData(Qt.ItemDataRole.UserRole, (tr(label), tr(str(result)), True))
         self.progress.setValue(self.progress.value() + 1)
         self._run_next()
 
@@ -1092,12 +1098,6 @@ class OptimizeWizard(CardWindow):
     def _apply(self) -> None:
         self.chosen = self._ticked()
         self.accept()
-
-    def reject(self) -> None:
-        if self.pages.currentIndex() == 3:  # Auto setup's done page: closing it keeps what it set
-            self.accept()
-            return
-        super().reject()
 
     def done(self, result: int) -> None:
         self._timer.stop()

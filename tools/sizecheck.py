@@ -52,6 +52,7 @@ WINDOWS = {
                                   "if x.kind == 'part'), w.selected_scene_id); w.canvas_tabs.setCurrentIndex(1)"),
     "main-build-leaf": "w._set_mode('build'); pick_leaf(w, col)",
     "main-build-names": "w._set_mode('build'); long_names(w, col)",
+    "main-build-ad-break": "w._set_mode('build'); ad_break_card(w, col)",
     "settings-general": "w._open_settings('General')",
     "settings-appearance": "w._open_settings('Appearance')",
     "settings-stream": "w._open_settings('Stream')",
@@ -437,6 +438,24 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         win._refresh_sources()
         win.source_list.setCurrentRow(len(show.items) - 1)
 
+    def ad_break_card(win, collection) -> None:
+        """(user 2026-12-19) the Ad Break card on Vertical, its sprig picked: the box must be the card."""
+        import sprigcast.store.ad_break  # noqa: F401 (registers its kind, as an added store plugin does)
+        from sprigcast.core.source import source_class
+
+        canvas = collection.canvases[1] if len(collection.canvases) > 1 else collection.canvases[0]
+        show = collection.active_scene(canvas.id)
+        cls = source_class("ad_break")
+        collection.sources.append(SourceConfig(id="sizecheck-ad", kind="ad_break", name="Ad Break",
+                                               settings=dict(cls.defaults)))
+        collection.own_sprig(show, "sizecheck-ad", tuple(cls.own_sprig), "Ad Break", cls.own_sprig_corner,
+                             cls.own_sprig_height)
+        win._changed()
+        win.canvas_tabs.setCurrentIndex(collection.canvases.index(canvas))
+        win.selected_scene_id = show.id
+        win._refresh_all()
+        win.source_list.setCurrentRow(0)
+
     def live_sounds(win, collection) -> None:
         """Live with a sound in each group, Web Pages among them (Lichen, build 19: its last letter was cut)."""
         show = collection.active_scene("horizontal")
@@ -486,7 +505,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         faulthandler.dump_traceback_later(180, exit=True, file=sys.stderr)
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
-            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names,
+            exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)
         except Exception as error:  # noqa: BLE001  (a window that can't open here is named, not a failure)

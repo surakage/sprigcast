@@ -66,6 +66,7 @@ def load_collection(path: Path) -> SceneCollection:
             collection = _from_backup(path)
             if collection is not None:
                 collection.wrap_blooms()
+                collection.sound_files_off_leaves()
                 return collection
             logging.warning("no backup of %s could be read: starting fresh", path.name)
         else:
@@ -74,6 +75,14 @@ def load_collection(path: Path) -> SceneCollection:
                 if not backup.exists():
                     backup.write_bytes(path.read_bytes())
                 collection.save(path)
+            moved = collection.sound_files_off_leaves()  # sound files live in Sound only (user 2026-12-19)
+            if moved:
+                backup = path.with_suffix(".before-sound-files.json")
+                if not backup.exists():
+                    backup.write_bytes(path.read_bytes())
+                collection.save(path)
+                logging.info("garden: %d sound file%s moved out of Leaves (they play with the same blooms)",
+                             len(moved), "" if len(moved) == 1 else "s")
             return collection
     text = resources.files("sprigcast.data").joinpath("default_scenes.json").read_text(encoding="utf-8")
     collection = SceneCollection.from_json(text)
@@ -479,6 +488,12 @@ def run() -> None:
         from sprigcast.app.starting import show_starting
 
         starting = show_starting(brand_mark())
+    from sprigcast.app import warm_files
+
+    # The parts loaded later, read ahead off the window's thread (virus scans, cold disks: app/warm_files.py). Started
+    # before the garden and the window, not after: on a 4 GB PC most of the 45 s they took was the window's thread
+    # waiting on the disk for files it imports (Mike, build 20: find_spec/_path_stat under MainWindow.__init__).
+    warm_files.start()
     shown: list = []  # the window, once it exists (a second launch before then just waits)
     server = single_instance.listen(lambda: shown and single_instance.bring_forward(shown[0]), app)
     from sprigcast.app import control_server
@@ -530,6 +545,10 @@ def run() -> None:
     priority.apply()  # stay smooth next to games: CPU priority from Settings, GPU work scheduled first
     from sprigcast.plugins import ensure_example, load_plugins
 
+    from sprigcast.core import pacing as _pacing
+
+    # (Mike, build 20) 24 s went between the app and its garden on a 4 GB PC with nothing to say where
+    loading = _pacing.watch_slow_step("loading plugins and the garden")
     apply_theme(app)
     from sprigcast.app import wheel_guard
 
@@ -572,6 +591,7 @@ def run() -> None:
         from sprigcast.app import message as msgbox
 
         stop_starting()
+        loading()
         msgbox.critical(None, tr("SprigCast"), tr("Could not load scenes:\n{exc}", exc=exc))
         sys.exit(1)
 
@@ -605,8 +625,7 @@ def run() -> None:
     except OSError as exc:
         logging.warning("could not save the path: %s", exc)
     garden_at = time.perf_counter() - began
-    from sprigcast.core import pacing as _pacing
-
+    loading()
     made = _pacing.watch_slow_step("making the window")  # says where it is if this takes over 5 s
     try:
         window = MainWindow(collection, scenes_path, plugins_dir, shelf=shelf)
@@ -637,12 +656,9 @@ def run() -> None:
     if safe:
         window.setWindowTitle(tr("{value} (safe mode)", value=window.windowTitle()))
     autostart.refresh()
-    from sprigcast.app import warm_files
-
     from sprigcast.core import watchdog
 
     watchdog.start()  # a helper past a safe memory limit restarts on its own (upgrade list S2)
-    warm_files.start()  # the parts loaded later, read ahead off the window's thread (virus scans, app/warm_files.py)
     # Said each start: the tester's PC took close to a minute and nothing told where (2026-11-22)
     logging.info("start-up: window up after %.1f s (app made at %.1f s, garden loaded at %.1f s, window made at "
                  "%.1f s)%s", time.perf_counter() - began, app_at, garden_at, window_at, since_launch())
@@ -677,6 +693,9 @@ def run() -> None:
     pacing.watch_gc()  # logs slow garbage collections (they made the late frames in long streams)
     beat_ms, watch_s = pacing.watch_window()  # SPRIGCAST_UI_STALL_MS=50: every window stall from 50 ms, with where
     pacing.watch_stalls(interval=watch_s)  # names the thread whenever something holds everything up for 200 ms
+    from sprigcast.app.file_pick import quiet_file_pickers
+
+    quiet_file_pickers()  # (Mike, build 20) browsing for a file in the system's picker isn't the window stuck
     beat = QTimer(window)  # and whenever the window itself stops answering, where it was (pacing.ui_beat)
     if beat_ms < pacing.UI_BEAT_MS:
         beat.setTimerType(Qt.PreciseTimer)
@@ -727,7 +746,8 @@ def run() -> None:
     QTimer.singleShot(warm_after + 1_000, lambda: warm_card_shadow(window))  # the shadow pop-ups share
     QTimer.singleShot(warm_after + 3_000, window.warm_settings)  # Settings opens faster the first time
     if warm_after != warm.WARM_AFTER_MS:
-        logging.getLogger(__name__).info("warm-up: in %d s, slowly (this PC has little memory)", warm_after // 1000)
+        logging.getLogger(__name__).info("warm-up: in %d s, slowly (this %s has little memory)", warm_after // 1000,
+                                         systems.MACHINE)
     workers.run(warm.warm_keyring, name="warm-keyring")  # now: a stream key or chat sign-in may want it soon
     QTimer.singleShot(20_000, pacing.trim_working_set_later)  # start-up's one-time pages (imports, shaders) go back
     from sprigcast.app import engine_warning

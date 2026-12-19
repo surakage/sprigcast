@@ -1,4 +1,4 @@
-from sprigcast.core.lang import machine_words
+from sprigcast.core.lang import machine_words, tr
 import os
 
 import pytest
@@ -372,7 +372,7 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         assert w.grow_label.text() == "YOUR UPLOAD CAN CARRY" and "2100 kbps" in w.stage_title.text()
         w.test_again.click()  # by hand, without starting over
         assert w.upload.value() == 24.3 and w.profile.upload_kbps == 24300
-        assert w.grow_label.text() == "YOUR PC CAN GROW TO"
+        assert w.grow_label.text() == tr("YOUR PC CAN GROW TO")  # YOUR MAC / YOUR COMPUTER off Windows
         assert w.plan.quality == (1080, 60) and w.test_again.isEnabled() and w.test_again.text() == "Test again"
         w.test_again.click()  # offline now: what was measured stays
         assert w.profile.upload_kbps == 24300 and "Couldn't measure" in w.upload_label.text()
@@ -675,7 +675,7 @@ def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     assert w.wants_stream.isChecked()  # the path streams
     w.test_upload.setChecked(False)
     app.processEvents()  # the checks start by themselves
-    assert w.pages.currentIndex() == 3 and w.go.text() == "Done" and w.cancel.isHidden()
+    assert w.pages.currentIndex() == 3 and w.go.text() == "Apply" and not w.cancel.isHidden()
     assert not w.back.isHidden() and w.back.text() == "Adjust"
     w.back.click()  # the hands-on suggestions, then back to what it sets
     assert w.pages.currentIndex() == 2 and w.back.text() == "Back"
@@ -684,8 +684,8 @@ def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     assert w.chosen and all(ch in w.plan.changes for ch in w.chosen)
     assert w.done_rows.count() == len(w.chosen)  # one row for each change, was and now
     assert w.done_title.text().startswith(optimize.STAGE_NAME[w.plan.quality])
-    w.reject()  # closing the done page keeps what it set
-    assert w.result() == QDialog.DialogCode.Accepted
+    w.reject()  # (Maple, Mac build 21) ×, Escape or Cancel on this page changes nothing
+    assert w.result() == QDialog.DialogCode.Rejected
 
 
 def test_a_pc_that_draws_on_its_cpu_keeps_room_for_drawing():

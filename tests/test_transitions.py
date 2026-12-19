@@ -738,3 +738,29 @@ def test_choosing_a_stinger_fills_its_vertical_video_beside_it(tmp_path):
     panel._set_tall_clip(str(tmp_path / "mine.webm"))  # one chosen by hand stays
     panel._set_clip(str(tmp_path / "night.webm"))
     assert t.stinger.vertical_path == str(tmp_path / "mine.webm")
+
+
+def test_a_stingers_length_is_read_off_the_window_thread():
+    """(Mike, build 20) opening the clip on the window's thread held start-up 5-18 s on a cold disk."""
+    import threading
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.transitions_panel import TransitionsPanel
+
+    app = QApplication.instance() or QApplication([])
+    where = []
+
+    def probe(path):
+        where.append(threading.current_thread() is threading.main_thread())
+        return 2.5
+
+    t = Transition(kind="stinger", stinger=Stinger(path="C:/s/leaf.webm"))
+    panel = TransitionsPanel(t, lambda: None, probe)
+    end = time.monotonic() + 5
+    while panel._probed[1] is None and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert where == [False] and panel._probed == ("C:/s/leaf.webm", 2.5)
+    assert "2.5" in panel.clip_length.text() and panel.cut_at.maximum() == 2500

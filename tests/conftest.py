@@ -203,6 +203,7 @@ def _chat_bot_fresh(monkeypatch):
 
     monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
     chat_unfollows.reset()
+    chat_bot._REFUSED.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -376,3 +377,17 @@ def _pc_never_too_busy_to_send(monkeypatch):
     from sprigcast.output import autopilot
 
     monkeypatch.setattr(autopilot, "BUSY_CPU", 2.0)
+
+
+@pytest.fixture(autouse=True)
+def _no_ui_burst_left_over():
+    """A pop-up made in one test starts a ui burst (theme.ui_burst, from CardDialog's first line); without an event
+    loop its end timer never runs, and the next test saw "a pop-up is being made" (the preview held its repaint).
+    Each test ends with the usual lock hand-over back."""
+    yield
+    import sys
+
+    theme = sys.modules.get("sprigcast.app.theme")
+    if theme is not None and getattr(theme, "_usual_switch", None) is not None:
+        sys.setswitchinterval(theme._usual_switch)
+        theme._usual_switch = None

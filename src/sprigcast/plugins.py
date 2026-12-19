@@ -148,6 +148,12 @@ def ensure_example(folder: Path) -> None:
         return
     try:
         text = example.read_text(encoding="utf-8")
+        if text == HIDDEN_EXAMPLE and not _example_in_use(folder.parent):
+            # Hidden and in no garden: it only cost a start in the plugin helper every run (owner's PC, build 19).
+            # Kept beside, renamed, so it isn't loaded.
+            example.replace(example.with_name("countdown_example.py.unused"))
+            log.info("plugins: the hidden countdown example is in no garden; set aside (countdown_example.py.unused)")
+            return
         if text not in (EXAMPLE, *OLD_EXAMPLES):
             return  # yours now: left alone
         example.write_text(HIDDEN_EXAMPLE, encoding="utf-8")
@@ -161,6 +167,18 @@ def ensure_example(folder: Path) -> None:
                 log.info("plugins: the old countdown example is the Countdown store plugin's card now")
     except (OSError, ValueError):
         log.warning("could not update the countdown example", exc_info=True)
+
+
+def _example_in_use(config: Path) -> bool:
+    """A garden (or the old single setup file) has a countdown made from the example. Unreadable counts as in use."""
+    files = [*(config / "gardens").glob("*.json"), *(config / "paths").glob("*.json"), *config.glob("*.json")]
+    for file in files:
+        try:
+            if "example_countdown" in file.read_text(encoding="utf-8", errors="replace"):
+                return True
+        except OSError:
+            return True
+    return False
 
 
 def _store_last(paths: list[Path]) -> list[Path]:

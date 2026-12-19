@@ -94,7 +94,8 @@ def test_a_chats_lists_are_looked_up_once_and_again_later_when_one_failed():
     down[0] = False
     clock[0] += extra_emotes.AGAIN_S + 1
     extra.want("twitch", "123", wait=True)
-    assert len(asked) == 12 and "catJAM" in extra.emotes("twitch")
+    # only the lists that couldn't be read are asked again: the rest are still fresh
+    assert len(asked) == 8 and all("betterttv" in url for url in asked[6:]) and "catJAM" in extra.emotes("twitch")
     message = ChatMessage("twitch", "fern", "hi catJAM")
     assert extra.apply(message) == 1
     extra.enabled = False
@@ -356,3 +357,19 @@ def test_on_stream_the_words_after_a_wide_emote_stay_inside_the_box(monkeypatch)
         assert sum(run[3] for run in line) + box.space * (len(line) - 1) <= inner
     monkeypatch.setattr(chat_source.EMOTES, "get", lambda url: None)  # not downloaded yet: its list's shape
     assert next(r for ln in box._wrap(message, inner) for r in ln if r[0] == "emote")[3] == emote[3]
+
+
+def test_the_lists_for_everyone_are_read_once_when_the_channel_comes_a_moment_later():
+    """(Mike, build 20) asked before its channel was known, then with it: the lists for everyone were read twice."""
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return None
+
+    extra = extra_emotes.ExtraEmotes(fetch)
+    extra.want("twitch", "", wait=True)
+    first = len(asked)
+    extra.want("twitch", "12345", wait=True)
+    again = asked[first:]
+    assert first == 3 and again and all("12345" in url for url in again)

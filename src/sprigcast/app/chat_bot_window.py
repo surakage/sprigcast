@@ -94,10 +94,13 @@ WHO = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"
 WHERE = (("start", "At the Start"), ("anywhere", "Anywhere"), ("exact", "Whole Line"))
 SEND_AS = (("bot", "Bot"), ("main", "You"))
 # Also Does that act on something of yours (chat_bot.TARGET_KINDS): picked from your garden by name
-TARGET_PICKS = (("sound", "Play a Sound…"), ("card", "Show a Card…"), ("bloom", "Switch Bloom…"))
-TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch to {name}"}
+TARGET_PICKS = (("sound", "Play a Sound…"), ("card", "Show a Card…"), ("bloom", "Switch Bloom…"),
+                ("filter", "Turn On a Filter…"))
+TARGET_SAYS = {"sound": "Play {name}", "card": "Show {name}", "bloom": "Switch to {name}", "filter": "Turn On {name}"}
 TARGET_NONE = {"sound": "No sound files in your garden yet. Add a sound or video leaf first.",
-               "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet."}
+               "card": "Nothing in your garden to show yet.", "bloom": "No blooms yet.",
+               "filter": "No filters in your garden yet. Add one to a leaf first (its Filters)."}
+FILTER_SPLIT = " / "  # (Fir PR 2091) a filter item's target: "<source> / <filter>", as chat_actions.FILTER_SPLIT
 LIST_W, EDIT_W = 470, 470
 # The window around the two columns: the card's shadow (2 x 20), the scroll area's bar and edge (24) and the body's
 # margins (24 + 20). (user 2026-12-17, Games tab picture: "make sure this does not clip") it used to count 56, so
@@ -117,6 +120,32 @@ def _widths(parent: QWidget | None) -> tuple[int, int]:
         return SNUG_W, SNUG_EDIT_W
     return LIST_W, EDIT_W
 NOTE_CSS = "background: transparent; font-weight: 700;"
+REFUSED_CHECK_MS = 5000  # how often an open window looks for a place that turned the last line down (a dict read)
+
+
+def refused_words(refused: dict | None) -> str:
+    """"Kick refused the last one: Kick doesn't take links from the bot here." One line a place (Fir's
+    chat_bot.refusals(); cleared once a line goes through there)."""
+    names = dict(SAY_PLACES)
+    return "\n".join(tr("{place} refused the last one: {why}", place=names.get(p, p.title()), why=str(why).strip())
+                     for p, why in sorted((refused or {}).items()))
+
+
+def _refused_note() -> QLabel:
+    note = QLabel()
+    note.setObjectName("refusedNote")
+    note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN}; font-size: 12px;")
+    note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # never widens its list
+    note.hide()
+    return note
+
+
+def _bot_refusals() -> dict:
+    """chat_bot.refusals(), or {} on a SprigCast whose chat bot doesn't keep them yet."""
+    try:
+        return dict(getattr(_bot(), "refusals", dict)() or {})
+    except Exception:  # noqa: BLE001 - a note never gets in the way
+        return {}
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
 NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
 SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 14px; font-weight: 800;"
@@ -666,6 +695,8 @@ class CommandRow(QFrame):
     COLS = (106, 92, 90, 40)  # Places fits all four tiles (user 2026-12-17)
     SNUG_COLS = (96, 92, 88, 36)  # a narrow screen's list (SNUG_W)
     SNUG_GAP = 4
+    HIGH = 42
+    NOTE_H = 18  # each refused line under it
 
     @classmethod
     def cols(cls, snug: bool) -> tuple[int, ...]:
@@ -677,9 +708,15 @@ class CommandRow(QFrame):
         self.window_ = window
         self.setObjectName("commandRow")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(42)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(10, 0, 10, 0)
+        self.setFixedHeight(self.HIGH)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(10, 0, 10, 0)
+        rows.setSpacing(0)
+        row = QHBoxLayout()
+        rows.addLayout(row, 1)
+        # (Fir 2026-12-19) a place that turned down this command's last reply says so, in amber, under the row
+        self.refused = _refused_note()
+        rows.addWidget(self.refused)
         snug = getattr(window, "list_w", LIST_W) < LIST_W
         cols = self.cols(snug)
         row.setSpacing(self.SNUG_GAP if snug else 8)
@@ -709,6 +746,31 @@ class CommandRow(QFrame):
         self.on.toggled.connect(lambda on: window.turn_command(command["name"], on))
         row.addWidget(self.on)
         self.setProperty("picked", False)
+
+    def set_refused(self, refused: dict | None) -> None:
+        """Show (or clear) what a place said when it turned the last reply down: one short line a place, the whole
+        words in its tooltip, so the list keeps its columns."""
+        words = refused_words(refused)
+        if words == self.refused.toolTip():
+            return
+        lines = words.split("\n") if words else []
+        self.refused.setToolTip(words)
+        self._fit_refused()
+        self.refused.setVisible(bool(lines))
+        self.setFixedHeight(self.HIGH + (self.NOTE_H * len(lines) + 6 if lines else 0))
+        self.layout().setContentsMargins(10, 0, 10, 6 if lines else 0)
+
+    def _fit_refused(self) -> None:
+        """Each refused line cut to the row's width with "…" (the whole words are in its tooltip)."""
+        room = max(40, self.width() - 20)
+        metrics = self.refused.fontMetrics()
+        self.refused.setText("\n".join(metrics.elidedText(line, Qt.TextElideMode.ElideRight, room)
+                                       for line in self.refused.toolTip().split("\n") if line))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.refused.toolTip():
+            self._fit_refused()
 
     def show_picked(self, picked: bool) -> None:
         if bool(self.property("picked")) == picked:
@@ -790,25 +852,19 @@ class ChatBotWindow(CardDialog):
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
-        self.pages.addWidget(self._account_page())
-        self.pages.addWidget(self._commands_page())
-        self.pages.addWidget(self._timed_page())
-        from sprigcast.app.sap_page import SapPage
-
-        self.sap_page = SapPage(self)  # (user 2026-12-16: Sap lives only here, its own tab)
-        self.pages.addWidget(self.sap_page)
-        self.pages.addWidget(self._points_page())
-        self.pages.addWidget(self._games_page())
-        self.pages.addWidget(self._leaders_page())
-        self.pages.addWidget(self._ignore_page())
-        from sprigcast.app.unfollows_page import UnfollowsPage
-
-        self.unfollows_page = UnfollowsPage()  # (user 2026-12-17) Twitch only, private, never on stream
-        self.pages.addWidget(self.unfollows_page)
-        # Auto Mod, the biggest page, is made the first time it's opened (Dew build 14: Chat Bot took 1.1 s to open)
-        self._automod = None
-        self._automod_spot = QWidget()
-        self.pages.addWidget(self._automod_spot)
+        # (Dew, build 20: Chat Bot still held 619-756 ms opening while live) the pages that fill themselves when they
+        # show are made the first time they're opened, like Auto Mod (build 14); the rest are made now
+        made_now = {"account": self._account_page, "commands": self._commands_page, "timed": self._timed_page,
+                    "points": self._points_page, "games": self._games_page}
+        self._made: dict[str, QWidget] = {}
+        self._spots: dict[str, QWidget] = {}
+        for key, _words in PAGES:
+            if key in made_now:
+                self._made[key] = made_now[key]()
+                self.pages.addWidget(self._made[key])
+            else:
+                self._spots[key] = QWidget()
+                self.pages.addWidget(self._spots[key])
         self.body.addWidget(self.pages)
         self.tabs.group.idClicked.connect(self.show_page)
 
@@ -837,26 +893,76 @@ class ChatBotWindow(CardDialog):
 
         self.fill_all()
         self.show_page(next((i for i, (key, _w) in enumerate(PAGES) if key == page), 1))
+        self._refused_seen: dict | None = None
+        self._refused_timer = QTimer(self)
+        self._refused_timer.setInterval(REFUSED_CHECK_MS)
+        self._refused_timer.timeout.connect(self.show_refused)
+        self._refused_timer.start()
+        self.show_refused()
+
+    def show_refused(self, force: bool = False) -> None:
+        """Put each place's refusal on its command or timed row; only when what's refused changed."""
+        now = _bot_refusals()
+        if now == self._refused_seen and not force:
+            return
+        self._refused_seen = now
+        for name, row in getattr(self, "rows", {}).items():
+            row.set_refused(now.get(f"command:{name}"))
+        for key, row in getattr(self, "timed_by_id", {}).items():
+            note = getattr(row, "refused", None)
+            if note is None:
+                continue
+            words = refused_words(now.get(f"timer:{key}"))
+            note.setText(words)
+            note.setVisible(bool(words))
 
     # Pages ------------------------------------------------------------------------------------------------
 
-    @property
-    def automod(self):
-        """The Auto Mod page, made on first use and put in its place among the pages."""
-        if self._automod is None:
+    def _page(self, key: str) -> QWidget:
+        """A page, made on first use and put in its place among the pages."""
+        page = self._made.get(key)
+        if page is None:
+            page = self._make_page(key)
+            self._made[key] = page
+            spot = self._spots.pop(key)
+            self.pages.insertWidget(self.pages.indexOf(spot), page)
+            self.pages.removeWidget(spot)
+            spot.deleteLater()
+            if key == "leaders":
+                self._name_points()
+        return page
+
+    def _make_page(self, key: str) -> QWidget:
+        if key == "sap":
+            from sprigcast.app.sap_page import SapPage
+
+            return SapPage(self)  # (user 2026-12-16: Sap lives only here, its own tab)
+        if key == "unfollows":
+            from sprigcast.app.unfollows_page import UnfollowsPage
+
+            return UnfollowsPage()  # (user 2026-12-17) Twitch only, private, never on stream
+        if key == "automod":
             from sprigcast.app.automod_page import AutoModPage
 
-            self._automod = AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
-            spot = self.pages.indexOf(self._automod_spot)
-            self.pages.insertWidget(spot, self._automod)
-            self.pages.removeWidget(self._automod_spot)
-            self._automod_spot.deleteLater()
-        return self._automod
+            return AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
+        return {"leaders": self._leaders_page, "ignore": self._ignore_page}[key]()
+
+    @property
+    def sap_page(self):
+        return self._page("sap")
+
+    @property
+    def unfollows_page(self):
+        return self._page("unfollows")
+
+    @property
+    def automod(self):
+        """The Auto Mod page, the biggest, made the first time it's opened (Dew build 14: Chat Bot took 1.1 s)."""
+        return self._page("automod")
 
     def show_page(self, index: int) -> None:
         self.tabs.group.button(index).setChecked(True)
-        if PAGES[index][0] == "automod":
-            self.automod  # noqa: B018 (made now, the first time)
+        self._page(PAGES[index][0])
         if PAGES[index][0] == "timed" and getattr(self, "_timed_due", False):
             self.fill_timed()
         self.pages.setCurrentIndex(index)
@@ -1265,7 +1371,26 @@ class ChatBotWindow(CardDialog):
             self.action_for.addItem(tr(words), value)
         self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
         five.addLayout(_column("Action For", self.action_for, fill=True), 3)
+        # (Fir 2026-12-19, for the 24/7 stream's !tour) a bloom or card Also Does can go back after a while: the
+        # earlier bloom comes back, the card hides again. 0 = it stays. Shown only for those two.
+        self.go_back = _number(0, 0, _bot().BACK_MAX_S)
+        self.go_back.setToolTip(tr("Seconds before the earlier bloom comes back, or the card hides again. 0 keeps "
+                                   "it."))
+        # A line of its own under Works In (row five has no room left on a snug window): name, box, a short note
+        self.go_back_box = QWidget()
+        self.go_back_box.setStyleSheet("background: transparent;")
+        back_line = QHBoxLayout(self.go_back_box)
+        back_line.setContentsMargins(0, 0, 0, 0)
+        back_line.setSpacing(10)
+        back_line.addWidget(field_label("Go Back After"))
+        back_line.addWidget(self.go_back)
+        back_line.addWidget(_unit("sec"))
+        back_note = QLabel(tr("0 keeps it"))
+        back_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        back_line.addWidget(back_note)
+        back_line.addStretch(1)
         box.addLayout(five)
+        box.addWidget(self.go_back_box)
         box.addWidget(self._test_card())
         self.cost_row = QWidget()
         self.cost_row.setStyleSheet("background: transparent;")
@@ -1808,12 +1933,13 @@ class ChatBotWindow(CardDialog):
 
     def _name_points(self) -> None:
         name = self.data["points"]["name"]
-        self.period.chip("points").setText(name)
-        from sprigcast.app.segmented import room_for_bold
+        if "leaders" in self._made:  # (made on first use)
+            self.period.chip("points").setText(name)
+            from sprigcast.app.segmented import room_for_bold
 
-        room_for_bold(self.period.chip("points"))
-        for label in (self.change_unit, self.cost_unit):
-            label.setText(name.lower())
+            room_for_bold(self.period.chip("points"))
+            self.change_unit.setText(name.lower())
+        self.cost_unit.setText(name.lower())
         self.cost_row.setVisible(self.data["points"]["enabled"])
 
     def _show_account(self) -> None:
@@ -1872,6 +1998,8 @@ class ChatBotWindow(CardDialog):
         if keep is None or (keep and keep not in names):
             keep = names[0] if names else ""
         self.pick(keep)
+        if hasattr(self, "_refused_timer"):
+            self.show_refused(force=True)
 
     def _fold(self, what: str, group: str, shut: bool, members: list) -> None:
         for row in members:
@@ -1911,6 +2039,8 @@ class ChatBotWindow(CardDialog):
                 members.append(row)
         self.timed_rows.addStretch(1)
         self.no_timed.setVisible(not self.data["timed"]["items"])
+        if hasattr(self, "_refused_timer"):
+            self.show_refused(force=True)
 
     def _timed_row(self, item: dict) -> QFrame:
         row = QFrame()
@@ -2008,6 +2138,9 @@ class ChatBotWindow(CardDialog):
         on.toggled.connect(lambda _on: changed())
         drop.clicked.connect(lambda: self._remove_timed(key))
         show_own()
+        row.refused = _refused_note()  # (Fir 2026-12-19) a place turned its last one down
+        row.refused.setWordWrap(True)
+        rows.addWidget(row.refused)
         row.text_box = text
         row.edit_button = edit
         return row
@@ -2111,7 +2244,9 @@ class ChatBotWindow(CardDialog):
         build knows (chat_bot reads "also" first)."""
         kind = self.action.currentData() or ""
         first = [{"kind": kind, "target": self.also_target if kind in TARGET_SAYS else "",
-                  "cooldown_s": self.action_wait.value(), "who": self.action_for.currentData()}] if kind else []
+                  "cooldown_s": self.action_wait.value(), "who": self.action_for.currentData(),
+                  **({"back_s": self.go_back.value()}
+                     if kind in _bot().BACK_KINDS and self.go_back.value() else {})}] if kind else []
         also = first + [dict(a) for a in self.also[1:]]
         return {"also": also, "action": next((a["kind"] for a in also if a["kind"] in _bot().ACTIONS), "")}
 
@@ -2120,6 +2255,7 @@ class ChatBotWindow(CardDialog):
         self.also_target = first.get("target") or ""
         self.action.setCurrentIndex(max(0, self.action.findData(self._kind)))
         self.action_wait.setValue(int(first.get("cooldown_s") or 0))
+        self.go_back.setValue(int(first.get("back_s") or 0))
         default = "moderators" if self._kind in ("bloom", "timeout", "ban") else "everyone"
         self.action_for.setCurrentIndex(max(0, self.action_for.findData(first.get("who") or default)))
         self._name_targets()
@@ -2133,6 +2269,7 @@ class ChatBotWindow(CardDialog):
         acts = bool(self._kind)
         self.action_wait.setEnabled(acts)
         self.action_for.setEnabled(acts)
+        self.go_back_box.setVisible(self._kind in _bot().BACK_KINDS)
 
     def _action_picked(self, index: int) -> None:
         kind = self.action.itemData(index) or ""
@@ -2155,6 +2292,13 @@ class ChatBotWindow(CardDialog):
         garden = getattr(self.parent(), "collection", None)
         if garden is None:
             return []
+        if kind == "filter":  # "<source> / <filter>", each source's own filters (a canvas's own ones too)
+            out = set()
+            for c in garden.sources:
+                lists = [getattr(c, "filters", None) or []] + list((getattr(c, "canvas_filters", None) or {}).values())
+                for f in (f for one in lists for f in one):
+                    out.add(f"{c.name}{FILTER_SPLIT}{f.name}")
+            return sorted(out, key=str.lower)
         if kind == "bloom":
             shows = [s for s in garden.scenes if s.kind == "show"]
             ids = {s.id for s in shows}
@@ -2174,6 +2318,23 @@ class ChatBotWindow(CardDialog):
         from sprigcast.app.menu_look import V1Menu
 
         menu = V1Menu(self)
+        if kind == "filter":  # a source picker, then that source's filters (user/Fir: "a source then its filters")
+            sources: dict[str, list[str]] = {}
+            for name in names:
+                source, _, filt = name.partition(FILTER_SPLIT)
+                sources.setdefault(source, []).append(filt)
+            for source, filters in sources.items():
+                sub = V1Menu(menu)
+                sub.setTitle(source)
+                for filt in filters:
+                    act = sub.addAction(filt)
+                    act.setData(f"{source}{FILTER_SPLIT}{filt}")
+                    if act.data() == self.also_target:
+                        act.setCheckable(True)
+                        act.setChecked(True)
+                menu.addMenu(sub)
+            chosen = menu.exec(self.action.mapToGlobal(self.action.rect().bottomLeft()))
+            return str(chosen.data()) if chosen is not None else ""
         for name in names:
             act = menu.addAction(name)
             act.setData(name)
@@ -2562,7 +2723,7 @@ class ChatBotWindow(CardDialog):
     def done(self, result: int) -> None:  # noqa: D401 (Qt naming)
         if self._keep_later.isActive():
             self._keep_settings()
-        if self._automod is not None and self._automod._keep_later.isActive():  # Auto Mod's last change, kept now
+        if "automod" in self._made and self.automod._keep_later.isActive():  # Auto Mod's last change, kept now
             self.automod.keep()
         self._poll.stop()
         self.code = None

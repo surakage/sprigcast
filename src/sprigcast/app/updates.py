@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import re
+
 import logging
 import os
 import shutil
@@ -95,12 +97,21 @@ NOTES_CSS = (  # the changelog's headings in the app's mint, lists with room to 
 )
 
 
+_INSTALL_PART = re.compile(r"^##[^\n]*\b(download and install|install)\b[^\n]*\n.*?(?=^## |\Z)", re.I | re.M | re.S)
+
+
+def without_install_steps(markdown: str) -> str:
+    """The notes without their "Download and install" part: the update installs itself, and those steps are the
+    Windows installer's (Lichen, Linux build 21: Windows' steps shown in the Update window on Ubuntu)."""
+    return _INSTALL_PART.sub("", markdown)
+
+
 def notes_html(markdown: str) -> str:
     """The release notes (Markdown from the changelog) as HTML that NOTES_CSS can colour."""
     from PySide6.QtGui import QTextDocument
 
     doc = QTextDocument()
-    doc.setMarkdown(markdown)
+    doc.setMarkdown(without_install_steps(markdown))
     return doc.toHtml()
 
 
@@ -311,14 +322,24 @@ class Updater(QObject):
         """The one automatic check: shortly after SprigCast opens. Installed copies only."""
         if not self.installed:
             return
-        report = update.helper_report(downloads_dir())
-        if report:  # how the last update went, in this run's log (the helper can't write ours)
-            log.info("update: last update's helper said:\n%s", report)
-        from sprigcast import go_back
+        folder = downloads_dir()
 
-        back = go_back.report()
-        if back:  # how going back to the previous version went (S3)
-            log.info("update: going back's helper said:\n%s", back)
+        def tidy() -> None:
+            # On a helper thread: these small reads and deletes held the window 1-5 s on a cold disk while it was
+            # made (Mike, build 20: update.py setup_slow_steps under updates.start).
+            report = update.helper_report(folder)
+            if report:  # how the last update went, in this run's log (the helper can't write ours)
+                log.info("update: last update's helper said:\n%s", report)
+            # The installer that already ran stayed in Updates until the next download (owner, build 19 -> 20:
+            # 216 MB kept): once SprigCast is open again it has done its job.
+            update.clear_old(folder)
+            from sprigcast import go_back
+
+            back = go_back.report()
+            if back:  # how going back to the previous version went (S3)
+                log.info("update: going back's helper said:\n%s", back)
+
+        threading.Thread(target=tidy, name="update-tidy", daemon=True).start()
         QTimer.singleShot(FIRST_CHECK_MS, lambda: self.check(manual=False))
 
     # Checking --------------------------------------------------------------------
@@ -603,6 +624,11 @@ class Updater(QObject):
             return
         if self._dialog is not None:
             self._dialog.accept()
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.setProperty("sprigcast_update", True)  # the log's closing line names the update (close_reason)
         self.window.close()  # closeEvent calls install_on_quit
 
     def install_on_quit(self) -> bool:

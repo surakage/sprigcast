@@ -1,0 +1,248 @@
+"""Sound file playlists (user 2026-12-19 "Go ahead" on OBS's VLC-style playlist with shuffle)."""
+
+import random
+from types import SimpleNamespace
+
+import pytest
+
+from sprigcast import playlist
+from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
+
+FILES = ["C:/m/a.mp3", "C:/m/b.mp3", "C:/m/c.mp3", "C:/m/d.mp3"]
+
+
+def test_tracks_leave_out_blanks_and_repeats():
+    assert playlist.tracks({"playlist": ["a.mp3", "", "a.mp3", "b.mp3"]}) == ["a.mp3", "b.mp3"]
+    assert playlist.tracks({"playlist": "a.mp3"}) == [] and not playlist.is_playlist({"playlist": ["a.mp3"]})
+    assert playlist.is_playlist({"playlist": FILES}) and playlist.loops({}) is True
+
+
+def test_in_order_it_steps_and_loops_or_stops_at_the_end():
+    order = playlist.Order()
+    s = {"playlist": FILES}
+    assert order.step(s, FILES[0], 1) == FILES[1]
+    assert order.step(s, FILES[3], 1) == FILES[0]  # the list loops by default
+    assert order.step(s, FILES[0], -1) == FILES[3]
+    assert order.step({**s, "loop_list": False}, FILES[3], 1) is None
+    assert order.step({**s, "loop_list": False}, FILES[0], -1) is None
+    assert order.step(s, "C:/m/gone.mp3", 1) == FILES[0]  # a file no longer listed: the list from its start
+
+
+def test_shuffle_plays_each_once_a_round_and_never_one_twice_in_a_row():
+    order = playlist.Order(random.Random(7))
+    s = {"playlist": FILES, "shuffle": True}
+    for _ in range(30):
+        first = order.order(s)
+        assert sorted(first) == sorted(FILES)
+        at = first[0]
+        heard = [at]
+        for _ in range(3):
+            at = order.step(s, at, 1)
+            heard.append(at)
+        assert sorted(heard) == sorted(FILES)  # each once before any again
+        again = order.step(s, at, 1)
+        assert again != at and sorted(order.order(s)) == sorted(FILES)
+
+
+def test_label_names_the_song_and_where_it_is():
+    assert playlist.label({"playlist": FILES}, FILES[1]) == "b (2 of 4)"
+    assert playlist.label({"playlist": FILES}, "C:/m/other.ogg") == "other"
+
+
+class _Source:
+    def __init__(self, path):
+        self.settings = {"path": path}
+        self.state = "playing"
+        self.position = 10.0
+        self.played = self.restarted = 0
+
+    def play(self):
+        self.played += 1
+        self.state = "playing"
+
+    def restart(self):
+        self.restarted += 1
+        self.position = 0.0
+
+    def info(self):
+        return {"state": self.state, "position": self.position, "duration": 60.0, "video": False}
+
+
+def _window(settings):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QObject
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    config = SourceConfig(id="m1", kind="media", name="Lofi", settings=settings)
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=64, height=36)], sources=[config])
+    source = _Source(settings["path"])
+    window = QObject()
+    window.collection = col
+    window.media_source = lambda _id: source
+    window.changed = 0
+
+    def changed():
+        window.changed += 1
+        source.settings = dict(config.settings)  # the engine hands the player its new file
+        source.state = "stopped"
+
+    window._changed = changed
+    return window, config, source
+
+
+def test_when_a_file_ends_the_next_one_plays():
+    from sprigcast.app.playlists import Playlists
+
+    window, config, source = _window({"path": FILES[0], "playlist": FILES, "loop": True})
+    lists = Playlists(window)
+    lists.watch()
+    assert lists.timer.isActive()
+    lists.look()
+    source.state = "ended"
+    lists.look()
+    assert config.settings["path"] == FILES[1] and config.settings["loop"] is False and window.changed == 1
+    lists.look()  # its player has the file now: it plays
+    assert source.played == 1 and source.state == "playing"
+    lists.look()
+    assert config.settings["path"] == FILES[1]  # nothing more while it plays
+    config.settings = {"path": FILES[1]}  # the list taken away
+    lists.watch()
+    assert not lists.timer.isActive()
+
+
+def test_previous_a_few_seconds_in_starts_the_file_over():
+    from sprigcast.app.playlists import Playlists
+
+    window, config, source = _window({"path": FILES[2], "playlist": FILES})
+    lists = Playlists(window)
+    assert lists.step("m1", -1) and source.restarted == 1 and config.settings["path"] == FILES[2]
+    source.position = 1.0
+    assert lists.step("m1", -1) and config.settings["path"] == FILES[1]
+    assert lists.step("m1", 1) and config.settings["path"] == FILES[2]
+    config.settings = {**config.settings, "loop_list": False, "path": FILES[3]}
+    assert not lists.step("m1", 1)  # the end of a list that doesn't loop
+
+
+def test_next_and_previous_without_a_list():
+    from sprigcast.app.main_window import MainWindow
+
+    source = _Source("C:/m/a.mp3")
+    config = SourceConfig(id="m1", kind="media", name="Lofi", settings={"path": "C:/m/a.mp3"})
+    window = SimpleNamespace(media_source=lambda _id: source, control=None,
+                             collection=SimpleNamespace(sources=[config]),
+                             playlists=SimpleNamespace(step=lambda *_a: False))
+    window._with_track = lambda sid, info: MainWindow._with_track(window, sid, info)
+    MainWindow.media_control(window, "m1", "next")
+    assert source.restarted == 0
+    MainWindow.media_control(window, "m1", "previous")
+    assert source.restarted == 1  # a single file: Previous starts it over
+    config.settings = {"path": FILES[1], "playlist": FILES}
+    info = MainWindow.media_control(window, "m1", "info")
+    assert info["track"] == "b (2 of 4)" and info["tracks"] == 4
+
+
+def test_a_playlist_gets_next_and_previous_keys():
+    from sprigcast.app.hotkeys import MEDIA_PREFIX, sections
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=64, height=36)],
+                          sources=[SourceConfig(id="m1", kind="media", name="Lofi",
+                                                settings={"path": FILES[0], "playlist": FILES}),
+                                   SourceConfig(id="m2", kind="media", name="Ding", settings={"path": "C:/s/d.mp3"})])
+    sounds = dict(dict(sections(col))["Sound files"])
+    assert sounds[f"{MEDIA_PREFIX}m1:next"] == "Lofi: next" and f"{MEDIA_PREFIX}m1:previous" in sounds
+    assert f"{MEDIA_PREFIX}m2:next" not in sounds
+
+
+def test_the_api_steps_and_shuffles_a_playlist():
+    from test_control_native import _api, _ok
+
+    api, host = _api()
+    host.collection.sources.append(SourceConfig(id="m9", kind="media", name="Lofi",
+                                                settings={"path": FILES[0], "playlist": FILES}))
+    host.media["m9"] = {"state": "playing", "position": 1.0, "duration": 60.0, "video": False}
+    status = _ok(api, "media.status", media="Lofi")
+    assert status["playlist"] == FILES and status["shuffle"] is False
+    asked = []
+    real = host.media_control
+    host.media_control = lambda sid, what, seconds=None: asked.append(what) or real(sid, what, seconds)
+    _ok(api, "media.next", media="Lofi")
+    _ok(api, "media.previous", media="m9")
+    assert asked == ["next", "previous"]
+    assert _ok(api, "media.shuffle", media="Lofi")["shuffle"] is True and "sources" in host.commits
+    assert _ok(api, "media.shuffle", media="Lofi", on=True)["shuffle"] is True
+    assert _ok(api, "media.shuffle", media="Lofi")["shuffle"] is False
+
+
+def test_the_settings_card_holds_the_list(monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication, QFileDialog
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.media_dialog import MediaDialog
+
+    one = MediaDialog("Lofi", {"path": FILES[0]}, only="sound")
+    one.show()
+    assert one.playlist_list.count() == 1 and not one.shuffle_row.isVisible()
+    assert one.rows["loop"][0].text() == "Loop" and one.values()["playlist"] == []
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a, **k: (FILES[1:3], ""))
+    one._add_files()
+    assert one.playlist_list.count() == 3 and one.shuffle_row.isVisible()
+    assert one.rows["loop"][0].text() == "Loop the List"
+    values = one.values()
+    assert values["playlist"] == FILES[:3] and values["loop"] is False and values["path"] == FILES[0]
+
+    d = MediaDialog("Lofi", {"path": FILES[1], "playlist": FILES, "shuffle": True, "loop_list": False}, only="sound")
+    d.show()
+    assert d.shuffle.isChecked() and not d.loop.isChecked()  # the list's loop, not the file's
+    d.playlist_list.item(1).setSelected(True)
+    d._remove_files()
+    values = d.values()
+    assert FILES[1] not in values["playlist"] and values["path"] == FILES[0] and values["loop_list"] is False
+    assert MediaDialog("Clip", {"path": "C:/v/a.mp4"}).playlist_box is None  # a video has none
+
+
+def test_a_playlist_plays_from_a_folder(tmp_path, monkeypatch):
+    """(user 2026-12-19) "for the playlist add a feature to play from a folder as well along with adding tracks"."""
+    import os
+    import time
+
+    folder = tmp_path / "Lofi"
+    folder.mkdir()
+    for name in ("b.mp3", "A.wav", "notes.txt"):
+        (folder / name).write_bytes(b"")
+    s = {"path": str(folder / "A.wav"), "playlist_folder": str(folder)}
+    assert playlist.tracks(s) == [str(folder / "A.wav"), str(folder / "b.mp3")]  # its sound files, A-Z
+    assert playlist.is_playlist(s)
+    (folder / "c.ogg").write_bytes(b"")  # a file put in later joins on its own
+    later = time.time_ns() + 2_000_000_000
+    os.utime(folder, ns=(later, later))
+    assert len(playlist.tracks(s)) == 2  # looked at again only after FOLDER_LOOK_S (the window's thread asks 2/s)
+    monkeypatch.setattr(playlist, "FOLDER_LOOK_S", 0.0)
+    assert playlist.tracks(s)[-1] == str(folder / "c.ogg")
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication, QFileDialog
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.media_dialog import MediaDialog
+
+    d = MediaDialog("Lofi", {"path": FILES[0]}, only="sound")
+    d.show()
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *a, **k: str(folder))
+    d._add_folder()
+    assert d.playlist_list.count() == 3 and d.playlist_remove.text() == "Remove Folder"
+    assert "Lofi" in d.playlist_note.text()
+    values = d.values()
+    assert values["playlist_folder"] == str(folder) and values["playlist"] == []
+    assert values["path"] == str(folder / "A.wav") and values["loop"] is False
+    # Adding files to it makes a list of its own, the folder's files first
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", lambda *a, **k: (FILES[1:2], ""))
+    d._add_files()
+    values = d.values()
+    assert values["playlist_folder"] == "" and values["playlist"][-1] == FILES[1] and len(values["playlist"]) == 4
+    # Remove Folder takes the folder away
+    d2 = MediaDialog("Lofi", s, only="sound")
+    d2.show()
+    d2._remove_files()
+    assert d2.values()["playlist_folder"] == ""

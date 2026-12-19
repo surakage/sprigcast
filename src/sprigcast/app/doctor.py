@@ -345,8 +345,13 @@ def _encoder(c: Checkup) -> list[Finding]:
     if c.codec == "libx264":
         # Info, not a warning: many PCs have no graphics-card encoder at all, and a CPU that keeps up is fine (the
         # encoder watch says when it doesn't). "Update the driver" told those PCs to fix what isn't broken.
-        found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
-                                                "working: if your graphics card has one, updating its driver may bring it back.")))
+        if sys.platform.startswith("linux"):  # (Lichen, Ubuntu build 21) no driver updates to chase on Linux
+            found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
+                                                    "working: on Linux that takes NVIDIA's own driver (Ubuntu: Additional "
+                                                    "Drivers), or VA-API for Intel and AMD graphics.")))
+        else:
+            found.append(Finding("info", tr("Encoder"), tr("Your CPU does the encoding, as no graphics-card encoder is "
+                                                    "working: if your graphics card has one, updating its driver may bring it back.")))
     target = max((cv.fps for cv in c.collection.canvases if cv.enabled), default=60)
     from sprigcast.app import lowend
 
@@ -548,7 +553,7 @@ def _slow_drawing(c: Checkup) -> list[Finding]:
         text = tr("The {canvas} canvas makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.", canvas=why)
     else:
         text = tr("Part of the picture makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.")
-    return [Finding("warning", tr("PC"), text)]
+    return [Finding("warning", "PC", text)]
 
 
 def _slow_sources(c: Checkup) -> list[Finding]:
@@ -564,9 +569,9 @@ def _busy(c: Checkup) -> list[Finding]:
 
     apps = c.busy_apps or []
     jobs = busy_pc.background_jobs(apps)
-    found = [Finding("warning", tr("PC"), busy_pc.job_message(name, pct)) for name, pct in jobs]
+    found = [Finding("warning", "PC", busy_pc.job_message(name, pct)) for name, pct in jobs]
     named = {name for name, _pct in jobs}
-    found += [Finding("info", tr("PC"), tr("{name} is using {pct}% of the CPU: close it if the stream doesn't need it.", name=name, pct=format(pct, '.0f')))
+    found += [Finding("info", "PC", tr("{name} is using {pct}% of the CPU: close it if the stream doesn't need it.", name=name, pct=format(pct, '.0f')))
               for name, pct in apps if name not in named and pct >= busy_pc.HEAVY_PCT]
     return found
 

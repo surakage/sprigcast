@@ -77,6 +77,21 @@ bool filter_rest_on() {
     return on;
 }
 
+// SPRIGCAST_MIXER_HOLD_MS (tests): the clocked mixer's thread stops that long once, after its 20th block, as a busy
+// PC holds it.
+int hold_for_tests_ms() {  // read each time (once a mixer): a test sets it after others made theirs
+#ifdef _MSC_VER
+    char *text = nullptr;
+    size_t n = 0;
+    const int got = _dupenv_s(&text, &n, "SPRIGCAST_MIXER_HOLD_MS") == 0 && text ? std::atoi(text) : 0;
+    std::free(text);
+    return got;
+#else
+    const char *text = std::getenv("SPRIGCAST_MIXER_HOLD_MS");
+    return text ? std::atoi(text) : 0;
+#endif
+}
+
 using Block = std::vector<float>;  // BLOCK * 2 interleaved floats
 
 float to_db(float value) {
@@ -776,10 +791,65 @@ struct sc_mixer {
                 problem("mixing faulted");
             }
             ticked.notify_all();
+            if (tick == 20) {
+                const int hold_ms = hold_for_tests_ms();
+                if (hold_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(hold_ms));
+            }
             next += period;
             const auto now = clock::now();
-            if (now - next > std::chrono::milliseconds(500)) next = now + period;  // the PC slept: catch up at once
+            if (now - next > std::chrono::milliseconds(500)) {
+                // Held back more than half a second (the PC slept, or was too busy to run this thread). Pictures are
+                // numbered by the clock, so skipping those blocks moved all the sound after them earlier than its
+                // picture for the rest of the stream (Mikedog151's VOD, build 19, E2-7110 at 100% CPU: "the sound is
+                // ahead of the video ... most noticeable at the end"). That time goes to outputs as silence instead.
+                const double missed_s = std::chrono::duration<double>(now - next).count();
+                const int64_t blocks = static_cast<int64_t>(missed_s * RATE / BLOCK);
+                const int64_t filled = std::min<int64_t>(blocks, static_cast<int64_t>(MAX_FILL_S * RATE / BLOCK));
+                fill_silence(filled);
+                silence_said(missed_s, filled);
+                next += period * filled;
+                if (clock::now() - next > std::chrono::milliseconds(500)) next = clock::now() + period;
+            }
         }
+    }
+
+    // Blocks of silence into every tap, numbered on (tick), as if they had been mixed: outputs keep their sound as
+    // long as their pictures. Taps for Python are capped as ever (TAP_QUEUE).
+    static constexpr double MAX_FILL_S = 60.0;
+    void fill_silence(int64_t blocks) {
+        if (blocks <= 0) return;
+        for (auto &[tap_id, tap] : taps) {
+            (void)tap_id;
+            const std::vector<float> out(tap.what.size() * BLOCK * 2, 0.0f);
+            for (int64_t k = 0; k < blocks; ++k) {
+                if (tap.sink && !tap.held) {
+                    tap.send(out);
+                    continue;
+                }
+                if (tap.blocks.size() >= TAP_QUEUE) {
+                    tap.blocks.pop_front();
+                    ++tap.dropped;
+                }
+                tap.blocks.emplace_back(tick + k, out);
+            }
+        }
+        tick += blocks;
+    }
+
+    double silence_total_s = 0;
+    std::chrono::steady_clock::time_point silence_said_at{};
+    void silence_said(double missed_s, int64_t filled) {
+        silence_total_s += static_cast<double>(filled) * BLOCK / RATE;
+        const auto now = std::chrono::steady_clock::now();
+        if (silence_said_at != std::chrono::steady_clock::time_point{} && now - silence_said_at < std::chrono::seconds(60))
+            return;
+        silence_said_at = now;
+        char text[300];
+        std::snprintf(text, sizeof text,
+                      "sound mixer: this %s held the mixer back %.0f ms; that time went out as silence so the sound "
+                      "stays with the picture (%.1f s of silence so far)",
+                      sc::machine_word(), missed_s * 1000.0, silence_total_s);
+        sc::log_line(SC_LOG_INFO, text);
     }
 };
 

@@ -15,7 +15,7 @@ from sprigcast.chat import ChatMessage
 @pytest.fixture
 def sent(monkeypatch):
     lines = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True:
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="":
                         lines.append((text, tuple(places))))
     return lines
 
@@ -90,7 +90,7 @@ def test_where_in_a_line_a_command_counts_like_streamer_bot(sent):
 
 def test_a_command_answers_as_the_bot_or_your_own_account(monkeypatch):
     calls = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True: calls.append(as_bot))
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="": calls.append(as_bot))
     setup([{"name": "a", "reply": "x", "cooldown_s": 0, "viewer_cooldown_s": 0},
            {"name": "b", "reply": "y", "send_as": "main", "cooldown_s": 0, "viewer_cooldown_s": 0}])
     chat_bot.heard(msg("!a"), taken={})
@@ -207,7 +207,7 @@ def test_plugin_lines_come_from_the_bot_once_it_is_signed_in(monkeypatch):
     calls = []
     monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
     monkeypatch.setattr(community, "twitch_call", lambda job, *args: calls.append(("own", args)))
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",): calls.append(("bot", (text, places))))
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), what="": calls.append(("bot", (text, places))))
     community.say("Fern won!")
     chat_bot._BOT_TOKENS[0] = {"login": "sprigbot", "user_id": "9", "access_token": "t"}
     community.say("Moss won!")
@@ -377,7 +377,7 @@ def test_shout_out_and_follow_age_are_asked_off_the_window_thread(monkeypatch):
 
     later, out = [], []
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append((text, places)))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": out.append((text, places)))
     monkeypatch.setattr(chat_bot, "_target_game", lambda platform, name: "Celeste" if name == "@Moss" else "")
     monkeypatch.setattr(chat_bot, "_follow_age", lambda platform, message: "2 years, 3 months")
     setup([{"name": "so", "reply": "Go see {target}, last seen playing {targetgame}!"},
@@ -400,7 +400,7 @@ def test_a_command_action_runs_after_its_reply(sent, monkeypatch):
 
     later, out, ran = [], [], []
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append((text, places)))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": out.append((text, places)))
 
     class ActionError(Exception):
         pass
@@ -425,7 +425,7 @@ def test_a_commands_reply_waits_for_its_action_to_work(sent, monkeypatch):
 
     later, out = [], []
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": later.append((fn, a)))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: out.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": out.append(text))
     monkeypatch.setitem(chat_bot.ACTION_RUNNERS, "ban", lambda message, args: "Done on Twitch; Kick: Sign in again.")
     data, _ = chat_bot.add_presets(chat_bot.defaults(), ["ban"])
     chat_bot.save(data, taken={})
@@ -459,6 +459,7 @@ def test_points_games_answer_in_chat_and_a_plugin_duel_wins(sent, monkeypatch):
     chat_bot.save(data, taken={})
     chat_bot.add_points("twitch:f", 100, "Fern")
     assert "won 50 Leaves at roulette" in chat_bot.heard(msg("!roulette 50", user_id="f"), now=10.0, taken={})
+    assert [text for text, _ in sent] == ["🎯 Fern won 50 Leaves at roulette and now has 150!"]  # said once
     assert chat_bot.points_of("twitch:f") == 150
     assert "roulette" in chat_bot.commands_for("twitch")
     tried = chat_bot.try_line("!slots 20")
@@ -467,6 +468,33 @@ def test_points_games_answer_in_chat_and_a_plugin_duel_wins(sent, monkeypatch):
     data["commands"] = [{"name": "slots", "reply": "x"}]
     with pytest.raises(ValueError, match="points game"):
         chat_bot.save(data, taken={})
+    chat_games.TABLE.reset()
+
+
+def test_every_bot_reply_is_said_once(sent, monkeypatch):
+    """(user 2026-12-19) the bot posted each !roulette and !slots result twice: a game said its answer and heard()
+    said it again. Each kind of reply goes out once."""
+    from sprigcast import chat_games
+
+    chat_games.TABLE.reset()
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    monkeypatch.setattr(chat_games.random, "random", lambda: 0.0)
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["games"] = {"enabled": True, "min_bet": 10, "cooldown_s": 0}
+    data["commands"] = [{"name": "hi", "reply": "Hello {user}"}]
+    chat_bot.save(data, taken={})
+    chat_bot.add_points("twitch:f", 500, "Fern")
+    chat_bot.add_points("twitch:m", 500, "Moss")
+    lines = [("!hi", "f", 1.0), ("!slots 20", "f", 2.0), ("!roulette 20", "f", 3.0), ("!roulette", "f", 4.0),
+             ("!coinflip heads 20", "f", 5.0), ("!duel @Moss 20", "f", 6.0), ("!accept", "m", 7.0),
+             ("!pot 20", "f", 8.0), ("!hii", "f", 9.0)]
+    for text, uid, at in lines:
+        user = "Moss" if uid == "m" else "Fern"
+        before = len(sent)
+        answer = chat_bot.heard(msg(text, user=user, user_id=uid), now=at, taken={})
+        assert len(sent) - before == (1 if answer else 0), text
     chat_games.TABLE.reset()
 
 

@@ -445,6 +445,15 @@ def quiet_live_flv() -> None:
 
 
 class _Formatter(logging.Formatter):
+    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802 (logging's name)
+        # (Maple, Mac build 21: "phones can find this PC", "this PC's key" in a Mac's log) each system's own word
+        # for the machine in the log file too; the message only, never a traceback
+        from sprigcast.core.lang import machine_words
+
+        if "PC" in record.message:
+            record.message = machine_words(record.message, keys=False)
+        return super().formatMessage(record)
+
     def format(self, record: logging.LogRecord) -> str:
         text = super().format(record)
         held = getattr(record, "sprig_held", 0)
@@ -622,7 +631,9 @@ class StreamReport:
         from sprigcast.output.recorder import codec_label
 
         self._write(f"SprigCast {_version()} stream report, {datetime.now():%Y-%m-%d %H:%M:%S}")
-        self._write(f"PC: {pc_line()}")
+        from sprigcast.core.systems import MACHINE
+
+        self._write(f"{MACHINE[:1].upper() + MACHINE[1:]}: {pc_line()}")  # "PC:", "Mac:" or "Computer:"
         shared = getattr(self.session, "shared", [])
         if collection is not None:
             enc = collection.stream_encoder
@@ -669,6 +680,14 @@ class StreamReport:
             pilot = getattr(st, "autopilot", None)
             pilot_text = f"{pilot.current_kbps}" if pilot is not None else "off"
             status = "live" if st.connected else getattr(st, "waiting_text", lambda: st.status)()
+            # A link that still says connected but sends nothing (owner, build 19: a dead TikTok link read "live,
+            # 0 kbps, network 0%" for the rest of the stream): say how long nothing went out.
+            moving = self.__dict__.setdefault("_moving", {})
+            if sent != last_b or frames != last_f or id(st) not in moving:
+                moving[id(st)] = now
+            idle = now - moving[id(st)]
+            if st.connected and idle >= 2 * EVERY_S - 0.5:
+                status = f"connected, but nothing sent for {idle:.0f} s"
             self._write(f"{stamp}  {st.name}: {status}, {kbps:.0f} / {average:.0f} kbps, "
                         f"{frames} frames (+{frames - last_f}), {st.dropped} dropped, "
                         f"backlog {stats.get('backlog_s', 0.0):.2f} s, auto-pilot {pilot_text}, "
