@@ -60,6 +60,10 @@ def test_the_log_says_why_sprigcast_closed(monkeypatch):
         assert "Windows" not in close_reason(True, app)
         app.setProperty("sprigcast_restart", True)
         assert "restarts" in close_reason(False, app)
+        app.setProperty("sprigcast_restart", None)
+        app.setProperty("sprigcast_update", True)  # owner, build 19 -> 20: an in-app update said "closed itself"
+        assert close_reason(True, app) == "SprigCast closes to install its update (Update now)"
     finally:
         app.setProperty("sprigcast_session_end", None)
         app.setProperty("sprigcast_restart", None)
+        app.setProperty("sprigcast_update", None)

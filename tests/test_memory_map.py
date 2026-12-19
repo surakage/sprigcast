@@ -150,3 +150,20 @@ def test_no_encoder_maps_on_a_weak_pc(monkeypatch):
     monkeypatch.setattr(memory_map, "_weak_pc", lambda: False)
     memory_map.around_encoder("stream")
     assert len(asked) == 2
+
+
+def test_while_live_the_memory_line_leaves_the_walks_out_unless_memory_grew(monkeypatch):
+    """Owner's PC, build 19: every late-tick bump while live came with a "memory now" + "memory map" pair."""
+    from sprigcast.core import pacing
+
+    asked = []
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a: asked.append(a))
+    monkeypatch.setattr(pacing, "log_helper_memory", lambda *a: asked.append(("helpers",) + a))
+    monkeypatch.setattr(pacing, "SHOW_ON", True)
+    monkeypatch.setattr(pacing, "_memory_logged", None)
+    assert pacing.watch_memory(now=1000.0).startswith("memory now:")
+    assert asked == []
+    monkeypatch.setattr(pacing, "_memory_was", 1.0)
+    monkeypatch.setattr(pacing, "_committed_mb", lambda: 1000.0)
+    assert "grew" in pacing.watch_memory(now=1010.0)
+    assert len(asked) == 2

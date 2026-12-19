@@ -59,7 +59,9 @@ class Second:
     stream_frames: int = 0
     stream_dropped: int = 0
     stream_backlog: float = 0.0  # seconds of picture waiting to be sent (the connection), the most of any place
+    stream_places: tuple = ()  # the places that lost frames that second (their names)
     reconnecting: bool = False
+    reconnecting_places: tuple = ()
     recording: bool = False
     record_due: float = 0.0
     record_lost: int = 0
@@ -67,6 +69,12 @@ class Second:
     gpu: float | None = None  # the graphics card's use in % (the meter), None when it can't be read
     cpu: float | None = None  # the whole PC's CPU use in % that second, None when it can't be read
     screens: bool = False  # the screens turned on or off around this second (core/screens.py)
+
+
+def _places(names: list[str]) -> str:
+    """"TikTok", "Twitch and TikTok", "Twitch, Kick and TikTok": each once, in the order they came."""
+    seen = list(dict.fromkeys(n for n in names if n))
+    return seen[0] if len(seen) == 1 else ", ".join(seen[:-1]) + " and " + seen[-1] if seen else ""
 
 
 def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
@@ -84,7 +92,8 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
     # said "the recording missed 7 frames" for up to 10 s more (PC, build 43, 2026-12-05).
     live, recording = seconds[-1].live, seconds[-1].recording
     if live and any(s.reconnecting for s in seconds[-2:]):
-        causes.append((2, "the stream is reconnecting"))
+        where = _places([p for s in seconds[-2:] for p in s.reconnecting_places])
+        causes.append((2, f"the stream to {where} is reconnecting" if where else "the stream is reconnecting"))
     sent = sum(s.stream_frames for s in seconds)
     dropped = sum(s.stream_dropped for s in seconds)
     if live and dropped:
@@ -94,8 +103,10 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
         # backlog, 3.2 ms encodes, said "the connection or the encoder")
         why = (f"the connection: {backlog:.1f} s of picture waiting to be sent" if backlog >= BACKLOG_S else
                f"the encoder or this {MACHINE} couldn't keep up")
+        where = _places([p for s in seconds for p in s.stream_places])
         causes.append((2 if share >= STREAM_LOSS else 1,
-                       f"the stream dropped {dropped} frames in the last {span} ({why})"))
+                       f"the stream{f' to {where}' if where else ''} dropped {dropped} frames in the last {span} "
+                       f"({why})"))
     record_due = sum(s.record_due for s in seconds)
     lost = sum(s.record_lost for s in seconds)
     if recording and record_due and lost:

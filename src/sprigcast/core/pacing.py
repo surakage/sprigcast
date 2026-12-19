@@ -205,10 +205,70 @@ def tidy() -> tuple[int, float]:
         gc.collect()  # saved, not freed: now freed for real (never frozen)
         if ms >= SLOW_GC_MS:
             freed = "; freed " + ", ".join(f"{n} {kind}" for kind, n in counts.most_common(12))
+    _note_kept(gc.get_objects())
     gc.freeze()
     if ms >= SLOW_GC_MS:
-        log.info("python tidy took %.0f ms (%d objects kept aside)%s", ms, gc.get_freeze_count(), freed)
+        _say_tidy(ms, freed)
     return gc.get_freeze_count(), ms
+
+
+# One "tidy took" line every TIDY_SAY_S at most, with how many slow ones came between: on the owner's PC they were
+# 653 of the log's lines (build 19), and pacing wrote 46% of the log. A tidy far slower than usual is still said.
+TIDY_SAY_S = 600.0
+_tidy_said = (float("-inf"), 0, 0.0)  # (when, slow tidies since, the longest of them in ms)
+
+
+def _say_tidy(ms: float, freed: str = "", now: float | None = None) -> bool:
+    global _tidy_said
+    now = time.monotonic() if now is None else now
+    at, count, longest = _tidy_said
+    count, longest = count + 1, max(longest, ms)
+    if now - at < TIDY_SAY_S and ms < 4 * SLOW_GC_MS and not freed:
+        _tidy_said = (at, count, longest)
+        return False
+    between = f"; {count - 1} more over {SLOW_GC_MS:.0f} ms since the last line, the longest {longest:.0f} ms" \
+        if count > 1 else ""
+    log.info("python tidy took %.0f ms (%d objects kept aside)%s%s", ms, gc.get_freeze_count(), between, freed)
+    _tidy_said = (now, 0, 0.0)
+    return True
+
+
+# What each tidy puts aside, added up for an hour, and how much the pile grew: the owner's PC (build 19) kept 499,000
+# objects aside after 8 hours, its tidy slowing from 17 to 38 ms and its memory 20 MB an hour higher, with nothing
+# to say which kind piled up. Frozen objects that die are still freed, so the hour's growth over what went aside
+# says how much stayed.
+KEPT_EVERY_S = 3600.0
+KEPT_SAY_AT = 20_000  # an hour that kept fewer more objects than this isn't written
+_kept_kinds: dict = {}
+_kept_since: tuple[float, int] | None = None
+
+
+def _note_kept(objects: list, now: float | None = None) -> str | None:
+    """Count the kinds of the objects about to be frozen; once an hour, log what piled up. Returns the line."""
+    global _kept_since
+    now = time.monotonic() if now is None else now
+    for o in objects:
+        kind = type(o)
+        _kept_kinds[kind] = _kept_kinds.get(kind, 0) + 1
+    del objects
+    count = gc.get_freeze_count()
+    if _kept_since is None:
+        _kept_since = (now, count)
+        return None
+    began, was = _kept_since
+    if now - began < KEPT_EVERY_S:
+        return None
+    grew = count - was
+    went = sum(_kept_kinds.values())
+    top = sorted(_kept_kinds.items(), key=lambda kv: -kv[1])[:6]
+    _kept_kinds.clear()
+    _kept_since = (now, count)
+    if grew < KEPT_SAY_AT:
+        return None
+    line = (f"python objects kept aside grew {grew:,} in {(now - began) / 60:.0f} min to {count:,}; "
+            f"{went:,} went aside, most of them " + ", ".join(f"{k.__name__} {n:,}" for k, n in top))
+    log.info("%s", line)
+    return line
 
 
 # The minute's housekeeping (tidy, the thread count, the memory line) runs on the window's thread and holds
@@ -608,6 +668,12 @@ def _committed_mb() -> float:
         return 0.0
 
 
+# Live or recording (the window sets it every 2 s). The 10-minute memory line then leaves out its walks (memory map,
+# helpers' lines) unless memory grew: on the owner's PC every late-tick bump while live (6 of them, 14 ticks, build
+# 19) came in the same 5 s as a "memory now" + "memory map" pair.
+SHOW_ON = False
+
+
 def watch_memory(now: float | None = None) -> str | None:
     """Every 10 minutes: one memory line, with what Python keeps aside (frozen objects are only looked
     through again at rest; a climb there is cycles left behind since). Sooner when memory grew MEMORY_GREW_MB since
@@ -632,6 +698,8 @@ def watch_memory(now: float | None = None) -> str | None:
     traced = python_memory_growth()
     if traced:
         log.info("%s", traced)
+    if SHOW_ON and not reason.startswith("grew"):
+        return line  # the walks wait for the next line after the show, or for memory that grew
     from sprigcast.core.memory_map import log_memory_map
 
     log_memory_map(reason)  # and what holds the committed memory, from a thread of its own

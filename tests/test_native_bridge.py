@@ -1312,7 +1312,10 @@ def test_previews_eased_by_the_engine_are_said_plainly(monkeypatch, caplog):
         def stats(self):
             return {"rebuilds": 0, "faulted": 0, "hung": 0, "preview_cap_fps": next(caps, 0)}
 
+    from sprigcast.core import pacing
+
     monkeypatch.setattr(sprigcore, "Engine", Budgeting)
+    monkeypatch.setattr(pacing, "SHOW_ON", True)  # live: with no stream it says "to keep every frame on time"
     caplog.set_level(logging.INFO, "sprigcast.render.native_bridge")
     bridge = native_bridge.NativeCanvases(_collection())
     seen = []

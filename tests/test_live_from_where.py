@@ -15,9 +15,9 @@ def _session(*names):
 
 def test_the_live_line_says_whose_stream_it_is(monkeypatch):
     monkeypatch.setattr(stream, "LIVE", None)
-    assert hub._live_from("youtube") == " (not from SprigCast: SprigCast isn't streaming)"
+    assert hub._live_from("youtube") == " (SprigCast isn't streaming)"
     monkeypatch.setattr(stream, "LIVE", _session("Twitch (horizontal)"))
-    assert hub._live_from("youtube") == " (not from SprigCast: SprigCast is streaming, but not there)"
+    assert hub._live_from("youtube") == " (SprigCast is streaming, but not there)"
     assert hub._live_from("twitch") == " (SprigCast is streaming there)"
     youtube = SimpleNamespace(streamers=[("h", SimpleNamespace(name="Main", _url="rtmp://a.rtmp.youtube.com/live2"))])
     monkeypatch.setattr(stream, "LIVE", youtube)
