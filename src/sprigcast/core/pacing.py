@@ -999,8 +999,8 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
                     note_stall(late)
                 if late >= STALL_MS and now - logged >= STALL_EVERY_S:
                     logged = now
-                    log.info("everything waited %.0f ms; busy then: %s%s%s", late, busy_stacks(me), memory_pressure(),
-                             work_meanwhile(now) if late >= LONG_WAIT_MS else "")
+                    log.info("everything waited %.0f ms; busy then: %s%s%s%s", late, busy_stacks(me),
+                             memory_pressure(), work_meanwhile(now) if late >= LONG_WAIT_MS else "", screens_note())
                 note_work(now)
                 _check_window(now)
                 _check_busy(now)
@@ -1115,6 +1115,14 @@ def watch_window(environ=None) -> tuple[int, float]:
     return UI_FINE_BEAT_MS, UI_FINE_WATCH_S
 
 
+def screens_note() -> str:
+    """"; the screens were turning on or off (Windows)" for a hold near that, so it reads as the frames' lines do
+    (build 21, owner's PC: 444 and 878 ms holds as the screens went off and on, said as plain holds)."""
+    from sprigcast.core import screens
+
+    return f"; {screens.waking_words()}" if screens.changed_within(screens.NEAR_S) else ""
+
+
 def ui_beat() -> None:
     """Call on the window's thread every UI_BEAT_MS (a QTimer in main.py)."""
     import threading
@@ -1126,13 +1134,13 @@ def ui_beat() -> None:
     if fine is not None and beat is not None:
         took = 1000 * (now - beat)
         if took >= fine:
-            log.info("the window didn't answer for %.0f ms; it was at %s", took,
-                     _ui["where"] or "(too short to catch where)")
+            log.info("the window didn't answer for %.0f ms; it was at %s%s", took,
+                     _ui["where"] or "(too short to catch where)", screens_note())
         _ui["where"] = None
     elif _ui["where"] is not None:
         took = 1000 * (now - _ui["since"])
-        log.info("the window didn't answer for %.0f ms; it was at %s%s", took, _ui["where"],
-                 work_meanwhile(since=_ui["since"]) if took >= LONG_WAIT_MS else "")
+        log.info("the window didn't answer for %.0f ms; it was at %s%s%s", took, _ui["where"],
+                 work_meanwhile(since=_ui["since"]) if took >= LONG_WAIT_MS else "", screens_note())
         _ui["where"] = None
         freeze_ends(took)
     _ui["beat"], _ui["ident"] = now, threading.get_ident()

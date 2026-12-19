@@ -304,8 +304,16 @@ struct Core {
         if (audio.empty() || last_pts < 0 || fps_num < 1) return;
         const double picture_s = static_cast<double>(last_pts + 1) * fps_den / fps_num;
         const double sound_s = static_cast<double>(audio[0].next_pts) / RATE;
-        const double apart_ms = (picture_s - sound_s) * 1000.0;
         char text[300];
+        if (audio[0].next_pts <= 0) {
+            // (build 21) An Enhanced Broadcasting quality's encoder: its sound goes to Twitch apart from it, and its
+            // own track only takes some when another place borrows this quality. Handed none: nothing came up short.
+            std::snprintf(text, sizeof text, "writer: the picture ran %.1f s; this encoder was handed no sound",
+                          picture_s);
+            sc::log_line(SC_LOG_INFO, text);
+            return;
+        }
+        const double apart_ms = (picture_s - sound_s) * 1000.0;
         std::snprintf(text, sizeof text, "writer: the picture ran %.1f s, the sound %.1f s (%s)", picture_s, sound_s,
                       std::fabs(apart_ms) < 200.0 ? "in step"
                       : apart_ms > 0          ? "the sound came up short: it ran ahead of the picture by the end"
