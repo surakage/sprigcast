@@ -38,6 +38,7 @@ const es = <String, String>{
   'Actions': 'Acciones',
   'Add Buttons': 'Añadir botones',
   'Add Or Change A Key': 'Añadir o cambiar una clave',
+  'Add Pictures': 'Añadir fotos',
   'Add Tag': 'Añadir etiqueta',
   'Add a Button': 'Añadir un botón',
   'Add a Phone Camera leaf in SprigCast.': 'Añade una leaf Cámara del teléfono en SprigCast.',
@@ -118,6 +119,7 @@ const es = <String, String>{
   'Category': 'Categoría',
   'Censored': 'Censurado',
   'Change': 'Cambiar',
+  'Change Picture': 'Cambiar foto',
   'Change them in SprigCast under Tools > Chat Bot.': 'Cámbialos en SprigCast en Herramientas > Bot de chat.',
   'Change {0}': 'Cambiar {0}',
   'Channel For Chat': 'Canal para el chat',
@@ -200,6 +202,7 @@ const es = <String, String>{
       'Arrastra la burbuja de tu cara a donde quieras · Usa Inicio para salir',
   'Drag, or double tap to reset': 'Arrastra, o toca dos veces para restablecer',
   'Driving through a no-bars zone. Hang tight.': 'Pasando por una zona sin cobertura. Aguanta.',
+  'Each Pause': 'Cada pausa',
   'Each is said only where you are live.': 'Cada uno se dice solo donde estás en directo.',
   'Eases off sooner when the phone warms up or the battery drops to 20%, so it lasts for hours':
       'Se aligera antes si el teléfono se calienta o la batería baja al 20 %, para que dure horas',
@@ -390,6 +393,7 @@ const es = <String, String>{
   'My PC · Connecting…': 'Mi PC · Conectando…',
   'My PC · Needs Wi-Fi': 'Mi PC · Necesita Wi-Fi',
   'My PC · Trying Again…': 'Mi PC · Reintentando…',
+  'My Pictures': 'Mis fotos',
   'Network': 'Red',
   'Network Better · Back Up To {0}': 'La red mejora · Sube de nuevo a {0}',
   'Network Not Tested': 'Red sin probar',
@@ -974,6 +978,7 @@ const es = <String, String>{
       'Tu teléfono está caliente, así que compartir es más ligero hasta que se enfríe.',
   'Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again.': 'Tu teléfono salió del Wi-Fi, así que se dejó de compartir. Conéctate al mismo Wi-Fi que SprigCast y vuelve a empezar.',
   'Your phone screen': 'La pantalla de tu teléfono',
+  'Your picture covers the whole stream while paused.': 'Tu foto llena todo el directo mientras está en pausa.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Tu pantalla compartida se envía al tamaño que elijas (720p o 1080p).',
@@ -1031,6 +1036,8 @@ const es = <String, String>{
   '{0} of {1} picked': '{0} de {1} elegidos',
   '{0} only': 'solo {0}',
   '{0} percent': '{0} por ciento',
+  '{0} pictures, one at a time, never the same twice in a row.':
+      '{0} fotos, una a la vez, nunca la misma dos veces seguidas.',
   '{0} places': '{0} sitios',
   '{0} raided with {1}': '{0} hizo raid con {1}',
   '{0} redeemed a reward': '{0} canjeó una recompensa',

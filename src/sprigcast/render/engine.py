@@ -2139,13 +2139,21 @@ class Engine:
                     _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
         return visible
 
+    def _on_air_blooms(self) -> set[str]:
+        """The blooms on air on the canvases that are on (a twin as the bloom it's linked to, as Plays In keeps them),
+        and one a transition is leaving."""
+        collection = self._collection
+        ids = {collection.active_scenes.get(c.id) for c in collection.canvases if c.enabled}
+        ids |= {t.outgoing.id for t in self._transitions.values() if getattr(t, "outgoing", None) is not None}
+        return {collection.bloom_key(i) for i in ids if i}
+
     def _show_hidden(self, visible: set[str] | None = None) -> None:
         """Tell each awake source when its eye goes off or on (a video pauses, then starts over or carries on)."""
         if visible is None:  # worked out by _rest_sources this tick, else now
             visible = self._visible if self._visible_fresh else self._visible_sources()
         self._visible_fresh = False
         told = self._told_hidden
-        on_air = placed = None  # worked out only if a sound file is about (below)
+        on_air = placed = air_blooms = None  # worked out only if a sound file is about (below)
         for source_id, source in self._sources.items():
             if source.asleep:
                 told.pop(source_id, None)  # said again once it wakes
@@ -2158,9 +2166,16 @@ class Engine:
                 if placed is None:
                     on_air, placed = self._on_air_visible(), {i.source for sc in self._collection.scenes
                                                               for i in sc.items}
-                if source_id not in placed:
+                # (user 2026-12-19 "auto play on specific blooms", Starting Soon music pressed by hand) one with
+                # blooms picked (its Plays In, the same picks that keep it quiet elsewhere) plays while one of them is
+                # on air, placed or not
+                config = next((c for c in self._collection.sources if c.id == source_id), None)
+                picks = set(self._collection.sound_blooms(config)) if config is not None else set()
+                if not picks and source_id not in placed:
                     continue
-                hidden = source_id not in on_air
+                if picks and air_blooms is None:
+                    air_blooms = self._on_air_blooms()
+                hidden = not (picks & air_blooms) if picks else source_id not in on_air  # picked: those decide
             if told.get(source_id) != hidden:
                 told[source_id] = hidden
                 tell = getattr(source, "set_hidden", None)

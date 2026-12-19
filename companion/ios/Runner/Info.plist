@@ -10,6 +10,8 @@
 	<string>Scan the code SprigCast shows to connect, and send your camera to SprigCast or, with Go Live, to the places you stream to.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Send your voice with your camera or screen, to SprigCast or, with Go Live, to the places you stream to.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Pick your own pictures to show on your stream while you are on Stand By.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to SprigCast on your PC over your home Wi-Fi.</string>
 	<key>NSBonjourServices</key>

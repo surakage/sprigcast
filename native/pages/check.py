@@ -211,6 +211,20 @@ def basic(host: RemoteHost) -> list[str]:
     elif changed is None:
         wrong.append("a page changed while being made never showed")
     host.close("check-new")
+    page_file = OUT / "file-page.html"  # a local file page: Chromium VLOGs each file load (FileURLLoader::Start)
+    OUT.mkdir(parents=True, exist_ok=True)
+    page_file.write_text("<body style='background:#0000ff'>")
+    host.open("check-file", {**settings, "url": page_file.resolve().as_uri()})
+    if wait_frame(host, "check-file", 20) is None:
+        wrong.append("a local file page never showed")
+    host.close("check-file")
+    # chromium.log: errors only (Dew, build 20: Chromium's VERBOSE1 lines with paths and addresses filled it)
+    log_file = Path(cef_pages.cache_folder()) / "chromium.log"
+    lines = log_file.read_text(errors="replace").splitlines() if log_file.is_file() else []
+    chatty = [ln for ln in lines if ":VERBOSE" in ln]
+    say(f"chromium.log: {len(chatty)} VERBOSE lines")
+    if chatty:
+        wrong.append(f"chromium.log has {len(chatty)} VERBOSE lines, e.g. {chatty[0][:160]}")
     return wrong
 
 

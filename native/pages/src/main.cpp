@@ -1290,6 +1290,11 @@ class App : public CefApp, public CefBrowserProcessHandler {
     if (!line->HasSwitch("autoplay-policy")) line->AppendSwitchWithValue("autoplay-policy", "no-user-gesture-required");
     // One crashing page can't take every page down, and five sites don't cost five page processes.
     if (!line->HasSwitch("renderer-process-limit")) line->AppendSwitchWithValue("renderer-process-limit", "2");
+    // Errors only in chromium.log, in every process: Chromium's VLOG lines (file loads, capture, DNS, TLS) turned
+    // on mid-run, one process after another, and filled it with this PC's paths and home-network addresses (Dew,
+    // build 20 stream: 6,299 lines, "VERBOSE1" though the log asks for errors). A vmodule rule for every file sets
+    // their level itself, whatever the minimum log level becomes; Chromium hands it to each child process.
+    if (!line->HasSwitch("vmodule") && !line->HasSwitch("v")) line->AppendSwitchWithValue("vmodule", "*=0");
     // page_rest's sizes, to the byte and fresh.
     if (!line->HasSwitch("enable-precise-memory-info")) line->AppendSwitch("enable-precise-memory-info");
 #if defined(_WIN32)

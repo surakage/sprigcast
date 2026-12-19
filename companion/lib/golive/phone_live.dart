@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../log.dart';
+import 'my_pictures.dart';
 import 'privacy_card.dart';
 import 'sign_in.dart';
 import 'stand_by.dart';
@@ -156,6 +157,38 @@ class GoSetup extends ChangeNotifier {
   String standByLine = 'joke';
   String standByOwn = '';
 
+  /// The streamer's own Stand By pictures (my_pictures.dart, style [myPicturesStyle]): file names in the app's own
+  /// folder, and how often a set changes while paused ('pause' = each pause, else seconds).
+  final List<String> myPictures = [];
+  String myPictureEvery = 'pause';
+
+  /// Adds picked pictures (already copied in) up to [myPicturesMost]; the first ones also pick My Pictures.
+  void addMyPictures(List<String> names) {
+    if (names.isEmpty) return;
+    myPictures.addAll(names.take(myPicturesMost - myPictures.length));
+    _keep('golive.standby.pictures', myPictures.join('\n'));
+    setStandBy(style: myPicturesStyle);
+  }
+
+  /// Drops one picture; with none left the card goes back to Surprise Me.
+  void removeMyPicture(String name) {
+    if (!myPictures.remove(name)) return;
+    unawaited(dropMyPicture(name));
+    _keep('golive.standby.pictures', myPictures.isEmpty ? null : myPictures.join('\n'));
+    if (myPictures.isEmpty && standByStyle == myPicturesStyle) {
+      setStandBy(style: surprise);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void setMyPictureEvery(String every) {
+    if (!myPictureEveryChoices.contains(every)) return;
+    myPictureEvery = every;
+    _keep('golive.standby.every', every);
+    notifyListeners();
+  }
+
   /// The channel each place's chat is read from in a phone stream (own_chat.dart): filled by Sign In, or typed.
   final Map<String, String> chatNames = {};
 
@@ -223,7 +256,15 @@ class GoSetup extends ChangeNotifier {
       ytDvr = dvr == null ? null : dvr == 'on';
       title = all['golive.title'] ?? '';
       final style = all['golive.standby.style'] ?? surprise;
-      standByStyle = style == surprise || standByStyles.contains(style) ? style : surprise;
+      myPictures
+        ..clear()
+        ..addAll((all['golive.standby.pictures'] ?? '').split('\n').where((n) => n.isNotEmpty).take(myPicturesMost));
+      final every = all['golive.standby.every'] ?? 'pause';
+      myPictureEvery = myPictureEveryChoices.contains(every) ? every : 'pause';
+      standByStyle =
+          style == surprise || standByStyles.contains(style) || (style == myPicturesStyle && myPictures.isNotEmpty)
+          ? style
+          : surprise;
       final line = all['golive.standby.line'] ?? 'joke';
       standByLine = ['joke', 'own', 'none'].contains(line) ? line : 'joke';
       standByOwn = all['golive.standby.own'] ?? '';
@@ -943,6 +984,7 @@ class PhoneLive extends ChangeNotifier {
     // no card of its own yet (the last one was the Privacy Break's): draw one, so viewers never see a stale card
     if (on && !awayPaused && cardStyle.isEmpty) await readyStandBy();
     await _ch.invokeMethod('pause', {'on': on}).catchError((_) => null);
+    _turnMyPictures(on && !awayPaused);
     if (!on) unawaited(readyStandBy());
   }
 
@@ -951,19 +993,49 @@ class PhoneLive extends ChangeNotifier {
   Future<void> readyStandBy() {
     final setup = _setup;
     if (setup == null) return Future.value();
-    final style = pickStandByStyle(setup.standByStyle, last: cardStyle);
+    final mine = setup.standByStyle == myPicturesStyle && setup.myPictures.isNotEmpty;
+    final style = mine ? myPicturesStyle : pickStandByStyle(setup.standByStyle, last: cardStyle);
     final line = switch (setup.standByLine) {
       'own' => setup.standByOwn,
       'none' => '',
       _ => nextStandByJoke(last: cardLine),
     };
-    return _drawCard(style, line);
+    if (!mine) return _drawCard(style, line);
+    _myLast = nextMyPicture(setup.myPictures, last: _myLast);
+    return _drawCard(style, line, picture: _myLast);
   }
 
-  Future<void> _drawCard(String style, String line) {
+  /// The streamer's own picture on the card now (a file name; '' = none yet), so a set never repeats in a row.
+  String _myLast = '';
+  Timer? _myTurn;
+  @visibleForTesting
+  static Duration Function(int seconds) myTurnTime = (s) => Duration(seconds: s);
+
+  /// A set of own pictures changing every N seconds while the camera stays paused (not the Privacy Break or the
+  /// lock: those keep their own cards). Each change draws only the next picture.
+  void _turnMyPictures(bool on) {
+    _myTurn?.cancel();
+    _myTurn = null;
+    final setup = _setup;
+    if (!on || setup == null || setup.standByStyle != myPicturesStyle || setup.myPictures.length < 2) return;
+    final every = int.tryParse(setup.myPictureEvery);
+    if (every == null) return;
+    _myTurn = Timer.periodic(myTurnTime(every), (t) {
+      if (!live || !paused || awayPaused || locked) {
+        t.cancel();
+        if (identical(_myTurn, t)) _myTurn = null;
+        return;
+      }
+      unawaited(readyStandBy());
+    });
+  }
+
+  Future<void> _drawCard(String style, String line, {String picture = ''}) {
     Future<void> go() async {
       try {
-        final card = await standByRgba(style, line, _cardW, _cardH);
+        final card = picture.isEmpty
+            ? await standByRgba(style, line, _cardW, _cardH)
+            : await myPictureRgba(await myPicturePath(picture), line, _cardW, _cardH);
         await _ch.invokeMethod('standBy', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
         cardStyle = style;
         cardLine = line;

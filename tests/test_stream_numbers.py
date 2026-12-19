@@ -142,3 +142,33 @@ def test_a_place_whose_encoder_closed_at_a_normal_stop_is_not_a_drop(caplog, mon
     with caplog.at_level(logging.INFO):
         assert stream.ended_with_the_stream(place, "the encoder stopped")
     assert place.status == "stopped" and "ended with the stream" in caplog.text and "dropped" not in caplog.text
+
+
+def test_a_place_sent_at_another_places_bitrate_says_so():
+    """Dew, owner's build 20 stream: Kick set 4500 went out at 5000 to share YouTube's encoder, and the streamer
+    wasn't told. Its summary says it; one sent at its own bitrate says nothing more."""
+    import time as _time
+
+    from sprigcast.output.shared_stream import SharedStreamEncoder, StreamLink
+    from test_shared_stream import _Canvas
+
+    enc = SharedStreamEncoder(_Canvas(), 60, 5000, "libx264", _time.perf_counter())
+    kick = StreamLink("Kick", "rtmp://x/app", "k", enc)
+    kick.own_kbps, kick.shares_with = 4500, ["YouTube"]
+    kick.frames = 100
+    assert "(set 4500 + 160 sound; sent at 5000 to share YouTube's encoder)" in kick.summary()
+    youtube = StreamLink("YouTube", "rtmp://x/app", "k", enc)
+    youtube.own_kbps, youtube.shares_with = 5000, ["Kick"]
+    youtube.frames = 100
+    assert "sent at" not in youtube.summary()
+
+
+def test_the_stream_session_counts_frames_drawn_late_since_it_started():
+    from types import SimpleNamespace
+
+    from sprigcast.output.stream import StreamSession
+
+    engine = SimpleNamespace(late_ticks=40)
+    session = StreamSession(engine, [])
+    engine.late_ticks = 2472
+    assert session.late == 2432
