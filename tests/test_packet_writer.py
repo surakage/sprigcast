@@ -477,7 +477,7 @@ def _feed_enhanced(st, canvases, start, frames=60):
         st.push_audio(np.zeros((1600, 2), np.float32))
 
 
-def test_the_engine_packs_and_sends_enhanced_broadcasting_as_python_did(native, tmp_path):
+def test_the_engine_packs_and_sends_enhanced_broadcasting_as_python_did(native, tmp_path, caplog):
     """Twitch Enhanced Broadcasting's connection is the engine's (sc_esend): no sender thread of Python's packs or
     sends a packet. What goes out is what output/eflv.py made of the same packets, tag for tag: the main quality
     in Enhanced RTMP's own form, the others as multitrack packets, then the sound."""
@@ -508,6 +508,9 @@ def test_the_engine_packs_and_sends_enhanced_broadcasting_as_python_did(native, 
     assert st.error is None, st.error
     assert st._esend is None and all(s is not None for s in senders)
     assert st.frames > 30 and len(handed) > 100 and {p.stream for p in handed} == {0, 1, 2, 3}
+    # (build 21) the sound goes as its own packets (stream 3), not through the qualities' encoders: their end line
+    # says they were handed none, never "the sound came up short"
+    assert "came up short" not in caplog.text
 
     for p in handed:  # the same packets through Python's packing
         packet = av.Packet(p.data)
