@@ -903,11 +903,24 @@ class Preview(QWidget):
             room = box.adjusted(3, 2, -3, -2)
             metrics = p.fontMetrics()
             if room.width() > 24 and room.height() >= metrics.height():
-                text = metrics.elidedText(tr(label), Qt.TextElideMode.ElideRight, int(room.width()))
-                p.setPen(QColor(255, 220, 235))
+                from sprigcast.app.fit import fit_font
+
+                # (Lichen, Ubuntu build 21: "Captions and na…" on a short window's Vertical canvas) a little
+                # smaller, then on two lines when the zone is tall enough, before "…"
+                words = tr(label)
+                small = fit_font(font, words, room.width())
+                metrics = QFontMetrics(small)
+                flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+                wrapped = metrics.boundingRect(room.toRect(), int(flags | Qt.TextFlag.TextWordWrap), words)
                 p.save()
+                p.setFont(small)
+                p.setPen(QColor(255, 220, 235))
                 p.setClipRect(box)
-                p.drawText(room, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
+                if metrics.horizontalAdvance(words) > room.width() and wrapped.height() <= room.height() \
+                        and wrapped.width() <= room.width():
+                    p.drawText(room, int(flags | Qt.TextFlag.TextWordWrap), words)
+                else:
+                    p.drawText(room, flags, metrics.elidedText(words, Qt.TextElideMode.ElideRight, int(room.width())))
                 p.restore()
         clear = safe_zones.clear_area(self.safe_zones, w, h)
         if clear is not None:

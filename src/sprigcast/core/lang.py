@@ -116,8 +116,9 @@ def _pc_word(text: str, m: re.Match, title: bool) -> str:
         return m.group(0)
     word = _machine() + m.group(1)
     before = text[:m.start()].rstrip()
-    shouting = any(w.isalpha() and len(w) > 1 for w in re.findall(r"[A-Za-z]+", text)) and \
-        all(w.isupper() for w in re.findall(r"[A-Za-z]{2,}", text) if w not in ("PC", "PCs"))
+    # (Lichen, Ubuntu build 21: Stream Doctor's "PC" chip read "COMPUTER") "PC" alone is no heading in capitals
+    others = [w for w in re.findall(r"[A-Za-z]{2,}", text) if w not in ("PC", "PCs")]
+    shouting = bool(others) and all(w.isupper() for w in others)
     if shouting:
         return word.upper()
     if title or not before or before[-1] in ".!?:" or before.endswith("\n"):
