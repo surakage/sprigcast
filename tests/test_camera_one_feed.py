@@ -111,3 +111,30 @@ def test_custom_first_then_auto_joins_it(monkeypatch):
     h.start()
     v.start()
     assert v._feed is not h._feed
+
+
+def test_a_custom_mode_with_format_automatic_shares_the_same_mode_in_nv12(monkeypatch, caplog):
+    """The owner's Facecam, build 21: both canvases' sources Custom 1920x1080 120, nv12 for the horizontal one and
+    Automatic for the vertical one, still read twice ("their capture_format differ")."""
+    from sprigcast import sprigcore
+    from sprigcast.sources import camera
+
+    monkeypatch.setattr(sprigcore, "use_native_camera", lambda: True)
+    started = _fake_feeds(monkeypatch)
+    caplog.set_level(logging.INFO, logger=camera.log.name)
+    base = {"name": "Facecam MK.2", "path": "f", "width": 1920, "height": 1080, "fps": 60, "capture_mode": "custom",
+            "capture_size": [1920, 1080], "capture_fps": 120}
+    v = camera.CameraSource("capture-3", {**base, "capture_format": "", "width": 1080, "height": 608})
+    h = camera.CameraSource("capture-1", {**base, "capture_format": "nv12"})
+    v.start()
+    h.start()
+    assert started == ["capture-3"] and v._feed is h._feed
+    assert h._feed.settings["capture_format"] == "nv12" and h._feed._restart.is_set()
+    assert "now in its Custom device mode (nv12)" in caplog.text
+    # The same size at another rate is another mode: read apart.
+    other = camera.CameraSource("capture-5", {**base, "capture_fps": 60})
+    other.start()
+    assert other._feed is not h._feed
+    for s in (v, h, other):
+        s.stop()
+    assert not camera._feeds
