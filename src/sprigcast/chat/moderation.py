@@ -17,6 +17,7 @@ Nothing here writes names or messages to the log.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import urllib.parse
 
@@ -100,16 +101,54 @@ def _kick_broadcaster(token: str, channel: str) -> int:
     return user_id
 
 
+_KICK_LINK = re.compile(r"(?:https?://)?(?:www\.)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?", re.IGNORECASE)
+_KICK_PLAIN = re.compile(r"[^\w\s.,!?'\"():;&%#@+=/-]")  # emoji and other symbols
+# Kick's own refusals (owner's build 19 stream, 2026-12-18): a channel that blocks links from non-mods, and too many
+# symbols. Kick says which in its answer; SprigCast tries once more without them.
+KICK_REFUSALS = {"NO_LINKS_ERROR": "links", "MAX_SPECIAL_CHARS_ERROR": "symbols"}
+
+
+def kick_safe(text: str, drop: set[str]) -> str:
+    """The line with what Kick refused taken out: links ("links"), emoji and symbols ("symbols")."""
+    if "links" in drop:
+        text = _KICK_LINK.sub("", text)
+    if "symbols" in drop:
+        text = _KICK_PLAIN.sub("", text)
+    text = " ".join(text.split())
+    return re.sub(r"\s+([.,!?:;])", r"\1", text).strip(" :-")
+
+
 def _kick_say(channel: str, text: str, account: str = "kick") -> None:
     from sprigcast.output import stream_details as sd
 
-    def call(token: str) -> None:
-        body = {"broadcaster_user_id": _kick_broadcaster(token, channel), "content": text[:KICK_TEXT_MAX],
+    def post(token: str, words: str) -> None:
+        body = {"broadcaster_user_id": _kick_broadcaster(token, channel), "content": words[:KICK_TEXT_MAX],
                 "type": "user"}
         reply = sd._call("POST", f"{sd.KICK_API}/chat", token, body, who="Kick")
         sent = reply.get("data") if isinstance(reply.get("data"), dict) else {}
         if sent.get("is_sent") is False:
             raise sd.DetailsError("Kick didn't post it.")
+
+    def call(token: str) -> None:
+        drop: set[str] = set()
+        words = text
+        for _ in range(len(KICK_REFUSALS) + 1):
+            try:
+                post(token, words)
+                if drop:
+                    log.info("kick chat: Kick doesn't take %s here, so it was sent without them",
+                             " or ".join(sorted(drop)))
+                return
+            except sd.DetailsError as exc:
+                why = {v for k, v in KICK_REFUSALS.items() if k in str(exc)} - drop
+                if not why:
+                    raise
+                drop |= why
+                words = kick_safe(text, drop)
+                if len(words.split()) < 3:  # nothing worth saying is left
+                    raise sd.DetailsError(
+                        "Kick doesn't take links from the Chat Bot here. Give this message its own Kick wording, "
+                        "or make the bot a moderator on Kick.") from exc
 
     _kick(KICK_SAY_SCOPE, call, account)
 
@@ -263,6 +302,7 @@ def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
         twitch_auth.send_chat(channel, text)
     except twitch_auth.TwitchAuthError as exc:
         raise ModerationError(str(exc)) from exc
+    log.info("twitch chat: message sent (%d characters)", len(text))  # no words
     return ""
 
 
