@@ -481,6 +481,9 @@ def takes_enter(widget) -> bool:
 class CardDialog(QDialog):
     GIVES_BACK = False  # a big one (Rewards) gives its memory back when it closes (pacing.popup_closed)
     def __init__(self, title: str, parent: QWidget | None = None, width: int = 440):
+        # (Mikedog151, build 20: the Media pop-up held 1.6-2.8 s while its widgets were made, every time, before
+        # modal() started the burst) Python's lock comes back quickly from the pop-up's first widget, not its showing
+        theme.ui_burst()
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
