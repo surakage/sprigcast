@@ -4749,7 +4749,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr(text), 10000)
 
     def _open_discord(self) -> None:
-        """Help → Get help on Discord: the SprigCast server's invite in the browser."""
+        """Help → Get help on Discord: the SlothBloom server's invite in the browser."""
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
 

@@ -59,7 +59,7 @@ Please send one for anything that feels off, even small things like a stutter, a
 - **Help → Report a problem.** Write what you were doing and roughly when, then press **Send report**. Leave
   "Include the log and PC details" ticked. Press **See what's sent** first if you'd like to look inside. You get
   a number like **SC-7F3K2M**. Post that number in **#bug-reports** on the
-  [SprigCast Discord](https://discord.gg/56RQ4XqmYh) so I can find your report.
+  [SlothBloom Discord](https://discord.gg/56RQ4XqmYh) so I can find your report.
 - **After a crash**, SprigCast offers to send a report the next time it starts. Please say yes.
 - **Help improve SprigCast (optional):** after your first stream, SprigCast asks whether to send a summary
   after each stream. Saying yes is the most helpful thing you can do: I see how every stream went without you

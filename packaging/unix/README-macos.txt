@@ -17,7 +17,7 @@ Not on the Mac yet: screen and window capture and the virtual camera. They are b
 Send us what you find
 ---------------------
 In SprigCast: Help, Export report. It saves one zip with your logs (stream keys and personal
-details are scrubbed). Share it in the SprigCast Discord: https://discord.gg/56RQ4XqmYh
+details are scrubbed). Share it in the SlothBloom Discord: https://discord.gg/56RQ4XqmYh
 
 Logs live in ~/Library/Logs/SprigCast.
 

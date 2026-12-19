@@ -37,7 +37,7 @@ the folder, start it once from the new place.
 Send us what you find
 ---------------------
 In SprigCast: Help, Export report. It saves one zip with your logs (stream keys and personal
-details are scrubbed). Share it in the SprigCast Discord: https://discord.gg/56RQ4XqmYh
+details are scrubbed). Share it in the SlothBloom Discord: https://discord.gg/56RQ4XqmYh
 
 Logs live in ~/.local/state/SprigCast/Logs.
 

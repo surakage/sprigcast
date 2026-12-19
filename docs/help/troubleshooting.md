@@ -34,4 +34,4 @@ When something goes wrong, SprigCast can send a crash or problem report, but onl
 
 ## Still stuck?
 
-Ask in **#help** on the [SprigCast Discord](https://discord.gg/56RQ4XqmYh). If you sent a report, paste its number (like SC-7F3K2M) so it can be found. You can also attach your log there.
+Ask in **#help** on the [SlothBloom Discord](https://discord.gg/56RQ4XqmYh). If you sent a report, paste its number (like SC-7F3K2M) so it can be found. You can also attach your log there.

@@ -412,7 +412,7 @@ name, with no sign-in. Kick chat comes through Kick's official API by way of Spr
   accounts is included. Each upload carries a random install ID that isn't linked to you or your PC. Uploads are
   kept for 30 days to fix bugs and then deleted. Nothing is sent while you're live. Turn it off any time in
   Settings → General → Logs. To have your uploads deleted sooner, post the install ID shown there in #help on the
-  SprigCast Discord.</li>
+  SlothBloom Discord.</li>
 </ul>
 
 <h2>Cookies</h2>
@@ -425,7 +425,7 @@ name, with no sign-in. Kick chat comes through Kick's official API by way of Spr
 <p>If this policy changes, the new version will be posted here with a new date.</p>
 
 <h2>Contact</h2>
-<p>Questions or requests about your data: ask in #help on <a href="${CONTACT}">the SprigCast Discord</a>, or use
+<p>Questions or requests about your data: ask in #help on <a href="${CONTACT}">the SlothBloom Discord</a>, or use
 the support email shown on the Google sign-in screen.</p>
 `));
 
