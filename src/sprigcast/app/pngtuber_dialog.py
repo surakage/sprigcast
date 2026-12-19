@@ -24,6 +24,8 @@ The plugin's own module is used (tuber_module), so its rules for pictures are th
 
 from __future__ import annotations
 
+import threading
+
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -216,9 +218,18 @@ def _thumb_key(path: Path) -> tuple[str, int, int] | None:
     return str(path), stat.st_mtime_ns, stat.st_size
 
 
+_DECODING = threading.Lock()
+
+
 def _decode(path: str):
     """On a worker: the picture decoded at about tile size (a full decode of six pictures on the window's thread
-    stalled it 346 ms opening the card on the PC, 2026-11-25)."""
+    stalled it 346 ms opening the card on the PC, 2026-11-25). One at a time: two workers making their first
+    QImageReader together load Qt's image plugins together, and that crashed (Linux CI exit 139, Fir 2026-12-19)."""
+    with _DECODING:
+        return _decode_one(path)
+
+
+def _decode_one(path: str):
     from PySide6.QtCore import QSize
     from PySide6.QtGui import QImageReader
 
