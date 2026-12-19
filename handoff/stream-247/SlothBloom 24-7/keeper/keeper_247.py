@@ -1,7 +1,8 @@
 """SprigCast 24/7 keeper: keeps the 24/7 stream going with nobody watching.
 
 Run it with SprigCast's own Python (nothing to install):
-    Mac:     /Applications/SprigCast.app/Contents/MacOS/SprigCast --python keeper_247.py
+    Mac:     /Applications/SprigCast.app/Contents/Resources/python/bin/python3.12 -B keeper_247.py
+             (not "SprigCast --python": on the Mac that opens the whole app)
     Windows: "C:\\Program Files\\SprigCast\\SprigCast.exe" --python keeper_247.py
     Linux:   ./SprigCast --python keeper_247.py
 Options: --config <keeper-247.json> (default: next to this script), --once (one check, then exit), --test-alert.
@@ -13,8 +14,8 @@ Every 30 seconds it:
   - sends you a Discord message when the stream drops, keeps reconnecting, SprigCast struggles, or Auto Mod acts,
   - sends a short daily summary (hours live, restarts, top commands),
   - turns on Auto Mod's 24/7 settings each time SprigCast opens (the "automod" setting; "" leaves Auto Mod alone).
-It only uses SprigCast's Control API web links (Settings > Connections: Control on, "Allow web links" on, and a
-password); it never changes the garden, and of your settings only Auto Mod (see "automod"). Free: Discord webhooks cost nothing.
+It only uses SprigCast's password-protected control connection (Settings > Connections: Control on; web links can
+stay off); it never changes the garden, and of your settings only Auto Mod (see "automod"). Free: Discord webhooks cost nothing.
 
 The Discord webhook link is private (anyone with it can post in that channel). Put it in the system key store:
     Mac:     security add-generic-password -a sprigcast -s sprigcast-247-discord -w '<webhook link>'
@@ -22,10 +23,14 @@ The Discord webhook link is private (anyone with it can post in that channel). P
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import platform
+import socket
+import struct
 import subprocess
 import sys
 import time
@@ -34,6 +39,75 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+
+# Mac copy: talks over SprigCast's password-protected control connection, so web links can stay off.
+class Client:
+    def __init__(self, info: dict, timeout: float = 60):
+        self.n = 0
+        self.sock = socket.create_connection(("127.0.0.1", info["port"]), timeout=timeout)
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET {info.get('path', '/sprigcast')} HTTP/1.1\r\nHost: 127.0.0.1:{info['port']}\r\n"
+                           f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+                           f"Sec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            c = self.sock.recv(1)
+            if not c:
+                raise ConnectionError("closed in handshake")
+            head += c
+        hello = self._recv()["hello"]
+        msg = {"events": "none", "name": "24/7 keeper"}
+        if hello.get("auth"):
+            secret = base64.b64encode(hashlib.sha256((info["password"] + hello["auth"]["salt"]).encode()).digest())
+            msg["auth"] = base64.b64encode(hashlib.sha256(secret + hello["auth"]["challenge"].encode()).digest()).decode()
+        self._send(msg)
+        self._recv()
+
+    def _send(self, obj) -> None:
+        data = json.dumps(obj).encode()
+        mask, n = os.urandom(4), len(data)
+        head = bytes([0x81, 0x80 | n]) if n < 126 else bytes([0x81, 0x80 | 126]) + struct.pack(">H", n)
+        self.sock.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _exact(self, n: int) -> bytes:
+        out = b""
+        while len(out) < n:
+            c = self.sock.recv(n - len(out))
+            if not c:
+                raise ConnectionError("closed")
+            out += c
+        return out
+
+    def _recv(self):
+        buf = b""
+        while True:
+            b1, b2 = self._exact(2)
+            n = b2 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", self._exact(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._exact(8))[0]
+            payload = self._exact(n)
+            if b1 & 0x0F == 8:
+                raise ConnectionError("closed by SprigCast")
+            if b1 & 0x0F in (0, 1):
+                buf += payload
+                if b1 & 0x80:
+                    return json.loads(buf)
+
+    def do(self, action: str, **fields):
+        """(ok, result or error)."""
+        self.n += 1
+        rid = str(self.n)
+        self._send({"id": rid, "do": action, **fields})
+        while True:
+            m = self._recv()
+            if m.get("id") == rid:
+                return (True, m.get("result")) if m.get("ok") else (False, m.get("error"))
+
+
+
 DEFAULTS = {
     "launcher": "",  # SprigCast's program; empty: this Python's own SprigCast (sys.executable)
     "check_s": 30,
@@ -41,8 +115,13 @@ DEFAULTS = {
     "restart_after_h": 20,  # only if it has been live this long (so a fresh stream isn't cut)
     "force_restart_h": 46,  # Twitch ends broadcasts at 48 h: restart before that whatever the time
     "summary_at": "09:00",  # local time for the daily Discord summary ("" = off)
+    # Mac copy: only ever goes live with exactly this open (see wrong_setup); empty means it never does.
+    "garden": "",
+    "path": "",
+    "bloom": "",
+    "test_only": True,  # refuse a place that isn't in Twitch's hidden test mode
     "go_live": True,  # go live whenever SprigCast is open but not live
-    "force_past_doctor": True,  # nobody is there to answer Stream doctor's warnings: go live anyway, and say so
+    "force_past_doctor": False,  # True: go live past Stream doctor's warnings (and say so); False: wait and alert
     "hung_after_s": 300,  # SprigCast running but not answering this long: close and reopen it
     "alert_every_s": 1800,  # the same alert at most this often
     "skipped_alert_pct": 5.0,  # frames skipped in a 5-minute window, % of frames sent
@@ -157,17 +236,15 @@ class Keeper:
 
     # ---- SprigCast ---------------------------------------------------------------------------------------------
     def find_api_file(self) -> Path | None:
-        if self.api_file is None:
-            code = ("from PySide6.QtCore import QCoreApplication as Q; Q.setOrganizationName('Slothbloom'); "
-                    "Q.setApplicationName('SprigCast'); from sprigcast.app.main import config_dir; "
-                    "print(config_dir() / 'api.json')")
-            try:
-                out = subprocess.run([self.launcher, "--python", "-c", code], capture_output=True, text=True,
-                                     timeout=120).stdout.strip().splitlines()
-                self.api_file = Path(out[-1]) if out else None
-                log("SprigCast's api.json:", self.api_file)
-            except (OSError, subprocess.SubprocessError, IndexError) as exc:
-                log("could not find SprigCast's settings folder:", exc)
+        if self.api_file is None:  # SprigCast's settings folder (Qt's AppConfigLocation, org Slothbloom)
+            system = platform.system()
+            if system == "Darwin":  # asking SprigCast's Python opened the whole app on the Mac (Maple)
+                self.api_file = Path.home() / "Library/Preferences/Slothbloom/SprigCast/api.json"
+            elif system == "Windows":
+                self.api_file = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Slothbloom/SprigCast/api.json"
+            else:
+                self.api_file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "Slothbloom/SprigCast/api.json"
+            log("SprigCast's api.json:", self.api_file)
         return self.api_file
 
     def call(self, action: str, body: dict | None = None, timeout: float = 20):
@@ -179,21 +256,43 @@ class Keeper:
             info = None
         if not info:
             return None, "no api.json (SprigCast closed, or Control is off)"
-        port, key = info.get("port", 4455), info.get("password", "")
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/{action}",
-                                     data=json.dumps(body or {}).encode(),
-                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        client = None
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                answer = json.loads(r.read().decode())
-        except urllib.error.HTTPError as exc:
-            try:
-                answer = json.loads(exc.read().decode())
-            except ValueError:
-                return False, {"code": str(exc.code), "message": exc.reason}
-        except (urllib.error.URLError, OSError, ValueError) as exc:
-            return None, str(exc)
-        return (True, answer.get("result", {})) if answer.get("ok") else (False, answer.get("error", {}))
+            client = Client(info, timeout=timeout)
+            return client.do(action, **(body or {}))
+        except (OSError, ValueError, KeyError) as exc:
+            return None, str(exc) or type(exc).__name__
+        finally:
+            if client is not None:
+                client.sock.close()
+
+    def wrong_setup(self) -> str:
+        """Why this isn't the 24/7 setup ("" when it is). Anything that can't be read counts as wrong."""
+        want = self.cfg
+        if not (want["garden"] and want["path"] and want["bloom"]):
+            return "the settings don't name a garden, path and bloom"
+        ok, res = self.call("gardens.list")
+        if not ok or res.get("garden") != want["garden"]:
+            return f"the open garden isn't {want['garden']}"
+        ok, res = self.call("paths.list")
+        if not ok or res.get("path") != want["path"]:
+            return f"the path in use isn't {want['path']}"
+        ok, res = self.call("bloom.current")
+        if not ok or ((res.get("onAir") or {}).get("horizontal") or {}).get("name") != want["bloom"]:
+            return f"the bloom on air isn't {want['bloom']}"
+        ok, res = self.call("sources.list")
+        if not ok:
+            return "its leaves couldn't be read"
+        if any(s.get("kind") in ("audio_input", "audio_output", "camera", "display_capture", "window_capture")
+               for s in res["sources"]):
+            return "the garden has a mic, camera, screen or desktop sound in it"
+        ok, res = self.call("places.list")
+        on = [p for p in res["places"] if p.get("on")] if ok else []
+        if len(on) != 1 or on[0].get("service") != "twitch":
+            return "the places switched on aren't just Twitch"
+        if want["test_only"] and on[0].get("bandwidth_test") is not True:
+            return "Twitch isn't in hidden test mode"
+        return ""
 
     @staticmethod
     def app_pids() -> list[int]:
@@ -239,6 +338,10 @@ class Keeper:
             time.sleep(15)
 
     def go_live(self, why: str) -> None:
+        wrong = self.wrong_setup()
+        if wrong:
+            self.alert("setup", f"Not going live: {wrong}.")
+            return
         ok, res = self.call("stream.start", timeout=60)
         if ok is False and res.get("code") != "busy" and "doctor" in json.dumps(res).lower() \
                 and self.cfg["force_past_doctor"]:
@@ -269,6 +372,10 @@ class Keeper:
         return True
 
     def restart_stream(self, why: str) -> None:
+        wrong = self.wrong_setup()
+        if wrong:  # someone is streaming something else: never cut it off
+            log("no restart:", wrong)
+            return
         log("restarting the stream:", why)
         self.call("stream.stop")
         for _ in range(30):
@@ -300,8 +407,24 @@ class Keeper:
         self.save()
 
     # ---- one check ---------------------------------------------------------------------------------------------
+    def rebooted(self) -> None:
+        """Once at start: if the computer restarted since the last check while live, say so (with FileVault on, the
+        Mac waits for a login first, and nothing can run before it)."""
+        try:
+            import psutil
+
+            boot = psutil.boot_time()
+        except Exception:
+            return
+        last, live = self.state.get("last_check", 0), self.state.get("last_live", False)
+        if last and boot > last and live:
+            down = (time.time() - last) / 60
+            self.alert("reboot", f"The computer restarted at {dt.datetime.fromtimestamp(boot):%H:%M} and the stream "
+                       f"was down about {down:.0f} min. Going live again.", force=True)
+
     def check(self) -> None:
         now = time.time()
+        self.state["last_check"] = now
         day = self.state.setdefault("day", {})
         ok, status = self.call("stream.status")
         if ok is None:  # not answering
@@ -356,6 +479,7 @@ class Keeper:
         elif self.cfg["go_live"] and time.time() - self.opened_at > 45:  # let a fresh SprigCast warm up first
             self.go_live("SprigCast was open but not live")
         self.was_live = live
+        self.state["last_live"] = live
         if self.due("summary_day", self.cfg["summary_at"]):
             self.summary()
         self.save()
@@ -391,6 +515,7 @@ def main() -> None:
         keeper.alert("test", "Test message from the SprigCast 24/7 keeper.", force=True)
         print("sent" if keeper.hook else "no Discord webhook set")
         return
+    keeper.rebooted()
     log("keeper started; SprigCast:", keeper.launcher, "| Discord:", "on" if keeper.hook else "off")
     while True:
         try:
