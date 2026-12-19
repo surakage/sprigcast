@@ -91,11 +91,14 @@ def test_where_in_a_line_a_command_counts_like_streamer_bot(sent):
 def test_a_command_answers_as_the_bot_or_your_own_account(monkeypatch):
     calls = []
     monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="": calls.append(as_bot))
-    setup([{"name": "a", "reply": "x", "cooldown_s": 0, "viewer_cooldown_s": 0},
-           {"name": "b", "reply": "y", "send_as": "main", "cooldown_s": 0, "viewer_cooldown_s": 0}])
+    setup([{"name": "a", "reply": "x", "send_as": "bot", "cooldown_s": 0, "viewer_cooldown_s": 0},
+           {"name": "b", "reply": "y", "send_as": "main", "cooldown_s": 0, "viewer_cooldown_s": 0},
+           {"name": "c", "reply": "z", "cooldown_s": 0, "viewer_cooldown_s": 0}])
     chat_bot.heard(msg("!a"), taken={})
     chat_bot.heard(msg("!b"), taken={})
-    assert calls == [True, False]
+    chat_bot.heard(msg("!c"), taken={})
+    # (user 2026-12-19) without a pick, a command answers as your own account, even with a bot signed in
+    assert calls == [True, False, False]
 
 
 def test_points_while_live_and_commands_that_cost_them(sent, monkeypatch):

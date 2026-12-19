@@ -374,3 +374,9 @@ def test_a_refused_line_shows_in_amber_on_its_row(window, monkeypatch):
     monkeypatch.setattr(chat_bot, "refusals", lambda: {}, raising=False)
     window.show_refused()
     assert row.refused.isHidden() and row.height() == cbw.CommandRow.HIGH
+
+
+def test_a_new_command_answers_as_your_own_account(window):
+    """(user 2026-12-19 "when a bot account is signed in default to the main account")"""
+    window.pick("")
+    assert window.send_as.currentData() == "main" and window.draft()["send_as"] == "main"
