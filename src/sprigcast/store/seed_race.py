@@ -10,8 +10,8 @@ Boards: this month's (Leaves won, starts again on the 1st) and each viewer's bes
 hotkeys, the Stream Deck's Run action, the phone's deck, apps): seedrace.get, seedrace.open (joining now),
 seedrace.go (start the race now), seedrace.stop. Moderators: !seeds open, !seeds go, !seeds stop.
 
-Light: the track is drawn from shapes; only while seeds roll is it drawn often (15 times a second), otherwise only
-when something changes. Chat is read once a second.
+Light: the hill is a small 3D scene (core/lowpoly.py) drawn once and kept, and the seeds are drawn over it. Only
+while seeds roll is it drawn often (15 times a second), otherwise only when something changes. Chat is read once a second.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -81,18 +81,36 @@ def finish_order(paths: list[list[float]]) -> list[int]:
     return sorted(range(len(paths)), key=lambda i: (home(i), i))
 
 
-def track_point(d: float) -> tuple[float, float]:
-    """The point d (0 to 1) along the winding track, in card units: three switchbacks from top left to bottom."""
-    rows = (180.0, 340.0, 500.0, 600.0)
-    left, right = 110.0, 1170.0
-    leg = min(2.999, d * 3)
-    row = int(leg)
-    part = leg - row
-    y = rows[row]
-    x = left + (right - left) * part if row % 2 == 0 else right - (right - left) * part
-    if part > 0.9:  # the turn down to the next row
-        y = rows[row] + (rows[row + 1] - rows[row]) * ((part - 0.9) / 0.1)
-    return x, y
+TRACK_LONG = 104.0  # the hill, top to bottom, in the scene's units
+TRACK_WIDE = 10.0
+SEED_R = 1.8
+SCENE = (28.0, 108.0, W - 56.0, H - 136.0)  # where the hill is drawn on the card
+EYE, LOOK_AT, FOV = (0.0, 54.0, -116.0), (0.0, 6.0, -4.0), 36.0
+
+
+def track_point(d: float, lane: float = 0.0) -> tuple[float, float, float]:
+    """The point d (0 to 1) down the winding track in the scene (x across, y up, z away): three sweeping bends
+    down the hill toward the viewer. `lane` moves it sideways across the track."""
+    d = min(1.0, max(0.0, d))
+    swing = 25.0 * math.sin(3 * math.pi * d)
+    x, z = swing, TRACK_LONG / 2 - TRACK_LONG * d
+    if lane:
+        slope = 25.0 * 3 * math.pi * math.cos(3 * math.pi * d) / -TRACK_LONG  # dx/dz
+        side = math.hypot(1.0, slope)
+        x += lane / side
+        z -= lane * slope / side
+    return x, 16.0 * (1.0 - d), z
+
+
+def hill(x: float, z: float) -> float:
+    """How high the garden hill is at (x, z): flat under the track, rolling beside it, rising at the sides."""
+    d = (TRACK_LONG / 2 - z) / TRACK_LONG
+    base = 16.0 * (1.0 - min(1.08, max(-0.25, d)))
+    away = abs(x - 25.0 * math.sin(3 * math.pi * min(1.0, max(0.0, d))))
+    part = min(1.0, max(0.0, (away - 5.0) / 12.0))
+    part = part * part * (3 - 2 * part)
+    bumps = 2.2 * math.sin(x * 0.16 + 1.3) * math.cos(z * 0.13) + 1.3 * math.sin(x * 0.07 - z * 0.21)
+    return base + bumps * part + 0.012 * max(0.0, abs(x) - 40.0) ** 2
 
 
 class Race:
@@ -311,9 +329,142 @@ def view(now: float) -> dict[str, Any]:
     return out
 
 
+_SCENES: dict[float, Any] = {}  # detail -> the hill's picture (drawn once: it never changes)
+
+
+def _camera():
+    from sprigcast.core import lowpoly
+
+    return lowpoly.Camera(EYE, LOOK_AT, FOV, SCENE)
+
+
+def hill_picture(detail: float):
+    """The hill, its track, trees and gates as one picture (a QImage of the scene's box), drawn once a size."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QRadialGradient
+
+    from sprigcast.core import lowpoly as lp
+
+    kept = _SCENES.get(detail)
+    if kept is not None:
+        return kept
+    x0, y0, w, h = SCENE
+    image = QImage(max(1, round(w * detail)), max(1, round(h * detail)), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.scale(detail, detail)
+    p.translate(-x0, -y0)
+    sky = QLinearGradient(QPointF(0, y0), QPointF(0, y0 + h * 0.6))
+    sky.setColorAt(0.0, QColor("#7cc4e8"))
+    sky.setColorAt(1.0, QColor("#e6f4dc"))
+    p.fillRect(QRectF(x0, y0, w, h), sky)
+    sun = QRadialGradient(QPointF(x0 + w * 0.8, y0 + h * 0.12), 150)
+    sun.setColorAt(0.0, QColor(255, 244, 200, 230))
+    sun.setColorAt(0.25, QColor(255, 240, 190, 90))
+    sun.setColorAt(1.0, QColor(255, 240, 190, 0))
+    p.fillRect(QRectF(x0, y0, w, h), sun)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 150))
+    for cx, cy, r in ((0.16, 0.1, 44), (0.2, 0.12, 30), (0.52, 0.06, 36), (0.56, 0.08, 24)):
+        p.drawEllipse(QPointF(x0 + w * cx, y0 + h * cy), r * 1.8, r * 0.5)
+    scene = lp.Scene(sun=(-0.35, 0.86, -0.36), ambient=0.6, fog=((214, 236, 222), 150.0, 330.0), seed=11)
+    rng = scene.rng
+    for x, z, r, tall in ((-95, 150, 60, 34), (-10, 175, 80, 42), (90, 155, 66, 30)):  # far hills
+        scene.add(*lp.ball((x, -4, z), (r, tall, 30), 9, 4), color=(110, 170, 112), vary=0.06)
+    xs = [-90 + i * 4.5 for i in range(41)]
+    zs = [-90 + i * 4.5 for i in range(40)]
+    verts, faces = lp.ground(xs, zs, hill)
+    for vert in verts:  # nudge the grid so the grass doesn't read as a checkerboard
+        vert[0] += rng.uniform(-1.6, 1.6)
+        vert[2] += rng.uniform(-1.6, 1.6)
+        vert[1] = hill(vert[0], vert[2])
+    greens = []
+    for face in faces:  # lighter up the hill, a little yellow in the hollows
+        y = float(verts[face, 1].mean())
+        k = min(1.0, max(0.0, y / 20.0))
+        greens.append((96 + 30 * k, 168 + 22 * k, 84 + 10 * k))
+    scene.add(verts, faces, color=greens, vary=0.035)
+    camera = _camera()
+    scene.draw(p, camera)  # the grass first, then the track laid over it, then what stands on them
+    steps = 72
+    for wide, lift, color in ((TRACK_WIDE + 2.0, 0.12, (94, 70, 48)), (TRACK_WIDE, 0.22, (158, 122, 84))):
+        road = lp.Scene(sun=scene.sun, ambient=0.6, fog=scene.fog, seed=3)
+        left = [(lambda q: (q[0], q[1] + lift, q[2]))(track_point(i / steps, -wide / 2)) for i in range(steps + 1)]
+        right = [(lambda q: (q[0], q[1] + lift, q[2]))(track_point(i / steps, wide / 2)) for i in range(steps + 1)]
+        road.add(*lp.ribbon(left, right), color=color, vary=0.04)
+        road.draw(p, camera)
+    scene = lp.Scene(sun=scene.sun, ambient=0.5, fog=scene.fog, seed=11)
+    rng = scene.rng
+    for i in range(1, 36):  # a dashed lane line down the middle
+        if i % 2:
+            la, ra = track_point(i / 36, -0.22), track_point(i / 36, 0.22)
+            lb, rb = track_point((i + 0.55) / 36, -0.22), track_point((i + 0.55) / 36, 0.22)
+            scene.add(*lp.ribbon([(la[0], la[1] + 0.3, la[2]), (lb[0], lb[1] + 0.3, lb[2])],
+                                 [(ra[0], ra[1] + 0.3, ra[2]), (rb[0], rb[1] + 0.3, rb[2])]), color=(196, 164, 122))
+    for i in range(0, 61):  # a low fence on the outside of each bend
+        d = i / 60
+        bend = math.sin(3 * math.pi * d)
+        if abs(bend) < 0.55:
+            continue
+        side = (TRACK_WIDE / 2 + 2.0) * (1 if bend > 0 else -1)
+        x, y, z = track_point(d, side)
+        scene.add(*lp.box((x, y + 0.9, z), (0.5, 1.8, 0.5)), color=(226, 214, 190), vary=0.05)
+        if i < 60 and abs(math.sin(3 * math.pi * (i + 1) / 60)) >= 0.55:
+            nx, ny, nz = track_point((i + 1) / 60, side)
+            scene.add(*lp.ribbon([(x, y + 1.5, z), (nx, ny + 1.5, nz)], [(x, y + 1.1, z), (nx, ny + 1.1, nz)]),
+                      color=(236, 226, 204))
+    for d, tall, banner in ((0.015, 7.5, ((242, 184, 75), (255, 122, 107))), (0.975, 8.5, ((250, 250, 250), (30, 30, 26)))):
+        lx, ly, lz = track_point(d, -TRACK_WIDE / 2 - 1.0)  # the start gate and the finish arch
+        rx, ry, rz = track_point(d, TRACK_WIDE / 2 + 1.0)
+        for x, y, z in ((lx, ly, lz), (rx, ry, rz)):
+            scene.add(*lp.prism((x, y, z), 0.45, 0.4, tall, 6), color=(236, 226, 204), vary=0.04)
+            scene.add(*lp.ball((x, y + tall + 0.4, z), 0.7, 6, 3), color=(242, 184, 75))
+        cells = 8
+        for row in range(2):
+            top, low = tall - row * 1.0, tall - (row + 1) * 1.0
+            for c in range(cells):
+                a, b = c / cells, (c + 1) / cells
+                quad_l = [(lx + (rx - lx) * a, ly + (ry - ly) * a + top, lz + (rz - lz) * a),
+                          (lx + (rx - lx) * b, ly + (ry - ly) * b + top, lz + (rz - lz) * b)]
+                quad_r = [(lx + (rx - lx) * a, ly + (ry - ly) * a + low, lz + (rz - lz) * a),
+                          (lx + (rx - lx) * b, ly + (ry - ly) * b + low, lz + (rz - lz) * b)]
+                scene.add(*lp.ribbon(quad_l, quad_r), color=banner[(c + row) % 2])
+    placed = 0
+    while placed < 46:  # trees, rocks and flowers, kept off the track
+        x, z = rng.uniform(-84, 84), rng.uniform(-62, 80)
+        d = (TRACK_LONG / 2 - z) / TRACK_LONG
+        away = abs(x - 25.0 * math.sin(3 * math.pi * min(1.0, max(0.0, d))))
+        if away < 12 or (z < -34 and abs(x) < 46):
+            continue
+        y = hill(x, z)
+        kind = placed % 5
+        if kind in (0, 1):
+            lp.tree(scene, x, y, z, rng.uniform(8, 13), leaf=(60 + rng.randint(0, 20), 138 + rng.randint(0, 22), 84))
+        elif kind == 2:
+            lp.round_tree(scene, x, y, z, rng.uniform(7, 10), leaf=(110 + rng.randint(0, 30), 176, 84))
+        elif kind == 3:
+            lp.rock(scene, x, y, z, rng.uniform(1.2, 2.6))
+        else:
+            for _ in range(5):
+                fx, fz = x + rng.uniform(-3, 3), z + rng.uniform(-3, 3)
+                tint = SEED_COLORS[rng.randrange(len(SEED_COLORS))]
+                c = QColor(tint)
+                scene.add(*lp.prism((fx, hill(fx, fz), fz), 0.08, 0.08, 1.0, 3), color=(70, 140, 70))
+                scene.add(*lp.ball((fx, hill(fx, fz) + 1.2, fz), 0.55, 6, 3), color=(c.red(), c.green(), c.blue()))
+        placed += 1
+    scene.draw(p, camera)
+    p.end()
+    _SCENES.clear()
+    _SCENES[detail] = image
+    return image
+
+
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
+    from PySide6.QtGui import QColor, QPainterPath, QPen
+
+    from sprigcast.core import lowpoly as lp
 
     image, p = painted.canvas(W, H, detail)
     state = v.get("state")
@@ -321,61 +472,62 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
              "racing": "And they're off!", "finished": f"Next race in {v.get('next', '')}" if v.get("next") else ""
              }.get(state, "")
     word = "!" + (str(settings.get("command") or "join").strip().lstrip("!") or "join")
-    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Seed Race"), right,
-                   f"Type {word} to roll a seed" if state == "joining" else "")
-    for i, (x, y) in enumerate(((300, 260), (620, 250), (940, 262), (420, 420), (760, 426), (1080, 418),
-                                (220, 590), (560, 600), (880, 590))):  # the garden between the rows
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(79, 155, 82, 120))
-        p.drawEllipse(QPointF(x, y + 8), 34, 10)
-        for k in range(5):
-            angle = k * 2 * math.pi / 5
-            p.setBrush(QColor(SEED_COLORS[(i + 5) % len(SEED_COLORS)]))
-            p.drawEllipse(QPointF(x + 9 * math.cos(angle), y - 6 + 9 * math.sin(angle)), 6, 6)
-        p.setBrush(QColor("#f2b84b"))
-        p.drawEllipse(QPointF(x, y - 6), 5, 5)
-    track = QPainterPath()
-    steps = 240
-    for i in range(steps + 1):
-        x, y = track_point(i / steps)
-        (track.moveTo if i == 0 else track.lineTo)(x, y)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor("#5b4632"), 46, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    p.drawPath(track)
-    p.setPen(QPen(QColor("#7a5f43"), 34, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-    p.drawPath(track)
-    fx, fy = track_point(1.0)
-    for i in range(4):  # the finish flag
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#ffffff") if i % 2 == 0 else QColor("#1b1b12"))
-        p.drawRect(QRectF(fx - 12, fy - 24 + i * 12, 24, 12))
+    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Seed Race"), right)
+    box = QRectF(*SCENE)
+    window = QPainterPath()
+    window.addRoundedRect(box, 30, 30)
+    p.save()
+    p.setClipPath(window)
+    p.drawImage(box, hill_picture(detail))
+    camera = _camera()
     names = v.get("names") or []
     at = v.get("at")
+    if at is None and state == "joining":  # seeds wait behind the start gate as viewers join
+        at = [0.0] * len(names)
     if at:
-        lead = max(range(len(at)), key=lambda i: at[i]) if at else -1
-        for i, d in sorted(enumerate(at), key=lambda kv: kv[1]):
-            x, y = track_point(d)
-            y += ((i % 5) - 2) * 6  # side by side on the track
-            p.setPen(QPen(QColor(30, 20, 10, 160), 2))
-            p.setBrush(QColor(SEED_COLORS[i % len(SEED_COLORS)]))
-            p.drawEllipse(QPointF(x, y), 13, 10)
+        lead = max(range(len(at)), key=lambda i: at[i])
+        spots = []
+        for i, d in enumerate(at):
+            lane = ((i % 5) - 2) * 1.9
+            back = (i // 5) * 0.04 if state == "joining" else 0.0  # rows behind the gate
+            x, y, z = track_point(max(0.0, d - back), lane)
+            sx, sy, k = camera.point(x, y + SEED_R, z)
+            spots.append((z, i, d, x, y, sx, sy, k))
+        labels = []
+        for z, i, d, x, y, sx, sy, k in sorted(spots, reverse=True):  # far ones first
+            lp.shadow(p, camera, x + 0.7, y + 0.25, z, SEED_R * 1.5, 100)
+            color = SEED_COLORS[i % len(SEED_COLORS)]
+            lp.orb(p, sx, sy, SEED_R * k, color, roll=d * TRACK_LONG * 1.35 / SEED_R + i, stripe="#fff6d8")
             if state == "racing" and (i == lead or len(at) <= 8):
-                pen.text(QRectF(x - 80, y - 44, 160, 26), names[i][0] if i < len(names) else "", 18,
-                         pen.gold if i == lead else pen.text_color, Qt.AlignmentFlag.AlignCenter)
+                labels.append((sx, sy - SEED_R * k, i))
+        for sx, top, i in labels:  # names over every seed so none hides behind another seed
+            words = names[i][0] if i < len(names) else ""
+            size = 20 if i == lead else 17
+            wide = pen.width(words, size) + 18
+            tag = QRectF(sx - wide / 2, top - 32, wide, 26)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(16, 22, 19, 200))
+            p.drawRoundedRect(tag, 13, 13)
+            pen.text(tag, words, size, pen.gold if i == lead else pen.text_color, Qt.AlignmentFlag.AlignCenter)
+    p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, 40), 2))
+    p.drawPath(window)
+    low = box.bottom() - 16
     if state == "joining":
         shown = ", ".join(n for n, _ in names[-12:]) or "Nobody yet"
-        sg.panel(p, pen, QRectF(240, 250, 800, 200),
-                 [("Joining is open!", 40, pen.gold), (shown, 24, pen.text_color)])
+        sg.panel(p, pen, QRectF(240, low - 130, 800, 130),
+                 [(f"Type {word} to roll a seed!", 36, pen.gold), (shown, 22, pen.text_color)])
     elif state in ("finished", "waiting"):
-        lines = [(f"{v['podium'][0]} wins!", 46, pen.gold)] if v.get("podium") else [(v.get("note") or "", 32, pen.gold)]
+        lines = [(f"{v['podium'][0]} wins!", 44, pen.gold)] if v.get("podium") else [(v.get("note") or "", 32, pen.gold)]
         if v.get("podium"):
             lines += [(f"2nd {v['podium'][1]}" + (f" · 3rd {v['podium'][2]}" if len(v["podium"]) > 2 else ""), 26,
                        pen.text_color)]
         lines.append((f"Next race in {v['next']}" if v.get("next") else "Next race when you open it", 22, pen.dim))
-        sg.panel(p, pen, QRectF(290, 240, 700, 240), lines)
+        sg.panel(p, pen, QRectF(290, box.y() + 24, 700, 200), lines)
     elif state in ("stopped", "paused"):
-        sg.panel(p, pen, QRectF(340, 250, 600, 200),
-                 [("Paused" if state == "paused" else "Seed Race", 44, pen.gold),
+        sg.panel(p, pen, QRectF(340, low - 170, 600, 170),
+                 [("Paused" if state == "paused" else "Seed Race", 42, pen.gold),
                   ("Open joining to carry on" if state == "paused" else "Joining opens when you go live", 24,
                    pen.text_color)])
     p.end()

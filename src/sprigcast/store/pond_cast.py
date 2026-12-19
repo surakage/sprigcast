@@ -11,7 +11,8 @@ and each viewer's best single catch. Controls (right-click, hotkeys, the Stream 
 deck, apps): pondcast.get, pondcast.skip (the cast on now), pondcast.clear (empty the line), pondcast.pause,
 pondcast.resume. Moderators: !cast for @name casts for a viewer.
 
-Light: the pond is drawn only when it changes (a few times a cast); chat is read once a second.
+Light: the pond is a small 3D scene (core/lowpoly.py) drawn once and kept; after that only the bobber, the splash
+and the catch are drawn, and only when they change (a few times a cast). Chat is read once a second.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -19,6 +20,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import logging
+import math
 
 import random
 import time
@@ -257,102 +259,306 @@ def view(now: float) -> dict[str, Any]:
     return out
 
 
-def draw_fish(p, fish_id: str, cx: float, cy: float, length: float) -> None:
-    """One of the pond's fish, drawn in shapes (no picture files)."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
+SCENE = (28.0, 108.0, 712.0, 484.0)  # where the pond is drawn on the card
+EYE, LOOK_AT, FOV = (0.0, 31.0, -60.0), (0.0, 0.0, -4.0), 36.0
+POND_A, POND_B = 30.0, 19.0  # the pond's half-widths across and away
+BOBBER = (5.0, 0.0, 1.0)
+DOCK_X, DOCK_END = -11.0, -8.0
+ROD_TIP = (-4.0, 9.5, -2.5)
+_SCENES: dict[float, Any] = {}  # detail -> the pond's picture (drawn once: it never changes)
 
-    _id, _name, rarity, body, fin, shape = FISH_BY_ID[fish_id]
-    p.save()
-    p.setPen(QPen(QColor(30, 30, 30, 140), max(2.0, length / 60)))
+
+def _camera():
+    from sprigcast.core import lowpoly
+
+    return lowpoly.Camera(EYE, LOOK_AT, FOV, SCENE)
+
+
+def _shore(x: float, z: float) -> float:
+    return math.hypot(x / POND_A, z / POND_B)  # 1.0 at the water's edge
+
+
+def bank(x: float, z: float) -> float:
+    """How high the ground is at (x, z): a bowl under the water, a low bank and rolling grass around it."""
+    r = _shore(x, z)
+    if r < 0.95:
+        return -4.5 * (1.0 - (r / 0.95) ** 2) - 0.2
+    part = min(1.0, (r - 0.95) / 0.4)
+    part = part * part * (3 - 2 * part)
+    return -0.2 + 1.9 * part + (1.4 * math.sin(x * 0.17 + 0.6) * math.cos(z * 0.15) + 0.8) * part * min(1.0, r - 0.95)
+
+
+def fish_shape(scene, fish_id: str, at: tuple[float, float, float], length: float, turn: float = 0.45,
+               tilt: float = 0.5) -> None:
+    """One of the pond's fish as a solid shape (no picture files), nose up and to the right, added to `scene`."""
+    from PySide6.QtGui import QColor
+
+    from sprigcast.core import lowpoly as lp
+
+    _id, _name, _rarity, body_hex, fin_hex, shape = FISH_BY_ID[fish_id]
+    body, fin = QColor(body_hex), QColor(fin_hex)
+    body_c, fin_c = (body.red(), body.green(), body.blue()), (fin.red(), fin.green(), fin.blue())
+
+    def put(part, color, vary=0.05):
+        scene.add(*lp.moved(part, turn_y=turn, tilt_z=tilt, to=at), color=color, vary=vary)
+
     if shape == "boot":
-        path = QPainterPath()
-        path.moveTo(cx - length * 0.2, cy - length * 0.45)
-        path.lineTo(cx + length * 0.1, cy - length * 0.45)
-        path.lineTo(cx + length * 0.1, cy + length * 0.05)
-        path.lineTo(cx + length * 0.45, cy + length * 0.1)
-        path.lineTo(cx + length * 0.45, cy + length * 0.3)
-        path.lineTo(cx - length * 0.2, cy + length * 0.3)
-        path.closeSubpath()
-        p.setBrush(QColor(body))
-        p.drawPath(path)
-        p.restore()
+        length *= 0.7
+        put(lp.box((-0.05 * length, 0.3 * length, 0), (0.3 * length, 0.62 * length, 0.3 * length)), body_c)
+        put(lp.box((-0.05 * length, 0.63 * length, 0), (0.34 * length, 0.08 * length, 0.34 * length)), fin_c)
+        put(lp.box((0.12 * length, 0.1 * length, 0), (0.62 * length, 0.22 * length, 0.3 * length)), body_c)
+        put(lp.box((0.12 * length, -0.03 * length, 0), (0.66 * length, 0.06 * length, 0.33 * length)), (50, 38, 28))
         return
-    tall = {"fish": 0.42, "round": 0.7, "long": 0.22}[shape] * length
-    body_w = length * (0.75 if shape != "round" else 0.6)
-    tail = QPolygonF([QPointF(cx - body_w / 2 + 6, cy), QPointF(cx - length / 2, cy - tall * 0.5),
-                      QPointF(cx - length / 2, cy + tall * 0.5)])
-    p.setBrush(QColor(fin))
-    p.drawPolygon(tail)
-    p.drawEllipse(QRectF(cx - body_w * 0.1, cy - tall * 0.75, body_w * 0.3, tall * 0.5))  # top fin
-    p.setBrush(QColor(body))
-    p.drawEllipse(QRectF(cx - body_w / 2, cy - tall / 2, body_w, tall))
-    if fish_id == "koi":
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(fin))
-        p.drawEllipse(QRectF(cx - body_w * 0.05, cy - tall * 0.35, body_w * 0.22, tall * 0.4))
+    tall = {"fish": 0.4, "round": 0.66, "long": 0.2}[shape] * length
+    long = length * (0.8 if shape != "round" else 0.64)
+    thick = tall * (0.5 if shape != "round" else 0.8)
+    verts, faces = lp.moved(lp.ball((0, 0, 0), (tall / 2, long / 2, thick / 2), 12, 8), tilt_z=-math.pi / 2)
+    colors = []
+    rng = random.Random(fish_id)
+    for face in faces:
+        cx, cy, _cz = verts[face].mean(axis=0)
+        if fish_id == "koi" and rng.random() < 0.3 and cy > -tall * 0.1:
+            colors.append(fin_c)
+        elif cy < -tall * 0.18:
+            colors.append(tuple(min(255, c + 46) for c in body_c))  # a pale belly
+        else:
+            colors.append(body_c)
+    put((verts, faces), colors, 0.06)
+    back = -long / 2
+    tail = np.array(((back * 0.82, 0, 0), (back - length * 0.2, tall * 0.5, 0), (back - length * 0.12, 0, 0),
+                     (back - length * 0.2, -tall * 0.5, 0)), dtype=np.float64)
+    put((tail, np.array(((0, 1, 2, 2), (0, 2, 3, 3)))), fin_c)
+    top = np.array(((long * 0.12, tall * 0.42, 0), (-long * 0.1, tall * 0.85, 0), (-long * 0.26, tall * 0.36, 0)))
+    put((top, np.array(((0, 1, 2, 2),))), fin_c)
+    for side in (-1, 1):
+        fin_side = np.array(((long * 0.12, -tall * 0.1, side * thick * 0.46), (-long * 0.06, -tall * 0.5, side * thick),
+                             (-long * 0.02, -tall * 0.05, side * thick * 0.48)))
+        put((fin_side, np.array(((0, 1, 2, 2),))), fin_c)
+        put(lp.ball((long * 0.33, tall * 0.1, side * thick * 0.36), tall * 0.075, 6, 3), (24, 24, 20), 0.0)
+
+
+def pond_picture(detail: float):
+    """The pond, its banks, dock, reeds and trees as one picture (a QImage of the scene's box), drawn once a size."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPolygonF
+
+    from sprigcast.core import lowpoly as lp
+
+    kept = _SCENES.get(detail)
+    if kept is not None:
+        return kept
+    x0, y0, w, h = SCENE
+    image = QImage(max(1, round(w * detail)), max(1, round(h * detail)), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.scale(detail, detail)
+    p.translate(-x0, -y0)
+    sky = QLinearGradient(QPointF(0, y0), QPointF(0, y0 + h * 0.5))
+    sky.setColorAt(0.0, QColor("#7cc4e8"))
+    sky.setColorAt(1.0, QColor("#e6f4dc"))
+    p.fillRect(QRectF(x0, y0, w, h), sky)
+    camera = _camera()
+    fog = ((214, 236, 222), 120.0, 260.0)
+    land = lp.Scene(sun=(-0.35, 0.86, -0.36), ambient=0.6, fog=fog, seed=5)
+    rng = land.rng
+    for x, z, r, tall in ((-70, 110, 50, 26), (10, 130, 70, 34), (80, 112, 52, 24)):
+        land.add(*lp.ball((x, -3, z), (r, tall, 26), 9, 4), color=(110, 170, 112), vary=0.06)
+    xs = [-66 + i * 3.3 for i in range(41)]
+    zs = [-48 + i * 3.3 for i in range(36)]
+    verts, faces = lp.ground(xs, zs, bank)
+    for vert in verts:
+        vert[0] += rng.uniform(-1.1, 1.1)
+        vert[2] += rng.uniform(-1.1, 1.1)
+        vert[1] = bank(vert[0], vert[2])
+    colors = []
+    for face in faces:
+        cx, _cy, cz = verts[face].mean(axis=0)
+        r = _shore(cx, cz)
+        if r < 0.95:
+            colors.append((150 - 60 * (0.95 - r), 140 - 30 * (0.95 - r), 104))  # the bed: sand going dark
+        elif r < 1.1:
+            colors.append((214, 196, 150))  # the sandy edge
+        else:
+            colors.append((98 + 22 * min(1.0, r - 1.1), 170, 86))
+    land.add(verts, faces, color=colors, vary=0.035)
+    land.draw(p, camera)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#1b1b12"))
-    eye = max(3.0, tall * 0.12)
-    p.drawEllipse(QPointF(cx + body_w * 0.3, cy - tall * 0.08), eye, eye)
-    p.setBrush(QColor(255, 255, 255, 220))
-    p.drawEllipse(QPointF(cx + body_w * 0.3 + eye * 0.35, cy - tall * 0.08 - eye * 0.35), eye * 0.35, eye * 0.35)
-    p.restore()
+    for fx, fz, long, turn in ((-12, 6, 4.0, 0.3), (13, -6, 3.2, 2.6), (16, 8, 4.6, 3.4), (-18, -3, 2.8, 5.6)):
+        ring = [(fx + long * math.cos(turn) * math.cos(a) - long * 0.3 * math.sin(turn) * math.sin(a), -1.2,
+                 fz + long * math.sin(turn) * math.cos(a) + long * 0.3 * math.cos(turn) * math.sin(a))
+                for a in (i * math.pi / 8 for i in range(16))]
+        tail = [(fx - long * math.cos(turn), -1.2, fz - long * math.sin(turn)),
+                (fx - long * 1.5 * math.cos(turn) + long * 0.4 * math.sin(turn), -1.2,
+                 fz - long * 1.5 * math.sin(turn) - long * 0.4 * math.cos(turn)),
+                (fx - long * 1.5 * math.cos(turn) - long * 0.4 * math.sin(turn), -1.2,
+                 fz - long * 1.5 * math.sin(turn) + long * 0.4 * math.cos(turn))]
+        p.setBrush(QColor(20, 40, 50, 120))  # fish shadows under the water
+        for shape in (ring, tail):
+            xy, _ = camera.project(shape)
+            p.drawPolygon(QPolygonF([QPointF(float(x), float(y)) for x, y in xy]))
+    edge = [(POND_A * 0.985 * math.cos(a), 0.0, POND_B * 0.985 * math.sin(a))
+            for a in (i * 2 * math.pi / 72 for i in range(72))]
+    xy, _ = camera.project(edge)
+    water = QPolygonF([QPointF(float(x), float(y)) for x, y in xy])
+    top, bottom = float(xy[:, 1].min()), float(xy[:, 1].max())
+    wash = QLinearGradient(QPointF(0, top), QPointF(0, bottom))
+    wash.setColorAt(0.0, QColor(150, 214, 226, 215))  # the far water takes the sky
+    wash.setColorAt(0.45, QColor(52, 150, 178, 200))
+    wash.setColorAt(1.0, QColor(26, 96, 130, 205))
+    p.setBrush(wash)
+    p.setPen(QPen(QColor(235, 250, 250, 150), 2.0))  # a thin bright line where the water meets the sand
+    p.drawPolygon(water)
+    p.setPen(Qt.PenStyle.NoPen)
+    for gx, gz, long in ((-14, 10, 7), (-2, 12, 5), (14, 3, 6), (-18, -5, 5), (8, -10, 7), (20, -4, 4)):  # glints
+        (ax, ay), (bx, by) = camera.project(((gx - long / 2, 0, gz), (gx + long / 2, 0, gz)))[0]
+        p.setBrush(QColor(255, 255, 255, 60))
+        p.drawRoundedRect(QRectF(ax, ay - 1.5, bx - ax, 3), 1.5, 1.5)
+    things = lp.Scene(sun=land.sun, ambient=0.5, fog=fog, seed=9)
+    rng = things.rng
+    for px, pz, r, turn in ((-17, 9, 3.0, 0.4), (-12, 12, 2.2, 2.0), (17, 6, 2.8, 4.0), (21, 1, 2.0, 1.0),
+                            (12, -11, 2.4, 3.0), (-22, -2, 2.2, 5.0)):
+        things.add(*lp.disc((px, 0.08, pz), r, 10, gap=0.12, turn=turn), color=(74, 156, 82), vary=0.06)
+    for px, pz in ((-17, 9), (17, 6)):
+        things.add(*lp.prism((px, 0.1, pz), 1.0, 0.0, 1.0, 6), color=(245, 198, 214), vary=0.06)
+        things.add(*lp.prism((px, 0.1, pz), 0.5, 0.0, 1.3, 5, turn=0.5), color=(255, 232, 240))
+    planks = 12
+    for i in range(planks):  # the dock: planks on posts, out from the near bank
+        z = -36 + (DOCK_END + 36) * (i + 0.5) / planks
+        things.add(*lp.box((DOCK_X, 1.5, z), (5.4, 0.4, (DOCK_END + 36) / planks - 0.2)),
+                   color=(176, 132, 88) if i % 2 else (160, 118, 78), vary=0.05)
+    for z in (-30, -19, DOCK_END - 0.6):
+        for side in (-2.9, 2.9):
+            things.add(*lp.prism((DOCK_X + side, -3.0, z), 0.42, 0.42, 5.6, 6), color=(112, 82, 54), vary=0.06)
+    things.add(*lp.box((DOCK_X + 1.6, 2.4, DOCK_END - 2.2), (1.8, 1.4, 1.4)), color=(226, 96, 84), vary=0.05)  # a tackle box
+    things.add(*lp.box((DOCK_X + 1.6, 3.2, DOCK_END - 2.2), (1.9, 0.25, 1.5)), color=(240, 232, 214))
+    for a in (0.25, 0.5, 0.95, 1.2, 1.9, 2.3, 2.75, 3.6, 5.9, 5.5):  # reeds and cattails round the edge
+        for _ in range(5):
+            r = rng.uniform(0.97, 1.08)
+            x, z = POND_A * r * math.cos(a + rng.uniform(-0.07, 0.07)), POND_B * r * math.sin(a + rng.uniform(-0.07, 0.07))
+            tall = rng.uniform(3.5, 6.5)
+            things.add(*lp.prism((x, bank(x, z), z), 0.16, 0.05, tall, 3), color=(86, 150, 76), vary=0.1)
+            if rng.random() < 0.5:
+                things.add(*lp.prism((x, bank(x, z) + tall - 0.4, z), 0.3, 0.3, 1.3, 5), color=(120, 78, 46))
+    for x, z, size in ((-27, -12, 2.0), (-30, -8, 1.3), (25, -13, 1.8), (29, 9, 2.2), (-6, 19.5, 1.6), (4, -19, 1.2)):
+        lp.rock(things, x, bank(x, z), z, size)
+    for x, z, tall, kind in ((-46, 20, 12, 0), (-36, 30, 10, 1), (-20, 34, 13, 0), (2, 36, 10, 1), (22, 33, 12, 0),
+                             (40, 24, 11, 1), (52, 10, 13, 0), (-56, 2, 11, 1), (48, -14, 10, 0), (-50, -18, 12, 0),
+                             (34, 40, 14, 0), (-8, 44, 12, 1)):
+        (lp.tree if kind == 0 else lp.round_tree)(things, x, bank(x, z), z, tall)
+    for _ in range(40):
+        x, z = rng.uniform(-60, 60), rng.uniform(-40, 40)
+        if _shore(x, z) < 1.25 or (abs(x - DOCK_X) < 5 and z < 0):
+            continue
+        tint = QColor(RARITY[rng.choice(("uncommon", "rare", "epic", "legendary"))][2])
+        things.add(*lp.prism((x, bank(x, z), z), 0.07, 0.07, 0.9, 3), color=(70, 140, 70))
+        things.add(*lp.ball((x, bank(x, z) + 1.1, z), 0.5, 6, 3), color=(tint.red(), tint.green(), tint.blue()))
+    things.draw(p, camera)
+    p.end()
+    _SCENES.clear()
+    _SCENES[detail] = image
+    return image
+
+
+def _ring(p, camera, x: float, z: float, radius: float, alpha: int, width: float = 2.0) -> None:
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPen, QPolygonF
+
+    xy, _ = camera.project([(x + radius * math.cos(a), 0.05, z + radius * math.sin(a))
+                            for a in (i * math.pi / 14 for i in range(28))])
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, alpha), width))
+    p.drawPolygon(QPolygonF([QPointF(float(x), float(y)) for x, y in xy]))
 
 
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainterPath, QPen
+    from PySide6.QtGui import QColor, QFont, QPainterPath, QPen, QRadialGradient
+
+    from sprigcast.core import lowpoly as lp
 
     image, p = painted.canvas(W, H, detail)
     right = "Paused" if v.get("paused") else (f"{v['waiting']} waiting" if v.get("waiting") else "")
     word = "!" + (str(settings.get("command") or "cast").strip().lstrip("!") or "cast")
-    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Pond Cast"), right, f"Type {word} in chat")
-    pond = QRectF(48, 112, 680, 400)
-    path = QPainterPath()
-    path.addRoundedRect(pond, 120, 120)
-    water = QLinearGradient(pond.topLeft(), pond.bottomLeft())
-    water.setColorAt(0, QColor("#3f8fa8"))
-    water.setColorAt(1, QColor("#1f5a6e"))
-    p.fillPath(path, water)
-    p.setPen(Qt.PenStyle.NoPen)
-    for x, y, r in ((130, 180, 46), (640, 190, 44), (668, 300, 26)):  # lily pads
-        p.setBrush(QColor("#4f9b52"))
-        p.drawPie(QRectF(x - r, y - r, r * 2, r * 2), 30 * 16, 300 * 16)
-    p.setBrush(QColor("#f5c6d6"))
-    p.drawEllipse(QPointF(642, 186), 11, 11)
+    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Pond Cast"), right)
+    box = QRectF(*SCENE)
+    window = QPainterPath()
+    window.addRoundedRect(box, 30, 30)
+    p.save()
+    p.setClipPath(window)
+    p.drawImage(box, pond_picture(detail))
+    camera = _camera()
     caught = v.get("caught")
+    bx, by, bz = BOBBER
+    banner: list[tuple[str, float, Any, Any]] = []
+    if v.get("name"):  # the rod leans out from the dock's end, its line down to the water
+        base = camera.point(DOCK_X + 0.5, 1.7, DOCK_END - 1.0)
+        tip = camera.point(*ROD_TIP)
+        p.setPen(QPen(QColor(92, 62, 38), 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(base[0], base[1]), QPointF(tip[0], tip[1]))
     if v.get("name") and not caught:
-        bob = QPointF(390, 330 + (6 if v.get("bob") else 0))
-        p.setPen(QPen(QColor(255, 255, 255, 120), 2))
-        p.drawLine(QPointF(390, 112), bob)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#ff6b6b"))
-        p.drawEllipse(bob, 16, 16)
-        p.setBrush(QColor("#ffffff"))
-        p.drawPie(QRectF(bob.x() - 16, bob.y() - 16, 32, 32), 0, 180 * 16)
-        p.setPen(QPen(QColor(255, 255, 255, 90), 2))
+        dip = 0.35 if v.get("bob") else 0.0
+        _ring(p, camera, bx, bz, 2.2 + dip * 2, 150)
+        _ring(p, camera, bx, bz, 4.2 + dip * 3, 80)
+        sx, sy, k = camera.point(bx, by + 0.5 - dip, bz)
+        path = QPainterPath(QPointF(tip[0], tip[1]))
+        path.quadTo(QPointF((tip[0] + sx) / 2, (tip[1] + sy) / 2 + 26), QPointF(sx, sy - 0.9 * k))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(QPointF(bob.x(), bob.y() + 12), 40, 10)
-        pen.text(QRectF(pond.x(), pond.bottom() - 64, pond.width(), 44), f"{v['name']} is fishing…", 28,
-                 pen.text_color, Qt.AlignmentFlag.AlignCenter)
+        p.setPen(QPen(QColor(255, 255, 255, 170), 1.6))
+        p.drawPath(path)
+        lp.orb(p, sx, sy, 0.95 * k, "#ff5a5a")
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(250, 250, 250))
+        p.drawChord(QRectF(sx - 0.95 * k, sy - 0.95 * k, 1.9 * k, 1.9 * k), 0, 180 * 16)  # the white top half
+        p.setBrush(QColor(255, 255, 255, 190))
+        p.drawEllipse(QPointF(sx - 0.35 * k, sy - 0.45 * k), 0.2 * k, 0.13 * k)
+        banner = [(f"{v['name']} is fishing…", 28, pen.text_color, QFont.Weight.Bold)]
     elif caught:
-        glow = QColor(RARITY[caught["rarity"]][2])
-        glow.setAlpha(70)
+        _ring(p, camera, bx, bz, 3.0, 170, 2.5)
+        _ring(p, camera, bx, bz, 5.5, 110)
+        _ring(p, camera, bx, bz, 8.0, 60)
+        length = 9.0 + 7.0 * min(1.4, caught["size"]) / 1.4
+        up = 9.5
+        sx, sy, k = camera.point(bx, up, bz)
+        tint = QColor(RARITY[caught["rarity"]][2])
+        glow = QRadialGradient(QPointF(sx, sy), length * k * 0.95)
+        glow.setColorAt(0.0, QColor(tint.red(), tint.green(), tint.blue(), 150))
+        glow.setColorAt(1.0, QColor(tint.red(), tint.green(), tint.blue(), 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(glow)
-        p.drawEllipse(QPointF(390, 290), 170, 130)
-        draw_fish(p, caught["id"], 390, 290, 120 + 160 * min(1.4, caught["size"]) / 1.4)
-        pen.text(QRectF(pond.x(), pond.bottom() - 92, pond.width(), 44), f"{v['name']} caught a {caught['name']}!",
-                 30, pen.text_color, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-        pen.text(QRectF(pond.x(), pond.bottom() - 52, pond.width(), 36),
-                 f"{caught['cm']} cm · {caught['rarity'].title()} · +{caught['leaves']}"
-                 + (" · New!" if v.get("new") and caught["id"] != "boot" else ""), 24,
-                 QColor(RARITY[caught["rarity"]][2]), Qt.AlignmentFlag.AlignCenter)
+        p.drawEllipse(QPointF(sx, sy), length * k * 0.95, length * k * 0.95)
+        lp.shadow(p, camera, bx, 0.0, bz, length * 0.45, 70)
+        drops = random.Random(caught["id"])
+        for _ in range(12):  # the splash
+            dx, dz, dy = drops.uniform(-6, 6), drops.uniform(-3, 3), drops.uniform(0.6, 6.5)
+            qx, qy, qk = camera.point(bx + dx, dy, bz + dz)
+            lp.orb(p, qx, qy, drops.uniform(0.25, 0.55) * qk, "#bfe9f2")
+        tip_line = camera.point(*ROD_TIP)
+        p.setPen(QPen(QColor(255, 255, 255, 170), 1.6))
+        p.drawLine(QPointF(tip_line[0], tip_line[1]), QPointF(sx + length * k * 0.3, sy - length * k * 0.18))
+        fish = lp.Scene(sun=(-0.35, 0.86, -0.36), ambient=0.62)
+        fish_shape(fish, caught["id"], (bx, up, bz), length)
+        fish.draw(p, camera)
+        banner = [(f"{v['name']} caught {'an' if caught['name'][:1] in 'AEIOU' else 'a'} {caught['name']}!", 28, pen.text_color, QFont.Weight.Black),
+                  (f"{caught['cm']} cm · {caught['rarity'].title()} · +{caught['leaves']}"
+                   + (" · New!" if v.get("new") and caught["id"] != "boot" else ""), 22, tint, QFont.Weight.Bold)]
     else:
-        pen.text(QRectF(pond.x(), pond.center().y() - 30, pond.width(), 60), "The pond is quiet", 32,
-                 QColor(255, 255, 255, 200), Qt.AlignmentFlag.AlignCenter)
-    side = QRectF(760, 120, 292, 400)
+        banner = [(f"The pond is quiet. Type {word} to fish", 26, pen.text_color, QFont.Weight.Bold)]
+    if banner:
+        tall = 22 + sum(size + 12 for _w, size, _c, _b in banner)
+        strip = QRectF(box.x(), box.bottom() - tall, box.width(), tall)
+        p.fillRect(strip, QColor(12, 18, 16, 190))
+        y = strip.y() + 10
+        for words, size, color, weight in banner:
+            fitted = pen.fit(words, size, strip.width() - 40, weight)
+            pen.text(QRectF(strip.x() + 20, y, strip.width() - 40, size + 10), words, fitted, color,
+                     Qt.AlignmentFlag.AlignCenter, weight)
+            y += size + 12
+    p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, 40), 2))
+    p.drawPath(window)
+    side = QRectF(772, 120, 280, 400)
     if v.get("line"):
         pen.text(QRectF(side.x(), side.y(), side.width(), 34), "Next up", 24, pen.dim)
         for i, name in enumerate(v["line"]):
@@ -361,8 +567,9 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         pen.text(QRectF(side.x(), side.y() + 220, side.width(), 34), "This month", 24, pen.dim)
         for i, (name, score) in enumerate(v["top"]):
             y = side.y() + 260 + i * 36
-            pen.text(QRectF(side.x(), y, 200, 34), f"{i + 1}. {name}", 22)
-            pen.text(QRectF(side.x() + 200, y, 92, 34), f"{score:,}", 22, pen.accent, Qt.AlignmentFlag.AlignRight)
+            pen.text(QRectF(side.x(), y, 190, 34), f"{i + 1}. {name}", 22)
+            pen.text(QRectF(side.x() + 190, y, 90, 34), f"{score:,}", 22, pen.accent, Qt.AlignmentFlag.AlignRight)
+    pen.text(QRectF(side.x(), box.bottom() - 40, side.width(), 34), f"Type {word} in chat", 22, pen.dim)
     p.end()
     return image
 
