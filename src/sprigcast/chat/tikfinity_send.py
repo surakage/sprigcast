@@ -222,6 +222,7 @@ class TikFinitySender(QObject):
             self.clients.append(client)
             client.textMessageReceived.connect(lambda raw, c=client: self._request(c, raw))
             client.disconnected.connect(lambda c=client: self._gone(c))
+            client.setProperty("since", time.monotonic())
             client.sendTextMessage(hello())
             STATUS[0] = "connected"
             log.info("tiktok send: TikFinity connected")
@@ -234,6 +235,10 @@ class TikFinitySender(QObject):
     def _gone(self, client) -> None:
         if client in self.clients:
             self.clients.remove(client)
+            since = client.property("since") if _alive(client) else None
+            held = f" after {time.monotonic() - since:.0f} s" if isinstance(since, (int, float)) else ""
+            log.info("tiktok send: TikFinity let go of the link%s (it links again on its next alert or Test Connection)",
+                     held)  # Dew 2026-12-18: a drop showed only as a second "connected"
             if _alive(client):  # on quit Qt has already deleted it with the server (build 17, 2026-12-16)
                 client.deleteLater()
         if not self.clients and self.server is not None and _alive(self.server):
@@ -247,8 +252,9 @@ class TikFinitySender(QObject):
         sent = 0
         with _LOCK:
             while _QUEUE and now - _QUEUE[0][1] > WAIT_S:
-                _QUEUE.popleft()
-                log.info("tiktok send: a line waited too long for TikFinity and was dropped")
+                text, at = _QUEUE.popleft()
+                log.info("tiktok send: a line waited %.0f s for TikFinity and was dropped (%d characters)",
+                         now - at, len(text))
             while _QUEUE and self.clients and len(self.times) < RATE_COUNT:
                 text, _at = _QUEUE.popleft()
                 frame = wrap(text)

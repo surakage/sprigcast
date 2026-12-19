@@ -56,3 +56,14 @@ def test_both_builds_compile_every_python_file_ahead():
     assert "--invalidation-mode unchecked-hash" in line and " -f " in line
     assert windows.index("-m compileall") > windows.index("prune.py\") $py")  # after pruning: only what ships
     assert "-m compileall" in unix and "--invalidation-mode" in unix
+
+
+def test_each_install_writes_a_fresh_uninstall_log_and_uninstall_still_clears_older_installs():
+    """Inno appends to unins000.dat by default: 61 MB on one PC (134 installs). With a fresh log, what only older
+    installs made must still go by [UninstallDelete]."""
+    text = (ROOT / "packaging" / "sprigcast.iss").read_text(encoding="utf-8")
+    setup = text.split("[Setup]", 1)[1].split("\n[", 1)[0]
+    assert "UninstallLogMode=overwrite" in setup
+    section = text.split("\n[UninstallDelete]", 1)[1].split("\n[", 1)[0]
+    for name in ('"{app}\\python"', '"{app}\\previous"', '"{autodesktop}\\SprigCast.lnk"'):
+        assert name in section, name

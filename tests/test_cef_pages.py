@@ -240,3 +240,49 @@ def test_a_web_panel_on_cef_opens_its_page_in_the_program_and_closes_it_with_the
         assert ("close", page) in calls
     finally:
         browser.set_host(None)
+
+
+def test_chromiums_log_of_the_last_run_is_kept(monkeypatch, tmp_path):
+    """Dew, build 19: chromium.log starts empty at every helper start, so a stream's page errors were gone after the
+    restart of an update; the last one is kept beside it."""
+    from sprigcast.app import cef_pages
+
+    monkeypatch.setattr(cef_pages, "cache_folder", lambda: str(tmp_path))
+    cef_pages.keep_log("chromium-previous.log")  # none yet: nothing happens
+    assert not (tmp_path / "chromium-previous.log").exists()
+    (tmp_path / "chromium.log").write_text("[ERROR] the stream's page\n")
+    cef_pages.keep_log("chromium-previous.log")
+    assert (tmp_path / "chromium-previous.log").read_text() == "[ERROR] the stream's page\n"
+    assert not (tmp_path / "chromium.log").exists()
+
+
+def test_qt_webengines_old_page_data_is_taken_away(monkeypatch, tmp_path):
+    """Dew, build 19: Qt WebEngine's web-sources (53 MB) and web-sources-cache (78 MB) stayed after the move to CEF;
+    they're taken away, and nothing else is."""
+    from sprigcast.app import cef_pages
+
+    monkeypatch.setattr(cef_pages, "cache_folder", lambda: str(tmp_path / "pages"))
+    for name in (*cef_pages.QT_FOLDERS, "pages", "gardens"):
+        (tmp_path / name / "sub").mkdir(parents=True)
+        (tmp_path / name / "sub" / "f").write_bytes(b"x" * 10)
+    cef_pages.forget_qt_pages(str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["gardens", "pages"]
+    cef_pages.forget_qt_pages(str(tmp_path))  # again: nothing left to do
+
+
+def test_each_pages_script_memory_goes_in_the_log(caplog):
+    """Dew, build 19: page memory grew ~7 MB/h and the log couldn't name the page."""
+    import logging
+
+    from sprigcast.app import browser_helper
+
+    host = object.__new__(browser_helper.RemoteHost)
+    host._wanted = {"a": {}, "b": {}, "c": {}}
+    readings = {"a": 10e6, "b": 40e6, "c": None}
+    host.eval = lambda source_id, code, timeout=5.0: (readings[source_id] is not None, readings[source_id])
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.browser_helper"):
+        host._log_page_memory()
+        readings["a"] = 17e6
+        host._log_page_memory()
+    lines = [r.getMessage() for r in caplog.records if "script memory" in r.getMessage()]
+    assert lines == ["page script memory: b 40 MB, a 10 MB", "page script memory: b 40 MB (+0), a 17 MB (+7)"]

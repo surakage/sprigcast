@@ -1051,6 +1051,7 @@ class MainWindow(QMainWindow):
 
             QTimer.singleShot(3500, lambda: mac_move.offer(self))
         QTimer.singleShot(3000, self._needed_plugins_note)  # leaves waiting on a plugin this PC hasn't added
+        QTimer.singleShot(4000, self._ready_live_cheer)  # "You're live!" built before Go Live (Mike b19: 723 ms there)
         from sprigcast.app import features
 
         if self.collection.recording.clips_on_start and features.on("clips"):  # once the renderer has frames
@@ -8531,13 +8532,14 @@ class MainWindow(QMainWindow):
 
         said = getattr(self, "_picture_leaves_said", None) or {}
         names = {s.id: s.name for s in self.collection.sources}
+        sizes = self._sizes_that_can_be_soft()
         for canvas in self.collection.canvases:
             scene_id = self.collection.active_scenes.get(canvas.id)
             if not canvas.enabled or not scene_id:
                 continue
             try:
                 scene = self.collection.scene(scene_id)
-                soft = soft_leaves(flat_items(self.collection, scene), self.source_sizes, names,
+                soft = soft_leaves(flat_items(self.collection, scene), sizes, names,
                                    (canvas.width, canvas.height), canvas.output_size())
                 line = leaves_line(canvas.id, scene.name, soft)
             except Exception as exc:  # noqa: BLE001 - a log line never gets in the way
@@ -10518,24 +10520,49 @@ class MainWindow(QMainWindow):
         videos = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation)
         return str(Path(videos or Path.home()) / "SprigCast")
 
-    def _cheer_live(self) -> None:
-        """A few seconds of "You're live!" over the Live screen, naming where it goes."""
-        from sprigcast.app.empty import LiveCheer
+    def _ready_live_cheer(self) -> None:
+        """Build the "You're live!" card (and read its two sloth pictures on a worker) while nothing is happening,
+        so pressing Go Live never waits on it: on a 4 GB E2 it held the window 723 ms (Mike's build 19 log)."""
+        from sprigcast.app import empty
 
         if getattr(self, "live_cheer", None) is None:
-            self.live_cheer = LiveCheer(self.live_stage)
+            self.live_cheer = empty.LiveCheer(self.live_stage)
+        for name in ("live", "ending"):
+            empty._read_later(name)
+
+    def _cheer_live(self) -> None:
+        """A few seconds of "You're live!" over the Live screen, naming where it goes."""
+        if self.streaming is None:  # asked a moment after the stream started; it ended already
+            return
+        self._ready_live_cheer()
         names = [st.name for _, st in self.streaming.streamers] if self.streaming is not None else []
         self.live_cheer.cheer(", ".join(dict.fromkeys(names)))
 
     def _cheer_goodbye(self, seconds: int) -> None:
         """A few seconds of "Nice stream!" with the goodnight sloth when a stream ends."""
-        from sprigcast.app.empty import LiveCheer
-
-        if getattr(self, "live_cheer", None) is None:
-            self.live_cheer = LiveCheer(self.live_stage)
+        self._ready_live_cheer()
         length = f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" if seconds >= 3600 \
             else f"{seconds // 60}:{seconds % 60:02d}"
         self.live_cheer.goodbye(f"Live for {length}")
+
+    def _sizes_that_can_be_soft(self) -> dict[str, tuple[int, int]]:
+        """Leaf sizes for the "picture leaves" log line, leaving out sharp leaves (text, Countdown and other cards):
+        their size is a layout box, and they draw as many pixels as they're shown at, so a Countdown made bigger
+        stays crisp. The owner's build 19 log called a 2x Countdown "soft" (Dew's deep dive, 12-19)."""
+        from sprigcast.core.source import source_class
+
+        kinds = {s.id: s.kind for s in self.collection.sources}
+        sharp: dict[str, bool] = {}
+
+        def is_sharp(kind: str | None) -> bool:
+            if kind not in sharp:
+                try:
+                    sharp[kind] = bool(getattr(source_class(kind), "sharp", False)) if kind else False
+                except Exception:  # noqa: BLE001 - an unknown kind is judged like a picture
+                    sharp[kind] = False
+            return sharp[kind]
+
+        return {sid: size for sid, size in self.source_sizes.items() if not is_sharp(kinds.get(sid))}
 
     def _say(self, text: str) -> None:
         """A short note in the status bar, drawn now (the next step may keep the UI busy a moment)."""
@@ -11811,7 +11838,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app import transitions_panel
 
         transitions_panel.set_quiet(True)  # its picture plays only when pointed at while live
-        self._cheer_live()
+        QTimer.singleShot(0, self._cheer_live)  # after Go Live has finished its own work
         # Chats still waiting for your stream to start look again once the platforms have noticed it.
         for seconds in (15, 45):
             QTimer.singleShot(seconds * 1000, self.chat_panel.hub.check_now)
@@ -13169,7 +13196,7 @@ class MainWindow(QMainWindow):
         why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
         eased = int(getattr(event, "preview_fps", 0) or 0)
         if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
-            why += tr("Previews eased to {fps} pictures a second to protect the stream", fps=eased) + "\n"
+            why += tr("Previews eased to {fps} pictures a second to keep the canvas frames on time", fps=eased) + "\n"
         self.stats_strip.setToolTip(why + tr("{fps} of {target} frames a second  ·  each frame takes {render_ms} ms of {budget}  ·  {late} late this second\nClick for all the numbers (Ctrl+Shift+S)", fps=format(event.fps, '.0f'), target=target, render_ms=format(event.render_ms, '.1f'), budget=format(budget, '.1f'), late=late))
 
     # Command palette -------------------------------------------------------------
@@ -13836,8 +13863,8 @@ class MainWindow(QMainWindow):
             return
         if not why:
             return
-        log.info("light reminder: this PC has %s and no light settings yet", ", ".join(why))
-        self._saved_note(tr("This PC runs smoother with lighter settings"), detail="Optimize sets them in a minute",
+        log.info("light reminder: this %s has %s and no light settings yet", systems.MACHINE, ", ".join(why))
+        self._saved_note(tr("This {machine} runs smoother with lighter settings", machine=systems.MACHINE), detail="Optimize sets them in a minute",
                          link="Optimize", on_click=lambda: self.open_optimizer(), kind="warn", ms=30000)
 
     def take_tour(self) -> None:

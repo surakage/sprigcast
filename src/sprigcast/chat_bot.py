@@ -830,9 +830,25 @@ def refusals() -> dict[str, dict[str, str]]:
         return {what: {p: row["why"] for p, row in places.items()} for what, places in _REFUSED.items() if places}
 
 
+_PLAIN_REFUSALS = (  # a place's own code -> words for the streamer (shown on the row)
+    ("NO_LINKS_ERROR", "it doesn't take links from the bot here. Make the bot a moderator, or give it its own "
+                       "wording without the link."),
+    ("MAX_SPECIAL_CHARS_ERROR", "too many emoji or symbols. Use fewer, or give it its own wording."),
+)
+
+
+def plain_refusal(why: str) -> str:
+    """A refusal as the streamer reads it: Kick's codes in words; anything else as the place worded it."""
+    for code, words in _PLAIN_REFUSALS:
+        if code in why:
+            return words
+    return why
+
+
 def _refused(what: str, platform: str, why: str) -> None:
     if not what:
         return
+    why = plain_refusal(why)
     with _REFUSED_LOCK:
         if why:
             _REFUSED.setdefault(what, {})[platform] = {"why": why[:300], "at": time.time()}

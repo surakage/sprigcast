@@ -365,3 +365,28 @@ def test_mac_and_linux_offer_no_tikfinity(monkeypatch):
         assert "tiktok" not in dict(chat_bot_window._say_places())
     finally:
         settings.setValue(tikfinity.ON_SETTING, old if old is not None else False)
+
+
+def test_a_lost_send_link_is_logged(sending, caplog):
+    """Dew 2026-12-18: a drop of the send link showed only as a second "connected" in the log."""
+    import logging
+
+    from PySide6.QtCore import QEventLoop, QTimer, QUrl
+    from PySide6.QtWebSockets import QWebSocket
+
+    sending.sync()
+    server = sending._SERVER[0]
+    sock = QWebSocket()
+    loop = QEventLoop()
+    sock.textMessageReceived.connect(lambda _t: loop.quit())
+    QTimer.singleShot(3000, loop.quit)
+    sock.open(QUrl(f"ws://127.0.0.1:{server.server.serverPort()}/"))
+    loop.exec()
+    assert server.clients
+    with caplog.at_level(logging.INFO, logger=sending.__name__):
+        server._gone(server.clients[0])
+    assert any("let go of the link after" in r.getMessage() for r in caplog.records)
+    assert sending.STATUS[0] == "waiting"
+    sending._SERVER[0] = None
+    server.stop()
+    sock.close()
