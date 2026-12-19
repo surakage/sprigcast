@@ -58,6 +58,24 @@ def test_the_example_is_no_longer_made_and_an_old_one_is_hidden(tmp_path):
     assert src.video_frame() is not None
 
 
+def test_a_hidden_example_in_no_garden_is_set_aside(tmp_path):
+    """Owner's PC, build 19: the hidden example still started in the plugin helper every run."""
+    from sprigcast.plugins import HIDDEN_EXAMPLE
+
+    plugins = tmp_path / "plugins"
+    plugins.mkdir()
+    (tmp_path / "gardens").mkdir()
+    garden = tmp_path / "gardens" / "garden-main.json"
+    garden.write_text('{"sources": [{"kind": "example_countdown"}]}', encoding="utf-8")
+    (plugins / "countdown_example.py").write_text(HIDDEN_EXAMPLE, encoding="utf-8")
+    ensure_example(plugins)
+    assert (plugins / "countdown_example.py").exists()  # a garden still has one: kept
+    garden.write_text('{"sources": []}', encoding="utf-8")
+    ensure_example(plugins)
+    assert not (plugins / "countdown_example.py").exists()
+    assert (plugins / "countdown_example.py.unused").read_text(encoding="utf-8") == HIDDEN_EXAMPLE
+
+
 @pytest.mark.parametrize("which", [0, 1])
 def test_an_untouched_old_example_is_brought_up_to_date(tmp_path, which):
     """The old example took kind "countdown", the Countdown store plugin's (PC, build eac4928: source.new made the

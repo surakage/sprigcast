@@ -100,3 +100,19 @@ def test_the_crash_report_names_the_thread_that_crashed_not_the_first_listed():
            'Thread 0x0000700011111000 (most recent call first):\n  File "/a/x.py", line 1 in y\n')
     found = read_crash_log(log, 60145)
     assert found.cause == "Segmentation fault" and found.where == "main.py, line 699 in run"
+
+
+def test_windows_own_dumps_of_sprigcast_are_cleared_past_the_newest(tmp_path):
+    """Owner's PC: 112 MB of Windows Error Reporting dumps (2x SprigCast.exe 52 MB, 2x SprigCastPages.exe)."""
+    import os
+
+    from sprigcast.app import crash_dump
+
+    now = 2_000_000_000.0
+    made = {"SprigCast.exe.100.dmp": now - 3600, "SprigCast.exe.200.dmp": now - 60,
+            "SprigCastPages.exe.300.dmp": now - 20 * 86400, "OtherApp.exe.400.dmp": now - 30 * 86400}
+    for name, at in made.items():
+        (tmp_path / name).write_bytes(b"x")
+        os.utime(tmp_path / name, (at, at))
+    assert crash_dump.prune_windows_dumps(tmp_path, now=now) == 2
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["OtherApp.exe.400.dmp", "SprigCast.exe.200.dmp"]
