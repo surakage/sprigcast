@@ -11,6 +11,8 @@ from sprigcast.app import theme
 from sprigcast.app.health import HealthRecord, duration
 from sprigcast.core.lang import tr, tt
 
+SOFTER_SAY_S = 30  # auto-pilot under the set bitrate this long in all: the place's line says how long
+
 LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "bad": theme.BAD}
 
 
@@ -195,7 +197,9 @@ class HealthPage(QWidget):
             if p.stopped_after:
                 bits.append(f"stopped after {duration(p.stopped_after)}")
             if p.steps_down:
-                bits.append(f"bitrate dipped to {p.lowest_kbps} of {p.target_kbps} kbps")
+                softer = (f", picture softer for {duration(p.lowered_s)} (the connection)"
+                          if p.lowered_s >= SOFTER_SAY_S else "")
+                bits.append(f"bitrate dipped to {p.lowest_kbps} of {p.target_kbps} kbps{softer}")
             row = QHBoxLayout()
             service, words = place_parts(p.name)
             if service:

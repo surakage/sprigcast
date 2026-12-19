@@ -532,3 +532,29 @@ def test_the_garden_check_colours_say_what_happened(app):
               for i in range(page.tiles.count()) if page.tiles.itemAt(i).widget() is not page.more}
     assert levels["Dropped frames"] == "good" and levels["Reconnects"] == "warning"
     assert levels["Hitches"] in (None, "")  # one stutter in an hour: neither amber nor a tick
+
+
+def test_a_place_line_says_how_long_the_picture_was_softer(app):
+    """Owner's stream, build 19: "0 dropped" hid auto-pilot under 6000 kbps for about 9 min in 15 dips."""
+    from sprigcast.app.health import HealthRecord, PlaceHealth, _sum
+    from sprigcast.app.health_page import HealthPage
+
+    place = PlaceHealth(name="Twitch", frames=232568, lowest_kbps=2880, target_kbps=6000, steps_down=15,
+                        lowered_s=552)
+    page = HealthPage([HealthRecord(started="2026-12-18 17:19", seconds=3877, places=[place])])
+    line = page.places.itemAt(0).widget().findChild(type(page.verdict), "healthNote").text()
+    assert "dipped to 2880 of 6000 kbps, picture softer for 9 min (the connection)" in line
+    assert _sum(place, PlaceHealth(name="Twitch", lowered_s=8)).lowered_s == 560
+
+
+def test_auto_pilot_counts_the_time_under_the_set_bitrate():
+    from sprigcast.output.autopilot import Autopilot
+
+    pilot = Autopilot(target_kbps=6000)
+    pilot.update(0.0, 0.0)
+    pilot.current_kbps = 4000  # stepped down
+    for second in range(1, 61):
+        pilot.update(float(second), 10.0, sending=0.0)  # behind, but this PC busy: the bitrate stays where it is
+    assert 59 <= pilot.lowered_s <= 60
+    pilot.update(1000.0, 10.0, sending=0.0)  # a long gap, and back up: neither counts more than a few seconds
+    assert pilot.lowered_s <= 65

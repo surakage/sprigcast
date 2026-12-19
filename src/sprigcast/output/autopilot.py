@@ -107,6 +107,10 @@ class Autopilot:
     down_at: list = field(default_factory=list)  # (when, kbps) of the first steps down: the end-of-stream line says when
     pc_busy: int = 0  # readings behind while the network wasn't waited on (BUSY_SENDING): the bitrate was kept
     pc_busy_at: list = field(default_factory=list)  # when the first of those slowdowns began
+    # Seconds the bitrate sat under what was set: "0 dropped" hid 9 min of softer picture in 15 dips (owner's
+    # stream, build 19)
+    lowered_s: float = 0.0
+    _seen_at: float | None = None
 
     def __post_init__(self) -> None:
         self.current_kbps = self.current_kbps or self.target_kbps
@@ -123,6 +127,9 @@ class Autopilot:
     def update(self, now: float, backlog_s: float, sending: float | None = None) -> int | None:
         """Call about once a second with the send buffer in seconds and, when known, the share of the last second
         the sender spent handing packets to the network. Returns a new bitrate, or None."""
+        if self._seen_at is not None and self.lowered:
+            self.lowered_s += min(5.0, max(0.0, now - self._seen_at))  # a long gap between calls isn't all counted
+        self._seen_at = now
         self._readings.append(backlog_s)
         recent = list(self._readings)
         level = min(recent[-2:])  # two in a row: one reading is a spike

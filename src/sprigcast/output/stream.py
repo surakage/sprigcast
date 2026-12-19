@@ -568,7 +568,8 @@ class Streamer(LiveClock, Recorder):
         line += self.short_note()
         if self.autopilot and self.autopilot.steps_down:
             line += (f"; auto-pilot lowered the bitrate {self.autopilot.steps_down} times"
-                     f" (lowest {self.autopilot.lowest_kbps} kbps)")
+                     f" (lowest {self.autopilot.lowest_kbps} kbps, under the set one for "
+                     f"{self.autopilot.lowered_s / 60:.1f} min)")
         if loss > 0.01:
             if waiting > 0.5:
                 line += ". Your upload can't keep up: lower this output's bitrate."
