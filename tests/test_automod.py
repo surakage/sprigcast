@@ -277,3 +277,63 @@ def test_the_ban_log_keeps_bans_and_undo_unbans_everywhere(tmp_path, monkeypatch
     assert mod.undo(rows[0]["id"])
     assert ("unban", "youtube", {"user_id": "UCx", "ban_id": "yt-ban-1"}) in calls
     assert mod.bans()[0]["undone"] and not mod.undo(rows[0]["id"])
+
+
+def test_the_kick_ai_bot_wave_is_caught_through_quotes_and_dots():
+    """The user's Kick chat, 2026-12-18: the new wave's lines ban at once, even quoted or with a dot."""
+    mod, done, _ = _mod(act=True)
+    for n, text in enumerate((
+            'Upgrade your chat with "Bot Liva com" today!',
+            "Try bot liva.com, your chat stays online 24/7",
+            "We reply with our AI service.",
+            "To stop receiving messages, simply type !noads",
+            "Ⓛⓘⓥⓐ ⓒⓞⓜ for streamers",
+    )):
+        assert mod.check(_line(text, platform="kick", user_id=f"k{n}")) == "bot", text
+    assert done == [("bot", "ban", 0)] * 5
+    assert mod.check(_line("Hey king, how's your day?", platform="kick", user_id="w")) == ""  # warm-ups alone: kept
+
+
+def test_a_banned_spam_bots_warm_up_lines_are_swept(monkeypatch):
+    from sprigcast.chat import moderation
+
+    mod, _, _ = _mod(act=True)
+    warm = ChatMessage(platform="youtube", user="bot1", text="Keep shining, you're doing great!", user_id="b1", id="w1")
+    spam = ChatMessage(platform="youtube", user="bot1", text="bot liva com", user_id="b1", id="s1")
+    assert mod.check(warm) == "" and mod.check(spam) == "bot" and mod.sweeps("bot")
+    calls = []
+    monkeypatch.setattr(moderation, "act", lambda platform, channel, action, **k: calls.append((action, k.get(
+        "message_id", ""))) or "")
+    monkeypatch.setattr(moderation, "POWERS", {"youtube": ("timeout", "ban", "delete")})
+    monkeypatch.setattr(mod, "_ban_elsewhere", lambda message: dict())
+    assert mod.act(spam, "bot", "ban", 0, "video1")
+    assert calls == [("delete", "s1"), ("ban", "s1"), ("delete", "w1")]  # the line, the ban, then the warm-up
+
+
+def test_kick_lines_are_deleted_only_once_the_sign_in_allows_it(monkeypatch):
+    from sprigcast.chat import moderation
+    from sprigcast.output import stream_details as sd
+
+    monkeypatch.setattr(sd, "allowed", lambda account, scope: False)
+    assert moderation.kick_delete("me", "m1") is False
+    asked = []
+    monkeypatch.setattr(sd, "allowed", lambda account, scope: scope == moderation.KICK_DELETE_SCOPE)
+    monkeypatch.setattr(sd, "_with_token", lambda account, call: call("tok"))
+    monkeypatch.setattr(sd, "_call", lambda method, url, token, body=None, **k: asked.append((method, url)) or {})
+    assert moderation.kick_delete("me", "m1") is True
+    assert asked == [("DELETE", f"{sd.KICK_API}/chat/m1")]
+
+
+def test_the_hub_takes_a_swept_bots_earlier_lines_off_stream_first(monkeypatch):
+    from sprigcast.chat import hub as hub_module
+    from sprigcast.chat.feed import FEED
+
+    mod, _, _ = _mod(act=True)
+    monkeypatch.setitem(automod._ONE, "it", mod)
+    hub = hub_module.ChatHub(dict)
+    FEED.clear()
+    hub._message(ChatMessage(platform="kick", user="bot1", text="Hey king, how's your day?", user_id="b1", id="w1"))
+    assert [line.message.id for line in FEED.snapshot()[1]] == ["w1"]
+    hub._message(ChatMessage(platform="kick", user="bot1", text="simply type !noads", user_id="b1", id="s1"))
+    lines = FEED.snapshot()[1]
+    assert [line.message.id for line in lines] == ["s1"] and lines[0].message.ignored == "auto mod"
