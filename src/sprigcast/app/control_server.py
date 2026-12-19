@@ -494,7 +494,7 @@ class WindowHost:
 
     def media_info(self, source_id: str) -> dict[str, Any] | None:
         source = self.w.media_source(source_id)
-        return source.info() if source is not None else None
+        return self.w._with_track(source_id, source.info()) if source is not None else None
 
     def media_state(self, source_id: str) -> str | None:
         """A media source's state for the half-second watch: as the render thread last read it, when that is recent."""

@@ -939,6 +939,10 @@ class MainWindow(QMainWindow):
                                         self._edit_sound_type, self._set_sound_name,
                                         lambda sid: self._open_filters(sid, "audio"), self._open_build_sound)
         self.sound_strips.on_media = self.media_control  # sound files' Play / Pause, time left, Start Over
+        from sprigcast.app.playlists import Playlists
+
+        self.playlists = Playlists(self)  # a sound file's playlist: the next file when one ends, Next / Previous
+        QTimer.singleShot(0, self.playlists, self.playlists.watch)  # the garden it opened with
         self.build_stage.below_card.addWidget(self.sound_strips)
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
@@ -5437,6 +5441,9 @@ class MainWindow(QMainWindow):
             self._sync_phones()
             self._tidy_guests()
             self._tidy_screen_recording()
+            playlists = getattr(self, "playlists", None)
+            if playlists is not None:
+                playlists.watch()
         if not save:  # mid-drag: at most one copy per frame, the newest (copying on every mouse move lagged)
             timer = getattr(self, "_drag_send", None)
             if timer is None:
@@ -9322,6 +9329,16 @@ class MainWindow(QMainWindow):
         self._refresh_audio_soon()
         QTimer.singleShot(1, self, self._refresh_scenes)
 
+    def _with_track(self, source_id: str, info: dict | None) -> dict | None:
+        """info with a playlist's track ("Song (2 of 5)") and its length, for Now Playing and the API."""
+        from sprigcast import playlist
+
+        config = next((c for c in self.collection.sources if c.id == source_id), None)
+        if info is None or config is None or not playlist.is_playlist(config.settings):
+            return info
+        return {**info, "track": playlist.label(config.settings, str(config.settings.get("path", ""))),
+                "tracks": len(playlist.tracks(config.settings))}
+
     def media_source(self, source_id: str):
         """The playing media source (from the engine), or None."""
         source = self.engine._sources.get(source_id)
@@ -9334,7 +9351,13 @@ class MainWindow(QMainWindow):
         if source is None:
             return None
         if what == "info":
-            return source.info()
+            return self._with_track(source_id, source.info())
+        if what in ("next", "previous"):  # a playlist's (sprigcast/playlist.py); a single file starts over
+            if not self.playlists.step(source_id, 1 if what == "next" else -1):
+                source.restart() if what == "previous" else None
+            if getattr(self, "control", None) is not None:
+                self.control.soon()
+            return self._with_track(source_id, source.info())
         if what == "seek":
             source.seek(float(seconds or 0.0))
         else:
@@ -9342,7 +9365,7 @@ class MainWindow(QMainWindow):
              "stop": source.stop_playing}[what]()
         if getattr(self, "control", None) is not None:
             self.control.soon()
-        return source.info()
+        return self._with_track(source_id, source.info())
 
     @property
     def api(self):

@@ -3422,9 +3422,14 @@ class NativeApi:
         out = {"media": source.name, "id": source.id, "file": str(source.settings.get("path", "")),
                "loop": bool(source.settings.get("loop"))}
         if info:
-            out.update({k: info[k] for k in ("state", "position", "duration", "video") if k in info})
+            out.update({k: info[k] for k in ("state", "position", "duration", "video", "track", "tracks") if k in info})
         else:
             out["state"] = "unloaded"  # its bloom hasn't been on screen yet
+        from sprigcast import playlist
+
+        if playlist.is_playlist(source.settings):  # (user 2026-12-19) a sound file with a playlist
+            out["playlist"] = playlist.tracks(source.settings)
+            out["shuffle"] = bool(source.settings.get("shuffle"))
         return out
 
     def _media_do(self, data: dict[str, Any], what: str, seconds: float | None = None) -> dict[str, Any]:
@@ -3461,6 +3466,24 @@ class NativeApi:
     @action("media.stop", "Stop and show nothing (play starts from the beginning).", media="name or id")
     def media_stop(self, data):
         return self._media_do(data, "stop")
+
+    @action("media.next", "A playlist's next file (a single file: nothing).", media="name or id")
+    def media_next(self, data):
+        return self._media_do(data, "next")
+
+    @action("media.previous", "A playlist's file before, or this one from the start when it's a few seconds in.",
+            media="name or id")
+    def media_previous(self, data):
+        return self._media_do(data, "previous")
+
+    @action("media.shuffle", "Play a playlist in a mixed order or as listed (no on: toggle).", media="name or id",
+            on="?true or false")
+    def media_shuffle(self, data):
+        source = self._media(data)
+        on = _get(data, "on", bool, optional=True)
+        source.settings = {**source.settings, "shuffle": (not source.settings.get("shuffle")) if on is None else on}
+        self.host.commit("sources")
+        return self._media_info(source)
 
     @action("media.seek", "Jump to a time.", media="name or id", seconds="?time from the start",
             change="?seconds to move (negative: back)")

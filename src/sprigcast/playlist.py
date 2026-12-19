@@ -1,0 +1,92 @@
+"""Playlists: one sound file leaf that plays several files in turn (user 2026-12-19, "Go ahead" on OBS's VLC-style
+playlist with shuffle: Starting Soon music that isn't one track looping).
+
+A sound file's settings may hold `playlist`, the files in order. The leaf's `path` is the one playing now, so the
+player itself never changes: when it ends, the next file becomes its path and plays (MainWindow's playlist look,
+app/playlists.py). `shuffle` plays them in a mixed order, a new one each time round; `loop_list` (on) starts the list
+again after the last, off it stops there. A file's own loop is off while a list plays, or the first file would
+never end. Next and Previous step through it (media.next / media.previous, hotkeys media:<id>:next / :previous).
+
+Light: nothing runs for a leaf without a list; with one, a look twice a second at what its player already says.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import Any
+
+PREVIOUS_RESTARTS_S = 3.0  # Previous this far into a file starts it over, as music players do; sooner, the one before
+
+
+def tracks(settings: dict[str, Any] | None) -> list[str]:
+    """The playlist's files, in order (blanks and repeats of one file left out). Fewer than two: no playlist."""
+    names = (settings or {}).get("playlist")
+    if not isinstance(names, (list, tuple)):
+        return []
+    out: list[str] = []
+    for name in names:
+        name = str(name or "").strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def is_playlist(settings: dict[str, Any] | None) -> bool:
+    return len(tracks(settings)) >= 2
+
+
+def loops(settings: dict[str, Any] | None) -> bool:
+    return bool((settings or {}).get("loop_list", True))
+
+
+class Order:
+    """The order one leaf's list plays in: as listed, or shuffled (a new mix each time round, never starting with the
+    one that just ended, so a song doesn't play twice in a row)."""
+
+    def __init__(self, rng: random.Random | None = None):
+        self._rng = rng or random.Random()
+        self._order: list[str] = []
+        self._made_for: tuple = ()
+
+    def order(self, settings: dict[str, Any]) -> list[str]:
+        files = tracks(settings)
+        key = (tuple(files), bool(settings.get("shuffle")))
+        if key != self._made_for or sorted(self._order) != sorted(files):
+            self._made_for = key
+            self._order = self._mixed(files, None) if settings.get("shuffle") else list(files)
+        return self._order
+
+    def _mixed(self, files: list[str], last: str | None) -> list[str]:
+        mixed = list(files)
+        self._rng.shuffle(mixed)
+        if last is not None and len(mixed) > 1 and mixed[0] == last:
+            mixed.append(mixed.pop(0))
+        return mixed
+
+    def step(self, settings: dict[str, Any], current: str, step: int) -> str | None:
+        """The file after (step 1) or before (step -1) the one playing. None: the list ended and doesn't loop (or
+        Previous on the first one without a loop)."""
+        order = self.order(settings)
+        if not order:
+            return None
+        at = order.index(current) if current in order else -1
+        nxt = at + step
+        if 0 <= nxt < len(order):
+            return order[nxt]
+        if not loops(settings):
+            return None
+        if step > 0 and settings.get("shuffle"):  # round again: a new mix
+            self._order = self._mixed(order, current)
+            return self._order[0]
+        return order[nxt % len(order)]
+
+
+def label(settings: dict[str, Any] | None, current: str) -> str:
+    """ "Song name (2 of 5)" for the Now Playing line, by the file's name without its folder or extension."""
+    files = tracks(settings)
+    from pathlib import Path
+
+    name = Path(str(current or "")).stem or "No file"
+    if current in files:
+        return f"{name} ({files.index(current) + 1} of {len(files)})"
+    return name

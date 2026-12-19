@@ -5964,6 +5964,22 @@
       "oneStep": false
     },
     {
+      "name": "media.next",
+      "group": "media",
+      "about": "A playlist's next file (a single file: nothing).",
+      "fields": [
+        {
+          "name": "media",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "media.pause",
       "group": "media",
       "about": "Pause where it is.",
@@ -5983,6 +5999,22 @@
       "name": "media.play",
       "group": "media",
       "about": "Play (from the start if it ended or was stopped).",
+      "fields": [
+        {
+          "name": "media",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "media.previous",
+      "group": "media",
+      "about": "A playlist's file before, or this one from the start when it's a few seconds in.",
       "fields": [
         {
           "name": "media",
@@ -6034,6 +6066,28 @@
           "required": false,
           "about": "seconds to move (negative: back)",
           "type": "number"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
+      "name": "media.shuffle",
+      "group": "media",
+      "about": "Play a playlist in a mixed order or as listed (no on: toggle).",
+      "fields": [
+        {
+          "name": "media",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "on",
+          "required": false,
+          "about": "true or false",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,
@@ -6094,6 +6148,26 @@
           "name": "video",
           "type": "boolean",
           "about": "has pictures"
+        },
+        {
+          "name": "playlist",
+          "type": "array",
+          "about": "a sound file's playlist: its files in order (only when it has one)"
+        },
+        {
+          "name": "shuffle",
+          "type": "boolean",
+          "about": "the playlist plays in a mixed order (only with a playlist)"
+        },
+        {
+          "name": "track",
+          "type": "string",
+          "about": "the playlist's file now, as \"Name (2 of 5)\" (loaded, with a playlist)"
+        },
+        {
+          "name": "tracks",
+          "type": "number",
+          "about": "how many files the playlist has (loaded, with a playlist)"
         }
       ]
     },

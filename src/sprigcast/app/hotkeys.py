@@ -30,7 +30,7 @@ TOGGLE_MODE = "toggle_mode"  # switch between Build and Live
 MUTE_ALL = "mute_all"  # mute every sound, or unmute them all when everything is muted
 SCENE_PREFIX = "scene:"
 SOUND_PREFIX = "sound:"  # "sound:<source id>:<toggle|mute|unmute>"
-MEDIA_PREFIX = "media:"  # "media:<source id>:<toggle|play|pause|restart|stop>"
+MEDIA_PREFIX = "media:"  # "media:<source id>:<toggle|play|pause|restart|stop|next|previous>"
 STATE_PREFIX = "state:"  # "state:<sprig id>:<state name>"; an empty name goes back to as built
 STAND_BY_PREFIX = "stand-by:"  # "stand-by:<source id>": the camera's Stand By card on / off
 GAME_PREFIX = "game:"  # "game:<source id>": a game capture takes the window in front
@@ -92,14 +92,18 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
     groups.append(("Sprig looks", looks))
     # (user 2026-12-19 "setup hotkey for audio so they can use it to play and pause") sound files apart from videos,
     # each with Play and Pause of its own as well as Play / Pause
+    from sprigcast import playlist
     from sprigcast.sources.media import is_sound_file
 
     videos, sounds = [], []
     for source in collection.sources:
         if source.kind == "media":
             sound = is_sound_file(str(source.settings.get("path", "") or "")) or source.settings.get("only") == "sound"
-            for what, label in (("toggle", "play / pause"), ("play", "play"), ("pause", "pause"),
-                                ("restart", "start over"), ("stop", "stop")):
+            jobs = [("toggle", "play / pause"), ("play", "play"), ("pause", "pause"), ("restart", "start over"),
+                    ("stop", "stop")]
+            if sound and playlist.is_playlist(source.settings):  # a playlist's Next and Previous too
+                jobs += [("next", "next"), ("previous", "previous")]
+            for what, label in jobs:
                 (sounds if sound else videos).append((f"{MEDIA_PREFIX}{source.id}:{what}", f"{source.name}: {label}"))
     groups.append(("Sound files", sounds))
     groups.append(("Videos", videos))
