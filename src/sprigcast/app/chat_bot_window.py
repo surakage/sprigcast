@@ -849,25 +849,19 @@ class ChatBotWindow(CardDialog):
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
-        self.pages.addWidget(self._account_page())
-        self.pages.addWidget(self._commands_page())
-        self.pages.addWidget(self._timed_page())
-        from sprigcast.app.sap_page import SapPage
-
-        self.sap_page = SapPage(self)  # (user 2026-12-16: Sap lives only here, its own tab)
-        self.pages.addWidget(self.sap_page)
-        self.pages.addWidget(self._points_page())
-        self.pages.addWidget(self._games_page())
-        self.pages.addWidget(self._leaders_page())
-        self.pages.addWidget(self._ignore_page())
-        from sprigcast.app.unfollows_page import UnfollowsPage
-
-        self.unfollows_page = UnfollowsPage()  # (user 2026-12-17) Twitch only, private, never on stream
-        self.pages.addWidget(self.unfollows_page)
-        # Auto Mod, the biggest page, is made the first time it's opened (Dew build 14: Chat Bot took 1.1 s to open)
-        self._automod = None
-        self._automod_spot = QWidget()
-        self.pages.addWidget(self._automod_spot)
+        # (Dew, build 20: Chat Bot still held 619-756 ms opening while live) the pages that fill themselves when they
+        # show are made the first time they're opened, like Auto Mod (build 14); the rest are made now
+        made_now = {"account": self._account_page, "commands": self._commands_page, "timed": self._timed_page,
+                    "points": self._points_page, "games": self._games_page}
+        self._made: dict[str, QWidget] = {}
+        self._spots: dict[str, QWidget] = {}
+        for key, _words in PAGES:
+            if key in made_now:
+                self._made[key] = made_now[key]()
+                self.pages.addWidget(self._made[key])
+            else:
+                self._spots[key] = QWidget()
+                self.pages.addWidget(self._spots[key])
         self.body.addWidget(self.pages)
         self.tabs.group.idClicked.connect(self.show_page)
 
@@ -921,23 +915,51 @@ class ChatBotWindow(CardDialog):
 
     # Pages ------------------------------------------------------------------------------------------------
 
-    @property
-    def automod(self):
-        """The Auto Mod page, made on first use and put in its place among the pages."""
-        if self._automod is None:
+    def _page(self, key: str) -> QWidget:
+        """A page, made on first use and put in its place among the pages."""
+        page = self._made.get(key)
+        if page is None:
+            page = self._make_page(key)
+            self._made[key] = page
+            spot = self._spots.pop(key)
+            self.pages.insertWidget(self.pages.indexOf(spot), page)
+            self.pages.removeWidget(spot)
+            spot.deleteLater()
+            if key == "leaders":
+                self._name_points()
+        return page
+
+    def _make_page(self, key: str) -> QWidget:
+        if key == "sap":
+            from sprigcast.app.sap_page import SapPage
+
+            return SapPage(self)  # (user 2026-12-16: Sap lives only here, its own tab)
+        if key == "unfollows":
+            from sprigcast.app.unfollows_page import UnfollowsPage
+
+            return UnfollowsPage()  # (user 2026-12-17) Twitch only, private, never on stream
+        if key == "automod":
             from sprigcast.app.automod_page import AutoModPage
 
-            self._automod = AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
-            spot = self.pages.indexOf(self._automod_spot)
-            self.pages.insertWidget(spot, self._automod)
-            self.pages.removeWidget(self._automod_spot)
-            self._automod_spot.deleteLater()
-        return self._automod
+            return AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
+        return {"leaders": self._leaders_page, "ignore": self._ignore_page}[key]()
+
+    @property
+    def sap_page(self):
+        return self._page("sap")
+
+    @property
+    def unfollows_page(self):
+        return self._page("unfollows")
+
+    @property
+    def automod(self):
+        """The Auto Mod page, the biggest, made the first time it's opened (Dew build 14: Chat Bot took 1.1 s)."""
+        return self._page("automod")
 
     def show_page(self, index: int) -> None:
         self.tabs.group.button(index).setChecked(True)
-        if PAGES[index][0] == "automod":
-            self.automod  # noqa: B018 (made now, the first time)
+        self._page(PAGES[index][0])
         if PAGES[index][0] == "timed" and getattr(self, "_timed_due", False):
             self.fill_timed()
         self.pages.setCurrentIndex(index)
@@ -1889,12 +1911,13 @@ class ChatBotWindow(CardDialog):
 
     def _name_points(self) -> None:
         name = self.data["points"]["name"]
-        self.period.chip("points").setText(name)
-        from sprigcast.app.segmented import room_for_bold
+        if "leaders" in self._made:  # (made on first use)
+            self.period.chip("points").setText(name)
+            from sprigcast.app.segmented import room_for_bold
 
-        room_for_bold(self.period.chip("points"))
-        for label in (self.change_unit, self.cost_unit):
-            label.setText(name.lower())
+            room_for_bold(self.period.chip("points"))
+            self.change_unit.setText(name.lower())
+        self.cost_unit.setText(name.lower())
         self.cost_row.setVisible(self.data["points"]["enabled"])
 
     def _show_account(self) -> None:
@@ -2650,7 +2673,7 @@ class ChatBotWindow(CardDialog):
     def done(self, result: int) -> None:  # noqa: D401 (Qt naming)
         if self._keep_later.isActive():
             self._keep_settings()
-        if self._automod is not None and self._automod._keep_later.isActive():  # Auto Mod's last change, kept now
+        if "automod" in self._made and self.automod._keep_later.isActive():  # Auto Mod's last change, kept now
             self.automod.keep()
         self._poll.stop()
         self.code = None

@@ -83,3 +83,25 @@ def test_punishments_looks_and_wording(app):
     assert "Just Numbers" not in names and "BASIC" in names and "Glass" in names
     assert dialog.fields["exercise_bloom"].lineEdit().placeholderText() == "Stay on the bloom you're on"
     dialog.close()
+
+
+def test_a_long_list_makes_the_rows_that_show_first(app):
+    """(Dew, build 20: Punishments' settings held 557 ms opening) the rows past what shows are made just after,
+    a couple at a time; the list's text has every row all along, and Add goes after all of them."""
+    from sprigcast.app.table_editor import FIRST_ROWS, TableEditor
+    from sprigcast.store.punishments import PunishmentsSource
+
+    effects = "\n".join(f"Effect {n} | blackout | Game | 10 | 500" for n in range(8))
+    editor = TableEditor(effects, PunishmentsSource.tables["effects"])
+    assert len(editor.rows) == FIRST_ROWS and editor.text() == effects
+    for _ in range(8):
+        app.processEvents()
+    assert len(editor.rows) == 8 and editor.text() == effects
+    editor.setText(effects)
+    editor.add.click()  # before the rest are made: they're made first, the new row goes last
+    assert len(editor.rows) == 9 and editor.text() == effects
+    editor.rows[-1].boxes[0].setText("Last")
+    assert editor.text().endswith("\nLast | blackout |  | 10 | 500") or editor.text().splitlines()[-1].startswith("Last")
+    for _ in range(4):
+        app.processEvents()
+    assert len(editor.rows) == 9
