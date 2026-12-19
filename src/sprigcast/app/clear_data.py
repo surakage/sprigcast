@@ -30,6 +30,13 @@ log = logging.getLogger(__name__)
 SETTINGS_KEY = r"HKCU\Software\Slothbloom\SprigCast"
 
 
+def _documents_words() -> str:
+    """(Lichen, Ubuntu build 21) the SprigCast folder in Documents, the way this system writes a path."""
+    import sys
+
+    return "Documents\\SprigCast" if sys.platform == "win32" else "Documents/SprigCast"
+
+
 def ours(path: Path) -> bool:
     """Only folders whose own name says SprigCast are ever deleted (D:\\Videos never is, nor C:\\Users\\SprigCastFan)."""
     return "sprigcast" in Path(path).name.lower()
@@ -143,7 +150,8 @@ def ask(parent) -> tuple[bool, bool]:
                       "•  Paired devices and the Control API password\n"
                       "•  All settings, gardens, paths and plugins\n"
                       "•  Logs, looks and exports in Documents\\SprigCast\n\n"
-                      "SprigCast closes when it's done. This can't be undone."), parent, "warn", width=480)
+                      "SprigCast closes when it's done. This can't be undone.").replace(
+                          "Documents\\SprigCast", _documents_words()), parent, "warn", width=480)
     recordings = QCheckBox(tt("Also delete my recordings, clips and screenshots"))
     box.add_widget(recordings)
     go = box.add_button(tr("Delete everything"), danger=True)
