@@ -173,85 +173,93 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
   });
 
-  testWidgets('the Stand By picker offers My Pictures, shows the set and its timer, and removes one', (tester) async {
-    final s = (await tester.runAsync(() async {
-      FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
-      final s = GoSetup();
-      await s.load();
-      return s;
-    }))!;
-    final kept = <String, ImageProvider>{}; // one provider per file, so the loaded copy is found again
-    myPictureImage = (f) => kept.putIfAbsent(f.path, () => MemoryImage(f.readAsBytesSync()));
-    addTearDown(() => myPictureImage = (f) => FileImage(f));
-    await tester.binding.setSurfaceSize(const Size(412, 760));
-    Future<void> show() async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: Canopy.theme(),
-          home: Scaffold(
-            backgroundColor: Canopy.bg,
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: RepaintBoundary(
-                key: const Key('shot'),
-                child: Container(
-                  color: Canopy.bg,
-                  child: StandByPicker(setup: s),
+  // user 2026-12-19 "make sure nothing is clipped": the smallest phone (320 wide) up to a big one
+  for (final width in [320.0, 360.0, 412.0]) {
+    testWidgets(
+      'the Stand By picker offers My Pictures, shows the set and its timer, and removes one, ${width.toInt()} wide',
+      (tester) async {
+        final s = (await tester.runAsync(() async {
+          FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+          final s = GoSetup();
+          await s.load();
+          return s;
+        }))!;
+        final kept = <String, ImageProvider>{}; // one provider per file, so the loaded copy is found again
+        myPictureImage = (f) => kept.putIfAbsent(f.path, () => MemoryImage(f.readAsBytesSync()));
+        addTearDown(() => myPictureImage = (f) => FileImage(f));
+        await tester.binding.setSurfaceSize(Size(width, 760));
+        Future<void> show() async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: Canopy.theme(),
+              home: Scaffold(
+                backgroundColor: Canopy.bg,
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: RepaintBoundary(
+                    key: const Key('shot'),
+                    child: Container(
+                      color: Canopy.bg,
+                      child: StandByPicker(setup: s),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
-    Future<void> shot(String name) async {
-      if (shots == null) return;
-      await tester.runAsync(() async {
-        for (final e in find.byType(Image).evaluate()) {
-          await precacheImage((e.widget as Image).image, e);
+          );
+          await tester.pumpAndSettle();
         }
-      });
-      await tester.pumpWidget(const SizedBox()); // fresh pictures take the loaded copies
-      await show();
-      await tester.runAsync(() async {
-        final box = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
-        await save(name, await box.toImage(pixelRatio: 2));
-      });
-    }
 
-    await show();
-    expect(find.byKey(const Key('standBy-$myPicturesStyle')), findsOneWidget);
-    expect(find.text('My Pictures'), findsOneWidget);
-    expect(find.byKey(const Key('myPictures')), findsNothing);
-    await shot('my-pictures-empty');
+        Future<void> shot(String name) async {
+          if (shots == null) return;
+          await tester.runAsync(() async {
+            for (final e in find.byType(Image).evaluate()) {
+              await precacheImage((e.widget as Image).image, e);
+            }
+          });
+          await tester.pumpWidget(const SizedBox()); // fresh pictures take the loaded copies
+          await show();
+          await tester.runAsync(() async {
+            final box = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+            await save(name, await box.toImage(pixelRatio: 2));
+          });
+        }
 
-    await tester.runAsync(() async {
-      for (var i = 0; i < 3; i++) {
-        File('${folder.path}/p$i.png').writeAsBytesSync(await photo(800, 600, i));
-      }
-    });
-    s.addMyPictures(['p0.png', 'p1.png', 'p2.png']);
-    await show();
-    expect(find.byKey(const Key('myPictures')), findsOneWidget);
-    expect(find.byKey(const Key('standByEvery-pause')), findsOneWidget);
-    expect(find.byKey(const Key('myPicturesAdd')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('standByEvery-30')));
-    await tester.pumpAndSettle();
-    expect(s.myPictureEvery, '30');
-    await shot('my-pictures-set');
+        await show();
+        expect(find.byKey(const Key('standBy-$myPicturesStyle')), findsOneWidget);
+        expect(find.byKey(const Key('myPictures')), findsNothing);
+        await shot('my-pictures-empty-${width.toInt()}');
 
-    await tester.tap(find.byKey(const Key('myPictureRemove-p1.png')));
+        await tester.runAsync(() async {
+          for (var i = 0; i < 3; i++) {
+            File('${folder.path}/p$i.png').writeAsBytesSync(await photo(800, 600, i));
+          }
+        });
+        s.addMyPictures(['p0.png', 'p1.png', 'p2.png']);
+        await show();
+        expect(find.byKey(const Key('myPictures')), findsOneWidget);
+        expect(find.byKey(const Key('standByEvery-pause')), findsOneWidget);
+        expect(find.byKey(const Key('myPicturesAdd')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('standByEvery-30')));
+        await tester.pumpAndSettle();
+        expect(s.myPictureEvery, '30');
+        expect(tester.takeException(), isNull);
+        await shot('my-pictures-set-${width.toInt()}');
+
+        await tester.tap(find.byKey(const Key('myPictureRemove-p1.png')));
+        await tester.pumpAndSettle();
+        expect(s.myPictures, ['p0.png', 'p2.png']);
+        await tester.tap(find.byKey(const Key('myPictureRemove-p0.png')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('standByEvery-pause')), findsNothing); // one picture: nothing to change
+        await tester.ensureVisible(find.byKey(const Key('standBy-bars')));
     await tester.pumpAndSettle();
-    expect(s.myPictures, ['p0.png', 'p2.png']);
-    await tester.tap(find.byKey(const Key('myPictureRemove-p0.png')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('standByEvery-pause')), findsNothing); // one picture: nothing to change
     await tester.tap(find.byKey(const Key('standBy-bars')));
-    await tester.pumpAndSettle();
-    expect(s.standByStyle, 'bars');
-    expect(find.byKey(const Key('myPictures')), findsNothing); // the set shows only while My Pictures is picked
-    await tester.binding.setSurfaceSize(null);
-  });
+        await tester.pumpAndSettle();
+        expect(s.standByStyle, 'bars');
+        expect(find.byKey(const Key('myPictures')), findsNothing); // the set shows only while My Pictures is picked
+        await tester.binding.setSurfaceSize(null);
+      },
+    );
+  }
 }

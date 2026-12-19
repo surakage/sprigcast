@@ -1472,6 +1472,8 @@ class _StandByPickerState extends State<StandByPicker> {
                 for (final (i, id) in myPictureEveryChoices.indexed) ...[
                   if (i > 0) SizedBox(width: 8),
                   Expanded(
+                    // "Each Pause" gets more room, so its words stay as big as the seconds' on small phones
+                    flex: id == 'pause' ? 5 : 3,
                     child: _Tile(
                       key: Key('standByEvery-$id'),
                       on: setup.myPictureEvery == id,
@@ -1685,86 +1687,85 @@ class _MyPicturesRow extends StatelessWidget {
         style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
       ),
       SizedBox(height: 6),
-      SizedBox(
-        height: 58,
-        child: ListView(
-          key: const Key('myPictures'),
-          scrollDirection: Axis.horizontal,
-          children: [
-            for (final name in names) ...[
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Container(
-                    width: 92,
-                    height: 52,
-                    margin: EdgeInsets.only(top: 6, right: 6),
-                    decoration: BoxDecoration(
-                      color: Canopy.button,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Canopy.buttonEdge, width: 1.5),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: file(name) == null
-                        ? null
-                        : Image(
-                            image: ResizeImage(myPictureImage(file(name)!), width: 200),
-                            fit: BoxFit.cover,
-                            gaplessPlayback: true,
-                          ),
+      // a Wrap, not a sideways list: every picture and the + stay in sight on the smallest phones
+      Wrap(
+        key: const Key('myPictures'),
+        spacing: 0,
+        runSpacing: 4,
+        children: [
+          for (final name in names) ...[
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 92,
+                  height: 52,
+                  margin: EdgeInsets.only(top: 6, right: 6),
+                  decoration: BoxDecoration(
+                    color: Canopy.button,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Canopy.buttonEdge, width: 1.5),
                   ),
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    child: Semantics(
-                      button: true,
-                      label: t('Remove'),
-                      child: GestureDetector(
-                        key: Key('myPictureRemove-$name'),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          onRemove(name);
-                        },
-                        child: Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(color: Canopy.remove.fill, shape: BoxShape.circle),
-                          child: Icon(Icons.close_rounded, size: 15, color: Canopy.remove.ink),
+                  clipBehavior: Clip.antiAlias,
+                  child: file(name) == null
+                      ? null
+                      : Image(
+                          image: ResizeImage(myPictureImage(file(name)!), width: 200),
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
                         ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: Semantics(
+                    button: true,
+                    label: t('Remove'),
+                    child: GestureDetector(
+                      key: Key('myPictureRemove-$name'),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        onRemove(name);
+                      },
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(color: Canopy.remove.fill, shape: BoxShape.circle),
+                        child: Icon(Icons.close_rounded, size: 15, color: Canopy.remove.ink),
                       ),
                     ),
                   ),
-                ],
-              ),
-              SizedBox(width: 6),
-            ],
-            if (onAdd != null)
-              Semantics(
-                button: true,
-                label: t('Add Pictures'),
-                child: GestureDetector(
-                  key: const Key('myPicturesAdd'),
-                  onTap: busy
-                      ? null
-                      : () {
-                          HapticFeedback.selectionClick();
-                          onAdd!();
-                        },
-                  child: Container(
-                    width: 52,
-                    height: 52,
-                    margin: EdgeInsets.only(top: 6),
-                    decoration: BoxDecoration(
-                      color: Canopy.button,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Canopy.add, width: 1.5),
-                    ),
-                    child: Icon(Icons.add_rounded, size: 26, color: Canopy.add),
+                ),
+              ],
+            ),
+            SizedBox(width: 6),
+          ],
+          if (onAdd != null)
+            Semantics(
+              button: true,
+              label: t('Add Pictures'),
+              child: GestureDetector(
+                key: const Key('myPicturesAdd'),
+                onTap: busy
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        onAdd!();
+                      },
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  margin: EdgeInsets.only(top: 6),
+                  decoration: BoxDecoration(
+                    color: Canopy.button,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Canopy.add, width: 1.5),
                   ),
+                  child: Icon(Icons.add_rounded, size: 26, color: Canopy.add),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     ],
   );
