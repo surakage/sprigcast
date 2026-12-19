@@ -346,7 +346,7 @@ def test_a_renewal_whose_answer_was_lost_is_named_when_its_token_is_refused(twit
         t._refresh(tokens, "cid")
     assert "Twitch may have used token " + t._mark("ref1") in caplog.text
     left = json.loads(store[("SprigCast", t.TOKEN_REF)])
-    assert left["refresh_token"] == "ref1" and left["renewing"]["token"] == t._mark("ref1")
+    assert left["refresh_token"] == "ref1" and left["renewing"]["mark"] == t._mark("ref1")
 
     monkeypatch.setattr(t, "_post", lambda url, fields: {"error": {"status": 400, "message": "Invalid refresh token"}})
     with caplog.at_level("WARNING", logger=t.log.name), pytest.raises(t.TwitchAuthError, match="expired"):

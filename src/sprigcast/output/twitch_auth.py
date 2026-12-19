@@ -321,7 +321,7 @@ def _refresh(tokens: dict, cid: str) -> dict:
         log.info("twitch: renewing the sign-in (token %s, %s)", old, _how_saved(latest))
         # Noted before Twitch is asked: Twitch spends the old token on its answer, so a renewal that never saved
         # (SprigCast closed, the answer lost) shows at the next start as this note left behind
-        _note_renewal(latest, {"since": time.time(), "pid": os.getpid(), "token": old})
+        _note_renewal(latest, {"since": time.time(), "pid": os.getpid(), "mark": old})  # not "token": that is hidden
         try:
             reply = _post(
                 TOKEN_URL, {"client_id": cid, "grant_type": "refresh_token", "refresh_token": latest["refresh_token"]}
@@ -343,7 +343,8 @@ def _refresh(tokens: dict, cid: str) -> dict:
             raise TwitchAuthError("Twitch sign-in expired. Reconnect in Settings → Stream.")
         reply.setdefault("refresh_token", latest["refresh_token"])  # not every answer repeats it
         saved = _save_tokens(reply, cid, {"login": latest["login"], "user_id": latest["user_id"]}, by="a renewal")
-        log.info("twitch: sign-in renewed and saved (token %s -> %s)", old, _mark(saved["refresh_token"]))
+        new = _mark(saved["refresh_token"])  # a short hash: the token itself never reaches the log
+        log.info("twitch: sign-in renewed and saved (token %s -> %s)", old, new)
         return saved
 
 
@@ -371,7 +372,7 @@ def _unfinished(tokens: dict) -> str:
 
     when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(float(note["since"])))
     who = "this run" if note.get("pid") == os.getpid() else f"an earlier run (process {note.get('pid')})"
-    return (f"; a renewal of token {note.get('token')} started {when} in {who} and never saved its answer, so "
+    return (f"; a renewal of token {note.get('mark')} started {when} in {who} and never saved its answer, so "
             f"Twitch had already used it")
 
 
