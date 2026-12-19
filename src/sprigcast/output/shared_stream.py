@@ -277,7 +277,10 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
             sending = 0.0  # the PC stood still a moment ago: what fell behind meanwhile isn't the upload's doing
         kbps = self.autopilot.update(now, behind, sending)
         if kbps is not None:
-            why = f" ({link.name} behind {link.backlog_seconds():.2f} s)" if kbps < self._want_kbps and link else ""
+            from sprigcast.output.autopilot import why_lowered
+
+            why = (f" ({link.name} behind {link.backlog_seconds():.2f} s; {why_lowered(self, sending)})"
+                   if kbps < self._want_kbps and link else "")
             log.info("shared stream %s: auto-pilot bitrate %d kbps%s", self.label, kbps, why)
             self._want_kbps = kbps
 

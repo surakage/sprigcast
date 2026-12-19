@@ -390,3 +390,19 @@ def test_a_lost_send_link_is_logged(sending, caplog):
     sending._SERVER[0] = None
     server.stop()
     sock.close()
+
+
+def test_tiktok_counts_as_live_only_while_its_events_come(monkeypatch):
+    """(Dew, build 21) a timed message went to TikTok while only TikFinity's app was open: an open link isn't a
+    LIVE. TikTok's own events through it are; streamEnd stops it."""
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tikfinity, "STATUS", ["live"])
+    monkeypatch.setattr(tikfinity, "LAST_EVENT", [0.0])
+    r = tikfinity.TikFinityChat()
+    r.handle_text(json.dumps({"event": "config", "data": {}}))
+    assert not tikfinity.tiktok_live()  # connected, nothing from TikTok
+    r.handle_text(json.dumps({"event": "chat", "data": {"comment": "hi", "user": PERSON}}))
+    assert tikfinity.tiktok_live()
+    assert not tikfinity.tiktok_live(now=tikfinity.LAST_EVENT[0] + tikfinity.LIVE_QUIET_S)
+    r.handle_text(json.dumps({"event": "streamEnd", "data": {}}))
+    assert not tikfinity.tiktok_live()

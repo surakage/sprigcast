@@ -55,6 +55,10 @@ def has(feature: str) -> bool:
                     "camera_controls"}
     if sys.platform == "win32" or feature not in windows_only:
         return True
+    if feature == "enhanced_broadcasting" and is_mac():  # Twitch takes Macs with an Apple chip (enhanced.mac_offer)
+        from sprigcast.output import enhanced
+
+        return enhanced.mac_offer() == ""
     if feature == "virtual_camera" and is_linux():  # v4l2loopback (output/linux_camera.py)
         return True
     if feature == "camera_controls" and is_linux():  # V4L2's pan, tilt and zoom (sources/camera_control.py)

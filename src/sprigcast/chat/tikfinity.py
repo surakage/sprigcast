@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import sys
+import time
 
 from PySide6.QtCore import QObject, QSettings, QTimer, QUrl, Signal
 
@@ -71,6 +72,10 @@ def like_step() -> int:
 # there correct wording"; platform parity rule: each system shows only what works there).
 SUPPORTED = sys.platform == "win32"
 STATUS = ["off"]  # the reader's last word: "off", "connecting", "live", "waiting: ...", "offline: ..."
+# "live" above only means TikFinity's link is open (its app is running). A TikTok LIVE is going when TikTok events
+# come through it: the last one's time.monotonic() (Dew, build 21: a timed message went to TikTok with no LIVE)
+LAST_EVENT = [0.0]
+LIVE_QUIET_S = 600  # no chat, likes, gifts or viewers for this long: not live (or too quiet to talk to)
 _CHANGED: list = []  # called after the switch moves (the app reads chats again)
 
 
@@ -96,6 +101,13 @@ def set_enabled(on: bool) -> None:
 def on_changed(fn) -> None:
     if fn not in _CHANGED:
         _CHANGED.append(fn)
+
+
+def tiktok_live(now: float | None = None) -> bool:
+    """A TikTok LIVE is going now (from SprigCast, TikTok LIVE Studio or the phone): TikTok's events came through
+    TikFinity in the last LIVE_QUIET_S."""
+    now = time.monotonic() if now is None else now
+    return STATUS[0] == "live" and LAST_EVENT[0] > 0 and now - LAST_EVENT[0] < LIVE_QUIET_S
 
 
 def linked() -> bool:
@@ -345,10 +357,13 @@ class TikFinityChat(QObject):
         event = str(frame.get("event") or "")
         data = frame.get("data") if isinstance(frame.get("data"), dict) else {}
         if event == "streamEnd":
+            LAST_EVENT[0] = 0.0
             self.likes = Likes(like_step())
             self._ended = True
             self.status.emit("waiting: your TikTok LIVE ended")
             return
+        if event not in ("config", ""):
+            LAST_EVENT[0] = time.monotonic()
         if self._ended and event not in ("config", ""):
             self._ended = False  # a new LIVE: reading again
             self.status.emit("live")

@@ -141,3 +141,45 @@ def test_no_stats_no_card(window, monkeypatch):
     monkeypatch.setattr(chat_bot, "stats", lambda: {"commands": {}, "timers": {}, "never": ["hug"], "last": {}})
     window.fill_stats()
     assert window.stats_card.isHidden()
+
+
+def test_a_bloom_can_go_back_after_a_while(window, monkeypatch):
+    """(Fir 2026-12-19, 24/7 stream's !tour) Go Back After: shown for a bloom or card only, 0 keeps it."""
+    window.pick("lurk")
+    assert window.go_back_box.isHidden()
+    monkeypatch.setattr(window, "ask_target", lambda kind: "Just Chatting")
+    index = window.action.findData("bloom")
+    window.action.setCurrentIndex(index)
+    window._action_picked(index)
+    assert not window.go_back_box.isHidden()
+    window.go_back.setValue(45)
+    window._apply_command()
+    also = _saved("lurk")["also"][0]
+    assert also["back_s"] == 45 and also["cooldown_s"] >= 45
+    window.pick("hug")
+    window.pick("lurk")
+    assert window.go_back.value() == 45
+    index = window.action.findData("timeout")
+    window.action.setCurrentIndex(index)
+    window._action_picked(index)
+    assert window.go_back_box.isHidden()
+    window._apply_command()
+    assert "back_s" not in _saved("lurk")["also"][0]
+
+
+def test_a_filter_is_picked_by_its_leaf_then_its_name(window, monkeypatch):
+    """(Fir PR 2091) Also Does: Turn On a Filter, "<source> / <filter>", with Go Back After."""
+    s = SimpleNamespace
+    window.parent().collection.sources.append(s(name="Cam", kind="camera", filters=[s(name="Prism")],
+                                                canvas_filters={"v": [s(name="Blur")]}))
+    assert window.target_names("filter") == ["Cam / Blur", "Cam / Prism"]
+    window.pick("lurk")
+    monkeypatch.setattr(window, "ask_target", lambda kind: "Cam / Prism")
+    index = window.action.findData("filter")
+    window.action.setCurrentIndex(index)
+    window._action_picked(index)
+    assert window.action.itemText(index) == "Turn On Cam / Prism" and not window.go_back_box.isHidden()
+    window.go_back.setValue(20)
+    window._apply_command()
+    also = _saved("lurk")["also"][0]
+    assert also["kind"] == "filter" and also["target"] == "Cam / Prism" and also["back_s"] == 20
