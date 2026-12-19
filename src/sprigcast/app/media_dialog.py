@@ -497,11 +497,15 @@ class MediaDialog(CardDialog):
             button.setAutoDefault(False)
             tools.addWidget(button)
         tools.addStretch(1)
+        box.addLayout(tools)
+        # Shuffle as a switch row of its own, name left and switch right, like Loop the List
+        shuffle_row = QHBoxLayout()
+        shuffle_row.setSpacing(14)
         self.shuffle = self._switch("shuffle", bool(s.get("shuffle")))
         self.shuffle_name = _name(tt("Shuffle"))
-        tools.addWidget(self.shuffle_name)
-        tools.addWidget(self.shuffle)
-        box.addLayout(tools)
+        shuffle_row.addWidget(self.shuffle_name, 1)
+        shuffle_row.addWidget(self.shuffle)
+        box.addLayout(shuffle_row)
         self.playlist_add.clicked.connect(self._add_files)
         self.playlist_remove.clicked.connect(self._remove_files)
         self.playlist_list.model().rowsMoved.connect(self._fit_playlist)
@@ -562,11 +566,19 @@ class MediaDialog(CardDialog):
         self.shuffle_name.setVisible(several)
         self.playlist_remove.setEnabled(count > 0)
         playing = self.path.text().strip()
-        for i in range(count):  # the file playing now in bold
+        from pathlib import Path
+
+        from PySide6.QtGui import QColor
+
+        for i in range(count):  # the file playing now: bold and green, with a play mark
             item = self.playlist_list.item(i)
+            now = item.data(Qt.ItemDataRole.UserRole) == playing and several
             font = item.font()
-            font.setBold(item.data(Qt.ItemDataRole.UserRole) == playing and several)
+            font.setBold(now)
             item.setFont(font)
+            name = Path(str(item.data(Qt.ItemDataRole.UserRole))).name
+            item.setText(f"\u25B6  {name}" if now else name)
+            item.setForeground(QColor(theme.ACCENT) if now else QColor(theme.TEXT_BRIGHT))
         if "loop" in getattr(self, "rows", {}):
             self.rows["loop"][0].setText(tt("Loop the List") if several else tt("Loop"))
 
