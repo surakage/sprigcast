@@ -13,7 +13,7 @@ It does three things:
 
 - **AI Replies:** answers people who talk to your bot, like "@sproutbot what game is this?".
 - **Chat Summary:** sums up what chat said in the last 10, 30 or 60 minutes, just for you. An optional `!recap` lets viewers who just came in ask what's going on.
-- **Chat Memory:** learns short notes from your chat, such as running jokes, what your regulars like and facts about your stream, so replies feel like they know your community.
+- **Chat Memory:** learns short notes from your chat, such as running jokes, what your regulars like and facts about your stream, so replies feel like they know your community. Only the bot writes them; you can back them up or clear them.
 
 ## Can my computer run it?
 
@@ -21,8 +21,6 @@ SprigCast checks when it opens. If this computer can't run a model next to your 
 
 - a graphics card (NVIDIA GeForce or RTX, AMD Radeon RX, Intel Arc) or a Mac with an Apple chip, or
 - a newer processor with 8 or more threads and 16 GB of memory. The model then runs on the processor, so keep to the smallest model.
-
-On a computer that can't, you can still run the model on another computer at home that can.
 
 ## What it answers
 
@@ -46,8 +44,8 @@ Summaries can miss a joke or get something wrong, so read them as a quick guide.
 
 While AI is on, the model reads the newest chat every 150 lines or so and keeps up to 5 short notes worth remembering. Notes about one viewer are only used when that viewer talks to the bot.
 
-- You can read every note in **Tools → AI → Memory**, change one (it then becomes yours and is always kept), add your own, or forget one or all of them.
-- It keeps up to 100 learned notes. When it's full, the oldest learned notes go first.
+- The memory is locked: only the bot writes notes. In **Tools → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**.
+- Notes are kept one per line in a small text file (`chat-ai-memory.jsonl`). Each new note is added to the end of it. Once the file passes about 5 MB (about 30,000 notes), the oldest notes go.
 - It never keeps things that look private, like e-mail addresses, phone numbers, where someone lives, their age or their health.
 - Turn **Learn From Chat** off to stop new notes. The ones you have are still used.
 
@@ -71,7 +69,7 @@ It can, so here is what to expect.
 - **While it answers**, the model uses a lot of the computer for a few seconds. On a PC or Mac with a recent graphics card, or an Apple Silicon Mac, Ollama uses the graphics chip, and a 1B model answers in about a second with little effect on the stream.
 - **On older computers without a strong graphics chip**, including Intel Macs, the model runs on the processor. Each answer can take 3 to 10 seconds of heavy processor use. If you stream with the processor's own encoder (x264), that can drop frames while it thinks. Use your graphics card's encoder (NVENC, AMF, Quick Sync or VideoToolbox), pick `qwen2.5:0.5b`, and keep the cooldown long.
 - **Memory:** the model takes about its download size in memory while loaded. Ollama lets it go after a few idle minutes.
-- **Best option on an older PC:** run the model on another computer at home and put that computer's address in step 3. Your streaming PC then does no AI work at all.
+- **A runner on another computer at home** works too: put that computer's address in step 3, and your streaming computer does no AI work at all. Tools → AI still needs this computer to pass the check above.
 
 SprigCast's own work is tiny: one short request per answer, on a helper thread, so the window never waits for it.
 
