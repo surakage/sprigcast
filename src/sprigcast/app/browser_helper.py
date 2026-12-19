@@ -227,6 +227,10 @@ class RemoteHost:
                 from sprigcast.app import cef_pages
 
                 command = cef_pages.command(self.cef, self.card)
+                if self.starts == 0:  # the last run's, before this run's first helper starts it again
+                    cef_pages.keep_log("chromium-previous.log")
+                elif getattr(self, "_last_code", 0) not in (0, None):  # the one that just stopped
+                    cef_pages.keep_log("chromium-stopped.log")
                 if self._quick_ends >= SANDBOX_OFF_AFTER:  # (a test's stand-in command is left as it is)
                     if not self._sandbox_off:
                         log.warning("page helper: it stopped at start %d times in a row; starting it without "
@@ -268,8 +272,8 @@ class RemoteHost:
             self._send({"op": "local_ips", "urls": [guest.SERVER]})
             took = (time.perf_counter() - began) * 1000
             if took >= START_SLOW_MS:  # Dew b16: garden-switch holds came while the helper was starting again
-                log.info("browser helper: starting it took %.0f ms on the %s thread", took,
-                         "window" if threading.current_thread() is threading.main_thread() else "a helper")
+                log.info("browser helper: starting it took %.0f ms on %s thread", took,
+                         "the window" if threading.current_thread() is threading.main_thread() else "a helper")
             return True
 
     def _send(self, message: dict) -> None:
@@ -324,6 +328,7 @@ class RemoteHost:
         except (EOFError, OSError, ValueError):
             pass
         proc.wait()
+        self._last_code = proc.returncode
         for pipe in (proc.stdout, proc.stdin):
             try:
                 pipe.close()

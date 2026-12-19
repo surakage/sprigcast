@@ -67,6 +67,17 @@ def cache_folder() -> str:
     return str(Path(base) / "Slothbloom" / "SprigCast" / "pages")
 
 
+def keep_log(as_name: str) -> None:
+    """Chromium's log (errors only) starts empty at every helper start: the last one is kept as `as_name` beside it
+    (Dew, build 19: the page errors of a stream were gone after the restart of an update)."""
+    log_file = Path(cache_folder()) / "chromium.log"
+    try:
+        if log_file.is_file() and log_file.stat().st_size:
+            os.replace(log_file, log_file.with_name(as_name))
+    except OSError:
+        pass  # in use or gone: the new run's log starts as before
+
+
 def command(path: Path, card: tuple[int, int] | None = None) -> list[str]:
     """SprigCastPages' start line. Chromium flags SprigCast sets for every page ride along (the program adds the
     autoplay, page process and memory ones itself)."""

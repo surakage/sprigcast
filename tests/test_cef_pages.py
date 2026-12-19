@@ -240,3 +240,17 @@ def test_a_web_panel_on_cef_opens_its_page_in_the_program_and_closes_it_with_the
         assert ("close", page) in calls
     finally:
         browser.set_host(None)
+
+
+def test_chromiums_log_of_the_last_run_is_kept(monkeypatch, tmp_path):
+    """Dew, build 19: chromium.log starts empty at every helper start, so a stream's page errors were gone after the
+    restart of an update; the last one is kept beside it."""
+    from sprigcast.app import cef_pages
+
+    monkeypatch.setattr(cef_pages, "cache_folder", lambda: str(tmp_path))
+    cef_pages.keep_log("chromium-previous.log")  # none yet: nothing happens
+    assert not (tmp_path / "chromium-previous.log").exists()
+    (tmp_path / "chromium.log").write_text("[ERROR] the stream's page\n")
+    cef_pages.keep_log("chromium-previous.log")
+    assert (tmp_path / "chromium-previous.log").read_text() == "[ERROR] the stream's page\n"
+    assert not (tmp_path / "chromium.log").exists()
