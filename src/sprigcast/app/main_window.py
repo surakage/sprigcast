@@ -3426,6 +3426,7 @@ class MainWindow(QMainWindow):
         self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
         self.live_side.sound.on_rename = self._rename_sound
         self.live_side.sound.on_apps = self._change_sound_source
+        self.live_side.sound.file_parts_for = self._sound_file_parts
         self.live_side.sound.devices = self._sound_devices
         self.live_side.sound.on_device = self._set_sound_device
         self.live_side.on_health = lambda: self._open_health()
@@ -7972,15 +7973,52 @@ class MainWindow(QMainWindow):
         if config is None or getattr(self, "_sound_pop", None) is not None:
             return
         self._open_build_sound(source_id)
+        parts, on_file = self._sound_file_parts(source_id) or (None, None)
         self._sound_pop = SoundPop(self._sound_item(config), self._build_tune_changed,
                                    lambda sid: self._open_filters(sid, "audio"), self._rename_sound, self,
                                    self._change_sound_source, on_blooms=self._plays_in_popup,
                                    devices=self._sound_devices, on_device=self._set_sound_device,
-                                   plays_in=lambda: self._sound_plays_in(source_id))
+                                   plays_in=lambda: self._sound_plays_in(source_id), file_parts=parts,
+                                   on_file=on_file)
         try:
             modal(self._sound_pop)
         finally:
             self._sound_pop = None
+        self._refresh_audio_soon()
+
+    def _is_sound_file(self, config) -> bool:
+        """A media leaf that is a sound file (picked as one, or its file is one)."""
+        if config is None or config.kind != "media":
+            return False
+        path = str(config.settings.get("path", "") or "")
+        return is_sound_file(path) if path else config.settings.get("only") == "sound"
+
+    def _sound_file_parts(self, source_id: str):
+        """A sound file's File & Playback parts for its one settings window (user 2026-12-19: "it should not have
+        two separate settings, combine both settings"), and what keeps their changes; None for other sounds."""
+        config = self.collection.source(source_id)
+        if not self._is_sound_file(config):
+            return None
+        from sprigcast.app.media_dialog import MediaDialog
+
+        parts = MediaDialog(config.name, config.settings, self, only="sound", hotkey=self._media_key(config.id),
+                            sound_blooms=self._sound_bloom_choices(),
+                            on_media=lambda what, sid=config.id: self.media_control(sid, what))
+        return parts, self._keep_sound_file
+
+    def _keep_sound_file(self, source_id: str, changes: dict, parts) -> None:
+        """A change on a sound file's File & Playback tab, kept as it's made."""
+        config = self.collection.source(source_id)
+        if config is None:
+            return
+        if changes:
+            old_stem = Path(str(config.settings.get("path", "") or "")).stem
+            config.settings = {**config.settings, **changes}
+            new_stem = Path(str(config.settings.get("path", "") or "")).stem
+            if new_stem and config.name in (old_stem, old_stem.replace("_", " ")):  # named after its file: follows it
+                config.name = new_stem.replace("_", " ")
+        self._keep_media_key(config.id, parts)
+        self._changed()
         self._refresh_audio_soon()
 
     def _warm_mac_sound_list(self) -> None:
@@ -9314,12 +9352,17 @@ class MainWindow(QMainWindow):
             self._changed()
             self._say(tr("{name} is in Sound. Right-click it to play.", name=repr(config.name)))
         elif is_sound_file(path):
-            # Sound's + Audio File (user 2026-12-16: "added an audio file but it does not play"): it went into Sound
-            # alone and waited for a right-click Play. Now it's a leaf of the bloom in view, like + Add's Audio File:
-            # it plays while that bloom is on air.
-            config.settings["only"] = "sound"
-            self._add_item(config)
-            bloom = self._scene()
+            # Sound's + Audio File (user 2026-12-16: "added an audio file but it does not play") plays while the
+            # bloom in view is on air. (user 2026-12-19 "make sure when you add audio file it does not create a leaf
+            # in the leaves area") it's in Sound only, with that bloom as its Plays In: the engine plays a sound
+            # file with blooms picked while one of them is on air, placed or not.
+            # The bloom in view: the Build canvas's, not a sprig open in it (Plays In lists blooms)
+            bloom_id = self.collection.bloom_key(self.collection.active_scenes.get(self.build_canvas)
+                                                 or self.selected_scene_id)
+            bloom = next((b for b in self.collection.scenes if b.id == bloom_id), None)
+            config.settings.update(only="sound", plays="bloom", blooms=[bloom_id] if bloom_id else [])
+            self.collection.sources.append(config)
+            self._changed()
             self._say(tr("{name} plays while {bloom} is on air.", name=repr(config.name),
                          bloom=repr(bloom.name) if bloom is not None else tr("its bloom")))
         else:
@@ -10380,6 +10423,9 @@ class MainWindow(QMainWindow):
                 self._open_part_item()
                 return False
             config = inner
+        if self._is_sound_file(config):  # (user 2026-12-19) a sound file has one settings window: its Sound one
+            self._open_sound_pop(config.id)
+            return False
         blank = config.settings.get("blank") and next((k for k, v in BLANK_NAMES.items() if config.name == k), None)
         before = dict(config.settings)
         if config.kind == "app_audio":

@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 
 from PySide6.QtCore import QPoint, QSize, Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -182,11 +183,16 @@ class SoundPop(CardDialog):
                  on_apps: Callable[[str], None] | None = None,
                  on_blooms: Callable[[str], None] | None = None, plays_in: Callable[[], str] | None = None,
                  devices: Callable[[str], tuple[list[str], list[str]] | None] | None = None,
-                 on_device: Callable[[str, str], None] | None = None):
+                 on_device: Callable[[str, str], None] | None = None, file_parts=None,
+                 on_file: Callable[[str, dict, object], None] | None = None):
         """on_blooms and plays_in (Build): the blooms the sound plays in, shown under its source with Change
         (mockup 41); on_blooms opens the Blooms picker, then plays_in() gives the words to show again.
         devices and on_device: a mic's or desktop sound's Source is a drop-down of its devices, in place of
-        its name and Change (devices(sound id) lists them; on_device(sound id, device) switches it)."""
+        its name and Change (devices(sound id) lists them; on_device(sound id, device) switches it).
+        file_parts and on_file: a sound file's own settings (a MediaDialog: File, Playlist, Now Playing, Playback)
+        on a tab of their own beside Sound, so a sound file has one settings window (user 2026-12-19: "it should
+        not have two separate settings, combine both settings"); on_file(sound id, changes, file_parts) keeps
+        each change as it's made."""
         from sprigcast.app.between_blooms import _room
 
         super().__init__(sound.name, parent, width=min(WIDTH, _room(parent)))
@@ -241,7 +247,12 @@ class SoundPop(CardDialog):
         right.setSpacing(16)
         columns.addLayout(left, 1)
         columns.addLayout(right, 1)
-        self.body.addLayout(columns)
+        self.file_parts, self.on_file = file_parts, on_file
+        self.pages = None
+        if file_parts is not None:
+            self._file_tabs(file_parts, columns)
+        else:
+            self.body.addLayout(columns)
 
         # Source (user 2026-12-02: one plain word): the device, app or file, and Change (only when there is one)
         self.where, box = self._box(left, "Source")
@@ -455,6 +466,83 @@ class SoundPop(CardDialog):
         self.body.addLayout(foot)
         self.show_sound(sound)
 
+    # A sound file: File & Playback | Sound, one window (user 2026-12-19) ---------------------------------------
+
+    def _file_tabs(self, parts, columns: QHBoxLayout) -> None:
+        """Two tabs under the name: File & Playback (its file and playlist, Now Playing, when it plays) and Sound
+        (volume, who hears it, filters), each in two columns, so the window is never one long sheet."""
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QStackedWidget
+
+        from sprigcast.app.media_dialog import Choice
+
+        self.page_pick = Choice((("file", "File & Playback"), ("sound", "Sound")), "file", pill=True)
+        # (a lone "&" on a button marks its key letter: "&&" shows one)
+        self.page_pick.chip("file").setText(tt("File & Playback").replace("&", "&&"))
+        self.page_pick.setStyleSheet(monitor_pick().replace("QFrame#segmented", "#segmented"))
+        self.page_pick.setFixedHeight(40)
+        for key, icon in (("file", "pack:note"), ("sound", "pack:mixer")):
+            chip = self.page_pick.chip(key)
+            both_looks = QIcon()  # light on the dark side, dark on the silver picked one
+            for state, colour in ((QIcon.State.Off, theme.TEXT_BRIGHT), (QIcon.State.On, theme.PICK_TEXT)):
+                both_looks.addPixmap(icons.icon(icon, colour, 16).pixmap(16, 16), QIcon.Mode.Normal, state)
+            chip.setIcon(both_looks)
+            chip.setIconSize(QSize(16, 16))
+        self.body.addWidget(self.page_pick)
+        self.pages = QStackedWidget()
+        self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
+        file_page = QWidget()
+        file_page.setStyleSheet("background: transparent;")
+        both = QHBoxLayout(file_page)
+        both.setContentsMargins(0, 0, 0, 0)
+        both.setSpacing(16)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        left.setSpacing(16)
+        right.setSpacing(16)
+        # The file, its playlist and Now Playing on the left, when it plays on the right: about as tall, so the
+        # window stays short enough for a 768-high screen
+        for column, sections in ((left, (parts.file_section, parts.playlist_box, parts.now_section)),
+                                 (right, (parts.play_section,))):
+            for section in sections:
+                if section is not None:
+                    column.addWidget(section)
+            column.addStretch(1)
+        both.addLayout(left, 1)
+        both.addLayout(right, 1)
+        self.pages.addWidget(file_page)
+        sound_page = QWidget()
+        sound_page.setStyleSheet("background: transparent;")
+        columns.setContentsMargins(0, 0, 0, 0)
+        sound_page.setLayout(columns)
+        self.pages.addWidget(sound_page)
+        self.body.addWidget(self.pages)
+        for i, key in enumerate(("file", "sound")):
+            self.page_pick.chip(key).clicked.connect(lambda _=False, at=i: self.pages.setCurrentIndex(at))
+        parts.hide()  # the card itself stays behind, out of sight: its sections are here now
+        self._file_seen = self._file_values()
+        self._file_watch = QTimer(self)  # each change kept as it's made, like every other part of this window
+        self._file_watch.setInterval(400)
+        self._file_watch.timeout.connect(self._keep_file)
+        self._file_watch.start()
+        self.finished.connect(lambda _r: self._keep_file())
+
+    def _file_values(self) -> dict:
+        """The file tab's settings now. Volume, Mute and Monitor are this window's Sound tab's (said at once)."""
+        values = {k: v for k, v in self.file_parts.values().items() if k not in ("volume_db", "muted", "monitor")}
+        values["\0key"] = self.file_parts.key_combo()
+        return values
+
+    def _keep_file(self) -> None:
+        if self.file_parts is None or self.on_file is None:
+            return
+        now = self._file_values()
+        changes = {k: v for k, v in now.items() if self._file_seen.get(k) != v}
+        if not changes:
+            return
+        self._file_seen = now
+        changes.pop("\0key", None)
+        self.on_file(self.sound.id, changes, self.file_parts)
+
     def _box(self, column: QVBoxLayout, title: str):
         frame, box = card.section("", spacing=12)
         box.setContentsMargins(20, 16, 20, 18)
@@ -532,7 +620,8 @@ class SoundPop(CardDialog):
         """Show `sound` (again, after a change from elsewhere: the card's own mute, a rename)."""
         self.sound = sound
         self.tune.show_sound(sound)
-        self.where.setVisible(sound.apps is not None)
+        # a sound file's file is on its File & Playback tab
+        self.where.setVisible(sound.apps is not None and getattr(self, "file_parts", None) is None)
         drop = self.device is not None and sound.device is not None  # a mic or desktop sound: its devices
         if self.device is not None:
             self.device.setVisible(drop)

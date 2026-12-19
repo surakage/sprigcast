@@ -163,11 +163,13 @@ class MediaDialog(CardDialog):
         row.addWidget(self.file_tile, 1)
         box.addLayout(row)
         self.body.addWidget(where)
+        self.file_section = where  # (a sound file's one settings window, SoundPop, takes its sections)
         self.playlist_box = None
         if self.only == "sound" or (self.only is None and is_sound_file(str(s.get("path", "") or ""))):
             self._add_playlist(s)
         self.on_media = on_media
         self.now = None
+        self.now_section = None
         if on_media is not None and (self.only == "sound" or (self.only is None
                                                              and is_sound_file(str(s.get("path", "") or "")))):
             self._add_now_playing()
@@ -274,6 +276,7 @@ class MediaDialog(CardDialog):
             self.rows[key] = (label, widget)
             self.row_boxes[key] = holder
         self.body.addWidget(play)
+        self.play_section = play
         if self.playlist_box is not None:
             # A playlist keeps its own loop (loop_list): the file itself never loops, the list does.
             if self.loop_list is not None:
@@ -405,6 +408,7 @@ class MediaDialog(CardDialog):
         line.addWidget(self.now, 1)
         box.addLayout(line)
         self.body.addWidget(now)
+        self.now_section = now
         self._play_icon = None
         self._media("info")
         self._media_timer = QTimer(self)  # where it's got, twice a second while the settings are open

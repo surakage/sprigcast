@@ -284,6 +284,8 @@ class SoundCard(QWidget):
         self.on_settings: Callable[[], None] | None = None  # opens Settings → Audio → Sounds
         self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
         self.on_apps: Callable[[str], None] | None = None  # changes where a sound comes from (Source → Change)
+        # a sound file's own settings for its one window (main_window._sound_file_parts): (parts, on_file) or None
+        self.file_parts_for: Callable[[str], tuple | None] | None = None
         # a mic's or desktop sound's Source drop-down: its devices (names, labels), and the one picked
         self.devices: Callable[[str], tuple[list[str], list[str]] | None] | None = None
         self.on_device: Callable[[str, str], None] | None = None
@@ -892,9 +894,10 @@ class SoundCard(QWidget):
         sound = self.sounds[sound_id]
         # (Dew, build 16) a freeze opening a sound's settings couldn't say which sound: name it in the log
         logging.getLogger(__name__).info("sound settings: opening %s (%s, %s)", sound_id, sound.name, sound.group)
+        parts, on_file = (self.file_parts_for(sound_id) if self.file_parts_for is not None else None) or (None, None)
         self.pop = SoundPop(self.sounds[sound_id], self._tune_changed, lambda sid: self.on_filters(sid),
                             self.on_rename, self.window(), self.on_apps,
-                            devices=self.devices, on_device=self.on_device)
+                            devices=self.devices, on_device=self.on_device, file_parts=parts, on_file=on_file)
         try:
             modal(self.pop)
         finally:

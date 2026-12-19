@@ -285,10 +285,12 @@ def test_main_window_adds_and_controls_media(tmp_path, monkeypatch):
         video, sound = [s for s in col.sources if s.kind == "media"]
         assert video.name == "intro clip" and sound.name == "ding"
         assert any(i.source == video.id for i in w._scene().items)  # the video is placed in the bloom
-        # (user 2026-12-16 "added an audio file but it does not play") the sound file is a leaf of the bloom in view
-        # (in its sprig), so it plays while that bloom is on air; its strip is in Sound
+        # (user 2026-12-16 "added an audio file but it does not play") the sound file plays while the bloom in view
+        # is on air; (user 2026-12-19 "it does not create a leaf in the leaves area") it's in Sound only, with that
+        # bloom as its Plays In
         bloom = col.scene(col.active_scenes[col.canvases[0].id])
-        assert sound.id in col.placed_under([bloom.id]) and sound.settings.get("only") == "sound"
+        assert sound.id not in col.placed_under([s.id for s in col.scenes]) and sound.settings.get("only") == "sound"
+        assert sound.settings.get("plays") == "bloom" and sound.settings.get("blooms") == [col.bloom_key(bloom.id)]
         assert w._has_sound(video) and w._has_sound(sound)
         # The Sound strips catch up on the next turns (doing it in the click held the window ~0.3 s on the PC)
         assert sound.id not in w.sound_strips.strips

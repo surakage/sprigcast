@@ -155,8 +155,10 @@ class FileTile(QFrame):
             p.fillRect(0, 0, w, h, grad)
             from sprigcast.app import icons
 
-            icons.paint_icon(p, QRectF(w / 2 - 9, h / 2 - 9, 18, 18), "picture" if self.kind == "image" else "film",
-                             "#ffffff")
+            from sprigcast.sources.media import is_sound_file
+
+            mark = "picture" if self.kind == "image" else "note" if path and is_sound_file(path) else "film"
+            icons.paint_icon(p, QRectF(w / 2 - 9, h / 2 - 9, 18, 18), mark, "#ffffff")
         p.end()
         self.thumb.setPixmap(pix)
 
