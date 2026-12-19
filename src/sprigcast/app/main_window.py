@@ -1746,7 +1746,9 @@ class MainWindow(QMainWindow):
         The device lists are read when their submenu opens, so opening + Add stays instant."""
         menu = self.add_source_menu
         self._add_filled_at = time.monotonic()
-        menu.clear()
+        from sprigcast.app.menu_look import clear_all
+
+        clear_all(menu)  # its old submenus too (13 more stayed alive on every press: Mike's E2 PC, build 19)
         if systems.is_mac():  # screens listed on a worker now, not when the Display capture card opens (row 189)
             from sprigcast.sources import mac_screen
 
