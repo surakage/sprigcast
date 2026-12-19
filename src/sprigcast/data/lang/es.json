@@ -1,4 +1,5 @@
 {
+  "{place} refused the last one: {why}": "{place} rechazó el último: {why}",
  "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Make the bot a Kick moderator to keep it.": "Kick no deja que un bot que no es moderador publique enlaces, así que Kick recibe esto sin el enlace. Haz moderador al bot en Kick para mantenerlo.",
  "Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the link. Add Kick wording, or make the bot a Kick moderator.": "Kick no deja que un bot que no es moderador publique enlaces, así que Kick recibe esto sin el enlace. Escribe un texto para Kick o haz moderador al bot en Kick.",
  "Paused clips save memory and graphics work. They come back when you go live or record.": "Los clips en pausa ahorran memoria y trabajo gráfico. Vuelven cuando sales en vivo o grabas.",
