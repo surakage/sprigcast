@@ -24,7 +24,7 @@ def test_a_play_or_pause_key_runs_its_job():
     done = []
     source = SimpleNamespace(play=lambda: done.append("play"), pause=lambda: done.append("pause"), info=lambda: {},
                              toggle=None, restart=None, stop_playing=None)
-    window = SimpleNamespace(media_source=lambda _id: source, control=None)
+    window = SimpleNamespace(media_source=lambda _id: source, control=None, _with_track=lambda _id, info: info)
     for what in ("play", "pause"):
         MainWindow.media_control(window, "m1", what)
     assert done == ["play", "pause"]

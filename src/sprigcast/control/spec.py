@@ -414,7 +414,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      ("loop", "boolean", "loops"),
                      ("state", "string", "playing, paused, stopped, ended, or unloaded (its bloom hasn't been on "
                       "screen yet)"), ("position", "number", "seconds in (when loaded)"),
-                     ("duration", "number", "seconds long (when loaded)"), ("video", "boolean", "has pictures")],
+                     ("duration", "number", "seconds long (when loaded)"), ("video", "boolean", "has pictures"),
+                     ("playlist", "array", "a sound file's playlist: its files in order (only when it has one)"),
+                     ("shuffle", "boolean", "the playlist plays in a mixed order (only with a playlist)"),
+                     ("track", "string", "the playlist's file now, as \"Name (2 of 5)\" (loaded, with a playlist)"),
+                     ("tracks", "number", "how many files the playlist has (loaded, with a playlist)")],
     "paths.list": [("path", "string", "the one in use"), ("paths", "array", "every path's name")],
     "places.list": [("places", "array", "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, "
                      "fps}, plus enhanced and bandwidth_test where the service has them")],

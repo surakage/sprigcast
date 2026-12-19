@@ -399,10 +399,13 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | --- | --- | --- |
 | `media.list` | Every video and sound file, with what it's doing (playing, paused, stopped, ended). | none |
 | `media.loop` | Loop it or not (no on: toggle). | `media`: name or id, `on` (optional): true or false |
+| `media.next` | A playlist's next file (a single file: nothing). | `media`: name or id |
 | `media.pause` | Pause where it is. | `media`: name or id |
 | `media.play` | Play (from the start if it ended or was stopped). | `media`: name or id |
+| `media.previous` | A playlist's file before, or this one from the start when it's a few seconds in. | `media`: name or id |
 | `media.restart` | Play from the start. | `media`: name or id |
 | `media.seek` | Jump to a time. | `media`: name or id, `seconds` (optional): time from the start, `change` (optional): seconds to move (negative: back) |
+| `media.shuffle` | Play a playlist in a mixed order or as listed (no on: toggle). | `media`: name or id, `on` (optional): true or false |
 | `media.status` | What a video or sound file is doing, where it is and how long it is. | `media`: name or id |
 | `media.stop` | Stop and show nothing (play starts from the beginning). | `media`: name or id |
 | `media.toggle` | Pause if playing, else play. | `media`: name or id |
