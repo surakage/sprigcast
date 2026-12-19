@@ -654,6 +654,26 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordbloom.shuffle` | Word Bloom | Shuffle the petals. | |
 | `wordbloom.pause` | Word Bloom | Pause the game (the card waits). | |
 | `wordbloom.resume` | Word Bloom | Carry on after a pause. | |
+| `tiervote.get` | Tier Vote | `{"state", "topic", "tiers", "item", "votes", "secondsLeft", "month"}`. | |
+| `tiervote.start` | Tier Vote | The next list now. | |
+| `tiervote.next` | Tier Vote | Place this item now. | |
+| `tiervote.stop` | Tier Vote | Stop (the card waits). | |
+| `picturepeek.get` | Picture Peek | `{"state", "secondsLeft", "name", "winner", "month"}`. | |
+| `picturepeek.next` | Picture Peek | The next picture now. | |
+| `picturepeek.reveal` | Picture Peek | Show the answer now. | |
+| `picturepeek.stop` | Picture Peek | Stop (the card waits). | |
+| `letterrace.get` | Letter Race | `{"state", "letter", "category", "answers", "secondsLeft", "month"}`. | |
+| `letterrace.next` | Letter Race | Score this round now and start the next. | |
+| `letterrace.stop` | Letter Race | Stop (the card waits). | |
+| `pondcast.get` | Pond Cast | `{"paused", "waiting", "casting", "caught", "month"}`. | |
+| `pondcast.skip` | Pond Cast | End the cast on the pond now. | |
+| `pondcast.clear` | Pond Cast | Empty the line of waiting casts. | |
+| `pondcast.pause` | Pond Cast | Pause the pond. | |
+| `pondcast.resume` | Pond Cast | Carry on after a pause. | |
+| `seedrace.get` | Seed Race | `{"state", "racers", "winner", "month"}`. | |
+| `seedrace.open` | Seed Race | Open joining now. | |
+| `seedrace.go` | Seed Race | Close joining and start the race now. | |
+| `seedrace.stop` | Seed Race | Stop (entries are given back). | |
 | `pin.set` | Pinned message | Pin words on stream. | `text`, `user` (optional) |
 | `pin.clear` | Pinned message | Take the pinned message down. | |
 | `pin.get` | Pinned message | `{"text", "user"}` (null when nothing is pinned). | |

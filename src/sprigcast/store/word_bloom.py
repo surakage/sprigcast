@@ -31,8 +31,11 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import logging
+import json
 import math
+import threading
 import time
+import urllib.request
 from typing import Any
 
 import numpy as np
@@ -46,7 +49,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 1, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 2, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -136,6 +139,7 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
     BOOK.add_round(result["scores"], result["number"], time.time())
     BOOK.level = GAME.number
     BOOK.save()
+    _send_global(result, settings)
     if settings.get("say_levels", True):
         stars = result["stars"]
         said = (f"passed with {stars} star{'s' if stars != 1 else ''}" if stars else
@@ -143,6 +147,44 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
         top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
         _say(community.words(str(settings.get("done_words") or DONE_WORDS), level=result["number"], result=said,
                              top=f"Top: {top}." if top else "", word=result["root"].upper()), settings)
+
+
+HIDE_EVERY_S = 6.0  # the board takes 10 calls a minute from one place, rounds included
+GLOBAL_URL = "https://wordbloom.slothbloom.com/wordbloom"
+
+
+def _global_post(path: str, body: dict) -> None:
+    """One call to the global board on its own thread: no retries (the board asks for none), errors only logged."""
+    def send() -> None:
+        try:
+            request = urllib.request.Request(f"{GLOBAL_URL}/{path}", data=json.dumps(body).encode(), method="POST",
+                                             headers={"content-type": "application/json", "user-agent": "SprigCast"})
+            with urllib.request.urlopen(request, timeout=10) as response:  # our own https address
+                answer = json.loads(response.read() or b"{}")
+            if not answer.get("ok"):
+                log.info("word bloom: global board skipped the %s (%s)", path, answer.get("error", "no reason"))
+        except Exception as exc:  # noqa: BLE001 (offline, 429, not deployed yet: the game goes on)
+            log.info("word bloom: global board %s not sent (%s)", path, exc)
+
+    threading.Thread(target=send, name="word-bloom-global", daemon=True).start()
+
+
+def _channel() -> str:
+    try:
+        from sprigcast import chat_bot
+
+        owners = chat_bot.owners()
+    except Exception:  # noqa: BLE001
+        return ""
+    return next((owners[p] for p in ("twitch", "youtube", "kick") if owners.get(p)), "")
+
+
+def _send_global(result: dict, settings: dict[str, Any]) -> None:
+    if not settings.get("global_board", True):
+        return
+    body = word_bloom.global_round(result, _channel())
+    if body is not None:
+        _global_post("round", body)
 
 
 def _turn_month(settings: dict[str, Any]) -> None:
@@ -190,6 +232,17 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
             _say(f"@{name} your best round: {best['best'] if best else 0} letters (level "
                  f"{best['level'] if best else '-'}).{month}", settings, (platform,))
         return "best"
+    if sub in ("hide", "show"):
+        if not settings.get("global_board", True):
+            return sub
+        if now - _STATE.get("hid", -60.0) < HIDE_EVERY_S:
+            _say(f"@{name} try that again in a few seconds.", settings, (platform,))
+            return sub
+        _STATE["hid"] = now
+        _global_post("hide", {"key": key, "hidden": sub == "hide"})
+        _say(f"@{name} you're {'off' if sub == 'hide' else 'back on'} the global Word Bloom board.", settings,
+             (platform,))
+        return sub
     if boss and sub in ("next", "skip", "again", "restart", "start", "stop"):
         {"next": next_level, "skip": next_level, "again": restart_level, "restart": restart_level,
          "start": resume, "stop": pause}[sub](settings, now)
@@ -652,7 +705,7 @@ class WordBloomSource(Source):
     defaults = {"command": "bloom", "level_s": word_bloom.LEVEL_S_DEFAULT, "find_wait_s": word_bloom.WAIT_DEFAULT,
                 "auto_restart": True, "next_s": word_bloom.NEXT_S_DEFAULT, "stars_skip": True, "only_live": True,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
-                "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
+                "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
                 "level_words": LEVEL_WORDS, "done_words": DONE_WORDS, "winner_words": WINNER_WORDS,
                 "title": "Word Bloom", "hint": "Type any word you see in chat",
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#8fd16a",
@@ -662,6 +715,7 @@ class WordBloomSource(Source):
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
               "only_live": "Only While Live", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
+              "global_board": "Send Best Rounds to the Global Board",
               "say_levels": "Say Each Level", "say_finds": "Say Each Find", "say_winner": "Say the Month's Winner",
               "level_words": "Level Words", "done_words": "Done Words", "winner_words": "Winner Words",
               "title": "Title", "hint": "Bottom Line", "petal_color": "Petal Color"}
@@ -671,7 +725,7 @@ class WordBloomSource(Source):
         ("Game", ("level_s", "find_wait_s", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds")),
-        ("Board", ("monthly_reset", "say_winner", "winner_words")),
+        ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
         ("Card", ("title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
     sleeps = True

@@ -3,7 +3,7 @@ title: Chat bot commands and timed messages
 group: Using SprigCast
 order: 6
 summary: Make chat commands and timed messages that fill in names, your title, game, viewers and more, on Twitch, YouTube and Kick.
-keywords: chat bot, command, commands, timed, timer, variables, fill-in, shoutout, so, uptime, followage, character limit, points, games, gamble, roulette, slots, coin flip, duel, pot, word game, word bloom, leaderboard
+keywords: chat bot, command, commands, timed, timer, variables, fill-in, shoutout, so, uptime, followage, character limit, points, games, gamble, roulette, slots, coin flip, duel, pot, word game, word bloom, leaderboard, tier list, tier vote, picture peek, guess the picture, letter race, scattergories, fishing, pond cast, seed race, marble race
 opens: tool:chat-bot
 ---
 
@@ -81,8 +81,19 @@ Reach the goal (the star on the bar) to pass the level with 1 star. Finding more
 - **Controls:** right-click the leaf, or use Tools → Hotkeys → Plugins, the Stream Deck's Run action or the phone's deck: Next Level, Restart Level, Start Over at Level 1, Shuffle the Petals, Pause and Carry On (`wordbloom.next`, `wordbloom.restart`, `wordbloom.startOver`, `wordbloom.shuffle`, `wordbloom.pause`, `wordbloom.resume`).
 - **Chat:** `!bloom` says the letters, `!bloom mix` shuffles the petals, `!bloom best` says your best round and this month's rank. Moderators can also use `!bloom next`, `!bloom again`, `!bloom start` and `!bloom stop`.
 - **Boards:** this month's board counts the letters each viewer found and starts again on the 1st (chat hears the winner). Each viewer's best round is kept too: their single highest score in one level, never added up and never reset. Twitch viewers see this month's board in the SprigCast Twitch extension.
+- **Global board:** with **Send Best Rounds to the Global Board** on, each level where at least 3 viewers found a word is sent to SprigCast's global Word Bloom board (viewer names, their platform id and the words they found). It keeps each viewer's single best round across every stream, never reset. A viewer types `!bloom hide` to leave it, `!bloom show` to come back.
 
 No bloom word comes back until every one of its size has been played (about 5,200 in all). Your own blocked chat words (Chat → Blocked Words) never come up in the game.
+
+## More chat games
+
+Each one is a plugin (+ Add → Plugins) with its own sprig and card. All of them play on Twitch, YouTube and Kick at once, give Leaves (Chat Bot points) while Points are on, keep a monthly board that starts again on the 1st plus each viewer's best, and have **Restart On Its Own** and **Only While Live**. You can run them from the right-click menu, Tools → Hotkeys → Plugins, the Stream Deck's Run action or the phone's deck.
+
+- **Tier Vote:** chat ranks a list into S to F tiers, one item at a time, by typing a tier letter. The item goes where most of chat put it, and everyone who matched chat gets Leaves. Make your own lists (a topic and its items). Moderators: `!tier start`, `!tier next`, `!tier stop`.
+- **Picture Peek:** a blurred picture comes clear bit by bit, and the first viewer to type its name wins (more Leaves the sooner). A hint shows halfway. It uses the Village Critters, or pick a folder of your own pictures where each file's name is its answer ("Mario Kart (MK8).png" takes either name). Moderators: `!peek next`, `!peek stop`.
+- **Letter Race:** a letter and a category ("An animal" with B). Each viewer's first answer counts. After the round, moderators can throw one out with `!nope <answer>`. An answer nobody else gave wins Unique Leaves, a shared one wins less. Moderators: `!letters next`, `!letters stop`.
+- **Pond Cast:** viewers type `!cast` and wait their turn on the pond. The catch is one of 16 fish (common to legendary) or an old boot, worth Leaves by how rare and big it is. `!pond book` says how many fish a viewer has found, `!pond best` their best catch. Moderators: `!cast for @name`.
+- **Seed Race:** joining opens and viewers type `!join` (an Entry Cost is optional). Then the seeds roll down a garden track and the winner takes the Prize plus the entries, with a little for 2nd and 3rd. Moderators: `!seeds open`, `!seeds go`, `!seeds stop`.
 
 ## Character limits
 

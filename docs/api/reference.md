@@ -62,17 +62,22 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
   - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
+  - **[Letter Race](#letter-race)**: [`letterrace.get`](#letterraceget), [`letterrace.next`](#letterracenext), [`letterrace.stop`](#letterracestop)
   - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name tag](#name-tag)**: [`nametag.show`](#nametagshow)
   - **[News ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
+  - **[Picture Peek](#picture-peek)**: [`picturepeek.get`](#picturepeekget), [`picturepeek.next`](#picturepeeknext), [`picturepeek.reveal`](#picturepeekreveal), [`picturepeek.stop`](#picturepeekstop)
   - **[Pinned message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
+  - **[Pond Cast](#pond-cast)**: [`pondcast.clear`](#pondcastclear), [`pondcast.get`](#pondcastget), [`pondcast.pause`](#pondcastpause), [`pondcast.resume`](#pondcastresume), [`pondcast.skip`](#pondcastskip)
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
+  - **[Seed Race](#seed-race)**: [`seedrace.get`](#seedraceget), [`seedrace.go`](#seedracego), [`seedrace.open`](#seedraceopen), [`seedrace.stop`](#seedracestop)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
+  - **[Tier Vote](#tier-vote)**: [`tiervote.get`](#tiervoteget), [`tiervote.next`](#tiervotenext), [`tiervote.start`](#tiervotestart), [`tiervote.stop`](#tiervotestop)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
@@ -3256,6 +3261,32 @@ End a replay that's playing (it wipes out).
 {"id": "1", "do": "replay.stop"}
 ```
 
+### Letter Race
+
+#### `letterrace.get`
+
+Letter Race: the round on now and this month's board. *(looks only)*
+
+```json
+{"id": "1", "do": "letterrace.get"}
+```
+
+#### `letterrace.next`
+
+Letter Race: score this round now and start the next.
+
+```json
+{"id": "1", "do": "letterrace.next"}
+```
+
+#### `letterrace.stop`
+
+Letter Race: stop (the card waits).
+
+```json
+{"id": "1", "do": "letterrace.stop"}
+```
+
 ### Live count
 
 #### `livecount.get`
@@ -3537,6 +3568,40 @@ Back to the PNGtuber's default expression.
 {"id": "1", "do": "pngtuber.reset"}
 ```
 
+### Picture Peek
+
+#### `picturepeek.get`
+
+Picture Peek: the round on now and this month's board. *(looks only)*
+
+```json
+{"id": "1", "do": "picturepeek.get"}
+```
+
+#### `picturepeek.next`
+
+Picture Peek: the next picture now.
+
+```json
+{"id": "1", "do": "picturepeek.next"}
+```
+
+#### `picturepeek.reveal`
+
+Picture Peek: show the answer now.
+
+```json
+{"id": "1", "do": "picturepeek.reveal"}
+```
+
+#### `picturepeek.stop`
+
+Picture Peek: stop (the card waits).
+
+```json
+{"id": "1", "do": "picturepeek.stop"}
+```
+
 ### Pinned message
 
 #### `pin.clear`
@@ -3566,6 +3631,48 @@ Pin a message on stream (Pinned message).
 
 ```json
 {"id": "1", "do": "pin.set", "text": "Name"}
+```
+
+### Pond Cast
+
+#### `pondcast.clear`
+
+Pond Cast: empty the line of waiting casts.
+
+```json
+{"id": "1", "do": "pondcast.clear"}
+```
+
+#### `pondcast.get`
+
+Pond Cast: who's casting, the line and this month's board. *(looks only)*
+
+```json
+{"id": "1", "do": "pondcast.get"}
+```
+
+#### `pondcast.pause`
+
+Pond Cast: pause the pond.
+
+```json
+{"id": "1", "do": "pondcast.pause"}
+```
+
+#### `pondcast.resume`
+
+Pond Cast: carry on after a pause.
+
+```json
+{"id": "1", "do": "pondcast.resume"}
+```
+
+#### `pondcast.skip`
+
+Pond Cast: end the cast on the pond now.
+
+```json
+{"id": "1", "do": "pondcast.skip"}
 ```
 
 ### Random clip player
@@ -3602,6 +3709,40 @@ Start this month's Roll Call counts again.
 
 ```json
 {"id": "1", "do": "rollcall.resetMonth"}
+```
+
+### Seed Race
+
+#### `seedrace.get`
+
+Seed Race: joining, racing or done, the racers and this month's board. *(looks only)*
+
+```json
+{"id": "1", "do": "seedrace.get"}
+```
+
+#### `seedrace.go`
+
+Seed Race: close joining and start the race now.
+
+```json
+{"id": "1", "do": "seedrace.go"}
+```
+
+#### `seedrace.open`
+
+Seed Race: open joining now.
+
+```json
+{"id": "1", "do": "seedrace.open"}
+```
+
+#### `seedrace.stop`
+
+Seed Race: stop (entries are given back).
+
+```json
+{"id": "1", "do": "seedrace.stop"}
 ```
 
 ### Stream timer
@@ -3774,6 +3915,40 @@ Stop the line being said now.
 
 ```json
 {"id": "1", "do": "tts.skip"}
+```
+
+### Tier Vote
+
+#### `tiervote.get`
+
+Tier Vote: the list, the item being voted on and the votes so far. *(looks only)*
+
+```json
+{"id": "1", "do": "tiervote.get"}
+```
+
+#### `tiervote.next`
+
+Tier Vote: place this item now.
+
+```json
+{"id": "1", "do": "tiervote.next"}
+```
+
+#### `tiervote.start`
+
+Tier Vote: the next list now.
+
+```json
+{"id": "1", "do": "tiervote.start"}
+```
+
+#### `tiervote.stop`
+
+Tier Vote: stop (the card waits).
+
+```json
+{"id": "1", "do": "tiervote.stop"}
 ```
 
 ### Video Requests
