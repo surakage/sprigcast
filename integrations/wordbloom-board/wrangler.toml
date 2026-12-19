@@ -12,13 +12,13 @@ routes = [{ pattern = "wordbloom.slothbloom.com", custom_domain = true }]
 rules = [{ type = "Data", globs = ["**/*.gz"], fallthrough = true }]
 # (Top-level keys must stay above the [[...]] tables below, or TOML files them under the last table.)
 
-# One row per viewer (their best round) and one per channel (when it last sent a round). Made once with:
-#   npx wrangler d1 create sprigcast-wordbloom   (then paste the database_id it prints below)
+# One row per viewer (their best round) and one per channel (when it last sent a round). Made 2026-12-19 with
+# "npx wrangler d1 create sprigcast-wordbloom"; its tables with:
 #   npx wrangler d1 execute sprigcast-wordbloom --remote --file schema.sql
 [[d1_databases]]
 binding = "DB"
 database_name = "sprigcast-wordbloom"
-database_id = "PASTE-DATABASE-ID-HERE"
+database_id = "fe3a6013-2c86-45d3-8d70-d94454642fd9"
 
 # At most 20 calls a minute from one address.
 [[ratelimits]]

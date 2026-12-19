@@ -33,14 +33,10 @@ and 100,000 writes a day, a round is one write per viewer).
 
 Needs the Cloudflare account that has slothbloom.com, Node, and the word list on main (Word Bloom, PR 2109).
 
+The database `sprigcast-wordbloom` was made on 2026-12-19 (its id is in `wrangler.toml`). Then:
+
 ```
 cd integrations\wordbloom-board
-npx wrangler d1 create sprigcast-wordbloom
-```
-
-Paste the `database_id` it prints into `wrangler.toml` (replacing `PASTE-DATABASE-ID-HERE`), then:
-
-```
 npx wrangler d1 execute sprigcast-wordbloom --remote --file schema.sql
 npx wrangler deploy
 ```
