@@ -10,7 +10,7 @@ Everything lives in one small file, plugins-data/chat-bot.json:
      "bot": {"twitch": {"login": "mybot", "user_id": "123"}},        # who the bot is; its tokens are in the keyring
      "commands": [{"name": "discord", "aliases": ["dc"], "reply": "Join us: ...", "places": ["twitch", "kick"],
                    "who": "everyone", "cooldown_s": 30, "viewer_cooldown_s": 5, "enabled": true, "count": 0,
-                   "location": "start", "send_as": "main", "group": "", "cost": 0}],
+                   "location": "start", "send_as": "bot", "group": "", "cost": 0}],
      "timed": {"enabled": true, "every_min": 15, "min_lines": 5, "shuffle": true,
                "items": [{"id": "t1", "text": "Stay hydrated!", "places": ["twitch"], "enabled": true}]},
      "points": {...}}
@@ -112,9 +112,6 @@ INFO_WORDS = ("{game}", "{title}", "{viewers}")
 SLOW_WORDS = ("{targetgame}", "{followage}")  # asked about someone, so filled on a helper thread as the reply goes
 LOCATIONS = ("start", "anywhere", "exact")  # where the command counts: first word, any word, the whole line
 SEND_AS = ("bot", "main")
-# (user 2026-12-19 "when a bot account is signed in default to the main account") a new command or timed message
-# answers as your own account; the bot answers only where Answer As says Bot
-SEND_AS_DEFAULT = "main"
 # Store plugins' own commands win over custom ones: (plugin kind, its setting with the word, the word unchanged)
 PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "critter_catch": ("command", "catch"),
@@ -292,7 +289,7 @@ def _command(raw: dict) -> dict:
             "enabled": bool(raw.get("enabled", True)), "count": _int(raw.get("count"), 0, 0, 10 ** 9),
             "cost": _int(raw.get("cost"), 0, 0, 10 ** 9),
             "location": raw.get("location") if raw.get("location") in LOCATIONS else "start",
-            "send_as": raw.get("send_as") if raw.get("send_as") in SEND_AS else SEND_AS_DEFAULT,
+            "send_as": raw.get("send_as") if raw.get("send_as") in SEND_AS else "bot",
             "group": str(raw.get("group") or "").strip()[:GROUP_MAX],
             "blooms": [str(b).strip()[:80] for b in raw.get("blooms") or [] if str(b).strip()][:50],
             **_also_of(raw, name)}
@@ -355,7 +352,7 @@ def _timed(raw: dict) -> dict:
         items.append({"id": key, "text": text, "texts": texts, "places": _places(item.get("places")),
                       "enabled": bool(item.get("enabled", True)),
                       "group": str(item.get("group") or "").strip()[:GROUP_MAX],
-                      "send_as": item.get("send_as") if item.get("send_as") in SEND_AS else SEND_AS_DEFAULT})
+                      "send_as": item.get("send_as") if item.get("send_as") in SEND_AS else "bot"})
     return {"enabled": bool(raw.get("enabled", base["enabled"])),
             "every_min": _int(raw.get("every_min"), base["every_min"], 1, 240),
             "min_lines": _int(raw.get("min_lines"), base["min_lines"], 0, 500),
@@ -1725,7 +1722,7 @@ def timed(now: float | None = None) -> str:
     log.info("chat bot: timed message going out")  # each place logs "line sent" once it's taken
     chat_extras.timer_sent(item["id"])
     said = ""
-    as_bot = item.get("send_as", SEND_AS_DEFAULT) == "bot"
+    as_bot = item.get("send_as", "bot") == "bot"
     # Only places you're live on now (Dew 2026-12-16, build 16: Kick refused a timed message while the stream went to
     # Twitch and YouTube only)
     live = chat_extras.live_places()

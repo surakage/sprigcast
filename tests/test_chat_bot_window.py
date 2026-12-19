@@ -376,7 +376,10 @@ def test_a_refused_line_shows_in_amber_on_its_row(window, monkeypatch):
     assert row.refused.isHidden() and row.height() == cbw.CommandRow.HIGH
 
 
-def test_a_new_command_answers_as_your_own_account(window):
-    """(user 2026-12-19 "when a bot account is signed in default to the main account")"""
+def test_a_new_command_answers_as_the_bot_only_while_one_is_signed_in(window, monkeypatch):
+    """(user 2026-12-19) a bot signed in: new commands answer as the bot; signed out: as your own account."""
     window.pick("")
     assert window.send_as.currentData() == "main" and window.draft()["send_as"] == "main"
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "mybot" if platform == "twitch" else "")
+    window.pick("")
+    assert window.send_as.currentData() == "bot"
