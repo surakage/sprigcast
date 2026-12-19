@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import re
+
 import logging
 import os
 import shutil
@@ -95,12 +97,21 @@ NOTES_CSS = (  # the changelog's headings in the app's mint, lists with room to 
 )
 
 
+_INSTALL_PART = re.compile(r"^##[^\n]*\b(download and install|install)\b[^\n]*\n.*?(?=^## |\Z)", re.I | re.M | re.S)
+
+
+def without_install_steps(markdown: str) -> str:
+    """The notes without their "Download and install" part: the update installs itself, and those steps are the
+    Windows installer's (Lichen, Linux build 21: Windows' steps shown in the Update window on Ubuntu)."""
+    return _INSTALL_PART.sub("", markdown)
+
+
 def notes_html(markdown: str) -> str:
     """The release notes (Markdown from the changelog) as HTML that NOTES_CSS can colour."""
     from PySide6.QtGui import QTextDocument
 
     doc = QTextDocument()
-    doc.setMarkdown(markdown)
+    doc.setMarkdown(without_install_steps(markdown))
     return doc.toHtml()
 
 

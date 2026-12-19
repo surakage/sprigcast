@@ -4953,10 +4953,10 @@ class MainWindow(QMainWindow):
                 mine = busy_pc._own_family(os.getpid(), {p.pid: p.parent for p in processes.snapshot()})
             except OSError:
                 mine = {os.getpid()}
-            if pid in mine or name.lower().removesuffix(".exe") in busy_pc.WINDOWS_PARTS \
+            if pid in mine or busy_pc.system_part(name) \
                     or name.lower() in busy_pc.IGNORE:
                 log.info("graphics card: %d frames missed in %d reads while %s used it (%s, not named)", frames,
-                         reads, name, "SprigCast's own" if pid in mine else "Windows' own")
+                         reads, name, "SprigCast's own" if pid in mine else "the system's own")
                 watch.let_off(pid)
                 return
             speech = busy_pc.runs_speech_on_card(pid)
