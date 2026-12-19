@@ -14,6 +14,7 @@
 #include "simd_rows.h"
 #include "memory_cap.h"
 
+#include "camera_backlog.h"
 #include "camera_reader.h"
 #include "ffmpeg.h"
 
@@ -1880,6 +1881,7 @@ struct CameraMinute {
     double cpu = thread_cpu_s();
     uint64_t faults = process_faults();
     uint64_t read = 0, skipped = 0;  // FFmpeg's input, since the last line
+    uint64_t behind = 0;             // FFmpeg's input: skipped as waited in the device's buffer
     uint64_t came_look = 0;          // pictures that came, at the last look
     sc::cam::Tally own_then;          // SprigCast's own reader, at the last line
     bool short_said = false;          // the last line said it sent too few
@@ -1892,7 +1894,7 @@ struct CameraMinute {
     void tick(sc::cam::Reader *own) {
         const double now = now_s();
         if (now - looked < LOOK_S) return;
-        const uint64_t came = own ? own->tally().arrived : read + skipped + own_then.arrived;
+        const uint64_t came = own ? own->tally().arrived : read + skipped + behind + own_then.arrived;
         const bool short_now = fps > 0 && static_cast<double>(came - came_look) < SHORT_OF * fps * (now - looked);
         came_look = came;
         looked = now;
@@ -1923,17 +1925,19 @@ struct CameraMinute {
         } else {
             std::snprintf(text, sizeof text,
                           "media: %s, the last %.0f s, FFmpeg's input: %llu pictures read, %llu skipped as faster "
-                          "than wanted; this thread %.1f%% of a core; SprigCast took %.0f page faults a second%s",
+                          "than wanted, %llu skipped as waited in the device's buffer; this thread %.1f%% of a core; "
+                          "SprigCast took %.0f page faults a second%s",
                           who.c_str(), span, static_cast<unsigned long long>(read),
-                          static_cast<unsigned long long>(skipped), share, per_s, note);
-            own_then.arrived += read + skipped;  // (FFmpeg's: the count before this line, for the next look)
+                          static_cast<unsigned long long>(skipped), static_cast<unsigned long long>(behind), share,
+                          per_s, note);
+            own_then.arrived += read + skipped + behind;  // (FFmpeg's: the count before this line, for the next look)
         }
         sc::log_line(SC_LOG_INFO, text);
         short_said = short_now;
         since = now;
         cpu = cpu_now;
         faults = faults_now;
-        read = skipped = 0;
+        read = skipped = behind = 0;
     }
 };
 
@@ -2366,6 +2370,18 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
         // in, then 0 pictures for 6 min after the reopen while its sound came through).
         const bool phone = phone_stream.load();
         const unsigned tracks_at_open = held.fmt ? held.fmt->nb_streams : 0;
+        // Pictures that waited in the device's buffer (dshow's rtbufsize holds several) while this thread was busy:
+        // read one by one, the picture stayed that far behind its sound for as long as reading only kept pace
+        // (Mikedog151's VOD, build 19, E2-7110 at 100% CPU: "sometimes the sound is ahead of the video"). Pictures
+        // that stand alone (MJPEG, raw) and came more than a few frames later than they could have are skipped.
+        const bool standalone = camera && !phone && held.vdec &&
+                                (held.vdec->codec_id == AV_CODEC_ID_MJPEG ||
+                                 held.vdec->codec_id == AV_CODEC_ID_RAWVIDEO ||
+                                 held.vdec->codec_id == AV_CODEC_ID_WRAPPED_AVFRAME) &&
+                                !switched_off("SPRIGCAST_NO_CAMERA_CATCH_UP");
+        const double pic_tb = held.fmt && held.vi >= 0 ? av_q2d(held.fmt->streams[held.vi]->time_base) : 0.0;
+        sc::CameraBacklog backlog(given_fps > 0 ? 1.0 / given_fps : gap);
+        double backlog_said = -1e9;
         int invalid_in_row = 0;
         double last_picture = now_s();
         bool said_invalid = false;
@@ -2414,6 +2430,26 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
                 }
                 const double beat = gap / 0.95;  // on a steady beat: a late picture doesn't push the next one out
                 last_packet = now - last_packet < 2 * beat ? last_packet + beat : now;
+            }
+            if (standalone && held.pkt->stream_index == held.vi && held.pkt->size &&
+                held.pkt->pts != AV_NOPTS_VALUE && backlog.stale(now_s(), held.pkt->pts * pic_tb)) {
+                ff.av_packet_unref(held.pkt);  // waited in the device's buffer: the newer one behind it is shown
+                ++minute.behind;
+                continue;
+            }
+            if (standalone) {
+                uint64_t count = 0;
+                double worst = 0;
+                if (backlog.take_run(count, worst) && now_s() - backlog_said >= 60.0) {
+                    backlog_said = now_s();
+                    char text[300];
+                    std::snprintf(text, sizeof text,
+                                  "media: %s: %llu pictures waited in the device's buffer while SprigCast was busy "
+                                  "(up to %.0f ms behind their sound); skipped to the newest so the picture stays "
+                                  "with its sound",
+                                  minute.who.c_str(), static_cast<unsigned long long>(count), worst * 1000.0);
+                    sc::log_line(SC_LOG_INFO, text);
+                }
             }
             bool go = true;
             if (held.pkt->stream_index == held.vi) {
