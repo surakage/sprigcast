@@ -11,7 +11,7 @@ import math
 import os
 from collections.abc import Callable
 
-from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -761,6 +761,12 @@ def summary(transition: Transition) -> str:
     return label
 
 
+class _LengthRead(QObject):
+    """Carries a stinger clip's length from the worker that read it to the window's thread."""
+
+    done = Signal(str, object)
+
+
 class TransitionsPanel(QWidget):
     """Edits `transition` in place; calls changed() after every edit."""
 
@@ -778,6 +784,8 @@ class TransitionsPanel(QWidget):
         self.transition = transition
         self.changed = changed
         self.probe = probe
+        self._length_in = _LengthRead(self)  # a clip's length, read on a worker (_probe_soon)
+        self._length_in.done.connect(self._length_read)
         self.collection = collection
         self._narrow = 180 if compact else NARROW  # Live's card keeps labels beside their settings
         self._updating = False
@@ -1355,11 +1363,38 @@ class TransitionsPanel(QWidget):
     def _show_clip_length(self) -> None:
         path = self.transition.stinger.path
         if getattr(self, "_probed", (None, None))[0] != path:  # opening the file once per clip is enough
-            self._probed = (path, self.probe(path) if (self.probe and path) else None)
+            self._probed = (path, None)
+            if self.probe and path:
+                self._probe_soon(path)
         seconds = self._probed[1]
         self.clip_length.setText((tr("of {seconds} s", seconds=format(seconds, '.1f')) if seconds else ""))
         if seconds:
             self.cut_at.setMaximum(max(0, int(seconds * 1000)))
+
+    def _probe_soon(self, path: str) -> None:
+        """The clip's length read on a worker: opening the video on the window's thread held start-up 5-18 s on a
+        4 GB PC with a cold disk (Mike, build 20, stinger.probe under _show_clip_length)."""
+        from sprigcast.core import workers
+
+        carrier = self._length_in
+        probe = self.probe
+
+        def read() -> None:
+            try:
+                seconds = probe(path)
+            except Exception:  # noqa: BLE001 (unreadable: no length shown)
+                seconds = None
+            try:
+                carrier.done.emit(path, seconds)
+            except RuntimeError:  # the panel closed meanwhile
+                pass
+        workers.run(read, name="stinger length")
+
+    def _length_read(self, path: str, seconds) -> None:
+        if self.transition.stinger.path != path:
+            return  # another clip picked meanwhile: its own read answers
+        self._probed = (path, seconds)
+        self._show_clip_length()
 
     def show_rule_count(self) -> None:
         if self.collection is None:
