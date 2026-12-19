@@ -104,8 +104,7 @@ def test_the_chat_bot_answers_a_line_to_it_once_per_cooldown(runner, monkeypatch
 
     chat_bot.heard(line("@sprout what game is this"), now=100.0, taken={})
     assert sent == []  # off until turned on
-    data["ai"] = {"enabled": True, "url": runner, "cooldown_s": 60}
-    chat_bot.save(data, taken={})
+    chat_ai.save({"enabled": True, "url": runner, "cooldown_s": 60})  # its own section, Tools > AI
     chat_bot.heard(line("@sprout what game is this"), now=100.0, taken={})
     assert sent == [("@Fern It's a cozy game!", ("twitch",))]
     chat_bot.heard(line("@sprout and now?"), now=120.0, taken={})  # Fern's cooldown
@@ -115,3 +114,82 @@ def test_the_chat_bot_answers_a_line_to_it_once_per_cooldown(runner, monkeypatch
     assert len(sent) == 1
     chat_bot.heard(line("@sprout hi!", user="Moss", uid="u2"), now=160.0, taken={})  # a "!" inside is fine
     assert len(sent) == 2
+
+
+def test_only_on_a_computer_that_can_run_a_model():
+    card = chat_ai.judge(16, 12, "Intel(R) Core(TM) i7-8700K", ("NVIDIA GeForce GTX 1660",), False)
+    assert card["ok"] and card["how"] == "graphics"
+    assert chat_ai.judge(16, 8, "", (), True)["how"] == "graphics"  # an Apple chip
+    cpu = chat_ai.judge(16, 16, "AMD Ryzen 7 5800X", ("Microsoft Basic Display",), False)
+    assert cpu["ok"] and cpu["how"] == "processor" and cpu["notes"]
+    small = chat_ai.judge(4, 4, "Intel(R) Core(TM) i5-4590", ("Intel(R) HD Graphics 4600",), False)
+    assert not small["ok"] and "8 GB of memory" in small["why"] and "4 GB" in small["why"]
+    weak = chat_ai.judge(8, 4, "Intel(R) Core(TM) i5-7200U", ("Intel(R) HD Graphics 620",), False)
+    assert not weak["ok"] and "graphics card" in weak["why"]
+    # An Intel Mac's Radeon isn't used by the free runners: the processor has to do it
+    mac = chat_ai.judge(16, 12, "Intel(R) Core(TM) i7-8850H", ("AMD Radeon Pro 555X",), False, intel_mac=True)
+    assert mac["ok"] and mac["how"] == "processor"
+    chat_ai.SPEC.update(weak)
+    assert not chat_ai.allowed()
+    with pytest.raises(ValueError, match="graphics card"):
+        chat_ai.save({"enabled": True})
+    assert not chat_ai.load()["enabled"] and chat_ai.save({"enabled": False})["enabled"] is False
+
+
+def test_chat_summary_recap_and_memory(runner, monkeypatch):
+    sent = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(
+        (text, tuple(places))))
+    from sprigcast.core import workers
+
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    monkeypatch.setattr(chat_ai, "GATE", chat_ai._Gate())
+    chat_ai.save({"enabled": True, "url": runner, "recap": {"enabled": True}})
+
+    assert not chat_ai.summarize(30)["ok"]  # nothing said yet
+    for i in range(30):
+        chat_ai.hear(ChatMessage(platform="twitch", user=f"V{i % 3}", text=f"line {i} see https://x.com"))
+    chat_ai.hear(ChatMessage(platform="twitch", user="Bot", text="ignored", ignored="bot"))
+    assert len(chat_ai.RECENT) == 30 and all("x.com" not in t for *_r, t in chat_ai.RECENT)
+
+    _Runner.answer = "- Chat talked about the boss\n- Someone asked about the game"
+    out = chat_ai.summarize(30, channel="me")
+    assert out["ok"] and out["summary"].count("\n") == 1 and out["lines"] == 30
+    assert "line 29" in _Runner.asked[-1]["messages"][1]["content"]
+
+    _Runner.answer = "We're fighting the last boss!"
+    chat_bot.heard(ChatMessage(platform="twitch", user="New", text="!recap"), now=10.0, taken={})
+    chat_bot.heard(ChatMessage(platform="twitch", user="New2", text="!recap"), now=20.0, taken={})  # cooldown
+    assert sent == [("We're fighting the last boss!", ("twitch",))]
+
+    _Runner.answer = "- V1: loves frogs\n- The stream has a running joke about soup\n- call 555 123 4567\nNONE"
+    learned = chat_ai.learn("me")
+    assert [n["text"] for n in learned] == ["loves frogs", "The stream has a running joke about soup"]
+    assert learned[0]["about"] == "twitch:v1" and learned[1]["about"] == ""
+    assert chat_ai.remember("The stream has a running joke about soup!") is None  # already known
+    mine = chat_ai.remember("We play cozy games on Saturdays")
+    assert mine["by"] == "you"
+    prompt = chat_ai.notes_for("twitch:v1")
+    assert "soup" in prompt and "frogs" in prompt and "frogs" not in chat_ai.notes_for("twitch:v2")
+    assert chat_ai.change(learned[1]["id"], "Soup is the running joke")
+    assert chat_ai.forget(mine["id"]) == 1 and len(chat_ai.memory()) == 2
+    assert chat_ai.forget() == 2 and chat_ai.memory() == []
+
+
+def test_ai_answers_with_the_chat_bot_off(runner, monkeypatch):
+    sent = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(text))
+    from sprigcast.core import workers
+
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
+    monkeypatch.setattr(chat_bot, "bot_names", lambda: {"sprout"})
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "Sprout")
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    monkeypatch.setattr(chat_ai, "GATE", chat_ai._Gate())
+    chat_bot.save({**chat_bot.defaults(), "enabled": False}, taken={})
+    chat_ai.save({"enabled": True, "url": runner})
+    assert chat_bot.wanted()  # chat is read for the AI
+    _Runner.answer = "Hello!"
+    chat_bot.heard(ChatMessage(platform="twitch", user="Fern", text="@sprout hi"), now=5.0, taken={})
+    assert sent == ["@Fern Hello!"]

@@ -8,15 +8,24 @@ keys: an address that isn't this computer or your home network is refused.
 Only lines that talk to the bot (its name, or one of the names you give it) get a reply, one at a time, each viewer
 once per cooldown, on a helper thread with a hard timeout, so a slow model never holds the window or stacks up.
 The model's words are cut to one short line with no links, and never start with "!" or "/" (no commands). Nothing
-here writes chat words or names to the log. Setup guide: docs/help/chat-bot-ai.md.
+here writes chat words or names to the log. Setup guide: docs/help/ai.md.
+
+Its own section, Tools > AI (user 2026-12-19, a 0.7 feature): settings in chat-ai.json, not the Chat Bot's file.
+Only on a computer that can run a model (can_run()); anywhere else the section is greyed with why. Also:
+- Chat Summary: what chat said in the last minutes, for you (summarize), and an optional !recap for viewers.
+- Chat Memory: short notes the model learns from your chat (running jokes, what regulars like, facts about the
+  channel), kept only on this computer in chat-ai-memory.json; you can read, change or forget each one.
+Chat lines are held in memory only (the last RECENT_MAX lines), never written to a file or the log.
 """
 
 from __future__ import annotations
 
+import collections
 import ipaddress
 import json
 import logging
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -41,10 +50,18 @@ class AIError(Exception):
     """Worded for the person."""
 
 
+FILE = "chat-ai.json"
+MEMORY_FILE = "chat-ai-memory.json"
+PLACES = ("twitch", "youtube", "kick", "tiktok")
+WHO = ("everyone", "subscribers", "vips", "moderators")
+RECAP_COOLDOWN_S = 300
+
+
 def defaults() -> dict[str, Any]:
     return {"enabled": False, "url": DEFAULT_URL, "model": DEFAULT_MODEL, "persona": PERSONA, "names": [],
             "who": "everyone", "places": ["twitch", "youtube", "kick"], "cooldown_s": COOLDOWN_S, "timeout_s": 12,
-            "max_words": 30}
+            "max_words": 30, "learn": True,
+            "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S}}
 
 
 def _int(value, default: int, low: int, high: int) -> int:
@@ -70,7 +87,137 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     out["cooldown_s"] = _int(raw.get("cooldown_s"), COOLDOWN_S, 5, 3600)
     out["timeout_s"] = _int(raw.get("timeout_s"), 12, *TIMEOUT_S)
     out["max_words"] = _int(raw.get("max_words"), 30, *MAX_WORDS)
+    out["learn"] = bool(raw.get("learn", True))
+    recap = raw.get("recap") if isinstance(raw.get("recap"), dict) else {}
+    out["recap"] = {"enabled": bool(recap.get("enabled", False)),
+                    "who": recap.get("who") if recap.get("who") in who else "everyone",
+                    "cooldown_s": _int(recap.get("cooldown_s"), RECAP_COOLDOWN_S, 30, 3600)}
     return out
+
+
+# Its own settings (Tools > AI) ------------------------------------------------------------------------------
+
+_LOCK = threading.Lock()
+_DATA: dict[str, Any] = {}
+
+
+def _path():
+    from sprigcast import community
+
+    return community.data_file(FILE)
+
+
+def load() -> dict[str, Any]:
+    """The AI settings (a copy)."""
+    with _LOCK:
+        if not _DATA:
+            from sprigcast import community
+
+            _DATA.update(clean(community.load_json(_path()), PLACES, WHO))
+        return json.loads(json.dumps(_DATA))
+
+
+def save(setting: dict) -> dict[str, Any]:
+    """Check and keep the settings. Raises ValueError worded for the window: turning AI replies on is refused on a
+    computer that can't run a model (can_run())."""
+    checked = clean(setting, PLACES, WHO)
+    if checked["enabled"] and SPEC.get("ok") is False:
+        raise ValueError(SPEC["why"])
+    with _LOCK:
+        _DATA.clear()
+        _DATA.update(checked)
+        from sprigcast import community
+
+        community.save_json(_path(), _DATA)
+    log.info("chat ai: saved (on: %s)", checked["enabled"])
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot._chat_wanted_changed()  # chat is read for the AI too
+    except Exception:
+        log.debug("chat ai: chat want refresh failed", exc_info=True)
+    return load()
+
+
+def on() -> bool:
+    """AI replies are turned on and this computer can run them."""
+    return bool(load()["enabled"]) and allowed()
+
+
+# Can this computer run a model? -----------------------------------------------------------------------------
+
+MIN_MEMORY_GB = 8
+CPU_MEMORY_GB = 16  # with no graphics card the model and SprigCast share the processor and memory
+CPU_THREADS = 8
+SPEC: dict[str, Any] = {}  # the last can_run() answer
+
+
+def judge(memory_gb: float, threads: int, cpu: str, gpus: tuple[str, ...] | list[str], apple_chip: bool,
+          intel_mac: bool = False) -> dict[str, Any]:
+    """Whether a small model can answer chat here while you stream: {"ok", "why", "how", "notes"}. how: "graphics"
+    (a graphics card or an Apple chip runs it), "processor" (a newer processor with room to spare), "" (can't).
+    why: the plain reason it can't, worded for this system."""
+    from sprigcast.app import lowend
+
+    have = f"{memory_gb:.0f} GB of memory, {threads} processor threads"
+    card = "" if intel_mac else next((g for g in gpus if lowend.CARD_GPU.search(g)), "")
+    out: dict[str, Any] = {"ok": False, "why": "", "how": "", "notes": [], "memory_gb": round(memory_gb, 1),
+                           "threads": threads, "graphics": card or ("Apple chip" if apple_chip else "")}
+    if memory_gb < MIN_MEMORY_GB - 0.5:  # "8 GB" PCs report a little under 8
+        out["why"] = (f"AI replies need at least {MIN_MEMORY_GB} GB of memory to run a model next to SprigCast. "
+                      f"This PC has {memory_gb:.0f} GB.")
+    elif apple_chip or card:
+        out.update(ok=True, how="graphics")
+        if memory_gb < CPU_MEMORY_GB - 0.5:
+            out["notes"].append("Keep to a small model (1B to 3B): this PC has "
+                                f"{memory_gb:.0f} GB of memory.")
+    elif threads >= CPU_THREADS and memory_gb >= CPU_MEMORY_GB - 0.5 and not lowend.older_cpu(cpu):
+        out.update(ok=True, how="processor")
+        out["notes"].append("No graphics card the runner can use, so the processor runs the model: keep the "
+                            "smallest model (llama3.2:1b) and expect a few seconds a reply.")
+    else:
+        out["why"] = ("AI replies need a graphics card (or an Apple chip), or a newer processor with "
+                      f"{CPU_THREADS} or more threads and {CPU_MEMORY_GB} GB of memory. This PC has {have}"
+                      + (" and no graphics card the runner can use." if not card else "."))
+    from sprigcast.core.lang import machine_words
+
+    out["why"] = machine_words(out["why"])
+    out["notes"] = [machine_words(n) for n in out["notes"]]
+    return out
+
+
+def can_run(fresh: bool = False) -> dict[str, Any]:
+    """judge() for this computer, looked at once (a helper thread the first time: it reads the graphics names)."""
+    if SPEC and not fresh:
+        return dict(SPEC)
+    import platform
+
+    try:
+        import psutil
+
+        memory_gb = psutil.virtual_memory().total / 2**30
+    except Exception:  # noqa: BLE001
+        memory_gb = 0.0
+    from sprigcast.app import lowend
+    from sprigcast.core import systems
+
+    try:
+        gpus, cpu = lowend.gpu_names_shown(), lowend.cpu_name()
+    except Exception:  # noqa: BLE001
+        gpus, cpu = (), ""
+    mac = sys.platform == "darwin"
+    arm = mac and platform.machine() == "arm64"
+    found = judge(memory_gb, systems.usable_threads(), cpu, gpus, arm, intel_mac=mac and not arm)
+    SPEC.clear()
+    SPEC.update(found)
+    log.info("chat ai: this computer %s run a model (%s)", "can" if found["ok"] else "can't",
+             found["how"] or "short")
+    return dict(found)
+
+
+def allowed() -> bool:
+    """False only once can_run() said this computer can't (unknown counts as yes until it's looked at)."""
+    return SPEC.get("ok") is not False
 
 
 def local(url: str) -> bool:
@@ -125,14 +272,14 @@ def _get(url: str, timeout: float) -> dict:
         return json.loads(reply.read().decode("utf-8", "replace") or "{}")
 
 
-def ask(setting: dict, system: str, user_line: str) -> str:
+def ask(setting: dict, system: str, user_line: str, most: int = 400) -> str:
     """One answer from the model (a helper thread only). Raises AIError worded for you."""
     url = setting["url"]
     if not local(url):
         raise AIError("AI replies only talk to a model on this computer or your home network.")
     body = {"model": setting["model"], "stream": False, "temperature": 0.7,
             "max_tokens": max(16, setting["max_words"] * 2),
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_line[:400]}]}
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_line[-most:]}]}
     try:
         found = _post(f"{url}/v1/chat/completions", body, float(setting["timeout_s"]))
     except urllib.error.HTTPError as exc:
@@ -200,5 +347,259 @@ class _Gate:
         with self.lock:
             self.busy = False
 
+    def wait_take(self, wait_s: float) -> bool:
+        """For a summary or learning: the next free turn within wait_s (no cooldowns), else False."""
+        end = time.monotonic() + wait_s
+        while True:
+            with self.lock:
+                if not self.busy:
+                    self.busy = True
+                    return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.25)
+
+
 
 GATE = _Gate()
+
+
+GATE_WAIT_S = 20.0
+
+
+# What chat said (in memory only) ----------------------------------------------------------------------------
+
+RECENT_MAX = 600
+RECENT: collections.deque = collections.deque(maxlen=RECENT_MAX)  # (time.time(), platform, user, text)
+_UNLEARNED = [0]  # lines heard since the model last learned from chat
+
+
+def hear(message, at: float | None = None) -> None:
+    """A chat line (the Chat Bot's once-a-second look, only while AI replies are on). Never written anywhere."""
+    if getattr(message, "notice", False) or getattr(message, "ignored", ""):
+        return
+    text = " ".join(_LINK.sub("", str(getattr(message, "text", "") or "")).split())[:300]
+    if text:
+        RECENT.append((at if at is not None else time.time(), message.platform, str(message.user)[:40], text))
+        _UNLEARNED[0] += 1
+
+
+def transcript(minutes: float | None = None, most_chars: int = 6000, now: float | None = None) -> list[str]:
+    """The newest lines as "name: words", oldest first, within most_chars (and the last `minutes`, if given)."""
+    now = time.time() if now is None else now
+    lines, size = [], 0
+    for at, _platform, user, text in reversed(RECENT):
+        if minutes is not None and now - at > minutes * 60:
+            break
+        line = f"{user}: {text}"
+        size += len(line) + 1
+        if size > most_chars:
+            break
+        lines.append(line)
+    return lines[::-1]
+
+
+SUMMARY_ASK = ("Here is the chat from the last {minutes} minutes of {channel}'s live stream. Sum it up for the "
+               "streamer in 3 to 5 short points, one per line starting with '- ': what chat talked about, questions "
+               "still waiting for an answer, and the mood. Use only what the chat says. Plain words, no links.")
+RECAP_ASK = ("Here is the recent chat of {channel}'s live stream. In one or two short, friendly sentences, tell a "
+             "viewer who just joined what's going on. Use only what the chat says. No names, no links.")
+
+
+def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") -> dict[str, Any]:
+    """Tools > AI's Chat Summary: {"ok", "summary", "why", "lines"}. A helper thread only."""
+    lines = transcript(minutes)
+    if len(lines) < 3:
+        return {"ok": False, "summary": "", "why": "Chat hasn't said enough yet to sum up.", "lines": len(lines)}
+    setting = load()
+    ask_words = SUMMARY_ASK.format(minutes=int(minutes), channel=channel or "this")
+    try:
+        words = _long_ask(setting, ask_words, lines, 400)
+    except AIError as exc:
+        return {"ok": False, "summary": "", "why": str(exc), "lines": len(lines)}
+    points = [_LINK.sub("", p).strip() for p in words.splitlines() if p.strip()]
+    summary = "\n".join(points)[:2000]
+    return {"ok": bool(summary), "summary": summary, "why": "" if summary else "The model answered with nothing.",
+            "lines": len(lines)}
+
+
+def recap_line(limit: int, channel: str = "this") -> str:
+    """!recap's answer for chat, one safe line, "" if chat said too little or the model failed. A helper thread."""
+    lines = transcript(20)
+    if len(lines) < 5:
+        return ""
+    setting = load()
+    try:
+        words = _long_ask(setting, RECAP_ASK.format(channel=channel or "this"), lines, 80)
+    except AIError as exc:
+        log.info("chat ai: no recap (%s)", exc)
+        return ""
+    return tidy(words, 45, limit)
+
+
+def _long_ask(setting: dict, system: str, lines: list[str], tokens: int) -> str:
+    """Ask with a chat transcript, waiting its turn; summaries get longer than a reply (up to 90 s)."""
+    if not GATE.wait_take(GATE_WAIT_S):
+        raise AIError("The AI is busy answering chat. Try again in a moment.")
+    try:
+        roomy = {**setting, "timeout_s": max(int(setting.get("timeout_s", 12)), 90), "max_words": tokens // 2}
+        return ask(roomy, system, "\n".join(lines), most=8000)
+    finally:
+        GATE.done()
+
+
+# Chat Memory ------------------------------------------------------------------------------------------------
+
+MEMORY_MAX = 100  # learned notes past this drop oldest first; ones you wrote stay
+NOTE_LEN = 160
+LEARN_EVERY = 150  # learn after this many new chat lines
+CHANNEL_NOTES = 8  # how many notes about the channel each reply sees
+VIEWER_NOTES = 3
+_MEM_LOCK = threading.Lock()
+_MEM: list[dict[str, Any]] = []
+_MEM_READ = [False]
+# Never kept: e-mail addresses, phone-like numbers, street addresses, words about health or age.
+_PRIVATE = re.compile(r"\S+@\S+\.\w+|\d[\d\s().-]{6,}\d|\b(?:street|st\.|avenue|ave\.|lives at|address|"
+                      r"years old|\d+\s*yo\b|diagnos|illness|pregnan|medication)\b", re.IGNORECASE)
+
+
+def _memory_path():
+    from sprigcast import community
+
+    return community.data_file(MEMORY_FILE)
+
+
+def _mem() -> list[dict[str, Any]]:
+    if not _MEM_READ[0]:
+        from sprigcast import community
+
+        raw = community.load_json(_memory_path()).get("notes") or []
+        _MEM[:] = [n for n in (_note(r) for r in raw if isinstance(r, dict)) if n]
+        _MEM_READ[0] = True
+    return _MEM
+
+
+def _note(raw: dict) -> dict[str, Any] | None:
+    text = " ".join(_LINK.sub("", str(raw.get("text") or "")).split())[:NOTE_LEN]
+    if not text:
+        return None
+    return {"id": str(raw.get("id") or f"n{int(time.time() * 1000)}{len(text)}")[:40], "text": text,
+            "about": str(raw.get("about") or "")[:80].lower(), "at": float(raw.get("at") or time.time()),
+            "by": "you" if raw.get("by") == "you" else "learned"}
+
+
+def _keep() -> None:
+    from sprigcast import community
+
+    community.save_json(_memory_path(), {"notes": _MEM})
+
+
+def memory() -> list[dict[str, Any]]:
+    """Every note, newest first: {"id", "text", "about" ("" = the channel, else "twitch:name"), "at", "by"}."""
+    with _MEM_LOCK:
+        return sorted((dict(n) for n in _mem()), key=lambda n: -n["at"])
+
+
+def remember(text: str, about: str = "", by: str = "you") -> dict[str, Any] | None:
+    """Add a note (you, or the model learning). None when it's empty, private-looking or already known."""
+    note = _note({"text": text, "about": about, "by": by})
+    if note is None or _PRIVATE.search(note["text"]):
+        return None
+    with _MEM_LOCK:
+        notes = _mem()
+        if any(_same(note["text"], n["text"]) for n in notes):
+            return None
+        notes.append(note)
+        learned = [n for n in notes if n["by"] == "learned"]
+        while len(notes) > MEMORY_MAX and learned:
+            notes.remove(min(learned, key=lambda n: n["at"]))
+            learned = [n for n in notes if n["by"] == "learned"]
+        _keep()
+    return dict(note)
+
+
+def change(note_id: str, text: str) -> bool:
+    """Your new words for a note (it becomes yours, so it never drops off). False when gone or empty."""
+    text = " ".join(_LINK.sub("", str(text or "")).split())[:NOTE_LEN]
+    with _MEM_LOCK:
+        for n in _mem():
+            if n["id"] == note_id and text:
+                n.update(text=text, by="you")
+                _keep()
+                return True
+    return False
+
+
+def forget(note_id: str | None = None) -> int:
+    """Forget one note, or every note (None). How many went."""
+    with _MEM_LOCK:
+        notes = _mem()
+        before = len(notes)
+        notes[:] = [] if note_id is None else [n for n in notes if n["id"] != note_id]
+        _keep()
+        return before - len(notes)
+
+
+def _same(a: str, b: str) -> bool:
+    wa, wb = set(re.findall(r"\w+", a.lower())), set(re.findall(r"\w+", b.lower()))
+    return bool(wa and wb) and len(wa & wb) / max(1, min(len(wa), len(wb))) >= 0.8
+
+
+def notes_for(viewer: str = "") -> str:
+    """What the model remembers, for a reply's instructions: the channel's newest notes, then this viewer's."""
+    with _MEM_LOCK:
+        notes = sorted(_mem(), key=lambda n: -n["at"])
+    channel = [n["text"] for n in notes if not n["about"]][:CHANNEL_NOTES]
+    theirs = [n["text"] for n in notes if viewer and n["about"] == viewer.lower()][:VIEWER_NOTES]
+    out = ""
+    if channel:
+        out += " What you remember about this stream: " + " ".join(f"- {t}" for t in channel)
+    if theirs:
+        out += " What you remember about the viewer talking to you: " + " ".join(f"- {t}" for t in theirs)
+    return out
+
+
+LEARN_ASK = ("Here is recent chat from {channel}'s live stream. Write up to 5 short lasting facts worth remembering "
+             "for future streams: running jokes, what the stream is about, what regular viewers like or do. One per "
+             "line starting with '- '. When a fact is about one viewer, start it with their name and a colon. Never "
+             "write private details (real names, where someone lives, age, health, phone numbers, e-mails) and "
+             "nothing unkind. If nothing is worth keeping, write NONE.")
+
+
+def learn_wanted() -> bool:
+    """Enough new chat to learn from, AI on with learning, and the model free right now (the Chat Bot's tick)."""
+    if _UNLEARNED[0] < LEARN_EVERY or GATE.busy:
+        return False
+    setting = load()
+    return bool(setting["enabled"] and setting["learn"]) and allowed()
+
+
+def learn(channel: str = "this") -> list[dict[str, Any]]:
+    """Ask the model what's worth remembering from the newest chat, and keep it. A helper thread only."""
+    count, _UNLEARNED[0] = _UNLEARNED[0], 0
+    lines = transcript()[-max(count, 20):]
+    if len(lines) < 20:
+        return []
+    users = {}
+    for _at, platform, user, _text in RECENT:
+        users[user.lower()] = f"{platform}:{user.lower()}"
+    try:
+        words = _long_ask(load(), LEARN_ASK.format(channel=channel or "this"), lines, 200)
+    except AIError as exc:
+        log.info("chat ai: didn't learn (%s)", exc)
+        return []
+    kept = []
+    for line in words.splitlines():
+        line = line.strip()
+        if not line.startswith(("-", "*", "•")) or "NONE" in line:
+            continue
+        line = line.lstrip("-*• ").strip()
+        about = ""
+        name, _colon, rest = line.partition(":")
+        if rest and name.strip().lstrip("@").lower() in users:
+            about, line = users[name.strip().lstrip("@").lower()], rest.strip()
+        note = remember(line, about, by="learned")
+        if note:
+            kept.append(note)
+    log.info("chat ai: learned %d notes", len(kept))  # no words
+    return kept

@@ -248,7 +248,6 @@ def defaults() -> dict[str, Any]:
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "first": {"enabled": False, "text": FIRST_TEXT},
             "thanks": {"enabled": False, **THANKS_TEXT},
-            "ai": chat_ai.defaults(),
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
             "points": dict(POINT_DEFAULTS), "games": chat_games.clean({})}
@@ -424,7 +423,6 @@ def clean(data: dict) -> dict:
     thanks = data.get("thanks") if isinstance(data.get("thanks"), dict) else {}
     out["thanks"] = {"enabled": bool(thanks.get("enabled", False)),
                      **{k: str(thanks.get(k, THANKS_TEXT[k]) or "").strip()[:REPLY_MAX] for k in THANKS_KINDS}}
-    out["ai"] = chat_ai.clean(data.get("ai"), SAY_PLACES, WHO)
     out["points"] = _points(data.get("points") if isinstance(data.get("points"), dict) else {})
     if out["points"]["enabled"]:
         for key in ("points_word", "top_word", "give_word"):
@@ -1552,8 +1550,12 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     if getattr(message, "notice", False):
         return ""
     data = load()
-    if not data["enabled"]:
-        return ""
+    if not data["enabled"]:  # Tools > AI is its own section: it answers even with the Chat Bot off
+        if not chat_ai.on() or getattr(message, "ignored", "") not in ("", "own"):
+            return ""
+        if text.lstrip().lower().split()[:1] == ["!recap"]:
+            return _ai_recap(message, now)
+        return "" if text.lstrip().startswith("!") else _ai_reply(text, message, data, now)
     if text.lstrip().startswith("!"):
         return _bang(text, message, data, now, taken)
     if "!" in text:  # a command used anywhere in the line ("gg !lurk")
@@ -1567,8 +1569,8 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
 def _ai_reply(text: str, message, data: dict, now: float) -> str:
     """Free AI replies (chat_ai, off until turned on): a plain line that talks to the bot gets the model's short
     answer, from a helper thread. "" here: the answer comes later, or not at all (busy, cooldown, no runner)."""
-    setting = data.get("ai") or {}
-    if not setting.get("enabled") or message.platform not in setting.get("places", ()):
+    setting = chat_ai.load()  # its own section, Tools > AI
+    if not setting["enabled"] or not chat_ai.allowed() or message.platform not in setting["places"]:
         return ""
     if getattr(message, "ignored", "") or not _rank_ok(setting.get("who", "everyone"), message.badges):
         return ""
@@ -1583,7 +1585,8 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
     from sprigcast.core import workers
 
     bot = bot_account(message.platform) or next(iter(setting.get("names") or ()), "the bot")
-    system = chat_ai.persona_for(setting, bot, _channel(message.platform) or "")
+    system = chat_ai.persona_for(setting, bot, _channel(message.platform) or "") + chat_ai.notes_for(
+        f"{message.platform}:{user}")
     asked = f"{message.user} says: {text}"
     platform, who = message.platform, message.user
 
@@ -1603,6 +1606,43 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
 
     workers.run(job, name="chat-ai")
     return ""
+
+
+_RECAP_LAST = [-1e9]
+
+
+def _ai_recap(message, now: float) -> str:
+    """!recap (Tools > AI, off until turned on): the model sums up recent chat for a viewer who just came in, from
+    a helper thread, once per its cooldown for the whole chat."""
+    setting = chat_ai.load()
+    recap = setting["recap"]
+    if not (setting["enabled"] and recap["enabled"] and chat_ai.allowed()) or message.platform not in setting["places"]:
+        return ""
+    if getattr(message, "ignored", "") not in ("", "own") or not _rank_ok(recap["who"], message.badges):
+        return ""
+    if now - _RECAP_LAST[0] < recap["cooldown_s"]:
+        return ""
+    _RECAP_LAST[0] = now
+    from sprigcast.core import workers
+
+    platform, channel = message.platform, _channel(message.platform) or ""
+
+    def job() -> None:
+        line = chat_ai.recap_line(CHAT_LIMITS.get(platform, REPLY_MAX), channel)
+        if line:
+            _send_now(line, (platform,), True)
+            log.info("chat bot: recap sent on %s", platform)
+
+    workers.run(job, name="chat-ai")
+    return ""
+
+
+def _ai_learn() -> None:
+    """Chat Memory: the model reads the newest chat for notes worth keeping, on a helper thread."""
+    from sprigcast.core import workers
+
+    channel = next((c for c in (_channel(p) for p in PLACES) if c), "")
+    workers.run(chat_ai.learn, channel, name="chat-ai")
 
 
 def _says(text: str, message, data: dict, now: float):
@@ -1634,6 +1674,8 @@ def says_command(text: str, data: dict, platform: str) -> dict | None:
 
 def _bang(text: str, message, data: dict, now: float, taken) -> str:
     parts = text[1:].split() if text.startswith("!") else []
+    if parts and parts[0].lower() == "recap" and _find("recap", data) is None:
+        return _ai_recap(message, now)  # Tools > AI's !recap (a command of yours named recap wins)
     if parts:
         answer = _points_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
@@ -2036,12 +2078,15 @@ def tick(now: float | None = None) -> None:
         else:
             newest, taken = RUN.newest, None
             data_now = load()  # a plain line may be a Says phrase, or talk to the AI replies
-            says = any(c.get("says") for c in data_now["commands"]) or bool(data_now["ai"]["enabled"])
+            ai_on = chat_ai.on()
+            says = any(c.get("says") for c in data_now["commands"]) or ai_on
             for line in lines:
                 if line.at <= RUN.newest or line.message.notice:
                     continue
                 newest = max(newest, line.at)
                 RUN.lines += 1
+                if ai_on:
+                    chat_ai.hear(line.message, line.at)  # Chat Summary and Chat Memory (in memory only)
                 # The Ignore List: no points; commands only from your own account.
                 ignored = getattr(line.message, "ignored", "")
                 if not ignored:
@@ -2055,6 +2100,8 @@ def tick(now: float | None = None) -> None:
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
             RUN.newest = newest
+            if ai_on and chat_ai.learn_wanted():
+                _ai_learn()
     if _new_stream_check():
         chat_extras.went_live()
         _went_live()
@@ -2158,6 +2205,8 @@ def _went_live() -> None:
 def wanted(_collection=None) -> bool:
     """Your chats are read for the bot while it's on with a command or a timed message."""
     data = load()
+    if chat_ai.on():
+        return True  # Tools > AI reads chat to answer, sum up and learn
     return data["enabled"] and (data["points"]["enabled"] or any(c["enabled"] for c in data["commands"])
                                 or (data["timed"]["enabled"] and any(i["enabled"] for i in data["timed"]["items"])))
 
@@ -2187,6 +2236,9 @@ def start(hub=None, on_wanted: Callable[[], None] | None = None) -> None:
 
     EVENTS.listen(_thanked)  # thank-yous for follows, subs, raids... (off until you turn them on)
     thanks_wanted()
+    from sprigcast.core import workers
+
+    workers.run(chat_ai.can_run, name="chat-ai")  # Tools > AI: can this computer run a model (graphics names)
     if _TIMER[0] is None:
         try:
             from PySide6.QtCore import QTimer
