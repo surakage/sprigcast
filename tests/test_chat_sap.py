@@ -51,8 +51,8 @@ def web(monkeypatch):
 @pytest.fixture
 def sent(monkeypatch):
     lines = []
-    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True: lines.append(text))
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True: lines.append(text))
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=("twitch",), as_bot=True, what="": lines.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": lines.append(text))
     from sprigcast.core import workers
 
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))  # helper threads run at once here

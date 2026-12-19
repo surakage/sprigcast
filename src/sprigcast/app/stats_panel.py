@@ -53,11 +53,7 @@ class StatsPanel(QWidget):
             rows.append(_row(tr("Late render ticks"), str(engine_stats.dropped_ticks), engine_stats.dropped_ticks > 0))
             eased = int(getattr(engine_stats, "preview_fps", 0) or 0)
             if eased:  # the engine's frame budget: the stream keeps every frame
-                from sprigcast.core import pacing
-
-                rows.append(_row(tr("Previews"), tr("eased to {fps} pictures a second to protect the stream", fps=eased)
-                                 if pacing.SHOW_ON else
-                                 tr("eased to {fps} pictures a second to keep every frame on time", fps=eased)))
+                rows.append(_row(tr("Previews"), tr("eased to {fps} pictures a second to keep the canvas frames on time", fps=eased)))
             rows.append(_row(tr("GPU → CPU copies"), tr("{value} per second (previews you can see + outputs)", value=format(getattr(engine_stats, 'readbacks', 0), '.0f'))))
         if self._process is not None:
             cpu = self._process.cpu_percent() / max(1, psutil.cpu_count() or 1)

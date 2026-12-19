@@ -2953,12 +2953,12 @@
         {
           "name": "commands",
           "type": "array",
-          "about": "{name, about?, level, alsoDoes?, on, places, group?, asks?}"
+          "about": "{name, about?, level, alsoDoes?, on, places, group?, asks?, refused?}"
         },
         {
           "name": "timers",
           "type": "array",
-          "about": "{id, name, everyMin, on, places}"
+          "about": "{id, name, everyMin, on, places, refused?} (refused: {place: why} for a line a place turned down last time)"
         },
         {
           "name": "timersPaused",

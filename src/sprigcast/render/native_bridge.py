@@ -1148,10 +1148,7 @@ class NativeCanvases:
         self.pace = (stats.get("time", now), stats.get("ticks", 0), stats.get("late", 0), stats.get("render_ms_avg", 0.0))
         eased = int(stats.get("preview_cap_fps", 0) or 0)  # (an older engine has no such field: 0)
         if eased != self.preview_cap_fps:
-            from sprigcast.core import pacing
-
-            why = "to protect the stream" if pacing.SHOW_ON else "to keep every frame on time"  # (no stream: 8 lines)
-            log.info("native engine: %s", f"previews eased to {eased} pictures a second {why}"
+            log.info("native engine: %s", f"previews eased to {eased} pictures a second to keep the canvas frames on time"
                      if eased else "previews back to full speed")
             self.preview_cap_fps = eased
         if stats["rebuilds"] != self._rebuilds:

@@ -1397,11 +1397,39 @@ class DelayLine:
             self._held.clear()
 
 
+# What the feed itself reads (the device, and a Custom device mode): only these keep two sources of one camera
+# apart. Every other key once did: the PC's HD60 X and Facecam were each read twice, once for the horizontal canvas's
+# source and once for the vertical's, four readers at ~40% of a core while live (Dew, owner's PC, build 19).
+# SPRIGCAST_CAMERA_FEED_ALL_KEYS=1: every setting but _PER_SOURCE keeps them apart, as before.
+_FEED_KEYS = ("name", "path", "capture_mode", "capture_size", "capture_fps", "capture_format")
+
+
 def _feed_key(settings: dict[str, Any]) -> tuple:
     """Sources with the same device share a feed, whatever size and rate each asks for; mirroring is done per
     source (with the engine its player mirrors, so a mirrored source has a feed of its own)."""
-    skip = _PER_SOURCE if sprigcore.use_native_camera() else ("mirror", *_PER_SOURCE)
-    return tuple(sorted((k, repr(v)) for k, v in settings.items() if k not in skip))
+    native = sprigcore.use_native_camera()
+    if os.environ.get("SPRIGCAST_CAMERA_FEED_ALL_KEYS"):
+        skip = _PER_SOURCE if native else ("mirror", *_PER_SOURCE)
+        return tuple(sorted((k, repr(v)) for k, v in settings.items() if k not in skip))
+    keys = (*_FEED_KEYS, "mirror") if native else _FEED_KEYS
+    if settings.get("capture_mode") != "custom":  # its mode's own keys only matter while it's set
+        keys = tuple(k for k in keys if not k.startswith("capture_") or k == "capture_mode")
+    # The name as Elgato spells it either way (find_camera): one camera, one feed
+    return tuple(sorted((k, repr(_plain(str(v)) if k == "name" else v)) for k, v in settings.items()
+                        if k in keys and (k != "mirror" or v)))
+
+
+def _say_why_apart(source_id: str, key: tuple, name: str) -> None:
+    """Said once a camera is read a second time (feeds lock held): which setting keeps it apart from the other."""
+    mine = dict(key)
+    for other_key, feed in _feeds.items():
+        theirs = dict(other_key)
+        if feed.id == source_id or (theirs.get("name"), theirs.get("path")) != (mine.get("name"), mine.get("path")):
+            continue
+        apart = sorted(k for k in set(mine) | set(theirs) if mine.get(k) != theirs.get(k))
+        log.info("%s: %s is read a second time (also for %s): their %s differ", source_id, name or "the camera",
+                 feed.id, ", ".join(apart) or "settings")
+        return
 
 
 @register("camera")
@@ -1461,6 +1489,7 @@ class CameraSource(Source):
             new = feed is None
             if new:
                 old = _closing.pop(key, None)
+                _say_why_apart(self.id, key, str(self.settings.get("name") or ""))
                 feed = _feeds[key] = _Feed(self.id, self.settings)
             feed.subscribers.append(self)
             self._feed, self._attached = feed, True

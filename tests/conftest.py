@@ -203,6 +203,7 @@ def _chat_bot_fresh(monkeypatch):
 
     monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
     chat_unfollows.reset()
+    chat_bot._REFUSED.clear()
 
 
 @pytest.fixture(autouse=True)
