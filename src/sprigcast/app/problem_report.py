@@ -404,7 +404,7 @@ def contents(path: Path) -> list[tuple[str, str]]:
                 rows.append(("Clip", f"Screen clip, {size}"))
             elif name == "summary.txt":
                 # (Maple, Mac build 21) each system's own words: "macOS version", "Mac, GPU, settings"
-                system = {"win32": "Windows build", "darwin": "macOS version"}.get(sys.platform, "Linux version")
+                system = {"win32": "Windows build", "darwin": "macOS version"}.get(sys.platform, "Linux distro and version")
                 rows.append(("summary.txt", f"Version, {system}, what crashed"))
             elif name == "about.txt":
                 rows.append(("about.txt", machine_words("PC, GPU, settings")))

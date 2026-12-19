@@ -79,7 +79,27 @@ def cpu_name() -> str:
                 return name  # "Intel(R) Core(TM) i7-8850H CPU @ 2.60GHz", "Apple M1"
         except Exception:  # noqa: BLE001
             pass
+    if sys.platform.startswith("linux"):  # platform.processor() says only "x86_64" there (Lichen, Ubuntu build 21)
+        name = linux_cpu_name()
+        if name:
+            return name
     return platform.processor() or ""
+
+
+def linux_cpu_name(text: str | None = None) -> str:
+    """The processor's name from /proc/cpuinfo: "model name" on Intel and AMD, "Model" or "Hardware" on ARM boards."""
+    if text is None:
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+                text = f.read(65536)
+        except OSError:
+            return ""
+    found = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if sep and value.strip():
+            found.setdefault(key.strip().lower(), " ".join(value.split()))
+    return found.get("model name") or found.get("model") or found.get("hardware") or ""
 
 
 def gpu_names() -> tuple[str, ...]:
