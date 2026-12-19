@@ -24,7 +24,7 @@ def test_the_lines_go_in_and_come_out_the_same(app):
     assert editor.stacked and len(editor.rows) == 2
     assert editor.text() == effects
     exercises = TableEditor("Pushups | 10 | 1000", PunishmentsSource.tables["exercises"])
-    assert not exercises.stacked and exercises.text() == "Pushups | 10 | 1000"
+    assert exercises.stacked and exercises.text() == "Pushups | 10 | 1000"  # with its Reward column: 4 parts, stacked
     exercises._add_row(["Squats", "20", "800"])
     assert exercises.text() == "Pushups | 10 | 1000\nSquats | 20 | 800"
     exercises._remove(exercises.rows[0])

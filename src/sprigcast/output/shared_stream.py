@@ -127,6 +127,10 @@ def bitrate_groups(targets: list) -> list[tuple[int, bool, list]]:
     return [(kbps, all(bool(m.auto_bitrate) for m in members), members) for kbps, members in groups]
 
 
+def _names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 class SharedStreamEncoder(FileTap, ReplayBuffer):
     """Encodes a canvas once for several StreamLinks. Keeps no replay (seconds=0) unless clips borrow it.
 
@@ -557,7 +561,13 @@ class StreamLink(LiveClock):
         # Bytes sent hold the sound and the FLV wrapping too: Zoosie (build 15) read "averaged 2861 kbps (set
         # 2400)" as the encoder overshooting, where 2400 picture + 320 sound + wrapping is about that
         sound = int(getattr(getattr(self.shared, "encoder", None), "audio_kbps", 0) or 0)
-        set_text = f"set {self.bitrate_kbps} + {sound} sound" if sound else f"set {self.bitrate_kbps}"
+        # (Dew, build 20: Kick set 4500 went out at 5000 with YouTube, and the summary said "set 5000") its own
+        # setting, and the shared encoder's bitrate when that isn't it
+        own = int(getattr(self, "own_kbps", 0) or 0) or int(self.bitrate_kbps)
+        set_text = f"set {own} + {sound} sound" if sound else f"set {own}"
+        others = list(getattr(self, "shares_with", ()) or ())
+        if own != int(self.bitrate_kbps) and others:
+            set_text += f"; sent at {self.bitrate_kbps} to share {_names(others)}'s encoder"
         average = f"averaged {self.bytes_out * 8 / 1000 / live_s:.0f} kbps ({set_text})"
         line = (f"{self.name}: {self.dropped} of {total} frames dropped ({loss:.1%}), {average}, sharing an encoder; "
                 f"waiting on the network {waiting:.0%} of the time (sending {self.mux_seconds / running:.0%}), "
