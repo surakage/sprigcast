@@ -407,3 +407,12 @@ def test_first_time_hello_and_thank_yous_are_kept(window):
     assert data["first"] == {"enabled": True, "text": "Hi {user}, welcome!"}
     assert data["thanks"]["enabled"] and data["thanks"]["raid"] == ""
     assert data["thanks"]["follow"] == chat_bot.THANKS_TEXT["follow"]
+
+
+def test_a_new_command_answers_as_the_bot_only_while_one_is_signed_in(window, monkeypatch):
+    """(user 2026-12-19) a bot signed in: new commands answer as the bot; signed out: as your own account."""
+    window.pick("")
+    assert window.send_as.currentData() == "main" and window.draft()["send_as"] == "main"
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "mybot" if platform == "twitch" else "")
+    window.pick("")
+    assert window.send_as.currentData() == "bot"

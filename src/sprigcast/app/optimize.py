@@ -716,8 +716,14 @@ def network_trouble(streamers, started: float) -> list[str]:
                         + (f", first at {first}" if first else ""))
         if pilot is not None and getattr(pilot, "pc_busy", 0):
             when = ", ".join(at(t) for t in getattr(pilot, "pc_busy_at", [])[:3])
-            bits.append(machine_words("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
-                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize"))
+            # One verdict per stream (Mike, build 21: "had network trouble: 92 frames dropped ... fell behind because
+            # the PC was too busy to send, not the network"). With frames dropped or a reconnect the network did
+            # have trouble; the busy moments were other times.
+            other = bool((st.frames and st.dropped > st.frames * 0.001) or st.reconnects)
+            bits.append(machine_words(("at other times it " if other else "") + "fell behind because the PC was too busy to send"
+                        + ("" if other else ", not the network") + ", so the bitrate was kept"
+                        + (" then" if other else "") + (f" (from {when})" if when else "")
+                        + "; lighter settings would help: try Optimize"))
         if bits:
             lines.append(f"{getattr(st, 'name', '?')}: " + "; ".join(bits))
     return lines
