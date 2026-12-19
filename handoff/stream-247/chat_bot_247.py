@@ -33,6 +33,13 @@ CUSTOM = [  # (name, aliases, reply, group)
      "!pot. Check yours with !points and the leaders with !top 🍃", "SlothBloom 24/7"),
     ("website", ["site"], "SlothBloom: slothbloom.com 🌿", "SlothBloom 24/7"),
 ]
+# Rewards bought with Leaves: each plays its see-through clip in the Lofi Garden (Also Does: Plays <leaf>)
+REWARDS = [  # (name, aliases, cost, leaf, reply)
+    ("rain", ["rainy"], 100, "Reward: Rain", "🌧️ {user} brought the rain to the garden. Cozy!"),
+    ("fireflies", ["fireflie", "glow"], 75, "Reward: Fireflies", "✨ {user} called the fireflies!"),
+    ("confetti", ["party"], 150, "Reward: Confetti", "🍃🎉 {user} threw leaf confetti everywhere!"),
+    ("wakeup", ["wake", "poke"], 250, "Reward: Wake the sloth", "🦥 {user} woke the sloth! Good morning, garden!"),
+]
 PRESETS = ["lurk", "unlurk", "hug", "highfive", "bonk", "love", "8ball", "roll", "hydrate", "uptime", "commands",
            "so", "quote", "addquote", "raidwelcome"]  # not "coinflip": the points game owns !coinflip
 TIMED = [
@@ -43,6 +50,7 @@ TIMED = [
     "💧 Little reminder: drink some water and stretch. The sloth approves",
     "🎶 Studying, working or relaxing? Type !lurk and stay as long as you like",
     "🏆 Who has the most {pointsname}? Type !top to see the leaderboard",
+    "🌧️ Spend your {pointsname} on the garden: !fireflies (75), !rain (100), !confetti (150) or !wakeup the sloth (250)",
 ]
 
 
@@ -60,6 +68,16 @@ def main() -> int:
                                  "cooldown_s": 30, "viewer_cooldown_s": 10, "enabled": True, "group": group})
         have.update([name, *free])
         added.append("!" + name)
+    for name, aliases, cost, leaf, reply in REWARDS:
+        if name in have:
+            continue
+        free = [a for a in aliases if a not in have]
+        data["commands"].append({"name": name, "aliases": free, "reply": reply, "places": ALL, "who": "everyone",
+                                 "cooldown_s": 45, "viewer_cooldown_s": 120, "enabled": True, "cost": cost,
+                                 "group": "SlothBloom 24/7 Rewards",
+                                 "also": [{"kind": "sound", "target": leaf, "cooldown_s": 0, "who": "everyone"}]})
+        have.update([name, *free])
+        added.append(f"!{name} ({cost} Leaves)")
     data, presets = chat_bot.add_presets(data, [p for p in PRESETS if p not in have])
     added += ["!" + p for p in presets]
     data["points"] = {**data["points"], "enabled": True}

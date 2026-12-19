@@ -109,6 +109,90 @@
       "former_ids": {}
     },
     {
+      "id": "media-2",
+      "kind": "media",
+      "name": "Reward: Rain",
+      "settings": {
+        "path": "/Users/surakage/Documents/SprigCast/SlothBloom 24-7/rewards/rain.webm",
+        "loop": false,
+        "restart_on_show": true,
+        "clear_on_end": true,
+        "play_on_start": false,
+        "speed": 1.0,
+        "hw_decode": false,
+        "plays": "hand",
+        "volume_db": -60.0,
+        "muted": true
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "media-3",
+      "kind": "media",
+      "name": "Reward: Fireflies",
+      "settings": {
+        "path": "/Users/surakage/Documents/SprigCast/SlothBloom 24-7/rewards/fireflies.webm",
+        "loop": false,
+        "restart_on_show": true,
+        "clear_on_end": true,
+        "play_on_start": false,
+        "speed": 1.0,
+        "hw_decode": false,
+        "plays": "hand",
+        "volume_db": -60.0,
+        "muted": true
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "media-4",
+      "kind": "media",
+      "name": "Reward: Confetti",
+      "settings": {
+        "path": "/Users/surakage/Documents/SprigCast/SlothBloom 24-7/rewards/leaf-confetti.webm",
+        "loop": false,
+        "restart_on_show": true,
+        "clear_on_end": true,
+        "play_on_start": false,
+        "speed": 1.0,
+        "hw_decode": false,
+        "plays": "hand",
+        "volume_db": -60.0,
+        "muted": true
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
+      "id": "media-5",
+      "kind": "media",
+      "name": "Reward: Wake the sloth",
+      "settings": {
+        "path": "/Users/surakage/Documents/SprigCast/SlothBloom 24-7/rewards/wake-the-sloth.webm",
+        "loop": false,
+        "restart_on_show": true,
+        "clear_on_end": true,
+        "play_on_start": false,
+        "speed": 1.0,
+        "hw_decode": false,
+        "plays": "hand",
+        "volume_db": -60.0,
+        "muted": true
+      },
+      "filters": [],
+      "canvas_filters": {},
+      "canvas_names": {},
+      "former_ids": {}
+    },
+    {
       "id": "audio-visualizer-1",
       "kind": "audio_visualizer",
       "name": "Visualizer",
@@ -151,7 +235,7 @@
       "kind": "ticker",
       "name": "Commands ticker",
       "settings": {
-        "messages": "Welcome to the SlothBloom Lofi Garden: chill beats around the clock\nChat to walk: !jump  !wave  !dance  !sleep  !walker\nEarn Leaves by hanging out, then play: !slots  !roulette  !coinflip  !duel @name  !pot  (!points  !top)\nNew here? Type !garden, !walk or !games\nThis stream is made with SprigCast, free for Windows, Mac and Linux: sprigcast.slothbloom.com\nMusic made for SlothBloom",
+        "messages": "Welcome to the SlothBloom Lofi Garden: chill beats around the clock\nChat to walk: !jump  !wave  !dance  !sleep  !walker\nEarn Leaves by hanging out, then play: !slots  !roulette  !coinflip  !duel @name  !pot  (!points  !top)\nNew here? Type !garden, !walk or !games\nSpend Leaves on the garden: !rain  !fireflies  !confetti  !wakeup\nThis stream is made with SprigCast, free for Windows, Mac and Linux: sprigcast.slothbloom.com\nMusic made for SlothBloom",
         "label": "Garden",
         "speed": 4,
         "bar_height": 56,
@@ -560,6 +644,118 @@
         },
         {
           "source": "media-1",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "media-2",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "media-3",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "media-4",
+          "x": 0.0,
+          "y": 0.0,
+          "scale": 1.0,
+          "scale_y": null,
+          "rotation": 0.0,
+          "flip_x": false,
+          "flip_y": false,
+          "align": "center",
+          "crop": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "bounds": "off",
+          "bounds_size": [
+            0.0,
+            0.0
+          ],
+          "bounds_align": "center",
+          "visible": true,
+          "locked": false,
+          "show_transition": null,
+          "hide_transition": null,
+          "effects": []
+        },
+        {
+          "source": "media-5",
           "x": 0.0,
           "y": 0.0,
           "scale": 1.0,

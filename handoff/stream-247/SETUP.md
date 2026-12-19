@@ -29,3 +29,11 @@ One bloom, **Lofi Garden**, 1280x720 at 30 fps, horizontal only, with no mic and
 ## Watch for
 - Twitch ends a broadcast at 48 hours. SprigCast's reconnect should start a new one; check the log at the first 48-hour mark.
 - Chat Walkers only walk while live. Points are earned live.
+
+## Rewards (bought with Leaves, so no Twitch channel points or Affiliate needed)
+The garden has 4 see-through reward clips (`rewards/*.webm`, VP9 with alpha). Each plays once as SprigCast opens, then shows nothing until a viewer buys it. `chat_bot_247.py` adds the commands that play them (Also Does: Plays the clip):
+- !fireflies (!glow): 75 Leaves, 10 s of fireflies
+- !rain (!rainy): 100 Leaves, 10 s of rain
+- !confetti (!party): 150 Leaves, 8 s of leaf confetti
+- !wakeup (!wake, !poke): 250 Leaves, the sloth drops in on its vine and says "Good morning, garden!"
+Cooldowns: 45 s for the whole chat and 2 minutes per viewer. A timed message and the ticker list them. Picture: reward-wake-and-fireflies.png.
