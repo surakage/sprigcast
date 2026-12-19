@@ -49,7 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_extras, chat_games, chat_sap, chat_unfollows
+from sprigcast import chat_ai, chat_extras, chat_games, chat_sap, chat_unfollows
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -248,6 +248,7 @@ def defaults() -> dict[str, Any]:
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "first": {"enabled": False, "text": FIRST_TEXT},
             "thanks": {"enabled": False, **THANKS_TEXT},
+            "ai": chat_ai.defaults(),
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
             "points": dict(POINT_DEFAULTS), "games": chat_games.clean({})}
@@ -423,6 +424,7 @@ def clean(data: dict) -> dict:
     thanks = data.get("thanks") if isinstance(data.get("thanks"), dict) else {}
     out["thanks"] = {"enabled": bool(thanks.get("enabled", False)),
                      **{k: str(thanks.get(k, THANKS_TEXT[k]) or "").strip()[:REPLY_MAX] for k in THANKS_KINDS}}
+    out["ai"] = chat_ai.clean(data.get("ai"), SAY_PLACES, WHO)
     out["points"] = _points(data.get("points") if isinstance(data.get("points"), dict) else {})
     if out["points"]["enabled"]:
         for key in ("points_word", "top_word", "give_word"):
@@ -1552,10 +1554,55 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     data = load()
     if not data["enabled"]:
         return ""
-    if "!" not in text:
-        found = _says(text, message, data, now)
-        return _answer(found, message, data, now, taken) if found else ""
-    return _bang(text, message, data, now, taken)
+    if text.lstrip().startswith("!"):
+        return _bang(text, message, data, now, taken)
+    if "!" in text:  # a command used anywhere in the line ("gg !lurk")
+        answer = _bang(text, message, data, now, taken)
+        if answer:
+            return answer
+    found = _says(text, message, data, now)
+    return _answer(found, message, data, now, taken) if found else _ai_reply(text, message, data, now)
+
+
+def _ai_reply(text: str, message, data: dict, now: float) -> str:
+    """Free AI replies (chat_ai, off until turned on): a plain line that talks to the bot gets the model's short
+    answer, from a helper thread. "" here: the answer comes later, or not at all (busy, cooldown, no runner)."""
+    setting = data.get("ai") or {}
+    if not setting.get("enabled") or message.platform not in setting.get("places", ()):
+        return ""
+    if getattr(message, "ignored", "") or not _rank_ok(setting.get("who", "everyone"), message.badges):
+        return ""
+    user = str(getattr(message, "user", "")).lower()
+    bots = bot_names()
+    if user in bots | {(_channel(message.platform) or "").lower()}:
+        return ""
+    names = set(setting.get("names") or ()) | bots
+    if not names or not chat_ai.addressed(text, names) or not chat_ai.GATE.take(viewer_key(message), now,
+                                                                                 setting["cooldown_s"]):
+        return ""
+    from sprigcast.core import workers
+
+    bot = bot_account(message.platform) or next(iter(setting.get("names") or ()), "the bot")
+    system = chat_ai.persona_for(setting, bot, _channel(message.platform) or "")
+    asked = f"{message.user} says: {text}"
+    platform, who = message.platform, message.user
+
+    def job() -> None:
+        try:
+            words = chat_ai.tidy(chat_ai.ask(setting, system, asked), setting["max_words"],
+                                 CHAT_LIMITS.get(platform, REPLY_MAX))
+            if words:
+                if not words.lower().startswith(who.lower()):
+                    words = f"@{who} {words}"
+                _send_now(words[:CHAT_LIMITS.get(platform, REPLY_MAX)], (platform,), True)
+                log.info("chat bot: AI reply sent on %s", platform)  # no words or names
+        except chat_ai.AIError as exc:
+            log.info("chat bot: no AI reply (%s)", exc)
+        finally:
+            chat_ai.GATE.done()
+
+    workers.run(job, name="chat-ai")
+    return ""
 
 
 def _says(text: str, message, data: dict, now: float):
@@ -1988,7 +2035,8 @@ def tick(now: float | None = None) -> None:
             RUN.newest = max((line.at for line in lines), default=0.0)
         else:
             newest, taken = RUN.newest, None
-            says = any(c.get("says") for c in load()["commands"])  # a plain line may be a Says phrase
+            data_now = load()  # a plain line may be a Says phrase, or talk to the AI replies
+            says = any(c.get("says") for c in data_now["commands"]) or bool(data_now["ai"]["enabled"])
             for line in lines:
                 if line.at <= RUN.newest or line.message.notice:
                     continue
