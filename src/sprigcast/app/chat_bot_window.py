@@ -117,6 +117,32 @@ def _widths(parent: QWidget | None) -> tuple[int, int]:
         return SNUG_W, SNUG_EDIT_W
     return LIST_W, EDIT_W
 NOTE_CSS = "background: transparent; font-weight: 700;"
+REFUSED_CHECK_MS = 5000  # how often an open window looks for a place that turned the last line down (a dict read)
+
+
+def refused_words(refused: dict | None) -> str:
+    """"Kick refused the last one: Kick doesn't take links from the bot here." One line a place (Fir's
+    chat_bot.refusals(); cleared once a line goes through there)."""
+    names = dict(SAY_PLACES)
+    return "\n".join(tr("{place} refused the last one: {why}", place=names.get(p, p.title()), why=str(why).strip())
+                     for p, why in sorted((refused or {}).items()))
+
+
+def _refused_note() -> QLabel:
+    note = QLabel()
+    note.setObjectName("refusedNote")
+    note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN}; font-size: 12px;")
+    note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # never widens its list
+    note.hide()
+    return note
+
+
+def _bot_refusals() -> dict:
+    """chat_bot.refusals(), or {} on a SprigCast whose chat bot doesn't keep them yet."""
+    try:
+        return dict(getattr(_bot(), "refusals", dict)() or {})
+    except Exception:  # noqa: BLE001 - a note never gets in the way
+        return {}
 QUIET = f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;"
 NAME_CSS = f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 800; background: transparent;"
 SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 14px; font-weight: 800;"
@@ -666,6 +692,8 @@ class CommandRow(QFrame):
     COLS = (106, 92, 90, 40)  # Places fits all four tiles (user 2026-12-17)
     SNUG_COLS = (96, 92, 88, 36)  # a narrow screen's list (SNUG_W)
     SNUG_GAP = 4
+    HIGH = 42
+    NOTE_H = 18  # each refused line under it
 
     @classmethod
     def cols(cls, snug: bool) -> tuple[int, ...]:
@@ -677,9 +705,15 @@ class CommandRow(QFrame):
         self.window_ = window
         self.setObjectName("commandRow")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(42)
-        row = QHBoxLayout(self)
-        row.setContentsMargins(10, 0, 10, 0)
+        self.setFixedHeight(self.HIGH)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(10, 0, 10, 0)
+        rows.setSpacing(0)
+        row = QHBoxLayout()
+        rows.addLayout(row, 1)
+        # (Fir 2026-12-19) a place that turned down this command's last reply says so, in amber, under the row
+        self.refused = _refused_note()
+        rows.addWidget(self.refused)
         snug = getattr(window, "list_w", LIST_W) < LIST_W
         cols = self.cols(snug)
         row.setSpacing(self.SNUG_GAP if snug else 8)
@@ -709,6 +743,31 @@ class CommandRow(QFrame):
         self.on.toggled.connect(lambda on: window.turn_command(command["name"], on))
         row.addWidget(self.on)
         self.setProperty("picked", False)
+
+    def set_refused(self, refused: dict | None) -> None:
+        """Show (or clear) what a place said when it turned the last reply down: one short line a place, the whole
+        words in its tooltip, so the list keeps its columns."""
+        words = refused_words(refused)
+        if words == self.refused.toolTip():
+            return
+        lines = words.split("\n") if words else []
+        self.refused.setToolTip(words)
+        self._fit_refused()
+        self.refused.setVisible(bool(lines))
+        self.setFixedHeight(self.HIGH + (self.NOTE_H * len(lines) + 6 if lines else 0))
+        self.layout().setContentsMargins(10, 0, 10, 6 if lines else 0)
+
+    def _fit_refused(self) -> None:
+        """Each refused line cut to the row's width with "…" (the whole words are in its tooltip)."""
+        room = max(40, self.width() - 20)
+        metrics = self.refused.fontMetrics()
+        self.refused.setText("\n".join(metrics.elidedText(line, Qt.TextElideMode.ElideRight, room)
+                                       for line in self.refused.toolTip().split("\n") if line))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.refused.toolTip():
+            self._fit_refused()
 
     def show_picked(self, picked: bool) -> None:
         if bool(self.property("picked")) == picked:
@@ -837,6 +896,28 @@ class ChatBotWindow(CardDialog):
 
         self.fill_all()
         self.show_page(next((i for i, (key, _w) in enumerate(PAGES) if key == page), 1))
+        self._refused_seen: dict | None = None
+        self._refused_timer = QTimer(self)
+        self._refused_timer.setInterval(REFUSED_CHECK_MS)
+        self._refused_timer.timeout.connect(self.show_refused)
+        self._refused_timer.start()
+        self.show_refused()
+
+    def show_refused(self, force: bool = False) -> None:
+        """Put each place's refusal on its command or timed row; only when what's refused changed."""
+        now = _bot_refusals()
+        if now == self._refused_seen and not force:
+            return
+        self._refused_seen = now
+        for name, row in getattr(self, "rows", {}).items():
+            row.set_refused(now.get(f"command:{name}"))
+        for key, row in getattr(self, "timed_by_id", {}).items():
+            note = getattr(row, "refused", None)
+            if note is None:
+                continue
+            words = refused_words(now.get(f"timer:{key}"))
+            note.setText(words)
+            note.setVisible(bool(words))
 
     # Pages ------------------------------------------------------------------------------------------------
 
@@ -1872,6 +1953,8 @@ class ChatBotWindow(CardDialog):
         if keep is None or (keep and keep not in names):
             keep = names[0] if names else ""
         self.pick(keep)
+        if hasattr(self, "_refused_timer"):
+            self.show_refused(force=True)
 
     def _fold(self, what: str, group: str, shut: bool, members: list) -> None:
         for row in members:
@@ -1911,6 +1994,8 @@ class ChatBotWindow(CardDialog):
                 members.append(row)
         self.timed_rows.addStretch(1)
         self.no_timed.setVisible(not self.data["timed"]["items"])
+        if hasattr(self, "_refused_timer"):
+            self.show_refused(force=True)
 
     def _timed_row(self, item: dict) -> QFrame:
         row = QFrame()
@@ -2008,6 +2093,9 @@ class ChatBotWindow(CardDialog):
         on.toggled.connect(lambda _on: changed())
         drop.clicked.connect(lambda: self._remove_timed(key))
         show_own()
+        row.refused = _refused_note()  # (Fir 2026-12-19) a place turned its last one down
+        row.refused.setWordWrap(True)
+        rows.addWidget(row.refused)
         row.text_box = text
         row.edit_button = edit
         return row

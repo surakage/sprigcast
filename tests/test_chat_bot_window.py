@@ -348,3 +348,27 @@ def test_the_games_tab_saves_the_points_games(window):
     games = chat_bot.load()["games"]
     assert games["enabled"] and games["min_bet"] == 25 and games["max_bet"] == 500
     assert games["words"]["slots"] == "spin" and not games["on"]["pot"]
+
+
+def test_a_refused_line_shows_in_amber_on_its_row(window, monkeypatch):
+    from sprigcast import chat_bot
+    from sprigcast.app import chat_bot_window as cbw
+
+    name = next(iter(window.rows))
+    key = window.data["timed"]["items"][0]["id"] if window.data["timed"]["items"] else None
+    refused = {f"command:{name}": {"kick": "Kick doesn't take links from the bot here."}}
+    if key:
+        refused[f"timer:{key}"] = {"kick": "Kick doesn't take links from the bot here."}
+    monkeypatch.setattr(chat_bot, "refusals", lambda: refused, raising=False)
+    window.show_refused()
+    row = window.rows[name]
+    assert not row.refused.isHidden()
+    assert row.refused.toolTip() == "Kick refused the last one: Kick doesn't take links from the bot here."
+    assert row.refused.text().startswith("Kick refused")
+    assert row.height() > cbw.CommandRow.HIGH
+    if key:
+        window.fill_timed()
+        assert not window.timed_by_id[key].refused.isHidden()
+    monkeypatch.setattr(chat_bot, "refusals", lambda: {}, raising=False)
+    window.show_refused()
+    assert row.refused.isHidden() and row.height() == cbw.CommandRow.HIGH
