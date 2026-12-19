@@ -270,6 +270,13 @@ class RepliesDialog(CardDialog):
                               " padding: 6px 10px; font-weight: 700;")
         preview.setToolTip(tr("What viewers there see, as if Moplet typed it with a name after it"))
         box.addWidget(preview)
+        if place == "kick":
+            # (Fir, owner's build 19 log: Kick refused 7 of 8 timed messages for their links) said beside the box
+            self.kick_note = QLabel()
+            self.kick_note.setWordWrap(True)
+            self.kick_note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
+            self.kick_note.hide()
+            box.addWidget(self.kick_note)
         self.body.addWidget(frame)
         self.boxes[place], self.counts[place], self.previews[place] = edit, count, preview
 
@@ -309,10 +316,37 @@ class RepliesDialog(CardDialog):
             except Exception as exc:  # noqa: BLE001 (shown in the box)
                 preview.setText(str(exc))
                 continue
+            if place == "kick":
+                filled = self._kick_view(filled, own_words=bool(own))
             parts = _bot().parts_for(filled, place)
             preview.setText("\n".join(f"{n}. {part}" for n, part in enumerate(parts, 1)) if len(parts) > 1
                             else filled)
         self.done_button.setEnabled(bool(first))
+
+    def _kick_view(self, filled: str, own_words: bool) -> str:
+        """What Kick gets: without its links when the bot isn't a Kick moderator, with a note that says so."""
+        note = getattr(self, "kick_note", None)
+        safe = kick_without_links(filled)
+        if note is None:
+            return filled
+        if safe == filled:
+            note.hide()
+            return filled
+        note.setText(tr("Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the "
+                        "link. Make the bot a Kick moderator to keep it.") if own_words else
+                     tr("Kick doesn't let a bot that isn't a moderator post links, so Kick gets this without the "
+                        "link. Add Kick wording, or make the bot a Kick moderator."))
+        note.show()
+        return safe or filled
+
+
+def kick_without_links(text: str) -> str:
+    """The line as Kick takes it from a bot that isn't a moderator (chat.moderation.kick_safe, Fir's PR 2041); the
+    line as it is until that's in."""
+    from sprigcast.chat import moderation
+
+    safe = getattr(moderation, "kick_safe", None)
+    return safe(text, {"links"}) if safe is not None else text
 
 
 def split_texts(texts: dict[str, str], places) -> tuple[str, dict[str, str]]:
