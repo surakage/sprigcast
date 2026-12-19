@@ -51,7 +51,7 @@ class AIError(Exception):
 
 
 FILE = "chat-ai.json"
-MEMORY_FILE = "chat-ai-memory.json"
+MEMORY_FILE = "chat-ai-memory.jsonl"
 PLACES = ("twitch", "youtube", "kick", "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 RECAP_COOLDOWN_S = 300
@@ -449,14 +449,18 @@ def _long_ask(setting: dict, system: str, lines: list[str], tokens: int) -> str:
 
 
 # Chat Memory ------------------------------------------------------------------------------------------------
+# Locked (user 2026-12-19): only the model writes notes; you can only back the memory up or clear it. One note per
+# line (JSON Lines, chat-ai-memory.jsonl): learning appends a line, never rewrites the file, and the file is trimmed
+# by size (oldest notes go) only when it passes MEMORY_MAX_BYTES.
 
-MEMORY_MAX = 100  # learned notes past this drop oldest first; ones you wrote stay
+MEMORY_MAX_BYTES = 5 * 2**20  # about 30,000 notes
+TRIM_TO = 0.8  # past the cap, the oldest go until it's this share of it
 NOTE_LEN = 160
 LEARN_EVERY = 150  # learn after this many new chat lines
 CHANNEL_NOTES = 8  # how many notes about the channel each reply sees
 VIEWER_NOTES = 3
 _MEM_LOCK = threading.Lock()
-_MEM: list[dict[str, Any]] = []
+_MEM: list[dict[str, Any]] = []  # oldest first, as in the file
 _MEM_READ = [False]
 # Never kept: e-mail addresses, phone-like numbers, street addresses, words about health or age.
 _PRIVATE = re.compile(r"\S+@\S+\.\w+|\d[\d\s().-]{6,}\d|\b(?:street|st\.|avenue|ave\.|lives at|address|"
@@ -469,40 +473,102 @@ def _memory_path():
     return community.data_file(MEMORY_FILE)
 
 
+def _line(note: dict[str, Any]) -> str:
+    return json.dumps(note, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
 def _mem() -> list[dict[str, Any]]:
     if not _MEM_READ[0]:
-        from sprigcast import community
-
-        raw = community.load_json(_memory_path()).get("notes") or []
-        _MEM[:] = [n for n in (_note(r) for r in raw if isinstance(r, dict)) if n]
+        path, notes = _memory_path(), []
+        try:
+            with open(path, encoding="utf-8") as file:  # (path None: no file, in tests)
+                for row in file:
+                    try:
+                        note = _note(json.loads(row))
+                    except ValueError:
+                        continue  # a line cut short by a crash: the rest still count
+                    if note:
+                        notes.append(note)
+        except (OSError, TypeError):
+            pass
+        _MEM[:] = notes
         _MEM_READ[0] = True
     return _MEM
 
 
-def _note(raw: dict) -> dict[str, Any] | None:
+def _note(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
     text = " ".join(_LINK.sub("", str(raw.get("text") or "")).split())[:NOTE_LEN]
     if not text:
         return None
     return {"id": str(raw.get("id") or f"n{int(time.time() * 1000)}{len(text)}")[:40], "text": text,
-            "about": str(raw.get("about") or "")[:80].lower(), "at": float(raw.get("at") or time.time()),
-            "by": "you" if raw.get("by") == "you" else "learned"}
+            "about": str(raw.get("about") or "")[:80].lower(), "at": float(raw.get("at") or time.time())}
 
 
-def _keep() -> None:
-    from sprigcast import community
+def _append(note: dict[str, Any]) -> None:
+    path = _memory_path()
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as file:
+            file.write(_line(note))
+        if path.stat().st_size > MEMORY_MAX_BYTES:
+            _trim(path)
+    except OSError as exc:
+        log.info("chat ai: memory not kept (%s)", type(exc).__name__)
 
-    community.save_json(_memory_path(), {"notes": _MEM})
+
+def _trim(path) -> None:
+    """Past the cap: the oldest notes go, written once through a temporary file."""
+    size, keep = 0, []
+    for note in reversed(_MEM):
+        size += len(_line(note).encode())
+        if size > MEMORY_MAX_BYTES * TRIM_TO:
+            break
+        keep.append(note)
+    _MEM[:] = keep[::-1]
+    spare = path.with_suffix(".tmp")
+    with open(spare, "w", encoding="utf-8") as file:
+        file.writelines(_line(n) for n in _MEM)
+    spare.replace(path)
+    log.info("chat ai: memory trimmed to %d notes", len(_MEM))
 
 
 def memory() -> list[dict[str, Any]]:
-    """Every note, newest first: {"id", "text", "about" ("" = the channel, else "twitch:name"), "at", "by"}."""
+    """Every note, newest first: {"id", "text", "about" ("" = the channel, else "twitch:name"), "at"}."""
     with _MEM_LOCK:
-        return sorted((dict(n) for n in _mem()), key=lambda n: -n["at"])
+        return [dict(n) for n in reversed(_mem())]
 
 
-def remember(text: str, about: str = "", by: str = "you") -> dict[str, Any] | None:
-    """Add a note (you, or the model learning). None when it's empty, private-looking or already known."""
-    note = _note({"text": text, "about": about, "by": by})
+def memory_stats() -> dict[str, Any]:
+    """Tools > AI's Memory line: {"count", "bytes", "path"}."""
+    with _MEM_LOCK:
+        count = len(_mem())
+    path = _memory_path()
+    try:
+        size = path.stat().st_size if path is not None else 0
+    except OSError:
+        size = 0
+    return {"count": count, "bytes": size, "path": str(path or "")}
+
+
+def backup(to_path) -> int:
+    """Back Up…: a plain .jsonl copy of the memory at to_path. Bytes written (0 with no notes). Raises OSError."""
+    from pathlib import Path
+
+    with _MEM_LOCK:
+        text = "".join(_line(n) for n in _mem())
+    target = Path(to_path)
+    target.write_text(text, encoding="utf-8")
+    log.info("chat ai: memory backed up (%d notes)", text.count("\n"))
+    return len(text.encode())
+
+
+def remember(text: str, about: str = "") -> dict[str, Any] | None:
+    """Keep a note the model learned. None when it's empty, private-looking or already known."""
+    note = _note({"text": text, "about": about})
     if note is None or _PRIVATE.search(note["text"]):
         return None
     with _MEM_LOCK:
@@ -510,34 +576,26 @@ def remember(text: str, about: str = "", by: str = "you") -> dict[str, Any] | No
         if any(_same(note["text"], n["text"]) for n in notes):
             return None
         notes.append(note)
-        learned = [n for n in notes if n["by"] == "learned"]
-        while len(notes) > MEMORY_MAX and learned:
-            notes.remove(min(learned, key=lambda n: n["at"]))
-            learned = [n for n in notes if n["by"] == "learned"]
-        _keep()
+        _append(note)
     return dict(note)
 
 
-def change(note_id: str, text: str) -> bool:
-    """Your new words for a note (it becomes yours, so it never drops off). False when gone or empty."""
-    text = " ".join(_LINK.sub("", str(text or "")).split())[:NOTE_LEN]
+def clear() -> int:
+    """Clear Memory: every note goes, and the file with them. How many went."""
     with _MEM_LOCK:
-        for n in _mem():
-            if n["id"] == note_id and text:
-                n.update(text=text, by="you")
-                _keep()
-                return True
-    return False
+        count = len(_mem())
+        _MEM.clear()
+        path = _memory_path()
+        try:
+            if path is not None:
+                path.unlink(missing_ok=True)
+        except OSError as exc:
+            log.info("chat ai: memory file not removed (%s)", type(exc).__name__)
+    log.info("chat ai: memory cleared (%d notes)", count)
+    return count
 
 
-def forget(note_id: str | None = None) -> int:
-    """Forget one note, or every note (None). How many went."""
-    with _MEM_LOCK:
-        notes = _mem()
-        before = len(notes)
-        notes[:] = [] if note_id is None else [n for n in notes if n["id"] != note_id]
-        _keep()
-        return before - len(notes)
+forget = clear  # (the earlier name)
 
 
 def _same(a: str, b: str) -> bool:
@@ -548,7 +606,7 @@ def _same(a: str, b: str) -> bool:
 def notes_for(viewer: str = "") -> str:
     """What the model remembers, for a reply's instructions: the channel's newest notes, then this viewer's."""
     with _MEM_LOCK:
-        notes = sorted(_mem(), key=lambda n: -n["at"])
+        notes = list(reversed(_mem()))
     channel = [n["text"] for n in notes if not n["about"]][:CHANNEL_NOTES]
     theirs = [n["text"] for n in notes if viewer and n["about"] == viewer.lower()][:VIEWER_NOTES]
     out = ""
@@ -598,7 +656,7 @@ def learn(channel: str = "this") -> list[dict[str, Any]]:
         name, _colon, rest = line.partition(":")
         if rest and name.strip().lstrip("@").lower() in users:
             about, line = users[name.strip().lstrip("@").lower()], rest.strip()
-        note = remember(line, about, by="learned")
+        note = remember(line, about)
         if note:
             kept.append(note)
     log.info("chat ai: learned %d notes", len(kept))  # no words

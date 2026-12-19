@@ -168,13 +168,31 @@ def test_chat_summary_recap_and_memory(runner, monkeypatch):
     assert [n["text"] for n in learned] == ["loves frogs", "The stream has a running joke about soup"]
     assert learned[0]["about"] == "twitch:v1" and learned[1]["about"] == ""
     assert chat_ai.remember("The stream has a running joke about soup!") is None  # already known
-    mine = chat_ai.remember("We play cozy games on Saturdays")
-    assert mine["by"] == "you"
     prompt = chat_ai.notes_for("twitch:v1")
     assert "soup" in prompt and "frogs" in prompt and "frogs" not in chat_ai.notes_for("twitch:v2")
-    assert chat_ai.change(learned[1]["id"], "Soup is the running joke")
-    assert chat_ai.forget(mine["id"]) == 1 and len(chat_ai.memory()) == 2
-    assert chat_ai.forget() == 2 and chat_ai.memory() == []
+    assert chat_ai.clear() == 2 and chat_ai.memory() == []
+
+
+def test_memory_is_one_note_a_line_appended_backed_up_and_cleared(tmp_path, monkeypatch):
+    path = tmp_path / "chat-ai-memory.jsonl"
+    monkeypatch.setattr(chat_ai, "_memory_path", lambda: path)
+    chat_ai.remember("The stream has a running joke about soup")
+    chat_ai.remember("loves frogs", "twitch:v1")
+    assert path.read_text("utf-8").count("\n") == 2
+    path.write_text(path.read_text("utf-8") + '{"text": "cut sho', "utf-8")  # a crash mid-line
+    chat_ai._MEM.clear()
+    chat_ai._MEM_READ[0] = False
+    assert [n["text"] for n in chat_ai.memory()] == ["loves frogs", "The stream has a running joke about soup"]
+    stats = chat_ai.memory_stats()
+    assert stats["count"] == 2 and stats["bytes"] > 0 and stats["path"].endswith(".jsonl")
+    copy = tmp_path / "backup.jsonl"
+    assert chat_ai.backup(copy) > 0 and copy.read_text("utf-8").count("\n") == 2
+    monkeypatch.setattr(chat_ai, "MEMORY_MAX_BYTES", 600)  # past the cap the oldest go
+    for i in range(20):
+        chat_ai.remember(f"note number {i} about the {i}th thing")
+    assert path.stat().st_size <= 600 and "note number 19" in path.read_text("utf-8")
+    assert "soup" not in path.read_text("utf-8")
+    assert chat_ai.clear() > 0 and not path.exists() and chat_ai.memory_stats()["count"] == 0
 
 
 def test_ai_answers_with_the_chat_bot_off(runner, monkeypatch):
