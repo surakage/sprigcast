@@ -502,7 +502,7 @@ class AIWindow(CardDialog):
     # Memory -------------------------------------------------------------------------------------------------
 
     def fill_memory(self) -> None:
-        found = _memory_stats()
+        found = _ai().memory_stats()
         size = found["bytes"]
         shown = f"{size / 2**20:.1f} MB" if size >= 2**20 else f"{max(1, round(size / 1024)) if size else 0} KB"
         self.memory_size.setText(tr("{count} notes · {size}", count=found["count"], size=shown)
@@ -524,7 +524,7 @@ class AIWindow(CardDialog):
         if not path:
             return
         try:
-            _back_up_memory(path)
+            _ai().backup(path)
         except OSError as exc:
             self._say(tr("Couldn't save the copy: {why}", why=exc.strerror or str(exc)), theme.WARN)
             return
@@ -533,39 +533,14 @@ class AIWindow(CardDialog):
     def _clear_memory(self) -> None:
         from sprigcast.app.message import confirm
 
-        count = _memory_stats()["count"]
+        count = _ai().memory_stats()["count"]
         if not confirm(self, tr("Clear Memory"), tr("Forget all {count} notes? The AI starts learning your chat "
                                                      "again from nothing. Back it up first to keep a copy.",
                                                      count=count), tr("Clear"), tr("Keep")):
             return
-        gone = _ai().forget()
+        gone = _ai().clear()
         self.fill_memory()
         self._say(tr("Cleared {count} notes.", count=gone))
-
-
-def _memory_stats() -> dict[str, Any]:
-    """{"count", "bytes"} of the memory file: chat_ai.memory_stats() once Fir's storage lands, else counted here."""
-    ai = _ai()
-    if hasattr(ai, "memory_stats"):
-        return dict(ai.memory_stats())
-    try:
-        size = ai._memory_path().stat().st_size
-    except (OSError, AttributeError):  # no file yet (or no data folder)
-        size = 0
-    return {"count": len(ai.memory()), "bytes": size}
-
-
-def _back_up_memory(path: str) -> None:
-    """A plain copy of the memory, one note a line (chat_ai.backup() once Fir's storage lands)."""
-    ai = _ai()
-    if hasattr(ai, "backup"):
-        ai.backup(path)
-        return
-    import json
-
-    with open(path, "w", encoding="utf-8") as out:
-        for note in reversed(ai.memory()):
-            out.write(json.dumps(note, ensure_ascii=False) + "\n")
 
 
 def open_ai(window, page: str = "replies") -> AIWindow:

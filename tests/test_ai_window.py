@@ -81,7 +81,7 @@ def test_memory_is_locked_and_can_only_be_backed_up_or_cleared(window, monkeypat
     window.show_page(2)
     assert window.memory_size.text().startswith("Empty") and not window.clear_memory.isEnabled()
     chat_ai.remember("Our community is called the Sprouts")
-    chat_ai.remember("Running joke: the cat steals the cam", by="learned")
+    chat_ai.remember("Running joke: the cat steals the cam")
     window.fill_memory()
     assert window.memory_size.text().startswith("2 notes") and window.back_up.isEnabled()
     assert not hasattr(window, "new_note")  # nothing to type into
