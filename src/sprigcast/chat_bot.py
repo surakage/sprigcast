@@ -878,11 +878,7 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
             if n:
                 time.sleep(PART_GAP_S)  # (a helper thread)
             try:
-                if platform == "twitch" and as_bot and bot_account():
-                    _bot_send(channel, part)
-                elif as_bot and platform in BROWSER_BOTS and bot_account(platform):
-                    moderation.say(platform, channel, part, as_bot=True)
-                else:
+                if not _bot_say(platform, channel, part, as_bot):
                     moderation.say(platform, channel, part)
             except Exception as exc:  # worded for the streamer; never stops the other places
                 log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
@@ -892,6 +888,26 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
         if went:
             log.info("chat bot: line sent on %s", platform)  # no words
             _refused(what, platform, "")
+
+
+def _bot_say(platform: str, channel: str, part: str, as_bot: bool) -> bool:
+    """Send one part as the bot; False when it should go as your own account instead: no bot signed in there, or the
+    bot's send was refused (user 2026-12-19 "so it never sends an error if a bot isnt signed in": an expired or
+    refused bot sign-in falls back to your account rather than showing a refusal)."""
+    from sprigcast.chat import moderation
+
+    if not as_bot:
+        return False
+    try:
+        if platform == "twitch" and bot_account():
+            _bot_send(channel, part)
+            return True
+        if platform in BROWSER_BOTS and bot_account(platform):
+            moderation.say(platform, channel, part, as_bot=True)
+            return True
+    except Exception as exc:  # noqa: BLE001 - your own account tries next
+        log.info("chat bot: the %s bot couldn't send (%s), sending as your account", platform, exc)
+    return False
 
 
 def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> None:

@@ -283,6 +283,30 @@ def test_kick_and_youtube_lines_go_out_as_their_bot_when_signed_in(monkeypatch):
     assert said == [("kick", "kick-chan", True), ("youtube", "youtube-chan", False), ("kick", "kick-chan", False)]
 
 
+def test_a_refused_bot_line_goes_out_as_your_own_account(monkeypatch):
+    """(user 2026-12-19 "so it never sends an error if a bot isnt signed in") the bot's send failing (an expired or
+    refused bot sign-in) falls back to your account, with no refusal on the row."""
+    from sprigcast.chat import moderation
+
+    said, refused = [], []
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: f"{platform}-chan")
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "sprigbot")
+    monkeypatch.setattr(chat_bot, "_refused", lambda what, platform, why: refused.append(why))
+
+    def send(platform, channel, text, as_bot=False):
+        if as_bot:
+            raise RuntimeError("bot sign-in expired")
+        said.append(platform)
+
+    def bot_send(channel, text):
+        raise RuntimeError("bot token refused")
+
+    monkeypatch.setattr(moderation, "say", send)
+    monkeypatch.setattr(chat_bot, "_bot_send", bot_send)
+    chat_bot._send_now("hi", ("kick", "twitch"), what="command:x")
+    assert said == ["kick", "twitch"] and refused == ["", ""]
+
+
 def test_a_bot_line_on_kick_uses_the_bot_sign_in(monkeypatch):
     from sprigcast.chat import moderation
     from sprigcast.output import stream_details as sd
