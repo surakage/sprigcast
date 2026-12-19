@@ -399,6 +399,8 @@ class MediaDialog(CardDialog):
             line.addWidget(button)
             self.media_buttons[what] = button
         self.now = QLabel()
+        self.now.setMinimumWidth(0)
+        self.now.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # never wider than the card
         self.now.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
         line.addWidget(self.now, 1)
         box.addLayout(line)
@@ -447,7 +449,8 @@ class MediaDialog(CardDialog):
             words = {"playing": tr("Playing · {where}", where=where), "paused": tr("Paused · {where}", where=where),
                      "ended": tr("Ended")}.get(str(state), tr("Stopped"))
             if info.get("track"):  # a playlist's file now: "Song (2 of 5)"
-                words = f"{info['track']}\n{words}"
+                track = _Metrics(self.now.font()).elidedText(str(info["track"]), Qt.TextElideMode.ElideMiddle, 230)
+                words = f"{track}\n{words}"
         if self.now.text() != words:
             self.now.setText(words)
 
@@ -466,6 +469,11 @@ class MediaDialog(CardDialog):
         self.playlist_list = QListWidget()
         self.playlist_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.playlist_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        # Long names give way (cut in the middle) rather than widen the card past the window.
+        self.playlist_list.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.playlist_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.playlist_list.setMinimumWidth(0)
+        self.playlist_list.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.playlist_list.setStyleSheet(
             f"QListWidget {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
             f" padding: 4px; color: {theme.TEXT_BRIGHT}; }} QListWidget::item {{ padding: 5px 6px; }}"
@@ -476,10 +484,15 @@ class MediaDialog(CardDialog):
         box.addWidget(self.playlist_list)
         tools = QHBoxLayout()
         tools.setSpacing(8)
-        self.playlist_add = QPushButton(tt("Add Files"))
+        self.playlist_add = QPushButton(tt("+ Add Files"))
         self.playlist_remove = QPushButton(tt("Remove"))
+        # (V1) an add row's dashed pill, and Remove red as everywhere
+        self.playlist_add.setStyleSheet(
+            f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGHT}; border: 1.5px dashed {theme.ACCENT};"
+            f" border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 700; }}"
+            f"QPushButton:hover {{ background: {theme.FIELD}; }}")
+        self.playlist_remove.setStyleSheet(theme.REMOVE_PILL)
         for button in (self.playlist_add, self.playlist_remove):
-            button.setStyleSheet(theme.SMALL_PILL_STYLE)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
             tools.addWidget(button)
