@@ -8796,6 +8796,69 @@
       "plugin": "Chat Walkers"
     },
     {
+      "name": "wordbloom.get",
+      "group": "wordbloom",
+      "about": "Word Bloom: the level on now, this month's board and the best rounds.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.next",
+      "group": "wordbloom",
+      "about": "Word Bloom: next level now (this level's finds count).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.pause",
+      "group": "wordbloom",
+      "about": "Word Bloom: pause the game (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.restart",
+      "group": "wordbloom",
+      "about": "Word Bloom: this level again with new letters.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.resume",
+      "group": "wordbloom",
+      "about": "Word Bloom: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.shuffle",
+      "group": "wordbloom",
+      "about": "Word Bloom: shuffle the petals.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.startOver",
+      "group": "wordbloom",
+      "about": "Word Bloom: start over at level 1.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
       "name": "wordcount.add",
       "group": "wordcount",
       "about": "Add to the chat word count (negative takes some off).",
