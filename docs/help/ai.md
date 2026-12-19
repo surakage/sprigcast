@@ -22,8 +22,6 @@ SprigCast checks when it opens. If this computer can't run a model next to your 
 - a graphics card (NVIDIA GeForce or RTX, AMD Radeon RX, Intel Arc) or a Mac with an Apple chip, or
 - a newer processor with 8 or more threads and 16 GB of memory. The model then runs on the processor, so keep to the smallest model.
 
-On a computer that can't, you can still run the model on another computer at home that can.
-
 ## What it answers
 
 - Only lines that talk to the bot: its name with an @ anywhere in the line, or its name as the first word ("sproutbot, are you real?"). Your bot account's name always counts, and you can add other names.
@@ -71,7 +69,7 @@ It can, so here is what to expect.
 - **While it answers**, the model uses a lot of the computer for a few seconds. On a PC or Mac with a recent graphics card, or an Apple Silicon Mac, Ollama uses the graphics chip, and a 1B model answers in about a second with little effect on the stream.
 - **On older computers without a strong graphics chip**, including Intel Macs, the model runs on the processor. Each answer can take 3 to 10 seconds of heavy processor use. If you stream with the processor's own encoder (x264), that can drop frames while it thinks. Use your graphics card's encoder (NVENC, AMF, Quick Sync or VideoToolbox), pick `qwen2.5:0.5b`, and keep the cooldown long.
 - **Memory:** the model takes about its download size in memory while loaded. Ollama lets it go after a few idle minutes.
-- **Best option on an older PC:** run the model on another computer at home and put that computer's address in step 3. Your streaming PC then does no AI work at all.
+- **A runner on another computer at home** works too: put that computer's address in step 3, and your streaming computer does no AI work at all. Tools → AI still needs this computer to pass the check above.
 
 SprigCast's own work is tiny: one short request per answer, on a helper thread, so the window never waits for it.
 
