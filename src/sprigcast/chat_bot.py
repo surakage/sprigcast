@@ -119,9 +119,18 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "text_to_speech": ("chat_command", "tts"),
     "word_bloom": ("command", "bloom"),
 }
-PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done")}
+# A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
+# answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
+PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
+                                            "chat_walkers": ("jump", "wave", "dance", "sleep"),
+                                            "video_requests": ("skip",)}
+# Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
+# must be on for chat to use it ("" = always).
+PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
+                                                "instant_replay": ("chat_command", "replay", "chat_on")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
-                "punishments": "Punishments", "word_bloom": "Word Bloom"}
+                "punishments": "Punishments", "word_bloom": "Word Bloom", "video_requests": "Video Requests",
+                "instant_replay": "Instant Replay"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
 # organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
@@ -554,8 +563,15 @@ def plugin_words(api=None) -> dict[str, str]:
             words[_word((source.settings or {}).get(key) or word)] = name
         for word in PLUGIN_FIXED.get(kind, ()):
             words[word] = name
-        if kind == "chat_walkers" and (source.settings or {}).get("duels"):
+        settings = source.settings or {}
+        if kind in PLUGIN_ASKS:
+            key, word, needs = PLUGIN_ASKS[kind]
+            if not needs or settings.get(needs):
+                words[_word(str(settings.get(key) or word).lstrip("!"))] = name
+        if kind == "chat_walkers" and settings.get("duels"):
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
+        if kind == "chat_walkers" and settings.get("royale"):
+            words["royale"] = words["join"] = name
     return words
 
 
