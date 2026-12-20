@@ -2366,7 +2366,8 @@ class SettingsDialog(CardDialog):
         pill.setMinimumWidth(8 + 22 + 6 + code_width + 6 + 2)
         edit.setCursorPosition(0)  # the start of a long code shows, not its end
         if optional:
-            edit.setPlaceholderText(tr("None"))
+            if not edit.placeholderText():  # (Alerts) an empty one can mean "the Text Style's", said by the plugin
+                edit.setPlaceholderText(tr("None"))
             swatch.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
 
             def menu(pos, swatch=swatch, edit=edit) -> None:
