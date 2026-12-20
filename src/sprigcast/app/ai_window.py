@@ -8,7 +8,11 @@ Three tabs:
 - Memory: one locked file only the AI reads and writes (user 2026-12-19): how much it holds, Back Up… and Clear
   Memory, and Learn From Chat. Single notes are never shown or edited here.
 
-On a computer that can't run a model (chat_ai.can_run() on a worker, once), every tab is greyed and says why.
+(user 2026-12-20 "if they already have an account for the known AI ... have the option to add there settings") Your
+AI picks Free on This PC or My Own Account: a service from chat_ai.PROVIDERS (OpenAI, Anthropic, Gemini, Groq,
+OpenRouter, Mistral), the person's own key (kept in the system's password store by chat_ai.set_key, never shown
+again) and a model. On a computer that can't run a model (chat_ai.can_run() on a worker, once), only the free part
+is grayed and says why; My Own Account still works.
 Every model call runs on a worker (_Runner), so the window never waits for the runner.
 """
 
@@ -57,6 +61,7 @@ SETUP_STEPS = (
     "Pick the model here and press Test.",
 )
 WIDTH = 940
+USES = (("local", "Free on This PC"), ("own", "My Own Account"))
 
 
 def _ai():
@@ -118,10 +123,9 @@ class AIWindow(CardDialog):
         if getattr(self, "_cross", None) is not None:
             self._cross.hide()
         self.button_row.insertWidget(0, self.note, 1)
-        own = QLabel("🔒  " + tr("Runs on your PC. No account, no key, no cost."))
-        own.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
-        own.setToolTip(tr("The model runs on this computer or one at home. Chat goes nowhere else."))
-        self.button_row.insertWidget(0, own)
+        self.where_note = QLabel()
+        self.where_note.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
+        self.button_row.insertWidget(0, self.where_note)
 
         self._keep_later = QTimer(self)
         self._keep_later.setSingleShot(True)
@@ -129,6 +133,7 @@ class AIWindow(CardDialog):
         self._keep_later.timeout.connect(self._keep)
 
         self.fill()
+        self._show_use()
         self.show_page(next((i for i, (key, _w) in enumerate(PAGES) if key == page), 0))
         self.run(lambda: _ai().can_run(), self._spec_known)
 
@@ -141,7 +146,19 @@ class AIWindow(CardDialog):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
 
-        frame, box = section(tt("Your AI Runner"), 10)
+        frame, box = section(tt("Your AI"), 10)
+        self.use = Choice(USES, "local", pill=True, stretch=True)
+        self.use.group.idClicked.connect(lambda _i: (self._show_use(), self._changed()))
+        box.addWidget(self.use)
+        self.own_box = self._own_part()
+        box.addWidget(self.own_box)
+        self.local_box = QWidget()
+        self.local_box.setStyleSheet("background: transparent;")
+        local = QVBoxLayout(self.local_box)
+        local.setContentsMargins(0, 0, 0, 0)
+        local.setSpacing(10)
+        box.addWidget(self.local_box)
+        outer, box = box, local
         self.steps = QWidget()
         self.steps.setStyleSheet("background: transparent;")
         steps = QVBoxLayout(self.steps)
@@ -167,6 +184,10 @@ class AIWindow(CardDialog):
                                  small=True)
         self.find_models.clicked.connect(self._find_models)
         box.addLayout(_column("Model", self.model, self.find_models, fill=True))
+        self.spec_notes = _words_label(css=QUIET)
+        self.spec_notes.hide()
+        box.addWidget(self.spec_notes)
+        box = outer
         test_row = QHBoxLayout()
         test_row.setSpacing(10)
         self.test_button = _pill("Test", theme.TEST_COLORS, "The bot asks the model to say hi. Nothing goes to chat.")
@@ -175,9 +196,6 @@ class AIWindow(CardDialog):
         self.test_words = _words_label()
         test_row.addWidget(self.test_words, 1)
         box.addLayout(test_row)
-        self.spec_notes = _words_label(css=QUIET)
-        self.spec_notes.hide()
-        box.addWidget(self.spec_notes)
         box.addStretch(1)
         row.addWidget(frame, 1)
 
@@ -225,6 +243,125 @@ class AIWindow(CardDialog):
         box.addStretch(1)
         row.addWidget(frame, 1)
         return page
+
+    def _own_part(self) -> QWidget:
+        """My Own Account: the service, the key (kept in the password store, never shown again) and the model."""
+        part = QWidget()
+        part.setStyleSheet("background: transparent;")
+        box = QVBoxLayout(part)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(10)
+        self.service = combo(14)
+        for key, info in _ai().PROVIDERS.items():
+            self.service.addItem(info["name"], key)
+        self.service.currentIndexChanged.connect(self._service_changed)
+        self.get_key = _pill("Get a Key", theme.INFO_COLORS, "Make a key on the service's own site", small=True)
+        self.get_key.clicked.connect(self._open_keys)
+        box.addLayout(_column("Service", self.service, self.get_key, fill=True))
+        from PySide6.QtWidgets import QLineEdit
+
+        self.key = _line("Paste your key")
+        self.key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key.setToolTip(tr("Kept in your system's password store, never in SprigCast's files, and never shown "
+                               "again"))
+        self.key.editingFinished.connect(self._keep_key)
+        self.forget_key = _remove_pill("Forget Key", small=True)
+        self.forget_key.setToolTip(tr("Remove this service's key from this computer"))
+        self.forget_key.clicked.connect(self._forget_key)
+        box.addLayout(_column("API Key", self.key, self.forget_key, fill=True))
+        self.own_model = combo(12)
+        self.own_model.setEditable(True)
+        self.own_model.currentTextChanged.connect(self._changed)
+        self.load_models = _pill("Load Models", theme.APPLY_COLORS, "Ask the service which models your key can use",
+                                 small=True)
+        self.load_models.clicked.connect(self._find_models)
+        box.addLayout(_column("Model", self.own_model, self.load_models, fill=True))
+        self.own_words = _words_label(tr("Uses your own account: the service bills you for it, and chat lines the AI "
+                                         "answers go to it."), css=QUIET)
+        box.addWidget(self.own_words)
+        return part
+
+    def _own(self) -> bool:
+        return self.use.value() == "own"
+
+    def _provider(self) -> str:
+        return str(self.service.currentData() or "openai")
+
+    def _show_use(self) -> None:
+        own = self._own()
+        self.own_box.setVisible(own)
+        self.local_box.setVisible(not own)
+        name = _ai().PROVIDERS[self._provider()]["name"]
+        if own:
+            self.where_note.setText("🔑  " + tr("Uses your {service} account.", service=name))
+            self.where_note.setToolTip(tr("Chat lines the AI answers go to {service}, which bills your account.",
+                                          service=name))
+        else:
+            self.where_note.setText("🔒  " + tr("Runs on your PC. No account, no key, no cost."))
+            self.where_note.setToolTip(tr("The model runs on this computer or one at home. Chat goes nowhere else."))
+        self.test_words.clear()
+        if own:
+            self._look_for_key()
+
+    def _service_changed(self, *_args) -> None:
+        if self._filling:
+            return
+        self._filling = True
+        try:
+            model = self.data["accounts"][self._provider()]["model"]
+            self.own_model.clear()
+            self.own_model.addItem(model)
+            self.own_model.setCurrentText(model)
+        finally:
+            self._filling = False
+        self._show_use()
+        self._changed()
+
+    def _look_for_key(self) -> None:
+        provider = self._provider()
+
+        def back(found, error) -> None:
+            if provider != self._provider():
+                return
+            have = bool(found) and error is None
+            self.key.setPlaceholderText(tr("Key saved. Paste a new one to change it") if have
+                                        else tr("Paste your key"))
+            self.forget_key.setVisible(have)
+
+        self.run(lambda: _ai().has_key(provider), back)
+
+    def _keep_key(self) -> None:
+        key, provider = self.key.text().strip(), self._provider()
+        if not key:
+            return
+        self.key.clear()
+
+        def back(_found, error) -> None:
+            if error is not None:
+                self._say(str(error), theme.WARN)
+                return
+            self._say(tr("Key saved for {service}.", service=_ai().PROVIDERS[provider]["name"]))
+            self._look_for_key()
+
+        self.run(lambda: _ai().set_key(provider, key), back)
+
+    def _forget_key(self) -> None:
+        provider = self._provider()
+
+        def back(_found, error) -> None:
+            if error is not None:
+                self._say(str(error), theme.WARN)
+                return
+            self._say(tr("Key removed."))
+            self._look_for_key()
+
+        self.run(lambda: _ai().set_key(provider, ""), back)
+
+    def _open_keys(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        QDesktopServices.openUrl(QUrl(_ai().PROVIDERS[self._provider()]["keys"]))
 
     def _summary_page(self) -> QWidget:
         page = QWidget()
@@ -342,6 +479,14 @@ class AIWindow(CardDialog):
             if self.model.findText(d["model"]) < 0:
                 self.model.addItem(d["model"])
             self.model.setCurrentText(d["model"])
+            hosted = _ai().hosted(d)
+            self.use.set_value("own" if hosted else "local")
+            at = self.service.findData(d["provider"]) if hosted else 0
+            self.service.setCurrentIndex(max(0, at))
+            model = d["accounts"][self._provider()]["model"]
+            self.own_model.clear()
+            self.own_model.addItem(model)
+            self.own_model.setCurrentText(model)
             self.ai_on.setChecked(d["enabled"])
             self.persona.setPlainText(d["persona"])
             self.names.setText(", ".join(d["names"]))
@@ -360,7 +505,11 @@ class AIWindow(CardDialog):
 
     def setting(self) -> dict[str, Any]:
         """The window's settings, as chat_ai keeps them."""
+        accounts = dict(self.data.get("accounts") or {})
+        provider = self._provider()
+        accounts[provider] = {**accounts.get(provider, {}), "model": self.own_model.currentText().strip()}
         return {**self.data, "enabled": self.ai_on.isChecked(), "url": self.url.text().strip(),
+                "provider": provider if self._own() else _ai().LOCAL, "accounts": accounts,
                 "model": self.model.currentText().strip(), "persona": self.persona.toPlainText().strip(),
                 "names": [n.strip() for n in self.names.text().split(",") if n.strip()],
                 "who": self.who.currentData(), "places": self.places.places(),
@@ -411,9 +560,9 @@ class AIWindow(CardDialog):
                                                                        "your stream.")))
             self.spec_note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
             self.spec_note.show()
-            self.pages.setEnabled(False)
+            self.local_box.setEnabled(False)  # My Own Account still works here
             return
-        self.pages.setEnabled(True)
+        self.local_box.setEnabled(True)
         self.spec_note.hide()
         notes = [str(n) for n in spec.get("notes") or [] if str(n).strip()]
         self.spec_notes.setText("\n".join(notes))
@@ -429,30 +578,34 @@ class AIWindow(CardDialog):
             open_help(window, "ai")
 
     def _find_models(self) -> None:
-        url = self.url.text().strip() or _ai().DEFAULT_URL
-        self.find_models.setEnabled(False)
-        self._say(tr("Asking the runner…"))
+        own = self._own()
+        where = self.setting() if own else (self.url.text().strip() or _ai().DEFAULT_URL)
+        button, box = (self.load_models, self.own_model) if own else (self.find_models, self.model)
+        button.setEnabled(False)
+        self._say(tr("Asking {service}…", service=_ai().PROVIDERS[self._provider()]["name"]) if own
+                  else tr("Asking the runner…"))
 
         def back(found, error) -> None:
-            self.find_models.setEnabled(True)
+            button.setEnabled(True)
             if error is not None:
                 self._say(str(error), theme.WARN)
                 return
             if not found:
-                self._say(tr("The runner has no models yet. Download one first (step 2)."), theme.WARN)
+                self._say(tr("Your key can't use any models yet.") if own
+                          else tr("The runner has no models yet. Download one first (step 2)."), theme.WARN)
                 return
-            picked = self.model.currentText()
+            picked = box.currentText()
             self._filling = True
             try:
-                self.model.clear()
-                self.model.addItems(found)
-                self.model.setCurrentText(picked if picked in found else found[0])
+                box.clear()
+                box.addItems(found)
+                box.setCurrentText(picked if picked in found else found[0])
             finally:
                 self._filling = False
             self._changed()
             self._say(tr("Found {count} models.", count=len(found)))
 
-        self.run(lambda: _ai().models(url), back)
+        self.run(lambda: _ai().models(where), back)
 
     def _test(self) -> None:
         setting = _ai().clean(self.setting(), _ai().PLACES, _ai().WHO)
