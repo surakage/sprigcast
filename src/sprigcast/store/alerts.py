@@ -7,8 +7,17 @@ while they wait become one card ("Pal gifted 10 subs!").
 
     For each kind (Follow, Sub, Resub, Gift, Cheer, Raid, Redeem): on or off, its words, a sound file, and a
     picture: a GIF, an image (PNG, JPG, WebP) or a video (MP4, WebM with see-through, MOV) shown with the words on it
-    Words at       where the words sit on the picture: top, middle or bottom (bottom)
+    Layout         (user 2026-12-20, as Streamlabs lays them out) Text Over Picture (the default), Picture Above
+                   Text, Text Above Picture, Picture to the Left, Manual (Picture X/Y and Text X/Y, 0-100: where in
+                   the box each sits, never outside it) or Card on Picture (the card, Words at top/middle/bottom)
     Picture size   how tall the picture is shown (360)
+    Motion tab     Moving Scene (Sunny Beach, Snowy Pines, Firefly Canopy, Falling Leaves, Confetti Party, Starry
+                   Night: our own art, drawn while the alert shows), Comes In (Fade, Zoom, Slide Up), Text Animation
+                   (Pop, Bounce, Wiggle, Pulse, Wave) and Text Delay
+    Text tab       a Text Style to start from (Match the Scene, Sunny, Snow, Canopy...) and its Font, Text Color,
+                   Outline Color and Text Size (empty: the style's)
+    Exact Bits     (Twitch Bits) five amounts with an alert of their own (69, 420...): its words, picture, sound
+                   and scene; an empty part keeps the Bits alert's. An exact amount shows even under Fewest bits
     A video with sound and no sound file of its own plays its own sound.
     Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount} {money}; their message is the small line
     Fewest bits / Fewest raiders   smaller cheers and raids get no alert (1 and 1)
@@ -40,19 +49,20 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import avatars, cards, family, painted
+from sprigcast.core import alert_stage, avatars, cards, family, painted
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent, sample
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 15, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 16, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "A TikTok tab: follows, subs, gifts, shares and likes through the TikFinity app (Chat from → TikTok)."}
+          "new": "GIF, picture and video alerts laid out your way (text over, above, beside or by X and Y), moving "
+                 "scenes, text styles with animations, and Exact Bits alerts for amounts like 69."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -100,6 +110,14 @@ def place_key(platform: str, kind: str, part: str) -> str:
     return f"{kind}_{part}" if platform in ("twitch", "") else f"{platform}_{kind}_{part}"
 
 
+EXACT_SLOTS = 5
+EXACT_PARTS = ("amount", "text", "media", "sound", "scene")
+
+
+def exact_key(n: int, part: str) -> str:
+    return f"bits{n}_{part}"
+
+
 def _word(platform: str, kind: str) -> str:
     return PLACE_WORDS.get(platform, {}).get(kind) or WORDS[kind]
 
@@ -122,7 +140,8 @@ def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
         return False
     if event.kind == "cheer" and event.platform in ("twitch", "") and event.amount < _n(settings, "min_bits", 1, 1,
                                                                                          1_000_000):
-        return False
+        return exact_bits(settings, event) is not None  # (user 2026-12-20) an exact amount has its own alert
+
     if event.kind == "raid" and event.amount < _n(settings, "min_raid", 1, 0, 1_000_000):
         return False
     return True
@@ -331,10 +350,38 @@ class VideoPlayer:
         self._stop.set()
 
 
+_FIRSTS: OrderedDict[tuple, np.ndarray] = OrderedDict()  # (path, tall, file time) -> its first picture
+FIRSTS_KEPT = 4
+
+
 def first_picture(path: str, tall: int) -> np.ndarray:
-    """The first picture of a GIF, image or video, `tall` pixels high (the Preview's)."""
-    if not is_video(path):
-        return read_picture(path, tall)[0][0]
+    """The first picture of a GIF, image or video, `tall` pixels high (the Preview's). Kept (the newest few), so
+    the Preview drawn again as a setting changes doesn't read the file again (Dew, 0.6.1: 481 ms each time)."""
+    import os
+
+    try:
+        key = (path, tall, os.stat(path).st_mtime_ns)
+    except OSError:
+        key = None
+    if key is not None and key in _FIRSTS:
+        _FIRSTS.move_to_end(key)
+        return _FIRSTS[key]
+    made = _first_picture(path, tall)
+    if key is not None:
+        _FIRSTS[key] = made
+        while len(_FIRSTS) > FIRSTS_KEPT:
+            _FIRSTS.popitem(last=False)
+    return made
+
+
+def _first_picture(path: str, tall: int) -> np.ndarray:
+    if not is_video(path):  # the first frame only: reading a long GIF's every frame was most of the 481 ms
+        from PIL import Image
+
+        with Image.open(path) as image:
+            rgba = image.convert("RGBA")
+            w = max(1, round(rgba.width * tall / max(1, rgba.height)))
+            return premultiplied_bgra(np.asarray(rgba.resize((w, tall), Image.Resampling.LANCZOS), dtype=np.uint8))
     import av
 
     with av.open(path) as box:
@@ -547,6 +594,21 @@ _EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
 OWN_LOOK = ("text_color", "card_color", "accent_color")
 LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff"}
 PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (All Alerts had one each before)
+# (user 2026-12-20) an alert's stage: its layout, scene, words' style and motion
+STAGE_PARTS = ("layout", "picture_x", "picture_y", "text_x", "text_y", "scene", "comes", "text_style", "text_font",
+               "text_fill", "text_edge", "text_size", "text_anim", "text_delay")
+STAGE_DEFAULTS = {"layout": "over", "picture_x": 50, "picture_y": 50, "text_x": 50, "text_y": 50, "scene": "",
+                  "comes": "fade", "text_style": "", "text_font": "", "text_fill": "", "text_edge": "",
+                  "text_size": 100, "text_anim": "pop", "text_delay": 0.0}
+STAGE_LABELS = {"layout": "Layout", "picture_x": "Picture X", "picture_y": "Picture Y", "text_x": "Text X",
+                "text_y": "Text Y", "scene": "Moving Scene", "comes": "Comes In", "text_style": "Text Style",
+                "text_font": "Font", "text_fill": "Text Color", "text_edge": "Outline Color", "text_size": "Text Size",
+                "text_anim": "Text Animation", "text_delay": "Text Delay"}
+STAGE_RANGES = {"text_size": (50, 200, 10, "%"), "text_delay": (0, 5, 0.5, "s")}  # (X and Y: small boxes, 0-100)
+STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "scene": alert_stage.SCENE_NAMES, "comes": alert_stage.COMES,
+                 "text_style": alert_stage.TEXT_STYLE_NAMES, "text_font": alert_stage.FONTS,
+                 "text_anim": alert_stage.TEXT_ANIMS}
+PER_ALERT = PER_ALERT + STAGE_PARTS
 
 
 def _card(p: str, k: str) -> str:
@@ -554,36 +616,93 @@ def _card(p: str, k: str) -> str:
 
 
 CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
-         *((f"{_card(p, k)} Media", (place_key(p, k, "media"), place_key(p, k, "text_at"),
-                                     place_key(p, k, "media_size"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Media", (place_key(p, k, "media"), place_key(p, k, "layout"), place_key(p, k, "text_at"),
+                                     place_key(p, k, "media_size"), place_key(p, k, "picture_x"),
+                                     place_key(p, k, "picture_y"), place_key(p, k, "text_x"),
+                                     place_key(p, k, "text_y"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Motion", tuple(place_key(p, k, part) for part in
+                                           ("scene", "comes", "text_anim", "text_delay"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Text", tuple(place_key(p, k, part) for part in
+                                         ("text_style", "text_font", "text_fill", "text_edge", "text_size")))
+           for p, k in _ALL),
+         *((f"Exact Bits {n}", tuple(exact_key(n, part) for part in EXACT_PARTS)) for n in range(1, EXACT_SLOTS + 1)),
          *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
          *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
          ("Sound", ("sound_level",)), ("Queue", community.WAIT_KEYS))
-TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], tuple(f"{_card(p, k)}{part}" for part in
-                                                           ("", " Media", " Sound", " Style"))) for k in ks))
+def _alert_tabs(p: str, k: str) -> tuple:
+    parts = tuple(f"{_card(p, k)}{part}" for part in ("", " Media", " Motion", " Text", " Sound", " Style"))
+    if p == "twitch" and k == "cheer":  # Exact Bits: a pill of its own, its slots as pills under it
+        parts += (("Exact Bits", tuple(f"Exact Bits {n}" for n in range(1, EXACT_SLOTS + 1))),)
+    return parts
+
+
+TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], _alert_tabs(p, k)) for k in ks))
           for p, ks in PLACE_KINDS.items()),
         ("All Alerts", ("Sound", "Queue", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
 TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
-             for part, name in (("", "Alert"), (" Media", "Media"), (" Sound", "Sound"), (" Style", "Style"))}
+             for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Text"),
+                                (" Sound", "Sound"),
+                                (" Style", "Style"))}
+TAB_NAMES.update({f"Exact Bits {n}": f"Amount {n}" for n in range(1, EXACT_SLOTS + 1)})
 CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
                  **{f"{_card(p, k)} Style": place_key(p, k, "own_look") for p, k in _ALL}}
 LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p, k, "sound"): "Sound" for p, k in _ALL},
           **{place_key(p, k, "media"): "GIF, Picture or Video" for p, k in _ALL},
           **{place_key(p, k, "text_at"): "Words At" for p, k in _ALL},
           **{place_key(p, k, "media_size"): "Picture Size" for p, k in _ALL},
+          **{place_key(p, k, part): STAGE_LABELS[part] for p, k in _ALL for part in STAGE_PARTS},
+          **{exact_key(n, part): {"amount": "Exact Bits", "text": "Words", "media": "GIF, Picture or Video",
+                                  "sound": "Sound", "scene": "Moving Scene"}[part]
+             for n in range(1, EXACT_SLOTS + 1) for part in EXACT_PARTS},
           **{place_key(p, k, "volume"): "Volume" for p, k in _ALL},
           **{place_key(p, k, part): part.replace("_color", "").title() for p, k in _ALL for part in OWN_LOOK},
           "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders", "sound_level": "All Alerts Volume",
           **community.WAIT_LABELS}
 SHOWS_WHEN = {**{place_key(p, k, "text"): (place_key(p, k, "on"), (True,)) for p, k in _ALL},
               **{place_key(p, k, part): (place_key(p, k, "own_look"), (True,)) for p, k in _ALL for part in OWN_LOOK},
-              **{place_key(p, k, part): (place_key(p, k, "media"), None) for p, k in _ALL for part in PER_ALERT},
+              **{place_key(p, k, part): (place_key(p, k, "media"), None) for p, k in _ALL
+                 for part in ("media_size", "layout")},
+              **{place_key(p, k, "text_at"): (place_key(p, k, "layout"), ("card",)) for p, k in _ALL},
+              **{place_key(p, k, part): (place_key(p, k, "layout"), ("manual",)) for p, k in _ALL
+                 for part in ("picture_x", "picture_y", "text_x", "text_y")},
+              **{exact_key(n, part): (exact_key(n, "amount"), None) for n in range(1, EXACT_SLOTS + 1)
+                 for part in EXACT_PARTS if part != "amount"},
               "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
+
+
+# (user 2026-12-20) "custom for bits so i can add one universal alert for bits but i can also add custom like a 69 bit,
+# or 67 bit when that is cheered it shows a specific alert": Exact Bits slots on Twitch's Bits alert. A cheer of
+# exactly that many bits gets the slot's words, picture, sound and scene (an empty one keeps the Bits alert's).
+def exact_bits(settings: dict[str, Any], event: StreamEvent) -> int | None:
+    """The Exact Bits slot (1..EXACT_SLOTS) for a Twitch cheer of exactly its amount, or None."""
+    if event.kind != "cheer" or event.platform not in ("twitch", "") or event.amount <= 0:
+        return None
+    for n in range(1, EXACT_SLOTS + 1):
+        try:
+            if int(float(settings.get(exact_key(n, "amount"), 0) or 0)) == event.amount:
+                return n
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def with_exact(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
+    """The settings with a matching Exact Bits slot's words, picture, sound and scene in place of Bits'."""
+    n = exact_bits(settings, event)
+    if n is None:
+        return settings
+    out = dict(settings)
+    for part in ("text", "media", "sound", "scene"):
+        value = str(settings.get(exact_key(n, part)) or "").strip()
+        if value:
+            out[place_key("twitch", "cheer", part)] = value
+    return out
 
 
 def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
     """The settings one alert is drawn with: its own picture place and size, and All Alerts' look unless its Own
     Look is on (then its own colours)."""
+    settings = with_exact(settings, event)
     out = dict(settings)
     for part in PER_ALERT:
         key = place_key(event.platform, event.kind, part)
@@ -598,7 +717,52 @@ def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, An
 
 
 def media_of(settings: dict[str, Any], event: StreamEvent) -> str:
-    return str(settings.get(place_key(event.platform, event.kind, "media")) or "")
+    return str(with_exact(settings, event).get(place_key(event.platform, event.kind, "media")) or "")
+
+
+def staged(settings: dict[str, Any], media: str) -> bool:
+    """(user 2026-12-20) drawn as a stage (picture and big words, or a moving scene), not the card: a scene is
+    picked, or a picture with any layout but Card on Picture. `settings`: event_settings'."""
+    return str(settings.get("scene") or "") in alert_stage.SCENES or bool(
+        media and str(settings.get("layout") or "over") != "card")
+
+
+def stage_setup(settings: dict[str, Any]) -> alert_stage.Setup:
+    """One alert's stage, from event_settings'."""
+    def pick(key, options, default):
+        value = str(settings.get(key) or default)
+        return value if value in dict(options) else default
+
+    return alert_stage.Setup(
+        layout=pick("layout", alert_stage.LAYOUTS, "over"), scene=pick("scene", alert_stage.SCENE_NAMES, ""),
+        text_style=pick("text_style", alert_stage.TEXT_STYLE_NAMES, ""),
+        text_font=pick("text_font", alert_stage.FONTS, ""),
+        text_fill=str(settings.get("text_fill") or ""), text_edge=str(settings.get("text_edge") or ""),
+        text_size=_n(settings, "text_size", 100, 50, 200), text_anim=pick("text_anim", alert_stage.TEXT_ANIMS, "pop"),
+        comes=pick("comes", alert_stage.COMES, "fade"), text_delay=_n(settings, "text_delay", 0, 0, 5),
+        picture_x=_n(settings, "picture_x", 50, 0, 100), picture_y=_n(settings, "picture_y", 50, 0, 100),
+        text_x=_n(settings, "text_x", 50, 0, 100), text_y=_n(settings, "text_y", 50, 0, 100))
+
+
+def sample_stage(event: StreamEvent, settings: dict[str, Any], media: str, detail: float = 1.0):
+    """A stage as it stands once its words are in (the Preview, Build's sample)."""
+    picture = None
+    if media:
+        try:
+            picture = first_picture(media, _tall(settings))
+        except Exception as exc:  # noqa: BLE001 (gone, not a picture...): the words alone
+            log.info("alert picture not read (%s)", type(exc).__name__)
+    big, small = words(event, settings)
+    setup = stage_setup(settings)
+    title = stage_title(event)
+    the_plan = alert_stage.plan(setup, (picture.shape[1], picture.shape[0]) if picture is not None else None, big,
+                                small, title)
+    settle = setup.text_delay + alert_stage.TEXT_IN_S + 0.6
+    return alert_stage.paint(setup, the_plan, picture, big, small, title, settle, settle + 10, detail)
+
+
+def stage_title(event: StreamEvent) -> str:
+    return TOPS.get(event.platform or "twitch", {}).get(event.kind, "")
 
 
 def _tall(settings: dict[str, Any]) -> int:
@@ -619,6 +783,9 @@ class AlertsSource(Source):
                 **{place_key(p, k, "media"): "" for p, k in _ALL},
                 **{place_key(p, k, "text_at"): "bottom" for p, k in _ALL},
                 **{place_key(p, k, "media_size"): 360 for p, k in _ALL},
+                **{place_key(p, k, part): STAGE_DEFAULTS[part] for p, k in _ALL for part in STAGE_PARTS},
+                **{exact_key(n, part): (0 if part == "amount" else "") for n in range(1, EXACT_SLOTS + 1)
+                   for part in EXACT_PARTS},
                 **{place_key(p, k, "sound"): "" for p, k in _ALL}, **{place_key(p, k, "volume"): 100 for p, k in _ALL},
                 **{place_key(p, k, "own_look"): False for p, k in _ALL},
                 **{place_key(p, k, part): LOOK_DEFAULTS[part] for p, k in _ALL for part in OWN_LOOK},
@@ -628,14 +795,22 @@ class AlertsSource(Source):
     ranges = {"show_for": (2, 30, 1, "s"), "sound_level": (0, 200, 5, "%"), "min_bits": (1, 100000, 1, ""),
               "min_raid": (1, 10000, 1, ""), **community.WAIT_RANGES,
               **{place_key(p, k, "media_size"): (80, 1080, 20, "px") for p, k in _ALL},
+              **{place_key(p, k, part): STAGE_RANGES[part] for p, k in _ALL for part in STAGE_RANGES},
               **{place_key(p, k, "volume"): (0, 200, 5, "%") for p, k in _ALL}}
-    choices = {**{place_key(p, k, "text_at"): TEXT_AT for p, k in _ALL}, community.QUEUE_KEY: community.queue_choices}
+    choices = {**{place_key(p, k, "text_at"): TEXT_AT for p, k in _ALL}, community.QUEUE_KEY: community.queue_choices,
+               **{place_key(p, k, part): STAGE_CHOICES[part] for p, k in _ALL for part in STAGE_CHOICES},
+               **{exact_key(n, "scene"): (("", "Same as Bits"), *alert_stage.SCENE_NAMES[1:])
+                  for n in range(1, EXACT_SLOTS + 1)}}
     cards = CARDS
     tabs = TABS
     tab_names = TAB_NAMES
     card_switches = CARD_SWITCHES
     labels = LABELS
     shows_when = SHOWS_WHEN
+    placeholders = {**{place_key(p, k, part): "The Text Style's" for p, k in _ALL for part in ("text_fill", "text_edge")},
+                    **{exact_key(n, "text"): "Empty: the Bits alert's words" for n in range(1, EXACT_SLOTS + 1)},
+                    **{exact_key(n, part): "Empty: the Bits alert's" for n in range(1, EXACT_SLOTS + 1)
+                       for part in ("media", "sound")}}
     place_tabs = True  # only the places you're signed in to get a tab
     sleeps = True
     keeps_picture = True
@@ -655,8 +830,10 @@ class AlertsSource(Source):
         s = {**cls.defaults, **settings}
         event = simulated(simulation) if simulation else made_up("resub")
         s = event_settings(s, event)
-        card = paint_alert(event, s, detail, 0.6)
         media = media_of(s, event)
+        if staged(s, media):  # (user 2026-12-20) the stage as it stands once its words are in
+            return sample_stage(event, s, media, detail)
+        card = paint_alert(event, s, detail, 0.6)
         if not media:
             return card
         try:
@@ -699,6 +876,9 @@ class AlertsSource(Source):
         self._w = W
         self._h = H
         self._card_px: np.ndarray | None = None  # the words' card, kept while a picture moves under it
+        self._stage_frame_maker = painted.Frame()
+        self._stage = painted.Aside(self._stage_frame_maker)
+        self._stage_plan: tuple | None = None  # (the Showing, Setup, its plan) of the stage showing
         self._shown_media: tuple | None = None  # what the last frame with a picture showed
         self._sound: np.ndarray | None = None  # what's playing, read by the mixer thread
         self._sound_at = 0
@@ -736,7 +916,9 @@ class AlertsSource(Source):
             self._now = None
         self._sound = None
         self._card_px = None
+        self._stage_plan = None
         self._frame.release()
+        self._stage_frame_maker.release()
 
     def stop(self) -> None:
         self.sleep()
@@ -747,6 +929,7 @@ class AlertsSource(Source):
         settings = self.settings
         if not test and not wanted(event, settings):
             return False
+        settings = with_exact(settings, event)
         sound = str(settings.get(place_key(event.platform, event.kind, "sound")) or "")
         media = media_of(settings, event)
         if media and not sound and is_video(media):
@@ -819,15 +1002,20 @@ class AlertsSource(Source):
                 return None
             self._hidden_key = key
             self._card.drop()
+            self._stage.drop()
+            self._stage_plan = None
             self._card_px = None
             self._shown_media = None
             self._frame.release()
+            self._stage_frame_maker.release()
             return painted.clear_frame(self._w, self._h)
         self._hidden_key = None
         self.status = "showing an alert"
-        big, small = words(showing.event, settings, mark=True)
         lasts = _n(settings, "show_for", 6, 2, 30)
         settings = event_settings(settings, showing.event)
+        if staged(settings, showing.media):
+            return self._stage_frame(showing, settings, lasts)
+        big, small = words(showing.event, settings, mark=True)
         tag = tag_of(showing.event)
         gone = max(0.0, time.monotonic() - showing.since)
         enter = min(ENTER_STEPS, int(gone / ENTER_S * ENTER_STEPS)) / ENTER_STEPS  # (a few steps, not every frame)
@@ -853,6 +1041,31 @@ class AlertsSource(Source):
         k = getattr(self, "_card_k", 1.0) or 1.0
         self._w, self._h = max(1, round(out.shape[1] / k)), max(1, round(out.shape[0] / k))
         return out
+
+    def _stage_frame(self, showing: Showing, settings: dict[str, Any], lasts: float) -> np.ndarray | None:
+        """(user 2026-12-20) the alert as a stage: its picture, big words and moving scene, drawn on the pictures
+        lane at most STAGE_FPS times a second, and not at all while nothing on it moves."""
+        picture, which = self._picture_now(showing) if showing.media else (None, None)
+        gone = max(0.0, time.monotonic() - showing.since)
+        if showing.media and picture is None and gone < 1.5:
+            return None  # the GIF or video's first picture is a moment away: it comes in with it
+        made = self._stage_plan
+        if made is None or made[0] is not showing or (picture is not None and made[3] is None):
+            big, small = words(showing.event, settings)
+            setup = stage_setup(settings)
+            size = (picture.shape[1], picture.shape[0]) if picture is not None else None
+            title = stage_title(showing.event)
+            made = self._stage_plan = (showing, setup, alert_stage.plan(setup, size, big, small, title), size,
+                                       big, small, title)
+        _showing, setup, the_plan, _size, big, small, title = made
+        moves = alert_stage.moving(setup, False, gone, lasts)  # (a GIF or video's own pictures change `which`)
+        step = int(gone * alert_stage.STAGE_FPS) if moves else "still"
+        key = ("stage", id(showing), step, which, self.detail)
+        frame = self._stage.picture(key, alert_stage.paint, setup, the_plan, picture, big, small, title, gone, lasts,
+                                    self.detail)
+        if frame is not None and self._stage.box:
+            self._w, self._h = self._stage.box
+        return frame
 
     def _picture_now(self, showing: Showing) -> tuple[np.ndarray | None, Any]:
         """The picture under the words right now, and something that changes when it does."""

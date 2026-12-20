@@ -1,0 +1,189 @@
+"""(user 2026-12-20) Alerts as Streamlabs lays them out: a picture and big outlined words in a layout or by X and Y,
+moving scenes, text styles and animations, and Exact Bits alerts. Nothing is ever drawn outside the box."""
+
+import sys
+
+import numpy as np
+import pytest
+
+from sprigcast import plugin_store
+from sprigcast.core import painted
+from sprigcast.core.source import create_source
+from sprigcast.events import StreamEvent
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+@pytest.fixture
+def st():
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.core import alert_stage
+
+    return alert_stage
+
+
+@pytest.fixture
+def al(tmp_path, monkeypatch, st):
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)
+    plugin = next(p for p in plugin_store.catalog() if p.id == "alerts")
+    assert plugin_store.install(tmp_path / "plugins", plugin) is None
+    module = sys.modules["sprigcast_plugin_alerts"]
+    module._PAUSED[0] = False
+    yield module
+    module._WALLS.clear()
+    plugin_store.remove(tmp_path / "plugins", "alerts")
+
+
+def ev(kind, **kw):
+    return StreamEvent(kind, "twitch", **{"user": "Fern", "user_id": "1", **kw})
+
+
+def _picture(w=240, h=360):
+    pixels = np.zeros((h, w, 4), dtype=np.uint8)
+    pixels[...] = (40, 200, 250, 255)  # premultiplied BGRA, solid
+    return pixels
+
+
+def _pixels(image):
+    from PySide6.QtGui import QImage
+
+    image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    w, h = image.width(), image.height()
+    return np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w * 4].reshape(h, w, 4)
+
+
+def _touches_edge(image) -> int:
+    """How many pixels in the box's outer 2 px rim have anything drawn: a part cut by the box would."""
+    a = _pixels(image)[..., 3]
+    return int((a[:2] > 8).sum() + (a[-2:] > 8).sum() + (a[:, :2] > 8).sum() + (a[:, -2:] > 8).sum())
+
+
+LONG = ("xX_SuperLongTwitchName_Xx just gifted 50 subs to the whole community!",
+        "a long message from a viewer that goes on and on, to see it wrap and fit inside the box")
+
+
+@pytest.mark.parametrize("scene", ["", "Sunny Beach", "Snowy Pines", "Firefly Canopy", "Falling Leaves",
+                                   "Confetti Party", "Starry Night"])
+def test_nothing_is_drawn_outside_the_box(st, scene):
+    """(user 2026-12-20 "make sure nothing is clipping or showing outside the box") every layout, animation and
+    a long name and message, at the start, midway (moving most) and at the end, with and without a picture."""
+    anims = ("pop", "bounce", "wiggle", "pulse", "wave")
+    turn = 0
+    for layout in ("over", "above", "below", "left", "manual"):
+        for big, small in (("Fern followed!", ""), LONG):
+            for picture in (_picture(), _picture(700, 300), None):
+                for xy in (0, 100):
+                    turn += 1
+                    anim = anims[turn % len(anims)]  # each animation, in turn, through the rest
+                    setup = st.Setup(layout=layout, scene=scene, text_anim=anim, comes="zoom",
+                                     picture_x=xy, picture_y=xy, text_x=100 - xy, text_y=xy,
+                                     text_size=200 if small else 100)
+                    size = (picture.shape[1], picture.shape[0]) if picture is not None else None
+                    plan = st.plan(setup, size, big, small, "New Follower")
+                    assert plan[0].w == st.STAGE_W
+                    for gone in (0.3, 1.1, 2.6):
+                        image = st.paint(setup, plan, picture, big, small, "New Follower", gone, 8.0)
+                        assert _touches_edge(image) == 0, (scene, layout, anim, big[:5], xy, gone)
+
+
+def test_the_words_fit_their_room_smaller_then_on_two_lines(st):
+    style = st.TEXT_STYLES["Sunny"]
+    short = st.fit_words("Fern followed!", "", style, "", 1.0, 860)
+    assert short.lines == ["Fern followed!"] and short.px == st.BIG_PX
+    long = st.fit_words(LONG[0], LONG[1], style, "", 1.0, 400)
+    assert len(long.lines) <= 2 and len(long.small) <= 2 and long.w <= 400
+    assert long.px < st.BIG_PX
+
+
+def test_the_layouts_put_the_parts_where_they_say(st):
+    pic = (240.0, 360.0)
+    above, _ = st.plan(st.Setup(layout="above"), pic, "Fern followed!", "")
+    assert above.picture[1] < above.words[1]  # the picture's top above the words' top
+    below, _ = st.plan(st.Setup(layout="below"), pic, "Fern followed!", "")
+    assert below.words[1] < below.picture[1]
+    left, _ = st.plan(st.Setup(layout="left"), pic, "Fern followed!", "")
+    assert left.picture[0] + left.picture[2] < left.words[0]
+    over, _ = st.plan(st.Setup(layout="over"), pic, "Fern followed!", "")
+    assert over.h == pic[1] + 2 * st.PAD
+    corner, _ = st.plan(st.Setup(layout="manual", picture_x=0, picture_y=0), pic, "Fern followed!", "")
+    assert corner.picture[:2] == (st.PAD, st.PAD)
+    scene, _ = st.plan(st.Setup(scene="Sunny Beach"), pic, "Fern followed!", "", "New Follower")
+    bx, by, bw, bh = scene.banner
+    x, y, w, h = scene.picture
+    assert bx <= x and x + w <= bx + bw and by <= y and y + h <= by + bh
+
+
+def test_a_still_stage_is_not_drawn_again(st):
+    setup = st.Setup(text_anim="pop")
+    assert st.moving(setup, False, 0.1, 8) and not st.moving(setup, False, 3.0, 8)
+    assert st.moving(setup, False, 7.9, 8)  # going out
+    assert st.moving(st.Setup(scene="Snowy Pines"), False, 3.0, 8)
+    assert st.moving(st.Setup(text_anim="bounce"), False, 3.0, 8)
+
+
+def test_text_styles_are_a_starting_point(st):
+    setup = st.Setup(scene="Snowy Pines")
+    assert setup.style() is st.TEXT_STYLES["Snow"]  # Match the Scene
+    assert st.Setup(scene="Snowy Pines", text_style="Neon").style() is st.TEXT_STYLES["Neon"]
+    assert st.Setup().style() is st.TEXT_STYLES["Sunny"]
+    image = st.paint(st.Setup(text_fill="#ff0000", text_edge="#00ff00", text_anim="none", comes="none"),
+                     st.plan(st.Setup(), None, "WWWW", ""), None, "WWWW", "", "", 1.0, 8)
+    a = _pixels(image)
+    reds = ((a[..., 2] > 200) & (a[..., 1] < 60)).sum()
+    greens = ((a[..., 1] > 200) & (a[..., 2] < 60)).sum()
+    assert reds > 100 and greens > 100  # their own colour and outline over the style's
+
+
+def test_exact_bits_get_their_own_alert(al):
+    s = {**al.AlertsSource.defaults, "min_bits": 100, "bits1_amount": 69, "bits1_text": "Nice, {name}!",
+         "bits1_media": "/x/nice.gif", "bits2_amount": 67}
+    assert al.exact_bits(s, ev("cheer", amount=69)) == 1
+    assert al.exact_bits(s, ev("cheer", amount=67)) == 2
+    assert al.exact_bits(s, ev("cheer", amount=70)) is None
+    assert al.exact_bits(s, ev("follow", amount=69)) is None
+    assert al.wanted(ev("cheer", amount=69), s)  # below Fewest Bits, but it has an alert of its own
+    assert not al.wanted(ev("cheer", amount=70), s)
+    exact = al.event_settings(s, ev("cheer", amount=69))
+    assert al.words(ev("cheer", amount=69), exact)[0] == "Nice, Fern!"
+    assert al.media_of(s, ev("cheer", amount=69)) == "/x/nice.gif"
+    assert al.media_of(s, ev("cheer", amount=67)) == ""  # an empty slot part keeps Bits'
+    assert al.words(ev("cheer", amount=67), al.event_settings(s, ev("cheer", amount=67)))[0] == "Fern cheered 67 bits!"
+
+
+def test_a_staged_alert_shows_then_rests_then_hides(al, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    source = create_source("alerts", "a", {"follow_scene": "Snowy Pines", "show_for": 6})
+    source.offer(ev("follow"))
+    first = source.video_frame()
+    from sprigcast.core import alert_stage
+
+    assert first is not None and source.size == (alert_stage.STAGE_W, alert_stage.SCENE_H)
+    clock[0] += 0.01
+    assert source.video_frame() is None  # the same step: nothing new
+    clock[0] += 0.1
+    assert source.video_frame() is not None  # the snow falls
+    clock[0] += 10
+    gone = source.video_frame()
+    assert gone is not None and not gone[..., 3].any()
+    source.sleep()
+
+
+def test_bad_saved_values_fall_back(al):
+    setup = al.stage_setup({"layout": "sideways", "scene": "Mars", "text_anim": "spin", "text_size": "big",
+                            "picture_x": 500})
+    assert (setup.layout, setup.scene, setup.text_anim, setup.text_size, setup.picture_x) == ("over", "", "pop",
+                                                                                               100, 100)
+
+
+def test_the_preview_shows_the_stage(al, tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "pic.png"
+    Image.new("RGBA", (200, 300), (250, 200, 40, 255)).save(path)
+    shown = al.AlertsSource.sample({"resub_media": str(path), "resub_media_size": 300})
+    assert shown.width() == 900 and shown.height() == 300 + 2 * 18
+    scene = al.AlertsSource.sample({"resub_scene": "Confetti Party"})
+    assert scene.height() == 430
