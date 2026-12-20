@@ -314,3 +314,61 @@ def test_the_card_paints(qapp=None):
     assert (image.width(), image.height()) == (plugin.W, plugin.H)
     waiting = plugin.paint(plugin.sample_waiting(), plugin.WordBloomSource.defaults, 0.5)
     assert waiting.width() == plugin.W // 2
+
+
+def test_global_round_needs_three_players_and_lists_words():
+    from sprigcast import word_bloom as wb
+
+    result = {"number": 4, "letters": "planet", "scores": [
+        {"key": "twitch:1", "name": "A", "leaves": 6, "found": ["plan", "ant", "plan"]},
+        {"key": "kick:2", "name": "B", "leaves": 3, "found": ["net"]},
+        {"key": "youtube:3", "name": "C", "leaves": 0, "found": []}]}
+    assert wb.global_round(result, "twitch:me") is None  # only two with a find
+    result["scores"].append({"key": "twitch:4", "name": "D", "leaves": 4, "found": ["lane"]})
+    body = wb.global_round(result, "twitch:me")
+    assert body["channel"] == "twitch:me" and body["level"] == 4 and body["letters"] == "planet"
+    assert body["players"][0] == {"key": "twitch:1", "name": "A", "words": ["plan", "ant"]}
+    assert len(body["players"]) == 3 and wb.global_round(result, "") is None
+
+
+def test_guess_keeps_each_viewers_words_for_the_global_board():
+    from sprigcast import word_bloom as wb
+
+    game = wb.Game()
+    game.start(0.0, {}, 1)
+    word = game.level.rows[0]
+    assert game.guess(word, "twitch:1", "A", "twitch", 1.0, {"find_wait_s": 0})
+    result = game.end_level(2.0, {"auto_restart": False})
+    assert result["scores"][0]["found"] == [word]
+    assert sorted(result["letters"]) == sorted("".join(game.level.letters))
+
+
+def test_global_round_keeps_inside_the_boards_limits():
+    from sprigcast import word_bloom as wb
+
+    scores = [{"key": f"twitch:{n}", "name": f"V{n}", "leaves": 30 - n, "first": float(n), "found": ["plan"]}
+              for n in range(30)]
+    body = wb.global_round({"number": 4, "letters": "planet", "scores": scores}, "twitch:me")
+    assert [p["key"] for p in body["players"]] == ["twitch:0", "twitch:1", "twitch:2"]  # one word, 3 holders
+    for row in scores:
+        row["found"] = ["plan", row["key"]]
+    body = wb.global_round({"number": 4, "letters": "planet", "scores": scores}, "twitch:me")
+    assert len(body["players"]) == wb.GLOBAL_MOST_PLAYERS
+    assert sum("plan" in p["words"] for p in body["players"]) == wb.GLOBAL_MOST_SHARING
+
+
+def test_the_card_shows_a_fresh_find_and_first_letters_near_the_end(monkeypatch):
+    from sprigcast.store import word_bloom as plugin
+
+    game = wb.Game(random.Random(3))
+    monkeypatch.setattr(plugin, "GAME", game)
+    monkeypatch.setitem(plugin._STATE, "held", False)
+    game.start(100.0, {**SETTINGS, "level_s": 120}, 1)
+    word = game.level.rows[0]
+    assert game.guess(word, "twitch:a", "Ada", "twitch", 101.0, SETTINGS)
+    now = plugin.view(101.2)
+    assert now["fresh"] == {word: 1} and now["tips"] is False and now["secs"] == 119
+    assert plugin.view(103.0)["fresh"] == {}  # the pop is over a second later
+    assert plugin.view(100.0 + 120 * 0.8)["tips"] is True  # the last quarter: first letters show
+    assert plugin.WordBloomSource.defaults["first_letters"] is True
+    assert plugin.paint(plugin.view(101.2), dict(plugin.WordBloomSource.defaults), 0.5).width() == plugin.W // 2

@@ -257,8 +257,9 @@ class Game:
             level.found[word] = {"key": key, "name": name, "platform": platform, "leaves": leaves, "at": now,
                                  "also": []}
         row = level.scores.setdefault(key, {"key": key, "name": name, "leaves": 0, "words": 0, "first": now,
-                                            "platform": platform})
+                                            "platform": platform, "found": []})
         row.update(name=name, leaves=row["leaves"] + leaves, words=row["words"] + 1)
+        row.setdefault("found", []).append(word)
         wait = float(settings.get("find_wait_s", WAIT_DEFAULT) or 0)
         if wait > 0:
             self.waits[key] = now + wait
@@ -274,7 +275,8 @@ class Game:
         top = level.ranked()[:ROUND_ROWS] if level else []
         self.result = {"number": level.number if level else self.number, "stars": stars, "passed": stars > 0,
                        "found": len(level.found) if level else 0, "rows": len(level.rows) if level else 0,
-                       "top": top, "root": level.root if level else "", "scores": list(level.scores.values()) if level else []}
+                       "top": top, "root": level.root if level else "",
+                       "letters": "".join(level.letters) if level else "", "scores": list(level.scores.values()) if level else []}
         if stars > 0:
             self.number += stars if settings.get("stars_skip", True) else 1
         if settings.get("auto_restart", True):
@@ -298,6 +300,32 @@ class Game:
         elif self.state == "between" and self.next_at is not None and now >= self.next_at:
             self.start(now, settings)
         return None
+
+
+GLOBAL_MIN_PLAYERS = 3  # the global board counts a round only when this many viewers found a word
+GLOBAL_MOST_PLAYERS = 24  # the board refuses a round past these
+GLOBAL_MOST_SHARING = 3  # viewers credited with one word (the first finder and the ones in its tie)
+GLOBAL_MOST_WORDS = MOST_SLOTS
+
+
+def global_round(result: dict, channel: str) -> dict | None:
+    """The global board's round ({"channel", "level", "letters", "players"}) or None (too few players to count).
+    Each word goes only with the viewers credited for it. The board checks the words and scores them itself."""
+    rows = [row for row in result.get("scores") or [] if row.get("found") and row.get("leaves", 0) > 0]
+    rows.sort(key=lambda r: (-r.get("leaves", 0), r.get("first", 0.0)))
+    shared: dict[str, int] = {}
+    players = []
+    for row in rows[:GLOBAL_MOST_PLAYERS]:
+        words = []
+        for word in dict.fromkeys(row["found"]):
+            if shared.get(word, 0) < GLOBAL_MOST_SHARING and len(words) < GLOBAL_MOST_WORDS:
+                shared[word] = shared.get(word, 0) + 1
+                words.append(word)
+        if words:
+            players.append({"key": row["key"], "name": str(row.get("name") or "Someone")[:40], "words": words})
+    if not channel or not result.get("letters") or len(players) < GLOBAL_MIN_PLAYERS:
+        return None
+    return {"channel": channel, "level": int(result["number"]), "letters": result["letters"], "players": players}
 
 
 def seconds_left(level: Level | None, now: float) -> int | None:
