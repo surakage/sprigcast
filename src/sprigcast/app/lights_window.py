@@ -68,7 +68,7 @@ class LightRow(QWidget):
 
     def __init__(self, light: key_lights.Light, window: LightsWindow):
         super().__init__()
-        self.light_id, self.window = light.id, window
+        self.light_id, self.lights_window = light.id, window
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(8)
@@ -187,7 +187,7 @@ class LightRow(QWidget):
         from PySide6.QtWidgets import QColorDialog
 
         st = key_lights.known(self.light_id)
-        picked = QColorDialog.getColor(QColor(st.color if st and st.color else "#ff0000"), self.window,
+        picked = QColorDialog.getColor(QColor(st.color if st and st.color else "#ff0000"), self.lights_window,
                                        tt("Light Color"))
         if picked.isValid():
             self._color(picked.name())
@@ -258,7 +258,7 @@ class LightRow(QWidget):
         found = key_lights.light(self.light_id)
         if found is None:
             return
-        name, ok = card.ask_text(self.window, tt("Rename Light"), tt("Name"), found.name, tt("Rename"))
+        name, ok = card.ask_text(self.lights_window, tt("Rename Light"), tt("Name"), found.name, tt("Rename"))
         if ok and name.strip():
             key_lights.rename_light(self.light_id, name)
 
