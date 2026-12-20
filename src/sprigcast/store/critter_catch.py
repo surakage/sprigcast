@@ -71,7 +71,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 24, "adds":
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critter Catch no longer piles up copies of its rewards in memory while SprigCast runs."}
+          "new": "Critter Catch no longer piles up copies of its rewards in memory, and its first sound no longer holds the window."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1734,6 +1734,32 @@ def sfx(name: str) -> np.ndarray:
     return _SFX[name]
 
 
+SFX_NAMES = ("sparkle", "whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "fling", "pop", "escape",
+             "runaway")
+_warming: list = []
+
+
+def warm_sounds() -> None:
+    """Make the stage's sounds once, on a thread of their own, as the leaf comes: the first one made on the window
+    thread held it 317 ms (Maple's Mac, build 21: numpy's first FFT for the sparkle as a critter spawned).
+    SPRIGCAST_CRITTER_SOUNDS_WHEN_HEARD=1: made when first heard, as before."""
+    import os
+    import threading
+
+    if _warming or os.environ.get("SPRIGCAST_CRITTER_SOUNDS_WHEN_HEARD"):
+        return
+
+    def make() -> None:
+        for name in SFX_NAMES:
+            try:
+                sfx(name)
+            except Exception:  # (made again when heard)
+                log.debug("critter catch: sound %s not made ahead", name, exc_info=True)
+
+    _warming.append(threading.Thread(target=make, name="critter-sounds", daemon=True))
+    _warming[0].start()
+
+
 def _mix(*parts: tuple[float, np.ndarray]) -> np.ndarray:
     """Sounds laid over each other: (start seconds, sound)."""
     from sprigcast.sources.audio import SAMPLE_RATE
@@ -1896,6 +1922,7 @@ class CritterCatchSource(Source):
         self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
         self._cued: tuple = ()  # ((kind, start, result) of the move, seconds into it last heard) (mixer thread)
         self._quiet: np.ndarray | None = None
+        warm_sounds()
 
     @property
     def size(self) -> tuple[int, int]:

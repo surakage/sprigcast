@@ -31,8 +31,12 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import logging
+import json
 import math
+import random
+import threading
 import time
+import urllib.request
 from typing import Any
 
 import numpy as np
@@ -46,7 +50,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 1, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 2, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -61,6 +65,8 @@ PLACES = ("twitch", "youtube", "kick")
 NAME_W = 130  # room beside a filled row for who found it
 PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
 MIX_EVERY_S = 15.0
+FRESH_S, FRESH_STEP_S = 0.9, 0.15  # a word just found pops on the card this long, redrawn at these steps
+TIPS_SHARE = 0.25  # in the last quarter of a level, each word still hidden shows its first letter
 MODS = {"moderator", "broadcaster", "owner"}
 LEVEL_WORDS = "Word Bloom level {level}: {letters} and one hidden petal. Type any word you can make!"
 DONE_WORDS = "Level {level} {result}! {top}"
@@ -136,6 +142,7 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
     BOOK.add_round(result["scores"], result["number"], time.time())
     BOOK.level = GAME.number
     BOOK.save()
+    _send_global(result, settings)
     if settings.get("say_levels", True):
         stars = result["stars"]
         said = (f"passed with {stars} star{'s' if stars != 1 else ''}" if stars else
@@ -143,6 +150,44 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
         top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
         _say(community.words(str(settings.get("done_words") or DONE_WORDS), level=result["number"], result=said,
                              top=f"Top: {top}." if top else "", word=result["root"].upper()), settings)
+
+
+HIDE_EVERY_S = 6.0  # the board takes 10 calls a minute from one place, rounds included
+GLOBAL_URL = "https://wordbloom.slothbloom.com/wordbloom"
+
+
+def _global_post(path: str, body: dict) -> None:
+    """One call to the global board on its own thread: no retries (the board asks for none), errors only logged."""
+    def send() -> None:
+        try:
+            request = urllib.request.Request(f"{GLOBAL_URL}/{path}", data=json.dumps(body).encode(), method="POST",
+                                             headers={"content-type": "application/json", "user-agent": "SprigCast"})
+            with urllib.request.urlopen(request, timeout=10) as response:  # our own https address
+                answer = json.loads(response.read() or b"{}")
+            if not answer.get("ok"):
+                log.info("word bloom: global board skipped the %s (%s)", path, answer.get("error", "no reason"))
+        except Exception as exc:  # noqa: BLE001 (offline, 429, not deployed yet: the game goes on)
+            log.info("word bloom: global board %s not sent (%s)", path, exc)
+
+    threading.Thread(target=send, name="word-bloom-global", daemon=True).start()
+
+
+def _channel() -> str:
+    try:
+        from sprigcast import chat_bot
+
+        owners = chat_bot.owners()
+    except Exception:  # noqa: BLE001
+        return ""
+    return next((owners[p] for p in ("twitch", "youtube", "kick") if owners.get(p)), "")
+
+
+def _send_global(result: dict, settings: dict[str, Any]) -> None:
+    if not settings.get("global_board", True):
+        return
+    body = word_bloom.global_round(result, _channel())
+    if body is not None:
+        _global_post("round", body)
 
 
 def _turn_month(settings: dict[str, Any]) -> None:
@@ -190,6 +235,17 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
             _say(f"@{name} your best round: {best['best'] if best else 0} letters (level "
                  f"{best['level'] if best else '-'}).{month}", settings, (platform,))
         return "best"
+    if sub in ("hide", "show"):
+        if not settings.get("global_board", True):
+            return sub
+        if now - _STATE.get("hid", -60.0) < HIDE_EVERY_S:
+            _say(f"@{name} try that again in a few seconds.", settings, (platform,))
+            return sub
+        _STATE["hid"] = now
+        _global_post("hide", {"key": key, "hidden": sub == "hide"})
+        _say(f"@{name} you're {'off' if sub == 'hide' else 'back on'} the global Word Bloom board.", settings,
+             (platform,))
+        return sub
     if boss and sub in ("next", "skip", "again", "restart", "start", "stop"):
         {"next": next_level, "skip": next_level, "again": restart_level, "restart": restart_level,
          "start": resume, "stop": pause}[sub](settings, now)
@@ -411,6 +467,10 @@ def view(now: float) -> dict[str, Any]:
                           w in level.found, len(w) == len(level.root)) for w in level.rows],
                    earned=level.earned(), total=level.total(), goal=level.goal(), found=len(level.found),
                    left=word_bloom.clock(word_bloom.seconds_left(level, now)),
+                   secs=word_bloom.seconds_left(level, now),
+                   tips=level.ends is not None and level.ends - now <= (level.ends - level.started) * TIPS_SHARE,
+                   fresh={w: int((now - row["at"]) / FRESH_STEP_S) for w, row in level.found.items()
+                          if GAME.state == "playing" and 0 <= now - row.get("at", -99.0) < FRESH_S},
                    top=[(r["name"], r["leaves"], r.get("platform", "")) for r in level.ranked()[:3]])
     if GAME.result is not None and GAME.state in ("between", "waiting"):
         result = GAME.result
@@ -427,11 +487,12 @@ def _key(v: dict[str, Any]) -> tuple:
 
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen
+    from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QRadialGradient
 
     from sprigcast.core.style import qcolor
 
     image, p = painted.canvas(W, H, detail)
+    FLOWER_AT = QPointF(1016, 486)  # the middle of the bloom
     text_color = qcolor(str(settings.get("text_color") or "#f2f7f3"))
     accent = qcolor(str(settings.get("accent_color") or "#8fd16a"))
     gold = QColor("#f2b84b")
@@ -464,6 +525,21 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(143, 209, 106, 70), 3))
     p.drawPath(card)
+    p.save()  # a soft light behind the flower and leaves in the corners, so the card isn't a flat slab
+    p.setClipPath(card)
+    glow = QRadialGradient(FLOWER_AT, 420)
+    glow.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 46))
+    glow.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
+    p.fillRect(QRectF(0, 0, W, H), glow)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 16))
+    for x, y, turn, long in ((W - 30, 40, 200, 230), (W - 120, 0, 150, 170), (20, H - 10, 20, 250), (150, H + 10, -30, 180)):
+        p.save()
+        p.translate(x, y)
+        p.rotate(turn)
+        p.drawPath(_leaf(long, long * 0.42))
+        p.restore()
+    p.restore()
 
     title = str(settings.get("title") or "Word Bloom")
     from PySide6.QtGui import QFontMetricsF
@@ -476,7 +552,11 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
              QColor(text_color.red(), text_color.green(), text_color.blue(), 200), weight=QFont.Weight.DemiBold)
     if v.get("rows") is not None:
         right = f"{v['found']} of {len(v['rows'])} found" + (f" · {v['left']} left" if v.get("left") else "")
-        text(QRectF(640, 36, W - 640 - 48, 60), right, 28, text_color, Qt.AlignmentFlag.AlignRight)
+        secs = v.get("secs")
+        hurry = QColor("#ff7a6b") if secs is not None and secs <= 10 else gold if secs is not None and secs <= 30 \
+            else text_color
+        text(QRectF(640, 36, W - 640 - 48, 60), right, 28, hurry if v.get("state") == "playing" else text_color,
+             Qt.AlignmentFlag.AlignRight)
 
         # the goal bar: the share of Leaves found, a mark at the goal
         bar = QRectF(48, 112, W - 96, 16)
@@ -492,8 +572,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         p.drawEllipse(QPointF(mark, bar.center().y()), 13, 13)
         text(QRectF(mark - 13, bar.center().y() - 13, 26, 26), "★", 17, QColor("#1b1b12"), Qt.AlignmentFlag.AlignCenter)
 
-        _paint_rows(p, v["rows"], QRectF(48, 156, 700, 470), text, fitted, accent, gold, box_dark, text_color)
-        _paint_flower(p, v, QPointF(1016, 478), text, petal, gold, box_dark, accent)
+        fresh = v.get("fresh") or {}
+        tips = bool(v.get("tips")) and bool(settings.get("first_letters", True)) and v.get("state") == "playing"
+        _paint_rows(p, v["rows"], QRectF(48, 156, 700, 470), text, fitted, accent, gold, box_dark, text_color, fresh, tips)
+        _paint_flower(p, v, FLOWER_AT, text, petal, gold, box_dark, accent, set("".join(fresh)))
 
         # this round's top finders, above the flower
         for i, (name, leaves, place) in enumerate(v.get("top") or []):
@@ -510,18 +592,33 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
          text_color.green(), text_color.blue(), 220), weight=QFont.Weight.DemiBold)
 
     if v.get("result") is not None or v.get("state") in ("paused", "stopped"):
+        p.fillPath(card, QColor(8, 12, 10, 150))  # the board steps back behind the panel
         _paint_result(p, v, text, fitted, accent, gold, text_color)
     p.end()
     return image
 
 
-def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color) -> None:
-    """The word rows in columns, short words first: filled ones show the word and who found it."""
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QPen
+def _leaf(long: float, wide: float):
+    """A leaf (or a petal) lying along x from 0 to `long`, `wide` across at its fullest."""
+    from PySide6.QtGui import QPainterPath
+
+    path = QPainterPath()
+    path.moveTo(0, 0)
+    path.cubicTo(long * 0.3, -wide * 0.72, long * 0.82, -wide * 0.62, long, 0)
+    path.cubicTo(long * 0.82, wide * 0.62, long * 0.3, wide * 0.72, 0, 0)
+    return path
+
+
+def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color, fresh=None, tips=False) -> None:
+    """The word rows in columns, short words first: filled ones show the word and who found it. A word found a
+    moment ago (`fresh`: word -> step) pops and its Leaves float up; with `tips`, a hidden word shows its first
+    letter."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPen
 
     if not rows:
         return
+    fresh = fresh or {}
     best = None
     for columns in (1, 2, 3):  # the most columns that give the biggest boxes (a name beside each filled row)
         per = math.ceil(len(rows) / columns)
@@ -538,14 +635,33 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color)
     for group, width in zip(groups, widths):
         for i, (word, name, place, found, bloom) in enumerate(group):
             y = area.y() + i * (size + 10)
+            step = fresh.get(word)
+            pop = (1.22, 1.14, 1.08, 1.04, 1.02, 1.0)[min(5, step)] if step is not None else 1.0
             for j, letter in enumerate(word):
                 box = QRectF(x + j * (size + 6), y, size, size)
-                p.setPen(QPen(gold if bloom else (accent if found else QColor(255, 255, 255, 30)), 2.5))
-                p.setBrush(QColor("#2f6b3a") if found else box_dark)
+                if pop != 1.0:
+                    grow = size * (pop - 1) / 2
+                    box = box.adjusted(-grow, -grow, grow, grow)
+                edge = gold if bloom or step is not None else (accent if found else QColor(255, 255, 255, 30))
+                p.setPen(QPen(edge, 3.5 if step is not None else 2.5))
+                if found:
+                    fill = QLinearGradient(box.topLeft(), box.bottomLeft())
+                    fill.setColorAt(0.0, QColor("#b8862a") if bloom else QColor("#3d8a4b"))
+                    fill.setColorAt(1.0, QColor("#8a6118") if bloom else QColor("#2a5f34"))
+                    p.setBrush(fill)
+                else:
+                    p.setBrush(box_dark)
                 p.drawRoundedRect(box, size * 0.2, size * 0.2)
                 if found:
-                    text(box, letter.upper(), size * 0.6, QColor("#f2f7f3"), Qt.AlignmentFlag.AlignCenter,
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor(255, 255, 255, 26))  # a glint along the top
+                    p.drawRoundedRect(QRectF(box.x() + 4, box.y() + 4, box.width() - 8, box.height() * 0.3), size * 0.12,
+                                      size * 0.12)
+                    text(box, letter.upper(), size * 0.6 * pop, QColor("#f2f7f3"), Qt.AlignmentFlag.AlignCenter,
                          weight=QFont.Weight.Black)
+                elif tips and j == 0:
+                    text(box, letter.upper(), size * 0.55, QColor(text_color.red(), text_color.green(), text_color.blue(), 120),
+                         Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
             after = x + len(word) * (size + 6) + 4
             if found and name:
                 p.setPen(Qt.PenStyle.NoPen)
@@ -554,44 +670,93 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color)
                 label = f"{name} +{len(word) * (2 if bloom else 1)}"
                 room = width - (after - x) - 18
                 text(QRectF(after + 18, y, room, size), label, fitted(label, min(22, size * 0.45), room),
-                     QColor(text_color.red(), text_color.green(), text_color.blue(), 220))
+                     gold if step is not None else QColor(text_color.red(), text_color.green(), text_color.blue(), 220))
+                if step is not None:  # its Leaves float up and fade
+                    rise = QColor(gold)
+                    rise.setAlpha(max(0, 255 - step * 45))
+                    text(QRectF(after + 18, y - 14 - step * 7, 120, 30), f"+{len(word) * (2 if bloom else 1)}",
+                         min(30, size * 0.6), rise)
+                    p.setPen(Qt.PenStyle.NoPen)
+                    for k in range(6):  # a little burst round the row's end
+                        turn = k * math.pi / 3 + 0.4
+                        reach = 10 + step * 9
+                        p.setBrush(rise)
+                        p.drawEllipse(QPointF(after - 4 + reach * math.cos(turn), y + size / 2 + reach * math.sin(turn)),
+                                      max(1.0, 5 - step * 0.8), max(1.0, 5 - step * 0.8))
             elif bloom:
                 text(QRectF(after + 4, y, 80, size), "★ ×2", min(22, size * 0.45), gold)
         x += width + 20
 
 
-def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent) -> None:
+def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozenset()) -> None:
+    """The bloom: a petal for each letter round a golden middle, green leaves between them, and the hidden petal
+    as a closed bud. Petals whose letters were just used (`lit`) swell and brighten."""
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPen
+    from PySide6.QtGui import QColor, QPen, QRadialGradient
 
     letters = v.get("letters") or []
     count = max(1, len(letters))
-    ring = 160 if count <= 6 else 172
-    radius = 64 if count <= 6 else 56
+    inner, long = 44.0, 172.0
+    wide = min(150.0, 2 * (inner + long * 0.55) * math.sin(math.pi / count) * 0.94)
+    p.setPen(Qt.PenStyle.NoPen)
+    for i in range(count):  # the leaves peeping out between the petals
+        p.save()
+        p.translate(centre)
+        p.rotate(-90 + (i + 0.5) * 360 / count)
+        p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 150))
+        p.drawPath(_leaf(inner + long * 0.86, wide * 0.42))
+        p.restore()
     for i, letter in enumerate(letters):
-        angle = -math.pi / 2 + i * 2 * math.pi / count
-        at = QPointF(centre.x() + ring * math.cos(angle), centre.y() + ring * math.sin(angle))
-        rect = QRectF(at.x() - radius, at.y() - radius, radius * 2, radius * 2)
-        if letter == "?":
+        hidden = letter == "?"
+        glowing = not hidden and letter in lit
+        p.save()
+        p.translate(centre)
+        p.rotate(-90 + i * 360 / count)
+        p.translate(inner * 0.4, 0)
+        if glowing:
+            p.scale(1.07, 1.07)
+        shape = _leaf(long, wide)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 50))
+        p.drawPath(shape.translated(3, 5))
+        if hidden:
             p.setPen(QPen(accent, 3, Qt.PenStyle.DashLine))
             p.setBrush(box_dark)
-            p.drawEllipse(rect)
-            text(rect, "?", radius * 0.95, accent, Qt.AlignmentFlag.AlignCenter)
-            continue
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(0, 0, 0, 60))
-        p.drawEllipse(rect.translated(0, 6))
-        p.setBrush(petal)
-        p.drawEllipse(rect)
-        text(rect, letter.upper(), radius * 1.0, QColor("#3a1622"), Qt.AlignmentFlag.AlignCenter)
-    core = QRectF(centre.x() - 74, centre.y() - 74, 148, 148)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(gold)
+        else:
+            base = petal.lighter(118) if glowing else petal
+            fill = QRadialGradient(QPointF(long * 0.62, 0), long * 0.75)
+            fill.setColorAt(0.0, base.lighter(112))
+            fill.setColorAt(0.7, base)
+            fill.setColorAt(1.0, base.darker(122))
+            p.setPen(QPen(gold if glowing else petal.darker(135), 3.5 if glowing else 2))
+            p.setBrush(fill)
+        p.drawPath(shape)
+        if not hidden:  # the petal's vein
+            p.setPen(QPen(QColor(petal.darker(125).red(), petal.darker(125).green(), petal.darker(125).blue(), 110), 2))
+            p.drawLine(QPointF(long * 0.12, 0), QPointF(long * 0.42, 0))
+        p.restore()
+        angle = -math.pi / 2 + i * 2 * math.pi / count
+        reach = inner * 0.4 + long * 0.62
+        at = QPointF(centre.x() + reach * math.cos(angle), centre.y() + reach * math.sin(angle))
+        size = min(64.0, wide * 0.5)
+        text(QRectF(at.x() - 60, at.y() - 50, 120, 100), "?" if hidden else letter.upper(), size,
+             accent if hidden else QColor("#3a1622"), Qt.AlignmentFlag.AlignCenter)
+    core = QRectF(centre.x() - 72, centre.y() - 72, 144, 144)
+    middle = QRadialGradient(QPointF(centre.x() - 18, centre.y() - 22), 120)
+    middle.setColorAt(0.0, gold.lighter(125))
+    middle.setColorAt(1.0, gold.darker(118))
+    p.setPen(QPen(gold.darker(140), 3))
+    p.setBrush(middle)
     p.drawEllipse(core)
-    text(QRectF(core.x(), core.y() + 22, core.width(), 34), "Goal", 24, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter)
-    text(QRectF(core.x(), core.y() + 54, core.width(), 40), f"{v.get('earned', 0)}/{v.get('goal', 0)}", 32,
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(90, 60, 10, 70))
+    for k in range(16):  # seeds round the rim
+        turn = k * math.pi / 8
+        p.drawEllipse(QPointF(centre.x() + 62 * math.cos(turn), centre.y() + 62 * math.sin(turn)), 3.2, 3.2)
+    text(QRectF(core.x(), core.y() + 24, core.width(), 30), "Goal", 22, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter)
+    text(QRectF(core.x(), core.y() + 52, core.width(), 40), f"{v.get('earned', 0)}/{v.get('goal', 0)}", 32,
          QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter)
-    text(QRectF(core.x(), core.y() + 92, core.width(), 30), "letters", 20, QColor("#2b2108"),
+    text(QRectF(core.x(), core.y() + 90, core.width(), 28), "letters", 19, QColor("#2b2108"),
          Qt.AlignmentFlag.AlignCenter)
 
 
@@ -617,6 +782,25 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
         text(QRectF(panel.x(), panel.y() + 200, panel.width(), 50), after, 30, text_color, Qt.AlignmentFlag.AlignCenter)
         return
     stars = result["stars"]
+    if stars:  # petals scattered over a passed level's panel
+        from PySide6.QtGui import QColor as _Color
+
+        bits = random.Random(int(result["number"]) * 31 + stars)
+        p.save()
+        p.setClipPath(path)
+        p.setPen(Qt.PenStyle.NoPen)
+        for _ in range(14 * stars):
+            side = bits.random() < 0.5
+            x = panel.x() + (bits.uniform(0, 0.2) if side else bits.uniform(0.8, 1.0)) * panel.width()
+            color = _Color(bits.choice(("#f5c6d6", "#f2b84b", "#8fd16a", "#6bc5f2", "#b18cf2")))
+            color.setAlpha(210)
+            p.setBrush(color)
+            p.save()
+            p.translate(x, panel.y() + bits.random() * panel.height())
+            p.rotate(bits.uniform(0, 360))
+            p.drawPath(_leaf(26, 13))
+            p.restore()
+        p.restore()
     head = f"Level {result['number']} passed!" if stars else "Time's up!"
     text(QRectF(panel.x(), panel.y() + 24, panel.width(), 70), head, 50, gold if stars else accent,
          Qt.AlignmentFlag.AlignCenter)
@@ -642,7 +826,7 @@ def sample_view() -> dict[str, Any]:
             ("wolf", "", "", False, False), ("lower", "Fernbeetle", "twitch", True, False),
             ("rowel", "", "", False, False), ("flower", "", "", False, True)]
     return {"state": "playing", "number": 7, "level": 7, "letters": list("rlo?ef"), "hidden": 3, "rows": rows,
-            "earned": 21, "total": 45, "goal": 27, "found": 4, "left": "1:24", "lines": ["Fernbeetle found LOWER +5"],
+            "earned": 21, "total": 45, "goal": 27, "found": 4, "left": "1:24", "secs": 84, "tips": False, "fresh": {}, "lines": ["Fernbeetle found LOWER +5"],
             "top": [("Fernbeetle", 9, "twitch"), ("Moplet", 4, "twitch"), ("Budling", 4, "kick")], "result": None}
 
 
@@ -651,8 +835,9 @@ class WordBloomSource(Source):
     label = "Word Bloom"
     defaults = {"command": "bloom", "level_s": word_bloom.LEVEL_S_DEFAULT, "find_wait_s": word_bloom.WAIT_DEFAULT,
                 "auto_restart": True, "next_s": word_bloom.NEXT_S_DEFAULT, "stars_skip": True, "only_live": True,
+                "first_letters": True,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
-                "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
+                "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
                 "level_words": LEVEL_WORDS, "done_words": DONE_WORDS, "winner_words": WINNER_WORDS,
                 "title": "Word Bloom", "hint": "Type any word you see in chat",
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#8fd16a",
@@ -660,18 +845,19 @@ class WordBloomSource(Source):
     ranges = {"level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
-              "only_live": "Only While Live", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
+              "only_live": "Only While Live", "first_letters": "Show First Letters Near the End", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
+              "global_board": "Send Best Rounds to the Global Board",
               "say_levels": "Say Each Level", "say_finds": "Say Each Find", "say_winner": "Say the Month's Winner",
               "level_words": "Level Words", "done_words": "Done Words", "winner_words": "Winner Words",
               "title": "Title", "hint": "Bottom Line", "petal_color": "Petal Color"}
     shows_when = {"next_s": ("auto_restart", (True,)), "level_words": ("say_levels", (True,)),
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
-        ("Game", ("level_s", "find_wait_s", "auto_restart", "next_s", "stars_skip", "only_live")),
+        ("Game", ("level_s", "find_wait_s", "first_letters", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds")),
-        ("Board", ("monthly_reset", "say_winner", "winner_words")),
+        ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
         ("Card", ("title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
     sleeps = True
