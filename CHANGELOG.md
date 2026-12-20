@@ -66,8 +66,8 @@ builds 1 to 22 from 2026-12-06 on.
 - Linux as one AppImage file too, and global hotkeys on Wayland (#1513, #1533).
 - Break & End Guard: Goodbyes, a Just Chatting bloom a few minutes before the ending (#2003).
 - Word Bloom: a word game chat plays together on Twitch, YouTube and Kick, with a global board, start and end,
-  sounds and optional lofi music, looks, golden words, boss levels, an idle mode and Leaves by difficulty (#2109, #2112,
-  #2113, #2114, #2123, #2130, #2135).
+  sounds and optional lofi music, looks, golden words, boss levels, an idle mode, Leaves by difficulty, a points hint and
+  chat word duels (#2109, #2112, #2113, #2114, #2123, #2130, #2135, #2138).
 - Chat Bot points games: roulette, slots, coin flip, duels and pots, and plugins that give points (#2027, #2064).
 - Chat Bot Says phrases, First-Time Hello and Thank-Yous, Also Does actions that go back after N seconds, and a
   Turn On a Filter action (#2091, #2092, #2098, #2099).
@@ -97,9 +97,10 @@ builds 1 to 22 from 2026-12-06 on.
   happened (#1516, #1759, #1799, #2008, #2043, #2044, #2047, #2058, #2069, #2082, #2095, #2097, #2119).
 - Spanish and French are complete again (#1398, #2038).
 - Each system in its own words: Mac, Linux and Windows names, ⌘ and ⌥ marks on a Mac, and bloom, not scene
-  (#2030, #2031, #2033, #2034, #2085, #2086, #2089, #2105).
+  (#2030, #2031, #2033, #2034, #2085, #2086, #2089, #2105, #2137, #2139).
 - Chat Bot lines go out as the bot while it's signed in and as your own account otherwise, never as an error,
-  and typo help knows every plugin's chat words (#2059, #2062, #2100, #2134).
+  typo help knows every plugin's chat words, and YouTube lines stay inside YouTube's daily quota (#2059,
+  #2062, #2100, #2134, #2136).
 - Lighter on a weak PC: shorter holds opening pop-ups, Settings, Chat Bot, menus and Go Live (#2023, #2042, #2052,
   #2071, #2078, #2079, #2096, #2117, #2125).
 
