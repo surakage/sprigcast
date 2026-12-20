@@ -461,9 +461,10 @@ class MediaDialog(CardDialog):
         for button in self.media_buttons.values():
             button.setEnabled(info is not None)
         self.media_buttons["stop"].setEnabled(info is not None and state != "stopped")
-        listed = self._playlist() if self.playlist_box is not None else []
-        for what in ("previous", "next"):  # a playlist's: shown only with two files or more
-            self.media_buttons[what].setVisible(len(listed) >= 2)
+        # a playlist's: shown only with two files or more (a count, not the whole list, twice a second)
+        several = self.playlist_box is not None and self.playlist_list.count() >= 2
+        for what in ("previous", "next"):
+            self.media_buttons[what].setVisible(several)
         if info is None:
             words = tr("Save first, then play it from here.")
         else:
@@ -497,6 +498,10 @@ class MediaDialog(CardDialog):
         self.playlist_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.playlist_list.setMinimumWidth(0)
         self.playlist_list.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        # (Mike export 2026-12-19-2305: 4-5.6 s opening a big folder's list on his E2) every row the same height, so
+        # Qt doesn't measure each one, and the rows go in with drawing held
+        self.playlist_list.setUniformItemSizes(True)
+        self._now_path = None  # the row drawn as playing (bold, green, ▶)
         self.playlist_list.setStyleSheet(
             f"QListWidget {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
             f" padding: 4px; color: {theme.TEXT_BRIGHT}; }} QListWidget::item {{ padding: 5px 6px; }}"
@@ -506,8 +511,7 @@ class MediaDialog(CardDialog):
         # folder's sound files as they are now, A-Z: shown here, not dragged or picked one by one
         self.playlist_folder = playlist.folder(s)
         files = playlist.tracks(s) or ([str(s.get("path"))] if s.get("path") and not self.playlist_folder else [])
-        for path in files:
-            self._playlist_row(path)
+        self._playlist_rows(files)
         box.addWidget(self.playlist_list)
         tools = QHBoxLayout()
         tools.setSpacing(8)
@@ -550,20 +554,31 @@ class MediaDialog(CardDialog):
         self._fit_playlist()
 
     def _playlist_row(self, path: str) -> None:
-        from pathlib import Path
+        self._playlist_rows([path])
+
+    def _playlist_rows(self, paths) -> None:
+        """Rows for these files at the end of the list, with drawing held while they go in (a folder of thousands)."""
+        import os
 
         from PySide6.QtWidgets import QListWidgetItem
 
-        item = QListWidgetItem(Path(path).name)
-        item.setData(Qt.ItemDataRole.UserRole, path)
-        item.setToolTip(path)
-        self.playlist_list.addItem(item)
+        listing = self.playlist_list
+        listing.setUpdatesEnabled(False)
+        try:
+            for path in paths:
+                item = QListWidgetItem(os.path.basename(path))
+                item.setData(Qt.ItemDataRole.UserRole, path)
+                item.setToolTip(path)
+                listing.addItem(item)
+        finally:
+            listing.setUpdatesEnabled(True)
 
     def _playlist(self) -> list[str]:
-        out = []
+        out, seen = [], set()
         for row in range(self.playlist_list.count()):
             path = str(self.playlist_list.item(row).data(Qt.ItemDataRole.UserRole) or "")
-            if path and path not in out:
+            if path and path not in seen:
+                seen.add(path)
                 out.append(path)
         return out
 
@@ -601,8 +616,8 @@ class MediaDialog(CardDialog):
         self.playlist_folder = picked
         files = playlist.folder_files(picked, fresh=True)
         self.playlist_list.clear()
-        for path in files:
-            self._playlist_row(path)
+        self._now_path = None
+        self._playlist_rows(files)
         if files and self.path.text().strip() not in files:
             self.path.setText(files[0])
         self._fit_playlist()
@@ -611,6 +626,7 @@ class MediaDialog(CardDialog):
         if self.playlist_folder:  # a folder's list: Remove Folder takes the folder away (its files stay on disk)
             self.playlist_folder = ""
             self.playlist_list.clear()
+            self._now_path = None
             self._fit_playlist()
             return
         for item in self.playlist_list.selectedItems():
@@ -649,20 +665,32 @@ class MediaDialog(CardDialog):
             self.playlist_note.setText(tr("Add more files, or a folder, to play them in turn. Drag to change the "
                                           "order."))
             self.playlist_note.setToolTip("")
-        playing = self.path.text().strip()
+        self._mark_playing(self.path.text().strip() if several else None)
+        if "loop" in getattr(self, "rows", {}):
+            self.rows["loop"][0].setText(tt("Loop the List") if several else tt("Loop"))
+
+    def _mark_playing(self, playing: str | None) -> None:
+        """The file playing now: bold and green, with a play mark. Only the row that was marked and the row that is
+        now change (Mike export 2026-12-19-2305: every row of a big folder was redone each time)."""
+        import os
+
         from PySide6.QtGui import QColor
 
-        for i in range(count):  # the file playing now: bold and green, with a play mark
-            item = self.playlist_list.item(i)
-            now = item.data(Qt.ItemDataRole.UserRole) == playing and several
+        listing = self.playlist_list
+        for i in range(listing.count()):
+            item = listing.item(i)
+            path = item.data(Qt.ItemDataRole.UserRole)
+            now = playing is not None and path == playing
+            was = item.text().startswith("\u25B6")
+            if now == was:
+                continue
             font = item.font()
             font.setBold(now)
             item.setFont(font)
-            name = Path(str(item.data(Qt.ItemDataRole.UserRole))).name
+            name = os.path.basename(str(path))
             item.setText(f"\u25B6  {name}" if now else name)
             item.setForeground(QColor(theme.ACCENT) if now else QColor(theme.TEXT_BRIGHT))
-        if "loop" in getattr(self, "rows", {}):
-            self.rows["loop"][0].setText(tt("Loop the List") if several else tt("Loop"))
+        self._now_path = playing
 
     def _playlist_values(self) -> dict[str, Any]:
         if self.playlist_box is None:
