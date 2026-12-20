@@ -5433,5 +5433,13 @@
   "{user} is their name, {amount} how many, {what} what they gave": "{user} est son nom, {amount} combien, {what} ce qu'il a donné",
   "Gift Subs": "Abonnements offerts",
   "Viewer Waits": "Attente par spectateur",
-  "Action Waits": "Son action attend"
+  "Action Waits": "Son action attend",
+ "An audio file's strip has Play and Pause, a line to skip through it, and the time left.": "La bande d'un fichier audio a Lecture et Pause, une ligne pour s'y déplacer et le temps restant.",
+ "Details sets your title and category on each place, and YouTube's privacy and latency.": "Détails règle ton titre et ta catégorie sur chaque site, ainsi que la confidentialité et la latence de YouTube.",
+ "Typing /ban, /timeout, /slow or /clear runs it on that place, like on its own site.": "Taper /ban, /timeout, /slow ou /clear le fait sur ce site, comme sur le site lui-même.",
+ "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call.": "Pas de caméra ? Le plugin PNGtuber bouge quand tu parles, et peut faire de même pour un invité ou ton appel Discord.",
+ "Shift-click or {key}-click picks several to move or remove together.": "Maj-clic ou {key}-clic en choisit plusieurs à déplacer ou retirer ensemble.",
+ "Music and sound clips go in with + then Audio File. They live here in Sound, can hold a playlist with Shuffle and Crossfade, and start by themselves when a bloom you pick goes on air.": "La musique et les extraits sonores s'ajoutent avec + puis Fichier audio. Ils vivent ici dans Son, peuvent avoir une playlist avec Aléatoire et Fondu, et démarrent seuls quand un bloom choisi passe à l'antenne.",
+ "In the store, Word Bloom is a word game your whole chat plays together.": "Dans la boutique, Word Bloom est un jeu de mots auquel tout ton chat joue ensemble.",
+ "Viewers can spend points on games like roulette, slots and duels. The bot can greet first-time chatters, thank follows, subs and raids, and Unfollows tells you who left on Twitch, just for you.": "Les spectateurs peuvent dépenser des points dans des jeux comme la roulette, les machines à sous et les duels. Le bot peut saluer ceux qui écrivent pour la première fois, remercier les follows, subs et raids, et Unfollows te dit qui est parti sur Twitch, rien que pour toi."
 }

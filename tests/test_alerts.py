@@ -211,7 +211,8 @@ def test_an_alert_with_a_gif_shows_the_words_on_it_and_moves(al, tmp_path, monke
     monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
     made = al.read_picture(str(path), 400)
     monkeypatch.setattr(al.PICTURES, "get", lambda p, tall: made if p == str(path) and tall == 400 else None)
-    source = create_source("alerts", "a", {"follow_media": str(path), "follow_media_size": 400, "follow_text_at": "top"})
+    source = create_source("alerts", "a", {"follow_media": str(path), "follow_media_size": 400, "follow_text_at": "top",
+                                         "follow_layout": "card"})
     source.offer(ev("follow"))
     first = source.video_frame()
     assert first is not None and first.shape[0] == 400 and source.size[1] == 400
@@ -241,9 +242,9 @@ def test_the_preview_shows_the_picture_with_the_words(al, tmp_path):
     path = tmp_path / "party.gif"
     _gif(path)
     plain = al.AlertsSource.sample({})
-    shown = al.AlertsSource.sample({"resub_media": str(path), "resub_media_size": 300})
+    shown = al.AlertsSource.sample({"resub_media": str(path), "resub_media_size": 300, "resub_layout": "card"})
     assert plain.height() == al.H and shown.height() == 300
-    broken = al.AlertsSource.sample({"resub_media": str(tmp_path / "gone.gif")})
+    broken = al.AlertsSource.sample({"resub_media": str(tmp_path / "gone.gif"), "resub_layout": "card"})
     assert broken.height() == al.H
 
 

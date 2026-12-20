@@ -63,6 +63,7 @@ const fr = <String, String>{
   'Android stopped the screen share.': 'Android a arrêté le partage d\'écran.',
   'Answer on Your PC': 'Répondez sur votre PC',
   'Any follower': 'Tout follower',
+  'Asking the streamer to let you in…': 'Demande au streamer de vous laisser entrer…',
   'Authorized plants only beyond this point.': 'Plantes autorisées uniquement au-delà de ce point.',
   'Auto Mod': 'Auto Mod',
   'Autos & Vehicles': 'Auto/Moto',
