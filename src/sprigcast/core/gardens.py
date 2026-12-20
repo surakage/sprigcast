@@ -209,7 +209,8 @@ def blank_garden(like: SceneCollection) -> SceneCollection:
 
 
 # Copies SprigCast keeps beside a garden or path: an unreadable one set aside, the one from before sprigs.
-_SPARE_FILES = (".tmp", ".broken.json", ".before-sprigs.json", ".bak.json")  # .bak: backups.last_good
+# (Maple, Mac build 22: "Slothbloom 24 7 mac.before sound files" showed as a garden) any ".before-*.json" copy
+_SPARE_FILES = (".tmp", ".broken.json", ".before-sprigs.json", ".before-sound-files.json", ".bak.json")  # .bak: backups.last_good
 
 
 class Shelf:

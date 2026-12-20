@@ -491,3 +491,15 @@ def test_a_throw_plays_its_sounds_as_it_goes(cc, monkeypatch):
     assert not source.read_block(512).any()  # quiet until the beam
     clock[0] += cc.FALL_S
     assert np.abs(source.read_block(512)).max() > 0.01  # the hum
+
+
+def test_the_stage_sounds_are_made_ahead_off_the_window_thread():
+    """(Maple, Mac 24/7 run on build 21) the first sparkle made on the window thread held it 317 ms."""
+    from sprigcast.store import critter_catch as cc
+
+    cc._WARMING.clear()
+    cc._SFX.clear()
+    cc.warm_sounds()
+    cc._WARMING[0].join(30)
+    assert set(cc.SFX_NAMES) <= set(cc._SFX)
+    assert cc._WARMING[0].name == "critter-sounds"
