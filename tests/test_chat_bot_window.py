@@ -352,6 +352,19 @@ def test_the_games_tab_saves_the_points_games(window):
     assert games["words"]["slots"] == "spin" and not games["on"]["pot"]
 
 
+def test_the_tabs_sit_on_two_rows_and_still_pick_their_page(window):
+    """(user 2026-12-20 "have this in two lines offset so it does not clip or get too long") every tab is on one
+    of the two rows, once, and a click on either row shows its own page."""
+    from sprigcast.app.chat_bot_window import PAGES, TAB_ROWS
+
+    keys = [key for key, _words in PAGES]
+    placed = [key for row in TAB_ROWS for key in row if key in keys]
+    assert sorted(placed) == sorted(keys)
+    for key in ("timed", "games"):
+        window.tabs.group.button(_page(key)).click()
+        assert window.pages.currentIndex() == _page(key)
+
+
 def test_a_refused_line_shows_in_amber_on_its_row(window, monkeypatch):
     from sprigcast import chat_bot
     from sprigcast.app import chat_bot_window as cbw
