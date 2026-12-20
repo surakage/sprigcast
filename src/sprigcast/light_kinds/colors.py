@@ -1,5 +1,5 @@
 """What a viewer may type to change a light (user 2026-12-20: "a reward they type the color in and change the light
-to that color"): a colour's name, a #hex colour, or a white (warm, cool, daylight, 4000K).
+to that color"): a color's name, a #hex color, or a white (warm, cool, daylight, 4000K).
 
     words("hot pink")  -> ("color", "#ff69b4")
     words("#0f0")      -> ("color", "#00ff00")
@@ -7,7 +7,7 @@ to that color"): a colour's name, a #hex colour, or a white (warm, cool, dayligh
     words("4000k")     -> ("kelvin", 4000)
     words("black")     -> None                    (a light can't show black; nor anything unknown)
 
-A colour is always shown at full strength: brightness stays the streamer's, so no one can make the light dark.
+A color is always shown at full strength: brightness stays the streamer's, so no one can make the light dark.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def plain(text: str) -> str:
 
 
 def words(text: str) -> tuple[str, object] | None:
-    """("color", "#rrggbb"), ("kelvin", K) or None when it isn't a light colour."""
+    """("color", "#rrggbb"), ("kelvin", K) or None when it isn't a light color."""
     said = plain(text)[:40]
     if not said:
         return None
@@ -67,7 +67,7 @@ def words(text: str) -> tuple[str, object] | None:
 
 
 def _shown(color: str) -> tuple[str, object] | None:
-    """A typed #hex at full strength; a grey (no colour in it) is white light, and black is refused."""
+    """A typed #hex at full strength; a grey (no color in it) is white light, and black is refused."""
     if color == "#000000":
         return None
     hue, saturation = hex_hs(color)

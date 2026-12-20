@@ -5,7 +5,7 @@ on the home Wi-Fi, port 9123. No setup: Find Lights asks for `_elg._tcp.local.` 
     GET  /elgato/lights          -> {"numberOfLights": 1, "lights": [{"on": 0|1, "brightness": 3-100,
                                                                       "temperature": 143-344}]}
     PUT  /elgato/lights          (the same shape)
-temperature is in mireds: 1,000,000 / kelvin, so 143 = 7000 K and 344 = 2900 K. A Light Strip also takes colour:
+temperature is in mireds: 1,000,000 / kelvin, so 143 = 7000 K and 344 = 2900 K. A Light Strip also takes color:
 "hue" 0-360 and "saturation" 0-100 in place of "temperature".
 """
 
@@ -19,7 +19,7 @@ PORT = 9123
 SERVICE = "_elg._tcp.local"
 WARM_K, COOL_K = 2900, 7000
 MIN_BRIGHTNESS = 3  # a Key Light won't go under 3 %
-COLOR = False  # Key Lights are white only; a Light Strip (extra "color") takes colours
+COLOR = False  # Key Lights are white only; a Light Strip (extra "color") takes colors
 SETUP = "Plug it in and set it up in Control Center once; SprigCast finds it on your Wi-Fi."
 
 

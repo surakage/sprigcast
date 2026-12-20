@@ -343,7 +343,7 @@ void main() {
   }
 
   // user 2026-12-20: Wi-Fi lights from the Deck (PC Tools > Lights, SprigCast 0.7: lights.set / lights.color)
-  test('a light key keeps what it presses and its colour', () {
+  test('a light key keeps what it presses and its color', () {
     const k = DeckKey(KeyKind.light, id: 'lifx:b', label: 'Strip', op: 'color', color: '#8000ff');
     final back = DeckKey.fromJson(k.toJson())!;
     expect((back.kind, back.id, back.op, back.color), (KeyKind.light, 'lifx:b', 'color', '#8000ff'));
@@ -355,7 +355,7 @@ void main() {
   });
 
   for (final (name, size) in [('915', const Size(915, 412)), ('568', const Size(568, 320))]) {
-    testWidgets('light keys: add, on and off, lit while on, a colour, $name', (tester) async {
+    testWidgets('light keys: add, on and off, lit while on, a color, $name', (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       tester.view.physicalSize = size * 3;
       tester.view.devicePixelRatio = 3;
@@ -416,7 +416,7 @@ void main() {
       expect(find.text(t('On')), findsOneWidget);
       await shot(tester, 'deck-lights-on-$name');
 
-      // a white-only light offers whites only for Colour
+      // a white-only light offers whites only for Color
       await tester.longPress(find.text('Key Light'));
       await settle(tester);
       await tester.tap(find.byKey(const Key('lightOp-color')));

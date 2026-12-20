@@ -83,7 +83,7 @@ WINDOWS = {
     "lights": "w.open_lights()",
     "lights-two": "two_lights(); w.open_lights().show_page('lights')",
     "lights-rules": "two_lights(); w.open_lights().show_page('rules')",
-    "lights-colour": "two_lights(True); w.open_lights().show_page('lights')",
+    "lights-color": "two_lights(True); w.open_lights().show_page('lights')",
     "lights-viewers": "two_lights(True); w.open_lights().show_page('viewers')",
     "optimize": "w.open_optimizer()",
     "getting-started": "w.open_getting_started()",
@@ -424,7 +424,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
 
     def pick_leaf(win, collection) -> None:
         show = collection.active_scene("horizontal")
-        collection.sources.append(SourceConfig(id="sizecheck-leaf", kind="color", name="Colour Leaf",
+        collection.sources.append(SourceConfig(id="sizecheck-leaf", kind="color", name="Color Leaf",
                                                settings={"width": 640, "height": 360}))
         show.items.append(SceneItem(source="sizecheck-leaf"))
         win.selected_scene_id = show.id
@@ -504,16 +504,16 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
                                              for x in win.live_side.findChildren(QLabel) if x.text() in
                                              ("Web Pages", "Music", "Game", "Voice")])
 
-    def two_lights(colour: bool = False) -> None:
+    def two_lights(color: bool = False) -> None:
         """Tools > Lights with the user's two Key Lights as Control Center names them (user 2026-12-20), answering:
-        nothing is asked of the network. colour: and a LIFX strip, which takes colours, with viewers' colours on."""
+        nothing is asked of the network. color: and a LIFX strip, which takes colors, with viewers' colors on."""
         from sprigcast import key_lights as kl
 
         items = [kl.Light("elgato:a", "Elgato Key Light E920", "127.0.0.1", 9123),
                  kl.Light("elgato:b", "Elgato Key Light MK.2 5837", "127.0.0.1", 9124)]
-        if colour:
+        if color:
             items.append(kl.Light("lifx:c", "Desk Strip", "127.0.0.1", 56700, "lifx", 2500, 9000))
-        kl._STORE = kl.Store(items, {}, {"on": True} if colour else {})
+        kl._STORE = kl.Store(items, {}, {"on": True} if color else {})
         for x in items:
             lid = x.id
             kl._KNOWN[lid] = kl.State(True, 40, 4800, "#8000ff" if x.kind == "lifx" else "")

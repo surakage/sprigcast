@@ -1,7 +1,7 @@
 """WiZ bulbs (Philips WiZ, and the many brands built on WiZ): JSON over UDP port 38899, on by default with no setup.
 
     {"method": "getPilot", "params": {}}  -> {"result": {"mac", "state": true, "dimming": 10-100, "temp": 2200-6500}}
-    {"method": "setPilot", "params": {"state": true, "dimming": 50, "temp": 4000}}   (or "r", "g", "b" for a colour)
+    {"method": "setPilot", "params": {"state": true, "dimming": 50, "temp": 4000}}   (or "r", "g", "b" for a color)
 Find Lights sends getPilot to the whole home network; each bulb answers with its MAC.
 """
 
@@ -15,7 +15,7 @@ from sprigcast.light_kinds.base import Light, State
 KIND, LABEL = "wiz", "WiZ"
 PORT = 38899
 WARM_K, COOL_K = 2200, 6500
-COLOR = True  # (a white-only WiZ bulb ignores a colour)
+COLOR = True  # (a white-only WiZ bulb ignores a color)
 SETUP = "Set it up in the WiZ app once; SprigCast finds it on your Wi-Fi."
 
 

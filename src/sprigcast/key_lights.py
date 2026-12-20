@@ -11,8 +11,8 @@ Rules: a bloom (by id), Going live and Stream ends can each Use Lights As They A
 light) or Turn Lights Off. Leaving a bloom undoes nothing: the next bloom's rule says what happens. The look once
 a second (as Rewards' Show In does) only runs while a rule exists, and costs one set compare on a quiet second.
 
-Colours (user 2026-12-20 "the option to have api setup and commands to change the colors of lights ... so the
-viewers can get involved"): a light that takes colours (light_kinds.can_color) can show one as well as white; a
+Colors (user 2026-12-20 "the option to have api setup and commands to change the colors of lights ... so the
+viewers can get involved"): a light that takes colors (light_kinds.can_color) can show one as well as white; a
 State's color is "#rrggbb", or "" for white at its kelvin. Viewers change them by a chat command or a reward they
 type into (light_viewers.py), and apps by lights.color.
 
@@ -57,7 +57,7 @@ def fit(x: Light, state: State) -> State:
 class Store:
     lights: list[Light] = field(default_factory=list)
     rules: dict[str, dict] = field(default_factory=dict)  # bloom id / LIVE / END -> {"do": USE|OFF, "looks": {...}}
-    viewers: dict = field(default_factory=dict)  # chat and reward colour changes (light_viewers.DEFAULTS)
+    viewers: dict = field(default_factory=dict)  # chat and reward color changes (light_viewers.DEFAULTS)
 
 
 # Saved file ------------------------------------------------------------------------------------------------------
@@ -323,7 +323,7 @@ def change(light_id: str, **fields: Any) -> None:
     if "color" in fields:
         fields["color"] = _color(fields["color"]) if can_color(x) else ""
     elif "kelvin" in fields:
-        fields["color"] = ""  # a white picked: no colour
+        fields["color"] = ""  # a white picked: no color
     if "brightness" in fields:
         fields["brightness"] = base.clamp(fields["brightness"], min_brightness(x), 100)
     if "kelvin" in fields:
@@ -457,11 +457,11 @@ def _look() -> None:
     try:
         light_viewers.tick(live)
     except Exception:
-        log.warning("lights: viewers' colours failed", exc_info=True)
+        log.warning("lights: viewers' colors failed", exc_info=True)
 
 
 def _restart_follow() -> None:
-    """The timer runs only while a light exists and a rule does, or viewers may change colours."""
+    """The timer runs only while a light exists and a rule does, or viewers may change colors."""
     global _TIMER
     from sprigcast import light_viewers
 
@@ -565,7 +565,7 @@ def _api_set(_api, data: dict) -> dict:
 
 
 def _api_color(value) -> str:
-    """A colour an app sends: a name or #hex (light_kinds.colors), "" or "white" for white light."""
+    """A color an app sends: a name or #hex (light_kinds.colors), "" or "white" for white light."""
     from sprigcast.control.native import ApiError
     from sprigcast.light_kinds import colors
 
@@ -573,12 +573,12 @@ def _api_color(value) -> str:
         return ""
     said = colors.words(str(value))
     if said is None or said[0] != "color":
-        raise ApiError("bad_request", f"{value!r} isn't a colour a light can show (try red, purple or #ff8800).")
+        raise ApiError("bad_request", f"{value!r} isn't a color a light can show (try red, purple or #ff8800).")
     return str(said[1])
 
 
 def _api_color_set(_api, data: dict) -> dict:
-    """lights.color: a colour (or a white: warm, cool, 4000K) on the lights that take it."""
+    """lights.color: a color (or a white: warm, cool, 4000K) on the lights that take it."""
     from sprigcast.control.native import ApiError
     from sprigcast.light_kinds import colors
 
@@ -587,7 +587,7 @@ def _api_color_set(_api, data: dict) -> dict:
         raise ApiError("not_found", f"No light called {data.get('light')!r}.")
     said = colors.words(str(data.get("color") or ""))
     if said is None:
-        raise ApiError("bad_request", f"{data.get('color')!r} isn't a colour a light can show (try red or #ff8800).")
+        raise ApiError("bad_request", f"{data.get('color')!r} isn't a color a light can show (try red or #ff8800).")
     kind, value = said
     if kind == "color" and not any(can_color(x) for x in targets):
         raise ApiError("not_allowed", "These lights are white only: try warm, cool or 4000K.")
@@ -625,15 +625,15 @@ def _sync() -> None:
     except ImportError:
         return
     if has_lights() and not _REGISTERED[0]:
-        native.register_action("lights.set", "Turn your lights on or off, or set brightness, temperature or colour",
+        native.register_action("lights.set", "Turn your lights on or off, or set brightness, temperature or color",
                                {"light": "?the light's name or id; none for every light",
                                 "on": "?true, false or \"toggle\"", "brightness": "?1-100 (%)",
                                 "kelvin": "?the light's own range, e.g. 2900-7000",
-                                "color": "?a colour light: a name or #rrggbb; \"white\" for white",
+                                "color": "?a color light: a name or #rrggbb; \"white\" for white",
                                 "step": "?brighter, dimmer, warmer or cooler"}, _api_set)
-        native.register_action("lights.color", "Show a colour (red, #ff8800) or a white (warm, cool, 4000K)",
+        native.register_action("lights.color", "Show a color (red, #ff8800) or a white (warm, cool, 4000K)",
                                {"light": "?the light's name or id; none for every light",
-                                "color": "a colour's name, #rrggbb, warm, cool or a kelvin like 4000K"},
+                                "color": "a color's name, #rrggbb, warm, cool or a kelvin like 4000K"},
                                _api_color_set)
         native.register_action("lights.list", "Your lights and what each is doing", {}, _api_list)
         _REGISTERED[0] = True

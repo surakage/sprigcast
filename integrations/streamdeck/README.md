@@ -32,7 +32,7 @@ bloom is on air, a sound key shows when it's muted, and Go live and Record turn 
 | Freeze, Hang or Hide | freezes a sprig or source (for its usual time or the seconds you set), toggles, or lets it go (Freeze plugin); flips it or back (Hang plugin); pixelates or blacks out a source or shows it again (Hide it plugin) | ✓ and Frozen, Moving, Flipped, Back, Hidden or Shown | |
 | PNGtuber | shows an expression (for some seconds, or until changed), the next one, or default (PNGtuber plugin) | ✓ and the expression's name | |
 | Countdown | start or pause, start, pause, reset, or add time (Countdown plugin) | while counting, the time as its title (H:MM:SS from an hour on) | |
-| Light | on or off, on, off, brighter, dimmer, warmer, cooler, or a colour (red, #ff8800, warm) on one light or all (Tools > Lights, SprigCast 0.7) | while the light is on (any of them, for All lights) | |
+| Light | on or off, on, off, brighter, dimmer, warmer, cooler, or a color (red, #ff8800, warm) on one light or all (Tools > Lights, SprigCast 0.7) | while the light is on (any of them, for All lights) | |
 | SprigCast | Optimize for this PC, or Check for updates (SprigCast shows its own pop-up); or a plugin's job: break start or end, stay live or end later (Break & End Guard), alerts hold, let through or skip, Text to Speech skip or clear, hydration show or snooze, next random clip, name tag, clear the emote wall, add to goal 1-3, send a chat message, pause or resume a reward | ✓ and "Up to date" or the new version | |
 | Run action | any SprigCast action with JSON fields | ✓ on success | |
 | Teleprompter | the THSV Teleprompter app: play or pause, start, pause, reset, next, previous, faster, slower, bigger or smaller text, mirror, repeat section (GET `/control/<command>` on its port, 8765 unless changed) | ✓ on success; works without SprigCast | the command |
@@ -59,7 +59,7 @@ reads obs-websocket's settings. If OBS holds port 4455, SprigCast takes the next
 The plugin looks for the file every 2 seconds, so keys come alive as soon as SprigCast opens.
 
 **Key style** in any key's settings switches every key's look: SprigCast (the default: SprigCast's own V1 icons on
-their coloured tiles, as in the app), Canopy (dark green with a mint glow), Color (each kind of key its own colour) or
+their colored tiles, as in the app), Canopy (dark green with a mint glow), Color (each kind of key its own color) or
 Graphite (dark and plain, mint when on). The keys that need a newer SprigCast (Monitor, Ducking state, Optimize,
 Check for updates, a Filter's canvas) check SprigCast's `features` and say so on an older one.
 
@@ -83,7 +83,7 @@ For development, `npx streamdeck link com.slothbloom.sprigcast.sdPlugin` install
 `npx streamdeck restart com.slothbloom.sprigcast` reloads it after a build.
 
 Images come from `tools/make_images.py` (run it with SprigCast's Python from the repo root); they're SVG glyphs
-drawn to PNG, in the brand colours.
+drawn to PNG, in the brand colors.
 
 `test/live_check.mjs <port> <password>` connects to a running SprigCast and shows a bloom, as a quick check.
 

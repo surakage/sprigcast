@@ -1,4 +1,4 @@
-"""Viewers change the lights' colour (user 2026-12-20): !light in chat and a reward they type into, with waits,
+"""Viewers change the lights' color (user 2026-12-20): !light in chat and a reward they type into, with waits,
 who may use it, white-only lights, refunds, Go Back After, and the Control API's lights.color."""
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def test_off_until_turned_on(lights):
     assert lv.wanted() and lv.chat_words() == {"light": "Lights"}
 
 
-def test_a_colour_goes_to_colour_lights_and_a_white_to_all(lights):
+def test_a_color_goes_to_color_lights_and_a_white_to_all(lights):
     s = lv.set_settings(on=True)
     ok, reply = lv.ask("purple", "Moplet", s=s)
     assert ok and "purple" in reply
@@ -83,7 +83,7 @@ def test_chat_command_waits_who_and_places(lights):
     assert lv.heard_line(_line("hello"), s, True, 600.0) is None
 
 
-def test_reward_refunds_a_word_that_isnt_a_colour(lights, monkeypatch):
+def test_reward_refunds_a_word_that_isnt_a_color(lights, monkeypatch):
     lv.set_settings(on=True, only_live=False)
     settled = []
     monkeypatch.setattr(lv.REWARD, "id", "r1")
@@ -124,7 +124,7 @@ def test_control_api_color(lights):
         kl._api_set(None, {"color": "banana"})
 
 
-def test_rule_keeps_a_colour(lights):
+def test_rule_keeps_a_color(lights):
     kl._KNOWN["lifx:b"] = State(True, 40, 4800, "#ff0000")
     assert kl.set_rule("bloom1", kl.USE)
     back = kl.from_json(kl.to_json(kl.store()))

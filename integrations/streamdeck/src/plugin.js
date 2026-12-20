@@ -697,7 +697,7 @@ const LIGHT_JOBS = {
 };
 
 class LightKey extends SprigCastAction {
-	// Tools > Lights (0.7): on, off, brighter, warmer, or a colour (red, #ff8800, warm) on one light or all.
+	// Tools > Lights (0.7): on, off, brighter, warmer, or a color (red, #ff8800, warm) on one light or all.
 	// Lit while the light (any of them, for All lights) is on.
 	constructor() { super("light"); this.okAfterPress = true; }
 	async press(s, action) {

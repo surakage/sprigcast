@@ -4,7 +4,7 @@ one JSON line each over TCP port 55443:
 
     {"id": 1, "method": "get_prop", "params": ["power", "bright", "ct"]} -> {"id": 1, "result": ["on", "50", "4000"]}
     set_power ["on"|"off", "smooth", 300], set_bright [1-100, "smooth", 300], set_ct_abx [1700-6500, "smooth", 300],
-    set_rgb [0xRRGGBB, "smooth", 300] (a colour bulb; get_prop "rgb", "color_mode": 1 colour, 2 white)
+    set_rgb [0xRRGGBB, "smooth", 300] (a color bulb; get_prop "rgb", "color_mode": 1 color, 2 white)
 """
 
 from __future__ import annotations

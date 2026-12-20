@@ -303,7 +303,7 @@ class _DeckTabState extends State<DeckTab> {
     }
   }
 
-  /// A Light key: on or off, brighter or dimmer, or its colour, on its light or (All Lights) every one.
+  /// A Light key: on or off, brighter or dimmer, or its color, on its light or (All Lights) every one.
   Future<void> _light(DeckKey k) async {
     final which = <String, Object>{if (k.id.isNotEmpty && k.id != '*') 'light': k.id};
     final (String, Map<String, Object>) job = switch (k.op) {
@@ -611,7 +611,7 @@ class _Key extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = model;
     final k = deckKey;
-    // look: fill, edge, ink, icon, icon colour, second line, glow
+    // look: fill, edge, ink, icon, icon color, second line, glow
     Color fill = Canopy.button, edge = Canopy.buttonEdge, ink = Canopy.bright;
     IconData? icon;
     Color? iconColor;
@@ -671,7 +671,7 @@ class _Key extends StatelessWidget {
       case KeyKind.action:
         icon = Icons.bolt_rounded;
       case KeyKind.media:
-        // one colour per job: play/start green, pause Stand By amber, stop red; the key lights while it plays
+        // one color per job: play/start green, pause Stand By amber, stop red; the key lights while it plays
         final f = m.mediaFile(k.id);
         final playing = f?.playing ?? false;
         switch (k.op) {
@@ -694,7 +694,7 @@ class _Key extends StatelessWidget {
                 _ => null,
               };
       case KeyKind.light:
-        // lit amber while on; a Colour key (or a light showing a colour) wears that colour
+        // lit amber while on; a Color key (or a light showing a color) wears that color
         final on = m.lightOn(k.id);
         final l = m.light(k.id);
         icon = on ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded;
@@ -966,7 +966,7 @@ class _KeyPanel extends StatefulWidget {
   });
   final DeckKey deckKey;
 
-  /// A Light key's light shows colours (else its Colour press offers whites only).
+  /// A Light key's light shows colors (else its Color press offers whites only).
   final bool colors;
   final ValueChanged<DeckKey> onSave;
   final VoidCallback onRemove, onChange, onClose;
@@ -1089,7 +1089,7 @@ class _KeyPanelState extends State<_KeyPanel> {
           const SizedBox(height: 4),
           for (final line in [
             [('toggle', t('On / Off')), ('on', t('On')), ('off', t('Off'))],
-            [('brighter', t('Brighter')), ('dimmer', t('Dimmer')), ('color', t('Colour'))],
+            [('brighter', t('Brighter')), ('dimmer', t('Dimmer')), ('color', t('Color'))],
           ]) ...[
             Row(
               children: [
@@ -1176,7 +1176,7 @@ class _KeyPanelState extends State<_KeyPanel> {
   }
 }
 
-/// What a Light key's colour looks like on the phone: a #hex, or a white's word (warm, white, cool); null for none.
+/// What a Light key's color looks like on the phone: a #hex, or a white's word (warm, white, cool); null for none.
 Color? lightShade(String c) {
   if (c.length == 7 && c.startsWith('#')) {
     final v = int.tryParse(c.substring(1), radix: 16);
@@ -1190,7 +1190,7 @@ Color? lightShade(String c) {
   };
 }
 
-/// One colour a Light key can show: a round dot, ringed when picked, its name for screen readers.
+/// One color a Light key can show: a round dot, ringed when picked, its name for screen readers.
 class _Swatch extends StatelessWidget {
   const _Swatch({required this.color, required this.on, required this.onTap});
   final String color;
@@ -1209,7 +1209,7 @@ class _Swatch extends StatelessWidget {
     '#0000ff' => t('Blue'),
     '#8000ff' => t('Purple'),
     '#ff6eb4' => t('Pink'),
-    _ => t('Colour'),
+    _ => t('Color'),
   };
 
   @override

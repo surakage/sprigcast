@@ -7,8 +7,8 @@ press; an Elgato, WiZ or Yeelight can also be added by its address.
 With lights added: Going Live and Stream Ends rules here, and each bloom's own under its right-click > Lights
 (key_lights.py). With none added, this window is the only place lights show (user 2026-12-20).
 
-A light that shows colours also gets a row of colour dots (White first, then the common colours, then + for any
-colour). The Viewers page lets chat and a reward change them (light_viewers.py).
+A light that shows colors also gets a row of color dots (White first, then the common colors, then + for any
+color). The Viewers page lets chat and a reward change them (light_viewers.py).
 
 Light: nothing is asked of a light while this window is closed, except what a rule or hotkey sends. Sliders send
 their newest value only (key_lights.change), and the window hears answers through one queued signal.
@@ -48,7 +48,7 @@ DIM_EDGE, BRIGHT_EDGE = "#4a535a", "#eef2f4"  # dim end still shows on a dark ca
 
 
 def _track(left: str, right: str) -> str:
-    """The app's own slider (theme.py: a 6 px track, v1_controls' knob picture) with the track coloured as Control
+    """The app's own slider (theme.py: a 6 px track, v1_controls' knob picture) with the track colored as Control
     Center's: cool to warm, or dim to bright. A slider's own style sheet replaces the pop-up's rules for it, so the
     brand's knob is named here again (user 2026-12-20: the knob didn't follow the brand)."""
     return ("QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: qlineargradient("
@@ -138,10 +138,10 @@ class LightRow(QWidget):
         return slider
 
     def _swatch_row(self, box: QVBoxLayout) -> None:
-        """Colour: White, the common colours, and + for any other (a colour light only)."""
+        """Color: White, the common colors, and + for any other (a color light only)."""
         row = QHBoxLayout()
         row.setSpacing(6)
-        label = pop_look.text(tr("Colour"), pop_look.NOTE, wrap=False)
+        label = pop_look.text(tr("Color"), pop_look.NOTE, wrap=False)
         label.setFixedWidth(LABEL_W)
         row.addWidget(label)
         for color, name in SWATCHES:
@@ -157,24 +157,24 @@ class LightRow(QWidget):
                               " padding: 0; min-width: 22px; min-height: 22px; }"
                               f"QPushButton:checked {{ border: 3px solid {theme.ACCENT}; }}"
                               f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
-            dot.clicked.connect(lambda _=False, c=color: self._colour(c))
+            dot.clicked.connect(lambda _=False, c=color: self._color(c))
             row.addWidget(dot)
             self.swatches[color] = dot
         more = QPushButton("+")
         more.setFixedSize(26, 26)
-        more.setToolTip(tr("Any colour…"))
-        more.setAccessibleName(tr("Any colour"))
+        more.setToolTip(tr("Any color…"))
+        more.setAccessibleName(tr("Any color"))
         more.setCursor(Qt.CursorShape.PointingHandCursor)
         more.setAutoDefault(False)
         more.setStyleSheet(f"QPushButton {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
                            f" border: 2px solid {theme.EDGE}; border-radius: 13px; padding: 0; min-width: 22px;"
                            f" min-height: 22px; }} QPushButton:hover, QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
-        more.clicked.connect(self._pick_colour)
+        more.clicked.connect(self._pick_color)
         row.addWidget(more)
         row.addStretch(1)
         box.addLayout(row)
 
-    def _colour(self, color: str) -> None:
+    def _color(self, color: str) -> None:
         if color:
             key_lights.change(self.light_id, on=True, color=color)
         else:
@@ -182,15 +182,15 @@ class LightRow(QWidget):
             key_lights.change(self.light_id, kelvin=st.kelvin if st else 4800)
         self._mark(color)
 
-    def _pick_colour(self) -> None:
+    def _pick_color(self) -> None:
         from PySide6.QtGui import QColor
         from PySide6.QtWidgets import QColorDialog
 
         st = key_lights.known(self.light_id)
         picked = QColorDialog.getColor(QColor(st.color if st and st.color else "#ff0000"), self.window,
-                                       tt("Light Colour"))
+                                       tt("Light Color"))
         if picked.isValid():
-            self._colour(picked.name())
+            self._color(picked.name())
 
     def _mark(self, color: str) -> None:
         for value, dot in self.swatches.items():
@@ -524,7 +524,7 @@ class LightsWindow(CardDialog):
 
 
 class ViewersPage:
-    """Viewers: chat's !light and a reward they type into change the lights' colour (light_viewers.py)."""
+    """Viewers: chat's !light and a reward they type into change the lights' color (light_viewers.py)."""
 
     def __init__(self, window: LightsWindow):
         from sprigcast.app.chat_bot_window import PlaceChips
@@ -532,7 +532,7 @@ class ViewersPage:
 
         self.window = window
         self._filling = False
-        box = window.section("Viewers Change Colours")
+        box = window.section("Viewers Change Colors")
         self.frame = box.parentWidget()
         top = QHBoxLayout()
         top.setSpacing(10)
@@ -611,7 +611,7 @@ class ViewersPage:
             box_.activated.connect(lambda _i, b=box_, k=f"{place}_reward": self._save(**{k: b.currentData()}))
             rewards += [mark, box_]
         self.twitch_reward, self.kick_reward = rewards[1], rewards[3]
-        line("Rewards", *rewards, tip="A reward viewers type a colour into (Tools > Rewards: turn on Viewer Types Text)")
+        line("Rewards", *rewards, tip="A reward viewers type a color into (Tools > Rewards: turn on Viewer Types Text)")
 
         self.which = QGridLayout()  # two to a line: long names never widen the card
         self.which.setHorizontalSpacing(6)
@@ -683,7 +683,7 @@ class ViewersPage:
             white = [x.name for x in light_viewers.targets(s) if not can_color(x)]
             self.white_note.setText(tr("White only (warm, cool, 4000K): {names}",
                                        names=", ".join(literal(n) for n in white)) if white else "")
-            self.how.setText(tr("Viewers type !{word} purple, #ff8800 or warm. Not a colour: points back.",
+            self.how.setText(tr("Viewers type !{word} purple, #ff8800 or warm. Not a color: points back.",
                                 word=s["word"]))
             self.white_note.setVisible(bool(white))
         finally:

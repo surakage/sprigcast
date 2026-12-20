@@ -5,7 +5,7 @@
     GET  /api/v1/<key>/              -> {"name", "state": {"on": {"value"}, "brightness": {"value": 0-100},
                                                            "ct": {"value", "min", "max"}}}
     PUT  /api/v1/<key>/state  {"on": {"value": true}, "brightness": {"value": 50}, "ct": {"value": 4000}}
-         (a colour: "hue": {"value": 0-360}, "sat": {"value": 0-100}; "colorMode" is "hs" or "ct")
+         (a color: "hue": {"value": 0-360}, "sat": {"value": 0-100}; "colorMode" is "hs" or "ct")
 The key is kept encrypted for this computer's user (control/secret_store.py).
 """
 

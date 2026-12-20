@@ -5,7 +5,7 @@ Pair, and every Hue light that takes white temperature comes in.
     POST /api  {"devicetype": "sprigcast#pc"}  -> [{"error": {"type": 101}}] until the button is pressed,
                                                   then [{"success": {"username": "<key>"}}]
     GET  /api/<key>/lights                     -> {"1": {"name", "state": {"on", "bri": 1-254, "ct": 153-500}}}
-    PUT  /api/<key>/lights/<n>/state  {"on": true, "bri": 127, "ct": 250}   (a colour light: "hue" 0-65535, "sat" 0-254)
+    PUT  /api/<key>/lights/<n>/state  {"on": true, "bri": 127, "ct": 250}   (a color light: "hue" 0-65535, "sat" 0-254)
 The key is kept encrypted for this computer's user (control/secret_store.py), as the Control API's password is.
 """
 

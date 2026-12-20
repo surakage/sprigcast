@@ -13,16 +13,16 @@ import '../i18n.dart';
 
 /// What a key does. [id] names the bloom, sound, item, action or video/sound file; [bloom] is the bloom an item
 /// sits in. [media] keys (user 2026-12-19: "play and pause" audio files from the Deck) do [op]. [light] keys turn
-/// a light ([id], or "*" for every light) on or off, brighter or dimmer, or to [color] (a colour or warm / cool).
+/// a light ([id], or "*" for every light) on or off, brighter or dimmer, or to [color] (a color or warm / cool).
 enum KeyKind { live, record, clip, mark, bloom, sound, item, action, media, light }
 
 /// What a video or sound file key does: Play / Pause, Play From Start, or Stop (media.toggle / restart / stop).
 const mediaOps = ['toggle', 'restart', 'stop'];
 
-/// What a Light key does: On / Off, On, Off, Brighter, Dimmer, or Colour (its [DeckKey.color]).
+/// What a Light key does: On / Off, On, Off, Brighter, Dimmer, or Color (its [DeckKey.color]).
 const lightOps = ['toggle', 'on', 'off', 'brighter', 'dimmer', 'color'];
 
-/// A Light key's choices for Colour: a white for any light, a colour for a light that shows colours.
+/// A Light key's choices for Color: a white for any light, a color for a light that shows colors.
 const lightWhites = ['warm', 'white', 'cool'];
 const lightColors = ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#8000ff', '#ff6eb4'];
 
@@ -39,7 +39,7 @@ class DeckKey {
   final KeyKind kind;
   final String id, label;
 
-  /// A Light key's colour for its Colour press: a colour's #hex or a white's word (warm, white, cool).
+  /// A Light key's color for its Color press: a color's #hex or a white's word (warm, white, cool).
   final String color;
 
   /// A media key's press ([mediaOps]); other keys ignore it.

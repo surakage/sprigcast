@@ -268,7 +268,7 @@ def test_find_asks_every_brand_and_one_failing_stops_none(monkeypatch, tmp_path)
     assert [x.name for x in lights] == ["Lamp"] and [p.name for p in pairables] == ["Hue Bridge"]
 
 
-def test_colour_words():
+def test_color_words():
     from sprigcast.light_kinds import colors
 
     assert colors.words("Hot Pink") == ("color", "#ff69b4")
@@ -283,13 +283,13 @@ def test_colour_words():
     assert kind == "color" and value.startswith("#") and len(value) == 7
 
 
-def test_colour_helpers_round_trip():
+def test_color_helpers_round_trip():
     assert base.hex_hs("#ff0000") == (0, 100)
     assert base.hs_hex(240, 100) == "#0000ff"
     assert base.full_rgb("#800080") == (255, 0, 255)
 
 
-def test_lifx_sets_a_colour():
+def test_lifx_sets_a_color():
     state = {"power": 65535, "hue": 0, "sat": 0, "bright": 0x8000, "kelvin": 3500}
 
     def answer(data):
@@ -311,7 +311,7 @@ def test_lifx_sets_a_colour():
         sock.close()
 
 
-def test_wiz_colour_and_back_to_white():
+def test_wiz_color_and_back_to_white():
     state = {"state": True, "dimming": 40, "temp": 3000}
 
     def answer(data):
@@ -337,12 +337,12 @@ def test_hue_nanoleaf_and_elgato_strip_bodies(monkeypatch, keys):
 
     web = FakeWeb({("PUT", "/lights/1/state"): {}, ("PUT", "/state"): {}})
     monkeypatch.setattr(base, "http_open", web)
-    colour_bulb = Light("hue:b:1", "Lamp", "127.0.0.1", 80, "hue", 2000, 6500, {"key": "p:k", "number": "1",
+    color_bulb = Light("hue:b:1", "Lamp", "127.0.0.1", 80, "hue", 2000, 6500, {"key": "p:k", "number": "1",
                                                                                 "color": True})
     white_bulb = Light("hue:b:2", "Hall", "127.0.0.1", 80, "hue", 2000, 6500, {"key": "p:k", "number": "2",
                                                                                "color": False})
-    assert can_color(colour_bulb) and not can_color(white_bulb)
-    hue.write(colour_bulb, State(True, 50, 4000, "#00ff00"))
+    assert can_color(color_bulb) and not can_color(white_bulb)
+    hue.write(color_bulb, State(True, 50, 4000, "#00ff00"))
     assert web.calls[-1][2]["hue"] == 21845 and web.calls[-1][2]["sat"] == 254
     panel = Light("nanoleaf:1", "Panels", "127.0.0.1", 16021, "nanoleaf", 1200, 6500, {"key": "p:k"})
     nanoleaf.write(panel, State(True, 50, 4000, "#0000ff"))

@@ -602,7 +602,7 @@
       "Name": "Light",
       "UUID": "com.slothbloom.sprigcast.light",
       "Icon": "imgs/actions/light/icon",
-      "Tooltip": "Your Wi-Fi lights from SprigCast's Tools > Lights: on or off, brighter, warmer, or a colour. Lit while the light is on.",
+      "Tooltip": "Your Wi-Fi lights from SprigCast's Tools > Lights: on or off, brighter, warmer, or a color. Lit while the light is on.",
       "PropertyInspectorPath": "ui/settings.html",
       "Controllers": [
         "Keypad"

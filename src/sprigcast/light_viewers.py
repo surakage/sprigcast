@@ -4,11 +4,11 @@ viewers can get involved... like a reward they type the color in and change the 
 - a chat command (!light purple) on the places you pick, with a wait for the whole chat and for each viewer, and
   who may use it (everyone, subscribers, VIPs, moderators);
 - a reward the viewer types into (Twitch channel points, Kick), picked in Tools > Lights from the ones made in
-  Tools > Rewards. A word that isn't a colour gets the points back.
+  Tools > Rewards. A word that isn't a color gets the points back.
 
-What they may type: light_kinds/colors.py (a colour's name, #hex, or a white: warm, cool, 4000K). A colour goes
-only to the lights that show colours (an Elgato Key Light is white only: it takes warm, cool and kelvins).
-Brightness is never theirs: a colour is shown at the light's own brightness, so no one can make it dark.
+What they may type: light_kinds/colors.py (a color's name, #hex, or a white: warm, cool, 4000K). A color goes
+only to the lights that show colors (an Elgato Key Light is white only: it takes warm, cool and kelvins).
+Brightness is never theirs: a color is shown at the light's own brightness, so no one can make it dark.
 "Go Back After" puts each light back as it was once the time is up (0: it stays).
 
 Off until turned on, and only while a light is added: key_lights.py's once-a-second look calls tick() then, and
@@ -38,15 +38,15 @@ DEFAULTS: dict[str, Any] = {"on": False, "chat": True, "word": "light", "places"
 MOST_S = 3600
 
 CHANGED = "{name} changed the lights to {color}!"
-UNKNOWN = "{name}, I don't know that colour. Try " + ", ".join(colors.SAMPLE[:-1]) + " or " + colors.SAMPLE[-1] + "."
+UNKNOWN = "{name}, I don't know that color. Try " + ", ".join(colors.SAMPLE[:-1]) + " or " + colors.SAMPLE[-1] + "."
 WHITE_ONLY = "{name}, these lights show white only: try warm, cool or 4000K."
-CLOSED = "{name}, light colours open when the stream does."
+CLOSED = "{name}, light colors open when the stream does."
 HOW = "Change the lights: !{word} red, !{word} #ff8800 or !{word} warm."
 POINTS_BACK = " Your points are back."
 
-REWARD = community.OwnReward("Light Colour", 300, "Type a colour: red, purple, #ff8800 or warm", key=KIND,
+REWARD = community.OwnReward("Light Color", 300, "Type a color: red, purple, #ff8800 or warm", key=KIND,
                              ask_text=True)
-KICK_REWARD = community.KickReward("Light Colour", 300, "Type a colour: red, purple, #ff8800 or warm",
+KICK_REWARD = community.KickReward("Light Color", 300, "Type a color: red, purple, #ff8800 or warm",
                                    key=f"{KIND}:kick", ask_text=True)
 
 
@@ -81,7 +81,7 @@ def set_settings(**changes: Any) -> dict[str, Any]:
 
 
 def wanted() -> bool:
-    """Whether viewers may change colours now that lights exist (key_lights runs its look for it)."""
+    """Whether viewers may change colors now that lights exist (key_lights runs its look for it)."""
     return key_lights.has_lights() and settings()["on"]
 
 

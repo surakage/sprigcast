@@ -3,7 +3,7 @@ no setup. Find Lights asks the whole home network once (GetService, broadcast); 
 
 A message is a 36-byte header then its payload. Used here: GetService 2 / StateService 3, Get 101 / LightState 107
 (hue, saturation, brightness, kelvin as 0-65535 numbers, power, label), SetColor 102, SetLightPower 117.
-White light is saturation 0 at a kelvin; a colour is its hue and saturation.
+White light is saturation 0 at a kelvin; a color is its hue and saturation.
 """
 
 from __future__ import annotations

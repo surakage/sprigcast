@@ -177,8 +177,8 @@ class MediaFile {
   bool get playing => state == 'playing';
 }
 
-/// A Wi-Fi light from the PC's Tools > Lights (lights.list, SprigCast 0.7): on or off, and its colour ("" = white).
-/// [colors]: it shows colours (an Elgato Key Light is white only).
+/// A Wi-Fi light from the PC's Tools > Lights (lights.list, SprigCast 0.7): on or off, and its color ("" = white).
+/// [colors]: it shows colors (an Elgato Key Light is white only).
 class LightInfo {
   LightInfo(this.id, this.name, {this.on = false, this.color = '', this.colors = false});
   final String id, name;
@@ -564,7 +564,7 @@ class CompanionModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// How the phone lays out the Bot tab (order, hidden, colours, up to 5 shown on the Chat page); kept on the phone.
+  /// How the phone lays out the Bot tab (order, hidden, colors, up to 5 shown on the Chat page); kept on the phone.
   BotLayout botLayout = BotLayout();
 
   void saveBotLayout(BotLayout layout) {
@@ -965,7 +965,7 @@ class ChatBot {
 }
 
 /// The phone's own layout of the Bot tab: key order (by command name; new commands go at the end), hidden keys,
-/// a colour per key, and up to [mostQuick] commands shown above the chat box.
+/// a color per key, and up to [mostQuick] commands shown above the chat box.
 class BotLayout {
   BotLayout({List<String>? order, Set<String>? hidden, List<String>? quick, Map<String, int>? colors})
     : order = order ?? [],
