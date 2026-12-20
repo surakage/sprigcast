@@ -226,17 +226,16 @@ class MediaDialog(CardDialog):
         new = not ({"fade_s", "fade_in_s", "fade_out_s"} & set(settings)) and not s.get("path")
         self.fade_in = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "in"), "Fade In")
         self.fade_out = self._fade_box(NEW_FADE_S if new else fade_seconds(s, "out"), "Fade Out")
+        # (user 2026-12-20 "add slider with the input box") each box has a slider beside it, the two kept as one;
+        # Fade In and Fade Out a line each so their sliders line up with Crossfade's
         fade_box = QWidget()
         fade_box.setStyleSheet("background: transparent;")
-        fade_line = QHBoxLayout(fade_box)
-        fade_line.setContentsMargins(0, 0, 0, 0)
-        fade_line.setSpacing(10)
+        fade_lines = QVBoxLayout(fade_box)
+        fade_lines.setContentsMargins(0, 0, 0, 0)
+        fade_lines.setSpacing(10)
         fade_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)  # the whole row
-        fade_line.addWidget(_name(tt("Fade In")))
-        fade_line.addWidget(self.fade_in)
-        fade_line.addStretch(1)
-        fade_line.addWidget(_name(tt("Fade Out")))
-        fade_line.addWidget(self.fade_out)
+        fade_lines.addLayout(self._slider_line("Fade In", self.fade_in))
+        fade_lines.addLayout(self._slider_line("Fade Out", self.fade_out))
         self.key = None
         if hotkey is not None:  # the Play / Pause key, right here (the Hotkeys page has the same one)
             from PySide6.QtGui import QKeySequence
@@ -277,6 +276,7 @@ class MediaDialog(CardDialog):
             self.row_boxes[key] = holder
             if key == "loop" and self.playlist_box is not None:
                 box.addWidget(self.shuffle_row)
+                box.addWidget(self.crossfade_row)
         self.body.addWidget(play)
         self.play_section = play
         if self.playlist_box is not None:
@@ -544,6 +544,15 @@ class MediaDialog(CardDialog):
         self.shuffle_name = _name(tt("Shuffle"))
         shuffle_row.addWidget(self.shuffle_name, 1)
         shuffle_row.addWidget(self.shuffle)
+        # (user 2026-12-20 via Maple) Crossfade: the next track fades in over the last seconds of this one
+        self.crossfade_row = QWidget()
+        self.crossfade_row.setStyleSheet("background: transparent;")
+        crossfade_row = QHBoxLayout(self.crossfade_row)
+        crossfade_row.setContentsMargins(0, 0, 0, 0)
+        crossfade_row.setSpacing(14)
+        self.crossfade = self._fade_box(playlist.crossfade_seconds(s), "Crossfade", playlist.CROSSFADE_MAX_S)
+        self.crossfade.setToolTip(tr("Seconds the next track fades in over the end of this one. 0 for none."))
+        self._slider_line("Crossfade", self.crossfade, crossfade_row)
         self.playlist_add.clicked.connect(self._add_files)
         self.playlist_add_folder.clicked.connect(self._add_folder)
         self.playlist_remove.clicked.connect(self._remove_files)
@@ -648,6 +657,7 @@ class MediaDialog(CardDialog):
         self.playlist_list.setVisible(count > 0)
         several = count >= 2
         self.shuffle_row.setVisible(several)
+        self.crossfade_row.setVisible(several)
         from_folder = bool(self.playlist_folder)
         self.playlist_remove.setEnabled(count > 0 or from_folder)
         self.playlist_remove.setText(tt("Remove Folder") if from_folder else tt("Remove"))
@@ -704,6 +714,7 @@ class MediaDialog(CardDialog):
             return {"playlist": [], "playlist_folder": folder, "loop_list": True,
                     **({"path": files[0]} if files else {})}
         return {"playlist": [] if folder else files, "playlist_folder": folder, "shuffle": self.shuffle.isChecked(), "loop_list": self.loop.isChecked(),
+                "crossfade_s": round(self.crossfade.value(), 1),
                 "loop": False, "path": path if path in files else files[0]}
 
     def _show_plays_on(self) -> None:
@@ -745,14 +756,46 @@ class MediaDialog(CardDialog):
             action.toggled.connect(save)
         placed.triggered.connect(clear)
 
-    def _fade_box(self, seconds: float, name: str):
+    SLIDER_NAME_W = 92  # Crossfade, Fade In, Fade Out: one name width, so their sliders line up
+
+    def _slider_line(self, name: str, box, line=None):
+        """Name, slider, box on one line (`line`, or a new one)."""
+        if line is None:
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(14)
+        label = _name(tt(name))
+        label.setMinimumWidth(self.SLIDER_NAME_W)
+        line.addWidget(label)
+        line.addWidget(self._slider_for(box), 1)
+        line.addWidget(box)
+        return line
+
+    def _slider_for(self, box):
+        """A slider beside a seconds box, in tenths: dragging it sets the box, typing in the box moves it."""
+        from PySide6.QtWidgets import QSlider
+
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(0, round(box.maximum() * 10))
+        slider.setValue(round(box.value() * 10))
+        slider.setPageStep(10)
+        slider.setMinimumWidth(60)
+        slider.setAccessibleName(box.accessibleName())
+        slider.setToolTip(box.toolTip())
+        slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        slider.valueChanged.connect(lambda v: box.setValue(v / 10) if round(box.value() * 10) != v else None)
+        box.valueChanged.connect(lambda v: slider.setValue(round(v * 10)) if slider.value() != round(v * 10) else None)
+        box.slider = slider
+        return slider
+
+    def _fade_box(self, seconds: float, name: str, most: float = FADE_MAX_S):
         """A fade's number box: 0 to FADE_MAX_S seconds in tenths, typed or stepped with the wheel/arrow keys, the
         number off the box's edge, as wide as its longest value ("10.0 s")."""
         from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox
 
         box = QDoubleSpinBox()
         box.setObjectName("fadeBox")
-        box.setRange(0.0, FADE_MAX_S)
+        box.setRange(0.0, most)
         box.setDecimals(1)
         box.setSingleStep(0.1)
         box.setSuffix(tr(" s"))
