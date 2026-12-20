@@ -103,6 +103,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "tags": {"type": "array", "items": "string"},
     "description": {"type": "string"},
     "privacy": {"type": "string", "values": ["public", "unlisted", "private"]},
+    "latency": {"type": "string", "values": ["normal", "low", "ultraLow"]},
     "videoCategoryId": {"type": "string", "accepts": "id (details.get videoCategories)"},
     "query": {"type": "string"},
     "type": {"type": "string", "accepts": "a sound type's name (sounds.list soundTypes); Browser means Web Pages"},
@@ -435,6 +436,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                           "tags and letters per tag (Twitch), letters of all tags together "
                                           "(YouTube); null where none")),
                     ("description", "string", "YouTube"), ("privacy", "string", "YouTube: public, unlisted, private"),
+                    ("latency", "string", "YouTube: normal, low, ultraLow (the stream's latency, your last pick)"),
                     ("videoCategoryId", "string", "YouTube: its category id (\"\" = left as it is)"),
                     ("videoCategories", "array", "YouTube: {id, name} for each category"),
                     ("waiting", "boolean", "YouTube: a stream is waiting (false: Save makes one)"),

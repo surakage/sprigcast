@@ -3713,6 +3713,11 @@
           "about": "YouTube: public, unlisted, private"
         },
         {
+          "name": "latency",
+          "type": "string",
+          "about": "YouTube: normal, low, ultraLow (the stream's latency, your last pick)"
+        },
+        {
           "name": "videoCategoryId",
           "type": "string",
           "about": "YouTube: its category id (\"\" = left as it is)"
@@ -3780,6 +3785,17 @@
             "public",
             "unlisted",
             "private"
+          ]
+        },
+        {
+          "name": "latency",
+          "required": false,
+          "about": "YouTube: normal, low or ultraLow (set before the stream starts)",
+          "type": "string",
+          "values": [
+            "normal",
+            "low",
+            "ultraLow"
           ]
         },
         {

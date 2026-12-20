@@ -932,6 +932,7 @@ Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream
 | `limits` | object | {title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none |
 | `description` | string | YouTube |
 | `privacy` | string | YouTube: public, unlisted, private |
+| `latency` | string | YouTube: normal, low, ultraLow (the stream's latency, your last pick) |
 | `videoCategoryId` | string | YouTube: its category id ("" = left as it is) |
 | `videoCategories` | array | YouTube: {id, name} for each category |
 | `waiting` | boolean | YouTube: a stream is waiting (false: Save makes one) |
@@ -953,6 +954,7 @@ Change your stream's details on Twitch, YouTube or Kick, as the Stream Details c
 | `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none |
 | `description` | no | string | YouTube |
 | `privacy` | no | `public` \| `unlisted` \| `private` | YouTube: public, unlisted or private |
+| `latency` | no | `normal` \| `low` \| `ultraLow` | YouTube: normal, low or ultraLow (set before the stream starts) |
 | `videoCategoryId` | no | string | YouTube: one of details.get's videoCategories (id (details.get videoCategories)) |
 
 ```json
