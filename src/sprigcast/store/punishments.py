@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 22, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 23, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Several exercises redeemed: pressing Done (or !done) starts the next one, with its own grace."
+          "new": "Streamer Punishments no longer piles up copies of its rewards in memory while SprigCast runs."
                  " Each line picks its reward in a new Reward column (make them in Tools → Rewards)."}
 
 KIND = "punishments"
@@ -466,10 +466,12 @@ def look_now(api) -> None:
     old = settings.get("reward_ids")  # (older setups) {effect or exercise name: the reward picked for it}
     old = old if isinstance(old, dict) else None
     for effect in parse_effects(settings.get("effects", "")):
-        REWARDS.setdefault(effect.name, community.OwnReward(effect.name, effect.cost, "A screen effect"))
+        if effect.name not in REWARDS:  # made once (each one made stays in SprigCast's list of its own rewards)
+            REWARDS[effect.name] = community.OwnReward(effect.name, effect.cost, "A screen effect")
         REWARDS[effect.name].ensure(effect.name, effect.cost, picked=_pick(effect.reward, old, effect.name))
     for exercise in parse_exercises(settings.get("exercises", "")):
-        REWARDS.setdefault(exercise.title, community.OwnReward(exercise.title, exercise.cost, "An exercise"))
+        if exercise.title not in REWARDS:
+            REWARDS[exercise.title] = community.OwnReward(exercise.title, exercise.cost, "An exercise")
         REWARDS[exercise.title].ensure(exercise.title, exercise.cost,
                                        picked=_pick(exercise.reward, old, exercise.title))
     _fill_rewards(api, settings)

@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 22, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 23, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A catch also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
+          "new": "Critter Catch no longer piles up copies of its rewards in memory while SprigCast runs."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -693,7 +693,9 @@ def look_now(api) -> None:
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
             first = REWARD_TITLE.format(jar=jar_name)
             title = _title(settings, jar)
-            reward = REWARDS.setdefault(jar, community.OwnReward(first, cost, prompt, key=f"critter_catch:{jar}"))
+            reward = REWARDS.get(jar)
+            if reward is None:  # made once: each one made joins SprigCast's list of its own rewards for good
+                reward = REWARDS[jar] = community.OwnReward(first, cost, prompt, key=f"critter_catch:{jar}")
             reward.manages_on = True  # shown only while a critter is out (Show In leaves it to Critter Catch)
             reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
                           picked=settings.get(f"{jar}_reward_id"))
@@ -702,7 +704,9 @@ def look_now(api) -> None:
         for jar, (jar_name, _bonus, cost, prompt) in JARS.items():
             first = REWARD_TITLE.format(jar=jar_name)
             title = _title(settings, jar)
-            reward = KICK_REWARDS.setdefault(jar, kick_reward(first, cost, prompt, key=f"critter_catch:kick:{jar}"))
+            reward = KICK_REWARDS.get(jar)
+            if reward is None:
+                reward = KICK_REWARDS[jar] = kick_reward(first, cost, prompt, key=f"critter_catch:kick:{jar}")
             reward.manages_on = True
             reward.ensure(title, int(number(settings, f"{jar}_cost", cost, 1, 1_000_000)),
                           picked=settings.get(f"kick_{jar}_reward_id"))

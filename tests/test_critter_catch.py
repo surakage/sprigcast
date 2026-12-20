@@ -491,3 +491,15 @@ def test_a_throw_plays_its_sounds_as_it_goes(cc, monkeypatch):
     assert not source.read_block(512).any()  # quiet until the beam
     clock[0] += cc.FALL_S
     assert np.abs(source.read_block(512)).max() > 0.01  # the hum
+
+
+def test_looking_again_makes_no_new_jar_rewards(cc, monkeypatch):
+    """(Dew, build 21 idle 8 h) each look, once a second, made fresh OwnRewards that joined community._REWARDS for
+    good: about 34,000 more Python objects an hour."""
+    monkeypatch.setattr(community, "settings_of", lambda api, kind, defaults: dict(defaults))
+    monkeypatch.setattr(cc, "tick", lambda *a: None)
+    cc.look_now(None)
+    before = len(community._REWARDS)
+    for _ in range(5):
+        cc.look_now(None)
+    assert len(community._REWARDS) == before
