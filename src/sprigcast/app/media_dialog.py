@@ -277,6 +277,7 @@ class MediaDialog(CardDialog):
             self.row_boxes[key] = holder
             if key == "loop" and self.playlist_box is not None:
                 box.addWidget(self.shuffle_row)
+                box.addWidget(self.crossfade_row)
         self.body.addWidget(play)
         self.play_section = play
         if self.playlist_box is not None:
@@ -544,6 +545,16 @@ class MediaDialog(CardDialog):
         self.shuffle_name = _name(tt("Shuffle"))
         shuffle_row.addWidget(self.shuffle_name, 1)
         shuffle_row.addWidget(self.shuffle)
+        # (user 2026-12-20 via Maple) Crossfade: the next track fades in over the last seconds of this one
+        self.crossfade_row = QWidget()
+        self.crossfade_row.setStyleSheet("background: transparent;")
+        crossfade_row = QHBoxLayout(self.crossfade_row)
+        crossfade_row.setContentsMargins(0, 0, 0, 0)
+        crossfade_row.setSpacing(14)
+        self.crossfade = self._fade_box(playlist.crossfade_seconds(s), "Crossfade", playlist.CROSSFADE_MAX_S)
+        self.crossfade.setToolTip(tr("Seconds the next track fades in over the end of this one. 0 for none."))
+        crossfade_row.addWidget(_name(tt("Crossfade")), 1)
+        crossfade_row.addWidget(self.crossfade)
         self.playlist_add.clicked.connect(self._add_files)
         self.playlist_add_folder.clicked.connect(self._add_folder)
         self.playlist_remove.clicked.connect(self._remove_files)
@@ -648,6 +659,7 @@ class MediaDialog(CardDialog):
         self.playlist_list.setVisible(count > 0)
         several = count >= 2
         self.shuffle_row.setVisible(several)
+        self.crossfade_row.setVisible(several)
         from_folder = bool(self.playlist_folder)
         self.playlist_remove.setEnabled(count > 0 or from_folder)
         self.playlist_remove.setText(tt("Remove Folder") if from_folder else tt("Remove"))
@@ -704,6 +716,7 @@ class MediaDialog(CardDialog):
             return {"playlist": [], "playlist_folder": folder, "loop_list": True,
                     **({"path": files[0]} if files else {})}
         return {"playlist": [] if folder else files, "playlist_folder": folder, "shuffle": self.shuffle.isChecked(), "loop_list": self.loop.isChecked(),
+                "crossfade_s": round(self.crossfade.value(), 1),
                 "loop": False, "path": path if path in files else files[0]}
 
     def _show_plays_on(self) -> None:
@@ -745,14 +758,14 @@ class MediaDialog(CardDialog):
             action.toggled.connect(save)
         placed.triggered.connect(clear)
 
-    def _fade_box(self, seconds: float, name: str):
+    def _fade_box(self, seconds: float, name: str, most: float = FADE_MAX_S):
         """A fade's number box: 0 to FADE_MAX_S seconds in tenths, typed or stepped with the wheel/arrow keys, the
         number off the box's edge, as wide as its longest value ("10.0 s")."""
         from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox
 
         box = QDoubleSpinBox()
         box.setObjectName("fadeBox")
-        box.setRange(0.0, FADE_MAX_S)
+        box.setRange(0.0, most)
         box.setDecimals(1)
         box.setSingleStep(0.1)
         box.setSuffix(tr(" s"))

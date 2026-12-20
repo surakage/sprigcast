@@ -32,6 +32,7 @@ class Playlists(QObject):
         self.orders: dict[str, playlist.Order] = {}
         self._pending: dict[str, tuple[str, float]] = {}  # source id -> (file to play once loaded, asked at)
         self._was: dict[str, str] = {}  # source id -> its player's state at the last look
+        self._tails: list[tuple[Any, Any]] = []  # (mixer, CrossfadeTail): tracks fading out under the next one
         self.timer = QTimer(self)
         self.timer.setInterval(LOOK_MS)
         self.timer.timeout.connect(self.look)
@@ -46,9 +47,11 @@ class Playlists(QObject):
             self.timer.start()
         elif not on and self.timer.isActive():
             self.timer.stop()
+            self._let_go(time.monotonic(), every=True)
 
     def look(self) -> None:
         now = time.monotonic()
+        self._let_go(now)
         configs = self.lists()
         ids = {c.id for c in configs}
         for gone in [i for i in self.orders if i not in ids]:
@@ -71,9 +74,50 @@ class Playlists(QObject):
                     log.info("playlist %s: the next file wasn't taken by its player", config.id)
                 continue
             state = source.state
+            if state == "playing" and self._crossfade(config, source):
+                continue
             if state == "ended" and self._was.get(config.id) == "playing":
                 self.step(config.id, 1, auto=True)
             self._was[config.id] = state
+
+    def _crossfade(self, config, source) -> bool:
+        """(user 2026-12-20 via Maple, 24/7 music) crossfade_s before a track ends, the next one fades in over it on
+        its own player. True when one started now."""
+        seconds = playlist.crossfade_seconds(config.settings)
+        crossfade = getattr(source, "crossfade_to", None)
+        if seconds <= 0 or crossfade is None or source.crossfading():
+            return False
+        duration = float(getattr(source, "duration", None) or 0.0)
+        if duration < 2 * seconds or float(source.position or 0.0) < duration - seconds:
+            return False  # a track shorter than two crossfades just changes at its end
+        order = self.orders.setdefault(config.id, playlist.Order())
+        nxt = order.step(config.settings, str(config.settings.get("path", "")), 1)
+        if nxt is None:
+            return False
+        tail = crossfade(nxt, seconds)
+        if tail is None:
+            return False
+        mixer = getattr(getattr(self.window, "engine", None), "mixer", None)
+        if mixer is None:
+            tail.close()  # nothing to mix the old track in: it just stops (as a change of file would)
+        else:
+            mixer.add_extra(tail)
+            self._tails.append((mixer, tail))
+        config.settings = {**config.settings, "path": nxt, "loop": False}  # the player has it already
+        self._was[config.id] = "playing"
+        self.window._changed()
+        return True
+
+    def _let_go(self, now: float, every: bool = False) -> None:
+        """Tracks that have faded out (or were ended early) leave the mix, then their players close."""
+        keep = []
+        for mixer, tail in self._tails:
+            if every or tail.finished(now):
+                mixer.remove_extra(tail)
+                tail.close()
+            else:
+                keep.append((mixer, tail))
+        self._tails = keep
 
     def step(self, source_id: str, step: int, auto: bool = False) -> bool:
         """Next (1) or Previous (-1). Previous a few seconds into a file starts it over. False: nothing to go to."""
