@@ -73,7 +73,7 @@ Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fa
 
 ## Word Bloom
 
-**Word Bloom** (+ Add → Plugins → Word Bloom) is a word game your whole chat plays together, on Twitch, YouTube and Kick at once. Letters sit on the petals of a flower, and each word they spell has a row of empty boxes. Viewers just type a word in chat. The first one to find a word fills its row with their name and gets a Leaf (a Chat Bot point, while Points are on) for each letter. The bloom word, the one that uses every letter, gives double. One petal starts hidden and opens halfway through.
+**Word Bloom** (+ Add → Plugins → Word Bloom) is a word game your whole chat plays together, on Twitch, YouTube and Kick at once. Letters sit on the petals of a flower, and each word they spell has a row of empty boxes. Viewers just type a word in chat. The first one to find a word fills its row with their name and gets a Leaf (a Chat Bot point, while Points are on) for each letter. The bloom word, the one that uses every letter, gives double. One petal starts hidden and opens halfway through. In the last quarter of a level, each word still hidden shows its first letter (**Show First Letters Near the End**).
 
 Reach the goal (the star on the bar) to pass the level with 1 star. Finding more gives 2 stars and finding every word gives 3, and with **Stars Skip Levels** on, the stars jump that many levels ahead. Levels start with 5 letters and grow to 8. After a find, a viewer waits a few seconds (**Wait After a Find**) so one fast typist can't take the whole board. Chat reaches SprigCast a little later from some places, so two viewers who type the same word within a second and a half both get it.
 

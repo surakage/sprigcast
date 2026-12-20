@@ -355,3 +355,20 @@ def test_global_round_keeps_inside_the_boards_limits():
     body = wb.global_round({"number": 4, "letters": "planet", "scores": scores}, "twitch:me")
     assert len(body["players"]) == wb.GLOBAL_MOST_PLAYERS
     assert sum("plan" in p["words"] for p in body["players"]) == wb.GLOBAL_MOST_SHARING
+
+
+def test_the_card_shows_a_fresh_find_and_first_letters_near_the_end(monkeypatch):
+    from sprigcast.store import word_bloom as plugin
+
+    game = wb.Game(random.Random(3))
+    monkeypatch.setattr(plugin, "GAME", game)
+    monkeypatch.setitem(plugin._STATE, "held", False)
+    game.start(100.0, {**SETTINGS, "level_s": 120}, 1)
+    word = game.level.rows[0]
+    assert game.guess(word, "twitch:a", "Ada", "twitch", 101.0, SETTINGS)
+    now = plugin.view(101.2)
+    assert now["fresh"] == {word: 1} and now["tips"] is False and now["secs"] == 119
+    assert plugin.view(103.0)["fresh"] == {}  # the pop is over a second later
+    assert plugin.view(100.0 + 120 * 0.8)["tips"] is True  # the last quarter: first letters show
+    assert plugin.WordBloomSource.defaults["first_letters"] is True
+    assert plugin.paint(plugin.view(101.2), dict(plugin.WordBloomSource.defaults), 0.5).width() == plugin.W // 2
