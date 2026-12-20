@@ -418,8 +418,20 @@ class MediaDialog(CardDialog):
         self._media("info")
         self._media_timer = QTimer(self)  # where it's got, twice a second while the settings are open
         self._media_timer.setInterval(500)
-        self._media_timer.timeout.connect(lambda: self._media("info"))
+        self._media_timer.timeout.connect(self._media_tick)
         self._media_timer.start()
+        # (Dew, build 22) a sound file's parts live in its sound settings window, not in this pop-up: when that window
+        # closes they're gone, and the timer kept asking twice a second ("QPushButton already deleted")
+        now.destroyed.connect(self._media_timer.stop)
+
+    def _media_tick(self) -> None:
+        from shiboken6 import isValid
+
+        if not isValid(self.now_section):
+            self._media_timer.stop()
+            return
+        if self.now_section.isVisible():  # nothing to show while its window is hidden
+            self._media("info")
 
     def _media(self, what: str) -> None:
         try:
@@ -430,7 +442,9 @@ class MediaDialog(CardDialog):
 
     def show_media(self, info: dict | None) -> None:
         """The buttons and words for what info() said: None, not loaded (not saved yet, or no file)."""
-        if self.now is None:
+        from shiboken6 import isValid
+
+        if self.now is None or not isValid(self.now):
             return
         from sprigcast.app import icons
         from sprigcast.app.sound_strips import PAUSE_INK, _clock

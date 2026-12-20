@@ -2209,7 +2209,28 @@ class LiveStage(QWidget):
             need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
         if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
             need = max(need, int(self.height() * 0.37))
-        return max(220, min(BOTTOM_HEIGHT, need))
+        height = max(220, min(BOTTOM_HEIGHT, need))
+        # (Dew, build 22: 1083 x 644 inside, a garden of 8 blooms) a short window: the row asked 300 for Blooms'
+        # whole list, the canvases and Chat (with its two Mod lines) couldn't shrink that far, and all three cards
+        # ran past the window's bottom edge. The row gives the top what it needs, down to what Sound needs (Blooms'
+        # and Destinations' lists scroll)
+        margins = self.root_box.contentsMargins()
+        room = (self.height() - margins.top() - margins.bottom() - self.root_box.spacing() - self._top_least())
+        if self.height() > 0 and room < height:
+            sound = self.side.sound_card.layout().contentsMargins()
+            own = self.side.sound.sizeHint().height() + sound.top() + sound.bottom() + 4
+            height = max(min(own, height), room)
+        return height
+
+    def _top_least(self) -> int:
+        """The least height of the canvases' card and of Chat (or whichever Live panel shows) beside it."""
+        least = self.card.minimumSizeHint().height()
+        slot = self.side.panel_slot
+        for i in range(slot.count()):
+            widget = slot.itemAt(i).widget()
+            if widget is not None and widget.isVisibleTo(self.side):
+                least = max(least, widget.minimumSizeHint().height())
+        return least
 
     def _set_least(self) -> None:
         """Each bottom card's least width, for the layout in use."""

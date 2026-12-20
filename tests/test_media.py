@@ -1117,3 +1117,35 @@ def test_fade_in_and_fade_out_are_separate():
     assert fade_seconds(old, "in") == 2.0 and fade_seconds(old, "out") == 2.0
     assert fade_seconds({"fade_in_s": 0, "fade_s": 3.0}, "in") == 0.0  # its own 0 wins over the old one
     assert fade_seconds({"fade_out_s": 99}, "out") == 10.0
+
+
+def test_an_audio_file_plays_in_the_bloom_sound_names_not_the_one_on_air(tmp_path, monkeypatch):
+    """(Dew, build 22) Sound said "Plays in T Sound" (picked in Build) and + > Audio File gave the file to the bloom
+    on air instead."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication, QFileDialog
+
+    from sprigcast.app import main_window as mw
+    from sprigcast.app.main import load_collection
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("MediaPlaysInTest")
+    QSettings().clear()
+    monkeypatch.setattr(mw, "ask_name", lambda parent, short, original: short)
+    ding = _sound(tmp_path / "ding.wav")
+    col = load_collection(tmp_path / "scenes.json")
+    w = mw.MainWindow(col, tmp_path / "scenes.json")
+    try:
+        canvas = w.build_canvas
+        on_air = col.active_scenes[canvas]
+        picked = next(s for s in col.scenes_for(canvas) if s.id != on_air)
+        w.last_bloom_id = picked.id
+        monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(ding), "")))
+        w._add_media(sound=True)
+        sound = next(s for s in col.sources if s.kind == "media")
+        assert sound.settings.get("blooms") == [col.bloom_key(picked.id)]
+    finally:
+        w.close()
