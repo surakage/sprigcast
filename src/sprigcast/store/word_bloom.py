@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 10, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 11, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -82,7 +82,9 @@ MODS = {"moderator", "broadcaster", "owner"}
 LEVEL_WORDS = "Word Bloom level {level}: {letters} and {hidden}. Type any word you can make!"
 OLD_LEVEL_WORDS = "Word Bloom level {level}: {letters} and one hidden petal. Type any word you can make!"
 DONE_WORDS = "Level {level} {result}! {top}"
-WINNER_WORDS = "{name} won Word Bloom for {month} with {leaves} letters found!"
+WINNER_WORDS = "{name} won Word Bloom for {month} with {leaves} Leaves!"
+OLD_WINNER_WORDS = "{name} won Word Bloom for {month} with {leaves} letters found!"
+FINDS_A_LINE = 6  # finds said in one chat line (the rest of a busy second go unsaid; the card shows them all)
 
 
 class Book(word_bloom.Book):
@@ -287,7 +289,8 @@ def _send_global(result: dict, settings: dict[str, Any]) -> None:
 def _turn_month(settings: dict[str, Any]) -> None:
     winner = BOOK.turn_month(community.month_of(time.time()), bool(settings.get("monthly_reset", True)))
     if winner and settings.get("say_winner", True):
-        _say(community.words(str(settings.get("winner_words") or WINNER_WORDS), name=winner["name"],
+        words = str(settings.get("winner_words") or WINNER_WORDS)
+        _say(community.words(WINNER_WORDS if words == OLD_WINNER_WORDS else words, name=winner["name"],
                              leaves=winner["leaves"], month=community.month_name(winner["month"])), settings)
 
 
@@ -325,8 +328,8 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         if best is None and row is None:
             _say(f"@{name} you haven't found a word yet. Type one you see on the flower!", settings, (platform,))
         else:
-            month = f" This month: {row['leaves']} letters, #{rank}." if row else ""
-            _say(f"@{name} your best round: {best['best'] if best else 0} letters (level "
+            month = f" This month: {row['leaves']} Leaves, #{rank}." if row else ""
+            _say(f"@{name} your best round: {best['best'] if best else 0} Leaves (level "
                  f"{best['level'] if best else '-'}).{month}", settings, (platform,))
         return "best"
     if sub in ("hide", "show"):
@@ -376,6 +379,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         _STATE["seen"] = max((line.at for line in lines), default=0.0)
         return
     newest = _STATE["seen"]
+    finds: list[str] = []
     for line in lines:
         if line.at <= _STATE["seen"]:
             continue
@@ -397,11 +401,14 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         if found:
             _reward(key, name, found["leaves"] + found["streak"], settings)
             _keep_level(now)
-            if settings.get("say_finds", False):
-                extra = " (golden word)" if found["golden"] else " (bonus word)" if found["bonus"] else ""
-                extra += f" (on a roll +{found['streak']})" if found["streak"] else ""
-                extra += " (last seconds, double)" if found["rush"] else ""
-                _say(f"{name} found {found['word'].upper()} +{found['leaves']}{extra}", settings, (message.platform,))
+            extra = ", golden word" if found["golden"] else ", bonus word" if found["bonus"] else \
+                ", the bloom word" if found["bloom"] else ""
+            extra += ", last seconds x2" if found["rush"] else ""
+            extra += f", on a roll +{found['streak']}" if found["streak"] else ""
+            finds.append(f"{name} found {found['word'].upper()} +{found['leaves']}{extra}")
+    if finds and settings.get("say_finds", True):  # who found what and what it gave, one line for the moment's finds
+        more = len(finds) - FINDS_A_LINE
+        _say("✓ " + " · ".join(finds[:FINDS_A_LINE]) + (f" · and {more} more" if more > 0 else ""), settings)
     _STATE["seen"] = newest
 
 
@@ -952,8 +959,11 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                         p.setBrush(rise)
                         p.drawEllipse(QPointF(after - 4 + reach * math.cos(turn), y + size / 2 + reach * math.sin(turn)),
                                       max(1.0, 5 - step * 0.8), max(1.0, 5 - step * 0.8))
-            elif shiny:
-                text(QRectF(after + 4, y, 80, size), "★ ×3" if golden else "★ ×2", min(22, size * 0.45), gold)
+            elif shiny:  # what the word is worth (harder words give more), the golden and bloom words starred
+                text(QRectF(after + 4, y, 90, size), f"★ +{leaves}", min(22, size * 0.45), gold)
+            else:
+                text(QRectF(after + 4, y, 90, size), f"+{leaves}", min(20, size * 0.42),
+                     QColor(text_color.red(), text_color.green(), text_color.blue(), 95))
         x += width + 20
 
 
@@ -1026,7 +1036,7 @@ def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozens
     text(QRectF(core.x(), core.y() + 24, core.width(), 30), "Goal", 22, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter)
     text(QRectF(core.x(), core.y() + 52, core.width(), 40), f"{v.get('earned', 0)}/{v.get('goal', 0)}", 32,
          QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter)
-    text(QRectF(core.x(), core.y() + 90, core.width(), 28), "letters", 19, QColor("#2b2108"),
+    text(QRectF(core.x(), core.y() + 90, core.width(), 28), "Leaves", 19, QColor("#2b2108"),
          Qt.AlignmentFlag.AlignCenter)
 
 
@@ -1146,12 +1156,12 @@ def _font_of(p, size: float):
 
 def sample_view() -> dict[str, Any]:
     """A level part found, with stand-in viewers (the Preview)."""
-    rows = [("flow", "Moplet", "twitch", True, False), ("fowl", "Budling", "kick", True, False),
-            ("lore", "", "", False, False, True, 12), ("role", "Hootlet", "youtube", True, False),
-            ("wolf", "", "", False, False), ("lower", "Fernbeetle", "twitch", True, False),
-            ("rowel", "", "", False, False), ("flower", "", "", False, True)]
+    rows = [("flow", "Moplet", "twitch", True, False, False, 4), ("fowl", "Budling", "kick", True, False, False, 4),
+            ("lore", "", "", False, False, True, 12), ("role", "Hootlet", "youtube", True, False, False, 4),
+            ("wolf", "", "", False, False, False, 4), ("lower", "Fernbeetle", "twitch", True, False, False, 6),
+            ("rowel", "", "", False, False, False, 8), ("flower", "", "", False, True, False, 16)]
     return {"state": "playing", "number": 7, "level": 7, "letters": list("rlo?ef"), "hidden": 3, "rows": rows,
-            "earned": 21, "total": 53, "goal": 32, "found": 4, "left": "1:24", "secs": 84, "tips": False, "rush": False, "fresh": {}, "lines": ["Fernbeetle found LOWER +5"],
+            "earned": 18, "total": 58, "goal": 35, "found": 4, "left": "1:24", "secs": 84, "tips": False, "rush": False, "fresh": {}, "lines": ["Fernbeetle found LOWER +6"],
             "boss": False, "bonus": 2, "wobble": None, "idle": False, "sway": 0, "tip": None, "more_time": 0,
             "top": [("Fernbeetle", 9, "twitch", True), ("Moplet", 4, "twitch"), ("Budling", 4, "kick")], "result": None}
 
@@ -1167,7 +1177,7 @@ class WordBloomSource(Source):
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
-                "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
+                "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": True, "say_winner": True,
                 "level_words": LEVEL_WORDS, "done_words": DONE_WORDS, "winner_words": WINNER_WORDS,
                 "title": "Word Bloom", "hint": "Type any word you see in chat",
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#8fd16a",

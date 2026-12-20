@@ -93,6 +93,19 @@ def letters_for(level: int) -> int:
     return 5 if level <= 5 else 6 if level <= 15 else 7 if level <= 40 else 8
 
 
+# What a word is worth, by how hard it is to find: longer words give more than a Leaf a letter, and a word outside
+# the familiar ones (the rarer half of the list) gives a little more again. The bloom word gives double.
+LENGTH_LEAVES = {3: 3, 4: 4, 5: 6, 6: 8, 7: 11, 8: 14}
+RARE_LEAVES = 2
+
+
+def points(word: str, root: str = "") -> int:
+    """A word's Leaves by its difficulty (length, and whether it's a familiar word), doubled for the bloom word."""
+    easy, _every = words()
+    base = LENGTH_LEAVES.get(len(word), len(word)) + (0 if word in easy or not easy else RARE_LEAVES)
+    return base * (2 if root and len(word) == len(root) else 1)
+
+
 def is_boss(number: int) -> bool:
     return number > 0 and number % BOSS_EVERY == 0
 
@@ -233,7 +246,7 @@ class Level:
 
     @staticmethod
     def leaves_of(word: str, root: str) -> int:
-        return len(word) * (2 if len(word) == len(root) else 1)
+        return points(word, root)
 
     def worth(self, word: str) -> int:
         """A row's Leaves on this level (the golden word gives triple), before any last-seconds double."""
