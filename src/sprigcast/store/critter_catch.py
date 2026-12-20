@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 23, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 22, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A critter's first sparkle no longer holds up SprigCast's window for a moment."}
+          "new": "A catch also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1730,29 +1730,6 @@ def sfx(name: str) -> np.ndarray:
     return _SFX[name]
 
 
-SFX_NAMES = ("sparkle", "whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "fling", "pop", "escape",
-             "runaway")
-_WARMING: list = []  # the thread making the stage's sounds ahead, once
-
-
-def warm_sounds() -> None:
-    """Make the stage's sounds on a worker thread, once: the first one made on the window thread held it 317 ms
-    (numpy's FFT warming up for the noise, Maple's Mac 24/7 run on build 21)."""
-    if _WARMING:
-        return
-    import threading
-
-    def run() -> None:
-        try:
-            for name in SFX_NAMES:
-                sfx(name)
-        except Exception as exc:  # noqa: BLE001 (made again when needed)
-            log.info("critter catch: couldn't make the sounds ahead: %s", exc)
-
-    _WARMING.append(threading.Thread(target=run, name="critter-sounds", daemon=True))
-    _WARMING[0].start()
-
-
 def _mix(*parts: tuple[float, np.ndarray]) -> np.ndarray:
     """Sounds laid over each other: (start seconds, sound)."""
     from sprigcast.sources.audio import SAMPLE_RATE
@@ -1915,7 +1892,6 @@ class CritterCatchSource(Source):
         self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
         self._cued: tuple = ()  # ((kind, start, result) of the move, seconds into it last heard) (mixer thread)
         self._quiet: np.ndarray | None = None
-        warm_sounds()
 
     @property
     def size(self) -> tuple[int, int]:
