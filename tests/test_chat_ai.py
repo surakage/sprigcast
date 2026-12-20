@@ -214,3 +214,90 @@ def test_ai_answers_with_the_chat_bot_off(runner, monkeypatch):
     _Runner.answer = "Hello!"
     chat_bot.heard(ChatMessage(platform="twitch", user="Fern", text="@sprout hi"), now=5.0, taken={})
     assert sent == ["@Fern Hello!"]
+
+
+class _Hosted:
+    """Stands in for a hosted AI service (nothing leaves the test)."""
+
+    def __init__(self, code: int = 200):
+        self.code, self.seen = code, []
+
+    def open(self, request, timeout=None):
+        import io
+        import urllib.error
+
+        self.seen.append(request)
+        if self.code != 200:
+            raise urllib.error.HTTPError(request.full_url, self.code, "no", {}, io.BytesIO(b"{}"))
+        data = ({"data": [{"id": "gpt-5-mini"}, {"id": "gpt-5"}]} if request.get_method() == "GET"
+                else {"choices": [{"message": {"content": "Hey chat! Glad you're here."}}]})
+        return io.BytesIO(json.dumps(data).encode())
+
+
+def test_your_own_account_on_a_hosted_service(monkeypatch, tmp_path):
+    """User 2026-12-20: use the account you already have (OpenAI and the others streamers use)."""
+    service = _Hosted()
+    monkeypatch.setattr(chat_ai, "_OUT", service)
+    kept: dict = {}
+    monkeypatch.setattr(chat_ai, "_key_of", lambda provider: kept.get(provider, ""))
+    setting = chat_ai.clean({"enabled": True, "provider": "openai",
+                             "accounts": {"openai": {"model": "gpt-5"}}}, chat_ai.PLACES, chat_ai.WHO)
+    assert setting["provider"] == "openai" and chat_ai.model_of(setting) == "gpt-5"
+    assert setting["accounts"]["groq"]["model"] == chat_ai.PROVIDERS["groq"]["model"]
+    assert chat_ai.clean({"provider": "somewhere"}, chat_ai.PLACES, chat_ai.WHO)["provider"] == "local"
+
+    with pytest.raises(chat_ai.AIError, match="Add your OpenAI key"):
+        chat_ai.ask(setting, "be nice", "hi")
+    kept["openai"] = "sk-test"
+    assert chat_ai.tidy(chat_ai.ask(setting, "be nice", "hi"), 30, 200) == "Hey chat! Glad you're here."
+    sent = service.seen[-1]
+    assert sent.full_url == "https://api.openai.com/v1/chat/completions"
+    assert sent.get_header("Authorization") == "Bearer sk-test"
+    assert json.loads(sent.data)["model"] == "gpt-5"
+    assert chat_ai.models(setting) == ["gpt-5-mini", "gpt-5"]
+    assert service.seen[-1].full_url == "https://api.openai.com/v1/models"
+    assert chat_ai.test(setting)["ok"]
+
+    # the model runs there: a computer that can't run one locally still can
+    monkeypatch.setitem(chat_ai.SPEC, "ok", False)
+    assert chat_ai.allowed(setting) and not chat_ai.allowed({**setting, "provider": "local"})
+
+    # a refused key / limit is worded for you
+    monkeypatch.setattr(chat_ai, "_OUT", _Hosted(401))
+    assert "didn't take your key" in chat_ai.test(setting)["why"]
+    monkeypatch.setattr(chat_ai, "_OUT", _Hosted(429))
+    assert "limit" in chat_ai.test(setting)["why"]
+
+    # a hosted key only ever goes to that service's own address
+    monkeypatch.setitem(chat_ai.PROVIDERS, "openai", {**chat_ai.PROVIDERS["openai"]})
+    assert not chat_ai._on_their_host("https://evil.example/v1/chat/completions", "openai")
+    assert not chat_ai._on_their_host("http://api.openai.com/v1/chat/completions", "openai")
+    with pytest.raises(ValueError):
+        chat_ai.set_key("somewhere", "x")
+
+
+def test_anthropic_gets_its_own_key_header(monkeypatch):
+    service = _Hosted()
+    monkeypatch.setattr(chat_ai, "_OUT", service)
+    monkeypatch.setattr(chat_ai, "_key_of", lambda provider: "key-1")
+    setting = chat_ai.clean({"provider": "anthropic"}, chat_ai.PLACES, chat_ai.WHO)
+    chat_ai.ask(setting, "be nice", "hi")
+    sent = service.seen[-1]
+    assert sent.full_url == "https://api.anthropic.com/v1/chat/completions"
+    assert sent.get_header("X-api-key") == "key-1" and sent.get_header("Authorization") == "Bearer key-1"
+
+
+def test_save_keeps_no_key_and_allows_hosted_on_any_computer(monkeypatch, tmp_path):
+    from sprigcast import community
+
+    path = tmp_path / "chat-ai.json"
+    monkeypatch.setattr(chat_ai, "_path", lambda: path)
+    monkeypatch.setattr(chat_ai, "_DATA", {})
+    monkeypatch.setattr(chat_bot, "_chat_wanted_changed", lambda: None)
+    monkeypatch.setitem(chat_ai.SPEC, "ok", False)
+    monkeypatch.setitem(chat_ai.SPEC, "why", "too small")
+    with pytest.raises(ValueError):
+        chat_ai.save({"enabled": True})
+    saved = chat_ai.save({"enabled": True, "provider": "groq", "key": "gsk-secret"})
+    assert saved["provider"] == "groq" and saved["enabled"]
+    assert "gsk-secret" not in path.read_text() and community.load_json(path)["provider"] == "groq"

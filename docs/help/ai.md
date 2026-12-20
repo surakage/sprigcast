@@ -1,13 +1,13 @@
 ---
-title: Free AI for your chat
+title: AI for your chat
 group: Using SprigCast
 order: 6
-summary: A free AI model on your own computer that answers people who talk to your bot, sums up chat for you and remembers your community. No account, no key, no cost.
-keywords: ai, ai replies, chat bot ai, ollama, llama, local ai, free ai, llm, lm studio, llama.cpp, chatbot ai, chat summary, recap, chat memory
+summary: An AI that answers people who talk to your bot, sums up chat for you and remembers your community. Free on your own computer, or with the AI account you already have (OpenAI, Claude, Gemini and more).
+keywords: ai, ai replies, chat bot ai, ollama, llama, local ai, free ai, openai, chatgpt, claude, anthropic, gemini, groq, openrouter, mistral, api key, own account, llm, lm studio, llama.cpp, chatbot ai, chat summary, recap, chat memory
 opens: tool:ai
 ---
 
-**Tools → AI** gives your chat a free AI model that runs on your own computer, or on another computer at home. SprigCast never uses a paid AI service, and you never need an account or a key. It's off until you turn it on.
+**Tools → AI** gives your chat an AI model. By default it's free and runs on your own computer, or on another computer at home, with no account or key. If you already pay for an AI service such as OpenAI, you can use that account instead (see [Use your own AI account](#use-your-own-ai-account)). It's off until you turn it on.
 
 It does three things:
 
@@ -17,7 +17,9 @@ It does three things:
 
 ## Can my computer run it?
 
-SprigCast checks when it opens. If this computer can't run a model next to your stream, **Tools → AI** is greyed out and says why. You need at least 8 GB of memory, and either:
+This is only for the free model on your own computer. With [your own AI account](#use-your-own-ai-account) the model runs at that service, so any computer can use it.
+
+SprigCast checks when it opens. If this computer can't run a model next to your stream, the free model in **Tools → AI** is greyed out and says why. You need at least 8 GB of memory, and either:
 
 - a graphics card (NVIDIA GeForce or RTX, AMD Radeon RX, Intel Arc) or a Mac with an Apple chip, or
 - a newer processor with 8 or more threads and 16 GB of memory. The model then runs on the processor, so keep to the smallest model.
@@ -62,12 +64,34 @@ The notes and your settings stay in SprigCast's own folder on this computer. Cha
 5. **Give it a personality** in the Persona box if you like. `{bot}` is the bot's name and `{channel}` is yours. Keep it short, and ask for one sentence.
 6. Turn **AI** on.
 
+## Use your own AI account
+
+If you already have an account with an AI service, SprigCast can use it instead of the free model. In **Tools → AI**, under **Use My Own Account**, pick the service, paste your key, press **Load Models** and pick one, then press **Test**.
+
+| Service | Where to make a key | Starts with |
+|---|---|---|
+| OpenAI (ChatGPT) | platform.openai.com/api-keys | `gpt-5-mini` |
+| Anthropic (Claude) | console.anthropic.com/settings/keys | `claude-haiku-5-5` |
+| Google Gemini | aistudio.google.com/apikey | `gemini-2.5-flash` |
+| Groq | console.groq.com/keys | `llama-3.1-8b-instant` |
+| OpenRouter (many models with one key) | openrouter.ai/keys | `openrouter/auto` |
+| Mistral | console.mistral.ai/api-keys | `mistral-small-latest` |
+
+Good to know:
+
+- **It's your account and your bill.** A ChatGPT or Claude subscription is not the same as an API key: most services charge for the API separately, by use. Short chat replies cost very little, but set a spending limit on the service's own site. Gemini, Groq and OpenRouter have free tiers with limits.
+- **Chat goes to that service.** The lines that talk to the bot, and for Chat Summary, !recap and Chat Memory the recent chat, are sent to the service you picked under your account and its privacy terms. Nothing goes anywhere else, and Chat Memory still stays on your computer.
+- **Your key is kept safe.** It's stored in your system's own password store (Credential Manager on PC, Keychain on Mac, the keyring on Linux), never in a settings file, and it's only ever sent to that service's own address.
+- **Model names change.** If Test says your account doesn't have the model, press **Load Models** and pick one from the list.
+- If the service says you've reached your limit, the bot just skips replies for a while. A longer cooldown helps.
+
 ## Will it slow my stream down?
 
 It can, so here is what to expect.
 
 - **While it answers**, the model uses a lot of the computer for a few seconds. On a PC or Mac with a recent graphics card, or an Apple Silicon Mac, Ollama uses the graphics chip, and a 1B model answers in about a second with little effect on the stream.
 - **On older computers without a strong graphics chip**, including Intel Macs, the model runs on the processor. Each answer can take 3 to 10 seconds of heavy processor use. If you stream with the processor's own encoder (x264), that can drop frames while it thinks. Use your graphics card's encoder (NVENC, AMF, Quick Sync or VideoToolbox), pick `qwen2.5:0.5b`, and keep the cooldown long.
+- **With your own AI account**, the model runs at that service, so your computer does almost no work.
 - **Memory:** the model takes about its download size in memory while loaded. Ollama lets it go after a few idle minutes.
 - **A runner on another computer at home** works too: put that computer's address in step 3, and your streaming computer does no AI work at all. Tools → AI still needs this computer to pass the check above.
 
@@ -76,5 +100,5 @@ SprigCast's own work is tiny: one short request per answer, on a helper thread, 
 ## Good to know
 
 - Small models make mistakes, so don't let the bot answer questions where a wrong answer matters, like money, medical questions or your schedule. Commands with **Says** phrases give exact answers to common questions.
-- Everything stays on your computer. Chat goes to your own runner and nowhere else.
+- With the free model, everything stays on your computer. Chat goes to your own runner and nowhere else. With your own AI account, it goes to that service only.
 - Platforms may ask that AI replies are labelled. The starting persona says it's a chat bot, and it's good to tell your viewers your bot uses AI.
