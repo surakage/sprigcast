@@ -12,13 +12,30 @@ on:
       - "src/sprigcast/core/lang*"
       - "tools/sizecheck.py"
       - ".github/workflows/size-check.yml"
+  push:  # main: the Mac's five screens run here, after a merge, not on every pull request push
+    branches: [main]
+    paths:
+      - "src/sprigcast/app/**"
+      - "src/sprigcast/store/**"
+      - "src/sprigcast/sources/**"
+      - "src/sprigcast/core/lang*"
+      - "tools/sizecheck.py"
+      - ".github/workflows/size-check.yml"
+  schedule:
+    - cron: "30 8 * * *"  # nightly (2:30 AM Central): every system, whatever changed
   workflow_dispatch:
+
+# A new push to a pull request cancels its older run (user 2026-12-20: merges waited hours behind queued Mac jobs).
+# main and nightly runs aren't cancelled by each other (each has its own group).
+concurrency:
+  group: size-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  systems:  # which systems this run needs: the macOS runner queue is long, so a Mac only joins when the window code itself changes (src/sprigcast/app, languages, the check)
+  systems:  # which systems this run needs: the macOS runner queue is long (5 macOS jobs at once for the whole account), so pull requests run Windows and Linux only; the Mac joins on main (when the window code itself changed: src/sprigcast/app, languages, the check), nightly and by hand
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -33,11 +50,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           mac=yes
-          if [ -n "$PR" ]; then  # a pull request: only if it changes the app's windows, languages or the check itself
-            files=$(for page in $(seq 1 30); do
-              got=$(gh api "repos/${{ github.repository }}/pulls/$PR/files?per_page=100&page=$page" --jq '.[].filename') || exit 1
-              [ -z "$got" ] && break; echo "$got"; done)
-            echo "$files" | grep -Eq '^(src/sprigcast/app/|src/sprigcast/core/lang|tools/sizecheck\.py|\.github/workflows/size-check\.yml)' || mac=no
+          if [ -n "$PR" ]; then  # a pull request: Windows and Linux only (the Mac runs once it's on main)
+            mac=no
+          elif [ "${{ github.event_name }}" = push ]; then  # main: only if the push changed the windows, languages or the check
+            files=$(gh api "repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}" --jq '.files[].filename') || files=""
+            [ -z "$files" ] || echo "$files" | grep -Eq '^(src/sprigcast/app/|src/sprigcast/core/lang|tools/sizecheck\.py|\.github/workflows/size-check\.yml)' || mac=no
           fi
           if [ "$mac" = yes ]; then os='["windows-latest","macos-latest","ubuntu-latest"]'; else os='["windows-latest","ubuntu-latest"]'; fi
           echo "Mac runner: $mac"; echo "os=$os" >> "$GITHUB_OUTPUT"

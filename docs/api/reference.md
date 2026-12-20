@@ -30,7 +30,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
+  - **phone**: [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -1730,6 +1730,25 @@ Every path (where and how you go out: places, encoder, recording) A-Z, and the o
 
 ### phone
 
+#### `phone.away`
+
+Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the guest link when it's away from home. Answered only on this PC and the home network. on true answers the secret both sides make the room's names from (the same one while the switch stays on); on false forgets it and ends the room.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `code` | yes | string | the leaf's code (phone.cameras) |
+| `on` | yes | boolean | true to switch it on, false to switch it off |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `on` | boolean | the switch is on |
+| `secret` | string | on: 32 bytes, base64url without padding; room = first 16 letters of b64u(HMAC-SHA256(secret, "room")), pass = b64u(HMAC(secret, "pass")) |
+| `room` | string | on: the guest link room the phone joins as its guest |
+
+```json
+{"id": "1", "do": "phone.away", "code": "Name", "on": true}
+```
+
 #### `phone.cameraKey`
 
 A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The leaf's Forget phones still cuts it off.
@@ -1755,7 +1774,7 @@ The garden's Phone Camera and Phone Screen leaves (kind camera or screen): where
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)} |
+| `cameras` | array | {source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording), away (Phone Camera leaves: {on, room, state} of Camera From Anywhere, state as event phone.away)} |
 | `pcId` | string | this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=) |
 | `usb` | boolean | an Android phone reaches this PC by cable (adb reverse of the page's and the API's ports): the app can try 127.0.0.1 first |
 
@@ -4289,6 +4308,7 @@ High volume: only when asked for by name.
 
 | Event | Fields | About |
 | --- | --- | --- |
+| `phone.away` | `code` string, `on` boolean, `room` string, `state` ['string', 'null'] | Camera From Anywhere's state changed for a Phone Camera leaf: off, connecting, watching (ready for the phone), in use (the leaf shows the call), no internet, taken over (another SprigCast with this phone's key) or pair again. |
 | `phone.health` | `code` string, `behindMs` integer, `soundBehindMs` integer | How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way. |
 | `phone.keyframe` | `code` string | The engine just opened this Phone leaf's stream: the phone sends a keyframe now (at most once a second per leaf). |
 | `phone.tally` | `code` string, `onAir` boolean | A Phone leaf went on or off air (showing in a bloom on air while live or recording): the phone shows its On Air dot. |

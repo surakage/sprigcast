@@ -354,6 +354,9 @@ EVENTS: dict[str, dict[str, Any]] = {
                        "a keyframe now (at most once a second per leaf).", "fields": ["code"]},
     "phone.tally": {"group": "phone", "about": "A Phone leaf went on or off air (showing in a bloom on air while "
                     "live or recording): the phone shows its On Air dot.", "fields": ["code", "onAir"]},
+    "phone.away": {"group": "phone", "about": "Camera From Anywhere's state changed for a Phone Camera leaf: off, "
+                   "connecting, watching (ready for the phone), in use (the leaf shows the call), no internet, taken "
+                   "over (another SprigCast with this phone's key) or pair again.", "fields": ["code", "on", "room", "state"]},
     "phone.health": {"group": "phone", "about": "How far behind this PC is taking a phone's stream, about once a "
                      "second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). "
                      "soundBehindMs: how much later its sound arrives than its picture of the same moment (null: "
@@ -466,10 +469,16 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                                          "fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is "
                                          "sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 "
                                          "when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, "
-                                         "or null), onAir (showing in a bloom on air while live or recording)}"),
+                                         "or null), onAir (showing in a bloom on air while live or recording), "
+                                         "away (Phone Camera leaves: {on, room, state} of Camera From Anywhere, state "
+                                         "as event phone.away)}"),
                       ("pcId", "string", "this PC's id (16 hex; mDNS _sprigcast._tcp says it as id=)"),
                       ("usb", "boolean", "an Android phone reaches this PC by cable (adb reverse of the page's and the "
                                          "API's ports): the app can try 127.0.0.1 first")],
+    "phone.away": [("on", "boolean", "the switch is on"),
+                   ("secret", "string", "on: 32 bytes, base64url without padding; room = first 16 letters of "
+                                        "b64u(HMAC-SHA256(secret, \"room\")), pass = b64u(HMAC(secret, \"pass\"))"),
+                   ("room", "string", "on: the guest link room the phone joins as its guest")],
     "phone.thumb": [("jpeg", "string", "the picture, JPEG as base64"), ("width", "integer", "its width"),
                     ("height", "integer", "its height")],
     "stream.marker": [("ok", "boolean", "marked"), ("where", "array", "what got it: recording, twitch")],

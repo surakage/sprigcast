@@ -4564,6 +4564,8 @@ class MainWindow(QMainWindow):
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
             entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
+        # (user 2026-12-19, 0.7) free AI for chat in its own section, beside the Chat Bot rather than inside it
+        entry(tools_menu, "star", tt("AI…")).triggered.connect(lambda: self.open_ai())
         entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
         entry(tools_menu, "speaker", tt("Loudness Meter…")).triggered.connect(lambda: self.open_loudness())
         # (0.7, user 2026-12-20) Elgato Key Lights the way Control Center does them; the only place lights show
@@ -6527,7 +6529,9 @@ class MainWindow(QMainWindow):
             return
         from sprigcast.app import phone_camera
 
-        if phone_camera.sync(self.collection):
+        changed = phone_camera.sync(self.collection)
+        changed = self._sync_phones_away() or changed
+        if changed:
             QTimer.singleShot(0, self, self._changed)  # a leaf's address moved to the port it got
         has_phone = any(c.kind == "browser" and c.settings.get("phone") for c in self.collection.sources)
         server = getattr(phone_camera, "_server", None)
@@ -6559,6 +6563,51 @@ class MainWindow(QMainWindow):
                 timer.start()
             elif not has_phone:
                 timer.stop()
+
+    def _sync_phones_away(self) -> bool:
+        """Camera From Anywhere (app/phone_away.py): a watch for each Phone Camera leaf with the switch on, and no
+        leaf left showing a call that's over (or from before SprigCast closed). True when a leaf changed."""
+        from sprigcast.app import phone_away
+
+        if phone_away._away is None:
+            if getattr(self, "_away_looked", False):
+                return False
+            self._away_looked = True  # the saved switches are read once; phone.away makes it after that
+            try:
+                if not phone_away.saved_codes():
+                    return self._drop_away_flags(set())
+            except Exception:  # noqa: BLE001 (a settings file that can't be read: no switch on)
+                log.warning("camera from anywhere: saved switches couldn't be read", exc_info=True)
+                return False
+        away = phone_away.away()
+        if not getattr(self, "_away_wired", False):
+            self._away_wired = True
+            away.leaf_changed.connect(lambda code: self._phone_away_leaf(code))
+            away.state_changed.connect(lambda code: self._tell_phone_apps("phone.away", {"code": code,
+                                                                                          **away.state(code)}))
+            from sprigcast.app import phone_camera
+
+            away.is_home = lambda code: bool(phone_camera.server().connected(code))
+        away.sync(c.settings["phone"] for c in self.collection.sources
+                  if c.kind == "browser" and c.settings.get("phone") and c.settings.get("phone_kind") != "screen")
+        return self._drop_away_flags(set(away.in_use))
+
+    def _drop_away_flags(self, in_use: set[str]) -> bool:
+        from sprigcast.app.phone_away import LEAF_KEY
+
+        changed = False
+        for config in self.collection.sources:
+            code = config.kind == "browser" and config.settings.get("phone")
+            if code and bool(config.settings.get(LEAF_KEY)) != (code in in_use):
+                settings = {k: v for k, v in config.settings.items() if k != LEAF_KEY}
+                config.settings = {**settings, LEAF_KEY: True} if code in in_use else settings
+                changed = True
+        return changed
+
+    def _phone_away_leaf(self, code: str) -> None:
+        """A call from anywhere began or ended: the leaf shows the guest link's host page, or its own page again."""
+        if self._sync_phones_away():
+            self._changed()
 
     def _phone_tally(self) -> None:
         """phone.tally when a Phone leaf goes on or off air (showing in a bloom on air while live or recording),
@@ -12681,6 +12730,13 @@ class MainWindow(QMainWindow):
         from sprigcast.app.chat_bot_window import open_chat_bot
 
         open_chat_bot(self, page=page)
+
+    def open_ai(self, page: str = "replies") -> None:
+        """Tools → AI (0.7): free AI replies, Chat Summary and Chat Memory (app/ai_window.py on sprigcast/chat_ai.py).
+        Help's "Go There" for docs/help/ai.md opens it too."""
+        from sprigcast.app.ai_window import open_ai
+
+        open_ai(self, page=page)
 
     def open_audio_split(self) -> None:
         """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""

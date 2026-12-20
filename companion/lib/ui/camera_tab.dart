@@ -14,8 +14,11 @@ import '../api/model.dart';
 import '../camera/camera_link.dart';
 import '../camera/camera_sender.dart';
 import '../camera/camera_slot.dart';
+import '../guest/away.dart';
 import 'scanner_error.dart';
 import 'chat_bubble.dart';
+import 'guest_screen.dart';
+import 'menu_sheet.dart' show CanopyToggle;
 import 'action_disc.dart';
 import 'theme.dart';
 import '../log.dart';
@@ -336,6 +339,8 @@ class _CameraTabState extends State<CameraTab> {
             ],
           ),
         ),
+        if (!screen)
+          _AwayRow(model: widget.model, code: link?.url.pathSegments.lastOrNull ?? '', sending: sending, back: s.back),
         ValueListenableBuilder<double?>(
           valueListenable: s.level,
           builder: (context, level, _) => level == null || !s.mic || !sending
@@ -438,6 +443,7 @@ class _CameraTabState extends State<CameraTab> {
 
   Future<Map<String, dynamic>> _leaves() async {
     final got = await widget.model.client.ask('phone.cameras');
+    widget.model.readAway(got).catchError((_) {});
     final all = ((got['cameras'] as List?) ?? const []).whereType<Map>().toList();
     if (all.any((c) => c.containsKey('kind'))) {
       if (!kinds && mounted) setState(() => kinds = true);
@@ -686,6 +692,114 @@ class _LeafRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Camera From Anywhere for this leaf (lib/guest/away.dart). At home: the switch, with what SprigCast's side is doing.
+/// Away from home Wi-Fi with the switch on: one button that sends this camera through its private guest room.
+class _AwayRow extends StatelessWidget {
+  const _AwayRow({required this.model, required this.code, required this.sending, required this.back});
+  final CompanionModel model;
+  final String code;
+  final bool sending, back;
+
+  static String stateWords(String state) => switch (state) {
+    'off' => t('Off. Turn it on to send this camera when you are away from home Wi-Fi.'),
+    'connecting' => t('Getting ready…'),
+    'watching' => t('Ready. Off home Wi-Fi, tap Send From Anywhere here.'),
+    'in use' => t('In use now.'),
+    'no internet' => t("SprigCast can't reach the internet. It keeps trying."),
+    'taken over' => t('Another SprigCast is listening for this phone.'),
+    'pair again' => t('This stopped working. Turn it off and on again here at home.'),
+    _ => '',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    if (code.isEmpty) return const SizedBox.shrink();
+    final home = model.link == Link.connected;
+    if (home && model.canAway) {
+      final a = model.away[code] ?? (on: false, state: 'off');
+      final words = stateWords(a.state);
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Section(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: const Key('awaySwitch'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => model.setAway(code, !a.on).catchError((_) {}),
+              child: Row(
+                children: [
+                  Icon(Icons.public_rounded, color: Canopy.camera, size: 26),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('Camera From Anywhere'),
+                          style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
+                        if (words.isNotEmpty)
+                          Text(
+                            words,
+                            key: const Key('awayState'),
+                            style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  CanopyToggle(value: a.on),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    if (home || sending) return const SizedBox.shrink();
+    return FutureBuilder<AwayRoom?>(
+      future: model.awayKeeper.room(code),
+      builder: (context, snap) {
+        final room = snap.data;
+        if (room == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Section(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  t("You're away from home Wi-Fi. Send this camera to SprigCast from anywhere."),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                CanopyButton.job(
+                  Canopy.save,
+                  key: const Key('awaySend'),
+                  label: t('Send From Anywhere'),
+                  icon: Icons.public_rounded,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => GuestScreen(
+                        room: room.room,
+                        pass: room.pass,
+                        leaf: room.leaf.isEmpty ? null : room.leaf,
+                        back: back,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
