@@ -125,7 +125,8 @@ builds 1 to 22 from 2026-12-06 on.
   #2049, #2080, #2094).
 - Streams: sound no longer drifts ahead of the picture, a link that caught up asks for a keyframe, and
   one-connection streams get a bigger send buffer (#2022, #2050, #2053).
-- Mac: no freeze when macOS asks for iCloud Drive access, and auto-pilot really changes the VideoToolbox
+- Mac: streams to YouTube, Kick and Facebook no longer stall after a few frames (#2140), no freeze when macOS
+  asks for iCloud Drive access, and auto-pilot really changes the VideoToolbox
   bitrate, and a busy bloom's Live preview costs far less on Retina screens (#2087, #2120,
   #2124, #2126, #2127).
 - Linux: no cut-off text in Paste a Link and short windows, with Sound beside the Vertical canvas (#2025, #2108,
