@@ -36,3 +36,14 @@ Add a **chat** source to a bloom (or better, to a sprig you reuse) to show chat 
 ## Gifts, follows and alerts
 
 SprigCast shows chat messages. For alerts, redeems and gifts, let a tool such as Streamer.bot handle them and call SprigCast's [API](https://sprigcast.slothbloom.com/api/streamerbot).
+
+## Follow floods
+
+Follow bots sometimes follow a channel by the dozen in a few seconds. SprigCast spots this on its own: when 15 follows come from one place within 30 seconds, the follows after that play no alerts, add nothing to follow goals and get no Chat Bot thank-you. The few that came before the flood was spotted still go through. A flood ends after 5 minutes with no more fast follows.
+
+For 3 minutes after a raid, a burst of follows never counts as a flood, because raiders often follow together.
+
+In **Auto Mod → Follow Floods** you can change the numbers and turn on two more steps for Twitch (both off unless you turn them on):
+
+- **Shield Mode while it lasts:** SprigCast turns Twitch's Shield Mode on when a flood starts and off again when it ends. It only turns it off if SprigCast turned it on.
+- **Remove the new accounts:** each flood account made in the last 30 days is blocked, which also takes it off your followers. Older accounts are left alone, since they're likely real viewers who followed at the same moment.
