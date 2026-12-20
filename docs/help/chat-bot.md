@@ -71,6 +71,12 @@ A bet can be a number, `all`, `half` or a percent like `25%`, between your Small
 
 Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**.
 
+## Sound commands, walk-ons and viewers' own commands
+
+- **Sound commands:** give a command **Also Does → Play a Sound** and pick the sound. `!airhorn` then plays it, with the command's own cooldowns.
+- **Only These Viewers:** list one or more names on a command, like `penny`, and only they can use it. When anyone else types `!penny`, nothing happens and there's no "Did you mean". Write `kick:penny` to allow that name on Kick only. Pair it with a sound for a viewer's own sound command.
+- **Walk-on sounds:** set a sound for a viewer, and it plays the first time they chat in each stream. You can set one for any platform, or one per platform (a sound set for their platform wins). It only plays while you're live.
+
 ## Levels and titles
 
 Turn on **Levels** and viewers earn XP beside their points, and level up in chat. XP comes from chatting (once a minute at most, so spamming doesn't help), from watching (each time Points pay out to the people who chatted lately), from playing points games and from plugin thank-yous like First Five and Roll Call. Each amount can be changed or set to 0.
