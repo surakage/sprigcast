@@ -1505,13 +1505,14 @@ def commands_for(platform: str, data: dict | None = None) -> list[str]:
     """{commands}: what viewers can type on a place: your commands that are on there, the points words, and the
     plugins' own (A to Z, no doubles)."""
     data = load() if data is None else data
-    words = {c["name"] for c in data["commands"] if c["enabled"] and platform in c["places"]}
+    words = {c["name"] for c in data["commands"] if c["enabled"] and platform in c["places"]
+             and not situational(c, platform)}
     points = data["points"]
     if points["enabled"] and platform in points["places"]:
         words |= {points["points_word"], points["top_word"]}
         words |= {w for w in chat_games.words(data["games"]) if w != "accept"}
     try:
-        words |= set(plugin_words())
+        words |= set(plugin_words()) - SITUATIONAL  # Chat Walkers' !accept and !royale only mean something mid-game
     except Exception:  # noqa: BLE001 (no window yet: yours only)
         pass
     return sorted(words)
@@ -1744,6 +1745,41 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
     return _answer(found, message, data, now, taken)
 
 
+RAFFLE_OPEN_WORDS = ("open", "start")
+RAFFLE_OPENED = "🎟️ A raffle is open! Type !{join} to enter."
+
+
+def _raffle_gate(command: dict, message, args: list[str], boss: bool) -> str | None:
+    """(Maple, 24/7 stream 2026-12-20) the raffle only while one is open: !join says nothing until a moderator's
+    "!raffle open" (which announces it), and !raffle with nobody in and none open says how to start one. None: go
+    on as usual."""
+    reply = words_for(command, message.platform)
+    if "{join}" in reply and not chat_extras.raffle_open():
+        return ""
+    if "{raffle}" not in reply or not boss:
+        return None
+    if args and str(args[0]).lower() in RAFFLE_OPEN_WORDS:
+        chat_extras.open_raffle()
+        join = next((c["name"] for c in load()["commands"] if c["enabled"] and "{join}" in words_for(
+            c, message.platform)), "join")
+        answer = RAFFLE_OPENED.replace("{join}", join)
+    elif not chat_extras.raffle_open() and not chat_extras.STREAM.entries:
+        answer = f"No raffle is open. Start one with !{command['name']} open."
+    else:
+        return None
+    say(answer, (message.platform,))
+    return answer
+
+
+SITUATIONAL = {"accept", "decline", "join", "royale", "skip"}  # only while a game runs, or moderators': not listed
+
+
+def situational(command: dict, platform: str = "twitch") -> bool:
+    """A command that only answers while something is running (the raffle's !join): left out of the lists viewers
+    see; the game says it when it starts."""
+    return "{join}" in words_for(command, platform)
+
+
 def _answer(found, message, data: dict, now: float, taken) -> str:
     """One command's answer to a line (its "!" word or a Says phrase), with every check a command has."""
     badges = set(getattr(message, "badges", ()) or ())
@@ -1757,6 +1793,9 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         return ""
     if not chat_extras.in_blooms(command.get("blooms") or []):
         return ""  # Works In: not in the bloom on air
+    raffle = _raffle_gate(command, message, args, boss)
+    if raffle is not None:
+        return raffle
     viewer = (command["name"], f"{message.platform}:{getattr(message, 'user_id', '') or message.user.lower()}")
     if not boss:
         if now - RUN.used.get(command["name"], -1e9) < command["cooldown_s"]:
