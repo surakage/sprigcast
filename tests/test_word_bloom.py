@@ -73,7 +73,7 @@ def test_the_first_finder_takes_the_row_and_waits():
     level = game.level
     word = next(w for w in level.rows if w != level.root)
     found = game.guess(word, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
-    assert found["leaves"] == len(word) and level.found[word]["name"] == "Fern"
+    assert found["leaves"] == wb.points(word) and level.found[word]["name"] == "Fern"
     assert game.guess(word, "kick:2", "Ivy", "kick", 3.0, SETTINGS) is None  # taken already
     assert game.guess(word, "twitch:1", "Fern", "twitch", 1.2, SETTINGS) is None  # not twice
     other = next(w for w in level.rows if w not in level.found and w != level.root)
@@ -87,15 +87,15 @@ def test_a_tie_from_slower_chat_shares_the_find():
     word = game.level.rows[0]
     game.guess(word, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
     tie = game.guess(word, "youtube:2", "Moss", "youtube", 2.0, SETTINGS)  # YouTube's chat came a second later
-    assert tie["tie"] and tie["leaves"] == len(word)
-    assert game.level.found[word]["also"] == ["youtube:2"] and game.level.earned() == len(word)
-    assert game.level.scores["youtube:2"]["leaves"] == len(word)
+    assert tie["tie"] and tie["leaves"] == wb.points(word)
+    assert game.level.found[word]["also"] == ["youtube:2"] and game.level.earned() == wb.points(word)
+    assert game.level.scores["youtube:2"]["leaves"] == wb.points(word)
 
 
 def test_the_bloom_word_gives_double():
     game = _game()
     found = game.guess(game.level.root, "youtube:9", "Moss", "youtube", 1.0, SETTINGS)
-    assert found["bloom"] and found["leaves"] == 2 * len(game.level.root)
+    assert found["bloom"] and found["leaves"] == 2 * wb.points(game.level.root)
 
 
 def test_the_hidden_petal_opens_halfway():
@@ -427,9 +427,9 @@ def test_the_golden_word_gives_triple_and_counts_toward_the_goal():
     level = game.level
     assert level.golden in level.rows and len(level.golden) != len(level.root)
     plain = sum(wb.Level.leaves_of(w, level.root) for w in level.rows)
-    assert level.total() == plain + 2 * len(level.golden)
+    assert level.total() == plain + 2 * wb.points(level.golden)
     found = game.guess(level.golden, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
-    assert found["golden"] and found["leaves"] == 3 * len(level.golden) and level.earned() == found["leaves"]
+    assert found["golden"] and found["leaves"] == 3 * wb.points(level.golden) and level.earned() == found["leaves"]
     off = wb.Game(random.Random(3))
     assert off.start(0.0, {**SETTINGS, "golden_word": False}, 1).golden == ""
 
@@ -438,12 +438,12 @@ def test_finds_in_the_last_seconds_give_double():
     game = wb.Game(random.Random(3))
     level = game.start(100.0, {**SETTINGS, "level_s": 120, "golden_word": False}, 1)
     a, b, c = level.rows[:3]
-    assert game.guess(a, "twitch:1", "Fern", "twitch", 199.0, SETTINGS)["leaves"] == len(a)
+    assert game.guess(a, "twitch:1", "Fern", "twitch", 199.0, SETTINGS)["leaves"] == wb.points(a)
     found = game.guess(b, "twitch:2", "Moss", "twitch", 201.0, SETTINGS)
-    assert found["rush"] and found["leaves"] == 2 * len(b)
+    assert found["rush"] and found["leaves"] == 2 * wb.points(b)
     tie = game.guess(b, "kick:3", "Bud", "kick", 201.5, SETTINGS)
     assert tie["leaves"] == found["leaves"]
-    assert game.guess(c, "kick:4", "Ivy", "kick", 205.0, {**SETTINGS, "rush": False})["leaves"] == len(c)
+    assert game.guess(c, "kick:4", "Ivy", "kick", 205.0, {**SETTINGS, "rush": False})["leaves"] == wb.points(c)
     short = wb.Game(random.Random(3))
     quick = short.start(0.0, {**SETTINGS, "level_s": 30}, 1)
     assert not quick.rush(15.0)  # a level this short has no last-seconds double
@@ -493,8 +493,8 @@ def test_the_third_find_in_a_level_puts_a_viewer_on_a_roll():
     finds = [game.guess(w, "twitch:1", "Fern", "twitch", 1.0 + i, quick) for i, w in enumerate(level.rows[:4])]
     assert [f["streak"] for f in finds] == [0, 0, wb.STREAK_BONUS, 0]
     row = level.scores["twitch:1"]
-    assert row["roll"] and row["leaves"] == sum(len(w) for w in level.rows[:4]) + wb.STREAK_BONUS
-    assert level.earned() == sum(len(w) for w in level.rows[:4])  # the goal counts the words only
+    assert row["roll"] and row["leaves"] == sum(wb.points(w) for w in level.rows[:4]) + wb.STREAK_BONUS
+    assert level.earned() == sum(wb.points(w) for w in level.rows[:4])  # the goal counts the words only
 
 
 def test_every_tenth_level_is_a_boss_level_and_stars_never_skip_it():
@@ -811,3 +811,38 @@ def test_the_pass_bonus_is_given_as_leaves(plugin):
         plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 1.0 + i, settings)
     plugin.tick(settings, 60.0)
     assert plugin.given[-1] == ("twitch:1", 2 * len(level.rows)) and "+2 Leaves for each word" in plugin.said[-1]
+
+
+def test_a_word_gives_leaves_by_how_hard_it_is():
+    easy, every = wb.words()
+    common = next(w for w in sorted(easy) if len(w) == 4)
+    rare = next(w for w in sorted(every - easy) if len(w) == 4)
+    assert wb.points(common) == 4 and wb.points(rare) == 4 + wb.RARE_LEAVES
+    lengths = [wb.points(next(w for w in sorted(easy) if len(w) == n)) for n in range(3, 9)]
+    assert lengths == [3, 4, 6, 8, 11, 14] and lengths == sorted(lengths)
+    root = next(w for w in sorted(easy) if len(w) == 6)
+    assert wb.points(root, root) == 16 and wb.Level.leaves_of(root, root) == 16
+
+
+def test_chat_hears_who_found_each_word_and_what_it_gave(plugin, monkeypatch):
+    settings = {**plugin.WordBloomSource.defaults, "golden_word": False}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    a, b = [w for w in level.rows if w != level.root][:2]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(a, at=2.0), _line(b, "kick", "Ivy", "2", at=2.5),
+                                                  _line("not a guess at all", "kick", "Ivy", "2", at=2.6)])
+    plugin.said.clear()
+    plugin.read_chat(settings, 3.0)
+    assert plugin.said == [f"✓ Fern found {a.upper()} +{wb.points(a)} · Ivy found {b.upper()} +{wb.points(b)}"]
+    assert plugin.given == [("twitch:1", wb.points(a)), ("kick:2", wb.points(b))]
+    shown = dict((row[0], row[6]) for row in plugin.view(3.0)["rows"])
+    assert shown[level.root] == wb.points(level.root, level.root)  # each empty row shows what it's worth
+    quiet = {**settings, "say_finds": False}
+    c = next(w for w in level.rows if w not in (a, b, level.root))
+    feed.version, feed.snapshot = 3, lambda: (3, [_line(c, "youtube", "Moss", "3", at=10.0)])
+    plugin.said.clear()
+    plugin.read_chat(quiet, 10.0)
+    assert not plugin.said and c in level.found
