@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 24, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 25, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critter Catch no longer piles up copies of its rewards in memory, and its first sound no longer holds the window."}
+          "new": "A Jar thrown just before time's up plays out first; one a moment too late is told so in chat and throws nothing."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -104,6 +104,8 @@ MISSED = "{critter} broke out of {name}'s {jar}!"
 FLED = "{critter} broke out of {name}'s {jar} and scurried off into the woods."
 LEFT = "{critter} wandered off. Watch for the next visitor!"
 NONE_HERE = "{name}, no critter is wandering about right now. Watch the stream!"
+TOO_LATE = "{name}, too late: {critter} already wandered off, so no Jar was thrown. Watch for the next visitor!"
+TOO_LATE_S = 10.0  # a !catch this soon after a critter left is told it was too late (it may have been typed in time)
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
 HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
 CAUGHT_AGAIN = "{name} caught {critter} again with a {jar}! It's already in their Field Journal ({count} of {total})."
@@ -409,18 +411,26 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
 
 def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
           rng: random.Random | None = None) -> str:
-    """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "already", "cooldown")."""
+    """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
+    "cooldown")."""
     rng = rng or random
     visit = STATE.visit
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
         _say(settings, text, key.partition(":")[0] or "twitch")
 
+    if visit is not None and (visit.status == "wild" and now >= visit.ends or visit.status == "left"
+                              and visit.ended is not None and now - visit.ended < TOO_LATE_S):
+        # (user 2026-12-19 "also if its thrown after the message or right as the message is sent") time's up: no
+        # Jar is thrown and none plays, and the thrower is told it was too late (one already thrown plays out
+        # first, then it runs)
+        if visit.status == "wild" and not throw_playing(now):
+            end(settings, now)
+        if not paid:  # a paid Jar is refunded with the same reason (heard)
+            say(community.words(TOO_LATE, name=name, critter=visit.critter.name))
+        return "too late"
     if visit is None or visit.status != "wild":
         if not paid:
             say(community.words(NONE_HERE, name=name))
-        return "none"
-    if now >= visit.ends:
-        end(settings, now)
         return "none"
     critter = visit.critter
     if key in visit.keys:
@@ -497,6 +507,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     own[jar].settle(event.ref, thrown)
     if not thrown:
         reason = {"already": "you caught it already",
+                  "too late": f"too late, {STATE.visit.critter.name if STATE.visit else 'it'} already wandered off",
                   "have it": f"{STATE.visit.critter.name if STATE.visit else 'it'} is already in your Field Journal"
                   }.get(result, "no critter is here right now")
         _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
@@ -606,8 +617,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
     live(output_since("stream") is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
     visit = STATE.visit
-    if visit is not None and visit.status == "wild" and now >= visit.ends:
-        end(settings, now)
+    if visit is not None and visit.status == "wild" and now >= visit.ends and not throw_playing(now):
+        end(settings, now)  # (user 2026-12-19) a Jar thrown just before time's up plays out before it runs off
     elif ((visit is None or visit.status != "wild") and STATE.live and not STATE.paused
           and STATE.next_at is not None and now >= STATE.next_at):
         spawn(settings, now)
@@ -803,6 +814,12 @@ def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: fl
         return
     last = max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now)
     STATE.moves = (STATE.moves + [(kind, max(now, last), jar, result, keeper, flung)])[-12:]
+
+
+def throw_playing(now: float) -> bool:
+    """A Jar thrown is still playing (or waiting its turn) on the stage. Time's up waits for it: !catch just before
+    the end showed the critter running off in chat while the Jar still fell, then it ran (user 2026-12-19)."""
+    return any(m[0] == "throw" and m[1] + _move_length(m[0], m[3]) > now for m in STATE.moves)
 
 
 def moving(now: float | None = None) -> tuple:
