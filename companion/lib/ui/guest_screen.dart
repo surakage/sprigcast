@@ -12,7 +12,15 @@ import 'theme.dart';
 import '../i18n.dart';
 
 class GuestScreen extends StatefulWidget {
-  const GuestScreen({super.key, this.room, this.makeCall, this.camera = true});
+  const GuestScreen({super.key, this.room, this.makeCall, this.camera = true, this.pass, this.leaf, this.back = false});
+
+  /// Camera From Anywhere (lib/guest/away.dart): this phone's own room and pass, sending to its leaf [leaf].
+  final String? pass;
+  final String? leaf;
+
+  /// Away: start on the camera the Camera tab used.
+  final bool back;
+  bool get away => pass != null;
 
   /// A room already known (a link the app was opened with); null asks for the link.
   final String? room;
@@ -51,7 +59,8 @@ class _GuestScreenState extends State<GuestScreen> {
   }
 
   Future<void> _open(String room) async {
-    final c = widget.makeCall?.call(room) ?? GuestCall(room);
+    final c = widget.makeCall?.call(room) ?? GuestCall(room, pass: widget.pass);
+    if (widget.away) c.back = widget.back;
     c.addListener(_changed);
     setState(() {
       call = c;
@@ -120,7 +129,7 @@ class _GuestScreenState extends State<GuestScreen> {
         backgroundColor: Canopy.chrome,
         foregroundColor: Canopy.bright,
         title: Text(
-          t('Join As A Guest'),
+          widget.away ? t('Send From Anywhere') : t('Join As A Guest'),
           style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
         ),
       ),
@@ -234,7 +243,7 @@ class _GuestScreenState extends State<GuestScreen> {
                       padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(color: Canopy.live, borderRadius: BorderRadius.circular(999)),
                       child: Text(
-                        t('ON WITH THE STREAMER'),
+                        widget.away ? t('IN SPRIGCAST') : t('ON WITH THE STREAMER'),
                         style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
                       ),
                     ),
@@ -270,7 +279,7 @@ class _GuestScreenState extends State<GuestScreen> {
         ],
       ),
       SizedBox(height: 12),
-      if (!joined) ...[
+      if (!joined && !widget.away) ...[
         TextField(
           key: const Key('guestName'),
           controller: name,
@@ -297,17 +306,24 @@ class _GuestScreenState extends State<GuestScreen> {
       ],
       SizedBox(height: 12),
       if (joined)
-        CanopyButton.job(Canopy.remove, label: t('Leave'), big: true, onTap: c.leave)
+        CanopyButton.job(Canopy.remove, label: widget.away ? t('Stop') : t('Leave'), big: true, onTap: c.leave)
       else
         CanopyButton.job(
           Canopy.save,
-          label: c.state == GuestState.idle ? t('Join') : t('Join Again'),
+          label: widget.away
+              ? (c.state == GuestState.idle ? t('Send Camera') : t('Send Again'))
+              : (c.state == GuestState.idle ? t('Join') : t('Join Again')),
           big: true,
-          onTap: c.state == GuestState.starting ? null : () => c.join(name.text),
+          onTap: c.state == GuestState.starting ? null : () => c.join(widget.away ? (widget.leaf ?? '') : name.text),
         ),
       SizedBox(height: 10),
       Text(
-        t('One guest per link. The streamer sees and hears you; you watch their stream to see them.'),
+        widget.away
+            ? t(
+                'Your camera goes straight to {0} in SprigCast, with no Wi-Fi needed. Some mobile networks block direct calls: if it won\'t connect, try your hotspot or another network.',
+                [widget.leaf ?? t('your Phone Camera leaf')],
+              )
+            : t('One guest per link. The streamer sees and hears you; you watch their stream to see them.'),
         textAlign: TextAlign.center,
         style: TextStyle(color: Canopy.muted, fontSize: 13.5),
       ),

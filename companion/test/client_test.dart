@@ -181,6 +181,7 @@ void main() {
       'phone.health',
       'phone.usb',
       'phone.tally',
+      'phone.away',
     ]);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);
