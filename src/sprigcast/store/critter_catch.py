@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 25, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 26, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A Jar thrown just before time's up plays out first; one a moment too late is told so in chat and throws nothing."}
+          "new": "Chat says caught or broke out only once the Basket's animation has played out on stream."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -304,6 +304,7 @@ class State:
     call: tuple = ()  # the newest call: (count, sound) — each leaf plays a new one once
     look: str = "critter"  # "critter" (Just the Critter) or "card" (Name and Timer): how long a walk-in takes
     next_call: float | None = None  # when the waiting critter calls out again
+    later: list = field(default_factory=list)  # chat lines held until their throw has played: (at, text, place)
 
 
 JOURNAL = community.board("critter-catch.json",
@@ -314,6 +315,23 @@ KICK_REWARDS: dict = {}  # jar -> its Kick reward (community.KickReward, Root PR
 _OPEN: dict[str, bool] = {}  # jar -> shown to viewers, as last told to Twitch
 _SETTINGS: dict[str, Any] = {}
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
+
+
+def _say_later(settings: dict[str, Any], at: float, text: str, place: str = "twitch") -> None:
+    """A throw's result, said once its Basket has played out on stream (user 2026-12-20 "chat said i caught before
+    animation ended"): viewers watch the stream a few seconds behind chat, so it's said at the end, never before."""
+    if settings.get("chat_replies", True):
+        STATE.later.append((at, text, place))
+
+
+def say_due(settings: dict[str, Any], now: float) -> None:
+    """The held lines whose throw has played out, in the order they were held."""
+    due = [line for line in STATE.later if line[0] <= now]
+    if not due:
+        return
+    STATE.later = [line for line in STATE.later if line[0] > now]
+    for _, text, place in due:
+        _say(settings, text, place)
 
 
 def _say(settings: dict[str, Any], text: str, place: str = "twitch") -> None:
@@ -415,8 +433,13 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     "cooldown")."""
     rng = rng or random
     visit = STATE.visit
+    place = key.partition(":")[0] or "twitch"
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
-        _say(settings, text, key.partition(":")[0] or "twitch")
+        _say(settings, text, place)
+
+    def said_after(start: float, result: str, *texts: str) -> None:  # once that throw has played out
+        for text in texts:
+            _say_later(settings, start + _move_length("throw", result), text, place)
 
     if visit is not None and (visit.status == "wild" and now >= visit.ends or visit.status == "left"
                               and visit.ended is not None and now - visit.ended < TOO_LATE_S):
@@ -458,11 +481,11 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         visit.keys.add(key)
         visit.line, visit.line_until = f"{name} caught it!", now + RESULT_S
         said = CAUGHT_AGAIN if have else GLIMMER_CAUGHT if visit.glimmer else CAUGHT
-        say(community.words(said, count=count, total=len(village()), **words))
+        lines = [community.words(said, count=count, total=len(village()), **words)]
         if not have and not visit.entry_said and settings.get("journal_entry", True):  # new to their journal
             visit.entry_said = True
-            say(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
-        _queue("throw", jar, "caught", name, now=now)
+            lines.append(community.words(ENTRY, number=critter.number, critter=critter.name, entry=critter.entry))
+        said_after(_queue("throw", jar, "caught", name, now=now), "caught", *lines)
         from sprigcast import chat_bot  # (user 2026-12-17) a catch also earns Chat Bot points, when Points are on
 
         chat_bot.reward(key, settings.get("chat_points", 25), name, "Critter Catch")
@@ -472,14 +495,14 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         return "caught"
     if rng.randrange(100) < FLEE[critter.rarity]:
         visit.line = f"It broke out of {name}'s {jar_name}!"
-        _queue("throw", jar, "fled", name, now=now)
+        start = _queue("throw", jar, "fled", name, now=now)
         end(settings, now, "fled")
-        say(community.words(FLED, **words))
+        said_after(start, "fled", community.words(FLED, **words))
         return "fled"
     visit.line, visit.line_until = f"It broke out of {name}'s {jar_name}!", now + RESULT_S
-    _queue("throw", jar, "missed", name, now=now)
+    start = _queue("throw", jar, "missed", name, now=now)
     if settings.get("say_misses", False):
-        say(community.words(MISSED, **words))
+        said_after(start, "missed", community.words(MISSED, **words))
     return "missed"
 
 
@@ -616,6 +639,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
     live(output_since("stream") is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
+    say_due(settings, now)
     visit = STATE.visit
     if visit is not None and visit.status == "wild" and now >= visit.ends and not throw_playing(now):
         end(settings, now)  # (user 2026-12-19) a Jar thrown just before time's up plays out before it runs off
@@ -804,16 +828,18 @@ def _move_length(kind: str, result: str = "") -> float:
     return PRE_S + OUT_S + (HOPS * HOP_S + 0.2 if result == "fled" else 0.0)
 
 
-def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: float | None = None) -> None:
-    """A move to play: a walk-in plays now; throws and the walk-off wait for the move before them. A throw that
-    breaks out picks here whether the Basket cracks or is thrown aside, so every leaf shows the same."""
+def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: float | None = None) -> float:
+    """A move to play, and when it starts: a walk-in plays now; throws and the walk-off wait for the move before
+    them. A throw that breaks out picks here whether the Basket cracks or is thrown aside, so every leaf shows the
+    same."""
     now = time.monotonic() if now is None else now  # the caller's clock, so moves and visits keep one time
     flung = kind == "throw" and result != "caught" and random.random() < 0.5
     if kind == "spawn":
         STATE.moves = [(kind, now, jar, result, keeper, flung)]
-        return
-    last = max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now)
-    STATE.moves = (STATE.moves + [(kind, max(now, last), jar, result, keeper, flung)])[-12:]
+        return now
+    start = max(now, max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now))
+    STATE.moves = (STATE.moves + [(kind, start, jar, result, keeper, flung)])[-12:]
+    return start
 
 
 def throw_playing(now: float) -> bool:
