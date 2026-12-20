@@ -36,6 +36,11 @@ def fake(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyaudiowpatch", mod)
     monkeypatch.setattr(PortAudio, "_pa", None)
     monkeypatch.setattr(sys, "platform", "win32")  # WASAPI's devices (Linux's PulseAudio: test_linux_sound)
+    # ASIO asks the engine library for its drivers; under a faked "win32" that would cache "no library" for the
+    # whole run (sprigcore._media_lib), and later engine media tests in the same pytest run would fail.
+    from sprigcast.audio import asio
+
+    monkeypatch.setattr(asio, "_drivers", list)
     return mod
 
 
