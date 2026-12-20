@@ -69,7 +69,9 @@ def cc(tmp_path, monkeypatch):
     assert "critter_catch" not in known_kinds()
 
 
-def said(cc):
+def said(cc, now=float("inf")):
+    """What chat was told by now: a throw's result is held until its Basket has played out (say_due)."""
+    cc.say_due(cc._SETTINGS, now)
     return [c[1][1] for c in cc.calls if c[0] == "send_chat"]
 
 
@@ -544,3 +546,44 @@ def test_a_catch_right_as_or_after_it_wanders_off_is_told_too_late_and_throws_no
     cc.calls.clear()
     assert cc.throw(s, "twitch:3", "Ivy", "jar", visit.ends + cc.TOO_LATE_S + 1, paid=False) == "none"
     assert said(cc)[0].startswith("Ivy, no critter is wandering about")
+
+
+def test_chat_says_caught_only_once_the_basket_has_played_out(cc):
+    """(user 2026-12-20 "chat message shows before animation start .. chat said i caught before animation ended")"""
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
+    done = 1.0 + cc._move_length("throw", "caught")
+    assert said(cc, 1.0) == [] and said(cc, done - 0.1) == []  # the Basket still falls, rocks and settles
+    cc.tick(s, done)
+    assert said(cc, done)[0] == "Fern caught Moplet with a Basket! Field Journal: 1 of 151."
+    assert said(cc, done)[1].startswith("Field Journal #001 Moplet: ")
+
+
+def test_a_second_throw_is_said_after_its_own_turn_on_stage(cc):
+    """Jars play one after another, so the second Keeper's result waits for both."""
+    s = cc._SETTINGS
+    s["first_catch_only"] = False
+    s["say_misses"] = True
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.99])) == "missed"
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 1.5, paid=False, rng=Rolls([0.0])) == "caught"
+    first = 1.0 + cc._move_length("throw", "missed")
+    second = first + cc._move_length("throw", "caught")
+    assert len(said(cc, first)) == 1 and "Fern" in said(cc, first)[0]
+    assert len(said(cc, second - 0.1)) == 1
+    assert said(cc, second)[1].startswith("Pal caught Moplet")
+
+
+def test_a_jar_that_breaks_out_and_scares_it_off_is_said_after_it_plays(cc):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.99], flee=0)) == "fled"
+    assert said(cc, 1.5) == []
+    assert said(cc, 1.0 + cc._move_length("throw", "fled"))[-1].endswith("scurried off into the woods.")
