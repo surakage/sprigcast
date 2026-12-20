@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from types import SimpleNamespace
 
@@ -249,6 +250,44 @@ def test_the_view_cuts_between_seeds_and_ends_on_the_finish():
     seen = {sr.direct(race, t, course) for t in range(3, int(len(race["frames"]) / st.FPS))}
     assert len({cam for cam, _seed in seen}) >= 3 and len({seed for _cam, seed in seen}) >= 3
     assert len(sr.cameras(course)) == sr.CLOSE_CAMS + 1 and course.hidden(sum(course.burrows[0]) / 2)
+
+
+def test_ten_maps_each_with_pits_and_spinners_and_a_track_that_never_touches_itself():
+    import numpy as np
+
+    from sprigcast import seed_tracks as st
+
+    assert len(st.MAPS) == 10 and len({m["id"] for m in st.MAPS}) == 10
+    for spec in st.MAPS:
+        course = st.track(spec["id"])
+        assert course.pits and course.spinners and course.long > 450, spec["id"]
+        if course.burrows:  # a burrow passes under the track on purpose
+            continue
+        at, half, along = course.xyz[::6][:, [0, 2]], course.half[::6], course.cum[::6]
+        apart = np.hypot(at[:, None, 0] - at[None, :, 0], at[:, None, 1] - at[None, :, 1]) - half[:, None] - half[None, :]
+        assert np.where(np.abs(along[:, None] - along[None, :]) > 45, apart, 99).min() > 2.0, spec["id"]
+
+
+def test_a_pit_drops_a_seed_back_and_it_still_gets_home():
+    from sprigcast import seed_tracks as st
+
+    spec = dict(st.MAP_BY_ID["clover"], id="pit-test", on=((0.3, 0.0, "pit"),), lifts=(), wides=None)
+    race = st.run(st.Track(spec), 6, random.Random(2))
+    sank = race["frames"][:, :, 2].min(axis=0) < -1.0
+    assert sank.any() and len(race["home"]) == 6  # some fell in, and everyone finished all the same
+
+
+def test_the_follow_camera_rides_behind_a_seed_and_stays_above_ground():
+    from sprigcast import seed_tracks as st
+    from sprigcast.store import seed_race as sr
+
+    course = st.track("tumble")
+    eye, look = sr.follow(course, 0.4, 1.0)
+    seed = course.point(0.4, 1.0)
+    assert eye[1] > seed[1] + 5 and 10 < math.dist(eye[::2], seed[::2]) < 30
+    whirl = st.track("whirl")
+    assert sr.follow(whirl, sum(whirl.burrows[0]) / 2, 0.0) is None  # no riding through the burrow
+    assert sr.SeedRaceSource.defaults["camera"] == "follow"
 
 
 def test_seed_race_round(monkeypatch, quiet):

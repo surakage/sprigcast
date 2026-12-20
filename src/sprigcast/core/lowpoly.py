@@ -3,6 +3,7 @@
 No graphics card and no extra library: shapes are lists of corners and faces (numpy), lit by one sun, sorted far to
 near and filled as polygons. It is meant for a scene drawn ONCE and kept as a picture (a hill, a pond: a thousand
 faces take a few tens of milliseconds), with the few moving things drawn over it each frame from `Camera.project`.
+For a camera that moves, `Baked` keeps the scenes ready and draws only what is near and in view each frame.
 
     scene = Scene()
     scene.add(*box((0, 1, 0), (2, 2, 2)), color=(200, 120, 80))
@@ -127,6 +128,83 @@ class Scene:
             p.setPen(QPen(color, 0.7))  # hides the hairline seams between neighbours
             quad = points[i]
             p.drawPolygon(QPolygonF([QPointF(float(x), float(y)) for x, y in quad]))
+
+
+class Baked:
+    """Several scenes made ready to be drawn again and again from a camera that moves (a view that follows
+    something). Everything is sorted together, far to near; each scene's `lean` (world units) pushes its faces back
+    (+) or forward (-) in that order, so a road lying on the ground is drawn after the ground under it. Only what
+    is within `reach` of the camera and inside its view is drawn, so a frame costs a few hundred faces, not all."""
+
+    def __init__(self, scenes: Sequence[tuple[Scene, float]]):
+        verts, faces, colors, lean, ambient, count = [], [], [], [], [], 0
+        self.sun = scenes[0][0].sun
+        self.fog = scenes[0][0].fog
+        for scene, push in scenes:
+            if not scene._faces:
+                continue
+            own = np.concatenate(scene._verts)
+            f = np.concatenate(scene._faces)
+            verts.append(own)
+            faces.append(f + count)
+            colors.append(np.concatenate(scene._colors))
+            lean.append(np.full(len(f), push))
+            ambient.append(np.full(len(f), scene.ambient))
+            count += len(own)
+        self.verts = np.concatenate(verts)
+        self.faces = np.concatenate(faces)
+        self.colors = np.concatenate(colors)
+        self.lean = np.concatenate(lean)
+        self.ambient = np.concatenate(ambient)
+        corners = self.verts[self.faces]
+        normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        length = np.linalg.norm(normal, axis=1)
+        self.normal = normal / np.where(length > 0, length, 1.0)[:, None]
+        self.centre = corners.mean(axis=1)
+        self.size = np.linalg.norm(corners - self.centre[:, None, :], axis=2).max(axis=1)
+
+    def draw(self, p, camera: Camera, reach: float, rect: Rect, seams: bool = True) -> int:
+        """Draw what the camera sees within `reach`; gives how many faces that was. `seams` hides the hairlines
+        between neighbours (not needed when the painter isn't smoothing edges)."""
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QColor, QPen, QPolygonF
+
+        rel = self.centre - camera.eye
+        ahead = rel @ camera.forward
+        near = np.flatnonzero((ahead > -self.size) & (ahead < reach))
+        faces = self.faces[near]
+        used, back = np.unique(faces, return_inverse=True)
+        xy, z = camera.project(self.verts[used])
+        back = back.reshape(faces.shape)
+        points, deep = xy[back], z[back]
+        x0, y0, w, h = rect
+        wide = points[:, :, 0].max(axis=1) - points[:, :, 0].min(axis=1)
+        tall = points[:, :, 1].max(axis=1) - points[:, :, 1].min(axis=1)
+        seen = ((deep.min(axis=1) > 0.4) & (points[:, :, 0].max(axis=1) > x0) & (points[:, :, 0].min(axis=1) < x0 + w)
+                & (points[:, :, 1].max(axis=1) > y0) & (points[:, :, 1].min(axis=1) < y0 + h)
+                & (wide + tall > 8.0))  # specks are left out
+        near, points, deep = near[seen], points[seen], deep[seen].mean(axis=1)
+        normal = self.normal[near]
+        facing = np.einsum("ij,ij->i", normal, -rel[near])
+        lit = np.clip(np.where(facing < 0, -1.0, 1.0) * (normal @ self.sun), 0.0, 1.0)
+        ambient = self.ambient[near]
+        shade = np.clip(self.colors[near] * (ambient + (1 - ambient) * lit)[:, None], 0, 255)
+        if self.fog is not None:
+            fog_color = np.asarray(self.fog[0], dtype=np.float64)
+            mix = np.clip((deep - reach * 0.45) / (reach * 0.55), 0.0, 1.0)[:, None]
+            shade = shade * (1 - mix) + fog_color * mix
+        shade = shade.astype(np.int64).tolist()
+        points = points.tolist()
+        if not seams:
+            p.setPen(QPen(QColor(0, 0, 0, 0), 0))
+        for i in np.argsort(-(deep + self.lean[near])).tolist():
+            r, g, b = shade[i]
+            color = QColor(r, g, b)
+            p.setBrush(color)
+            if seams:
+                p.setPen(QPen(color, 0.7))
+            p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in points[i]]))
+        return len(points)
 
 
 # Shapes: each gives (corners, faces) for Scene.add ---------------------------------------------------------------

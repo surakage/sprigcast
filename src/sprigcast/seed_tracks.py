@@ -22,15 +22,16 @@ STEPS_PER_FRAME = 2  # the rolling is worked out 48 times a second
 PUSH, PULL, DRAG = 2.4, 26.0, 0.5  # a steady push, how hard the slope pulls, how the air holds back
 BANK, SWING = 0.9, 0.55  # the track's dish brings seeds back to the middle; bends throw them outward
 BOUNCE = 0.7
-MOST_S = 180.0  # a race of length 1 is stopped here; longer races get as much more
+MOST_S = 240.0  # a race of length 1 is stopped here; longer races get as much more
 RUN_UP, RUN_OFF = 14.0, 16.0  # level track behind the start line and past the finish
-GROW = 1.2  # a map's line is laid out on a plan 72 across and 110 deep; the hill it is built on is this much bigger
+GROW = 1.5  # a map's line is laid out on a plan 72 across and 110 deep; the hill it is built on is this much bigger
 KNOCKOUT_GATES = (0.3, 0.52, 0.74)
 KNOCKOUT_SHARE = 0.2
 MODES = ("race", "knockout", "grand_prix")
 
 # Each map: where it is, its look, its line (x across, z away: far and high first) and what stands on it:
-# (how far down 0-1, side -1..1, "peg" | "bumper" | "boost" | "mud").
+# (how far down 0-1, side -1..1, "peg" | "bumper" | "boost" | "mud" | "ramp" | "wall" | "slider" | "pins" |
+# "bounce" | "gate" | "pit" | "spinner").
 MAPS: tuple[dict[str, Any], ...] = (
     {"id": "tumble", "name": "Tumble Ridge", "theme": "meadow", "wide": 10.0, "drop": 30.0,
      "line": ((-30, 52), (-6, 54), (20, 50), (34, 40), (30, 28), (10, 26), (-12, 30), (-30, 24), (-36, 10),
@@ -41,7 +42,9 @@ MAPS: tuple[dict[str, Any], ...] = (
               (0.62, 11), (0.66, 10.5), (0.8, 3.5), (0.88, 3.2), (1.0, 0)),
      "wides": ((0.0, 10), (0.4, 10), (0.44, 15), (0.52, 15), (0.56, 10), (0.7, 10), (0.74, 6.6), (0.79, 6.6),
                (0.83, 11), (1.0, 11)),
-     "on": ((0.1, 0.0, "boost"), (0.2, 0.0, "ramp"), (0.275, 1.0, "peg"), (0.275, -1.0, "peg"), (0.345, 0.0, "ramp"),
+     "on": ((0.15, 0.6, "pit"), (0.4, 0.0, "spinner"), (0.585, -0.6, "pit"), (0.76, 0.0, "spinner"),
+            (0.8, 0.7, "pit"),
+            (0.1, 0.0, "boost"), (0.2, 0.0, "ramp"), (0.275, 1.0, "peg"), (0.275, -1.0, "peg"), (0.345, 0.0, "ramp"),
             (0.44, 0.0, "wall"), (0.47, 0.62, "peg"), (0.5, -0.62, "bumper"), (0.535, 0.0, "slider"),
             (0.645, 0.0, "ramp"), (0.7, 0.4, "boost"), (0.845, 0.0, "slider"), (0.875, 0.0, "slider"),
             (0.92, 0.5, "mud"), (0.92, -0.5, "boost"), (0.96, 0.0, "peg"))},
@@ -54,7 +57,9 @@ MAPS: tuple[dict[str, Any], ...] = (
               (0.85, 3), (1.0, 0)),
      "wides": ((0.0, 10), (0.44, 10), (0.48, 15.5), (0.58, 15.5), (0.62, 10), (1.0, 10)),
      "lifts": ((0.31, 0.42),),
-     "on": ((0.08, 0.0, "boost"), (0.15, 1.0, "peg"), (0.15, -1.0, "peg"), (0.26, 0.0, "gate"), (0.49, 0.0, "pins"),
+     "on": ((0.2, 0.6, "pit"), (0.45, 0.0, "spinner"), (0.58, -0.6, "pit"), (0.62, 0.6, "pit"),
+            (0.87, 0.0, "spinner"),
+            (0.08, 0.0, "boost"), (0.15, 1.0, "peg"), (0.15, -1.0, "peg"), (0.26, 0.0, "gate"), (0.49, 0.0, "pins"),
             (0.66, 0.0, "slider"), (0.73, 0.0, "ramp"), (0.8, 1.0, "bumper"), (0.84, -1.0, "bumper"),
             (0.9, 0.0, "boost"), (0.95, 0.0, "slider"))},
     {"id": "switchback", "name": "Dusty Switchbacks", "theme": "canyon", "wide": 9.5, "drop": 30.0,
@@ -65,7 +70,9 @@ MAPS: tuple[dict[str, Any], ...] = (
      "high": ((0.0, 30), (0.12, 27.5), (0.18, 23), (0.3, 21.5), (0.36, 17), (0.48, 15.5), (0.54, 11), (0.66, 9.5),
               (0.72, 5.5), (0.86, 3), (1.0, 0)),
      "wides": ((0.0, 9.5), (0.84, 9.5), (0.88, 6.4), (0.93, 6.4), (0.96, 10), (1.0, 10)),
-     "on": ((0.06, 0.0, "boost"), (0.1, 0.5, "bounce"), (0.24, 0.0, "slider"), (0.33, -0.5, "bounce"),
+     "on": ((0.16, 0.0, "spinner"), (0.2, -0.6, "pit"), (0.38, 0.6, "pit"), (0.51, 0.0, "spinner"),
+            (0.7, -0.6, "pit"), (0.84, 0.6, "pit"),
+            (0.06, 0.0, "boost"), (0.1, 0.5, "bounce"), (0.24, 0.0, "slider"), (0.33, -0.5, "bounce"),
             (0.42, 1.0, "peg"), (0.42, -1.0, "peg"), (0.45, 0.0, "peg"), (0.57, 0.5, "bounce"), (0.63, 0.0, "wall"),
             (0.76, 0.0, "ramp"), (0.81, 0.0, "slider"), (0.97, 0.0, "boost"))},
     {"id": "frost", "name": "Frost Drop", "theme": "snow", "wide": 10.5, "drop": 38.0,
@@ -78,7 +85,9 @@ MAPS: tuple[dict[str, Any], ...] = (
      "wides": ((0.0, 10.5), (0.287, 10.5), (0.338, 18), (0.423, 16), (0.491, 6.6), (0.533, 6.6), (0.576, 10.5),
                (1.0, 10.5)),
      "lifts": ((0.55, 0.644),),
-     "on": ((0.03, 0.0, "boost"), (0.075, 0.0, "slider"), (0.12, 1.0, "peg"), (0.177, 0.0, "boost"),
+     "on": ((0.15, -0.6, "pit"), (0.31, 0.0, "spinner"), (0.45, 0.6, "pit"), (0.76, 0.6, "pit"),
+            (0.83, 0.0, "spinner"),
+            (0.03, 0.0, "boost"), (0.075, 0.0, "slider"), (0.12, 1.0, "peg"), (0.177, 0.0, "boost"),
             (0.249, 0.0, "ramp"), (0.355, 0.6, "bumper"), (0.372, -0.6, "bumper"), (0.406, 0.0, "slider"),
             (0.694, 0.0, "pins"), (0.796, 0.0, "ramp"), (0.864, 1.0, "peg"), (0.89, -1.0, "peg"),
             (0.941, 0.0, "slider"))},
@@ -90,7 +99,9 @@ MAPS: tuple[dict[str, Any], ...] = (
      "high": ((0.0, 26), (0.22, 17), (0.3, 16.5), (0.42, 9), (0.5, 6), (0.56, 9.5), (0.6, 9.5), (0.78, 3.5),
               (0.9, 2.5), (1.0, 0)),
      "wides": ((0.0, 9), (0.3, 9), (0.34, 14), (0.46, 14), (0.5, 9), (1.0, 9)),
-     "on": ((0.05, 1.0, "peg"), (0.1, -1.0, "peg"), (0.15, 1.0, "peg"), (0.2, 0.0, "boost"), (0.27, 0.0, "gate"),
+     "on": ((0.45, 0.0, "spinner"), (0.49, -0.6, "pit"), (0.58, 0.6, "pit"), (0.79, 0.0, "spinner"),
+            (0.9, -0.6, "pit"),
+            (0.05, 1.0, "peg"), (0.1, -1.0, "peg"), (0.15, 1.0, "peg"), (0.2, 0.0, "boost"), (0.27, 0.0, "gate"),
             (0.34, 0.0, "wall"), (0.37, 0.6, "bumper"), (0.4, -0.6, "peg"), (0.53, 0.0, "boost"),
             (0.64, 0.0, "slider"), (0.7, 0.0, "pins"), (0.86, 0.5, "bounce"), (0.86, -0.5, "mud"),
             (0.94, 0.0, "slider"))},
@@ -105,7 +116,9 @@ MAPS: tuple[dict[str, Any], ...] = (
      "wides": ((0.0, 12), (0.213, 12), (0.276, 17), (0.386, 17), (0.418, 12), (0.732, 12), (0.764, 16), (0.874, 16),
                (0.906, 11), (1.0, 11)),
      "lifts": ((0.488, 0.575),),
-     "on": ((0.05, 0.0, "boost"), (0.11, 0.0, "slider"), (0.17, 1.0, "bumper"), (0.284, 0.0, "pins"),
+     "on": ((0.08, 0.6, "pit"), (0.22, 0.0, "spinner"), (0.42, -0.6, "pit"), (0.6, 0.0, "spinner"),
+            (0.67, 0.6, "pit"), (0.89, -0.6, "pit"),
+            (0.05, 0.0, "boost"), (0.11, 0.0, "slider"), (0.17, 1.0, "bumper"), (0.284, 0.0, "pins"),
             (0.347, 0.0, "pins"), (0.449, 0.0, "gate"), (0.634, 0.0, "ramp"), (0.709, 0.0, "boost"),
             (0.78, 0.6, "bumper"), (0.795, -0.6, "bumper"), (0.819, 0.0, "bumper"), (0.843, 0.7, "bounce"),
             (0.843, -0.7, "bounce"), (0.929, 0.0, "slider"), (0.961, 0.5, "mud"), (0.961, -0.5, "boost"))},
@@ -127,7 +140,8 @@ def _whirl() -> dict[str, Any]:
             "high": ((0.0, 26), (0.06, 24.5), (0.72, 9.0), (0.8, 6.0), (0.9, 3.5), (1.0, 0.0)),
             "burrow": (burrow, burrow + 1),  # between these points of the line the seeds are underground
             "view": (0.0, 0.62, -0.8),
-            "on": ((0.04, 0.0, "boost"), (0.14, 1.0, "peg"), (0.2, -1.0, "peg"), (0.27, 0.0, "slider"),
+            "on": ((0.09, -0.6, "pit"), (0.31, 0.0, "spinner"), (0.4, 0.6, "pit"), (0.48, -0.6, "pit"),
+                   (0.04, 0.0, "boost"), (0.14, 1.0, "peg"), (0.2, -1.0, "peg"), (0.27, 0.0, "slider"),
                    (0.36, 1.0, "bumper"), (0.44, 0.0, "boost"), (0.52, -1.0, "peg"), (0.58, 1.0, "peg"),
                    (0.64, 0.0, "slider"), (0.86, 0.0, "ramp"), (0.91, 1.0, "peg"), (0.91, -1.0, "peg"),
                    (0.95, 0.0, "slider"))}
@@ -149,7 +163,8 @@ def _coil() -> dict[str, Any]:
             "high": ((0.0, 30), (0.04, 29), (0.2, 19), (0.44, 14.5), (0.5, 13), (0.56, 13.5), (0.74, 8), (0.8, 8.6),
                      (0.94, 2), (1.0, 0)),
             "view": (0.0, 0.7, -0.72),
-            "on": ((0.03, 0.0, "boost"), (0.07, 1.0, "peg"), (0.135, 0.0, "pins"), (0.27, 0.0, "slider"),
+            "on": ((0.22, 0.6, "pit"), (0.42, 0.0, "spinner"), (0.72, -0.6, "pit"), (0.91, 0.0, "spinner"),
+                   (0.03, 0.0, "boost"), (0.07, 1.0, "peg"), (0.135, 0.0, "pins"), (0.27, 0.0, "slider"),
                    (0.33, -1.0, "bumper"), (0.38, 0.0, "boost"), (0.47, 0.0, "gate"), (0.545, 0.0, "ramp"),
                    (0.6, 1.0, "peg"), (0.655, -1.0, "bumper"), (0.69, 1.0, "bumper"), (0.775, 0.0, "ramp"), (0.84, 0.0, "slider"),
                    (0.88, 0.5, "bounce"), (0.88, -0.5, "mud"), (0.95, 0.0, "slider"))}
@@ -172,7 +187,9 @@ def _hourglass() -> dict[str, Any]:
                      (0.66, 11.5), (0.69, 8.5), (0.79, 7.2), (0.82, 5), (0.9, 4), (0.93, 2), (1.0, 0)),
             "wides": ((0.0, 8.5), (0.05, 8.5), (0.08, 13), (0.14, 13), (0.17, 8.5), (0.42, 8.5), (0.45, 13),
                       (0.5, 13), (0.53, 8.5), (1.0, 8.5)),
-            "on": ((0.03, 0.0, "boost"), (0.085, 0.0, "pins"), (0.26, 0.0, "ramp"), (0.3, 0.5, "bounce"),
+            "on": ((0.15, 0.6, "pit"), (0.2, 0.0, "spinner"), (0.38, -0.6, "pit"), (0.53, 0.0, "spinner"),
+                   (0.67, 0.6, "pit"), (0.8, -0.6, "pit"), (0.91, 0.0, "spinner"),
+                   (0.03, 0.0, "boost"), (0.085, 0.0, "pins"), (0.26, 0.0, "ramp"), (0.3, 0.5, "bounce"),
                    (0.33, -0.5, "bounce"), (0.455, 0.0, "wall"), (0.6, 0.0, "slider"), (0.63, 0.0, "slider"),
                    (0.72, 0.0, "gate"), (0.76, 0.0, "ramp"), (0.85, 1.0, "bumper"), (0.87, -1.0, "bumper"),
                    (0.955, 0.5, "boost"), (0.955, -0.5, "mud"))}
@@ -187,7 +204,9 @@ COASTER = {"id": "coaster", "name": "Comet Coaster", "theme": "night", "wide": 8
                     (0.65, 7.5), (0.77, 19), (0.83, 18.5), (0.96, 1.5), (1.0, 0)),
            "wides": ((0.0, 8.5), (0.44, 8.5), (0.46, 13), (0.52, 13), (0.54, 8.5), (1.0, 8.5)),
            "lifts": ((0.25, 0.36), (0.66, 0.77)),
-           "on": ((0.02, 0.0, "boost"), (0.07, 0.0, "ramp"), (0.12, 1.0, "peg"), (0.14, -1.0, "peg"),
+           "on": ((0.1, 0.6, "pit"), (0.17, 0.0, "spinner"), (0.53, -0.6, "pit"), (0.56, 0.6, "pit"),
+                  (0.8, 0.0, "spinner"), (0.87, -0.6, "pit"),
+                  (0.02, 0.0, "boost"), (0.07, 0.0, "ramp"), (0.12, 1.0, "peg"), (0.14, -1.0, "peg"),
                   (0.2, 0.0, "gate"), (0.4, 0.0, "slider"), (0.465, 0.0, "pins"), (0.59, 0.5, "bounce"),
                   (0.59, -0.5, "bounce"), (0.62, 0.0, "slider"), (0.85, 0.0, "boost"), (0.9, 0.0, "ramp"),
                   (0.94, 1.0, "bumper"), (0.95, -1.0, "bumper"))}
@@ -219,6 +238,8 @@ BOUNCE_R, BOUNCE_UP = 2.3, 12.5  # a trampoline pad and how hard it throws a see
 LIFT_SPEED = 8.0  # a lift carries seeds up at this speed, whatever they came in at
 GATE_S = 4.5  # a tipping gate holds the seeds this long after the first one reaches it
 RAMP_LONG, WALL_LONG = 5.0, 16.0  # a jump ramp, and the wall that splits the track in two for a stretch
+PIT_R, PIT_S, PIT_BACK = 2.3, 1.6, 13.0  # a pit: a seed that rolls in is gone this long, then dropped in this far back
+SPIN_S = 3.4  # a spinner's bar goes right round in this long
 SLIDER_S = 2.6  # a moving bumper crosses the track and comes back in this long
 LIFT = 22.0  # how hard a jumping seed is pulled back down
 PAD_LONG, PAD_WIDE = 5.0, 3.6  # a boost pad or a mud patch along and across the track
@@ -298,6 +319,10 @@ class Track:
         self.pads = [(d * self.long, side * (self.half_at(d) - PAD_WIDE / 2 - 0.3), kind) for d, side, kind in spec["on"]
                      if kind in ("boost", "mud")]
         self.ramps = [d * self.long for d, _side, kind in spec["on"] if kind == "ramp"]
+        self.pits = [(d * self.long, side * (self.half_at(d) - PIT_R - 0.5)) for d, side, kind in spec["on"]
+                     if kind == "pit"]
+        self.spinners = [(d * self.long, self.half_at(d) - 1.2, k * 1.3)
+                         for k, (d, _side, kind) in enumerate(spec["on"]) if kind == "spinner"]
         self.sliders = [(d * self.long, self.half_at(d) - PEG_R["slider"] - 0.2, k * 1.7)
                         for k, (d, _side, kind) in enumerate(spec["on"]) if kind == "slider"]
 
@@ -313,6 +338,13 @@ class Track:
     def slider_side(reach: float, phase: float, t: float) -> float:
         """Where a moving bumper is across the track at race time t."""
         return reach * math.sin(2 * math.pi * t / SLIDER_S + phase)
+
+    @staticmethod
+    def spinner_knobs(where: float, reach: float, phase: float, t: float) -> list[tuple[float, float]]:
+        """Where the knobs along a spinner's bar are at race time t, as (along, across)."""
+        angle = 2 * math.pi * t / SPIN_S + phase
+        knobs = [0.0] + [side * r for r in np.arange(1.9, reach + 0.01, 1.9) for side in (-1, 1)]
+        return [(where + r * math.cos(angle), r * math.sin(angle)) for r in knobs]
 
     def _at(self, d: float) -> tuple[int, float]:
         i = min(1.0, max(0.0, d)) * (self.count - 1)
@@ -368,7 +400,7 @@ def run(course: Track, count: int, rng: random.Random, mode: str = "race", lengt
     "order": seed numbers best first, "out": {seed: the frame it was knocked out at}, "home": {seed: seconds}}."""
     n = count
     dt = 1.0 / (FPS * STEPS_PER_FRAME)
-    pace = max(0.5, course.long / 150.0) / (2.0 * max(0.4, length))  # length 1 = a minute or so on any map
+    pace = max(0.5, course.long / 150.0) / (2.5 * max(0.4, length))  # length 1 = a minute and a half or so on any map
     lanes = max(1, min(5, int((course.wide - 2 * SEED_R) // (SEED_R * 2.1)) + 1))
     spread = (course.wide - 2 * SEED_R - 0.6) / max(1, lanes - 1) if lanes > 1 else 0.0
     slots = list(range(n))
@@ -393,6 +425,9 @@ def run(course: Track, count: int, rng: random.Random, mode: str = "race", lengt
     np_rng = np.random.default_rng(rng.getrandbits(32))
     mark = s.copy()  # where each seed was two seconds ago: a wedged seed is let past the pegs for a moment
     free = np.zeros(n, dtype=np.int64)
+    hole = np.zeros(n, dtype=np.int64)  # steps left down a pit
+    pit_of = np.zeros(n, dtype=np.int64)
+    falls = np.zeros((n, max(1, len(course.pits))), dtype=np.int64)
     while step < int(MOST_S * max(1.0, length) / dt):
         if step % STEPS_PER_FRAME == 0:
             frames.append(np.column_stack((s / course.long, u, h)))
@@ -401,7 +436,15 @@ def run(course: Track, count: int, rng: random.Random, mode: str = "race", lengt
                 if after <= 0:
                     break
         t = step * dt
-        live = np.flatnonzero(rolling)
+        down = np.flatnonzero(hole > 0)
+        if len(down):  # seeds down a pit sink out of sight, then drop back onto the track behind it
+            hole[down] -= 1
+            h[down] = np.maximum(-3.5, h[down] - 7.0 * dt)
+            for i in down[hole[down] == 0]:
+                s[i] = course.pits[pit_of[i]][0] - PIT_BACK
+                u[i] = float(np_rng.uniform(-1.0, 1.0))
+                vs[i], vu[i], h[i], vh[i] = 2.0, 0.0, 6.0, 0.0
+        live = np.flatnonzero(rolling & (hole == 0))
         if len(live):
             at = np.clip(s[live] / course.long * last, 0, last).astype(np.int64)
             up = h[live] > 0  # in the air: no slope, no bends, no pads, no pegs until it lands
@@ -452,7 +495,16 @@ def run(course: Track, count: int, rng: random.Random, mode: str = "race", lengt
             vs[hit] *= 0.97
             u[live] = np.clip(u[live], -edge, edge)
             up = h[live] > 0
+            for k, (where, across) in enumerate(course.pits):  # into a pit (twice at most: then it rolls over)
+                gone = live[(np.hypot(s[live] - where, u[live] - across) < PIT_R) & ~up & (falls[live, k] < 2)]
+                hole[gone] = int(PIT_S / dt)
+                pit_of[gone] = k
+                falls[gone, k] += 1
+                vs[gone] = vu[gone] = 0.0
+                s[gone], u[gone] = where, across
             moving = [(where, Track.slider_side(reach, phase, t), "slider") for where, reach, phase in course.sliders]
+            for where, reach, phase in course.spinners:
+                moving += [(along, across, "slider") for along, across in Track.spinner_knobs(where, reach, phase, t)]
             for where, across, kind in course.pegs + moving:
                 ds, du = s[live] - where, u[live] - across
                 ds = np.where(up, 99.0, ds)
@@ -511,7 +563,7 @@ def run(course: Track, count: int, rng: random.Random, mode: str = "race", lengt
                 mark[:] = s
             free[live] = np.maximum(0, free[live] - 1)
             for i in live:
-                if s[i] >= course.long:
+                if s[i] >= course.long and hole[i] == 0:
                     rank = len(home)
                     home[int(i)] = t
                     h[i] = 0.0
