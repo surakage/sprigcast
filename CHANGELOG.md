@@ -98,8 +98,8 @@ builds 1 to 22 from 2026-12-06 on.
 - Spanish and French are complete again (#1398, #2038).
 - Each system in its own words: Mac, Linux and Windows names, ⌘ and ⌥ marks on a Mac, and bloom, not scene
   (#2030, #2031, #2033, #2034, #2085, #2086, #2089, #2105).
-- Chat Bot lines go out as the bot while it's signed in and as your own account otherwise, never as an error
-  (#2059, #2062, #2100).
+- Chat Bot lines go out as the bot while it's signed in and as your own account otherwise, never as an error,
+  and typo help knows every plugin's chat words (#2059, #2062, #2100, #2134).
 - Lighter on a weak PC: shorter holds opening pop-ups, Settings, Chat Bot, menus and Go Live (#2023, #2042, #2052,
   #2071, #2078, #2079, #2096, #2117, #2125).
 
