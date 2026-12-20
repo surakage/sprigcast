@@ -13,6 +13,7 @@ const BOARDS = [
   ["fan_crown", "Fan Crown", "points"],
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
+  ["word_bloom", "Word Bloom", "letters"],
   ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
 ];
 const STALE_MS = 60 * 1000;  // the viewer's own points and the commands are asked for again after this, when opened

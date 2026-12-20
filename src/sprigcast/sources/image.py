@@ -9,6 +9,7 @@ Qt decodes it (already loaded for the window), so Pillow is only loaded for form
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -56,8 +57,71 @@ def _bytes(path: Path, most: int | None = None) -> bytes | None:
         return None
 
 
+# The first time SprigCast touches a file in iCloud Drive (or Desktop, Documents, Downloads, a drive), macOS asks
+# "SprigCast may use iCloud Drive?" and the file call waits until it's answered: on the window thread the whole
+# window froze behind the question (Maple, Mac build 22). There a worker asks first; the window thread waits for it
+# only a moment, and the picture comes once the question is answered.
+_ASK_WAIT_S = 0.25
+_asked: dict[str, threading.Event] = {}  # guarded folder -> set once macOS answered (or never needed to ask)
+_asked_lock = threading.Lock()
+
+
+def _guarded_folder(path: Path) -> str | None:
+    """The folder macOS asks about before SprigCast may read this file, or None (not a Mac, or not one of them)."""
+    import sys
+
+    if sys.platform != "darwin":
+        return None
+    try:
+        full = str(Path(path).expanduser().absolute())
+    except (OSError, ValueError, RuntimeError):
+        return None
+    home = str(Path.home())
+    for folder in (f"{home}/Library/Mobile Documents", f"{home}/Desktop", f"{home}/Documents", f"{home}/Downloads"):
+        if full == folder or full.startswith(folder + "/"):
+            return folder
+    if full.startswith("/Volumes/"):
+        parts = full.split("/")
+        return "/".join(parts[:3]) if len(parts) > 2 else None
+    return None
+
+
+def waits_for_mac(path: Path) -> bool:
+    """On the window thread: whether macOS is still asking if SprigCast may read this file's folder (then the file
+    isn't touched here). Off the window thread always False: workers may wait for the answer."""
+    folder = _guarded_folder(path)
+    if folder is None or not _on_window_thread():
+        return False
+    with _asked_lock:
+        answered = _asked.get(folder)
+        first = answered is None
+        if first:
+            answered = _asked[folder] = threading.Event()
+    if first:
+        def ask() -> None:
+            try:
+                os.stat(path)  # macOS asks here, and this waits until it's answered (allowed or not)
+            except (OSError, ValueError):
+                pass
+            answered.set()
+
+        threading.Thread(target=ask, name="sprigcast-mac-ask", daemon=True).start()
+    if answered.wait(_ASK_WAIT_S if first else 0):
+        return False
+    if first:
+        import logging
+
+        logging.getLogger(__name__).info("macOS is asking whether SprigCast may use %s: pictures there show once "
+                                         "it's answered", "iCloud Drive" if folder.endswith("Mobile Documents")
+                                         else Path(folder).name)
+    return True
+
+
 def not_here_yet(path: Path) -> bool:
-    """Whether the file is only a cloud placeholder (iCloud on a Mac): reading it waits for the download."""
+    """Whether the file is only a cloud placeholder (iCloud on a Mac): reading it waits for the download. On the
+    window thread also while macOS is still asking whether SprigCast may read it (waits_for_mac)."""
+    if waits_for_mac(path):
+        return True
     try:
         return bool(getattr(path.stat(), "st_flags", 0) & _DATALESS)
     except (OSError, ValueError):
@@ -111,6 +175,8 @@ def image_size(path: Path) -> tuple[int, int] | None:
 
     On the window thread a file that isn't downloaded yet isn't opened at all (None): the picture's size comes
     when a worker has decoded it."""
+    if waits_for_mac(path):
+        return None
     if _on_window_thread() and not_here_yet(path):
         if str(path) not in _waiting_said:
             _waiting_said.add(str(path))
@@ -260,6 +326,8 @@ class ImageSource(Source):
         if not name:
             return "no picture picked"
         path = self._path()
+        if waits_for_mac(path):
+            return "waiting for macOS to let SprigCast read it"
         if not path.is_file():
             return "file not found"
         size = image_size(path)

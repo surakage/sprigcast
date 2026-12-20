@@ -271,6 +271,14 @@ jobs:
           status=0
           "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 --cores "" "${baseline[@]}" --launch "$LAUNCHER" || status=$?
           [ -f "$out/results.json" ] && cp "$out/results.json" "packaging/out/$NAME.json"
+          # Exit 2 = only a stall (still open, stopped answering, nothing measured climbed). The Intel Mac runner
+          # draws every picture on its CPU and stalled in every build since 9 (v0.6.0: "everything waited 25 s",
+          # mic silent 40 s), so there a stall only warns, on a public version too; a climb or a close still holds
+          # the Intel dmg back. Maple's soak on the real 2018 Intel Mac is the check that counts for it.
+          if [ "$status" = 2 ] && [ "${{ matrix.runner }}" = macos-15-intel ]; then
+            echo "::warning::The Intel Mac runner stalled in the soak (its CPU draws every picture); nothing measured climbed, so the download still goes out. Check it on a real Intel Mac."
+            exit 0
+          fi
           if [ "$status" != 0 ] && [[ "$TESTER_TAG" != v* ]]; then
             echo "::warning::The soak test failed on ${{ matrix.runner }}; this test build's download still goes out"
           fi

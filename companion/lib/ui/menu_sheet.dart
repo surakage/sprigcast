@@ -1,12 +1,13 @@
 // The violet Menu button's sheet (user 2026-12-12 overhaul): which PC and the Dark Mode toggle, then one round icon
 // button per job (Guest green, Send Logs indigo, What's New violet, Updates sky blue, Tip gold, Help blue), the Send Logs to My PC
 // toggle, and Forget PC on its own in red.
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../log.dart';
+import '../report_upload.dart';
 import '../update_check.dart' show checkForUpdateNow;
 import '../main.dart' show look;
 import '../whats_new.dart';
@@ -23,20 +24,24 @@ import '../i18n.dart';
 /// Help: the phone app's page on the SprigCast website.
 final helpUrl = Uri.parse('https://sprigcast.slothbloom.com/companion');
 
-/// Opens the menu from the bottom of the screen. [onForget] runs after the sheet closes.
-Future<void> showMenuSheet(BuildContext context, CompanionModel model, VoidCallback onForget) async {
+/// Opens the menu from the bottom of the screen. [onForget] runs after the sheet closes. [model] is null on a phone
+/// with no PC linked (user 2026-12-19: phone-only streamers were locked out of Updates and Send Logs): the menu still
+/// opens, logs go out through the phone's Share sheet, and the PC-only rows (Send Logs to My PC, Forget PC) are left out.
+Future<void> showMenuSheet(BuildContext context, CompanionModel? model, [VoidCallback? onForget]) async {
   final forget = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (_) => MenuSheet(model: model),
   );
-  if (forget == true) onForget();
+  if (forget == true) onForget?.call();
 }
 
 class MenuSheet extends StatefulWidget {
-  const MenuSheet({super.key, required this.model});
-  final CompanionModel model;
+  const MenuSheet({super.key, this.model});
+
+  /// The linked PC, or null when none is linked.
+  final CompanionModel? model;
 
   @override
   State<MenuSheet> createState() => _MenuSheetState();
@@ -45,6 +50,9 @@ class MenuSheet extends StatefulWidget {
 class _MenuSheetState extends State<MenuSheet> {
   bool sending = false;
   ({bool ok, String words})? sent;
+
+  /// The report number the inbox gave the last Send Logs (shown with a Copy button), or null.
+  String? reportId;
 
   /// Dark now: the saved pick, or the phone's own look until one is picked.
   bool get _dark => look.value == 'system'
@@ -61,20 +69,39 @@ class _MenuSheetState extends State<MenuSheet> {
     HapticFeedback.selectionClick();
     PhoneLog.sendToPc.value = on;
     if (on) PhoneLog.unsent.addAll(PhoneLog.recent);
-    widget.model.logs.arm();
+    widget.model?.logs.arm();
     setState(() {});
   }
 
   /// The answer shows in the sheet itself (a SnackBar would land behind it). Away from the PC, the logs open in the
   /// phone's Share sheet instead (email, Discord, Drive), so they can still be sent.
-  Future<void> _sendNow() async {
+  Future<void> _sendNow([RenderBox? from]) async {
     HapticFeedback.lightImpact();
     setState(() {
       sending = true;
       sent = null;
+      reportId = null;
     });
-    if (widget.model.link != Link.connected) {
-      final said = await _shareLogs();
+    // first straight to the report inbox (user 2026-12-19), so the support team can pull it by its number
+    final platform = Theme.of(context).platform == TargetPlatform.iOS ? 'ios' : 'android';
+    try {
+      final id = await uploadPhoneLog([...PhoneLog.recent, ...await PhoneLog.screenShareLines()], platform: platform);
+      PhoneLog.add('logs sent to the report inbox as $id');
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      setState(() {
+        sending = false;
+        sent = (ok: true, words: t('Logs Sent. Your Report Number Is {0}.', [id]));
+        reportId = id;
+      });
+      return;
+    } catch (e) {
+      PhoneLog.add('logs not sent to the report inbox: $e');
+      if (!mounted) return;
+    }
+    final model = widget.model;
+    if (model == null || model.link != Link.connected) {
+      final said = await _shareLogs(from);
       if (!mounted) return;
       setState(() {
         sending = false;
@@ -82,7 +109,7 @@ class _MenuSheetState extends State<MenuSheet> {
       });
       return;
     }
-    final said = await widget.model.logs.sendNow();
+    final said = await model.logs.sendNow();
     if (!mounted) return;
     if (said.ok) {
       HapticFeedback.mediumImpact();
@@ -95,8 +122,9 @@ class _MenuSheetState extends State<MenuSheet> {
     });
   }
 
-  Future<({bool ok, String words})> _shareLogs() async {
-    final box = context.findRenderObject() as RenderBox?;
+  /// [from] is the Send Logs button, so the iPad's Share pop-over points at it (else the whole sheet).
+  Future<({bool ok, String words})> _shareLogs([RenderBox? from]) async {
+    final box = from ?? context.findRenderObject() as RenderBox?;
     try {
       final file = await PhoneLog.shareFile(buildLabel);
       final r = await SharePlus.instance.share(
@@ -110,8 +138,10 @@ class _MenuSheetState extends State<MenuSheet> {
       return (
         ok: r.status != ShareResultStatus.unavailable,
         words: r.status == ShareResultStatus.dismissed
-            ? t('Not Connected To Your PC. Logs Not Shared.')
-            : t('Not Connected To Your PC, So The Logs Went Through Share.'),
+            ? (widget.model == null ? t('Logs Not Shared.') : t('Not Connected To Your PC. Logs Not Shared.'))
+            : (widget.model == null
+                  ? t('Logs Shared.')
+                  : t('Not Connected To Your PC, So The Logs Went Through Share.')),
       );
     } catch (e) {
       PhoneLog.add('logs not shared: $e');
@@ -148,7 +178,8 @@ class _MenuSheetState extends State<MenuSheet> {
   Widget build(BuildContext context) {
     final tight = snug(context);
     final gap = SizedBox(height: tight ? 10 : 14);
-    final link = widget.model.link;
+    final pc = widget.model;
+    final link = pc?.link ?? Link.unpaired;
     final linkWords = switch (link) {
       Link.connected => t('My PC · Connected'),
       Link.connecting => t('My PC · Connecting…'),
@@ -248,13 +279,15 @@ class _MenuSheetState extends State<MenuSheet> {
                         nav.push(MaterialPageRoute(builder: (_) => const GuestScreen()));
                       },
                     ),
-                    ActionDisc(
-                      key: const Key('menuSendLogs'),
-                      icon: sending ? Icons.hourglass_top_rounded : Icons.description_rounded,
-                      label: sending ? t('Sending…') : t('Send Logs'),
-                      color: Canopy.logs,
-                      size: disc,
-                      onTap: sending ? null : _sendNow,
+                    Builder(
+                      builder: (button) => ActionDisc(
+                        key: const Key('menuSendLogs'),
+                        icon: sending ? Icons.hourglass_top_rounded : Icons.description_rounded,
+                        label: sending ? t('Sending…') : t('Send Logs'),
+                        color: Canopy.logs,
+                        size: disc,
+                        onTap: sending ? null : () => _sendNow(button.findRenderObject() as RenderBox?),
+                      ),
                     ),
                     ActionDisc(
                       key: const Key('menuWhatsNew'),
@@ -310,34 +343,55 @@ class _MenuSheetState extends State<MenuSheet> {
                         style: TextStyle(color: Canopy.bright, fontSize: 14, fontWeight: FontWeight.w700),
                       ),
                     ),
+                    // the number to give support (Discord, email): one tap copies it
+                    if (reportId case final id?)
+                      SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: IconButton(
+                          key: const Key('copyReportId'),
+                          tooltip: t('Copy'),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(Icons.copy_rounded, size: 20, color: Canopy.bright),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            Clipboard.setData(ClipboardData(text: id));
+                            setState(() => sent = (ok: true, words: t('Copied {0}.', [id])));
+                          },
+                        ),
+                      ),
                   ],
                 ),
               ],
-              gap,
-              Section(
-                child: _ToggleRow(
-                  icon: Icons.upload_file_rounded,
-                  label: t('Send Logs to My PC'),
-                  note: t('Helps fix problems. Off unless you turn it on.'),
-                  value: PhoneLog.sendToPc.value,
-                  onChanged: _setSendLogs,
+              if (pc != null) ...[
+                gap,
+                Section(
+                  child: _ToggleRow(
+                    icon: Icons.upload_file_rounded,
+                    label: t('Send Logs to My PC'),
+                    note: t('Helps fix problems. Off unless you turn it on.'),
+                    value: PhoneLog.sendToPc.value,
+                    onChanged: _setSendLogs,
+                  ),
                 ),
-              ),
+              ],
               gap,
               Section(child: _LanguageRow(onPicked: () => setState(() {}))),
               gap,
               // Forget sits on its own, in red, so it is never hit by mistake
-              Center(
-                child: ActionDisc(
-                  key: const Key('menuForget'),
-                  icon: Icons.link_off_rounded,
-                  label: t('Forget PC'),
-                  color: Canopy.remove.fill,
-                  size: disc,
-                  onTap: () => Navigator.pop(context, true),
+              if (pc != null) ...[
+                Center(
+                  child: ActionDisc(
+                    key: const Key('menuForget'),
+                    icon: Icons.link_off_rounded,
+                    label: t('Forget PC'),
+                    color: Canopy.remove.fill,
+                    size: disc,
+                    onTap: () => Navigator.pop(context, true),
+                  ),
                 ),
-              ),
-              SizedBox(height: 8),
+                SizedBox(height: 8),
+              ],
               Text(
                 buildLabel,
                 textAlign: TextAlign.center,

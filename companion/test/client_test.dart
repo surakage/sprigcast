@@ -111,6 +111,50 @@ void main() {
     client.close();
   });
 
+  test(
+    'a retry that comes due out of sight holds instead of saying "needs Wi-Fi" (Android hides the network)',
+    () async {
+      final pc = FakeSprigCast();
+      var tries = 0;
+      var away = false;
+      var home = true;
+      final notes = <String>[];
+      final client =
+          SprigCastClient(
+              host: 'pc',
+              port: 4455,
+              key: 'k',
+              events: const [],
+              socket: (uri) {
+                tries++;
+                return pc.connect(uri);
+              },
+            )
+            ..homeNetwork = (() async => home)
+            ..outOfSight = (() => away)
+            ..note = notes.add;
+      client.connect();
+      await settle();
+      pc.last!.hangUp(1001); // lost on screen: a retry is due in 1 s
+      await settle();
+      expect(client.state, Link.reconnecting);
+      // the phone goes in a pocket; in the background Android reports no network at all
+      away = true;
+      home = false;
+      await Future.delayed(const Duration(milliseconds: 1300));
+      expect(client.state, Link.reconnecting);
+      expect(client.held, isTrue);
+      expect(notes.where((n) => n.contains('not on Wi-Fi')), isEmpty);
+      expect(tries, 1);
+      away = false;
+      home = true;
+      client.backInSight();
+      await settle();
+      expect(client.state, Link.connected);
+      client.close();
+    },
+  );
+
   test('pairs once with the code, keeps the key, and asks in API 1', () async {
     final pc = FakeSprigCast();
     String? kept;

@@ -17,7 +17,9 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The tests alone took about 22 minutes and the whole job 29 of 30 by 2026-12-19 (a PR was cancelled at the
+    # limit in its start-up check); each group's slowest tests are listed so they can be trimmed.
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
@@ -50,11 +52,14 @@ jobs:
         run: |
           uv sync --frozen
           set -o pipefail
+          # The engine's media library, built once here: each test group built its own (about 18 s apiece)
+          uv run --frozen python tests/test_native_media.py "$RUNNER_TEMP/libsprigmedia.so"
+          export SPRIGCAST_MEDIA_LIB="$RUNNER_TEMP/libsprigmedia.so"
           # A test that hangs prints where every thread is after 5 minutes (a run was cancelled at the 30 minute
           # limit with nothing to say which test it was, 2026-11-28).
           # A group that ends badly says which files it ran and how it ended (a crash after its summary used to
           # leave only xargs' "exit code 123", 2026-12-13).
-          ls tests/test_*.py | xargs -n 20 sh -c 'uv run --frozen pytest -q -p no:cacheprovider -o faulthandler_timeout=300 "$@" || { s=$?; echo "::error::pytest ended with exit code $s for: $*"; exit $s; }' pytest-group 2>&1 | tee tests.txt
+          ls tests/test_*.py | xargs -n 20 sh -c 'uv run --frozen pytest -q -p no:cacheprovider -o faulthandler_timeout=300 --durations=5 --durations-min=10 "$@" || { s=$?; echo "::error::pytest ended with exit code $s for: $*"; exit $s; }' pytest-group 2>&1 | tee tests.txt
       - name: What failed, in one place
         if: failure()
         run: grep -E "^(FAILED|ERROR) " tests.txt || true

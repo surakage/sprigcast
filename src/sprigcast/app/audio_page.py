@@ -987,9 +987,13 @@ class AudioPage(QWidget):
         box.addLayout(form)
         self.windows_ducking_off = QCheckBox(tt("Stop Windows turning other apps down when a mic opens"))
         self.windows_ducking_off.setChecked(audio.windows_ducking_off)
-        box.addWidget(self.windows_ducking_off)
-        if not systems.is_windows():
-            self.windows_ducking_off.hide()  # Windows' own setting: nothing to stop elsewhere
+        # Windows' own setting: nothing to stop elsewhere. (Lichen, Ubuntu build 22) not put in the page at all off
+        # Windows, so nothing that shows a page's boxes can bring it back; it keeps its value for the save
+        if systems.is_windows():
+            box.addWidget(self.windows_ducking_off)
+        else:
+            self.windows_ducking_off.setParent(group)
+            self.windows_ducking_off.hide()
         return group
 
     def _push(self) -> QWidget:

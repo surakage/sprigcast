@@ -100,10 +100,72 @@ NOTES_CSS = (  # the changelog's headings in the app's mint, lists with room to 
 _INSTALL_PART = re.compile(r"^##[^\n]*\b(download and install|install)\b[^\n]*\n.*?(?=^## |\Z)", re.I | re.M | re.S)
 
 
-def without_install_steps(markdown: str) -> str:
+# Words that tie a notes line to one system (Lichen, build 22 on Ubuntu: "To uninstall, use Windows Settings → Apps"
+# still showed). A list item naming another system's own places, and not this one's, is left out.
+_SYSTEM_WORDS = {
+    "windows": re.compile(r"\bWindows (Settings|Credential|protected|10|11|asks)\b|\.exe\b|\*\*Windows:\*\*"),
+    "mac": re.compile(r"\bmacOS\b|\bMac (Keychain|\(Apple chip\)|\(Intel\))|\.dmg\b|\*\*Mac[^*]*:\*\*|\bFinder\b"),
+    "linux": re.compile(r"\.tar\.gz\b|\*\*Linux:\*\*|\bLinux key store\b"),
+}
+# (Lichen, v0.6.1 on Ubuntu) a line or item that opens with the system's name and a colon, bold or not: "- Mac: ...",
+# "**Windows:** ...", "Mac cameras and mics: ...", "Linux: ..."
+_SYSTEM_LEADS = {
+    name: re.compile(rf"^\s*(?:(?:[-*+]|\d+\.)\s+)?(?:\*\*)?(?:{words})\b[^:*\n]{{0,30}}:")
+    for name, words in (("windows", "Windows"), ("mac", "Mac|macOS"), ("linux", "Linux"))
+}
+_LEAD_NAMES = {"windows": re.compile(r"\bWindows\b"), "mac": re.compile(r"\b(Mac|macOS)\b"),
+               "linux": re.compile(r"\bLinux\b")}
+
+
+def _for_another(text: str, system: str) -> bool:
+    """Opens with another system's name and a colon, and that lead doesn't name this one too ("Mac and Linux:")."""
+    for name, lead in _SYSTEM_LEADS.items():
+        found = lead.match(text) if name != system else None
+        if found and not _LEAD_NAMES[system].search(found.group(0)):
+            return True
+    return False
+
+
+_ITEM = re.compile(r"^(?P<lead>\s*)(?:[-*+]|\d+\.)\s")
+
+
+def _this_system() -> str:
+    import sys
+
+    return "windows" if sys.platform.startswith("win") else "mac" if sys.platform == "darwin" else "linux"
+
+
+def for_this_system(markdown: str, system: str | None = None) -> str:
+    """The notes without list items that are only about another system (with their wrapped lines)."""
+    system = system or _this_system()
+    others = [w for name, w in _SYSTEM_WORDS.items() if name != system]
+    mine = _SYSTEM_WORDS[system]
+    lines, out, i = markdown.split("\n"), [], 0
+    while i < len(lines):
+        found = _ITEM.match(lines[i])
+        if not found:
+            if not _for_another(lines[i], system):  # a plain "Mac: ..." line off a Mac
+                out.append(lines[i])
+            i += 1
+            continue
+        lead, j = len(found.group("lead")), i + 1
+        while j < len(lines) and lines[j].strip() and not _ITEM.match(lines[j]) \
+                and len(lines[j]) - len(lines[j].lstrip()) > lead:
+            j += 1  # the item's wrapped lines
+        item = " ".join(line.strip() for line in lines[i:j])
+        if _for_another(item, system):
+            pass  # opens with another system's name: about that one only
+        elif not (any(w.search(item) for w in others) and not mine.search(item)):
+            out.extend(lines[i:j])
+        i = j
+    return "\n".join(out)
+
+
+def without_install_steps(markdown: str, system: str | None = None) -> str:
     """The notes without their "Download and install" part: the update installs itself, and those steps are the
-    Windows installer's (Lichen, Linux build 21: Windows' steps shown in the Update window on Ubuntu)."""
-    return _INSTALL_PART.sub("", markdown)
+    Windows installer's (Lichen, Linux build 21: Windows' steps shown in the Update window on Ubuntu); and without
+    lines only about another system (for_this_system)."""
+    return for_this_system(_INSTALL_PART.sub("", markdown), system)
 
 
 def notes_html(markdown: str) -> str:

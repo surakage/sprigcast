@@ -131,6 +131,7 @@ FEATURES = (
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
     "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
+    "phone.away",          # phone.away {code, on}: Camera From Anywhere through the guest link; phone.cameras away
     "stream.marker",       # stream.marker {label}: Twitch stream marker and/or recording chapter; answers where
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
@@ -509,6 +510,16 @@ def unregister_actions(module: str) -> list[str]:
     for name in gone:
         del _PLUGIN_ACTIONS[name]
     return gone
+
+
+def _away_state(code: str) -> dict[str, Any]:
+    """phone.cameras away: Camera From Anywhere's switch, room and state (off when the module isn't loaded)."""
+    import sys
+
+    module = sys.modules.get("sprigcast.app.phone_away")
+    if module is None or module._away is None:
+        return {"on": False, "room": "", "state": "off"}
+    return module._away.state(code)
 
 
 def _battery(session) -> dict | None:
@@ -2045,6 +2056,7 @@ class NativeApi:
     @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
             "Tools → TikFinity sends TikTok chat)",
+            room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
             **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
     def chat_send(self, data):
         from sprigcast import chat_bot
@@ -2064,6 +2076,11 @@ class NativeApi:
         if who not in ("me", "bot"):
             raise _bad("as must be one of me, bot.")
         places = (*chat_bot.PLACES, *(("tiktok",) if tiktok else ())) if platform == "all" else (platform,)
+        room = _get(data, "room", str, optional=True, default="").strip()
+        if room:
+            if platform != "youtube":
+                raise _bad("room goes with platform youtube.")
+            places = (f"youtube@{room}",)
         chat_bot.say(text, places, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
         return {"sent": list(places)}
 
@@ -2098,6 +2115,8 @@ class NativeApi:
                         "battery": _battery(session), "onAir": code in on_air})
             if source.id in blooms:  # the bloom on air showing it, else the first holding it (none: left out)
                 out[-1]["bloom"] = blooms[source.id]
+            if kind == "camera":
+                out[-1]["away"] = _away_state(code)
         from sprigcast.app import phone_usb
 
         return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id(),  # (mDNS id=: the app keeps it)
@@ -2141,6 +2160,30 @@ class NativeApi:
             key = srv.new_key(code)
         log.info("control: an app took a phone camera key")
         return {"url": srv.phone_url(code), "key": key, "fingerprint": srv.fingerprint(), "pcId": srv.pc_id()}
+
+    @action("phone.away", "Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the "
+            "guest link when it's away from home. Answered only on this PC and the home network. on true answers the "
+            "secret both sides make the room's names from (the same one while the switch stays on); on false forgets "
+            "it and ends the room.", code="the leaf's code (phone.cameras)", on="true to switch it on, false to switch it off")
+    def phone_away(self, data):
+        from sprigcast.app import phone_away
+        from sprigcast.control.who import asker_home
+
+        code = _get(data, "code", str)
+        on = _get(data, "on", bool)
+        source = next((s for s in self._phone_cameras() if s.settings.get("phone") == code), None)
+        if source is None:
+            raise _bad("No Phone leaf has that code.", field="code")
+        if source.settings.get("phone_kind") == "screen":
+            raise _bad(f"{source.name!r} is a Phone Screen leaf: only Phone Camera leaves work from anywhere.",
+                       field="code")
+        if not asker_home():
+            raise ApiError("not_allowed", "Switch Camera From Anywhere on or off from your home network.")
+        away = phone_away.away()
+        if on:
+            return away.turn_on(code)
+        away.turn_off(code)
+        return {"on": False}
 
     @action("phone.update", "The companion app says how its phone is doing, when it changes (at most every 30 s): "
             "its battery, shown on the Phone leaf's pop-up.", code="the leaf's code (phone.cameras)",
@@ -2312,8 +2355,9 @@ class NativeApi:
                            reason="owner")
         hub = to_apps.HUB
         channel = hub.names().get(platform) if hub is not None else ""
-        if platform == "youtube":  # YouTube works on the live video's chat, not the channel name
-            channel = getattr(getattr(hub, "readers", {}).get("youtube"), "video", "") or ""
+        if platform == "youtube":  # YouTube works on the live video's chat (the one the line came from)
+            channel = (getattr(message, "room", "") if message is not None else "") or \
+                getattr(getattr(hub, "readers", {}).get("youtube"), "video", "") or ""
         if not channel:
             raise ApiError("not_allowed", f"SprigCast isn't reading {platform.title()} chat right now.",
                            reason="not_reading")
@@ -2743,7 +2787,7 @@ class NativeApi:
                        "tagLength": sd.TWITCH_TAG_LEN if platform == "twitch" else None,
                        "tagLetters": sd.YOUTUBE_TAGS_MAX if platform == "youtube" else None}}
         if platform == "youtube":
-            out.update(description=d.description, privacy=d.privacy, videoCategoryId=d.video_category,
+            out.update(description=d.description, privacy=d.privacy, latency=d.latency, videoCategoryId=d.video_category,
                        videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
                        waiting=bool(d.broadcast_id))
         if d.note:
@@ -2766,6 +2810,7 @@ class NativeApi:
             categoryId="?Twitch, Kick: the category's id (details.categories), \"\" for none",
             tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
             description="?YouTube", privacy="?YouTube: public, unlisted or private",
+            latency="?YouTube: normal, low or ultraLow (set before the stream starts)",
             videoCategoryId="?YouTube: one of details.get's videoCategories")
     def details_set(self, data):
         from sprigcast.output import stream_details as sd
@@ -2794,9 +2839,12 @@ class NativeApi:
             problem = sd.tag_problem(tags) if platform == "twitch" else sd.youtube_tag_problem(tags)
             if problem:
                 raise _bad(problem, field="tags", reason="out_of_range")
-        youtube_only = {k: _get(data, k, str, optional=True) for k in ("description", "privacy", "videoCategoryId")}
+        youtube_only = {k: _get(data, k, str, optional=True)
+                        for k in ("description", "privacy", "latency", "videoCategoryId")}
         if platform != "youtube" and any(v is not None for v in youtube_only.values()):
-            raise _bad("description, privacy and videoCategoryId are YouTube's.")
+            raise _bad("description, privacy, latency and videoCategoryId are YouTube's.")
+        if youtube_only["latency"] is not None and youtube_only["latency"] not in sd.LATENCY:
+            raise _bad("latency must be one of normal, low, ultraLow.", field="latency")
         if youtube_only["privacy"] is not None and youtube_only["privacy"] not in sd.PRIVACY:
             raise _bad("privacy must be one of public, unlisted, private.", field="privacy")
         video_category = youtube_only["videoCategoryId"]
@@ -2817,6 +2865,8 @@ class NativeApi:
                 details.description = youtube_only["description"]
             if youtube_only["privacy"] is not None:
                 details.privacy = youtube_only["privacy"]
+            if youtube_only["latency"] is not None:
+                details.latency = youtube_only["latency"]
             if video_category is not None:
                 details.video_category = video_category
             if not details.title.strip():
@@ -3430,6 +3480,15 @@ class NativeApi:
         if playlist.is_playlist(source.settings):  # (user 2026-12-19) a sound file with a playlist
             out["playlist"] = playlist.tracks(source.settings)
             out["shuffle"] = bool(source.settings.get("shuffle"))
+            out["loopList"] = playlist.loops(source.settings)
+            out["crossfade"] = playlist.crossfade_seconds(source.settings)
+        from sprigcast.sources import media as media_files
+
+        if media_files.is_sound_file(str(source.settings.get("path", ""))):  # how a sound file plays (Sound)
+            out.update({"plays": media_files.plays_mode(source.settings),
+                        "backOnAir": "restart" if source.settings.get("restart_on_show", True) else "resume",
+                        "fadeIn": media_files.fade_seconds(source.settings, "in"),
+                        "fadeOut": media_files.fade_seconds(source.settings, "out")})
         return out
 
     def _media_do(self, data: dict[str, Any], what: str, seconds: float | None = None) -> dict[str, Any]:
@@ -3483,6 +3542,45 @@ class NativeApi:
         on = _get(data, "on", bool, optional=True)
         source.settings = {**source.settings, "shuffle": (not source.settings.get("shuffle")) if on is None else on}
         self.host.commit("sources")
+        return self._media_info(source)
+
+    @action("media.set", "Change how a sound file plays, as its settings window does: only the fields sent change.",
+            media="name or id", plays="?bloom (while a bloom it's in is on air), hand (Play or its key) or open "
+            "(from when SprigCast opens)", backOnAir="?restart or resume", fadeIn="?seconds (0 to 10)",
+            fadeOut="?seconds (0 to 10)", crossfade="?a playlist's crossfade, seconds (0 to 12, 0 off)",
+            loopList="?a playlist starts over after its last file")
+    def media_set(self, data):
+        from sprigcast import playlist
+        from sprigcast.sources import media as media_files
+
+        source = self._media(data)
+        if not media_files.is_sound_file(str(source.settings.get("path", ""))):
+            raise ApiError("bad_request", f"{source.name!r} is a video: only sound files have these settings.")
+        change: dict[str, Any] = {}
+        plays = _get(data, "plays", str, optional=True)
+        if plays is not None:
+            if plays not in media_files.PLAYS:
+                raise _bad("plays must be bloom, hand or open.")
+            change.update({"plays": plays, "play_on_start": plays == "open"})
+        back = _get(data, "backOnAir", str, optional=True)
+        if back is not None:
+            if back not in ("restart", "resume"):
+                raise _bad("backOnAir must be restart or resume.")
+            change["restart_on_show"] = back == "restart"
+        for field, key, most in (("fadeIn", "fade_in_s", media_files.FADE_MAX_S),
+                                 ("fadeOut", "fade_out_s", media_files.FADE_MAX_S),
+                                 ("crossfade", "crossfade_s", playlist.CROSSFADE_MAX_S)):
+            value = _get(data, field, float, optional=True)
+            if value is not None:
+                change[key] = round(min(max(value, 0.0), most), 1)
+        loop_list = _get(data, "loopList", bool, optional=True)
+        if loop_list is not None:
+            change["loop_list"] = loop_list
+        if ("crossfade_s" in change or "loop_list" in change) and not playlist.is_playlist(source.settings):
+            raise ApiError("bad_request", f"{source.name!r} has no playlist: crossfade and loopList need one.")
+        if change:
+            source.settings = {**source.settings, **change}
+            self.host.commit("sources")
         return self._media_info(source)
 
     @action("media.seek", "Jump to a time.", media="name or id", seconds="?time from the start",

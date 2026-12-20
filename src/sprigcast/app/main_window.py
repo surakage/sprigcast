@@ -225,7 +225,13 @@ def sharp_screen_cap(width: float, height: float, dpr: float, platform: str | No
     if (platform or sys.platform) == "win32" or dpr <= 1.0:
         return 1.0
     pixels = max(1.0, width * dpr) * max(1.0, height * dpr)
-    return max(1.0 / dpr, min(1.0, (SHARP_PREVIEW_PIXELS / pixels) ** 0.5))
+    cap = max(1.0 / dpr, min(1.0, (SHARP_PREVIEW_PIXELS / pixels) ** 0.5))
+    if cap < 1.0 and abs(dpr - round(dpr)) < 0.01 and not os.environ.get("SPRIGCAST_PREVIEW_SMOOTH_UP"):
+        # A whole-number screen scale (2x Retina): one picture pixel a point, which the window doubles as it is, or
+        # all of the screen's pixels, which it copies as it is. A copy in between had Qt smooth every pixel of it up
+        # on every frame: ~25 points of a core on the 2018 MacBook Pro with a News Ticker moving (Maple, build 22).
+        cap = 1.0 if cap >= 0.75 else 1.0 / dpr
+    return cap
 
 
 def _hybrid() -> bool:
@@ -281,6 +287,7 @@ def plugin_leaf_name(kind: str, fallback: str = "") -> str:
 
 SAMPLE_BUDGET_MS = 12  # plugin samples painted per engine poll at most this long (the rest next poll)
 MEDIA_KEY_PREFIX = "media:"  # app/hotkeys.MEDIA_PREFIX: "media:<source id>:<toggle|restart|stop>"
+SIDE_SOUND_W = 250  # Sound's width beside a tall canvas in a short window (_sound_side)
 SHORT_CANVAS = 860  # a window this short gets Build's short look (shorter Sound strips, tighter gaps): the canvas was under ~390 px
 SHORT_WINDOW = 800  # a window this short gets the header's tight gaps whatever its width (U1 size check)
 THUMB_KEY = "sprigcast-bloom"  # a bloom picture's note of what the bloom held when it was taken (_bloom_key)
@@ -4321,6 +4328,7 @@ class MainWindow(QMainWindow):
         self.build_canvas = self.sprig_canvas = canvas_id
         self.selected_folder_id = None
         QSettings().setValue("build/canvas", canvas_id)
+        self._sound_side()
         scene = self._scene()
         if scene is not None and scene.kind == "part" and scene.canvas != canvas_id:
             # A sprig is open: its layout for this canvas when it has one, else this canvas's bloom. It stayed on
@@ -6509,7 +6517,9 @@ class MainWindow(QMainWindow):
             return
         from sprigcast.app import phone_camera
 
-        if phone_camera.sync(self.collection):
+        changed = phone_camera.sync(self.collection)
+        changed = self._sync_phones_away() or changed
+        if changed:
             QTimer.singleShot(0, self, self._changed)  # a leaf's address moved to the port it got
         has_phone = any(c.kind == "browser" and c.settings.get("phone") for c in self.collection.sources)
         server = getattr(phone_camera, "_server", None)
@@ -6541,6 +6551,51 @@ class MainWindow(QMainWindow):
                 timer.start()
             elif not has_phone:
                 timer.stop()
+
+    def _sync_phones_away(self) -> bool:
+        """Camera From Anywhere (app/phone_away.py): a watch for each Phone Camera leaf with the switch on, and no
+        leaf left showing a call that's over (or from before SprigCast closed). True when a leaf changed."""
+        from sprigcast.app import phone_away
+
+        if phone_away._away is None:
+            if getattr(self, "_away_looked", False):
+                return False
+            self._away_looked = True  # the saved switches are read once; phone.away makes it after that
+            try:
+                if not phone_away.saved_codes():
+                    return self._drop_away_flags(set())
+            except Exception:  # noqa: BLE001 (a settings file that can't be read: no switch on)
+                log.warning("camera from anywhere: saved switches couldn't be read", exc_info=True)
+                return False
+        away = phone_away.away()
+        if not getattr(self, "_away_wired", False):
+            self._away_wired = True
+            away.leaf_changed.connect(lambda code: self._phone_away_leaf(code))
+            away.state_changed.connect(lambda code: self._tell_phone_apps("phone.away", {"code": code,
+                                                                                          **away.state(code)}))
+            from sprigcast.app import phone_camera
+
+            away.is_home = lambda code: bool(phone_camera.server().connected(code))
+        away.sync(c.settings["phone"] for c in self.collection.sources
+                  if c.kind == "browser" and c.settings.get("phone") and c.settings.get("phone_kind") != "screen")
+        return self._drop_away_flags(set(away.in_use))
+
+    def _drop_away_flags(self, in_use: set[str]) -> bool:
+        from sprigcast.app.phone_away import LEAF_KEY
+
+        changed = False
+        for config in self.collection.sources:
+            code = config.kind == "browser" and config.settings.get("phone")
+            if code and bool(config.settings.get(LEAF_KEY)) != (code in in_use):
+                settings = {k: v for k, v in config.settings.items() if k != LEAF_KEY}
+                config.settings = {**settings, LEAF_KEY: True} if code in in_use else settings
+                changed = True
+        return changed
+
+    def _phone_away_leaf(self, code: str) -> None:
+        """A call from anywhere began or ended: the leaf shows the guest link's host page, or its own page again."""
+        if self._sync_phones_away():
+            self._changed()
 
     def _phone_tally(self) -> None:
         """phone.tally when a Phone leaf goes on or off air (showing in a bloom on air while live or recording),
@@ -9360,9 +9415,10 @@ class MainWindow(QMainWindow):
             # bloom in view is on air. (user 2026-12-19 "make sure when you add audio file it does not create a leaf
             # in the leaves area") it's in Sound only, with that bloom as its Plays In: the engine plays a sound
             # file with blooms picked while one of them is on air, placed or not.
-            # The bloom in view: the Build canvas's, not a sprig open in it (Plays In lists blooms)
-            bloom_id = self.collection.bloom_key(self.collection.active_scenes.get(self.build_canvas)
-                                                 or self.selected_scene_id)
+            # The bloom Sound's "Plays in" names (the one you picked in Build; a sprig open in it: the bloom Back goes
+            # to), not the bloom on air (Dew, build 22: "Plays in T Sound", and the file went to Test Bloom on air)
+            shown = self._back_bloom()
+            bloom_id = self.collection.bloom_key(shown.id) if shown is not None else None
             bloom = next((b for b in self.collection.scenes if b.id == bloom_id), None)
             config.settings.update(only="sound", plays="bloom", blooms=[bloom_id] if bloom_id else [])
             self.collection.sources.append(config)
@@ -11767,6 +11823,23 @@ class MainWindow(QMainWindow):
             short = self.height() < SHORT_CANVAS  # and Sound stays open ("so that everything is visible")
             strips.set_short(short)
             self.build_stage.set_short(short)
+            self._sound_side()
+
+    def _sound_side(self) -> None:
+        """(user 2026-12-19 "in short windows move them to the side") a short window building a tall canvas: Sound
+        beside it, its strips as rows, so the canvas gets the column's whole height (12% -> 20% at 1085x690)."""
+        strips = getattr(self, "sound_strips", None)
+        stage = getattr(self, "build_stage", None)
+        if strips is None or stage is None:
+            return
+        try:
+            canvas = self.collection.canvas(self.build_canvas)
+            tall = canvas.height > canvas.width
+        except Exception:
+            tall = False
+        on = tall and self.height() < SHORT_CANVAS
+        stage.set_sound_beside(strips, on, SIDE_SOUND_W)
+        strips.set_side(on)
 
     # Streaming -----------------------------------------------------------------
 

@@ -96,6 +96,8 @@ def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
                 text = text.replace(old, new.format(word))
         if "PC" in text:  # (Maple, Mac build 21) "a slower PC", "PC name", "YOUR PC CAN GROW TO", "PC room used"
             text = _ANY_PC.sub(lambda m: _pc_word(text, m, title), text)
+    if "raphics" in text:  # (Lichen, Ubuntu build 22) Macs and most Linux computers have no graphics CARD: the GPU
+        text = _GRAPHICS_CARD.sub(lambda m: _GPU_WORDS[m.group(0)], text)
     if keys and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
         if "Ctrl+" in text:
             text = text.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+Alt+", "⌥⌘").replace("Ctrl+", "⌘")
@@ -104,6 +106,10 @@ def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
     return text
 
 
+_GPU_WORDS = {"graphics card's": "GPU's", "graphics cards": "GPUs", "graphics card": "GPU", "graphics-card": "GPU",
+              "Graphics card's": "GPU's", "Graphics cards": "GPUs", "Graphics card": "GPU", "Graphics Card's": "GPU's",
+              "Graphics Cards": "GPUs", "Graphics Card": "GPU"}
+_GRAPHICS_CARD = re.compile("|".join(re.escape(k) for k in sorted(_GPU_WORDS, key=len, reverse=True)))
 _ANY_PC = re.compile(r"(?<![\w-])PC(s?)(?![\w-])")
 _CTRL = re.compile(r"(?<![\w-])Ctrl(?![\w-])")
 _WINDOWS_PC = re.compile(r"Windows\s+$")
@@ -116,8 +122,9 @@ def _pc_word(text: str, m: re.Match, title: bool) -> str:
         return m.group(0)
     word = _machine() + m.group(1)
     before = text[:m.start()].rstrip()
-    shouting = any(w.isalpha() and len(w) > 1 for w in re.findall(r"[A-Za-z]+", text)) and \
-        all(w.isupper() for w in re.findall(r"[A-Za-z]{2,}", text) if w not in ("PC", "PCs"))
+    # (Lichen, Ubuntu build 21: Stream Doctor's "PC" chip read "COMPUTER") "PC" alone is no heading in capitals
+    others = [w for w in re.findall(r"[A-Za-z]{2,}", text) if w not in ("PC", "PCs")]
+    shouting = bool(others) and all(w.isupper() for w in others)
     if shouting:
         return word.upper()
     if title or not before or before[-1] in ".!?:" or before.endswith("\n"):
@@ -176,11 +183,18 @@ def tt(text: str, /, **values) -> str:
     if not isinstance(text, str):
         return text
     if _chosen == ENGLISH or chosen() == ENGLISH:
-        text = machine_words(title_case(text), title=True)
+        text = _english_title(text, _machine())
         # Our own words ({SHOW} = "bloom") are capitalized like the rest; a user's name keeps its own case.
         values = {k: (title_case(v) if k.isupper() and isinstance(v, str) else v) for k, v in values.items()}
         return tr(text, **values) if values else text
     return tr(text, **values)
+
+
+@cache
+def _english_title(text: str, machine: str) -> str:  # machine: in the key, so a test's other system is its own
+    """Title Case and this system's words, worked out once per string (Mike's E2, build 21: tt was in the holds
+    opening Settings and the sound file pop-up; the same few hundred strings come back on every open)."""
+    return machine_words(title_case(text), title=True)
 
 
 _qt_translator = None  # kept, or Qt drops it

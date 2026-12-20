@@ -283,6 +283,37 @@ def test_kick_and_youtube_lines_go_out_as_their_bot_when_signed_in(monkeypatch):
     assert said == [("kick", "kick-chan", True), ("youtube", "youtube-chan", False), ("kick", "kick-chan", False)]
 
 
+def test_a_refused_bot_line_goes_out_as_your_own_account(monkeypatch):
+    """(user 2026-12-19 "so it never sends an error if a bot isnt signed in") the bot's send failing (an expired or
+    refused bot sign-in) falls back to your account, with no refusal on the row."""
+    from sprigcast.chat import moderation
+
+    said, refused = [], []
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: f"{platform}-chan")
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "sprigbot")
+    monkeypatch.setattr(chat_bot, "_refused", lambda what, platform, why: refused.append(why))
+
+    kick_bot = moderation.ModerationError("Sign the Kick bot in again (Tools > Chat Bot).")
+
+    def send(platform, channel, text, as_bot=False):
+        if as_bot:
+            raise kick_bot
+        said.append(platform)
+
+    def bot_send(channel, text):
+        raise chat_bot.BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat Bot).")
+
+    monkeypatch.setattr(moderation, "say", send)
+    monkeypatch.setattr(chat_bot, "_bot_send", bot_send)
+    chat_bot._send_now("hi", ("kick", "twitch"), what="command:x")
+    assert said == ["kick", "twitch"] and refused == ["", ""]
+    # (Fir) the place refusing the line itself stays a refusal: no second post as you, the amber note stays
+    kick_bot = moderation.ModerationError("Kick doesn't allow links from this account.")
+    said.clear(), refused.clear()
+    chat_bot._send_now("hi", ("kick",), what="command:x")
+    assert said == [] and refused == ["Kick doesn't allow links from this account."]
+
+
 def test_a_bot_line_on_kick_uses_the_bot_sign_in(monkeypatch):
     from sprigcast.chat import moderation
     from sprigcast.output import stream_details as sd
@@ -506,3 +537,47 @@ def test_plugins_reward_chat_bot_points_only_while_points_are_on():
     chat_bot.save(data, taken={})
     before = chat_bot.points_of("twitch:r")
     assert chat_bot.reward("twitch:r", 25, "Rue") == 25 and chat_bot.points_of("twitch:r") == before + 25
+
+
+def test_plugin_words_cover_every_plugin_command(sent):
+    """!wave is Chat Walkers': typo help never asks "Did you mean !wake?" (user 2026-12-20, 24/7 stream)."""
+    from types import SimpleNamespace
+
+    sources = [SimpleNamespace(kind="chat_walkers", settings={"royale": True}),
+               SimpleNamespace(kind="video_requests", settings={"chat_command": "!SR"}),
+               SimpleNamespace(kind="instant_replay", settings={"chat_on": False})]
+    words = chat_bot.plugin_words(SimpleNamespace(col=SimpleNamespace(sources=sources)))
+    for word in ("walker", "jump", "wave", "dance", "sleep", "royale", "sr", "skip"):
+        assert words[word] in ("Chat Walkers", "Video Requests"), word
+    assert "join" not in words  # the ready-made !join raffle keeps its word
+    assert "replay" not in words and "duel" not in words  # off: chat can't use them
+    setup([{"name": "wake", "reply": "Good morning!"}])
+    assert chat_bot.heard(msg("!wave"), now=10.0, taken=words) == ""
+    assert chat_bot.heard(msg("!wkae"), now=10.0, taken=words) == "Did you mean !wake?"
+
+
+def test_the_raffle_only_while_open_and_situational_commands_arent_listed(sent):
+    """(Maple, 24/7 stream 2026-12-20) !join says nothing until a moderator opens a raffle, and !commands leaves out
+    commands that only work while something runs."""
+    from sprigcast import chat_extras
+
+    chat_extras.STREAM.__init__()
+    data = chat_bot.defaults()
+    data["commands"] = [chat_bot.preset("join"), chat_bot.preset("raffle"),
+                        {"name": "hi", "reply": "Hi {user}"}]
+    for c in data["commands"]:
+        c.update(cooldown_s=0, viewer_cooldown_s=0)
+    chat_bot.save(data, taken={})
+    assert chat_bot.heard(msg("!join"), taken={}) == ""
+    assert "Start one with !raffle open" in chat_bot.heard(msg("!raffle", badges=("moderator",)), taken={})
+    assert chat_bot.heard(msg("!raffle open"), taken={}) != "🎟️ A raffle is open! Type !join to enter."  # viewers can't
+    assert chat_bot.heard(msg("!raffle open", badges=("moderator",)), taken={}) \
+        == "🎟️ A raffle is open! Type !join to enter."
+    assert "in the raffle! (1 in so far)" in chat_bot.heard(msg("!join"), taken={})
+    assert "Fern on Twitch" in chat_bot.heard(msg("!raffle", badges=("moderator",)), taken={})
+    assert chat_bot.heard(msg("!join", user="Moss", user_id="m"), taken={}) == ""  # drawn: closed again
+    words = chat_bot.commands_for("twitch")
+    assert "join" not in words and "hi" in words and "raffle" in words
+    from sprigcast import extension_link
+
+    assert "join" not in [row[0] for row in extension_link.bot_commands(chat_bot.load())]

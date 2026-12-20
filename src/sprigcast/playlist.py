@@ -16,6 +16,7 @@ from __future__ import annotations
 import random
 from typing import Any
 
+CROSSFADE_MAX_S = 12.0  # (user 2026-12-20 via Maple) `crossfade_s`: seconds the next track fades in over this one
 PREVIOUS_RESTARTS_S = 3.0  # Previous this far into a file starts it over, as music players do; sooner, the one before
 
 
@@ -69,11 +70,22 @@ def tracks(settings: dict[str, Any] | None) -> list[str]:
     if not isinstance(names, (list, tuple)):
         return []
     out: list[str] = []
+    seen: set[str] = set()  # (Mike export 2026-12-19-2305) a set: "not in out" made a big list's every look slow
     for name in names:
         name = str(name or "").strip()
-        if name and name not in out:
+        if name and name not in seen:
+            seen.add(name)
             out.append(name)
     return out
+
+
+def crossfade_seconds(settings: dict[str, Any] | None) -> float:
+    """The list's crossfade (0 = off: one track ends, then the next starts, each with its own fade in and out)."""
+    try:
+        value = float((settings or {}).get("crossfade_s") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return min(max(value, 0.0), CROSSFADE_MAX_S)
 
 
 def is_playlist(settings: dict[str, Any] | None) -> bool:

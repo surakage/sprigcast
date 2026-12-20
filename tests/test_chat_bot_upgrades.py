@@ -186,6 +186,7 @@ def test_raffle_draws_from_every_place_and_quotes_add_up(sent, monkeypatch):
     for command in added["commands"]:
         command.update(cooldown_s=0, viewer_cooldown_s=0)
     chat_bot.save(added, taken={})
+    chat_bot.heard(msg("!raffle open", badges=("moderator",)), taken={})  # !join counts only while one is open
     chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
     chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
     assert sent[-1] == "Moss is in the raffle! (1 in so far) 🎟️"
@@ -353,3 +354,14 @@ def test_a_place_refusing_a_line_shows_on_its_row_until_one_goes(monkeypatch, ca
     with caplog.at_level(logging.INFO, logger=chat_bot.log.name):
         chat_bot._send_now("Stay hydrated", ("kick",), what="timer:t1")
     assert "chat bot: line sent on kick" in caplog.text and chat_bot.refusals() == {}
+
+
+def test_a_custom_place_on_a_chat_places_own_server_counts_as_that_place():
+    """(Maple, Mac 24/7) YouTube sent as Custom RTMP to rtmp://a.rtmp.youtube.com/live2: timed messages skipped it."""
+    from types import SimpleNamespace as P
+
+    assert chat_extras.place_of(P(service="custom", server="rtmp://a.rtmp.youtube.com/live2")) == "youtube"
+    assert chat_extras.place_of(P(service="custom", server="rtmps://live.twitch.tv/app")) == "twitch"
+    assert chat_extras.place_of(P(service="custom", server="rtmps://x.global-contribute.live-video.net/app")) == "custom"
+    assert chat_extras.place_of(P(service="custom", server="rtmp://notyoutube.com.evil.example/live")) == "custom"
+    assert chat_extras.place_of(P(service="kick", server="")) == "kick"

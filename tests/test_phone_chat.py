@@ -57,7 +57,7 @@ def test_nothing_is_read_or_sent_until_an_app_asks_but_lines_read_are_kept(wired
     assert sent == [("chat.received", {"platform": "twitch", "id": "m1", "user": "leaf", "userId": "u1",
                                        "text": "hi", "color": "", "badges": ["vip"], "action": False,
                                        "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5,
-                                       "first": False, "parts": [{"text": "hi"}],
+                                       "first": False, "parts": [{"text": "hi"}], "room": "",
                                        "badgeInfo": [{"id": "vip", "title": "VIP", "url": ""}]})]
     apps.wanted(False)
     assert not hub.reasons and len(to_apps.LINES) == 2  # the last app left: reading stops, the lines stay
@@ -351,7 +351,8 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
 
     assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
                                 "code": "abc123", "fingerprint": "", "live": False, "state": "", "paired": False,
-                                "streamCaps": stream_caps(), "battery": None, "onAir": False}], "pcId": srv.pc_id(), "usb": False}
+                                "streamCaps": stream_caps(), "battery": None, "onAir": False,
+                                "away": {"on": False, "room": "", "state": "off"}}], "pcId": srv.pc_id(), "usb": False}
     assert re.fullmatch(r"[0-9a-f]{16}", out["pcId"])  # (no certificate before the page first runs: no fingerprint)
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
     assert got["key"] and got["url"] == "" and got["pcId"] == out["pcId"]  # no page running here: no address yet

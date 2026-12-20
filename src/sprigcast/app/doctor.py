@@ -553,7 +553,7 @@ def _slow_drawing(c: Checkup) -> list[Finding]:
         text = tr("The {canvas} canvas makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.", canvas=why)
     else:
         text = tr("Part of the picture makes SprigCast work harder than it should: restart SprigCast, and send a report from Help if this stays.")
-    return [Finding("warning", "PC", text)]
+    return [Finding("warning", tr("PC"), text)]
 
 
 def _slow_sources(c: Checkup) -> list[Finding]:
@@ -569,9 +569,9 @@ def _busy(c: Checkup) -> list[Finding]:
 
     apps = c.busy_apps or []
     jobs = busy_pc.background_jobs(apps)
-    found = [Finding("warning", "PC", busy_pc.job_message(name, pct)) for name, pct in jobs]
+    found = [Finding("warning", tr("PC"), busy_pc.job_message(name, pct)) for name, pct in jobs]
     named = {name for name, _pct in jobs}
-    found += [Finding("info", "PC", tr("{name} is using {pct}% of the CPU: close it if the stream doesn't need it.", name=name, pct=format(pct, '.0f')))
+    found += [Finding("info", tr("PC"), tr("{name} is using {pct}% of the CPU: close it if the stream doesn't need it.", name=name, pct=format(pct, '.0f')))
               for name, pct in apps if name not in named and pct >= busy_pc.HEAVY_PCT]
     return found
 

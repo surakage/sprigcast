@@ -11,6 +11,7 @@ import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
+import 'package:sprigcast_companion/report_upload.dart';
 import 'package:sprigcast_companion/ui/menu_sheet.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -22,6 +23,9 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     await loadFonts();
   });
+  // the report inbox can't be reached here: Send Logs falls back to the PC or Share as before
+  setUp(() => reportPosterForTests = (_, _) async => throw const HttpException('offline'));
+  tearDown(() => reportPosterForTests = null);
 
   // Language (user 2026-12-18): the phone's own by default; a pick changes the words at once and is kept
   testWidgets('Language picks Español and the menu speaks it at once', (tester) async {

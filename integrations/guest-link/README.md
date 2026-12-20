@@ -35,6 +35,22 @@ Chrome") and `detail` (from the host page: how the call connected, e.g. "connect
 srflx 1; guest host 1 srflx 1", or what each side could offer when it failed). Candidate kinds and protocol only,
 never addresses; both are cut short and stripped to plain letters. SprigCast logs each once, when it changes.
 
+**Phone rooms** (2026-12-20, the paired SprigCast phone app's camera from anywhere, not only home Wi-Fi):
+SprigCast makes the room itself from ids it derives from the phone's pairing secret:
+`POST /v1/phone-rooms {id, hostKey, passHash}`. `id` is 16 base64url letters, `hostKey` 32-128 base64url letters,
+`passHash` the lowercase hex SHA-256 of the phone's pass (as text). It answers `{room, stun, life_s, renewed}`.
+Asking again with the same `hostKey` renews it (and takes a new `passHash`); another key gets `409`.
+- While SprigCast's switch is on it keeps one **watch** socket: `wss /v1/room/<id>?role=watch`, then
+  `{"type":"key","key":<hostKey>}` as its first message (the key is never in the URL). A new watch replaces the old
+  one. It hears only `hello` and `{"type":"knock","name"}` when the phone is in (or already waiting when it
+  connects); it can't send anything on.
+- The phone joins with `role=guest` and sends `{"type":"name","name","pass","device"}`. The right pass is in at
+  once (`admitted`, no Let In); a wrong one is told to pair again and closed (4403).
+- SprigCast's host page then joins as `role=host` with the key, as for any guest link, and the call runs.
+- No idle-off. The room ends 14 days (`PHONE_LIFE_MS`) after SprigCast was last on it (renewed at most once an
+  hour), or on `DELETE /v1/rooms/<id>`. Only the pass's hash is kept. `GET /v1/rooms/<id>` adds `kind: "phone"`
+  and `watch`.
+
 **No TURN relay, on purpose** (it costs money): on a network that blocks direct calls (some work, school and
 phone networks) the call can't connect. After 20 seconds, or as soon as the browser gives up, the guest sees
 "Couldn't connect: this network blocks direct calls." with tips (another network, VPN off, phone hotspot), and

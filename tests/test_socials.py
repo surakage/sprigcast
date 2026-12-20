@@ -25,7 +25,7 @@ def so(tmp_path):
 def test_lines_become_handles_with_icons(so):
     got = so.entries("Twitch: @Sura\n\nyoutube:@Sura\nDiscord: sloths.gg: Join us\nWebsite: https://slothbloom.com\nnope")
     assert [(e["handle"], e["label"], e["icon"]) for e in got] == [
-        ("@Sura", "Twitch", "twitch"), ("@Sura", "YouTube", "youtube"), ("sloths.gg", "Join us", "website"),
+        ("@Sura", "Twitch", "twitch"), ("@Sura", "YouTube", "youtube"), ("sloths.gg", "Join us", "discord"),
         ("https://slothbloom.com", "Website", "website")]
     for key, (_name, icon, _color) in so.PLATFORMS.items():
         assert (so._assets_dir() / f"{icon}.svg").exists(), key
@@ -44,3 +44,20 @@ def test_one_at_a_time_drawn_only_when_it_changes(so, monkeypatch):
     assert second is not None and second.shape == first.shape  # same box for every handle
     source.update({"socials": ""})
     assert not source.video_frame()[..., 3].any() and "add a line" in source.status
+
+
+def test_the_words_start_right_after_the_logo(so):
+    """(Maple, Mac build 21) a short handle sat far from its logo: the words were centred in a card as wide as the
+    longest handle. Now they start after the logo, unless Style Rules ask for "align: center"."""
+    from sprigcast.core import cards
+
+    seen = []
+    real = cards.paint
+    cards.paint = lambda width, words, detail=1.0, look=None: seen.append(look.align)
+    try:
+        shown = so.entries("Twitch: @Sura\nWebsite: a-much-longer-website.com")
+        so.paint_fitted(shown, 0, {})
+        so.paint_fitted(shown, 0, {"custom_look": "align: center"})
+    finally:
+        cards.paint = real
+    assert seen == ["left", "center"]

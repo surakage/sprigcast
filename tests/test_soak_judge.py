@@ -176,3 +176,11 @@ def test_a_signed_mac_app_is_still_measured(monkeypatch):
     monkeypatch.setattr(psutil.Process, "num_fds", refused, raising=False)
     got = soak.Meter(os.getpid()).read()
     assert got["all"]["procs"] >= 1 and got["all"]["memory_mb"] > 0 and got["all"]["threads"] >= 1
+
+
+def test_exit_code_tells_a_stall_from_a_climb_or_a_close():
+    assert soak.exit_code(False, False, False) == 0
+    assert soak.exit_code(False, False, True) == 2  # still open, stopped answering: the workflow decides
+    assert soak.exit_code(True, False, True) == 1  # a climb fails whatever else happened
+    assert soak.exit_code(False, True, False) == 1  # SprigCast closed
+    assert soak.exit_code(False, False, True, worse=True) == 1

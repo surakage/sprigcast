@@ -25,6 +25,7 @@ from types import SimpleNamespace
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -46,6 +47,7 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
 from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
+NAME_PX, NAME_LEAST_PX = 12, 10  # a strip's name, and as small as it goes before "…"
 STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
 STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
@@ -77,6 +79,7 @@ class Fader(QWidget):
         self.db = db
         self.level = 0.0  # 0..1 of -60..0 dBFS
         self.muted = False
+        self.across = False  # (user 2026-12-19) left to right in a strip laid out as a row (Strip.set_row)
         self.setFixedWidth(34)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
@@ -89,8 +92,34 @@ class Fader(QWidget):
             self.level = level
             self.update()
 
+    def set_across(self, on: bool) -> None:
+        """Lying down: quiet at the left, loud at the right; drawn as the upright one, turned a quarter."""
+        if on == self.across:
+            return
+        self.across = on
+        if on:
+            self.setMinimumWidth(60)
+            self.setMaximumWidth(16777215)
+            self.setFixedHeight(28)
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+        else:
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(16777215)
+            self.setFixedWidth(34)
+            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+            self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.update()
+
+    def _length(self) -> int:
+        return self.width() if self.across else self.height()
+
+    def _along(self, event) -> float:
+        """Where the mouse is on the travel, in the upright fader's terms (0 at the top = loud)."""
+        return self.width() - event.position().x() if self.across else event.position().y()
+
     def _span(self) -> tuple[float, float]:
-        return 8.0, max(9.0, self.height() - 8.0)  # top, bottom of the travel
+        return 8.0, max(9.0, self._length() - 8.0)  # top, bottom of the travel
 
     def _y(self, db: float) -> float:
         top, bottom = self._span()
@@ -107,11 +136,11 @@ class Fader(QWidget):
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
-            self._set_from(event.position().y())
+            self._set_from(self._along(event))
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         if event.buttons() & Qt.MouseButton.LeftButton:
-            self._set_from(event.position().y())
+            self._set_from(self._along(event))
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if self.db != 0:
@@ -123,8 +152,11 @@ class Fader(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
+        if self.across:  # the upright drawing, turned a quarter: its bottom (quiet) at the left
+            p.translate(self.width(), 0)
+            p.rotate(90)
         top, bottom = self._span()
-        cx = self.width() / 2
+        cx = (self.height() if self.across else self.width()) / 2
         bar = QRectF(cx - 4, top, 8, bottom - top)
         # A sunken well with its own edge: the track was the strip's own color and could not be seen
         # (user 2026-11-28, "bar is hard to distinguish").
@@ -153,6 +185,23 @@ class _NameButton(QPushButton):
 
     rename_wanted = Signal()
     full = ""
+    px = NAME_PX
+    _sheet = None
+
+    align = "center"
+
+    def set_sheet(self, sheet) -> None:
+        """sheet(px, align) -> the button's style at that text size: a long name gets a step or two smaller first."""
+        self._sheet = sheet
+        self.px = NAME_PX
+        self.setStyleSheet(sheet(NAME_PX, self.align))
+
+    def set_align(self, align: str) -> None:
+        if align != self.align:
+            self.align = align
+            if self._sheet is not None:
+                self.setStyleSheet(self._sheet(self.px, align))
+            self._fit()
 
     def set_full(self, text: str) -> None:
         """The whole name: shown whole when it fits, else cut with "…" to the button's own room (its width less
@@ -163,7 +212,14 @@ class _NameButton(QPushButton):
     def _fit(self) -> None:
         room = (self.width() if self.width() > 0 else STRIP_W - 2 * STRIP_SIDE)
         room -= (self.iconSize().width() + 8) if not self.icon().isNull() else 0
-        metrics = QFontMetrics(_bold(self.font()))
+        # (Lichen, Ubuntu build 21: "Desktop aud…" in a short window's strip) a step or two smaller before "…"
+        px = NAME_PX
+        while px > NAME_LEAST_PX and QFontMetrics(_bold(self.font(), px)).horizontalAdvance(self.full) > room:
+            px -= 1
+        if px != self.px and self._sheet is not None:
+            self.px = px
+            self.setStyleSheet(self._sheet(px, self.align))
+        metrics = QFontMetrics(_bold(self.font(), px))
         text = metrics.elidedText(self.full, Qt.TextElideMode.ElideRight, max(1, room))
         if text != self.text():
             self.setText(text)
@@ -278,13 +334,14 @@ class Strip(QFrame):
         col.setContentsMargins(STRIP_SIDE, 10, STRIP_SIDE, 10)
         col.setSpacing(4)
         self.compact = False
+        self.row_mode = False  # laid out as a row beside a tall canvas (set_row)
         self.name = _NameButton()
         self.name.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name.rename_wanted.connect(self.start_rename)
         self.name.setIcon(icons.icon(_kind_icon(kind), group_colour(self.group), 14))  # coloured by its group
-        self.name.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT};"
-                                " font-weight: 600; font-size: 12px; padding: 0; text-align: center; }"
-                                f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
+        self.name.set_sheet(lambda px, align: f"QPushButton {{ background: transparent; border: none; color: {theme.TEXT};"
+                            f" font-weight: 600; font-size: {px}px; padding: 0; text-align: {align}; }}"
+                            f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; }}")
         self.name.clicked.connect(lambda: (self.on_select or self.on_open)(self.sound_id))
         col.addWidget(self.name)
         self.tag = QLabel()
@@ -307,7 +364,7 @@ class Strip(QFrame):
         chip_row.addWidget(self.db)
         chip_row.addStretch(1)
         col.addLayout(chip_row)
-        middle = QHBoxLayout()
+        middle = self.middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
         middle.addStretch(1)
         self.fader = Fader(sound.volume_db)
@@ -414,6 +471,9 @@ class Strip(QFrame):
         line.addWidget(self.line, 1)
         line.addWidget(self.again)
         self.col.insertLayout(self.col.count() - 1, line)
+        if self.row_mode:  # laid out again as a row, with Play beside mute
+            self.row_mode = False
+            self.set_row(True)
         self.show_media(None)
 
     def _media(self, what: str, seconds: float | None = None) -> None:
@@ -465,6 +525,9 @@ class Strip(QFrame):
         if on == self.compact:
             return
         self.compact = on
+        if self.row_mode:  # a row is as short as it goes already
+            self._name_tip()
+            return
         self.setFixedSize(STRIP_W, SHORT_STRIP_H if on else STRIP_H)
         self.col.setContentsMargins(STRIP_SIDE, 6 if on else 10, STRIP_SIDE, 6 if on else 10)
         self.col.setSpacing(2 if on else 4)
@@ -472,8 +535,77 @@ class Strip(QFrame):
         self.tag.setVisible(not on)
         self._name_tip()
 
+    def set_row(self, on: bool) -> None:
+        """(user 2026-12-19 "instead of vertical it would run horizontal") beside a tall canvas Sound is a tall,
+        narrow card, so each strip lies down as a row: its name and level on top, the fader left to right with
+        mute and settings at its end under them; the where-it-plays line goes into the name's tooltip."""
+        if on == self.row_mode:
+            return
+        self.row_mode = on
+        for box in (self.chip_row, self.middle, self.buttons):
+            _empty(box)
+        while self.col.count():
+            self.col.takeAt(0)
+        media = getattr(self, "media_row", None)
+        play = getattr(self, "play", None)
+        if on:
+            self.chip_row.setContentsMargins(0, 0, 0, 0)
+            self.chip_row.setSpacing(6)
+            self.chip_row.addWidget(self.name, 1)
+            self.chip_row.addWidget(self.db)
+            self.middle.setSpacing(6)
+            self.middle.addWidget(self.fader, 1)
+            for button in (self.mute, play, self.more):
+                if button is not None:
+                    self.middle.addWidget(button)
+            self.col.addLayout(self.chip_row)
+            if media is not None:
+                self.col.addLayout(media)
+            self.col.addLayout(self.middle)
+            self.col.setContentsMargins(10, 6, 8, 6)
+            self.col.setSpacing(2)
+            self.tag.hide()
+        else:
+            self.chip_row.setContentsMargins(0, 0 if self.compact else 2, 0, 0)
+            self.chip_row.addStretch(1)
+            self.chip_row.addWidget(self.db)
+            self.chip_row.addStretch(1)
+            self.middle.addStretch(1)
+            self.middle.addWidget(self.fader)
+            self.middle.addStretch(1)
+            self.buttons.addStretch(1)
+            for button in (self.mute, play, self.more):
+                if button is not None:
+                    self.buttons.addWidget(button)
+            self.buttons.addStretch(1)
+            for part in (self.name, self.tag):
+                self.col.addWidget(part)
+            self.col.addLayout(self.chip_row)
+            if media is not None:
+                self.col.addLayout(media)
+            self.col.addLayout(self.middle, 1)
+            self.col.addLayout(self.buttons)
+            self.col.setContentsMargins(STRIP_SIDE, 6 if self.compact else 10, STRIP_SIDE, 6 if self.compact else 10)
+            self.col.setSpacing(2 if self.compact else 4)
+            self.tag.setVisible(not self.compact)
+        self.fader.set_across(on)
+        self.name.set_align("left" if on else "center")
+        self._size()
+        self._name_tip()
+
+    def _size(self) -> None:
+        if self.row_mode:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(16777215)
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self.col.invalidate()
+            self.setFixedHeight(self.col.minimumSize().height())
+        else:
+            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self.setFixedSize(STRIP_W, SHORT_STRIP_H if self.compact else STRIP_H)
+
     def _name_tip(self) -> None:
-        where = self.tag.toolTip() if self.compact and self.tag_text else ""
+        where = self.tag.toolTip() if (self.compact or self.row_mode) and self.tag_text else ""
         self.name.setToolTip("\n".join(t for t in (getattr(self, "_tip", ""), where) if t))
 
     def set_tag(self, text: str) -> None:
@@ -558,6 +690,12 @@ class Strip(QFrame):
         self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
 
 
+def _empty(layout) -> None:
+    """Take every part out of a strip's row (its widgets stay the strip's; stretches go)."""
+    while layout.count():
+        layout.takeAt(0)
+
+
 def _db_chip(muted: bool) -> str:
     """The level over the slider in a small chip; muted, its words amber (V1 mockup 10)."""
     return (f"QLabel {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 9px;"
@@ -580,10 +718,10 @@ def _dot(colour: str):
     return QIcon(pix)
 
 
-def _bold(font: QFont) -> QFont:
+def _bold(font: QFont, px: int = 12) -> QFont:
     font = QFont(font)
     font.setWeight(QFont.Weight.DemiBold)
-    font.setPixelSize(12)
+    font.setPixelSize(px)
     return font
 
 
@@ -695,6 +833,22 @@ class SoundStrips(QFrame):
                                   f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
         self.search.textChanged.connect(lambda _t: self._filter())
         self.search.setMinimumWidth(self._search_whole())  # its words whole, never "Find a so…"
+        # (user 2026-12-19 "on smaller screens these utilize icons to save space") beside a tall canvas the search
+        # is a magnifier that opens the box, and All | This Bloom are icons (set_side)
+        self.find_button = QPushButton()
+        self.find_button.setCheckable(True)
+        self.find_button.setIcon(icons.icon("search", theme.TEXT, 14))
+        self.find_button.setIconSize(QSize(14, 14))
+        self.find_button.setFixedSize(30, 30)
+        self.find_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.find_button.setToolTip(tr("Find a sound"))
+        self.find_button.setAccessibleName(tr("Find a sound"))
+        self.find_button.setStyleSheet(f"QPushButton {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+                                       " border-radius: 15px; min-width: 28px; min-height: 28px; padding: 0; }"
+                                       f"QPushButton:checked {{ border-color: {theme.ACCENT}; }}")
+        self.find_button.toggled.connect(self._find_toggled)
+        self.find_button.hide()
+        find.addWidget(self.find_button)
         find.addWidget(self.search, 1)
         pill = QFrame()
         pill.setObjectName("soundShow")
@@ -793,12 +947,105 @@ class SoundStrips(QFrame):
             self.where.setText((tr("Plays in {bloom}", bloom=bloom) if bloom else ""))
             self.chips["here"].setText(tt("This Bloom"))
             self.chips["here"].setToolTip(tr("Only the sounds that play in {bloom}", bloom=bloom) if bloom else "")
+        self._sprig_open = sprig
+        self._chip_words()
         self._fit_head()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._place_fade()
+        if event.size().width() != event.oldSize().width():  # (Maple, Mac build 22: 450 ms while the window was
+            self._fit_head()  # dragged taller) the head's row only cares about the width
+
+    side = False
+
+    def set_side(self, on: bool) -> None:
+        """(user 2026-12-19) Sound beside a tall canvas in a short window: a tall, narrow card, its strips lying down
+        as rows one under another (Strip.set_row) that scroll up and down, and its search and picks as icons."""
+        if on == self.side:
+            return
+        self.side = on
+        self.row.setDirection(QBoxLayout.Direction.TopToBottom if on else QBoxLayout.Direction.LeftToRight)
+        self.row.setSpacing(6 if on else 10)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if on
+                                                   else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.scroller.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if on
+                                                 else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._heights()
+        for strip in self.strips.values():
+            strip.set_row(on)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed if on else QSizePolicy.Policy.Ignored,
+                           QSizePolicy.Policy.Expanding if on else QSizePolicy.Policy.Preferred)
+        self._place_fade()
+        self._set_icons()
+
+    icons = False
+
+    def _set_icons(self) -> None:
+        """(user 2026-12-19 "same with all smaller screens use icons to save space") a short window, or Sound beside
+        a tall canvas: the search is a magnifier that opens the box, All | This Bloom and the type are icons, so the
+        title row keeps one line."""
+        on = self.short or self.side
+        if on == self.icons:
+            return
+        self.icons = on
+        self.find_button.setVisible(on)
+        self.find_button.setChecked(bool(self.search.text()))
+        self.search.setVisible(not on or bool(self.search.text()))
+        self.search.setMinimumWidth(self._search_whole())
+        self._kind_words()
+        self._chip_words()
         self._fit_head()
+
+    def _heights(self) -> None:
+        if self.side:
+            self.scroller.setMinimumHeight(0)
+            self.scroller.setMaximumHeight(16777215)
+            self.empty.setMinimumHeight(0)
+            self.empty.setMaximumHeight(16777215)
+        else:
+            high = SHORT_STRIP_H if self.short else STRIP_H
+            self.scroller.setFixedHeight(high + 6 + theme.SCROLL_GAP + 3)
+            self.empty.setFixedHeight(high)
+
+    def _find_toggled(self, on: bool) -> None:
+        if not self.icons:
+            return
+        self.search.setVisible(on)
+        self.search.setMinimumWidth(self._search_whole())
+        if on:
+            self.search.setFocus()
+        elif self.search.text():
+            self.search.clear()
+        self._fit_head()
+
+    def _chip_words(self) -> None:
+        """Words on All | This Bloom, or beside a tall canvas their icons (the words in the tooltips)."""
+        here = self.chips["here"]
+        if not hasattr(self, "_chip_text"):
+            self._chip_text = {}
+        for key, chip in self.chips.items():
+            if chip.text():
+                self._chip_text[key] = chip.text()
+        if self.icons:
+            sprig = getattr(self, "_sprig_open", False)
+            for key, chip in self.chips.items():
+                name = {"all": "speaker", "here": "sprig" if (key == "here" and sprig) else "bloom"}[key]
+                # dark on the silver pick, light beside it: the icon is all the pill says now
+                chip.setIcon(icons.icon(name, theme.PICK_TEXT if chip.isChecked() else theme.TEXT, 16))
+                chip.setIconSize(QSize(16, 16))
+                words = self._chip_text.get(key, "")
+                if key == "all":
+                    chip.setToolTip(tr("Every sound ({value})", value=len(self.strips)))
+                elif not here.toolTip():
+                    chip.setToolTip(words)
+                chip.setAccessibleName(words)
+                chip.setText("")
+        else:
+            for key, chip in self.chips.items():
+                if not chip.text() and self._chip_text.get(key):
+                    chip.setIcon(QIcon())
+                    chip.setText(self._chip_text[key])
 
     def _fit_head(self) -> None:
         """Everything on the title's row when it fits; then without "Plays in…" (This Bloom's tooltip says it);
@@ -873,6 +1120,8 @@ class SoundStrips(QFrame):
         """How wide the search must be for "Find a sound" to show whole in its font as styled: Lichen's Ubuntu
         (build 19) showed "Find a so…" at the fixed SNUG_SEARCH. The box's own edges, icon and clear button are its
         least width less the widest letter it allows for."""
+        if self.icons:  # opened from its magnifier: it takes the room the pills leave
+            return 64
         box = self.search
         box.ensurePolished()
         metrics = box.fontMetrics()
@@ -910,7 +1159,7 @@ class SoundStrips(QFrame):
 
     def _place_fade(self) -> None:
         bar = self.scroller.horizontalScrollBar()
-        more = bar.maximum() > 0 and bar.value() < bar.maximum()
+        more = bar.maximum() > 0 and bar.value() < bar.maximum() and not self.side
         self.fade.setGeometry(self.scroller.width() - 56, 0, 56, self.scroller.height())
         self.none_found.setGeometry(self.scroller.rect())
         self.fade.setVisible(more)
@@ -925,11 +1174,10 @@ class SoundStrips(QFrame):
         self.short = on
         self.layout().setContentsMargins(*((13, 7, 11, 9) if on else (17, 11, 13, 13)))
         self._spacing()
-        high = SHORT_STRIP_H if on else STRIP_H
-        self.scroller.setFixedHeight(high + 6 + theme.SCROLL_GAP + 3)
-        self.empty.setFixedHeight(high)
+        self._heights()
         for strip in self.strips.values():
             strip.set_compact(on)
+        self._set_icons()
         self._fit_head()  # short or not, the title's row may fit on one line now (_snug)
 
     def set_open(self, on: bool) -> None:
@@ -948,6 +1196,8 @@ class SoundStrips(QFrame):
 
     def _pick(self, key: str) -> None:
         self.showing = key
+        if self.icons:
+            QTimer.singleShot(0, self, self._chip_words)  # the lit pill's icon dark once it shows lit
         QSettings().setValue(SHOW_KEY, key)
         self._filter()
 
@@ -975,6 +1225,23 @@ class SoundStrips(QFrame):
         # (Petal's sound types v1) one Types pop-up, opened on the type shown, in place of New type and Edit
         menu.addAction(tt("Types…"), lambda: QTimer.singleShot(0, self, lambda: self.on_types(self.type_shown or None)))
         self.kind.setText(tr(self.type_shown) if self.type_shown else tt("All Types"))
+        self._kind_words()
+
+    def _kind_words(self) -> None:
+        """Beside a tall canvas the type pill is an icon: the type's own dot when one is shown, else the sliders;
+        its words go in the tooltip."""
+        words = tr(self.type_shown) if self.type_shown else tt("All Types")
+        if self.icons:
+            self.kind.setText("")
+            self.kind.setIcon(_dot(group_colour(self.type_shown)) if self.type_shown
+                              else icons.icon("sliders", theme.TEXT, 16))
+            self.kind.setIconSize(QSize(16, 16))
+            self.kind.setToolTip(tr("Showing {value}: pick one type", value=words))
+        else:
+            self.kind.setIcon(QIcon())
+            self.kind.setText(words)
+            self.kind.setToolTip(tr("Show one type"))
+        self.kind.setAccessibleName(words)
 
 
     def _pick_type(self, group: str) -> None:
@@ -1007,6 +1274,7 @@ class SoundStrips(QFrame):
             shown += keep
         self._fill_types()
         self.chips["all"].setText(tr("All {value}", value=len(self.strips)))
+        self._chip_words()
         open_ = getattr(self, "is_open", True)
         self.none_found.setGeometry(self.scroller.rect())
         self.none_found.setVisible(open_ and bool(self.strips) and not shown)
@@ -1041,6 +1309,7 @@ class SoundStrips(QFrame):
                     strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
                                   self.on_rename, self.on_filters, self.on_select)
                     strip.set_compact(self.short)
+                    strip.set_row(self.side)
                     if kinds.get(sound.id) == "media" and self.on_media is not None:
                         strip.add_media(self.on_media)
                         self._media_soon()

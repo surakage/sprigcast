@@ -4,7 +4,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
-from PySide6.QtCore import QCoreApplication, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig  # noqa: E402
@@ -20,8 +20,15 @@ def app(monkeypatch):
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName("SettingsWindowTest")
     QSettings().clear()
+    before = set(QApplication.topLevelWidgets())
     yield app
     QSettings().clear()
+    # The windows a test made go with it: left open, every theme Apply later in the file restyled them all
+    # (the light/dark test took 71 s after the others, 0.9 s alone; Linux CI was near its time limit, 2026-12-19).
+    for widget in set(QApplication.topLevelWidgets()) - before:
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def _collection():

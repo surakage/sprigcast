@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import worker, { Room, sameKey, shared } from "../worker.js";
+import worker, { Room, sameKey, sha256hex, shared } from "../worker.js";
 
-const { FAILED, GUEST_PAGE, HOST_PAGE, MAX_MESSAGE, ROOM_LIFE_MS, STUN } = shared();
+const { FAILED, GUEST_PAGE, HOST_PAGE, MAX_MESSAGE, ROOM_LIFE_MS, PHONE_LIFE_MS, RENEW_MS, PHONE_GONE_WHY, STUN } = shared();
 
 // Workers' globals, small enough for these tests ----------------------------------------------------------
 
@@ -526,4 +526,145 @@ test("logs: both pages count the ways each side offered, by kind only, and the h
   assert.ok(HOST_PAGE.includes('type: "detail"'));
   assert.ok(GUEST_PAGE.includes("device: device()"));
   for (const page of [GUEST_PAGE, HOST_PAGE]) assert.ok(page.includes("count(peer.theirs, data.candidate)"));
+});
+
+// Phone rooms (user 2026-12-20: the paired phone's camera from anywhere) -------------------------------------
+
+const PHONE_ID = "AbCdEfGhIjKlMnOp";
+const PHONE_KEY = "k".repeat(43);
+const PHONE_PASS = "p".repeat(43);
+
+async function makePhoneRoom(env, body = {}) {
+  const passHash = await sha256hex(PHONE_PASS);
+  return worker.fetch(new Request(`${BASE}/v1/phone-rooms`, {
+    method: "POST", body: JSON.stringify({ id: PHONE_ID, hostKey: PHONE_KEY, passHash, ...body }),
+  }), env);
+}
+
+async function watch(env) {
+  const w = await join(env, PHONE_ID, "watch");
+  await say(w.object, w.server, { type: "key", key: PHONE_KEY });
+  return w;
+}
+
+test("phone room: made once from SprigCast's ids, renewed with the same key, refused with another", async () => {
+  const env = fakeEnv();
+  const made = await makePhoneRoom(env);
+  assert.equal(made.status, 200);
+  const body = await made.json();
+  assert.equal(body.room, PHONE_ID);
+  assert.equal(body.renewed, false);
+  assert.equal(body.life_s, PHONE_LIFE_MS / 1000);
+  const object = env.rooms.get(PHONE_ID);
+  assert.ok(object.ctx.alarmAt > Date.now() + PHONE_LIFE_MS - 5000);
+  assert.equal(object.ctx.store.get("pass_hash"), await sha256hex(PHONE_PASS));
+  assert.ok(![...object.ctx.store.values()].includes(PHONE_PASS)); // only the hash is kept
+  const again = await makePhoneRoom(env, { passHash: await sha256hex("new pass") });
+  assert.equal((await again.json()).renewed, true);
+  assert.equal(object.ctx.store.get("pass_hash"), await sha256hex("new pass"));
+  assert.equal((await makePhoneRoom(env, { hostKey: "x".repeat(43) })).status, 409);
+});
+
+test("phone room: bad ids, big bodies, GET and too many tries are refused", async () => {
+  assert.equal((await makePhoneRoom(fakeEnv(), { id: "short" })).status, 400);
+  assert.equal((await makePhoneRoom(fakeEnv(), { hostKey: "short" })).status, 400);
+  assert.equal((await makePhoneRoom(fakeEnv(), { passHash: "nothex" })).status, 400);
+  assert.equal((await makePhoneRoom(fakeEnv(false))).status, 429);
+  assert.equal((await worker.fetch(new Request(`${BASE}/v1/phone-rooms`), fakeEnv())).status, 405);
+  const big = await worker.fetch(new Request(`${BASE}/v1/phone-rooms`, {
+    method: "POST", headers: { "content-length": "5000" }, body: "x".repeat(5000) }), fakeEnv());
+  assert.equal(big.status, 413);
+});
+
+test("phone room: the phone with its pass is in at once, the watch hears knock, then the call runs", async () => {
+  const env = fakeEnv();
+  await makePhoneRoom(env);
+  const w = await watch(env);
+  const object = w.object;
+  assert.equal(w.server.last().type, "hello");
+  const phone = await join(env, PHONE_ID, "guest");
+  assert.deepEqual(phone.server.sent[0], { type: "hello", stun: STUN, ask: false, phone: true });
+  await say(object, phone.server, { type: "offer", sdp: {} }); // not in until the pass
+  await say(object, phone.server, { type: "name", name: "Pixel", pass: PHONE_PASS, device: "Android, app" });
+  assert.equal(phone.server.last().type, "admitted");
+  assert.equal(phone.server.last().pass, undefined);
+  assert.deepEqual(w.server.last(), { type: "knock", name: "Pixel" });
+  const host = await join(env, PHONE_ID, "host");
+  await say(object, host.server, { type: "key", key: PHONE_KEY });
+  assert.equal(host.server.last().type, "ready");
+  assert.equal(phone.server.last().type, "ready");
+  await say(object, phone.server, { type: "offer", sdp: { type: "offer", sdp: "v=0" } });
+  assert.equal(host.server.last().type, "offer");
+  assert.equal(w.server.sent.filter((m) => m.type === "offer").length, 0); // the watch hears no call messages
+  const state = await (await worker.fetch(new Request(`${BASE}/v1/rooms/${PHONE_ID}`,
+    { headers: { "x-host-key": PHONE_KEY } }), env)).json();
+  assert.equal(state.kind, "phone");
+  assert.equal(state.watch, true);
+  assert.ok(state.ends_in_s > PHONE_LIFE_MS / 1000 - 60);
+});
+
+test("phone room: a phone that comes first is knocked for once SprigCast's watch arrives", async () => {
+  const env = fakeEnv();
+  await makePhoneRoom(env);
+  const phone = await join(env, PHONE_ID, "guest");
+  await say(phone.object, phone.server, { type: "name", name: "Pixel", pass: PHONE_PASS });
+  const w = await watch(env);
+  assert.deepEqual(w.server.last(), { type: "knock", name: "Pixel" });
+});
+
+test("phone room: a wrong pass is shut out and SprigCast hears nothing", async () => {
+  const env = fakeEnv();
+  await makePhoneRoom(env);
+  const w = await watch(env);
+  const phone = await join(env, PHONE_ID, "guest");
+  await say(w.object, phone.server, { type: "name", name: "Someone", pass: "guess" });
+  assert.equal(phone.server.last().why, PHONE_GONE_WHY);
+  assert.equal(phone.server.closed.code, 4403);
+  assert.equal(w.server.last().type, "hello");
+});
+
+test("phone room: a wrong watch key is shut out; a new watch replaces the old one", async () => {
+  const env = fakeEnv();
+  await makePhoneRoom(env);
+  const bad = await join(env, PHONE_ID, "watch");
+  await say(bad.object, bad.server, { type: "key", key: "nope" });
+  assert.equal(bad.server.closed.code, 4403);
+  const first = await watch(env);
+  const second = await watch(env);
+  assert.equal(first.server.closed.code, 4409);
+  assert.equal(second.server.closed, null);
+  await say(second.object, second.server, { type: "offer", sdp: {} }); // a watch can't relay anything
+  assert.equal(second.server.last().type, "hello");
+});
+
+test("phone room: no idle-off; it runs out PHONE_LIFE_MS after SprigCast was last on it", async () => {
+  const env = fakeEnv();
+  await makePhoneRoom(env);
+  const object = env.rooms.get(PHONE_ID);
+  await object.alarm(); // not due yet: just set again
+  assert.ok(object.ctx.store.get("key"));
+  assert.equal(object.ctx.alarmAt, object.ctx.store.get("until"));
+  // a watch connect renews (at most once an hour)
+  object.ctx.store.set("until", Date.now() + PHONE_LIFE_MS - RENEW_MS - 1000);
+  await watch(env);
+  assert.ok(object.ctx.store.get("until") > Date.now() + PHONE_LIFE_MS - 5000);
+  object.ctx.store.set("until", Date.now() - 1);
+  const phone = await join(env, PHONE_ID, "guest");
+  await object.alarm();
+  assert.match(phone.server.last().why, /ran out of time/);
+  assert.equal(object.ctx.store.size, 0);
+  const late = await worker.fetch(new Request(`${BASE}/v1/room/${PHONE_ID}?role=watch`,
+    { headers: { upgrade: "websocket" } }), env);
+  assert.equal(late.status, 101); // refused with the reason
+  assert.equal(object.ctx.sockets.filter((x) => x.tags.includes("watch") && !x.closed).length, 0);
+});
+
+test("watch only works on phone rooms, and is rate limited like guests", async () => {
+  const env = fakeEnv();
+  const { room } = await makeRoom(env);
+  await join(env, room, "watch");
+  assert.equal(env.rooms.get(room).ctx.sockets.length, 0); // refused, never accepted
+  const limited = await worker.fetch(new Request(`${BASE}/v1/room/${PHONE_ID}?role=watch`,
+    { headers: { upgrade: "websocket" } }), fakeEnv(false));
+  assert.equal(limited.status, 101);
 });

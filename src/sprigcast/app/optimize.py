@@ -534,9 +534,14 @@ def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
     gpu = p.extra.get(GPU_BUSY)
     if gpu is not None and gpu >= SOME_BUSY_GPU:
         short = 720
-        if gpu >= BUSY_GPU:
+        # (Maple, Mac build 22: an Intel MacBook's Radeon at 57-80% drawing 30 a second was moved to 60, then ran at
+        # 92-96% and SprigCast said the Mac was busy) twice the pictures is about twice the card's work: one that's
+        # this busy at 30 a second stays at 30
+        rate = p.extra.get("drawn_target")
+        at_30 = rate is not None and float(rate) <= 31
+        if gpu >= BUSY_GPU or at_30:
             fps = 30
-        why.append(f"the graphics card is already {gpu:.0f}% busy")
+        why.append(f"the graphics card is already {gpu:.0f}% busy" + (" at 30 frames a second" if at_30 else ""))
     draw = p.extra.get(DRAW_MS)
     tested = False
     if not draw:  # nothing drawn to read yet (no garden open): the speed test's typical bloom
@@ -716,8 +721,14 @@ def network_trouble(streamers, started: float) -> list[str]:
                         + (f", first at {first}" if first else ""))
         if pilot is not None and getattr(pilot, "pc_busy", 0):
             when = ", ".join(at(t) for t in getattr(pilot, "pc_busy_at", [])[:3])
-            bits.append(machine_words("fell behind because the PC was too busy to send, not the network, so the bitrate was kept"
-                        + (f" (from {when})" if when else "") + "; lighter settings would help: try Optimize"))
+            # One verdict per stream (Mike, build 21: "had network trouble: 92 frames dropped ... fell behind because
+            # the PC was too busy to send, not the network"). With frames dropped or a reconnect the network did
+            # have trouble; the busy moments were other times.
+            other = bool((st.frames and st.dropped > st.frames * 0.001) or st.reconnects)
+            bits.append(machine_words(("at other times it " if other else "") + "fell behind because the PC was too busy to send"
+                        + ("" if other else ", not the network") + ", so the bitrate was kept"
+                        + (" then" if other else "") + (f" (from {when})" if when else "")
+                        + "; lighter settings would help: try Optimize"))
         if bits:
             lines.append(f"{getattr(st, 'name', '?')}: " + "; ".join(bits))
     return lines

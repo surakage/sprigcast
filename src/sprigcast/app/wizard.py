@@ -300,13 +300,20 @@ class CheckRow(QStyledItemDelegate):
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         label, result, _done = self._lines(index)
-        name, found = self._fonts(option)
         width = self._text_width(option)
-        height = QFontMetrics(name).height()
-        if result:
-            height += 2 + QFontMetrics(found).boundingRect(QRect(0, 0, width, 10_000),
-                                                         Qt.TextFlag.TextWordWrap, result).height()
-        return QSize(width, max(self.TILE, height) + 16)
+        key = (label, result, width, option.font.key())
+        cache = self.__dict__.setdefault("_sizes", {})
+        size = cache.get(key)
+        if size is None:  # (Maple, Mac build 22: Optimize held 348 ms opening, each row measured over and over)
+            name, found = self._fonts(option)
+            height = QFontMetrics(name).height()
+            if result:
+                height += 2 + QFontMetrics(found).boundingRect(QRect(0, 0, width, 10_000),
+                                                             Qt.TextFlag.TextWordWrap, result).height()
+            if len(cache) > 200:
+                cache.clear()
+            size = cache[key] = QSize(width, max(self.TILE, height) + 16)
+        return QSize(size)
 
     def paint(self, p: QPainter, option, index) -> None:
         from sprigcast.app import icons
@@ -969,7 +976,7 @@ class OptimizeWizard(CardWindow):
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(10)
-        box.addWidget(_label(tr("Set For This PC"), KICKER_STYLE))
+        box.addWidget(_label(tt("Set For This PC"), KICKER_STYLE))
         self.done_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
         box.addWidget(self.done_title)
         self.done_why = _label("", f"color: {theme.LABEL};")

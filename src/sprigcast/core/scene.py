@@ -1414,7 +1414,9 @@ class SceneCollection(BaseModel):
             if source is None or source.kind != PART_KIND:
                 continue
             part = scenes.get(source.settings.get("scene"))
-            if part is not None and part.kind == "part" and part.shape_of is None and part not in out:
+            # "is", not "in": "in" compared whole sprigs field by field (pydantic __eq__), ~6% of a core on the render
+            # thread for a bloom of sprigs, walked every frame (Maple, Mac build 22, T Plugins, 2026-12-20)
+            if part is not None and part.kind == "part" and part.shape_of is None and all(p is not part for p in out):
                 out.append(part)
         return out
 
