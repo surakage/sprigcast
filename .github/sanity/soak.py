@@ -17,7 +17,10 @@ warm-up and isn't judged.
 starts SprigCast with `-m sprigcast.app.main`. --baseline is the results.json of the last build's soak: the summary
 then compares the two builds side by side (it only fails on it with --fail-on-worse).
 Writes results.json, summary.md (also to $GITHUB_STEP_SUMMARY) and soak.png when matplotlib is there.
-Needs psutil; everything else is the standard library. Exit code 1 means a climb or a crash.
+Needs psutil; everything else is the standard library. Exit code 1 means a climb or a crash (SprigCast closed).
+Exit code 2 means only a stall: SprigCast stayed open but stopped answering (90 s) after it started, and nothing
+that was measured climbed. A runner that draws every picture on a slow CPU does that (macos-15-intel, every build
+since 9), so the workflow decides what a stall means there.
 """
 from __future__ import annotations
 
@@ -577,6 +580,14 @@ def why_stuck(proc: subprocess.Popen, pid: int, out: Path) -> None:
     sys.stdout.flush()
 
 
+def exit_code(climbing: bool, closed: bool, stalled: bool, worse: bool = False) -> int:
+    """1: something climbed, SprigCast closed, or (--fail-on-worse) this build is heavier; 2: only a stall (still
+    open, stopped answering); 0: passed."""
+    if climbing or closed or worse:
+        return 1
+    return 2 if stalled else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--python", required=True)
@@ -695,8 +706,9 @@ def _soak(args, restore: dict) -> int:
                 sims.append((s["id"], m["id"]))
     except (TimeoutError, ConnectionError) as exc:
         print(f"FAIL: SprigCast stopped answering after it started ({exc})", flush=True)
+        still_open = proc.poll() is None
         why_stuck(proc, pid, out)
-        return 1
+        return exit_code(False, not still_open, still_open)
     priced = {one["bloom"] for one in garden.get("priced", {}).values()}
     quiet = next((n for n in names if n != garden["bloom"] and n not in priced), garden["bloom"])
     others = [n for n in names if n != garden["bloom"] and n not in priced] or [garden["bloom"]]
@@ -775,6 +787,7 @@ def _soak(args, restore: dict) -> int:
               f"{r['threads']:.0f} threads, {r['procs']:.0f} processes", flush=True)
 
     alive = proc.poll() is None
+    stalled = crashed and alive  # still open, but no answer in 90 s
     link.close()
     if crashed and alive:
         # No answer in 90 s mid-soak (build 8 on Linux: record.stop): what each thread was doing goes in the job
@@ -788,7 +801,7 @@ def _soak(args, restore: dict) -> int:
     checks = judge(judged, cycle_s / 60)
     summary = summarize(samples, judged, start_s)
     result = {"summary": summary, "checks": checks, "errors": errors, "slow_answers": link.slow,
-              "crashed": not alive or crashed,
+              "crashed": not alive or crashed, "stalled": stalled,
               "plugins": garden["plugins"], "rests": rests, "samples": samples}
     before = None
     if args.baseline and args.baseline.is_file():
@@ -804,7 +817,8 @@ def _soak(args, restore: dict) -> int:
              f"cores {args.cores}. Start {summary['start_s']} s; at rest {summary['rest_memory_mb']} MB and "
              f"{summary['rest_cpu']}% CPU; busy {summary['busy_cpu']}% CPU; peak {summary['peak_memory_mb']} MB."), ""]
     if result["crashed"]:
-        lines += ["**SprigCast closed or stopped answering (90 s) during the soak.**", ""]
+        lines += [("**SprigCast stayed open but stopped answering (90 s) during the soak.**" if stalled
+                   else "**SprigCast closed during the soak.**"), ""]
     lines += ["| Check | First | Last | Rise | Verdict |", "|---|---|---|---|---|"]
     for c in checks:
         lines.append(f"| {c['check']} | {c.get('first', '')} | {c.get('last', '')} | {c.get('rise', '')} | "
@@ -825,7 +839,7 @@ def _soak(args, restore: dict) -> int:
             f.write(text)
     print(text)
     _chart(result, out / "soak.png")
-    return 1 if failed or result["crashed"] or (args.fail_on_worse and worse) else 0
+    return exit_code(bool(failed), result["crashed"] and not stalled, stalled, bool(args.fail_on_worse and worse))
 
 
 PRICE_REST_S, PRICE_ON_S = 15, 30
