@@ -251,6 +251,50 @@ class Level:
         except (KeyError, TypeError, ValueError):
             return None
 
+    def hint_of(self, word: str, now: float) -> dict | None:
+        """The hint on a word while its lock holds (only that viewer can answer it), else None."""
+        hint = getattr(self, "hints", {}).get(word)
+        return hint if hint and word not in self.found and hint["until"] > now else None
+
+    def hint_for(self, key: str, now: float) -> str:
+        """The word locked to this viewer now ("" for none)."""
+        for word, hint in getattr(self, "hints", {}).items():
+            if hint["key"] == key and word not in self.found and hint["until"] > now:
+                return word
+        return ""
+
+    def hint_room(self, key: str, now: float) -> bool:
+        """Is there a hint to give this viewer: another letter of their word, or a word nobody holds?"""
+        mine = self.hint_for(key, now)
+        if mine:
+            return len(self.hints[mine]["shown"]) < len(mine) - 1
+        return any(w not in self.found and w != self.root and self.hint_of(w, now) is None for w in self.rows)
+
+    def give_hint(self, key: str, name: str, now: float, lock_s: float, rng: random.Random) -> dict | None:
+        """A hint: one more letter shows in a word, and the word is this viewer's alone for `lock_s`. Their own
+        locked word gets the next letter; otherwise a word nobody found or holds (never the bloom word). The hint
+        ({"word", "shown", "new"}) or None when there's nothing to give."""
+        if not hasattr(self, "hints"):
+            self.hints = {}
+        word = self.hint_for(key, now)
+        new = not word
+        if new:
+            free = [w for w in self.rows if w not in self.found and w != self.root and self.hint_of(w, now) is None]
+            if not free:
+                return None
+            word = rng.choice(free)
+            shown = list((self.hints.get(word) or {}).get("shown") or [])  # an old hint's letters stay showing
+        else:
+            shown = list(self.hints[word]["shown"])
+        left = [i for i in range(len(word)) if i not in shown]
+        if len(left) <= 1:
+            if not new:
+                return None
+        else:
+            shown.append(rng.choice(left))
+        self.hints[word] = {"key": key, "name": name, "shown": sorted(shown), "until": now + max(5.0, lock_s)}
+        return {"word": word, "shown": sorted(shown), "new": new}
+
     @property
     def hidden(self) -> int:
         """The next petal to open (index in letters), -1 once all are open."""
@@ -340,6 +384,39 @@ def guess_of(text: str) -> str:
     return word
 
 
+HINT_COST_DEFAULT, HINT_LOCK_S_DEFAULT = 25, 30  # a hint for points: a letter shows in a word that's theirs this long
+DUEL_S_DEFAULT, DUEL_ASK_S, DUEL_LETTERS, DUEL_LEAST_WORDS = 60, 60, 6, 10  # a chat duel: time, time to accept
+DUEL_MOST_DEFAULT = 1000  # the most points one viewer can put up
+
+
+def spells(word: str, letters: str) -> bool:
+    """Can `word` be made from these letters (each used once)?"""
+    return bool(word) and not (Counter(word) - Counter(letters))
+
+
+def duel_letters(rng: random.Random, blocked: set[str] = frozenset()) -> tuple[str, str]:
+    """A jumble for a duel: (its word, the letters mixed). A familiar word with plenty of words inside it."""
+    easy, every = words()
+    roots = sorted(w for w in easy if len(w) == DUEL_LETTERS and w not in blocked)
+    if not roots:
+        return "", ""
+    for _try in range(12):
+        root = rng.choice(roots)
+        if sum(1 for w in every if len(w) <= DUEL_LETTERS and spells(w, root)) >= DUEL_LEAST_WORDS:
+            break
+    mixed = list(root)
+    for _try in range(8):
+        rng.shuffle(mixed)
+        if "".join(mixed) != root:
+            break
+    return root, "".join(mixed)
+
+
+def duel_word(word: str, letters: str, blocked: set[str] = frozenset()) -> bool:
+    """Does this guess count in a duel: a real word of 3 letters or more from the jumble?"""
+    return len(word) >= 3 and word in accepted() and word not in blocked and spells(word, letters)
+
+
 QUEUE_KEPT = 12  # the words one viewer typed while waiting after a find: each has its turn when the wait is over
 
 
@@ -374,6 +451,8 @@ class Game:
             if self.level.ends is not None:
                 self.level.ends += passed
             self.waits = {k: at + passed for k, at in self.waits.items()}
+            for hint in getattr(self.level, "hints", {}).values():
+                hint["until"] += passed
         if self.next_at is not None:
             self.next_at += passed
 
@@ -452,6 +531,9 @@ class Game:
             return None
         if word not in level.rows:
             return self._off_board(word, key, name, platform, now, settings)
+        held = level.hint_of(word, now)
+        if held is not None and held["key"] != key:
+            return None  # a hint was bought for this word: for now it's that viewer's alone
         rush = bool(settings.get("rush", True)) and level.rush(now)
         leaves = level.worth(word) * (RUSH_TIMES if rush else 1)
         first = level.found.get(word)

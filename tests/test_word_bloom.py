@@ -931,3 +931,121 @@ def test_rarer_real_words_count_as_bonus_words_but_are_never_asked_for():
             assert found and found["bonus"] and found["leaves"] == wb.BONUS_LEAVES
             return
     raise AssertionError("no level had a rarer word to try")
+
+
+def test_a_hint_for_points_shows_a_letter_and_locks_the_word_to_the_buyer(plugin, monkeypatch):
+    settings = {**plugin.WordBloomSource.defaults, "hint_cost": 25}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    purse = {"twitch:1": 60}
+
+    def spend(key, cost):
+        if purse.get(key, 0) < cost:
+            return False
+        purse[key] = purse.get(key, 0) - cost
+        return True
+
+    monkeypatch.setattr(plugin, "_spend", spend)
+    assert plugin.command("!bloom hint", "Ivy", "kick:2", "kick", False, settings, 1.0) == "hint"
+    assert "costs 25 points" in plugin.said[-1] and not getattr(level, "hints", {})  # no points: nothing happens
+    plugin.command("!bloom hint", "Fern", "twitch:1", "twitch", False, settings, 2.0)
+    (word, hint), = level.hints.items()
+    assert purse["twitch:1"] == 35 and word != level.root and len(hint["shown"]) == 1 \
+        and "locked to Fern. Fern, you have 30 seconds" in plugin.said[-1]
+    row = [r for r in plugin.view(3.0)["rows"] if r[0] == word][0]
+    assert row[8] == (tuple(hint["shown"]), "Fern")
+    plugin.paint(plugin.view(3.0), settings, 0.5)
+    assert plugin.GAME.guess(word, "kick:2", "Ivy", "kick", 4.0, settings) is None and word not in level.found
+    plugin.command("!bloom tip", "Fern", "twitch:1", "twitch", False, settings, 5.0)  # another letter, same word
+    assert purse["twitch:1"] == 10 and len(level.hints) == 1 and len(level.hints[word]["shown"]) == 2
+    plugin.command("!bloom hint", "Fern", "twitch:1", "twitch", False, settings, 6.0)
+    assert purse["twitch:1"] == 10 and ("costs 25" in plugin.said[-1] or "no hint to give" in plugin.said[-1])
+    assert [r for r in plugin.view(60.0)["rows"] if r[0] == word][0][8][1] == ""  # the lock ran out: letters stay
+    assert plugin.GAME.guess(word, "kick:2", "Ivy", "kick", 60.0, settings)  # now anyone can
+    game = wb.Game(random.Random(2))
+    level = game.start(0.0, SETTINGS, 3)
+    hint = level.give_hint("twitch:1", "Fern", 1.0, 45, game.rng)
+    assert game.guess(hint["word"], "twitch:1", "Fern", "twitch", 2.0, SETTINGS)  # the buyer answers it
+    assert level.hint_for("twitch:1", 3.0) == ""
+
+
+def test_a_word_duel_in_chat_pays_the_pot_and_keeps_both_out_of_the_level(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    purse = {"twitch:1": 100, "twitch:2": 100}
+
+    def spend(key, cost):
+        if purse.get(key, 0) < cost:
+            return False
+        purse[key] -= cost
+        return True
+
+    monkeypatch.setattr(plugin, "_spend", spend)
+    monkeypatch.setattr(plugin, "_points", lambda key: purse.get(key, 0))
+    monkeypatch.setattr(plugin, "_give_points", lambda key, amount, name: purse.__setitem__(key, purse[key] + amount))
+    plugin.command("!bloom duel @Ivy 500", "Fern", "twitch:1", "twitch", False, settings, 1.0)
+    assert plugin._STATE.get("duel") is None and "don't have 500" in plugin.said[-1]
+    plugin.command("!bloom duel @Ivy 40", "Fern", "twitch:1", "twitch", False, settings, 2.0)
+    assert plugin._STATE["duel"]["stage"] == "asked" and "challenges you" in plugin.said[-1] and purse["twitch:1"] == 100
+    plugin.command("!bloom accept", "Moss", "twitch:3", "twitch", False, settings, 3.0)  # not the one asked
+    assert plugin._STATE["duel"]["stage"] == "asked"
+    plugin.command("!bloom accept", "Ivy", "twitch:2", "twitch", False, settings, 4.0)
+    duel = plugin._STATE["duel"]
+    assert duel["stage"] == "on" and purse == {"twitch:1": 60, "twitch:2": 60} and "for 80 points" in plugin.said[-1]
+    assert sorted(duel["letters"]) == sorted(duel["root"]) and duel["letters"] != duel["root"]
+    inside = sorted(w for w in wb.words()[1] if wb.duel_word(w, duel["letters"]))
+    assert len(inside) >= 3
+    row = [w for w in level.rows if w != level.root][0]
+    lines = [_line("hello", at=1.0)]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, list(lines)))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 5.0)
+    lines.extend([_line(inside[0], user="Fern", uid="1", at=6.0), _line(inside[0], user="Ivy", uid="2", at=6.1),
+                  _line(inside[1], user="Fern", uid="1", at=6.2), _line(inside[2], user="Ivy", uid="2", at=6.3),
+                  _line("zzzz", user="Ivy", uid="2", at=6.4), _line(row, user="Fern", uid="1", at=6.5)])
+    feed.version = 2
+    plugin.read_chat(settings, 7.0)
+    extra = int(wb.duel_word(row, duel["letters"]) and row not in inside[:3])
+    assert len(duel["a"]["words"]) == 2 + extra and duel["b"]["words"] == [inside[2]]
+    assert row not in level.found  # a duelist's words never reach the level
+    plugin.tick(settings, 30.0)
+    assert plugin._STATE["duel"] is not None
+    plugin.tick(settings, 65.0)
+    assert plugin._STATE["duel"] is None and purse == {"twitch:1": 140, "twitch:2": 60}
+    assert f"Fern beats Ivy {2 + extra} words to 1 and takes 80 points" in plugin.said[-1]
+    plugin.command("!bloom duel @Ivy 10", "Fern", "twitch:1", "twitch", False, settings, 70.0)
+    plugin.tick(settings, 70.0 + wb.DUEL_ASK_S + 1)  # nobody answered
+    assert plugin._STATE["duel"] is None and purse["twitch:1"] == 140 and "is off" in plugin.said[-1]
+    plugin.command("!bloom duel @Ivy 10", "Fern", "twitch:1", "twitch", False, settings, 200.0)
+    plugin.command("!bloom accept", "ivy", "twitch:2", "twitch", False, settings, 201.0)
+    plugin.tick(settings, 300.0)  # no words either side: a tie, the points go back
+    assert purse == {"twitch:1": 140, "twitch:2": 60} and "a tie" in plugin.said[-1]
+
+
+def test_a_word_duel_works_with_no_level_on(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    monkeypatch.setattr(plugin, "output_since", lambda what: None)  # not live: the game itself waits
+    purse = {"twitch:1": 50, "twitch:2": 50}
+    monkeypatch.setattr(plugin, "_spend", lambda key, cost: purse.get(key, 0) >= cost and not purse.__setitem__(key, purse[key] - cost))
+    monkeypatch.setattr(plugin, "_points", lambda key: purse.get(key, 0))
+    monkeypatch.setattr(plugin, "_give_points", lambda key, amount, name: purse.__setitem__(key, purse[key] + amount))
+    lines = [_line("hello", at=1.0)]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, list(lines)))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 1.0)
+    assert plugin.GAME.state == "stopped"
+    lines.append(_line("!bloom duel @Ivy 20", user="Fern", uid="1", at=2.0))
+    feed.version = 2
+    plugin.tick(settings, 2.0)
+    lines.append(_line("!bloom accept", user="Ivy", uid="2", at=3.0))
+    feed.version = 3
+    plugin.tick(settings, 3.0)
+    duel = plugin._STATE["duel"]
+    assert duel["stage"] == "on" and plugin.GAME.state == "stopped"
+    word = sorted(w for w in wb.words()[1] if wb.duel_word(w, duel["letters"]))[0]
+    lines.append(_line(word, user="Ivy", uid="2", at=4.0))
+    feed.version = 4
+    plugin.tick(settings, 4.0)
+    plugin.tick(settings, 70.0)
+    assert purse == {"twitch:1": 30, "twitch:2": 70} and plugin.GAME.state == "stopped"

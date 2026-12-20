@@ -16,7 +16,7 @@ Boards: this month's (letters found, starts again on the 1st; chat hears the win
 ever (their single highest score in one level, never added up, never reset). Twitch viewers see this month's board
 in the SprigCast Twitch extension.
 
-Chat: !bloom (the letters), !bloom mix (shuffle the petals), !bloom best (your best round and this month's rank);
+Chat: !bloom (the letters), !bloom mix (shuffle the petals), !bloom hint (a letter for points), !bloom best (your best round and this month's rank);
 moderators: !bloom next, !bloom again, !bloom start, !bloom stop.
 
 Apps, the Stream Deck's Run action and the phone's deck: {"do": "wordbloom.get"}, wordbloom.next,
@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 12, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 13, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -76,6 +76,7 @@ THEMES = {"cherry": ("Cherry Blossom", "#f5c6d6", "#8fd16a", "#151c19e8", "#f2f7
           "meadow": ("Spring Meadow", "#fdfdf6", "#7fcf8a", "#12201ae8", "#f2f7f3")}
 MUSIC_PICKS = [("rotate", "Rotate All"), *((str(i), t[0]) for i, t in enumerate(word_bloom_sound.TRACKS))]
 MUSIC_FADE_S = 1.5  # the lofi loop fades in and out over about this long
+HINT = "#6ec5ff"  # a bought hint: its letters, and the edge of the word while it's one viewer's alone
 MISSED = "#c8a0d6"  # a word nobody found, shown when time runs out (not green: that is a find)
 REVEAL_S, REVEAL_FILL_S = 5.0, 1.6  # time's up: the missed words fill in over this long and show before the result
 WOBBLE_S, BURST_S = 0.6, 1.5  # a near miss shakes the flower this long; a passed level's stars fly in this long
@@ -345,6 +346,12 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         _say(f"@{name} you're {'off' if sub == 'hide' else 'back on'} the global Word Bloom board.", settings,
              (platform,))
         return sub
+    if sub in ("hint", "tip"):
+        _buy_hint(name, key, platform, settings, now)
+        return "hint"
+    if sub in ("duel", "accept", "decline"):
+        _duel_command(sub, parts[2:], name, key, platform, settings, now)
+        return sub
     if boss and sub in ("next", "skip", "again", "restart", "start", "end", "stop", "pause", "resume"):
         {"next": next_level, "skip": next_level, "again": restart_level, "restart": restart_level,
          "start": start_game, "end": end_game, "stop": end_game, "pause": pause, "resume": resume}[sub](settings, now)
@@ -355,6 +362,167 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
              f"{' + ' + _hidden_words(level) if level.hiddens else ''}. {found} of {len(level.rows)} found.",
              settings, (platform,))
     return "letters"
+
+
+def _give_points(key: str, amount: int, name: str) -> None:
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.add_points(key, amount, name)
+    except Exception:  # noqa: BLE001
+        log.debug("word bloom: points couldn't be given", exc_info=True)
+
+
+def _duel_command(sub: str, rest: list[str], name: str, key: str, platform: str, settings: dict[str, Any],
+                  now: float) -> None:
+    """!bloom duel @name 100 / !bloom accept / !bloom decline: two viewers put up the same Chat Bot points, get a
+    jumble of their own in chat, and whoever finds more words from it takes both stakes. Chat only: nothing on the
+    card, and the level on is untouched (the two sit it out until the duel is over)."""
+    if not settings.get("duels", True):
+        return
+    duel = _STATE.get("duel")
+    here = (platform,)
+    if sub == "duel":
+        if duel is not None:
+            _say(f"@{name} a word duel is already on. Try again when it's over.", settings, here)
+            return
+        other = rest[0].lstrip("@").lower() if rest else ""
+        most = max(1, int(settings.get("duel_most", word_bloom.DUEL_MOST_DEFAULT) or 1))
+        try:
+            stake = int(rest[1]) if len(rest) > 1 else 0
+        except ValueError:
+            stake = 0
+        if not other or other == name.lower() or stake < 1:
+            _say(f"@{name} to duel, type: !{_command_word(settings)} duel @name 50 (the points you each put up).",
+                 settings, here)
+            return
+        stake = min(stake, most)
+        if _points(key) < stake:
+            _say(f"@{name} you don't have {stake} points to put up.", settings, here)
+            return
+        _STATE["duel"] = {"stage": "asked", "platform": platform, "stake": stake, "until": now + word_bloom.DUEL_ASK_S,
+                          "a": {"key": key, "name": name, "words": []},
+                          "b": {"key": "", "name": other, "words": []}}
+        _say(f"@{other} {name} challenges you to a word duel for {stake} points each. Type !{_command_word(settings)} "
+             f"accept within {word_bloom.DUEL_ASK_S} seconds (or !{_command_word(settings)} decline).", settings, here)
+        return
+    if duel is None or duel["stage"] != "asked" or platform != duel["platform"] or name.lower() != duel["b"]["name"].lower():
+        return
+    if sub == "decline":
+        _STATE["duel"] = None
+        _say(f"{name} turned down the word duel.", settings, here)
+        return
+    a, stake = duel["a"], duel["stake"]
+    root, letters = word_bloom.duel_letters(GAME.rng, _blocked())
+    if not letters:
+        _STATE["duel"] = None
+        return
+    if not _spend(a["key"], stake):
+        _STATE["duel"] = None
+        _say(f"The word duel is off: {a['name']} no longer has {stake} points.", settings, here)
+        return
+    if not _spend(key, stake):
+        _give_points(a["key"], stake, a["name"])
+        _STATE["duel"] = None
+        _say(f"The word duel is off: @{name} you don't have {stake} points to put up.", settings, here)
+        return
+    long = max(15, int(settings.get("duel_s", word_bloom.DUEL_S_DEFAULT) or word_bloom.DUEL_S_DEFAULT))
+    duel.update(stage="on", until=now + long, root=root, letters=letters, said=set())
+    duel["b"].update(key=key, name=name)
+    _say(f"Word duel: {a['name']} vs {name} for {stake * 2} points! Your letters: {' '.join(letters.upper())}. "
+         f"One word a message, {long} seconds, most words wins. Go!", settings, here)
+
+
+def _command_word(settings: dict[str, Any]) -> str:
+    return str(settings.get("command") or "bloom").strip().lstrip("!").lower() or "bloom"
+
+
+def _points(key: str) -> int:
+    try:
+        from sprigcast import chat_bot
+
+        return int(chat_bot.points_of(key))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _duel_takes(key: str, text: str) -> bool:
+    """Is this line from someone in the duel on now? Then it's theirs, not the level's: a real word from the
+    jumble that neither has said yet counts for them."""
+    duel = _STATE.get("duel")
+    if duel is None or duel["stage"] != "on":
+        return False
+    side = next((duel[s] for s in ("a", "b") if duel[s]["key"] == key), None)
+    if side is None:
+        return False
+    word = word_bloom.guess_of(text)
+    if word and word not in duel["said"] and word_bloom.duel_word(word, duel["letters"], _blocked()):
+        duel["said"].add(word)
+        side["words"].append(word)
+    return True
+
+
+def _duel_tick(settings: dict[str, Any] | None, now: float, stop: bool = False) -> None:
+    """Once a second: an unanswered challenge lapses; a duel whose time is up pays out (`stop`: the game was taken
+    away mid-duel, so both get their points back)."""
+    duel = _STATE.get("duel")
+    if duel is None or (now < duel["until"] and not stop):
+        return
+    _STATE["duel"] = None
+    here = (duel["platform"],)
+    a, b, stake = duel["a"], duel["b"], duel["stake"]
+    if duel["stage"] == "asked":
+        if settings is not None:
+            _say(f"@{a['name']} no answer: the word duel with {b['name']} is off.", settings, here)
+        return
+    if stop or len(a["words"]) == len(b["words"]):
+        _give_points(a["key"], stake, a["name"])
+        _give_points(b["key"], stake, b["name"])
+        if settings is not None:
+            _say(f"Word duel: a tie at {len(a['words'])} words each. {a['name']} and {b['name']} get their {stake} "
+                 f"points back. The word was {duel['root'].upper()}.", settings, here)
+        return
+    won, lost = (a, b) if len(a["words"]) > len(b["words"]) else (b, a)
+    _give_points(won["key"], stake * 2, won["name"])
+    best = max(won["words"], key=len).upper()
+    _say(f"Word duel: {won['name']} beats {lost['name']} {len(won['words'])} words to {len(lost['words'])} and takes "
+         f"{stake * 2} points! Best word: {best}. The word was {duel['root'].upper()}.", settings, here)
+
+
+def _spend(key: str, cost: int) -> bool:
+    try:
+        from sprigcast import chat_bot
+
+        return bool(chat_bot.spend(key, cost))
+    except Exception:  # noqa: BLE001
+        log.debug("word bloom: points couldn't be taken", exc_info=True)
+        return False
+
+
+def _buy_hint(name: str, key: str, platform: str, settings: dict[str, Any], now: float) -> bool:
+    """!bloom hint: for Chat Bot points, a letter shows in a word and the word is that viewer's alone for a while."""
+    level = GAME.level
+    if not settings.get("buy_hints", True) or level is None or GAME.state != "playing" or _STATE["held"]:
+        return False
+    cost = max(0, int(settings.get("hint_cost", word_bloom.HINT_COST_DEFAULT) or 0))
+    lock_s = float(settings.get("hint_lock_s", word_bloom.HINT_LOCK_S_DEFAULT) or word_bloom.HINT_LOCK_S_DEFAULT)
+    if not level.hint_room(key, now):
+        _say(f"@{name} there's no hint to give right now.", settings, (platform,))
+        return False
+    if not _spend(key, cost):
+        _say(f"@{name} a hint costs {cost} points, and you don't have that many yet.", settings, (platform,))
+        return False
+    hint = level.give_hint(key, name, now, lock_s, GAME.rng)
+    if hint is None:  # can't happen after hint_room, but nobody pays for nothing
+        return False
+    GAME.active_at = now
+    GAME.cue("bud")
+    GAME.note("hint", f"{name} used a hint")
+    spent = f" ({cost} points)" if cost else ""
+    _say(f"{name} used a hint{spent}: {'a' if hint['new'] else 'another'} letter is showing in a "
+         f"{len(hint['word'])}-letter word, and that word is locked to {name}. {name}, you have {int(lock_s)} "
+         f"seconds to guess it before it unlocks and anyone can.", settings, (platform,))
+    return True
 
 
 def _maybe_tip(key: str, now: float, settings: dict[str, Any]) -> None:
@@ -422,6 +590,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         if message.text.startswith("!"):
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
             continue
+        if _duel_takes(key, message.text):
+            continue  # in a word duel: their words are for the duel, and they sit the level out until it's over
         found = GAME.guess(word_bloom.guess_of(message.text), key, name, message.platform, now, settings)
         if found:
             finds.append(_found(found, key, settings))
@@ -441,6 +611,7 @@ def _playing_allowed(settings: dict[str, Any]) -> bool:
 
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the window thread: start or wait, chat's guesses, the clock, the next level."""
+    _duel_tick(settings, now)
     if _STATE["held"] or _STATE.get("ended"):  # paused, or ended by hand: nothing moves (commands still work)
         GAME.wait(now)
         read_chat(settings, now)
@@ -449,6 +620,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
         if GAME.state != "stopped":
             _keep_level(now)  # the stream ended: this level carries on when it's live again
             GAME.stop()
+        read_chat(settings, now)  # no level on, but chat's commands still work (a word duel needs no level)
         return
     if GAME.state == "stopped":
         _turn_month(settings)
@@ -474,6 +646,7 @@ def look_now(api) -> None:
         if GAME.state != "stopped":
             GAME.stop()
         _STATE["seen"] = None
+        _duel_tick(None, time.monotonic(), stop=True)  # the game was taken away mid-duel: points go back
         return
     _STATE["settings"] = settings
     tick(settings, time.monotonic())
@@ -674,7 +847,8 @@ def view(now: float) -> dict[str, Any]:
         out.update(level=level.number, letters=level.shown_letters(), hidden=level.hidden,
                    rows=[(w, (level.found.get(w) or {}).get("name", ""), (level.found.get(w) or {}).get("platform", ""),
                           w in level.found, len(w) == len(level.root), w == level.golden,
-                          (level.found.get(w) or {}).get("leaves", level.worth(w)), False) for w in level.rows],
+                          (level.found.get(w) or {}).get("leaves", level.worth(w)), False, _hint_shown(level, w, now))
+                         for w in level.rows],
                    rush=GAME.state == "playing" and bool(_STATE.get("rush", True)) and level.rush(now),
                    earned=level.earned(), total=level.total(), goal=level.goal(), found=len(level.found),
                    left=word_bloom.clock(word_bloom.seconds_left(level, now)),
@@ -702,7 +876,7 @@ def view(now: float) -> dict[str, Any]:
             reveal_s = REVEAL_S if GAME.next_at is None else min(REVEAL_S, max(0.0, (GAME.next_at - GAME.ended_at) / 2))
             shown = len(missed) if since >= REVEAL_FILL_S else max(1, math.ceil(len(missed) * max(0.0, since) / REVEAL_FILL_S))
             for i in missed[:shown]:
-                out["rows"][i] = (*out["rows"][i][:7], True)
+                out["rows"][i] = (*out["rows"][i][:7], True, None)
             if 0 <= since < reveal_s:
                 out["reveal"] = shown
     if GAME.result is not None and GAME.state in ("between", "waiting"):
@@ -719,6 +893,15 @@ def view(now: float) -> dict[str, Any]:
                          "burst": (int((now - GAME.ended_at - reveal_s) / FRESH_STEP_S)
                                    if 0 <= now - GAME.ended_at - reveal_s < BURST_S else None)}
     return out
+
+
+def _hint_shown(level: word_bloom.Level, word: str, now: float) -> tuple | None:
+    """A bought hint on a row still to find: (the places of its letters that show, whose it is while it's theirs
+    alone, "" after). None for no hint."""
+    hint = getattr(level, "hints", {}).get(word)
+    if not hint or word in level.found:
+        return None
+    return (tuple(hint["shown"]), hint["name"] if hint["until"] > now else "")
 
 
 def _tip_example(level: word_bloom.Level) -> str:
@@ -949,6 +1132,7 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
             golden = bool(more[0]) if more else False
             leaves = int(more[1]) if len(more) > 1 else len(word) * (2 if bloom else 1)
             missed = bool(more[2]) if len(more) > 2 else False  # nobody found it: shown when time ran out
+            hint = more[3] if len(more) > 3 and more[3] and not found and not missed else None  # (places, whose)
             shiny = bloom or golden
             y = area.y() + i * (size + 10)
             step = fresh.get(word)
@@ -961,6 +1145,8 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                 edge = gold if shiny or step is not None else (accent if found else QColor(255, 255, 255, 30))
                 if missed:
                     edge = QColor(MISSED)
+                elif hint and hint[1]:
+                    edge = QColor(HINT)
                 p.setPen(QPen(edge, 3.5 if step is not None else 2.5))
                 if found:
                     fill = QLinearGradient(box.topLeft(), box.bottomLeft())
@@ -990,6 +1176,9 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                 elif missed:
                     text(box, letter.upper(), size * 0.6, QColor("#ecd9f2"), Qt.AlignmentFlag.AlignCenter,
                          weight=QFont.Weight.Black)
+                elif hint and j in hint[0]:  # a bought hint's letter
+                    text(box, letter.upper(), size * 0.6, QColor(HINT), Qt.AlignmentFlag.AlignCenter,
+                         weight=QFont.Weight.Black)
                 elif tips and j == 0:
                     text(box, letter.upper(), size * 0.55, QColor(text_color.red(), text_color.green(), text_color.blue(), 120),
                          Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
@@ -1014,6 +1203,10 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                         p.setBrush(rise)
                         p.drawEllipse(QPointF(after - 4 + reach * math.cos(turn), y + size / 2 + reach * math.sin(turn)),
                                       max(1.0, 5 - step * 0.8), max(1.0, 5 - step * 0.8))
+            elif hint and hint[1]:  # locked: only the viewer who bought the hint can answer it for now
+                label = f"only {hint[1]}"
+                room = width - (after - x) - 6
+                text(QRectF(after + 4, y, room, size), label, fitted(label, min(20, size * 0.42), room), QColor(HINT))
             elif missed:
                 text(QRectF(after + 4, y, 90, size), "missed", min(18, size * 0.4), QColor(MISSED))
             elif shiny:  # what the word is worth (harder words give more), the golden and bloom words starred
@@ -1232,6 +1425,9 @@ class WordBloomSource(Source):
                 "boss_levels": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
                 "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
+                "duels": True, "duel_s": word_bloom.DUEL_S_DEFAULT, "duel_most": word_bloom.DUEL_MOST_DEFAULT,
+                "buy_hints": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
+                "hint_lock_s": word_bloom.HINT_LOCK_S_DEFAULT,
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": True, "say_winner": True,
@@ -1243,7 +1439,7 @@ class WordBloomSource(Source):
                "music_track": MUSIC_PICKS,
                "when_failed": [("over", "Game Over (Next Game From Level 1)"), ("stay", "More Time, Same Letters"),
                                ("again", "Same Level, New Letters")]}
-    ranges = {"pass_bonus": (0, 20, 1, ""), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
+    ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, ""), "hint_cost": (0, 5000, 5, ""), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, ""), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
               "only_live": "Only While Live", "first_letters": "Show First Letters Near the End",
@@ -1253,6 +1449,9 @@ class WordBloomSource(Source):
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
               "idle_pause": "Pause the Clock While Chat Is Quiet",
               "when_failed": "When a Level Isn't Passed",
+              "duels": "Word Duels in Chat (!bloom duel)", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
+              "buy_hints": "Hints for Points (!bloom hint)", "hint_cost": "Hint Cost (Points)",
+              "hint_lock_s": "Word Is Theirs For",
               "pass_bonus": "Pass Bonus (Leaves for Each Word Found)", "idle_s": "Quiet For",
               "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
@@ -1260,14 +1459,15 @@ class WordBloomSource(Source):
               "say_levels": "Say Each Level", "say_finds": "Say Each Find", "say_winner": "Say the Month's Winner",
               "level_words": "Level Words", "done_words": "Done Words", "winner_words": "Winner Words",
               "title": "Title", "hint": "Bottom Line", "petal_color": "Petal Color"}
-    shows_when = {"sound_level": ("sounds", (True,)), "music_level": ("music", (True,)),
+    shows_when = {"duel_s": ("duels", (True,)), "duel_most": ("duels", (True,)), "hint_cost": ("buy_hints", (True,)), "hint_lock_s": ("buy_hints", (True,)),
+                  "sound_level": ("sounds", (True,)), "music_level": ("music", (True,)),
                   "music_track": ("music", (True,)), "idle_s": ("idle_pause", (True,)),
                   "accent_color": ("theme", ("own",)), "petal_color": ("theme", ("own",)),
                   "text_color": ("theme", ("own",)), "card_color": ("theme", ("own",)),
                   "next_s": ("auto_restart", (True,)), "level_words": ("say_levels", (True,)),
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
-        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels",
+        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "buy_hints", "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most",
                   "idle_pause", "idle_s", "when_failed", "pass_bonus", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
