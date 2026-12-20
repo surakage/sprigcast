@@ -642,8 +642,10 @@ CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "
          *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
          ("Sound", ("sound_level",)), ("Queue", community.WAIT_KEYS))
 def _alert_tabs(p: str, k: str) -> tuple:
-    parts = tuple(f"{_card(p, k)}{part}" for part in ("", " Media", " Motion", " Text", " Shadow", " Sound",
-                                                             " Style"))
+    card = _card(p, k)
+    # Text holds two pills of its own: the words' look, and their shadow (7 top pills didn't fit 500 px)
+    parts = (card, f"{card} Media", f"{card} Motion", ("Text", (f"{card} Text", f"{card} Shadow")),
+             f"{card} Sound", f"{card} Style")
     if p == "twitch" and k == "cheer":  # Exact Bits: a pill of its own, its slots as pills under it
         parts += (("Exact Bits", tuple(f"Exact Bits {n}" for n in range(1, EXACT_SLOTS + 1))),)
     return parts
@@ -653,7 +655,7 @@ TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], _alert_tabs(p, k)) for k in
           for p, ks in PLACE_KINDS.items()),
         ("All Alerts", ("Sound", "Queue", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
 TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
-             for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Text"),
+             for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Look"),
                                 (" Shadow", "Shadow"), (" Sound", "Sound"),
                                 (" Style", "Style"))}
 TAB_NAMES.update({f"Exact Bits {n}": f"Amount {n}" for n in range(1, EXACT_SLOTS + 1)})
