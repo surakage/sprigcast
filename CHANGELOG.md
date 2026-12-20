@@ -67,7 +67,7 @@ builds 1 to 22 from 2026-12-06 on.
 - Break & End Guard: Goodbyes, a Just Chatting bloom a few minutes before the ending (#2003).
 - Word Bloom: a word game chat plays together on Twitch, YouTube and Kick, with a global board, start and end,
   sounds and optional lofi music, looks, golden words, boss levels, an idle mode and Leaves by difficulty (#2109, #2112,
-  #2113, #2114, #2123, #2130).
+  #2113, #2114, #2123, #2130, #2135).
 - Chat Bot points games: roulette, slots, coin flip, duels and pots, and plugins that give points (#2027, #2064).
 - Chat Bot Says phrases, First-Time Hello and Thank-Yous, Also Does actions that go back after N seconds, and a
   Turn On a Filter action (#2091, #2092, #2098, #2099).
