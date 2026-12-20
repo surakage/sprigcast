@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 6, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -576,7 +576,9 @@ def view(now: float) -> dict[str, Any]:
                    earned=level.earned(), total=level.total(), goal=level.goal(), found=len(level.found),
                    left=word_bloom.clock(word_bloom.seconds_left(level, now)),
                    secs=word_bloom.seconds_left(level, now),
-                   tips=level.ends is not None and level.ends - now <= (level.ends - level.started) * TIPS_SHARE,
+                   tips=level.more_time > 0 or (
+                       level.ends is not None and level.ends - now <= (level.ends - level.started) * TIPS_SHARE),
+                   more_time=level.more_time,
                    fresh={w: int((now - row["at"]) / FRESH_STEP_S) for w, row in level.found.items()
                           if GAME.state == "playing" and 0 <= now - row.get("at", -99.0) < FRESH_S},
                    boss=level.boss, bonus=len(level.bonus),
@@ -753,7 +755,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
 
     hint = (v.get("lines") or [""])[-1] if v.get("state") == "playing" and v.get("lines") else ""
     bottom_room = 490 if v.get("bonus") and v.get("tip") is None else 700
-    bottom = hint if hint and (" found " in hint or " on a roll " in hint) else str(settings.get("hint") or "Type any word you see in chat")
+    bottom = hint if hint and (" found " in hint or " on a roll " in hint or hint.startswith("More time")) else str(settings.get("hint") or "Type any word you see in chat")
     tip = v.get("tip") if v.get("state") == "playing" else None
     if tip is not None:  # a newcomer chatted: how to play, in a banner where the bottom line is
         words = "New here? Type a word made from the petals" + (f", like {tip}" if tip else "")
@@ -1063,7 +1065,7 @@ def sample_view() -> dict[str, Any]:
             ("rowel", "", "", False, False), ("flower", "", "", False, True)]
     return {"state": "playing", "number": 7, "level": 7, "letters": list("rlo?ef"), "hidden": 3, "rows": rows,
             "earned": 21, "total": 53, "goal": 32, "found": 4, "left": "1:24", "secs": 84, "tips": False, "rush": False, "fresh": {}, "lines": ["Fernbeetle found LOWER +5"],
-            "boss": False, "bonus": 2, "wobble": None, "idle": False, "sway": 0, "tip": None,
+            "boss": False, "bonus": 2, "wobble": None, "idle": False, "sway": 0, "tip": None, "more_time": 0,
             "top": [("Fernbeetle", 9, "twitch", True), ("Moplet", 4, "twitch"), ("Budling", 4, "kick")], "result": None}
 
 
@@ -1075,6 +1077,7 @@ class WordBloomSource(Source):
                 "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
                 "boss_levels": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
+                "stay_until_passed": True,
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
@@ -1092,7 +1095,8 @@ class WordBloomSource(Source):
               "streaks": "On a Roll (Bonus for 3 Finds)", "bonus_words": "Bonus Words (1 Leaf)",
               "boss_levels": "Boss Level Every 10th", "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
-              "idle_pause": "Pause the Clock While Chat Is Quiet", "idle_s": "Quiet For",
+              "idle_pause": "Pause the Clock While Chat Is Quiet",
+              "stay_until_passed": "Stay on a Level Until It's Passed", "idle_s": "Quiet For",
               "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
               "global_board": "Send Best Rounds to the Global Board",
@@ -1107,7 +1111,7 @@ class WordBloomSource(Source):
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
         ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels",
-                  "idle_pause", "idle_s", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
+                  "idle_pause", "idle_s", "stay_until_passed", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
         ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),

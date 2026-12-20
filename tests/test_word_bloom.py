@@ -10,7 +10,8 @@ import pytest
 
 from sprigcast import word_bloom as wb
 
-SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False}
+SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False,
+            "stay_until_passed": False}
 
 
 def test_the_word_list_ships_and_has_no_rude_words():
@@ -265,7 +266,8 @@ def test_controls_next_restart_start_over_pause(plugin):
 
 
 def test_next_level_by_hand_when_restart_is_off(plugin):
-    settings = {**plugin.WordBloomSource.defaults, "auto_restart": False, "level_s": 10}
+    settings = {**plugin.WordBloomSource.defaults, "auto_restart": False, "level_s": 10,
+                "stay_until_passed": False}
     plugin.tick(settings, 0.0)
     plugin.tick(settings, 11.0)
     assert plugin.GAME.state == "waiting"
@@ -645,3 +647,22 @@ def test_auto_mod_does_not_call_a_guess_the_same_message_again(plugin, tmp_path)
     plugin.GAME.stop()
     again = [mod.rules_for(word, "twitch", (), "moss", remember=True) for _ in range(3)]
     assert "repeat" in again[-1]  # and so is the same word when no level is on
+
+
+def test_a_level_not_passed_stays_until_it_is():
+    game = wb.Game(random.Random(1))
+    stay = {**SETTINGS, "stay_until_passed": True, "find_wait_s": 0, "golden_word": False, "rush": False}
+    level = game.start(0.0, stay, 7)
+    game.guess(level.rows[0], "twitch:1", "Fern", "twitch", 1.0, stay)
+    assert game.tick(181.0, stay) is None  # time's up, short of the goal: the same board carries on
+    assert game.state == "playing" and game.level is level and level.rows[0] in level.found
+    assert level.more_time == 1 and level.ends == 361.0 and game.number == 7
+    at = 182.0
+    for word in level.rows[1:]:
+        if level.stars():
+            break
+        game.guess(word, "twitch:1", "Fern", "twitch", at, stay)
+        at += 1
+    assert level.stars() >= 1 and game.state == "playing"  # passed, and the clock still runs for more
+    result = game.tick(361.0, stay)
+    assert result["passed"] and game.state == "between" and game.number > 7

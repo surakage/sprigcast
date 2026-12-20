@@ -189,6 +189,7 @@ class Level:
         self.boss = False
         self.blocked: frozenset[str] = frozenset()
         self.bonus: dict[str, str] = {}  # bonus words found (real words with no row) -> who
+        self.more_time = 0  # times the clock ran out short of the goal and started again on this same board
         self.found: dict[str, dict] = {}  # word -> {"key", "name", "platform", "leaves"}
         self.started = 0.0
         self.ends: float | None = None  # None: no time limit
@@ -478,7 +479,18 @@ class Game:
                 level.open_hidden()
                 self.note("open", "A hidden petal opened" if level.two_buds else "The hidden petal opened")
                 self.cue("bud")
-            if len(level.found) == len(level.rows) or (level.ends is not None and now >= level.ends):
+            if len(level.found) == len(level.rows):
+                return self.end_level(now, settings)
+            if level.ends is not None and now >= level.ends:
+                if level.stars() == 0 and settings.get("stay_until_passed", True):
+                    # not done: the game doesn't move on. The same board and its finds stay, the clock starts again
+                    # (user 2026-12-19: "if its not done it should not move on to the next")
+                    again = max(30.0, level.ends - level.started)
+                    level.started, level.ends = now, now + again
+                    level.more_time += 1
+                    self.note("more", f"More time! {level.goal() - level.earned()} more Leaves to pass")
+                    self.cue("level")
+                    return None
                 return self.end_level(now, settings)
         elif self.state == "between" and self.next_at is not None and now >= self.next_at:
             self.start(now, settings)
