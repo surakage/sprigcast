@@ -809,6 +809,10 @@ def test_a_busy_graphics_card_or_frames_already_late_lower_the_pick():
     assert optimize.recommended_step(p, c) == (720, 30)
     p.extra[optimize.GPU_BUSY] = 70.0
     assert optimize.recommended_step(p, c) == (720, 60)
+    p.extra["drawn_target"] = 30  # (Maple, Mac build 22) 70% busy at 30 a second: 60 would fill the card
+    assert optimize.recommended_step(p, c) == (720, 30)
+    assert "graphics card is already 70% busy at 30 frames a second" in optimize.plan(p, c).headline
+    del p.extra["drawn_target"]
     p.extra[optimize.GPU_BUSY] = 96.0
     assert "graphics card is already 96% busy" in optimize.plan(p, c).headline
     p = _strong()
