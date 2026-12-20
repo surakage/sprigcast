@@ -54,7 +54,8 @@ PLACE_LEAVES = (1.0, 0.25, 0.1)  # the Prize's share for 1st, 2nd, 3rd
 
 SEED_R = 1.8  # how big a seed is drawn
 SCENE = (28.0, 108.0, W - 56.0, H - 136.0)  # where the hill is drawn on the card
-EYE, LOOK_AT, FOV = (0.0, 52.0, -118.0), (0.0, 11.0, 0.0), 39.0
+LOOK_AT, FOV = (0.0, 11.0, 4.0), 39.0
+EYE = (0.0, 11.0 + 41.0 * st.GROW, 4.0 - 118.0 * st.GROW)  # far enough back to see a whole map
 
 
 def hill(course: st.Track, x: float, z: float) -> float:
@@ -64,9 +65,9 @@ def hill(course: st.Track, x: float, z: float) -> float:
     part = min(1.0, max(0.0, (away - course.widest - 1.5) / 10.0))
     part = part * part * (3 - 2 * part)
     top = float(course.xyz[0, 1])
-    plain = top * 0.62 * min(1.0, max(0.0, (z + 45.0) / 97.0)) ** 1.3
+    plain = top * 0.62 * min(1.0, max(0.0, (z / st.GROW + 45.0) / 97.0)) ** 1.3
     plain += 2.2 * math.sin(x * 0.16 + 1.3) * math.cos(z * 0.13) + 1.3 * math.sin(x * 0.07 - z * 0.21)
-    plain += 0.012 * max(0.0, abs(x) - 44.0) ** 2
+    plain += 0.012 * max(0.0, abs(x) - 44.0 * st.GROW) ** 2
     return min(level - 0.1, plain) * (1 - part) + plain * part
 
 
@@ -310,6 +311,7 @@ def view(now: float) -> dict[str, Any]:
             out["at"] = [(round(float(d), 4), round(float(u), 2), round(float(up), 2)) for d, u, up in sim["frames"][frame]]
             out["t"] = round(frame / FPS, 3)
             out["cam"], out["star"] = direct(sim, t, course) if t >= 0 else (1, None)
+            out["shut"] = sorted(k for k in range(len(course.gates)) if sim["gates"].get(k, 1e9) > t)
             out["out"] = sorted(i for i, gone in sim["out"].items() if gone <= frame)
             out["home"] = sorted((i for i, at in sim["home"].items() if at <= t), key=lambda i: sim["home"][i])
     elif RACE.state in ("finished", "waiting") and RACE.order and sim is not None:
@@ -339,7 +341,7 @@ def cameras(course: st.Track) -> list[tuple[tuple, tuple, float]]:
     view = course.view or VIEW
     back = np.array(view) / np.linalg.norm(view)
     whole = (course.xyz.min(axis=0) + course.xyz.max(axis=0)) / 2
-    out = [(tuple(whole + back * 132.0), tuple(whole + np.array((0.0, 2.0, 1.0))), FOV) if course.view
+    out = [(tuple(whole + back * 132.0 * st.GROW), tuple(whole + np.array((0.0, 2.0, 1.0))), FOV) if course.view
            else (EYE, LOOK_AT, FOV)]
     for k in range(CLOSE_CAMS):
         lo = int(course.count * k / CLOSE_CAMS)
@@ -567,6 +569,21 @@ def hill_picture(detail: float, map_id: str, cam: int = 0):
             d2 = d + 1.2 / course.long
             marks.add(*lp.ribbon([edge(d, a, 0.3), edge(d2, a, 0.3)], [edge(d, b, 0.3), edge(d2, b, 0.3)]),
                       color=colors[c % 2])
+    for lo, hi in course.lifts:  # a lift: a dark belt with arrows up it
+        cells = max(4, int((hi - lo) / 2.4))
+        for c in range(cells):
+            a, b = (lo + (hi - lo) * c / cells) / course.long, (lo + (hi - lo) * (c + 0.55) / cells) / course.long
+            wide = half_at(a) - 0.5
+            marks.add(*lp.ribbon([edge(a, -wide, 0.3), edge(b, -wide, 0.3)], [edge(a, wide, 0.3), edge(b, wide, 0.3)]),
+                      color=(52, 56, 66))
+            mid = (a + b) / 2
+            marks.add(np.array((edge(a, -wide * 0.5, 0.34), edge(b, 0.0, 0.34), edge(a, wide * 0.5, 0.34), edge(mid, 0.0, 0.34))),
+                      np.array(((0, 1, 2, 3),)), color=(143, 209, 106))
+    for where, across in course.bounces:  # a trampoline: a blue round with a white ring
+        x, y, z = course.point(where / course.long, across)
+        marks.add(*lp.disc((x, y + 0.34, z), st.BOUNCE_R, 14), color=(250, 250, 250))
+        marks.add(*lp.disc((x, y + 0.38, z), st.BOUNCE_R * 0.78, 14), color=(70, 150, 240))
+        marks.add(*lp.disc((x, y + 0.42, z), st.BOUNCE_R * 0.3, 10), color=(250, 250, 250))
     for where in course.ramps:  # a jump ramp: a striped wedge that lifts off the track
         d0, d1 = (where - st.RAMP_LONG / 2) / course.long, (where + st.RAMP_LONG / 2) / course.long
         wide = half_at(where / course.long) - 0.4
@@ -591,6 +608,12 @@ def hill_picture(detail: float, map_id: str, cam: int = 0):
                 scene.add(*lp.box((x, y + 0.8, z), (0.45, 1.6, 0.45)), color=(226, 214, 190), vary=0.05)
             scene.add(*lp.ribbon([(x, y + 1.35, z), (nx, ny + 1.35, nz)], [(x, y + 0.95, z), (nx, ny + 0.95, nz)]),
                       color=(236, 226, 204))
+    for bar in course.gates:  # a tipping gate's two posts (its bar is drawn while it is shut)
+        d = bar / course.long
+        for side in (-1, 1):
+            x, y, z = course.point(d, side * (half_at(d) + 0.2))
+            scene.add(*lp.prism((x, y, z), 0.6, 0.5, 3.4, 6), color=(255, 122, 107), vary=0.04)
+            scene.add(*lp.ball((x, y + 3.7, z), 0.75, 6, 3), color=(250, 250, 250))
     for where in course.walls:  # the wall that splits the track
         d0, d1 = where / course.long, (where + st.WALL_LONG) / course.long
         along = [d0 + (d1 - d0) * k / 10 for k in range(11)]
@@ -603,6 +626,11 @@ def hill_picture(detail: float, map_id: str, cam: int = 0):
         scene.add(*lp.prism((x, y, z), 0.8, 0.0, 2.6, 6), color=(255, 122, 107))
     for where, across, kind in course.pegs:
         if kind == "post":
+            continue
+        if kind == "pin":
+            x, y, z = course.point(where / course.long, across)
+            scene.add(*lp.prism((x, y, z), 0.45, 0.4, 2.0, 6), color=(242, 184, 75), vary=0.05)
+            scene.add(*lp.ball((x, y + 2.2, z), 0.55, 6, 3), color=(250, 250, 250))
             continue
         x, y, z = course.point(where / course.long, across)
         if kind == "peg":
@@ -648,7 +676,7 @@ def hill_picture(detail: float, map_id: str, cam: int = 0):
 
 def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPainterPath, QPen
+    from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
     from sprigcast.core import lowpoly as lp
 
@@ -693,6 +721,16 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             x, y, z = course.point(where / course.long, st.Track.slider_side(reach, phase, float(v.get("t") or 0.0)))
             sx, sy, k = camera.point(x, y + 1.2, z)
             spots.append((z, -1, 0.0, x, y, sx, sy, k))
+        for k_gate in v.get("shut") or ():  # a shut gate's bar, striped, across the track
+            d = course.gates[k_gate] / course.long
+            wide = course.half_at(d) + 0.2
+            for c in range(8):
+                a, b = -wide + 2 * wide * c / 8, -wide + 2 * wide * (c + 1) / 8
+                quad, _depth = camera.project([(*course.point(d, a)[:1], course.point(d, a)[1] + hgt, course.point(d, a)[2])
+                                               for a, hgt in ((a, 2.6), (b, 2.6), (b, 1.2), (a, 1.2))])
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 90, 90) if c % 2 == 0 else QColor(250, 250, 250))
+                p.drawPolygon(QPolygonF([QPointF(float(qx), float(qy)) for qx, qy in quad]))
         labels = []
         for z, i, d, x, y, sx, sy, k in sorted(spots, reverse=True):  # far ones first
             lp.shadow(p, camera, x + 0.7, y + 0.25, z, SEED_R * 1.5, 100)
