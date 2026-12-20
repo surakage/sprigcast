@@ -225,7 +225,13 @@ def sharp_screen_cap(width: float, height: float, dpr: float, platform: str | No
     if (platform or sys.platform) == "win32" or dpr <= 1.0:
         return 1.0
     pixels = max(1.0, width * dpr) * max(1.0, height * dpr)
-    return max(1.0 / dpr, min(1.0, (SHARP_PREVIEW_PIXELS / pixels) ** 0.5))
+    cap = max(1.0 / dpr, min(1.0, (SHARP_PREVIEW_PIXELS / pixels) ** 0.5))
+    if cap < 1.0 and abs(dpr - round(dpr)) < 0.01 and not os.environ.get("SPRIGCAST_PREVIEW_SMOOTH_UP"):
+        # A whole-number screen scale (2x Retina): one picture pixel a point, which the window doubles as it is, or
+        # all of the screen's pixels, which it copies as it is. A copy in between had Qt smooth every pixel of it up
+        # on every frame: ~25 points of a core on the 2018 MacBook Pro with a News Ticker moving (Maple, build 22).
+        cap = 1.0 if cap >= 0.75 else 1.0 / dpr
+    return cap
 
 
 def _hybrid() -> bool:
