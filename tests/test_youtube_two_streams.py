@@ -34,9 +34,9 @@ def test_the_live_tab_names_every_live_stream():
 @pytest.fixture
 def reader(monkeypatch):
     pytest.importorskip("PySide6")
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
 
-    QCoreApplication.instance() or QCoreApplication([])
+    QApplication.instance() or QApplication([])
     from sprigcast.chat.youtube import YouTubeChat
 
     started = []
