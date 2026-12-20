@@ -416,3 +416,26 @@ def test_a_new_command_answers_as_the_bot_only_while_one_is_signed_in(window, mo
     monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "mybot" if platform == "twitch" else "")
     window.pick("")
     assert window.send_as.currentData() == "bot"
+
+
+def test_only_commands_is_made_when_it_opens_and_unopened_tabs_keep_their_settings(window):
+    """(Mike export 2026-12-19-1721: Chat Bot held 7-11 s opening on a 4 GB PC) Bot Account, Timed Actions, Points
+    and Games are made the first time their tab opens, filled from what's saved; a change elsewhere keeps theirs."""
+    data = chat_bot.load()
+    data["games"]["min_bet"], data["timed"]["every_min"], data["streak"]["enabled"] = 7, 23, False
+    chat_bot.save(data, taken={})
+    window.data = chat_bot.load()
+    window.fill_all()
+    assert set(window._made) == {"commands"}
+    window.show_page(_page("points"))
+    window.points_on.setChecked(True)
+    window._keep_settings()
+    kept = chat_bot.load()
+    assert kept["points"]["enabled"] and kept["games"]["min_bet"] == 7
+    assert kept["timed"]["every_min"] == 23 and not kept["streak"]["enabled"]
+    assert set(window._made) == {"commands", "points"}
+    window.show_page(_page("games"))
+    window.show_page(_page("timed"))
+    assert window.min_bet.value() == 7 and window.every.value() == 23
+    assert not window.streak_on.isChecked()  # asked for: Bot Account is made then, filled the same way
+    assert "account" in window._made
