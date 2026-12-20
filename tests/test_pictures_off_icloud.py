@@ -71,3 +71,40 @@ def test_a_placeholder_is_told_by_its_flag(tmp_path, monkeypatch):
 def test_a_missing_file_is_none(tmp_path):
     assert image.image_size(tmp_path / "gone.png") is None
     assert image.load_rgba(tmp_path / "gone.png") is None
+
+
+def test_a_mac_asking_for_icloud_drive_never_holds_the_window(picture, monkeypatch):
+    """(Maple, Mac build 22) macOS asking "SprigCast may use iCloud Drive?" made the first file call wait for the
+    answer, on the window thread: the whole window froze. A worker asks; the window thread moves on."""
+    import os
+
+    real_stat = os.stat
+    answer = threading.Event()
+
+    def stat(path, *a, **k):
+        if str(path) == str(picture) and threading.current_thread() is not threading.main_thread():
+            answer.wait(10)  # macOS's question, up until the streamer answers it
+        return real_stat(path, *a, **k)
+
+    monkeypatch.setattr(os, "stat", stat)
+    monkeypatch.setattr(image, "_guarded_folder", lambda path: str(picture.parent))
+    monkeypatch.setattr(image, "_asked", {})
+    assert image.image_size(picture) is None  # asked on a worker: not read here meanwhile
+    assert image.not_here_yet(picture)
+    answer.set()
+    image._asked[str(picture.parent)].wait(5)
+    assert image.image_size(picture) == (40, 20)
+    assert not image.not_here_yet(picture)
+
+
+def test_only_a_macs_guarded_folders_are_asked_about(monkeypatch, tmp_path):
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(image.Path, "home", classmethod(lambda cls: tmp_path))
+    drive = tmp_path / "Library" / "Mobile Documents" / "com~apple~CloudDocs" / "a.png"
+    assert image._guarded_folder(drive) == str(tmp_path / "Library" / "Mobile Documents")
+    assert image._guarded_folder(tmp_path / "Pictures" / "a.png") is None
+    assert image._guarded_folder(image.Path("/Volumes/Card/a.png")) == "/Volumes/Card"
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert image._guarded_folder(drive) is None

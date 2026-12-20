@@ -54,8 +54,11 @@ def test_the_helper_is_found_inside_the_app(tmp_path, monkeypatch):
     (contents / "MacOS").mkdir()
     (contents / "MacOS" / "SprigCastDesktopAudio").write_text("")
     monkeypatch.delenv(mac_desktop_sound.ENV, raising=False)
+    monkeypatch.setattr(mac_desktop_sound, "_FOUND", [])  # kept once found: this test's own list
     monkeypatch.setattr(sys, "executable", str(contents / "Resources" / "python" / "bin" / "python3.12"))
     assert mac_desktop_sound.helper_path() == contents / "MacOS" / "SprigCastDesktopAudio"
+    monkeypatch.setattr(sys, "executable", "/nowhere/bin/python3.12")
+    assert mac_desktop_sound.helper_path() == contents / "MacOS" / "SprigCastDesktopAudio"  # not looked up again
 
 
 def test_the_default_leaves_sprigcast_out_on_a_mac(monkeypatch):

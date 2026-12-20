@@ -157,8 +157,14 @@ def left_out(source=None) -> list[int]:
     return sorted(found)
 
 
+_FOUND: list = []  # the helper once found (it doesn't move while SprigCast runs)
+
+
 def helper_path() -> Path | None:
-    """The helper inside SprigCast.app (Contents/MacOS, next to the launcher), or ENV's."""
+    """The helper inside SprigCast.app (Contents/MacOS, next to the launcher), or ENV's. Once found it's kept: the
+    sound thread asked each time it looked over the sources, a path resolve and a stat each (Maple, Mac build 22)."""
+    if _FOUND and not os.environ.get(ENV):
+        return _FOUND[0]
     given = os.environ.get(ENV)
     if given:
         return Path(given) if Path(given).exists() else None
@@ -167,7 +173,10 @@ def helper_path() -> Path | None:
     except IndexError:
         return None
     found = contents / "MacOS" / HELPER
-    return found if found.exists() else None
+    if not found.exists():
+        return None
+    _FOUND[:] = [found]
+    return found
 
 
 def parse_format(line: str) -> int | None:
