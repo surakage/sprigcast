@@ -48,9 +48,37 @@ def test_settings_are_kept_as_you_change_them(window):
     assert kept["recap"]["enabled"]
 
 
-def test_a_computer_that_cant_run_a_model_greys_every_tab(window):
+def test_a_computer_that_cant_run_a_model_greys_only_the_free_part(window):
+    """(user 2026-12-20) My Own Account runs on the service, not this computer: it stays usable."""
     window._spec_known({"ok": False, "why": "AI replies need at least 8 GB of memory.", "notes": []}, None)
-    assert not window.pages.isEnabled() and "8 GB" in window.spec_note.text() and not window.spec_note.isHidden()
+    assert "8 GB" in window.spec_note.text() and not window.spec_note.isHidden()
+    assert not window.local_box.isEnabled() and window.own_box.isEnabled() and window.pages.isEnabled()
+
+
+def test_my_own_account_keeps_the_service_model_and_key(window, monkeypatch):
+    """(user 2026-12-20 "if they already have an account for the known AI ... like openai") the key goes to the
+    password store (chat_ai.set_key), never into chat-ai.json; the service and its model are kept."""
+    keys = {}
+    monkeypatch.setattr(chat_ai, "set_key", lambda p, key: keys.__setitem__(p, key) if key else keys.pop(p, None))
+    monkeypatch.setattr(chat_ai, "has_key", lambda p: p in keys)
+    window.use.group.button(1).click()
+    assert window.own_box.isVisibleTo(window) and not window.local_box.isVisibleTo(window)
+    window.service.setCurrentIndex(window.service.findData("anthropic"))
+    window.key.setText("sk-test-123")
+    window._keep_key()
+    assert keys == {"anthropic": "sk-test-123"} and window.key.text() == ""
+    assert "saved" in window.key.placeholderText().lower() and not window.forget_key.isHidden()
+    window.own_model.setCurrentText("claude-haiku-5-5")
+    window.ai_on.setChecked(True)
+    assert window._keep()
+    kept = chat_ai.load()
+    assert kept["provider"] == "anthropic" and kept["accounts"]["anthropic"]["model"] == "claude-haiku-5-5"
+    assert "sk-test-123" not in str(kept)
+    window._forget_key()
+    assert keys == {} and window.forget_key.isHidden()
+    window.use.group.button(0).click()
+    window._keep()
+    assert chat_ai.load()["provider"] == "local"
 
 
 def test_test_and_find_models_answer_in_the_window(window, monkeypatch):
