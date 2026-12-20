@@ -137,7 +137,8 @@ builds 1 to 22 from 2026-12-06 on.
 - Go Live On Phone: dead zones, weak uploads, a steady frame rate and louder Read Chat Aloud (#2016 to #2021,
   #2024, #2026, #2035, #2037, #2115).
 - Installer: a fresh uninstall log each install (#2060).
-- Short windows keep their bottom panels, and a closed sound-file pop-up leaves nothing running (#2122, #2128).
+- Short windows keep their bottom panels, a closed sound-file pop-up leaves nothing running, and a long
+  playlist opens without a freeze (#2122, #2128, #2141).
 
 ### Removed
 
