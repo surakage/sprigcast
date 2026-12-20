@@ -119,7 +119,12 @@ DEFAULTS = {
     "garden": "",
     "path": "",
     "bloom": "",
-    "test_only": True,  # refuse a place that isn't in Twitch's hidden test mode
+    "test_only": True,  # refuse a Twitch place that isn't in Twitch's hidden test mode
+    "places": ["twitch"],  # the services that must be switched on, each once, and nothing else (e.g. twitch, youtube)
+    # YouTube keeps a live stream's recording only when it's under 12 hours ("If your stream exceeds 12 hours, it
+    # may not be captured at all", YouTube Help: Archive live streams). So the YouTube place alone is stopped and
+    # started again at this age, which the other places never notice. 0 = never.
+    "youtube_restart_h": 11.75,
     "go_live": True,  # go live whenever SprigCast is open but not live
     "force_past_doctor": False,  # True: go live past Stream doctor's warnings (and say so); False: wait and alert
     "hung_after_s": 300,  # SprigCast running but not answering this long: close and reopen it
@@ -202,6 +207,7 @@ class Keeper:
         self.was_live = None
         self.reconnect_since: float | None = None
         self.opened_at = 0.0
+        self.last_places: list[dict] = []
         self.automod_set = False  # once each time SprigCast opens
 
     # ---- state kept across keeper restarts ----------------------------------------------------------------------
@@ -291,9 +297,10 @@ class Keeper:
             return "the garden has a mic, camera, screen or desktop sound in it"
         ok, res = self.call("places.list")
         on = [p for p in res["places"] if p.get("on")] if ok else []
-        if len(on) != 1 or on[0].get("service") != "twitch":
-            return "the places switched on aren't just Twitch"
-        if want["test_only"] and on[0].get("bandwidth_test") is not True:
+        wanted = sorted(str(w).strip().lower() for w in (want.get("places") or ["twitch"]))
+        if sorted(str(p.get("service") or "").lower() for p in on) != wanted:
+            return "the places switched on aren't exactly " + ", ".join(wanted)
+        if want["test_only"] and any(p.get("service") == "twitch" and p.get("bandwidth_test") is not True for p in on):
             return "Twitch isn't in hidden test mode"
         return ""
 
@@ -355,6 +362,7 @@ class Keeper:
         if ok:
             log("live:", why, [p.get("service") for p in res.get("places", [])])
             self.state["reconnects"] = {}
+            self.state["places_on"] = {}
             self.state["went_live"] = self.state.get("went_live", 0) + 1
             self.save()
         elif ok is False and res.get("code") != "busy":
@@ -403,10 +411,14 @@ class Keeper:
             top = ", ".join(f"!{n} {u}" for n, u in used if u)
         ok, mod = self.call("automod.get")
         acted = (mod.get("done") or {}).get("acted", 0) if ok else "?"
-        self.alert("summary", f"Daily summary: live {hours:.1f} h of the last day, {day.get('drops', 0)} drops, "
-                   f"{day.get('blips', 0)} short dropouts fixed by SprigCast, {day.get('reopens', 0)} reopens, {self.state.get('restarts', 0)} planned restarts so far. "
-                   f"Top commands: {top or 'none yet'}. Auto Mod acted {acted} times since SprigCast opened.",
-                   force=True)
+        each = "; ".join(f"{name}: live {v.get('live_s', 0) / 3600:.1f} h, {v.get('blips', 0)} short dropouts fixed, "
+                         f"{v.get('drops', 0)} stops restarted" + (f", {v['restarts']} fresh-recording restarts"
+                                                                   if v.get("restarts") else "")
+                         for name, v in (day.get("places") or {}).items())
+        self.alert("summary", f"Daily summary: live {hours:.1f} h of the last day, {day.get('drops', 0)} whole-stream "
+                   f"drops, {day.get('reopens', 0)} reopens, {self.state.get('restarts', 0)} planned restarts so far. "
+                   f"{each or 'No places live.'}. Top commands: {top or 'none yet'}. Auto Mod acted {acted} times "
+                   "since SprigCast opened.", force=True)
         self.state["day"] = {}
         self.save()
 
@@ -474,6 +486,7 @@ class Keeper:
                                "Twitch trouble).")
             else:
                 self.reconnect_since = None
+            self.last_places = status.get("places") or []
             self.reconnects(status)
             seconds = float(status.get("seconds") or 0)
             if seconds > self.cfg["force_restart_h"] * 3600:
@@ -489,19 +502,57 @@ class Keeper:
             self.summary()
         self.save()
 
+    def place_day(self, place: dict) -> dict:
+        """Today's numbers for one place (by service name, so the summary reads "Twitch", "YouTube")."""
+        name = str(place.get("name") or place.get("service") or place.get("id"))
+        return self.state.setdefault("day", {}).setdefault("places", {}).setdefault(name, {})
+
     def reconnects(self, status: dict) -> None:
-        """A drop SprigCast fixed between two checks (a 3 s dropout) only shows as a place's reconnect count going up."""
+        """Each place on its own. A drop SprigCast fixed between two checks (a 3 s dropout) only shows as that place's
+        reconnect count going up; a place that stopped while the stream goes on is started again."""
         seen = self.state.setdefault("reconnects", {})
+        was_on = self.state.setdefault("places_on", {})
         for place in status.get("places") or []:
             key, count = str(place.get("id")), int(place.get("reconnects") or 0)
+            name = place.get("name") or place.get("service") or key
+            mine = self.place_day(place)
+            if place.get("on"):
+                mine["live_s"] = mine.get("live_s", 0) + self.cfg["check_s"]
             before = seen.get(key)
             seen[key] = count
             if before is not None and count > before:
-                day = self.state.setdefault("day", {})
-                day["blips"] = day.get("blips", 0) + count - before
-                self.alert("blip", f"{place.get('name') or place.get('service')} dropped and SprigCast reconnected "
-                           f"by itself ({count - before} time{'s' if count - before > 1 else ''}; "
-                           f"{count} this stream). Still live.")
+                mine["blips"] = mine.get("blips", 0) + count - before
+                self.alert(f"blip:{key}", f"{name} dropped and SprigCast reconnected by itself ({count - before} "
+                           f"time{'s' if count - before > 1 else ''}; {count} this stream). Still live there.")
+            wanted = str(place.get("service") or "").lower() in [str(w).lower() for w in self.cfg.get("places") or []]
+            if was_on.get(key) and not place.get("on") and wanted:
+                mine["drops"] = mine.get("drops", 0) + 1
+                ok, res = self.call("place.start", {"place": key}, timeout=60)
+                self.alert(f"drop:{key}", f"{name} stopped while the rest of the stream went on. "
+                           + ("Started it again." if ok else f"Couldn't start it again: {res}"))
+                if ok:
+                    seen[key] = 0
+            was_on[key] = bool(place.get("on"))
+            limit = float(self.cfg.get("youtube_restart_h") or 0)
+            if place.get("on") and place.get("service") == "youtube" and limit \
+                    and float(place.get("seconds") or 0) > limit * 3600:
+                self.restart_place(place, "YouTube only keeps recordings of streams under 12 hours")
+
+    def restart_place(self, place: dict, why: str) -> None:
+        key, name = str(place.get("id")), place.get("name") or place.get("service")
+        others = [p for p in self.last_places if p.get("on") and str(p.get("id")) != key]
+        if not others:  # the only place: a whole-stream restart does the same
+            self.restart_stream(why)
+            return
+        log(f"restarting {name} alone:", why)
+        self.call("place.stop", {"place": key})
+        time.sleep(10)
+        ok, res = self.call("place.start", {"place": key}, timeout=60)
+        mine = self.place_day(place)
+        mine["restarts"] = mine.get("restarts", 0) + 1
+        self.state.setdefault("reconnects", {})[key] = 0
+        if not ok:
+            self.alert(f"restart:{key}", f"Restarted {name} for a fresh recording, but it didn't start again: {res}")
 
     def health(self, status: dict) -> None:
         now = time.time()
@@ -536,7 +587,7 @@ def main() -> None:
         return
     keeper.rebooted()
     log("guards: garden", repr(keeper.cfg["garden"]), "path", repr(keeper.cfg["path"]), "bloom",
-        repr(keeper.cfg["bloom"]), "| hidden test mode only:", keeper.cfg["test_only"])
+        repr(keeper.cfg["bloom"]), "| places:", keeper.cfg["places"], "| Twitch hidden test mode only:", keeper.cfg["test_only"])
     log("keeper started; SprigCast:", keeper.launcher, "| Discord:", "on" if keeper.hook else "off")
     while True:
         try:
