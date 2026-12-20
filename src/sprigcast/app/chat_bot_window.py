@@ -824,6 +824,18 @@ def _scroller(inner: QWidget) -> QScrollArea:
     return area
 
 
+# Widgets made with a page that waits for its tab (ChatBotWindow.__getattr__ makes the page when one is asked for)
+_PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_out", "open_page", "code_card",
+                             "code_words", "code_hint", "sign_note", "typo_help", "streak_on", "streak_text",
+                             "first_on", "first_text", "thanks_on", "thanks_text", "thanks_box"), "account"),
+            **dict.fromkeys(("timed_on", "every", "min_lines", "shuffle", "skip_used", "pause_breaks", "timed_rows",
+                             "no_timed"), "timed"),
+            **dict.fromkeys(("points_on", "points_name", "amount", "give_every", "active", "per_message", "words",
+                             "top_count", "point_places"), "points"),
+            **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "win_chance", "pot_open",
+                             "game_switches", "game_words"), "games")}
+
+
 class ChatBotWindow(CardDialog):
     """Tools → Chat Bot."""
 
@@ -864,9 +876,10 @@ class ChatBotWindow(CardDialog):
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
         # (Dew, build 20: Chat Bot still held 619-756 ms opening while live) the pages that fill themselves when they
-        # show are made the first time they're opened, like Auto Mod (build 14); the rest are made now
-        made_now = {"account": self._account_page, "commands": self._commands_page, "timed": self._timed_page,
-                    "points": self._points_page, "games": self._games_page}
+        # show are made the first time they're opened, like Auto Mod (build 14). (Mike export 2026-12-19-1721: 7-11 s
+        # opening on a 4 GB PC) Bot Account, Timed Actions, Points and Games wait for their tab too: only Commands is
+        # made now
+        made_now = {"commands": self._commands_page}
         self._made: dict[str, QWidget] = {}
         self._spots: dict[str, QWidget] = {}
         for key, _words in PAGES:
@@ -939,9 +952,31 @@ class ChatBotWindow(CardDialog):
             self.pages.insertWidget(self.pages.indexOf(spot), page)
             self.pages.removeWidget(spot)
             spot.deleteLater()
+            if self.isVisible():  # the window's one look over its boxes ran as it showed: this page missed it
+                from sprigcast.app.card import fit_texts, name_icon_buttons
+
+                fit_texts(page)
+                name_icon_buttons(page)
             if key == "leaders":
                 self._name_points()
+            filler = {"account": self._fill_account, "timed": self._fill_timed_settings,
+                      "points": self._fill_points, "games": self._fill_games}.get(key)
+            if filler is not None:
+                was, self._filling = self._filling, True
+                try:
+                    filler()
+                finally:
+                    self._filling = was
         return page
+
+    def __getattr__(self, name: str):
+        """A widget of a page not made yet (its tab never opened): the page is made then, so nothing finds it
+        missing."""
+        key = _PAGE_OF.get(name)
+        if key is None or key in self.__dict__.get("_made", {}) or "_spots" not in self.__dict__:
+            raise AttributeError(name)
+        self._page(key)
+        return self.__dict__[name]
 
     def _make_page(self, key: str) -> QWidget:
         if key == "sap":
@@ -956,7 +991,8 @@ class ChatBotWindow(CardDialog):
             from sprigcast.app.automod_page import AutoModPage
 
             return AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
-        return {"leaders": self._leaders_page, "ignore": self._ignore_page}[key]()
+        return {"leaders": self._leaders_page, "ignore": self._ignore_page, "account": self._account_page,
+                "timed": self._timed_page, "points": self._points_page, "games": self._games_page}[key]()
 
     @property
     def sap_page(self):
@@ -1892,66 +1928,74 @@ class ChatBotWindow(CardDialog):
     def fill_all(self) -> None:
         self._filling = True
         try:
-            self.bot_on.setChecked(self.data["enabled"])
-            self._show_account()
             self.fill_commands(self.picked)
             self.fill_stats()
-            # (Dew, build 19) the timed rows are made when Timed Actions shows: making them at once held the window
-            # 400+ ms each time Chat Bot opened, mostly on another page
-            if PAGES[self.pages.currentIndex()][0] == "timed":
+            self._timed_due = True  # (Dew, build 19) the timed rows are made when Timed Actions shows
+            for key, filler in (("account", self._fill_account), ("timed", self._fill_timed_settings),
+                                ("points", self._fill_points), ("games", self._fill_games)):
+                if key in self._made:  # a page not opened yet is filled when it's made
+                    filler()
+            if "timed" in self._made and PAGES[self.pages.currentIndex()][0] == "timed":
                 self.fill_timed()
-            else:
-                self._timed_due = True
-            timed = self.data["timed"]
-            self.timed_on.setChecked(timed["enabled"])
-            self.every.setValue(timed["every_min"])
-            self.min_lines.setValue(timed["min_lines"])
-            self.shuffle.setChecked(timed["shuffle"])
-            self.skip_used.setChecked(bool(timed.get("skip_if_used_s", 300)))
-            self.pause_breaks.setChecked(timed.get("pause_on_breaks", True))
-            self.typo_help.setChecked(self.data.get("typo_help", True))
-            streak = self.data.get("streak") or {}
-            self.streak_on.setChecked(streak.get("enabled", True))
-            self.streak_text.setText(streak.get("text") or _bot().STREAK_TEXT)
-            self.streak_text.setCursorPosition(0)  # (Lichen, Ubuntu build 21) the start, not "elcome back"
-            self.streak_text.setVisible(self.streak_on.isChecked())
-            first = self.data.get("first") or {}
-            self.first_on.setChecked(first.get("enabled", False))
-            self.first_text.setText(first.get("text") or _bot().FIRST_TEXT)
-            self.first_text.setVisible(self.first_on.isChecked())
-            thanks = self.data.get("thanks") or {}
-            self.thanks_on.setChecked(thanks.get("enabled", False))
-            for kind, edit in self.thanks_text.items():
-                edit.setText(thanks.get(kind, _bot().THANKS_TEXT[kind]) or "")
-            for edit in (self.streak_text, self.first_text, *self.thanks_text.values()):
-                edit.setCursorPosition(0)  # a long line shows its start, not its last letters
-            self.thanks_box.setVisible(self.thanks_on.isChecked())
-            points = self.data["points"]
-            self.points_on.setChecked(points["enabled"])
-            self.points_name.setText(points["name"])
-            self.amount.setValue(points["amount"])
-            self.give_every.setValue(points["every_min"])
-            self.active.setValue(points["active_min"])
-            self.per_message.setValue(points["per_message"])
-            for key, edit in self.words.items():
-                edit.setText(points[key])
-            self.top_count.setValue(points["top_count"])
-            for place, switch in self.point_places.items():
-                switch.setChecked(place in points["places"])
-            games = self.data.get("games") or _bot().chat_games.clean({})
-            self.games_on.setChecked(games["enabled"])
-            self.games_live.setChecked(games["live_only"])
-            self.min_bet.setValue(games["min_bet"])
-            self.max_bet.setValue(games["max_bet"])
-            self.game_wait.setValue(games["cooldown_s"])
-            self.win_chance.setValue(games["win_chance"])
-            self.pot_open.setValue(games["pot_join_s"])
-            for game, switch in self.game_switches.items():
-                switch.setChecked(games["on"][game])
-                self.game_words[game].setText(games["words"][game])
             self._name_points()
         finally:
             self._filling = False
+
+    def _fill_account(self) -> None:
+        self.bot_on.setChecked(self.data["enabled"])
+        self._show_account()
+        self.typo_help.setChecked(self.data.get("typo_help", True))
+        streak = self.data.get("streak") or {}
+        self.streak_on.setChecked(streak.get("enabled", True))
+        self.streak_text.setText(streak.get("text") or _bot().STREAK_TEXT)
+        self.streak_text.setVisible(self.streak_on.isChecked())
+        first = self.data.get("first") or {}
+        self.first_on.setChecked(first.get("enabled", False))
+        self.first_text.setText(first.get("text") or _bot().FIRST_TEXT)
+        self.first_text.setVisible(self.first_on.isChecked())
+        thanks = self.data.get("thanks") or {}
+        self.thanks_on.setChecked(thanks.get("enabled", False))
+        for kind, edit in self.thanks_text.items():
+            edit.setText(thanks.get(kind, _bot().THANKS_TEXT[kind]) or "")
+        for edit in (self.streak_text, self.first_text, *self.thanks_text.values()):
+            edit.setCursorPosition(0)  # (Lichen, Ubuntu build 21) a long line shows its start, not "elcome back"
+        self.thanks_box.setVisible(self.thanks_on.isChecked())
+
+    def _fill_timed_settings(self) -> None:
+        timed = self.data["timed"]
+        self.timed_on.setChecked(timed["enabled"])
+        self.every.setValue(timed["every_min"])
+        self.min_lines.setValue(timed["min_lines"])
+        self.shuffle.setChecked(timed["shuffle"])
+        self.skip_used.setChecked(bool(timed.get("skip_if_used_s", 300)))
+        self.pause_breaks.setChecked(timed.get("pause_on_breaks", True))
+
+    def _fill_points(self) -> None:
+        points = self.data["points"]
+        self.points_on.setChecked(points["enabled"])
+        self.points_name.setText(points["name"])
+        self.amount.setValue(points["amount"])
+        self.give_every.setValue(points["every_min"])
+        self.active.setValue(points["active_min"])
+        self.per_message.setValue(points["per_message"])
+        for key, edit in self.words.items():
+            edit.setText(points[key])
+        self.top_count.setValue(points["top_count"])
+        for place, switch in self.point_places.items():
+            switch.setChecked(place in points["places"])
+
+    def _fill_games(self) -> None:
+        games = self.data.get("games") or _bot().chat_games.clean({})
+        self.games_on.setChecked(games["enabled"])
+        self.games_live.setChecked(games["live_only"])
+        self.min_bet.setValue(games["min_bet"])
+        self.max_bet.setValue(games["max_bet"])
+        self.game_wait.setValue(games["cooldown_s"])
+        self.win_chance.setValue(games["win_chance"])
+        self.pot_open.setValue(games["pot_join_s"])
+        for game, switch in self.game_switches.items():
+            switch.setChecked(games["on"][game])
+            self.game_words[game].setText(games["words"][game])
 
     def fill_ignored(self, fresh: bool = False) -> None:
         """The Ignore List tab from the list as kept (fresh: read the file and your bot names again)."""
@@ -2014,6 +2058,8 @@ class ChatBotWindow(CardDialog):
         self.cost_row.setVisible(self.data["points"]["enabled"])
 
     def _show_account(self) -> None:
+        if "account" not in self._made:
+            return  # filled when Bot Account is first opened
         for platform, row in self.bot_rows.items():
             login = _bot().bot_account(platform)
             waiting = self.code is not None if platform == "twitch" else platform in self.flows
@@ -2090,6 +2136,7 @@ class ChatBotWindow(CardDialog):
                       else tr("Added !{name}.", name=added[0]))
 
     def fill_timed(self) -> None:
+        self._page("timed")  # (made the first time it's asked for)
         self._timed_due = False
         self._clear(self.timed_rows)
         folded = _folded("timed")
@@ -2600,34 +2647,42 @@ class ChatBotWindow(CardDialog):
 
     def _keep_settings(self) -> None:
         self._keep_later.stop()
-        timed = {**self.data["timed"], "enabled": self.timed_on.isChecked(), "every_min": self.every.value(),
-                 "min_lines": self.min_lines.value(), "shuffle": self.shuffle.isChecked(),
-                 "skip_if_used_s": (self.data["timed"].get("skip_if_used_s") or 300) if self.skip_used.isChecked()
-                 else 0, "pause_on_breaks": self.pause_breaks.isChecked(),
-                 "items": [i for i in self.data["timed"]["items"] if i["text"].strip()]}
-        points = {**self.data["points"], "enabled": self.points_on.isChecked(),
-                  "name": self.points_name.text().strip() or self.data["points"]["name"],
-                  "amount": self.amount.value(), "every_min": self.give_every.value(),
-                  "active_min": self.active.value(), "per_message": self.per_message.value(),
-                  "top_count": self.top_count.value(),
-                  "places": [p for p, s in self.point_places.items() if s.isChecked()],
-                  **{k: e.text().strip().lstrip("!") or self.data["points"][k] for k, e in self.words.items()}}
+        made = self._made
+        timed, points, games = self.data["timed"], self.data["points"], self.data.get("games") or {}
+        if "timed" in made:  # a page never opened keeps its settings as saved
+            timed = {**timed, "enabled": self.timed_on.isChecked(), "every_min": self.every.value(),
+                     "min_lines": self.min_lines.value(), "shuffle": self.shuffle.isChecked(),
+                     "skip_if_used_s": (timed.get("skip_if_used_s") or 300) if self.skip_used.isChecked() else 0,
+                     "pause_on_breaks": self.pause_breaks.isChecked()}
+        timed = {**timed, "items": [i for i in self.data["timed"]["items"] if i["text"].strip()]}
+        if "points" in made:
+            points = {**points, "enabled": self.points_on.isChecked(),
+                      "name": self.points_name.text().strip() or points["name"],
+                      "amount": self.amount.value(), "every_min": self.give_every.value(),
+                      "active_min": self.active.value(), "per_message": self.per_message.value(),
+                      "top_count": self.top_count.value(),
+                      "places": [p for p, s in self.point_places.items() if s.isChecked()],
+                      **{k: e.text().strip().lstrip("!") or points[k] for k, e in self.words.items()}}
         unsaved = [i for i in self.data["timed"]["items"] if not i["text"].strip()]
-        streak = {**(self.data.get("streak") or {}), "enabled": self.streak_on.isChecked(),
-                  "text": self.streak_text.text().strip() or _bot().STREAK_TEXT}
-        first = {"enabled": self.first_on.isChecked(), "text": self.first_text.text().strip() or _bot().FIRST_TEXT}
-        thanks = {"enabled": self.thanks_on.isChecked(),
-                  **{kind: edit.text().strip() for kind, edit in self.thanks_text.items()}}
-        old = self.data.get("games") or {}
-        games = {**old, "enabled": self.games_on.isChecked(), "live_only": self.games_live.isChecked(),
-                 "min_bet": self.min_bet.value(), "max_bet": max(self.min_bet.value(), self.max_bet.value()),
-                 "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
-                 "pot_join_s": self.pot_open.value(),
-                 "on": {g: s.isChecked() for g, s in self.game_switches.items()},
-                 "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
-                           for g, e in self.game_words.items()}}
-        if self._keep({**self.data, "timed": timed, "points": points, "typo_help": self.typo_help.isChecked(),
-                       "streak": streak, "first": first, "thanks": thanks, "games": games}):
+        extra = {}
+        if "account" in made:
+            extra = {"typo_help": self.typo_help.isChecked(),
+                     "streak": {**(self.data.get("streak") or {}), "enabled": self.streak_on.isChecked(),
+                                "text": self.streak_text.text().strip() or _bot().STREAK_TEXT},
+                     "first": {"enabled": self.first_on.isChecked(),
+                               "text": self.first_text.text().strip() or _bot().FIRST_TEXT},
+                     "thanks": {"enabled": self.thanks_on.isChecked(),
+                                **{kind: edit.text().strip() for kind, edit in self.thanks_text.items()}}}
+        if "games" in made:
+            old = games
+            games = {**old, "enabled": self.games_on.isChecked(), "live_only": self.games_live.isChecked(),
+                     "min_bet": self.min_bet.value(), "max_bet": max(self.min_bet.value(), self.max_bet.value()),
+                     "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
+                     "pot_join_s": self.pot_open.value(),
+                     "on": {g: s.isChecked() for g, s in self.game_switches.items()},
+                     "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
+                               for g, e in self.game_words.items()}}
+        if self._keep({**self.data, "timed": timed, "points": points, "games": games, **extra}):
             self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
             self._name_points()
             self._say(tr("Saved."))

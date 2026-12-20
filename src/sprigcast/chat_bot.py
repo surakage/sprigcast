@@ -454,10 +454,14 @@ def _path():
     return community.data_file(FILE)
 
 
+_TEXT = [""]  # _DATA as JSON, made once per change (_write): load() is called a lot, from the window's thread too
+
+
 def load() -> dict[str, Any]:
     """The bot's settings (a copy: change it and hand it to save())."""
     with _LOCK:
         if not _DATA:
+            _TEXT[0] = ""
             from sprigcast import community
 
             raw = community.load_json(_path())
@@ -469,7 +473,9 @@ def load() -> dict[str, Any]:
                     _DATA.update(clean({**raw, "commands": []}))
                 except ValueError:
                     _DATA.update(clean({**raw, "commands": [], "saps": []}))
-        return json.loads(json.dumps(_DATA))
+        if not _TEXT[0]:
+            _TEXT[0] = json.dumps(_DATA)
+        return json.loads(_TEXT[0])
 
 
 def save(data: dict, taken: dict[str, str] | None = None) -> dict[str, Any]:
@@ -516,6 +522,7 @@ def _tell_apps(_timers_on: bool = True) -> None:
 def _write() -> None:
     from sprigcast import community
 
+    _TEXT[0] = ""  # (always under _LOCK, right after _DATA changed)
     community.save_json(_path(), _DATA)
 
 
