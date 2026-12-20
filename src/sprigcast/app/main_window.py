@@ -9366,9 +9366,10 @@ class MainWindow(QMainWindow):
             # bloom in view is on air. (user 2026-12-19 "make sure when you add audio file it does not create a leaf
             # in the leaves area") it's in Sound only, with that bloom as its Plays In: the engine plays a sound
             # file with blooms picked while one of them is on air, placed or not.
-            # The bloom in view: the Build canvas's, not a sprig open in it (Plays In lists blooms)
-            bloom_id = self.collection.bloom_key(self.collection.active_scenes.get(self.build_canvas)
-                                                 or self.selected_scene_id)
+            # The bloom Sound's "Plays in" names (the one you picked in Build; a sprig open in it: the bloom Back goes
+            # to), not the bloom on air (Dew, build 22: "Plays in T Sound", and the file went to Test Bloom on air)
+            shown = self._back_bloom()
+            bloom_id = self.collection.bloom_key(shown.id) if shown is not None else None
             bloom = next((b for b in self.collection.scenes if b.id == bloom_id), None)
             config.settings.update(only="sound", plays="bloom", blooms=[bloom_id] if bloom_id else [])
             self.collection.sources.append(config)

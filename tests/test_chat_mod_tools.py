@@ -322,3 +322,37 @@ def test_mod_bar_wraps_instead_of_cutting_names_in_a_narrow_panel(app, monkeypat
     assert len({b.y() for b in buttons}) > 1  # wrapped
     row.close()
     panel.close()
+
+
+def test_a_short_chat_card_shows_mod_and_its_empty_buttons_as_icons(app):
+    """(user 2026-12-20 "utilize icons where needed to save space on smaller screens") a short chat card: the Mod
+    chips are icons on one line and Add Channels / Paste a Link are icons, their words kept for tooltips and
+    screen readers; Clear still asks "Sure?" in words; words again when there's room."""
+    from sprigcast.app import chat_panel
+
+    panel = chat_panel.ChatPanel()
+    try:
+        panel.resize(280, chat_panel.ICONS_UNDER - 100)
+        panel.show()
+        app.processEvents()
+        assert panel.icons_on
+        buttons = [*panel.mode_buttons.values(), panel.clear_button]
+        assert all(b.text() == "" and not b.icon().isNull() and b.accessibleName() for b in buttons)
+        row = panel.mod_row
+        row.setParent(None)
+        row.resize(240, row.layout().heightForWidth(240))
+        row.show()
+        app.processEvents()
+        assert len({b.y() for b in buttons}) == 1  # one line
+        panel.clear_button.click()
+        assert panel.clear_button.text() == "Sure?"
+        panel._clear_sure.timeout.emit()
+        assert panel.clear_button.text() == "" and not panel.clear_button.icon().isNull()
+        empty = [b for b in panel.empty.row._shown()]
+        assert [b.toolTip() for b in empty] == ["Add Channels", "Paste a Link"] and all(not b.text() for b in empty)
+        panel.set_icons(False)
+        assert panel.mode_buttons["slow_mode"].text() == "Slow" and [b.text() for b in empty] == ["Add Channels",
+                                                                                                 "Paste a Link"]
+        row.close()
+    finally:
+        panel.close()

@@ -861,3 +861,19 @@ def tile_icon(name: str, kind: str | None = None, size: int = 20, bold: bool = T
             made.addPixmap(tile_pixmap(name, kind, size, ratio, bold, glow=False))
         _cache[key] = made
     return _cache[key]
+
+
+def toggle_tile_icon(name: str, kind: str, size: int = 22) -> QIcon:
+    """A tile you switch on and off (a checkable button): `kind`'s colour while on, the grey "off" tile while off
+    or not ready yet, as the place tiles do (platform_logos.toggle_icon)."""
+    key = ("toggle-tile", name, kind, size)
+    if key not in _cache:
+        made = QIcon()
+        for ratio in _screen_ratios():
+            on, off = (tile_pixmap(name, k, size, ratio, True, glow=False) for k in (kind, "off"))
+            for mode in (QIcon.Mode.Normal, QIcon.Mode.Active, QIcon.Mode.Selected, QIcon.Mode.Disabled):
+                made.addPixmap(on, mode, QIcon.State.On)
+                made.addPixmap(off, mode, QIcon.State.Off)
+        _cache[key] = made
+    return _cache[key]
+
