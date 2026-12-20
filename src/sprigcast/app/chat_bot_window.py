@@ -1468,9 +1468,9 @@ class ChatBotWindow(CardDialog):
         # (user 2026-12-20 "organize and make our own branded version", from Streamer.bot's command editor) the
         # command's settings on five tabs under its name: what it says, when it answers, who can use it, how long
         # it waits, and what else it does. Test Chat stays under them, on every tab.
-        self.edit_tabs = Choice(EDIT_TABS, "reply", pill=True, stretch=False)
+        self.edit_tabs = Choice(EDIT_TABS, "reply", pill=True)  # the editor's width, shared evenly
         self.edit_tabs.setStyleSheet(self.edit_tabs.styleSheet() + theme.pick_checked("#segmented QPushButton"))
-        box.addWidget(self.edit_tabs, 0, Qt.AlignmentFlag.AlignLeft)
+        box.addWidget(self.edit_tabs)
         # one height for every tab (its tallest), so the window never jumps as you switch
         self.edit_stack = _EvenStack()
         self.edit_stack.setStyleSheet("QStackedWidget { background: transparent; }")
@@ -1486,7 +1486,6 @@ class ChatBotWindow(CardDialog):
             self.edit_stack.addWidget(tab)
         self.edit_tabs.group.idClicked.connect(self.edit_stack.setCurrentIndex)
         outer_box, box = box, pages["reply"]
-        box.addWidget(field_label("Replies"))
         self.shared, self.own = "", {}
         # (user 2026-12-17 "these need to be fixed": TikTok's count cut at the right edge) each place's logo with
         # its count as one piece, on their own line: pieces that don't fit wrap to the next line, never cut
@@ -1499,9 +1498,14 @@ class ChatBotWindow(CardDialog):
                                   "limit, with fill-ins and what viewers will see", small=True)
         self.write_button.clicked.connect(self._write_replies)
         # (user 2026-12-17 "move these into their own line") the button on its line, the counts on the next
+        # (user 2026-12-20 "make sure nothing is clipped") Answer As beside the button, its name in front, so the
+        # editor's Delete and Apply stay in view on a 768-high screen
         button_line = QHBoxLayout()
+        button_line.setSpacing(8)
         button_line.addWidget(self.write_button)
         button_line.addStretch(1)
+        self.answer_as_label = field_label("Answer As")
+        button_line.addWidget(self.answer_as_label)
         box.addLayout(button_line)
         # (user 2026-12-13 "make the places the icons only") each place's logo, on or off, with its count beside
         self.places = PlaceChips(on_change=self._reply_changed)
@@ -1521,8 +1525,6 @@ class ChatBotWindow(CardDialog):
             fills.addWidget(piece)
             self.place_counts[place] = count
         box.addWidget(self.fills_box)
-        three = QHBoxLayout()
-        three.setSpacing(10)
         self.who = combo(7)
         for value, words in WHO:
             self.who.addItem(tr(words), value)
@@ -1534,14 +1536,12 @@ class ChatBotWindow(CardDialog):
         for value, words in SEND_AS:
             self.send_as.addItem(tr(words), value)
         self.send_as.setToolTip(tr("Who answers: the bot account, or your own"))
-        three.addLayout(_column("Answer As", self.send_as, fill=True), 2)
-        three.addStretch(3)
-        box.addLayout(three)
+        button_line.addWidget(self.send_as)
         # When it answers: where the !command sits in the line, and plain phrases that answer too
         box = pages["when"]
-        where = QHBoxLayout()
-        where.addLayout(_column("Where in Line", self.where, fill=True), 3)
-        where.addStretch(2)
+        where = QHBoxLayout()  # Where in Line and Works In share a line
+        where.setSpacing(12)
+        where.addLayout(_column("Where in Line", self.where, fill=True), 1)
         box.addLayout(where)
         # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
         says = QHBoxLayout()
@@ -1567,13 +1567,10 @@ class ChatBotWindow(CardDialog):
         who_line.addLayout(_column("Who Can Use It", self.who, fill=True), 1)
         who_line.addStretch(1)
         box.addLayout(who_line)
-        self.only_users = _line("penny, kick:ivy")
+        self.only_users = _line("Empty: everyone Who allows")
         self.only_users.setToolTip(tr("Names split by commas or spaces. kick:name, twitch:name or youtube:name keeps a "
-                                      "name to one place. Empty: everyone Who allows."))
+                                      "name to one place. Up to 25 names. Empty: everyone Who allows."))
         box.addLayout(_column("Only These Viewers", self.only_users, fill=True))
-        self.only_note = QLabel(tr("Empty: everyone Who allows. Up to {count} names.").format(count=25))
-        self.only_note.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
-        box.addWidget(self.only_note)
         box = pages["waits"]
         four = QHBoxLayout()
         four.setSpacing(12)
@@ -1613,9 +1610,8 @@ class ChatBotWindow(CardDialog):
         five.setSpacing(12)
         self.works_in = combo(11)  # (Lichen, Ubuntu build 21) "Every Bloom" whole, not "Every Bloom" cut
         self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
-        works = QHBoxLayout()  # (on When: the command answers only while this bloom is on air)
-        works.addLayout(_column("Works In", self.works_in, fill=True), 3)
-        works.addStretch(2)
+        # (on When, beside Where in Line: it answers only while this bloom is on air)
+        where.addLayout(_column("Works In", self.works_in, fill=True), 1)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
         five.addLayout(_column("Action Waits", self.action_wait, unit="sec"))
@@ -1625,7 +1621,6 @@ class ChatBotWindow(CardDialog):
         self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
         five.addLayout(_column("Action For", self.action_for, fill=True), 3)
         five.addStretch(1)
-        pages["when"].addLayout(works)
         # (Fir 2026-12-19, for the 24/7 stream's !tour) a bloom or card Also Does can go back after a while: the
         # earlier bloom comes back, the card hides again. 0 = it stays. Shown only for those two.
         self.go_back = _number(0, 0, _bot().BACK_MAX_S)
