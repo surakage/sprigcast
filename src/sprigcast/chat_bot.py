@@ -1887,7 +1887,7 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
     """Free AI replies (chat_ai, off until turned on): a plain line that talks to the bot gets the model's short
     answer, from a helper thread. "" here: the answer comes later, or not at all (busy, cooldown, no runner)."""
     setting = chat_ai.load()  # its own section, Tools > AI
-    if not setting["enabled"] or not chat_ai.allowed() or message.platform not in setting["places"]:
+    if not setting["enabled"] or not chat_ai.allowed(setting) or message.platform not in setting["places"]:
         return ""
     if getattr(message, "ignored", "") or not _rank_ok(setting.get("who", "everyone"), message.badges):
         return ""
@@ -1933,7 +1933,7 @@ def _ai_recap(message, now: float) -> str:
     a helper thread, once per its cooldown for the whole chat."""
     setting = chat_ai.load()
     recap = setting["recap"]
-    if not (setting["enabled"] and recap["enabled"] and chat_ai.allowed()) or message.platform not in setting["places"]:
+    if not (setting["enabled"] and recap["enabled"] and chat_ai.allowed(setting)) or message.platform not in setting["places"]:
         return ""
     if getattr(message, "ignored", "") not in ("", "own") or not _rank_ok(recap["who"], message.badges):
         return ""

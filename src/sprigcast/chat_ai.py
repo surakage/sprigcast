@@ -1,9 +1,9 @@
 """Free AI replies for the Chat Bot (user 2026-12-19: "make the AI replies for free ... add it as a feature which
 explains how to setup the free ai replies"). Off until you turn it on.
 
-Free only: the model runs on your own computer (or one on your home network) in a free runner such as Ollama,
-llama.cpp's server or LM Studio, which all answer the same OpenAI-style /v1/chat/completions. No paid service, no
-keys: an address that isn't this computer or your home network is refused.
+Free by default: the model runs on your own computer (or one on your home network) in a free runner such as Ollama,
+llama.cpp's server or LM Studio, which all answer the same OpenAI-style /v1/chat/completions; a runner address that
+isn't this computer or your home network is refused. Or use your own account on a hosted service (see below).
 
 Only lines that talk to the bot (its name, or one of the names you give it) get a reply, one at a time, each viewer
 once per cooldown, on a helper thread with a hard timeout, so a slow model never holds the window or stacks up.
@@ -16,6 +16,12 @@ Only on a computer that can run a model (can_run()); anywhere else the section i
 - Chat Memory: short notes the model learns from your chat (running jokes, what regulars like, facts about the
   channel), kept only on this computer in chat-ai-memory.json; you can read, change or forget each one.
 Chat lines are held in memory only (the last RECENT_MAX lines), never written to a file or the log.
+
+Your own account (user 2026-12-20: "if they already have an account for the known AI that is used for streamers then
+have the option to add there settings to it like openai"): "provider" picks a hosted service from PROVIDERS instead
+of the free local runner. Then chat lines go to that service under your own key and plan (it may cost money there),
+the key is kept in the system's credential store (entry chat-ai-<provider>), never in chat-ai.json, and only that
+service's own address is ever called. A hosted service needs no can_run(): the model runs there, not on this computer.
 """
 
 from __future__ import annotations
@@ -46,6 +52,26 @@ GAP_S = 5.0  # and the bot as a whole, at most one this often
 _LINK = re.compile(r"(?:https?://)?(?:www\.)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?", re.IGNORECASE)
 
 
+# Your own account on a hosted service: all of these answer OpenAI-style /chat/completions under their base.
+# model = a small, quick default (models() lists what your account really has); keys = where you make a key.
+PROVIDERS: dict[str, dict[str, str]] = {
+    "openai": {"name": "OpenAI", "base": "https://api.openai.com/v1", "model": "gpt-5-mini",
+               "keys": "https://platform.openai.com/api-keys"},
+    "anthropic": {"name": "Anthropic (Claude)", "base": "https://api.anthropic.com/v1", "model": "claude-haiku-5-5",
+                  "keys": "https://console.anthropic.com/settings/keys"},
+    "gemini": {"name": "Google Gemini", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+               "model": "gemini-2.5-flash", "keys": "https://aistudio.google.com/apikey"},
+    "groq": {"name": "Groq", "base": "https://api.groq.com/openai/v1", "model": "llama-3.1-8b-instant",
+             "keys": "https://console.groq.com/keys"},
+    "openrouter": {"name": "OpenRouter", "base": "https://openrouter.ai/api/v1", "model": "openrouter/auto",
+                   "keys": "https://openrouter.ai/keys"},
+    "mistral": {"name": "Mistral", "base": "https://api.mistral.ai/v1", "model": "mistral-small-latest",
+                "keys": "https://console.mistral.ai/api-keys"},
+}
+LOCAL = "local"  # the free runner on this computer or your home network
+KEY_PREFIX = "chat-ai-"  # credential store entry chat-ai-<provider>
+
+
 class AIError(Exception):
     """Worded for the person."""
 
@@ -58,7 +84,8 @@ RECAP_COOLDOWN_S = 300
 
 
 def defaults() -> dict[str, Any]:
-    return {"enabled": False, "url": DEFAULT_URL, "model": DEFAULT_MODEL, "persona": PERSONA, "names": [],
+    return {"enabled": False, "provider": LOCAL, "url": DEFAULT_URL, "model": DEFAULT_MODEL,
+            "accounts": {p: {"model": info["model"]} for p, info in PROVIDERS.items()}, "persona": PERSONA, "names": [],
             "who": "everyone", "places": ["twitch", "youtube", "kick"], "cooldown_s": COOLDOWN_S, "timeout_s": 12,
             "max_words": 30, "learn": True,
             "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S}}
@@ -78,6 +105,11 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     url = str(raw.get("url") or DEFAULT_URL).strip().rstrip("/")[:200]
     out["url"] = url if local(url) else DEFAULT_URL
     out["model"] = str(raw.get("model") or DEFAULT_MODEL).strip()[:80] or DEFAULT_MODEL
+    out["provider"] = raw.get("provider") if raw.get("provider") in PROVIDERS else LOCAL
+    accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else {}
+    for name, info in PROVIDERS.items():
+        mine = accounts.get(name) if isinstance(accounts.get(name), dict) else {}
+        out["accounts"][name] = {"model": str(mine.get("model") or info["model"]).strip()[:120] or info["model"]}
     out["persona"] = str(raw.get("persona") or PERSONA).strip()[:600] or PERSONA
     names = [str(n).strip().lstrip("@").lower()[:40] for n in raw.get("names") or [] if str(n).strip()]
     out["names"] = list(dict.fromkeys(n for n in names if n))[:5]
@@ -121,7 +153,7 @@ def save(setting: dict) -> dict[str, Any]:
     """Check and keep the settings. Raises ValueError worded for the window: turning AI replies on is refused on a
     computer that can't run a model (can_run())."""
     checked = clean(setting, PLACES, WHO)
-    if checked["enabled"] and SPEC.get("ok") is False:
+    if checked["enabled"] and not allowed(checked):
         raise ValueError(SPEC["why"])
     with _LOCK:
         _DATA.clear()
@@ -140,8 +172,62 @@ def save(setting: dict) -> dict[str, Any]:
 
 
 def on() -> bool:
-    """AI replies are turned on and this computer can run them."""
-    return bool(load()["enabled"]) and allowed()
+    """AI replies are turned on and can answer (this computer can run a model, or your own account is used)."""
+    setting = load()
+    return bool(setting["enabled"]) and allowed(setting)
+
+
+# Your own account ---------------------------------------------------------------------------------------------
+
+def hosted(setting: dict | None) -> bool:
+    """Your own account on a hosted service, not the free local runner."""
+    return bool(setting) and setting.get("provider") in PROVIDERS
+
+
+def model_of(setting: dict) -> str:
+    if hosted(setting):
+        return setting["accounts"][setting["provider"]]["model"]
+    return setting["model"]
+
+
+def base_of(setting: dict) -> str:
+    """Where /chat/completions and /models live for this setting."""
+    if hosted(setting):
+        return PROVIDERS[setting["provider"]]["base"]
+    return f"{setting['url'].rstrip('/')}/v1"
+
+
+def set_key(provider: str, key: str) -> None:
+    """Keep (or with "" remove) your key for a provider in the credential store. Raises ValueError for an unknown
+    provider; the store's own error if it can't be used."""
+    if provider not in PROVIDERS:
+        raise ValueError("That isn't one of the AI services SprigCast knows.")
+    from sprigcast.output import keys
+
+    keys.set_key(KEY_PREFIX + provider, " ".join(str(key or "").split()))
+    log.info("chat ai: key for %s %s", provider, "kept" if str(key or "").strip() else "removed")
+
+
+def _key_of(provider: str) -> str:
+    from sprigcast.output import keys
+
+    try:
+        return keys.get_key(KEY_PREFIX + provider) or ""
+    except Exception:  # the store can't be read here
+        log.debug("chat ai: key store read failed", exc_info=True)
+        return ""
+
+
+def has_key(provider: str) -> bool:
+    """A key is kept for this provider (never shows the key itself)."""
+    return provider in PROVIDERS and bool(_key_of(provider))
+
+
+def _on_their_host(url: str, provider: str) -> bool:
+    """The address is that service's own (https, same host): a hosted key never goes anywhere else."""
+    want = urllib.parse.urlsplit(PROVIDERS[provider]["base"])
+    got = urllib.parse.urlsplit(url)
+    return got.scheme == "https" and got.hostname == want.hostname and got.path.startswith(want.path)
 
 
 # Can this computer run a model? -----------------------------------------------------------------------------
@@ -215,9 +301,12 @@ def can_run(fresh: bool = False) -> dict[str, Any]:
     return dict(found)
 
 
-def allowed() -> bool:
-    """False only once can_run() said this computer can't (unknown counts as yes until it's looked at)."""
-    return SPEC.get("ok") is not False
+def allowed(setting: dict | None = None) -> bool:
+    """Your own account always can (the model runs at that service). The local runner: False only once can_run()
+    said this computer can't (unknown counts as yes until it's looked at)."""
+    if setting is None:
+        setting = load()
+    return hosted(setting) or SPEC.get("ok") is not False
 
 
 def local(url: str) -> bool:
@@ -260,36 +349,84 @@ def tidy(words: str, most: int, limit: int) -> str:
 _DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # a local runner: never through a proxy
 
 
-def _post(url: str, body: dict, timeout: float) -> dict:
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                     headers={"Content-Type": "application/json"})
-    with _DIRECT.open(request, timeout=timeout) as reply:  # local only: local() checked
+_OUT = urllib.request.build_opener()  # a hosted service: the system's proxy settings apply
+
+
+def _headers(provider: str) -> dict[str, str]:
+    """Your key for a hosted service, as it wants it. Raises AIError when none is kept."""
+    if provider not in PROVIDERS:
+        return {}
+    key = _key_of(provider)
+    if not key:
+        raise AIError(f"Add your {PROVIDERS[provider]['name']} key first.")
+    out = {"Authorization": f"Bearer {key}"}
+    if provider == "anthropic":
+        out.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+    if provider == "openrouter":
+        out["X-Title"] = "SprigCast"
+    return out
+
+
+def _open(request, timeout: float, provider: str = LOCAL) -> dict:
+    opener = _OUT if provider in PROVIDERS else _DIRECT
+    with opener.open(request, timeout=timeout) as reply:  # local() or _on_their_host() checked by the caller
         return json.loads(reply.read().decode("utf-8", "replace") or "{}")
 
 
-def _get(url: str, timeout: float) -> dict:
-    with _DIRECT.open(url, timeout=timeout) as reply:  # local only
-        return json.loads(reply.read().decode("utf-8", "replace") or "{}")
+def _post(url: str, body: dict, timeout: float, provider: str = LOCAL) -> dict:
+    headers = {"Content-Type": "application/json", **_headers(provider)}
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers=headers)
+    return _open(request, timeout, provider)
+
+
+def _get(url: str, timeout: float, provider: str = LOCAL) -> dict:
+    return _open(urllib.request.Request(url, headers=_headers(provider)), timeout, provider)
+
+
+def _checked(setting: dict, path: str) -> tuple[str, str]:
+    """(url, provider) for one call, refused (AIError) when it would go anywhere it shouldn't."""
+    provider = setting.get("provider") if hosted(setting) else LOCAL
+    url = base_of(setting) + path
+    if provider == LOCAL and not local(url):
+        raise AIError("The free AI runner must be on this computer or your home network.")
+    if provider != LOCAL and not _on_their_host(url, provider):
+        raise AIError("That address isn't the AI service's own.")
+    return url, provider
+
+
+def _refused(exc: urllib.error.HTTPError, setting: dict) -> AIError:
+    model = model_of(setting)
+    if not hosted(setting):
+        if exc.code == 404:
+            return AIError(f"The runner doesn't have the model {model}. Pull it first (Ollama: ollama pull {model}).")
+        return AIError(f"The AI runner said no ({exc.code}).")
+    name = PROVIDERS[setting["provider"]]["name"]
+    if exc.code in (401, 403):
+        return AIError(f"{name} didn't take your key. Check it, or make a new one.")
+    if exc.code == 404:
+        return AIError(f"Your {name} account doesn't have the model {model}. Pick one from Load Models.")
+    if exc.code == 402:
+        return AIError(f"{name} says your account is out of credit.")
+    if exc.code == 429:
+        return AIError(f"{name} says you've reached your limit for now. Try again later, or raise the cooldown.")
+    return AIError(f"{name} said no ({exc.code}).")
 
 
 def ask(setting: dict, system: str, user_line: str, most: int = 400) -> str:
     """One answer from the model (a helper thread only). Raises AIError worded for you."""
-    url = setting["url"]
-    if not local(url):
-        raise AIError("AI replies only talk to a model on this computer or your home network.")
-    body = {"model": setting["model"], "stream": False, "temperature": 0.7,
+    url, provider = _checked(setting, "/chat/completions")
+    body = {"model": model_of(setting), "stream": False, "temperature": 0.7,
             "max_tokens": max(16, setting["max_words"] * 2),
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_line[-most:]}]}
     try:
-        found = _post(f"{url}/v1/chat/completions", body, float(setting["timeout_s"]))
+        found = _post(url, body, float(setting["timeout_s"]), provider)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            raise AIError(f"The runner doesn't have the model {setting['model']}. Pull it first "
-                          f"(Ollama: ollama pull {setting['model']}).") from exc
-        raise AIError(f"The AI runner said no ({exc.code}).") from exc
+        raise _refused(exc, setting) from exc
     except (urllib.error.URLError, ConnectionError, OSError) as exc:
         if isinstance(getattr(exc, "reason", exc), TimeoutError) or isinstance(exc, TimeoutError):
             raise AIError(f"The model took longer than {setting['timeout_s']} s.") from exc
+        if provider != LOCAL:
+            raise AIError(f"{PROVIDERS[provider]['name']} couldn't be reached. Is the internet on?") from exc
         raise AIError("No AI runner answered there. Is Ollama (or your runner) open?") from exc
     except ValueError as exc:
         raise AIError("The AI runner's answer couldn't be read.") from exc
@@ -297,13 +434,20 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400) -> str:
     return str(((choices[0] or {}).get("message") or {}).get("content") or "")
 
 
-def models(url: str, timeout: float = 4.0) -> list[str]:
-    """The models the runner has (OpenAI-style /v1/models). Raises AIError. A helper thread only."""
-    if not local(url):
+def models(where: str | dict, timeout: float = 6.0) -> list[str]:
+    """The models there (OpenAI-style /models): the local runner's at an address, or, given a setting with a provider,
+    the ones your account has. Raises AIError. A helper thread only."""
+    setting = dict(where) if isinstance(where, dict) else {"provider": LOCAL, "url": str(where)}
+    if not hosted(setting) and not local(setting.get("url", "")):
         raise AIError("Use an address on this computer or your home network.")
+    url, provider = _checked(setting, "/models")
     try:
-        found = _get(f"{url.rstrip('/')}/v1/models", timeout)
+        found = _get(url, timeout, provider)
+    except urllib.error.HTTPError as exc:
+        raise _refused(exc, {**setting, "accounts": {provider: {"model": ""}}, "model": ""}) from exc
     except (urllib.error.URLError, ConnectionError, OSError, ValueError) as exc:
+        if provider != LOCAL:
+            raise AIError(f"{PROVIDERS[provider]['name']} couldn't be reached. Is the internet on?") from exc
         raise AIError("No AI runner answered there. Is Ollama (or your runner) open?") from exc
     return [str(m.get("id")) for m in found.get("data") or [] if isinstance(m, dict) and m.get("id")]
 
@@ -629,7 +773,7 @@ def learn_wanted() -> bool:
     if _UNLEARNED[0] < LEARN_EVERY or GATE.busy:
         return False
     setting = load()
-    return bool(setting["enabled"] and setting["learn"]) and allowed()
+    return bool(setting["enabled"] and setting["learn"]) and allowed(setting)
 
 
 def learn(channel: str = "this") -> list[dict[str, Any]]:
