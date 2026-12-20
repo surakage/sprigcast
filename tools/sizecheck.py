@@ -80,6 +80,9 @@ WINDOWS = {
                          "['twitch', 'kick', 'youtube'], 'so').exec()"),
     "audio-split": "w.open_audio_split()",
     "loudness": "w.open_loudness()",
+    "lights": "w.open_lights()",
+    "lights-two": "two_lights(); w.open_lights()",
+    "lights-rules": "two_lights(); w.open_lights().show_page('rules')",
     "optimize": "w.open_optimizer()",
     "getting-started": "w.open_getting_started()",
     "garden-check": "w._open_garden_check()",
@@ -499,6 +502,22 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
                                              for x in win.live_side.findChildren(QLabel) if x.text() in
                                              ("Web Pages", "Music", "Game", "Voice")])
 
+    def two_lights() -> None:
+        """Tools > Lights with the user's two Key Lights as Control Center names them (user 2026-12-20), answering:
+        nothing is asked of the network."""
+        from sprigcast import key_lights as kl
+
+        kl._STORE = kl.Store([kl.Light("elgato:a", "Elgato Key Light E920", "127.0.0.1", 9123),
+                              kl.Light("elgato:b", "Elgato Key Light MK.2 5837", "127.0.0.1", 9124)], {})
+        for lid in ("elgato:a", "elgato:b"):
+            kl._KNOWN[lid] = kl.State(True, 40, 4800)
+            kl._REACHABLE[lid] = True
+        kl.read_all = kl.read = lambda *a: None
+        kl.save = lambda: None
+        old = getattr(w, "_lights_window", None)
+        if old is not None:
+            old.refresh()
+
     def first_sound(collection) -> str:
         return next(s.id for s in collection.sources if s.kind in ("audio_input", "audio_output", "wasapi_input",
                                                                      "wasapi_output") or "audio" in s.kind)
@@ -526,6 +545,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         try:
             exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
                                    "word_bloom_card": word_bloom_card,
+                                 "two_lights": two_lights,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)
         except Exception as error:  # noqa: BLE001  (a window that can't open here is named, not a failure)

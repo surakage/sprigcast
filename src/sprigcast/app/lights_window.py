@@ -36,15 +36,17 @@ from sprigcast.core.lang import tr, tt
 PAGES = (("lights", "Your Lights"), ("add", "Add Lights"), ("rules", "Rules"))
 RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.OFF, "Turn Off"))
 COOL_EDGE, WARM_EDGE = "#a9d4f5", "#f7b267"  # Control Center's temperature track, cool to warm
-DIM_EDGE, BRIGHT_EDGE = "#1d2328", "#e9eef2"
+DIM_EDGE, BRIGHT_EDGE = "#4a535a", "#eef2f4"  # dim end still shows on a dark card
 
 
 def _track(left: str, right: str) -> str:
-    return ("QSlider::groove:horizontal { height: 8px; border-radius: 4px; background: qlineargradient("
+    """The app's own slider (theme.py: a 6 px track, v1_controls' knob picture) with the track coloured as Control
+    Center's: cool to warm, or dim to bright. A slider's own style sheet replaces the pop-up's rules for it, so the
+    brand's knob is named here again (user 2026-12-20: the knob didn't follow the brand)."""
+    return ("QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: qlineargradient("
             f"x1:0, y1:0, x2:1, y2:0, stop:0 {left}, stop:1 {right}); }}"
-            "QSlider::handle:horizontal { width: 18px; height: 18px; margin: -6px 0; border-radius: 9px;"
-            f" background: #ffffff; border: 2px solid {theme.EDGE_STRONG}; }}"
-            "QSlider::sub-page:horizontal, QSlider::add-page:horizontal { background: transparent; }")
+            "QSlider::sub-page:horizontal, QSlider::add-page:horizontal { background: transparent; }"
+            + theme.v1_controls())
 
 
 class _Ears(QObject):

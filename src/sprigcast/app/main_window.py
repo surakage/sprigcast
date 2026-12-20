@@ -12724,11 +12724,11 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)
             log.exception("tiktok send: couldn't start")
 
-    def open_lights(self) -> None:
-        """Tools → Lights (0.7): Elgato Key Lights on/off, brightness and temperature."""
+    def open_lights(self):
+        """Tools → Lights (0.7): Wi-Fi lights on/off, brightness and temperature."""
         from sprigcast.app.lights_window import open_lights
 
-        open_lights(self)
+        return open_lights(self)
 
     def open_loudness(self) -> None:
         """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
