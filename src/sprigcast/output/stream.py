@@ -190,7 +190,9 @@ def open_ingest(url: str):
     in explain_connect. Bounded: a server that never answers must not hold the link (or a stop) forever."""
     import av
 
-    return av.open(url, "w", format="flv", timeout=(CONNECT_TIMEOUT, SEND_TIMEOUT))
+    from sprigcast.output import tls_bridge  # rtmps on a Mac: Python's TLS, FFmpeg's stalls there
+
+    return av.open(tls_bridge.through(url), "w", format="flv", timeout=(CONNECT_TIMEOUT, SEND_TIMEOUT))
 
 
 _PLAIN_REASONS = (
