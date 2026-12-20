@@ -44,8 +44,16 @@ def test_every_stop_says_where_it_is_and_the_estimate_counts_try_it_stops_longer
     every = tour.stops()
     assert {s.area for s in every} >= {"Live", "Build", "Settings", "Menus"}
     tries = [s for s in every if s.done is not None]
-    assert len(tries) == 4  # make a bloom, open its sprig, add a camera, add a screen
-    assert tour.minutes(every) == round(((len(every) - 4) * tour.PLAIN_S + 4 * tour.TRY_S) / 60)
+    # make a bloom, open its sprig, add a camera, add a screen; (user 2026-12-20) make a sprig, fill it, put it in
+    # your blooms, add an audio file, put your bloom on air; (user 2026-12-20 "how to create a command, how to create a
+    # reward, how to create timed messages") the Tools ones, said inside their windows
+    assert [s.title for s in tries] == ["Make a bloom", "Open its sprig", "Add your camera", "Add your screen",
+                                        "Make a sprig", "Fill your sprig", "Put it in your blooms",
+                                        "Add an audio file", "On air and off air", "Make a reward",
+                                        "Make a command", "Add a timed message", "Put an app in a channel"]
+    assert [s.inside for s in tries[-4:]] == ["rewards", "chat_bot/commands", "chat_bot/timed", "audio_split"]
+    n = len(tries)
+    assert tour.minutes(every) == round(((len(every) - n) * tour.PLAIN_S + n * tour.TRY_S) / 60)
     assert all(s.text and s.title for s in every)
 
 
@@ -149,7 +157,8 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
     stops = tour.stops()
     titles = [s.title for s in stops]
     for title in ("Blooms, sprigs and leaves", "Leaves", "Place, Crop and Look", "Sprigs and plugins",
-                  "Chat and Activity", "Rewards and Chat Bot", "Audio Split"):
+                  "Chat and Activity", "Rewards", "Chat Bot", "Timed messages", "Audio Split", "Make a sprig",
+                  "Put it in your blooms", "Add an audio file", "On air and off air"):
         assert title in titles
     t = tour.Tour(window, stops)
     t._go(titles.index("Sprigs and plugins"))
@@ -204,9 +213,49 @@ def test_on_a_mac_the_tour_says_mac_keys_and_shows_the_menus_from_the_top(window
     assert "Ctrl" not in mac["Search"].text and "⌘" in mac["Search"].text
     assert "⌘" in mac["The canvas"].text and "Mac" in mac["Record"].text
     assert "menu bar at the top of your screen" in mac["Tools"].text
-    t = tour.Tour(window, [mac["Rewards and Chat Bot"]])
+    t = tour.Tour(window, [mac["Chat Bot"]])
     t.start()
     _settle()
     assert len(t.opened) == 1  # just the Tools menu, hanging from the top of the window
     assert t.shade.hole is not None and t.shade.hole.contains(t.opened[0].geometry().center())
     t.end()
+
+
+def test_tools_stops_open_their_window_and_wait_for_the_work(window, monkeypatch):
+    """(user 2026-12-20) Make a command: Chat Bot opens on Commands, the card is said inside it, and Next waits
+    until a command is there; closing the window by hand brings the card back to the main window."""
+    from PySide6.QtTest import QTest
+
+    from sprigcast import chat_bot
+    from sprigcast.app import tour
+    from sprigcast.app.chat_bot_window import ChatBotWindow
+
+    monkeypatch.setattr(chat_bot, "save", lambda data: data, raising=False)
+    opened = []
+
+    def open_chat_bot(page="commands"):  # shown, not modal: the test goes on while it's open
+        opened.append(ChatBotWindow(window, page=page))
+        opened[-1].show()
+
+    monkeypatch.setattr(window, "open_chat_bot", open_chat_bot)
+
+    def wait_for(test, ms=3000):
+        for _ in range(ms // 25):
+            if test():
+                return
+            QTest.qWait(25)
+
+    walk = tour.Tour(window)
+    at = next(i for i, s in enumerate(walk.stops) if s.title == "Make a command")
+    walk._go(at)
+    wait_for(lambda: walk.tool_window() is not None and walk.host is walk.tool_window(), 3000)
+    bot = walk.tool_window()
+    assert isinstance(bot, ChatBotWindow) and walk.host is bot
+    assert not walk.card.next.isEnabled()
+    bot.data["commands"].append({"name": "!discord", "aliases": [], "enabled": True})
+    walk._look()
+    assert walk.card.next.isEnabled()
+    bot.reject()
+    wait_for(lambda: walk.host is window, 2000)
+    assert walk.host is window
+    walk.end()
