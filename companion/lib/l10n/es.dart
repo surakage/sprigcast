@@ -930,6 +930,7 @@ const es = <String, String>{
   'Viewers See Your Whole Screen': 'Los espectadores ven toda tu pantalla',
   'Volume 0': 'Volumen 0',
   'Waiting for SprigCast…': 'Esperando a SprigCast…',
+  'Asking the streamer to let you in…': 'Pidiendo al streamer que te deje entrar…',
   'Waiting for the streamer…': 'Esperando al streamer…',
   'Waiting for {0}…': 'Esperando a {0}…',
   'Warm': 'Templado',
