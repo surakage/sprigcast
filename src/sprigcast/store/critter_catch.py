@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 24, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 25, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critter Catch no longer piles up copies of its rewards in memory, and its first sound no longer holds the window."}
+          "new": "A Jar thrown just before time's up plays out first; only then does the critter run off and chat say so."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -419,8 +419,9 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         if not paid:
             say(community.words(NONE_HERE, name=name))
         return "none"
-    if now >= visit.ends:
-        end(settings, now)
+    if now >= visit.ends:  # time's up: no more throws (one already thrown plays out first, then it runs)
+        if not throw_playing(now):
+            end(settings, now)
         return "none"
     critter = visit.critter
     if key in visit.keys:
@@ -606,8 +607,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
     live(output_since("stream") is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
     visit = STATE.visit
-    if visit is not None and visit.status == "wild" and now >= visit.ends:
-        end(settings, now)
+    if visit is not None and visit.status == "wild" and now >= visit.ends and not throw_playing(now):
+        end(settings, now)  # (user 2026-12-19) a Jar thrown just before time's up plays out before it runs off
     elif ((visit is None or visit.status != "wild") and STATE.live and not STATE.paused
           and STATE.next_at is not None and now >= STATE.next_at):
         spawn(settings, now)
@@ -803,6 +804,12 @@ def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: fl
         return
     last = max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now)
     STATE.moves = (STATE.moves + [(kind, max(now, last), jar, result, keeper, flung)])[-12:]
+
+
+def throw_playing(now: float) -> bool:
+    """A Jar thrown is still playing (or waiting its turn) on the stage. Time's up waits for it: !catch just before
+    the end showed the critter running off in chat while the Jar still fell, then it ran (user 2026-12-19)."""
+    return any(m[0] == "throw" and m[1] + _move_length(m[0], m[3]) > now for m in STATE.moves)
 
 
 def moving(now: float | None = None) -> tuple:

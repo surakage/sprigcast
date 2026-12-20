@@ -503,3 +503,23 @@ def test_looking_again_makes_no_new_jar_rewards(cc, monkeypatch):
     for _ in range(5):
         cc.look_now(None)
     assert len(community._REWARDS) == before
+
+
+def test_a_jar_thrown_just_before_times_up_plays_out_before_it_runs(cc):
+    """(user 2026-12-19) !catch as time ran out: chat said it wandered off while the Jar still fell, then it ran."""
+    s = cc._SETTINGS
+    visit = cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    thrown = visit.ends - 0.5
+    assert cc.throw(s, "twitch:1", "Fern", "jar", thrown, paid=False, rng=Rolls([0.99])) == "missed"
+    cc.calls.clear()
+    cc.tick(s, visit.ends + 0.1)  # time's up while the Jar is still playing: it waits
+    assert visit.status == "wild" and not [m for m in cc.STATE.moves if m[0] == "run"]
+    assert not any("wandered off" in line for line in said(cc))
+    assert cc.throw(s, "twitch:2", "Pal", "jar", visit.ends + 0.2, paid=False) == "none"  # no more throws
+    done = thrown + cc._move_length("throw", "missed")
+    cc.tick(s, done + 0.1)
+    assert visit.status == "left"
+    run = [m for m in cc.STATE.moves if m[0] == "run"]
+    assert run and run[0][1] >= done
+    assert any("wandered off" in line for line in said(cc))
