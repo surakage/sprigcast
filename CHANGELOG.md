@@ -5,6 +5,16 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 "Tested" means tried on a real Windows PC. Everything else passed the automated tests but still needs a try.
 
+## Beta 0.6.1 (2026-12-20)
+
+A small fix on top of Beta 0.6, which went to testers first.
+
+### Fixed
+
+- Mac: ending a stream to YouTube, Kick or Facebook sends the last of the stream before closing, instead of
+  cutting it off (#2142).
+- Chat: a custom place on a youtube.com, twitch.tv or kick.com server counts as that place for chat (#2142).
+
 ## Beta 0.6 (2026-12-20)
 
 The Version 1 look on every window, your phone as a full companion (camera, screen, chat, a Stream Deck and its

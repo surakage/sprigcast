@@ -451,15 +451,18 @@ def test_test_builds_default_to_both_and_check_more_often(monkeypatch):
 def test_the_prompt_names_test_builds(qt, monkeypatch):
     from PySide6.QtCore import QSettings
 
-    from sprigcast import __version__
+    from sprigcast import __version__, display_version
     from sprigcast.app import updates
 
-    minor = int(__version__.split(".")[1])  # this copy's own beta, so test builds 2 and 3 are of it
+    # This copy's own beta, so test builds 2 and 3 are of it; a point release (0.6.1) is past its beta's test
+    # builds (test-0.6-N are 0.6.0), so its next test builds are the next beta's.
+    _major, minor, patch = (int(part) for part in __version__.split("."))
+    minor += 1 if patch else 0
     monkeypatch.setattr(updates, "test_build", lambda: 2)
     prompt = updates.UpdatePrompt(update.release_from_json(_test_json(minor, number=3), tests=True), False, True)
     texts = [label.text() for label in prompt.findChildren(updates.QLabel)]
     assert f"SprigCast Beta 0.{minor} test build 3 is ready" in texts
-    assert any(t.startswith(f"You have Beta 0.{minor} test build 2") for t in texts)
+    assert any(t.startswith(f"You have {display_version()} test build 2") for t in texts)
     updater, _state, shown, _ = _updater(qt, monkeypatch)
     build = update.release_from_json(_test_json(minor, number=3), tests=True)
     monkeypatch.setattr(update, "build_stamp", lambda: {"kind": "test", "test": 2})
