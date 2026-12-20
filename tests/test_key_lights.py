@@ -1,4 +1,5 @@
-"""Tools > Lights (0.7): Elgato Key Lights on/off, brightness and temperature, found by mDNS, bloom rules."""
+"""Tools > Lights (0.7): Wi-Fi lights (Elgato first, then Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) on/off,
+brightness and temperature, found on the home network, bloom rules."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from sprigcast import key_lights as kl
+from sprigcast.light_kinds import base, elgato
 
 
 class FakeLight:
@@ -43,7 +45,7 @@ def fresh(monkeypatch, tmp_path):
     kl._WANT.clear()
     kl._SEEN[0] = None
     fake = FakeLight()
-    monkeypatch.setattr(kl, "http_open", fake)
+    monkeypatch.setattr(base, "http_open", fake)
     yield fake
     from sprigcast.control import native
 
@@ -59,11 +61,12 @@ def _settle():
 
 
 def test_kelvin_and_mireds_match_control_center():
-    assert kl.kelvin_to_mireds(7000) == 143
-    assert kl.kelvin_to_mireds(2900) == 344
-    assert kl.mireds_to_kelvin(213) == 4700
-    assert kl.kelvin_to_mireds(99999) == 143 and kl.kelvin_to_mireds(10) == 344
-    assert kl.clamp_brightness(0) == 3 and kl.clamp_brightness(500) == 100
+    assert elgato.kelvin_to_mireds(7000) == 143
+    assert elgato.kelvin_to_mireds(2900) == 344
+    assert elgato.mireds_to_kelvin(213) == 4700
+    assert elgato.kelvin_to_mireds(99999) == 143 and elgato.kelvin_to_mireds(10) == 344
+    x = kl.Light("elgato:1", "K", "h", 9123, "elgato", 2900, 7000)
+    assert kl.fit(x, kl.State(True, 0, 99999)) == kl.State(True, 3, 7000)
 
 
 def test_nothing_shows_or_runs_until_a_light_is_added(fresh):
@@ -78,14 +81,14 @@ def test_nothing_shows_or_runs_until_a_light_is_added(fresh):
 
 
 def test_info_names_it_as_control_center_does(fresh):
-    who = kl.info("192.168.1.40")
-    assert who.id == "CW99K1A05837"
+    who = elgato.info("192.168.1.40")
+    assert who.id == "elgato:CW99K1A05837"
     assert who.name == "Elgato Key Light MK.2 5837"
     assert who.host == "192.168.1.40" and who.port == 9123
 
 
 def test_add_change_and_api(fresh):
-    who = kl.add_light(kl.info("192.168.1.40"))
+    who = kl.add_light(elgato.info("192.168.1.40"))
     assert kl.has_lights()
     from sprigcast.control import native
 
@@ -97,7 +100,7 @@ def test_add_change_and_api(fresh):
     kl.change(who.id, brightness=55)
     kl.change(who.id, kelvin=3200)
     _settle()
-    assert fresh.state == {"on": 1, "brightness": 55, "temperature": kl.kelvin_to_mireds(3200)}
+    assert fresh.state == {"on": 1, "brightness": 55, "temperature": elgato.kelvin_to_mireds(3200)}
     puts = [c for c in fresh.calls if c[0] == "PUT"]
     assert 1 <= len(puts) <= 3  # a dragged slider sends only its newest value
     native._PLUGIN_ACTIONS["lights.set"].run(None, {"on": False})
@@ -187,7 +190,7 @@ def test_apply_rule_off_turns_every_light_off(fresh, monkeypatch):
 def _answer(instance: str, host: str, address: str, port: int = 9123) -> bytes:
     from sprigcast.app.phone_mdns import PTR, SRV, A, name_bytes, record
 
-    records = [record(kl.SERVICE, PTR, name_bytes(instance), flush=False),
+    records = [record(elgato.SERVICE, PTR, name_bytes(instance), flush=False),
                record(instance, SRV, struct.pack("!HHH", 0, 0, port) + name_bytes(host)),
                record(host, A, socket.inet_aton(address))]
     return struct.pack("!HHHHHH", 0, 0x8400, 0, len(records), 0, 0) + b"".join(records)
@@ -196,10 +199,12 @@ def _answer(instance: str, host: str, address: str, port: int = 9123) -> bytes:
 def test_mdns_answers_give_each_lights_address():
     one = _answer("Elgato Key Light MK.2 5837._elg._tcp.local", "elgato-key-light-mk2-5837.local", "192.168.1.41")
     two = _answer("Elgato Key Light E920._elg._tcp.local", "elgato-key-light-e920.local", "192.168.1.42")
-    assert kl.found_in([(one, "192.168.1.41"), (two, "192.168.1.42"), (one, "192.168.1.41")]) == [
-        ("192.168.1.41", 9123), ("192.168.1.42", 9123)]
-    assert kl.found_in([(kl.query(), "192.168.1.9")]) == []  # a question, not an answer
-    assert kl.found_in([(b"junk", "1.2.3.4")]) == []
+    found = base.mdns_found(elgato.SERVICE, [(one, "192.168.1.41"), (two, "192.168.1.42"), (one, "192.168.1.41")],
+                            9123)
+    assert found == [("192.168.1.41", 9123, "Elgato Key Light MK.2 5837"), ("192.168.1.42", 9123,
+                                                                          "Elgato Key Light E920")]
+    assert base.mdns_found(elgato.SERVICE, [(base.mdns_query(elgato.SERVICE), "192.168.1.9")], 9123) == []
+    assert base.mdns_found(elgato.SERVICE, [(b"junk", "1.2.3.4")], 9123) == []
 
 
 def _app():
@@ -230,9 +235,9 @@ def test_window_shows_rules_only_once_a_light_is_added(fresh):
     win.address.setText("192.168.1.40")
     win._add_address()
     _pump(app, 0.6)
-    assert list(win.rows) == ["CW99K1A05837"]
+    assert list(win.rows) == ["elgato:CW99K1A05837"]
     assert win.rules_frame.isVisible() and not win.empty.isVisible()
-    row = win.rows["CW99K1A05837"]
+    row = win.rows["elgato:CW99K1A05837"]
     assert row.switch.isEnabled() and row.kelvin_text.text() == "4700 K"
     row.brightness.setValue(80)
     _settle()

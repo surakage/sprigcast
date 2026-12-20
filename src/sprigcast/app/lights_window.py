@@ -1,6 +1,8 @@
-"""Tools > Lights (0.7, user 2026-12-20): Elgato Key Lights the way Control Center shows them. Each light: its name,
+"""Tools > Lights (0.7, user 2026-12-20): Wi-Fi lights the way Elgato's Control Center shows them (Elgato, Philips
+Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight: light_kinds/). Each light: its name,
 an on/off switch, a temperature slider (cool on the left, warm on the right, as Control Center) and a brightness
-slider. Find Lights looks on the home Wi-Fi; a light can also be added by its address.
+slider. Find Lights looks on the home Wi-Fi; a Hue Bridge or Nanoleaf shows a Pair button after its one button
+press; an Elgato, WiZ or Yeelight can also be added by its address.
 
 With lights added: Going Live and Stream Ends rules here, and each bloom's own under its right-click > Lights
 (key_lights.py). With none added, this window is the only place lights show (user 2026-12-20).
@@ -46,7 +48,8 @@ def _track(left: str, right: str) -> str:
 
 class _Ears(QObject):
     heard = Signal(str)  # a light answered (or didn't), from the worker thread
-    found = Signal(list)  # Find Lights / Add finished: the lights found
+    found = Signal(list, list)  # Find Lights / Add finished: the lights found, the bridges and panels to pair
+    paired = Signal(object, list, str)  # a Pair finished: (what was paired, its lights, a note when it wasn't)
 
 
 class LightRow(QWidget):
@@ -66,6 +69,9 @@ class LightRow(QWidget):
         self.switch.toggled.connect(self._switched)
         top.addWidget(self.switch)
         self.name = pop_look.text(literal(light.name), pop_look.NAME, wrap=False)
+        from sprigcast.light_kinds import kind_of
+
+        self.name.setToolTip(tr(kind_of(light).LABEL))
         top.addWidget(self.name)
         self.note = pop_look.text("", pop_look.NOTE, wrap=False)
         top.addWidget(self.note)
@@ -80,12 +86,17 @@ class LightRow(QWidget):
         top.addWidget(more)
         box.addLayout(top)
 
-        self.kelvin = self._slider(box, "Temperature", key_lights.kelvin_to_mireds(key_lights.COOL_K),
-                                   key_lights.kelvin_to_mireds(key_lights.WARM_K), COOL_EDGE, WARM_EDGE)
-        self.kelvin.setToolTip(tr("Cooler to the left, warmer to the right"))
+        # kelvin, drawn the other way round: cool on the left, warm on the right, as Control Center
+        self.kelvin = self._slider(box, "Temperature", light.warm_k, light.cool_k, COOL_EDGE, WARM_EDGE)
+        self.kelvin.setInvertedAppearance(True)
+        self.kelvin.setInvertedControls(True)
+        self.kelvin.setSingleStep(50)
+        self.kelvin.setPageStep(500)
+        self.kelvin.setToolTip(tr("Cooler to the left, warmer to the right ({warm}-{cool} K)",
+                                  warm=light.warm_k, cool=light.cool_k))
         self.kelvin_text = self._value_label(box)
-        self.brightness = self._slider(box, "Brightness", key_lights.MIN_BRIGHTNESS, key_lights.MAX_BRIGHTNESS,
-                                       DIM_EDGE, BRIGHT_EDGE)
+        self.brightness = self._slider(box, "Brightness", key_lights.min_brightness(light), 100, DIM_EDGE,
+                                       BRIGHT_EDGE)
         self.brightness_text = self._value_label(box)
         self.kelvin.valueChanged.connect(self._kelvin_moved)
         self.brightness.valueChanged.connect(self._brightness_moved)
@@ -123,7 +134,7 @@ class LightRow(QWidget):
         try:
             if st is not None:
                 self.switch.setChecked(st.on)
-                self.kelvin.setValue(key_lights.kelvin_to_mireds(st.kelvin))
+                self.kelvin.setValue(st.kelvin)
                 self.brightness.setValue(st.brightness)
                 self.kelvin_text.setText(f"{st.kelvin} K")
                 self.brightness_text.setText(f"{st.brightness}%")
@@ -143,8 +154,8 @@ class LightRow(QWidget):
             key_lights.change(self.light_id, on=on)
             self.note.setText("" if on else tr("Off"))
 
-    def _kelvin_moved(self, mireds: int) -> None:
-        kelvin = key_lights.mireds_to_kelvin(mireds)
+    def _kelvin_moved(self, kelvin: int) -> None:
+        kelvin = round(kelvin / 50) * 50
         self.kelvin_text.setText(f"{kelvin} K")
         if not self._filling:
             key_lights.change(self.light_id, kelvin=kelvin)
@@ -182,11 +193,12 @@ class LightsWindow(CardDialog):
         self.ears = _Ears()
         self.ears.heard.connect(self._heard)
         self.ears.found.connect(self._found)
+        self.ears.paired.connect(self._paired)
         self.rows: dict[str, LightRow] = {}
 
         self.lights_box = self.section("Your Lights")
-        self.empty = pop_look.text(tr("No lights yet. Find Lights looks on your Wi-Fi for Elgato Key Lights. "
-                                      "Lights show here only once you add one."), pop_look.NOTE)
+        self.empty = pop_look.text(tr("No lights yet. Find Lights looks on your Wi-Fi for them. Lights show "
+                                      "around SprigCast only once you add one."), pop_look.NOTE)
         self.lights_box.addWidget(self.empty)
         self.list_box = QVBoxLayout()
         self.list_box.setSpacing(18)
@@ -196,7 +208,7 @@ class LightsWindow(CardDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         self.find_button = pop_look.button("Find Lights")
-        self.find_button.setToolTip(tr("Look on your Wi-Fi for Elgato Key Lights, as Control Center does"))
+        self.find_button.setToolTip(tr("Look on your Wi-Fi for lights, as Control Center does"))
         self.find_button.setAutoDefault(False)
         self.find_button.clicked.connect(self._find)
         row.addWidget(self.find_button)
@@ -212,6 +224,13 @@ class LightsWindow(CardDialog):
         self.add_note = pop_look.text("", pop_look.NOTE)
         self.add_note.hide()
         add.addWidget(self.add_note)
+        self.pair_box = QVBoxLayout()
+        self.pair_box.setSpacing(8)
+        add.addLayout(self.pair_box)
+        self.pair_rows: list[QWidget] = []
+        add.addWidget(pop_look.text(tr("Works with Elgato, Philips Hue, LIFX, Govee, Nanoleaf, WiZ and Yeelight, all on "
+                                       "your Wi-Fi with no account. Govee and Yeelight: turn on LAN Control in their "
+                                       "app first."), pop_look.NOTE))
 
         self.rules_frame_box = self.section("When To Change Them")
         self.rules_frame = self.rules_frame_box.parentWidget()
@@ -295,32 +314,28 @@ class LightsWindow(CardDialog):
     def _find(self) -> None:
         self._busy(True)
         self._say(tr("Looking on your Wi-Fi…"))
-        threading.Thread(target=lambda: self.ears.found.emit(key_lights.find()), name="key-lights-find",
+        threading.Thread(target=lambda: self.ears.found.emit(*key_lights.find()), name="lights-find",
                          daemon=True).start()
 
     def _add_address(self) -> None:
         text = self.address.text().strip()
         if not text:
             return
-        host, _, port = text.rpartition(":") if text.count(":") == 1 else (text, "", "")
-        try:
-            port_number = int(port) if port else key_lights.PORT
-        except ValueError:
-            port_number = key_lights.PORT
         self._busy(True)
-        self._say(tr("Asking {address}…", address=host))
+        self._say(tr("Asking {address}…", address=text))
 
         def job():
-            who = key_lights.info(host, port_number)
-            self.ears.found.emit([who] if who is not None else [])
+            who = key_lights.probe(text)
+            self.ears.found.emit([who] if who is not None else [], [])
 
-        threading.Thread(target=job, name="key-lights-add", daemon=True).start()
+        threading.Thread(target=job, name="lights-add", daemon=True).start()
 
-    def _found(self, found: list) -> None:
+    def _found(self, found: list, pairables: list) -> None:
         self._busy(False)
-        if not found:
-            self._say(tr("No Elgato light answered. Check it's plugged in and on the same Wi-Fi as this computer. "
-                         "Its address is in Control Center, under the light's settings."))
+        self._show_pairables(pairables)
+        if not found and not pairables:
+            self._say(tr("No light answered. Check it's on and on the same Wi-Fi as this computer. Govee and "
+                         "Yeelight need LAN Control turned on in their app."))
             return
         before = {x.id for x in key_lights.lights()}
         for who in found:
@@ -329,8 +344,67 @@ class LightsWindow(CardDialog):
         self.address.clear()
         if new:
             self._say(tr("Added: {names}", names=", ".join(literal(w.name) for w in new)))
-        else:
+        elif found:
             self._say(tr("Your lights are all here already."))
+        else:
+            self._say("")
+        key_lights.read_all()
+
+    def _show_pairables(self, pairables: list) -> None:
+        """A row for each Hue Bridge or Nanoleaf found: what to press on it, then Pair."""
+        for row in self.pair_rows:
+            self.pair_box.removeWidget(row)
+            row.deleteLater()
+        self.pair_rows = []
+        for found in pairables:
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(10)
+            words = QVBoxLayout()
+            words.setSpacing(2)
+            words.addWidget(pop_look.text(literal(found.name), pop_look.NAME, wrap=False))
+            note = pop_look.text(tr(found.how), pop_look.NOTE)
+            words.addWidget(note)
+            line.addLayout(words, 1)
+            go = pop_look.button("Pair", pop_look.GO_PILL)
+            go.setAutoDefault(False)
+            go.clicked.connect(lambda _=False, f=found, b=go, n=note: self._pair(f, b, n))
+            line.addWidget(go)
+            self.pair_box.addWidget(row)
+            self.pair_rows.append(row)
+
+    def _pair(self, found, button, note) -> None:
+        button.setEnabled(False)
+        note.setText(tr("Pairing…"))
+        self._pair_widgets = getattr(self, "_pair_widgets", {})
+        self._pair_widgets[id(found)] = (button, note)
+
+        def job():
+            try:
+                self.ears.paired.emit(found, key_lights.pair(found), "")
+            except key_lights.NotReady as exc:
+                self.ears.paired.emit(found, [], str(exc))
+            except Exception:  # noqa: BLE001
+                self.ears.paired.emit(found, [], "It didn't answer. Check it's on, then try again")
+
+        threading.Thread(target=job, name="lights-pair", daemon=True).start()
+
+    def _paired(self, found, lights: list, problem: str) -> None:
+        button, note = self._pair_widgets.pop(id(found), (None, None))
+        if button is not None:
+            try:
+                button.setEnabled(True)
+                note.setText(tr(problem) if problem else "")
+            except RuntimeError:  # its row went with a new Find
+                pass
+        if problem:
+            return
+        for who in lights:
+            key_lights.add_light(who)
+        self._show_pairables([])
+        self._say(tr("Added: {names}", names=", ".join(literal(w.name) for w in lights)) if lights else
+                  tr("Paired, but it has no lights that dim yet."))
         key_lights.read_all()
 
     def showEvent(self, event) -> None:

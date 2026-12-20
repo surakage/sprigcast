@@ -1,15 +1,7 @@
-"""Elgato Key Lights from SprigCast (0.7, user 2026-12-20 "only do the control center to control the light"):
-on and off, brightness and temperature, the way Elgato's Control Center does it, without Control Center open.
-
-Each Key Light (Key Light, Air, Mini, MK.2, Light Strip's white) has a small web control of its own on the home
-Wi-Fi, port 9123:
-    GET  /elgato/accessory-info  -> {"productName", "serialNumber", "displayName", "macAddress", ...}
-    GET  /elgato/lights          -> {"numberOfLights": 1, "lights": [{"on": 0|1, "brightness": 3-100,
-                                                                      "temperature": 143-344}]}
-    PUT  /elgato/lights          (the same shape, only the fields to change)
-temperature is in mireds: 1,000,000 / kelvin, so 143 = 7000 K (cool) and 344 = 2900 K (warm).
-Lights are found the way Control Center finds them: one mDNS question for `_elg._tcp.local.` (Find Lights), or
-an address typed in.
+"""Wi-Fi lights from SprigCast (0.7, user 2026-12-20): on and off, brightness and temperature, the way Elgato's
+Control Center does it, without that app open. Elgato Key Lights first ("only do the control center to control the
+light"), then every brand that is "beneficial and not a hassle to set up": Philips Hue, LIFX, Govee, Nanoleaf,
+WiZ and Yeelight (light_kinds/, one module per brand, all on the home network with no account).
 
 Off until used (user 2026-12-20 "these settings only show if the streamer uses them, if none is added then the
 feature is disabled"): with no light added, nothing here runs. No timer, no hotkeys, no bloom menu entries, no
@@ -24,68 +16,36 @@ Every call to a light runs on one worker thread, in order. A slider dragged send
 
 from __future__ import annotations
 
-import json
 import logging
 import queue
-import socket
-import struct
 import threading
-import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from sprigcast import community
+from sprigcast.light_kinds import KINDS, base, kind_of
+from sprigcast.light_kinds.base import Light, NotReady, Pairable, State
 
 log = logging.getLogger(__name__)
 
-PORT = 9123
-SERVICE = "_elg._tcp.local"
-TIMEOUT_S = 2.0
-MIN_BRIGHTNESS, MAX_BRIGHTNESS = 3, 100  # a Key Light won't go under 3 %
-WARM_K, COOL_K = 2900, 7000
 LIVE, END = "live", "end"  # the two rule slots beside the blooms'
 USE, OFF = "use", "off"  # what a rule does
 HOTKEY_PREFIX = "light:"  # "light:<light id or *>:<on|off|toggle|brighter|dimmer|warmer|cooler>"
 HOTKEY_JOBS = (("toggle", "on / off"), ("on", "on"), ("off", "off"), ("brighter", "brighter"),
                ("dimmer", "dimmer"), ("warmer", "warmer"), ("cooler", "cooler"))
 STEP_BRIGHTNESS, STEP_K = 10, 300
+__all__ = ["Light", "NotReady", "Pairable", "State"]
 
 
-def kelvin_to_mireds(kelvin: int) -> int:
-    kelvin = max(WARM_K, min(COOL_K, int(kelvin)))
-    return max(143, min(344, round(1_000_000 / kelvin)))
+def min_brightness(x: Light) -> int:
+    return getattr(kind_of(x), "MIN_BRIGHTNESS", 1)
 
 
-def mireds_to_kelvin(mireds: int) -> int:
-    mireds = max(143, min(344, int(mireds)))
-    return max(WARM_K, min(COOL_K, round(1_000_000 / mireds / 50) * 50))  # to 50 K, as Control Center shows it
-
-
-def clamp_brightness(value: int) -> int:
-    return max(MIN_BRIGHTNESS, min(MAX_BRIGHTNESS, int(value)))
-
-
-@dataclass
-class Light:
-    id: str  # its serial number (or the address it was added by, if it never said)
-    name: str  # as Control Center names it: "Elgato Key Light MK.2 5837", or the streamer's own name
-    host: str
-    port: int = PORT
-
-
-@dataclass
-class State:
-    on: bool = False
-    brightness: int = 20
-    kelvin: int = 4800
-
-    def body(self) -> dict:
-        return {"numberOfLights": 1, "lights": [
-            {"on": int(self.on), "brightness": clamp_brightness(self.brightness),
-             "temperature": kelvin_to_mireds(self.kelvin)}]}
+def fit(x: Light, state: State) -> State:
+    """A look kept inside what this light can do."""
+    return State(bool(state.on), base.clamp(state.brightness, min_brightness(x), 100),
+                 base.clamp(state.kelvin, x.warm_k, x.cool_k))
 
 
 @dataclass
@@ -115,14 +75,20 @@ def from_json(data: dict) -> Store:
     lights = []
     for item in data.get("lights") or []:
         try:
+            kind = str(item.get("kind") or "elgato")
+            if kind not in KINDS:
+                continue  # a brand this SprigCast doesn't know (a newer one's file)
+            module = KINDS[kind]
             lights.append(Light(str(item["id"]), str(item.get("name") or item["id"]), str(item["host"]),
-                                int(item.get("port") or PORT)))
-        except (KeyError, TypeError, ValueError):
+                                int(item.get("port") or module.PORT), kind,
+                                int(item.get("warm_k") or module.WARM_K), int(item.get("cool_k") or module.COOL_K),
+                                dict(item.get("extra") or {})))
+        except (KeyError, TypeError, ValueError, AttributeError):
             continue
     rules = {}
     for key, rule in (data.get("rules") or {}).items():
         if isinstance(rule, dict) and rule.get("do") in (USE, OFF):
-            looks = {str(k): State(bool(v.get("on")), clamp_brightness(v.get("brightness", 20)),
+            looks = {str(k): State(bool(v.get("on")), base.clamp(v.get("brightness", 20), 1, 100),
                                    int(v.get("kelvin", 4800)))
                      for k, v in (rule.get("looks") or {}).items() if isinstance(v, dict)}
             rules[str(key)] = {"do": rule["do"], "looks": looks}
@@ -172,11 +138,9 @@ def light(light_id: str) -> Light | None:
 def add_light(new: Light) -> Light:
     """Add it, or update the address of one already added (the router gave it a new one)."""
     s = store()
-    old = next((x for x in s.lights if x.id == new.id or (x.host == new.host and x.port == new.port)), None)
+    old = next((x for x in s.lights if x.id == new.id), None)
     if old is not None:
-        old.host, old.port = new.host, new.port
-        if old.id != new.id and old.id == old.host:  # added by address before it told its serial
-            old.id = new.id
+        old.host, old.port, old.extra = new.host, new.port, {**old.extra, **new.extra}
         save()
         return old
     s.lights.append(new)
@@ -259,7 +223,6 @@ _JOBS: queue.Queue = queue.Queue()
 _WORKER: list[threading.Thread | None] = [None]
 _HEARD: list[Callable[[str, State | None], None]] = []  # (light id, its state or None when it didn't answer)
 _LOCK = threading.Lock()
-http_open = urllib.request.urlopen  # tests swap it
 
 
 def known(light_id: str) -> State | None:
@@ -279,30 +242,6 @@ def on_heard(fn: Callable[[str, State | None], None]) -> None:
 def forget_heard(fn) -> None:
     if fn in _HEARD:
         _HEARD.remove(fn)
-
-
-def _url(x: Light, path: str) -> str:
-    host = f"[{x.host}]" if ":" in x.host else x.host
-    return f"http://{host}:{x.port}{path}"
-
-
-def _call(x: Light, path: str, body: dict | None = None) -> dict:
-    data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(_url(x, path), data=data, method="PUT" if body is not None else "GET",
-                                     headers={"Content-Type": "application/json"} if body is not None else {})
-    with http_open(request, timeout=TIMEOUT_S) as reply:
-        text = reply.read(65536)
-    out = json.loads(text or b"{}")
-    return out if isinstance(out, dict) else {}
-
-
-def _state_of(reply: dict) -> State | None:
-    try:
-        first = (reply.get("lights") or [])[0]
-        return State(bool(first.get("on")), clamp_brightness(first.get("brightness", 20)),
-                     mireds_to_kelvin(first.get("temperature", 213)))
-    except (IndexError, TypeError, ValueError, AttributeError):
-        return None
 
 
 def _tell(light_id: str, state: State | None) -> None:
@@ -326,8 +265,9 @@ def _work() -> None:
         if x is None:
             continue
         try:
+            brand = kind_of(x)
             if kind == "read":
-                _tell(light_id, _state_of(_call(x, "/elgato/lights")))
+                _tell(light_id, brand.read(x))
             else:
                 with _LOCK:
                     want = _WANT.pop(light_id, None)
@@ -336,8 +276,8 @@ def _work() -> None:
                 base = _KNOWN.get(light_id) or State()
                 st = State(want.get("on", base.on), want.get("brightness", base.brightness),
                            want.get("kelvin", base.kelvin))
-                _tell(light_id, _state_of(_call(x, "/elgato/lights", st.body())) or st)
-        except (OSError, ValueError, urllib.error.URLError) as exc:
+                _tell(light_id, brand.write(x, fit(x, st)) or st)
+        except base.NET_ERRORS as exc:
             if _REACHABLE.get(light_id) is not False:
                 log.info("key lights: %s didn't answer (%s)", x.name, type(exc).__name__)
             _tell(light_id, None)
@@ -361,18 +301,20 @@ def read_all() -> None:
 
 
 def change(light_id: str, **fields: Any) -> None:
-    """Turn a light on/off, set brightness (3-100) or kelvin (2900-7000). Only the newest change is sent."""
+    """Turn a light on/off, set brightness (%) or kelvin (kept in the light's own range). Only the newest change
+    is sent."""
     fields = {k: v for k, v in fields.items() if k in ("on", "brightness", "kelvin") and v is not None}
-    if "brightness" in fields:
-        fields["brightness"] = clamp_brightness(fields["brightness"])
-    if "kelvin" in fields:
-        fields["kelvin"] = max(WARM_K, min(COOL_K, int(fields["kelvin"])))
-    if not fields:
+    x = light(light_id)
+    if x is None or not fields:
         return
-    base = _KNOWN.get(light_id)
-    if base is not None:  # shown at once in the window; the light's answer corrects it
-        _KNOWN[light_id] = State(fields.get("on", base.on), fields.get("brightness", base.brightness),
-                                 fields.get("kelvin", base.kelvin))
+    if "brightness" in fields:
+        fields["brightness"] = base.clamp(fields["brightness"], min_brightness(x), 100)
+    if "kelvin" in fields:
+        fields["kelvin"] = base.clamp(fields["kelvin"], x.warm_k, x.cool_k)
+    was = _KNOWN.get(light_id)
+    if was is not None:  # shown at once in the window; the light's answer corrects it
+        _KNOWN[light_id] = State(fields.get("on", was.on), fields.get("brightness", was.brightness),
+                                 fields.get("kelvin", was.kelvin))
     with _LOCK:
         waiting = light_id in _WANT
         _WANT.setdefault(light_id, {}).update(fields)
@@ -397,134 +339,61 @@ def step(light_id: str, what: str) -> None:
         change(light_id, kelvin=st.kelvin + STEP_K)
 
 
-def info(host: str, port: int = PORT) -> Light | None:
-    """Ask the light at this address who it is (blocks up to 2 s: call off the UI thread)."""
-    probe = Light(host, host, host, port)
+def probe(host: str) -> Light | None:
+    """Who the light at a typed address is: an Elgato, then a WiZ, then a Yeelight (blocks a few seconds: call off
+    the UI thread). LIFX, Govee, Hue and Nanoleaf are found by Find Lights only."""
+    from sprigcast.light_kinds import elgato, wiz, yeelight
+
+    host, _, port = host.strip().rpartition(":") if host.count(":") == 1 else (host.strip(), "", "")
     try:
-        about = _call(probe, "/elgato/accessory-info")
-    except (OSError, ValueError, urllib.error.URLError):
-        return None
-    product = str(about.get("productName") or "Elgato Key Light")
-    serial = str(about.get("serialNumber") or "")
-    shown = str(about.get("displayName") or "").strip()
-    if not shown:
-        shown = f"Elgato {product}" if not product.lower().startswith("elgato") else product
-        mac = str(about.get("macAddress") or "").replace(":", "")
-        if mac:
-            shown += f" {mac[-4:].upper()}"  # as Control Center: "Elgato Key Light MK.2 5837"
-    return Light(serial or host, shown, host, port)
+        port_number = int(port) if port else 0
+    except ValueError:
+        port_number = 0
+    who = elgato.info(host, port_number or elgato.PORT)
+    if who is not None:
+        return who
+    for brand in (wiz, yeelight):
+        guess = Light(f"{brand.KIND}:{host}", f"{brand.LABEL} {host}", host, port_number or brand.PORT, brand.KIND,
+                      brand.WARM_K, brand.COOL_K)
+        try:
+            if brand.read(guess) is not None:
+                return guess
+        except base.NET_ERRORS:
+            continue
+    return None
 
 
-# Find Lights (mDNS) ----------------------------------------------------------------------------------------------
+def find(seconds: float = 2.5) -> tuple[list[Light], list[Pairable]]:
+    """Every brand asks the home network at once (a few seconds: call off the UI thread). (lights ready to add,
+    bridges and panels that need a button press first)."""
+    results: dict[str, tuple[list, list]] = {}
 
-def _name_bytes(name: str) -> bytes:
-    from sprigcast.app.phone_mdns import name_bytes
+    def ask(key: str, module) -> None:
+        try:
+            results[key] = module.find(seconds)
+        except Exception:
+            log.info("lights: looking for %s lights failed", module.LABEL, exc_info=True)
 
-    return name_bytes(name)
-
-
-def query() -> bytes:
-    """One question: who offers _elg._tcp.local (PTR), asking for unicast answers."""
-    return struct.pack("!HHHHHH", 0, 0, 1, 0, 0, 0) + _name_bytes(SERVICE) + struct.pack("!HH", 12, 0x8001)
-
-
-def answers(data: bytes) -> list[tuple[str, int, bytes, int]]:
-    """(name lower-cased, type, data, where the data starts) for every record of an mDNS answer."""
-    from sprigcast.app.phone_mdns import read_name
-
-    if len(data) < 12:
-        return []
-    _id, flags, qd, an, ns, ar = struct.unpack("!HHHHHH", data[:12])
-    if not flags & 0x8000:
-        return []
-    at, out = 12, []
-    try:
-        for _ in range(min(qd, 16)):
-            _name, at = read_name(data, at)
-            at += 4
-        for _ in range(min(an + ns + ar, 64)):
-            name, at = read_name(data, at)
-            rtype, _cls, _ttl, size = struct.unpack("!HHIH", data[at: at + 10])
-            at += 10
-            out.append((name.lower().rstrip("."), rtype, data[at: at + size], at))
-            at += size
-    except (ValueError, struct.error):
-        pass
-    return out
+    threads = [threading.Thread(target=ask, args=(k, m), name=f"lights-find-{k}", daemon=True)
+               for k, m in KINDS.items()]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(seconds + 8)
+    lights, pairables = [], []
+    for key in KINDS:
+        found, pair_these = results.get(key, ([], []))
+        lights += [x for x in found if all(x.id != y.id for y in lights)]
+        pairables += pair_these
+    added = {x.host for x in store().lights}
+    pairables = [p for p in pairables if p.host not in added]  # a Hue Bridge already paired: its lights are here
+    log.info("lights: found %d (and %d to pair) on the network", len(lights), len(pairables))
+    return lights, pairables
 
 
-def found_in(messages: list[tuple[bytes, str]]) -> list[tuple[str, int]]:
-    """(address, port) of each Key Light in these mDNS answers (message, the address it came from)."""
-    from sprigcast.app.phone_mdns import read_name
-
-    out: list[tuple[str, int]] = []
-    for data, sender in messages:
-        records = answers(data)
-        instances = set()
-        for name, rtype, _rdata, at in records:
-            if rtype == 12 and name == SERVICE:
-                try:
-                    instances.add(read_name(data, at)[0].lower().rstrip("."))
-                except ValueError:
-                    continue
-        hosts: dict[str, str] = {}
-        for name, rtype, rdata, _at in records:
-            if rtype == 1 and len(rdata) == 4:
-                hosts[name] = socket.inet_ntoa(rdata)
-        for name, rtype, rdata, at in records:
-            if rtype == 33 and name in instances and len(rdata) >= 7:
-                port = struct.unpack("!H", rdata[4:6])[0]
-                try:
-                    target = read_name(data, at + 6)[0].lower().rstrip(".")
-                except ValueError:
-                    target = ""
-                where = (hosts.get(target) or sender, port or PORT)
-                if where not in out:
-                    out.append(where)
-        if instances and not any(r[1] == 33 for r in records) and (sender, PORT) not in out:
-            out.append((sender, PORT))  # a short answer: the light itself sent it
-    return out
-
-
-def find(seconds: float = 2.5) -> list[Light]:
-    """Ask the home network for Key Lights and who each one is (blocks a few seconds: call off the UI thread)."""
-    messages: list[tuple[bytes, str]] = []
-    try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
-        sock.bind(("", 0))
-        sock.settimeout(0.3)
-    except OSError as exc:
-        log.info("key lights: can't look on the network (%s)", exc)
-        return []
-    try:
-        ask = query()
-        end = time.monotonic() + seconds
-        asked = 0
-        while time.monotonic() < end:
-            if asked < 2 and time.monotonic() > end - seconds + asked * 1.0:
-                try:
-                    sock.sendto(ask, ("224.0.0.251", 5353))
-                except OSError as exc:
-                    log.info("key lights: the question couldn't be sent (%s)", exc)
-                    break
-                asked += 1
-            try:
-                data, (sender, _port) = sock.recvfrom(9000)
-            except TimeoutError:
-                continue
-            except OSError:
-                break
-            messages.append((data, sender))
-    finally:
-        sock.close()
-    out = []
-    for host, port in found_in(messages):
-        who = info(host, port)
-        if who is not None and all(x.id != who.id for x in out):
-            out.append(who)
-    log.info("key lights: found %d on the network", len(out))
-    return out
+def pair(found: Pairable) -> list[Light]:
+    """After its button: the lights it brings. Raises NotReady when the button wasn't pressed yet."""
+    return KINDS[found.kind].pair(found)
 
 
 # Following blooms, going live and stream end -----------------------------------------------------------------------
@@ -665,7 +534,7 @@ def _api_list(_api, _data: dict) -> dict:
     out = []
     for x in lights():
         st = _KNOWN.get(x.id)
-        out.append({"id": x.id, "name": x.name, "reachable": _REACHABLE.get(x.id),
+        out.append({"id": x.id, "name": x.name, "brand": kind_of(x).LABEL, "reachable": _REACHABLE.get(x.id),
                     **({"on": st.on, "brightness": st.brightness, "kelvin": st.kelvin} if st else {})})
     return {"lights": out}
 
@@ -680,11 +549,11 @@ def _sync() -> None:
     except ImportError:
         return
     if has_lights() and not _REGISTERED[0]:
-        native.register_action("lights.set", "Turn Elgato Key Lights on or off, or set brightness and temperature",
+        native.register_action("lights.set", "Turn your lights on or off, or set brightness and temperature",
                                {"light": "?the light's name or id; none for every light",
-                                "on": "?true, false or \"toggle\"", "brightness": "?3-100",
-                                "kelvin": "?2900-7000"}, _api_set)
-        native.register_action("lights.list", "Your Elgato Key Lights and what each is doing", {}, _api_list)
+                                "on": "?true, false or \"toggle\"", "brightness": "?1-100 (%)",
+                                "kelvin": "?the light's own range, e.g. 2900-7000"}, _api_set)
+        native.register_action("lights.list", "Your lights and what each is doing", {}, _api_list)
         _REGISTERED[0] = True
     elif not has_lights() and _REGISTERED[0]:
         native.unregister_actions(__name__)
