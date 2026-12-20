@@ -363,6 +363,7 @@ class Keeper:
             log("live:", why, [p.get("service") for p in res.get("places", [])])
             self.state["reconnects"] = {}
             self.state["places_on"] = {}
+            self.state["frames"], self.state["stuck_since"] = {}, {}
             self.state["went_live"] = self.state.get("went_live", 0) + 1
             self.save()
         elif ok is False and res.get("code") != "busy":
@@ -520,10 +521,29 @@ class Keeper:
                 mine["live_s"] = mine.get("live_s", 0) + self.cfg["check_s"]
             before = seen.get(key)
             seen[key] = count
+            # Sending means: SprigCast calls it "live" (not connecting/reconnecting) AND its frame count went up since
+            # the last check. A place stuck retrying (Maple, RTMPS stall) keeps "on" but sends nothing.
+            frames = int(place.get("frames") or 0)
+            last_frames = self.state.setdefault("frames", {}).get(key)
+            self.state["frames"][key] = frames
+            sending = bool(place.get("on")) and place.get("state", "live") == "live" and not place.get("reconnecting") \
+                and (last_frames is None or frames > last_frames)
+            stuck = self.state.setdefault("stuck_since", {})
+            if place.get("on") and not sending:
+                stuck.setdefault(key, time.time())
+                gone = time.time() - stuck[key]
+                if gone >= 60:
+                    self.alert(f"stuck:{key}", f"{name} isn't sending: SprigCast has been retrying it for "
+                               f"{gone / 60:.0f} min ({place.get('state') or 'reconnecting'}). Viewers there see nothing.")
+            elif key in stuck:
+                gone = time.time() - stuck.pop(key)
+                if gone >= 60:
+                    self.alert(f"back:{key}", f"{name} is sending again after {gone / 60:.0f} min.", force=True)
             if before is not None and count > before:
                 mine["blips"] = mine.get("blips", 0) + count - before
-                self.alert(f"blip:{key}", f"{name} dropped and SprigCast reconnected by itself ({count - before} "
-                           f"time{'s' if count - before > 1 else ''}; {count} this stream). Still live there.")
+                if sending and key not in stuck:  # only a dropout it got over: a stuck place is said above
+                    self.alert(f"blip:{key}", f"{name} dropped and SprigCast reconnected by itself ({count - before} "
+                               f"time{'s' if count - before > 1 else ''}; {count} this stream). Sending again.")
             wanted = str(place.get("service") or "").lower() in [str(w).lower() for w in self.cfg.get("places") or []]
             if was_on.get(key) and not place.get("on") and wanted:
                 mine["drops"] = mine.get("drops", 0) + 1
