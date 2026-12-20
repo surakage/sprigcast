@@ -846,3 +846,88 @@ def test_chat_hears_who_found_each_word_and_what_it_gave(plugin, monkeypatch):
     plugin.said.clear()
     plugin.read_chat(quiet, 10.0)
     assert not plugin.said and c in level.found
+
+
+def test_quick_answers_all_count_and_a_wait_keeps_them_in_line():
+    game = wb.Game(random.Random(4))
+    level = game.start(0.0, {**SETTINGS, "find_wait_s": 0}, 30)
+    words = [w for w in level.rows if w != level.root][:4]
+    quick = {**SETTINGS, "find_wait_s": 0}
+    assert all(game.guess(w, "twitch:1", "Fern", "twitch", 1.0, quick) for w in words)  # no wait: every one counts
+    game = wb.Game(random.Random(4))
+    level = game.start(0.0, SETTINGS, 30)
+    words = [w for w in level.rows if w != level.root][:3]
+    assert game.guess(words[0], "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
+    assert game.guess(words[1], "twitch:1", "Fern", "twitch", 1.2, SETTINGS) is None  # waiting: kept, not lost
+    assert game.guess(words[2], "twitch:1", "Fern", "twitch", 1.4, SETTINGS) is None
+    assert game.due(3.0, SETTINGS) == []
+    assert [f["word"] for _k, f in game.due(6.1, SETTINGS)] == [words[1]]  # one after each wait, in the order typed
+    assert game.guess(words[2], "kick:2", "Ivy", "kick", 7.0, SETTINGS)  # someone else got there first
+    assert game.due(12.0, SETTINGS) == [] and not game.queued
+    assert level.scores["twitch:1"]["words"] == 2
+    assert wb.WAIT_DEFAULT == 0
+
+
+def test_answers_that_arrive_in_the_same_instant_are_all_read(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    words = [w for w in level.rows if w != level.root][:3]
+    lines = [_line("hello", at=1.0)]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, list(lines)))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    lines.append(_line(words[0], at=2.0))
+    feed.version = 2
+    plugin.read_chat(settings, 2.0)
+    lines.extend([_line(words[1], at=2.0), _line(words[2], at=2.0)])  # the same instant as the one read already
+    feed.version = 3
+    plugin.read_chat(settings, 3.0)
+    assert len(level.found) == 3 and len(plugin.given) == 3
+    assert sum(text.startswith("✓") for text in plugin.said) == 2
+
+
+def test_when_time_runs_out_the_missed_words_fill_in_before_the_result(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "next_s": 12}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    word = [w for w in level.rows if w != level.root][0]
+    assert plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 1.0, settings)
+    assert not any(row[7] for row in plugin.view(2.0)["rows"])  # nothing is given away while the level is on
+    plugin.GAME.end_level(100.0, settings)
+    first = plugin.view(100.1)
+    assert first["reveal"] >= 1 and 1 <= sum(row[7] for row in first["rows"]) <= len(level.rows) - 1
+    shown = plugin.view(102.0)
+    assert sum(row[7] for row in shown["rows"]) == len(level.rows) - 1 and shown["reveal"] is not None
+    assert not [row for row in shown["rows"] if row[0] == word][0][7]  # the found word stays a find
+    later = plugin.view(100.0 + plugin.REVEAL_S + 0.1)
+    assert "reveal" not in later and later["result"]["burst"] is not None or later["result"]["stars"] == 0
+    assert sum(row[7] for row in later["rows"]) == len(level.rows) - 1  # still there behind the result
+    plugin.paint(first, settings, 0.5), plugin.paint(later, settings, 0.5)
+
+
+def test_every_row_can_be_spelled_from_the_letters_on_the_petals():
+    game = wb.Game(random.Random(11))
+    for number in [*range(1, 61)] * 5:
+        level = game.start(0.0, SETTINGS, number)
+        have = Counter(level.letters)
+        assert level.root in level.rows and len(set(level.rows)) == len(level.rows)
+        assert not [w for w in level.rows if Counter(w) - have], (number, level.letters, level.rows)
+
+
+def test_rarer_real_words_count_as_bonus_words_but_are_never_asked_for():
+    easy, every = wb.words()
+    more = wb.accepted()
+    assert every < more and "tine" in more and "tine" not in every and not (wb.NEVER & more)
+    game = wb.Game(random.Random(4))
+    quick = {**SETTINGS, "find_wait_s": 0}
+    for number in range(1, 400):
+        level = game.start(0.0, quick, 20)
+        assert all(w in every for w in level.rows)
+        have = Counter(level.letters)
+        rare = [w for w in more - every if len(w) <= len(level.letters) and not (Counter(w) - have) and w not in level.blocked]
+        if rare:
+            found = game.guess(rare[0], "twitch:1", "Fern", "twitch", 1.0, quick)
+            assert found and found["bonus"] and found["leaves"] == wb.BONUS_LEAVES
+            return
+    raise AssertionError("no level had a rarer word to try")

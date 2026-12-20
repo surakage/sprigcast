@@ -1,4 +1,4 @@
-Word Bloom's word list is made from SCOWL (Spell Checker Oriented Word Lists), version 2020.12.07, sizes 10-35,
+Word Bloom's word list is made from SCOWL (Spell Checker Oriented Word Lists), version 2020.12.07, sizes 10-60 (10-35 for the words a level asks for, 40-60 only for bonus words),
 English and American words of 3 to 8 letters, with rude words taken out. http://wordlist.aspell.net/
 
 The collective work is Copyright 2000-2018 by Kevin Atkinson as well
