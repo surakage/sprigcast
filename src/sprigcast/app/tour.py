@@ -652,7 +652,7 @@ def _stops() -> list[Stop]:
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
         # (user 2026-12-20 "the different areas of audio split, chat bot, timed messages and rewards")
         Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools has Rewards: your channel point rewards on Twitch and Kick, "
-             "made in SprigCast. Your rewards are on the left, in folders, and other apps' rewards are greyed. The one "
+             "made in SprigCast. Your rewards are on the left, in folders, and other apps' rewards are grayed. The one "
              "you pick is set up in the middle: its name, cost, cooldown and the blooms it shows in. Viewers' card is "
              "on the right, as you type. Plugins then pick a reward from a list.", where=_menus_at()),
              _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Rewards…",)),
