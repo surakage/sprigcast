@@ -69,9 +69,11 @@ def tracks(settings: dict[str, Any] | None) -> list[str]:
     if not isinstance(names, (list, tuple)):
         return []
     out: list[str] = []
+    seen: set[str] = set()  # (Mike export 2026-12-19-2305) a set: "not in out" made a big list's every look slow
     for name in names:
         name = str(name or "").strip()
-        if name and name not in out:
+        if name and name not in seen:
+            seen.add(name)
             out.append(name)
     return out
 

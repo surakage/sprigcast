@@ -829,3 +829,27 @@ def test_split_a_sprigs_other_layout_into_its_own_sprig():
     SceneCollection.model_validate(col.model_dump())  # saves and loads
 
 
+
+
+def test_parts_inside_lists_a_sprig_once_without_comparing_whole_sprigs(monkeypatch):
+    """Maple, Mac build 22 (2026-12-20): "part not in out" compared sprigs field by field (pydantic __eq__) on the
+    render thread every frame."""
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=1920, height=1080)],
+        sources=[SourceConfig(id="cam", kind="color", name="Cam", settings={}),
+                 SourceConfig(id="pp", kind=PART_KIND, name="Webcam", settings={"scene": "web"}),
+                 SourceConfig(id="pp2", kind=PART_KIND, name="Webcam", settings={"scene": "web"}),
+                 SourceConfig(id="pq", kind=PART_KIND, name="Other", settings={"scene": "other"})],
+        scenes=[Scene(id="web", name="Webcam", canvas="h", kind="part", items=[SceneItem(source="cam")]),
+                Scene(id="other", name="Other", canvas="h", kind="part", items=[SceneItem(source="cam")]),
+                Scene(id="show", name="Show", canvas="h",
+                      items=[SceneItem(source="pp"), SceneItem(source="pp2"), SceneItem(source="pq")])],
+        active_scenes={"h": "show"})
+
+    def no_compare(self, other):
+        raise AssertionError("compared whole sprigs")
+
+    monkeypatch.setattr(Scene, "__eq__", no_compare)
+    assert [p.id for p in col.parts_inside(col.scene("show"))] == ["web", "other"]

@@ -352,6 +352,19 @@ def test_the_games_tab_saves_the_points_games(window):
     assert games["words"]["slots"] == "spin" and not games["on"]["pot"]
 
 
+def test_the_tabs_sit_on_two_rows_and_still_pick_their_page(window):
+    """(user 2026-12-20 "have this in two lines offset so it does not clip or get too long") every tab is on one
+    of the two rows, once, and a click on either row shows its own page."""
+    from sprigcast.app.chat_bot_window import PAGES, TAB_ROWS
+
+    keys = [key for key, _words in PAGES]
+    placed = [key for row in TAB_ROWS for key in row if key in keys]
+    assert sorted(placed) == sorted(keys)
+    for key in ("timed", "games"):
+        window.tabs.group.button(_page(key)).click()
+        assert window.pages.currentIndex() == _page(key)
+
+
 def test_a_refused_line_shows_in_amber_on_its_row(window, monkeypatch):
     from sprigcast import chat_bot
     from sprigcast.app import chat_bot_window as cbw
@@ -374,3 +387,68 @@ def test_a_refused_line_shows_in_amber_on_its_row(window, monkeypatch):
     monkeypatch.setattr(chat_bot, "refusals", lambda: {}, raising=False)
     window.show_refused()
     assert row.refused.isHidden() and row.height() == cbw.CommandRow.HIGH
+
+
+def test_a_command_also_answers_when_chat_says_a_phrase(window):
+    """(24/7 stream) Says phrases and their wait are edited under the command and kept with it."""
+    assert not window.says_wait_col.isEnabled()  # no phrase yet: its wait is greyed
+    window.says.setText("What Game Is This?, which game")
+    window.says.textEdited.emit(window.says.text())
+    assert window.says_wait_col.isEnabled()
+    window.says_wait.setValue(120)
+    window._apply_command()
+    saved = next(c for c in chat_bot.load()["commands"] if c["name"] == "lurk")
+    assert saved["says"] == ["what game is this", "which game"] and saved["says_cooldown_s"] == 120
+    window.pick("")
+    assert window.says.text() == "" and window.says_wait.value() == chat_bot.SAYS_COOLDOWN_S
+    window.pick("lurk")
+    assert window.says.text() == "what game is this, which game" and window.says_wait.value() == 120
+
+
+def test_first_time_hello_and_thank_yous_are_kept(window):
+    """(24/7 stream) the Bot Account tab's hello for first-time chatters, and a thank-you line per event kind
+    (an empty line skips that kind)."""
+    window.show_page(_page("account"))
+    assert window.first_text.isHidden() and window.thanks_box.isHidden()  # both off by default
+    window.first_on.setChecked(True)
+    window.first_text.setText("Hi {user}, welcome!")
+    window.thanks_on.setChecked(True)
+    assert not window.thanks_box.isHidden() and set(window.thanks_text) == set(chat_bot.THANKS_KINDS)
+    window.thanks_text["raid"].setText("")
+    window._keep_settings()
+    data = chat_bot.load()
+    assert data["first"] == {"enabled": True, "text": "Hi {user}, welcome!"}
+    assert data["thanks"]["enabled"] and data["thanks"]["raid"] == ""
+    assert data["thanks"]["follow"] == chat_bot.THANKS_TEXT["follow"]
+
+
+def test_a_new_command_answers_as_the_bot_only_while_one_is_signed_in(window, monkeypatch):
+    """(user 2026-12-19) a bot signed in: new commands answer as the bot; signed out: as your own account."""
+    window.pick("")
+    assert window.send_as.currentData() == "main" and window.draft()["send_as"] == "main"
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "mybot" if platform == "twitch" else "")
+    window.pick("")
+    assert window.send_as.currentData() == "bot"
+
+
+def test_only_commands_is_made_when_it_opens_and_unopened_tabs_keep_their_settings(window):
+    """(Mike export 2026-12-19-1721: Chat Bot held 7-11 s opening on a 4 GB PC) Bot Account, Timed Actions, Points
+    and Games are made the first time their tab opens, filled from what's saved; a change elsewhere keeps theirs."""
+    data = chat_bot.load()
+    data["games"]["min_bet"], data["timed"]["every_min"], data["streak"]["enabled"] = 7, 23, False
+    chat_bot.save(data, taken={})
+    window.data = chat_bot.load()
+    window.fill_all()
+    assert set(window._made) == {"commands"}
+    window.show_page(_page("points"))
+    window.points_on.setChecked(True)
+    window._keep_settings()
+    kept = chat_bot.load()
+    assert kept["points"]["enabled"] and kept["games"]["min_bet"] == 7
+    assert kept["timed"]["every_min"] == 23 and not kept["streak"]["enabled"]
+    assert set(window._made) == {"commands", "points"}
+    window.show_page(_page("games"))
+    window.show_page(_page("timed"))
+    assert window.min_bet.value() == 7 and window.every.value() == 23
+    assert not window.streak_on.isChecked()  # asked for: Bot Account is made then, filled the same way
+    assert "account" in window._made

@@ -222,8 +222,14 @@ class BuildStage(QWidget):
         card_layout = QVBoxLayout(self.card)
         card_layout.setContentsMargins(13, 13, 13, 13)  # with the card's 1 px edge: 14 as before
         self.card_slot = card_layout
-        middle.addWidget(self.card, 1)
+        # (user 2026-12-19) the card's row: Sound joins it beside a tall canvas in a short window (set_sound_beside)
+        self.card_row = QHBoxLayout()
+        self.card_row.setContentsMargins(0, 0, 0, 0)
+        self.card_row.setSpacing(16)
+        self.card_row.addWidget(self.card, 1)
+        middle.addLayout(self.card_row, 1)
         self.below_card = middle  # Sound's strips go under the canvas
+        self.sound_beside = False
         body.addLayout(middle, 1)
         # Right: what's inside, then the inspector for the picked thing. Drag the gap to share the room.
         self.right_panel = QSplitter(Qt.Orientation.Vertical)
@@ -307,10 +313,29 @@ class BuildStage(QWidget):
             return
         self.short = short
         self.middle.setSpacing(SHORT_GAP if short else 16)
+        self.card_row.setSpacing(SHORT_GAP if short else 16)
         self.tools_bar.set_short(short)
         inner = 8 if short else 13  # with the card's 1 px edge
         self.card_slot.setContentsMargins(inner, inner, inner, inner)
         self._gaps()
+
+    def set_sound_beside(self, sound: QWidget, on: bool, width: int = 0) -> None:
+        """(user 2026-12-19 "in short windows move them to the side") Sound beside the canvas, `width` wide, or back
+        under it."""
+        if on == self.sound_beside:
+            if on and width and sound.width() != width:
+                sound.setFixedWidth(width)
+            return
+        self.sound_beside = on
+        if on:
+            self.below_card.removeWidget(sound)
+            sound.setFixedWidth(width)
+            self.card_row.addWidget(sound)
+        else:
+            self.card_row.removeWidget(sound)
+            sound.setMinimumWidth(0)
+            sound.setMaximumWidth(16777215)
+            self.below_card.addWidget(sound)
 
     def _gaps(self) -> None:
         gap = NARROW_GAP if self.narrow else 20
@@ -392,7 +417,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"),
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
-    "ending_cards": ("power", "violet"),
+    "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"),
 }
 PLUGIN_TILE = ("plugleaf", "green")  # a plugin that names no icon of its own
 

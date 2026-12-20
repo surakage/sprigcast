@@ -117,10 +117,20 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "critter_catch": ("command", "catch"),
     "chat_walkers": ("command", "walker"),
     "text_to_speech": ("chat_command", "tts"),
+    "word_bloom": ("command", "bloom"),
 }
-PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done")}
+# A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
+# answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
+PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
+                                            "chat_walkers": ("jump", "wave", "dance", "sleep"),
+                                            "video_requests": ("skip",)}
+# Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
+# must be on for chat to use it ("" = always).
+PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
+                                                "instant_replay": ("chat_command", "replay", "chat_on")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
-                "punishments": "Punishments"}
+                "punishments": "Punishments", "word_bloom": "Word Bloom", "video_requests": "Video Requests",
+                "instant_replay": "Instant Replay"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
 # organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
@@ -453,10 +463,14 @@ def _path():
     return community.data_file(FILE)
 
 
+_TEXT = [""]  # _DATA as JSON, made once per change (_write): load() is called a lot, from the window's thread too
+
+
 def load() -> dict[str, Any]:
     """The bot's settings (a copy: change it and hand it to save())."""
     with _LOCK:
         if not _DATA:
+            _TEXT[0] = ""
             from sprigcast import community
 
             raw = community.load_json(_path())
@@ -468,7 +482,9 @@ def load() -> dict[str, Any]:
                     _DATA.update(clean({**raw, "commands": []}))
                 except ValueError:
                     _DATA.update(clean({**raw, "commands": [], "saps": []}))
-        return json.loads(json.dumps(_DATA))
+        if not _TEXT[0]:
+            _TEXT[0] = json.dumps(_DATA)
+        return json.loads(_TEXT[0])
 
 
 def save(data: dict, taken: dict[str, str] | None = None) -> dict[str, Any]:
@@ -483,7 +499,7 @@ def save(data: dict, taken: dict[str, str] | None = None) -> dict[str, Any]:
     with _LOCK:
         _DATA.clear()
         _DATA.update(checked)
-        _write()
+        _changed()
     RUN.bag.clear()  # timed messages changed: a fresh round
     _chat_wanted_changed()
     thanks_wanted()
@@ -510,6 +526,12 @@ def _tell_apps(_timers_on: bool = True) -> None:
             native.send_event(api, "chatbot.changed", {}, group="chat")
     except Exception:  # noqa: BLE001 (no window, no apps: nobody to tell)
         log.debug("chat bot: apps not told", exc_info=True)
+
+
+def _changed() -> None:
+    """_DATA changed (always under _LOCK): load()'s JSON copy is made again, and the file is written."""
+    _TEXT[0] = ""
+    _write()
 
 
 def _write() -> None:
@@ -541,8 +563,15 @@ def plugin_words(api=None) -> dict[str, str]:
             words[_word((source.settings or {}).get(key) or word)] = name
         for word in PLUGIN_FIXED.get(kind, ()):
             words[word] = name
-        if kind == "chat_walkers" and (source.settings or {}).get("duels"):
+        settings = source.settings or {}
+        if kind in PLUGIN_ASKS:
+            key, word, needs = PLUGIN_ASKS[kind]
+            if not needs or settings.get(needs):
+                words[_word(str(settings.get(key) or word).lstrip("!"))] = name
+        if kind == "chat_walkers" and settings.get("duels"):
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
+        if kind == "chat_walkers" and settings.get("royale"):
+            words["royale"] = name  # not "join": the ready-made !join raffle keeps it (Walkers hears it only mid-royale)
     return words
 
 
@@ -710,7 +739,7 @@ def poll_bot(code) -> str:
     data["bot"]["twitch"] = {"login": login, "user_id": user_id}
     with _LOCK:
         _DATA.update(clean(data))
-        _write()
+        _changed()
     log.info("chat bot: bot account signed in")
     return login
 
@@ -731,7 +760,7 @@ def finish_bot(flow, cancelled: threading.Event | None = None) -> str:
     data["bot"][flow.service] = {"login": fetched.account, "user_id": fetched.key}
     with _LOCK:
         _DATA.update(clean(data))
-        _write()
+        _changed()
     log.info("chat bot: %s bot account signed in", flow.service)
     return fetched.account
 
@@ -747,7 +776,7 @@ def sign_out_bot(platform: str = "twitch") -> None:
     data["bot"].pop(platform, None)
     with _LOCK:
         _DATA.update(clean(data))
-        _write()
+        _changed()
     log.info("chat bot: bot account signed out")
 
 
@@ -902,6 +931,75 @@ def _refused(what: str, platform: str, why: str) -> None:
             _REFUSED[what].pop(platform, None)
 
 
+# YouTube's chat costs quota (Maple 2026-12-20, the 24/7 stream): each line sent is liveChatMessages.insert, about 50
+# units of the daily quota that every SprigCast user shares (10,000 a day unless Google raised it). Twitch and Kick
+# have no such limit. So the bot's YouTube lines are budgeted per YouTube day (quota resets at midnight Pacific):
+# YOUTUBE_LINES_A_DAY in all (~5,000 units, half), of which game lines (a level, a find: GAME_LINES) take at most
+# YOUTUBE_GAME_LINES_A_DAY and one per YOUTUBE_GAME_GAP_S, so replies to viewers still go out. Once YouTube says the
+# quota is used up, no more YouTube lines until its next day. Your own lines typed in the chat panel aren't counted.
+YOUTUBE_LINES_A_DAY = 100
+YOUTUBE_GAME_LINES_A_DAY = 30
+YOUTUBE_GAME_GAP_S = 300.0
+GAME_LINES = ("word bloom",)  # what= of lines a game says on its own (no viewer asked)
+QUOTA_GONE = "daily limit for SprigCast is used up"  # stream_details._worded's quotaExceeded words
+_YT_BUDGET: dict[str, Any] = {"day": "", "all": 0, "games": 0, "game_at": -1e9, "gone": False, "told": False}
+_YT_LOCK = threading.Lock()
+
+
+def _youtube_day() -> str:
+    """YouTube's quota day: the date in Pacific time, when the quota resets."""
+    import datetime
+
+    try:
+        from zoneinfo import ZoneInfo
+
+        return datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:  # noqa: BLE001 (no time zone data): UTC-8, close enough for a daily count
+        return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=8)).date().isoformat()
+
+
+def _youtube_may_send(what: str, parts: int = 1, now: float | None = None) -> str:
+    """"" when this bot line (in `parts` messages) may go to YouTube now, and it's counted; else why not, worded for
+    the streamer ("game": a game's own line skipped there quietly)."""
+    now = time.monotonic() if now is None else now
+    game = what in GAME_LINES
+    with _YT_LOCK:
+        b = _YT_BUDGET
+        day = _youtube_day()
+        if b["day"] != day:
+            b.update(day=day, all=0, games=0, game_at=-1e9, gone=False, told=False)
+        if b["gone"]:
+            why = "YouTube's daily limit for SprigCast is used up, so YouTube gets no bot lines until tomorrow."
+        elif b["all"] + parts > YOUTUBE_LINES_A_DAY:
+            why = (f"the bot sent its {YOUTUBE_LINES_A_DAY} YouTube lines for today (each costs YouTube quota), "
+                   "so this went to the other places only.")
+        elif game and (b["games"] >= YOUTUBE_GAME_LINES_A_DAY or now - b["game_at"] < YOUTUBE_GAME_GAP_S):
+            return "game"  # a game's own line: quietly Twitch/Kick only this time (YouTube sees the board on stream)
+        else:
+            b["all"] += parts
+            if game:
+                b["games"], b["game_at"] = b["games"] + 1, now
+            return ""
+        if not b["told"]:
+            b["told"] = True
+            log.info("chat bot: YouTube lines held back for today (%d sent; YouTube quota)", b["all"])
+        return why
+
+
+def _youtube_said_no(why: str) -> None:
+    if QUOTA_GONE in why:
+        with _YT_LOCK:
+            _YT_BUDGET["gone"] = True
+
+
+def youtube_budget() -> dict[str, Any]:
+    """Today's YouTube bot lines: {"day", "sent", "games", "limit", "gameLimit", "quotaGone"} (chatbot.list)."""
+    with _YT_LOCK:
+        b = dict(_YT_BUDGET)
+    return {"day": b["day"], "sent": b["all"], "games": b["games"], "limit": YOUTUBE_LINES_A_DAY,
+            "gameLimit": YOUTUBE_GAME_LINES_A_DAY, "quotaGone": b["gone"]}
+
+
 def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
     """Send on each place (a helper thread). what ("timer:<id>", "command:<name>"): whose line, so a refusal shows on
     its row."""
@@ -911,25 +1009,66 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
         channel = _channel(platform)
         if not channel:
             continue
+        parts = parts_for(text, platform)
+        if platform == "youtube" and (held := _youtube_may_send(what, len(parts))):
+            if held != "game":
+                _refused(what, platform, held)
+            continue
         went = True
-        for n, part in enumerate(parts_for(text, platform)):
+        for n, part in enumerate(parts):
             if n:
                 time.sleep(PART_GAP_S)  # (a helper thread)
             try:
-                if platform == "twitch" and as_bot and bot_account():
-                    _bot_send(channel, part)
-                elif as_bot and platform in BROWSER_BOTS and bot_account(platform):
-                    moderation.say(platform, channel, part, as_bot=True)
-                else:
+                if not _bot_say(platform, channel, part, as_bot):
                     moderation.say(platform, channel, part)
             except Exception as exc:  # worded for the streamer; never stops the other places
                 log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
+                if platform == "youtube":
+                    _youtube_said_no(str(exc))
                 _refused(what, platform, str(exc) or type(exc).__name__)
                 went = False
                 break
         if went:
             log.info("chat bot: line sent on %s", platform)  # no words
             _refused(what, platform, "")
+
+
+BOT_SIGNED_OUT = ("No bot account is signed in", "sign-in expired", "bot in again")  # BotError / ModerationError words
+
+
+def _bot_unusable(exc: Exception) -> bool:
+    """The bot can't send at all (not signed in, sign-in expired, a scope missing), as opposed to the place refusing
+    the line (Kick's no-links rule, a ban, a timeout after the line may already be up): only the first falls back."""
+    from sprigcast.chat import moderation
+    from sprigcast.output import stream_details, twitch_auth
+
+    if isinstance(exc, (moderation.NeedsAllow, stream_details.NeedsSignIn, twitch_auth.NeedsReconnect,
+                        twitch_auth.MissingScope)):
+        return True
+    return isinstance(exc, (BotError, moderation.ModerationError)) and any(w in str(exc) for w in BOT_SIGNED_OUT)
+
+
+def _bot_say(platform: str, channel: str, part: str, as_bot: bool) -> bool:
+    """Send one part as the bot; False when it should go as your own account instead: no bot signed in there, or the
+    bot's sign-in is unusable (user 2026-12-19 "so it never sends an error if a bot isnt signed in"). A refusal by
+    the place itself (Fir: Kick's NO_LINKS_ERROR, a network error after the line went up) stays a refusal, so the
+    amber note can still say to mod the bot and nothing posts twice or slips past the channel's rules."""
+    from sprigcast.chat import moderation
+
+    if not as_bot:
+        return False
+    try:
+        if platform == "twitch" and bot_account():
+            _bot_send(channel, part)
+            return True
+        if platform in BROWSER_BOTS and bot_account(platform):
+            moderation.say(platform, channel, part, as_bot=True)
+            return True
+    except Exception as exc:
+        if not _bot_unusable(exc):
+            raise
+        log.info("chat bot: the %s bot isn't signed in (%s), sending as your account", platform, exc)
+    return False
 
 
 def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> None:
@@ -1636,7 +1775,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         for kept in _DATA["commands"]:
             if kept["name"] == command["name"]:
                 kept["count"] = command["count"] = kept["count"] + 1
-        _write()
+        _changed()
     log.info("chat bot: !%s answered", command["name"])
     as_bot = command["send_as"] == "bot"
     reply = words_for(command, message.platform)  # each place its own words (user 2026-12-13)
@@ -2282,7 +2421,7 @@ _ASKS_USER = re.compile(r"\{(?:target|touser)\}", re.IGNORECASE)
 
 def phone_list() -> dict[str, Any]:
     """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, places, group?, asks?}],
-    timers: [{id, name, everyMin, on, places}], timersPaused, automod: {on}}. places: where it's said (twitch,
+    timers: [{id, name, everyMin, on, places}], timersPaused, youtubeLines (youtube_budget), automod: {on}}. places: where it's said (twitch,
     youtube, kick, tiktok). asks: "user" when the reply names someone
     ({target}), "words" when it uses what's typed after ({args}, {1}..), so the phone can ask first."""
     data = load()
@@ -2319,6 +2458,7 @@ def phone_list() -> dict[str, Any]:
     except Exception:  # noqa: BLE001 (Auto Mod not made yet)
         mod_on = False
     return {"commands": commands, "timers": timers, "timersPaused": not data["timed"]["enabled"],
+            "youtubeLines": youtube_budget(),
             "automod": {"on": mod_on}}
 
 
@@ -2340,7 +2480,7 @@ def phone_run(name: str, args: str = "") -> dict[str, Any]:
         for kept in _DATA["commands"]:
             if kept["name"] == command["name"]:
                 kept["count"] = command["count"] = kept["count"] + 1
-        _write()
+        _changed()
     chat_extras.used(command["name"], places[0])
     as_bot = command["send_as"] == "bot"
     for n, platform in enumerate(places):

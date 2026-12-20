@@ -403,6 +403,7 @@ def test_tiktok_counts_as_live_only_while_its_events_come(monkeypatch):
     assert not tikfinity.tiktok_live()  # connected, nothing from TikTok
     r.handle_text(json.dumps({"event": "chat", "data": {"comment": "hi", "user": PERSON}}))
     assert tikfinity.tiktok_live()
-    assert not tikfinity.tiktok_live(now=tikfinity.LAST_EVENT[0] + tikfinity.LIVE_QUIET_S)
+    # a second past the quiet time (exactly at it, (t + q) - t can round to just under q on a big monotonic t)
+    assert not tikfinity.tiktok_live(now=tikfinity.LAST_EVENT[0] + tikfinity.LIVE_QUIET_S + 1)
     r.handle_text(json.dumps({"event": "streamEnd", "data": {}}))
     assert not tikfinity.tiktok_live()

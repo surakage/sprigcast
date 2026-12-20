@@ -335,6 +335,13 @@ class SprigCastClient {
 
   /// A retry: first a cheap look at the network (no socket); off the home network it looks again every 20 s.
   void _tryAgain() {
+    // out of sight, Android can cut a background app off the network (activeNetwork reads null), so a look now says
+    // "needs Wi-Fi" on Wi-Fi (tester log 2026-12-19); hold like a drop while away, and back in sight tries at once
+    if (outOfSight() && !keepTrying()) {
+      held = true;
+      if (state != Link.needsWifi) _set(Link.reconnecting);
+      return;
+    }
     final check = homeNetwork;
     if (check == null) return connect();
     check().then(

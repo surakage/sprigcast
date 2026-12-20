@@ -7,6 +7,7 @@ pytest.importorskip("PySide6.QtWidgets")
 
 from sprigcast.app.doctor import Checkup, LastStream, PeakWatch, examine, headline, load_last_streams  # noqa: E402
 from sprigcast.core.scene import Canvas, Output, SceneCollection, SourceConfig  # noqa: E402
+from sprigcast.core.lang import tr  # noqa: E402  (the PC chip says this system's word)
 
 
 def _collection(**output):
@@ -55,10 +56,12 @@ def test_gpu_and_encoder_and_audio_warnings():
     findings = examine(_checkup(codec="libx264", render_fps=41, gpu_pct=97, loudest={"mic": -70, "desk": 0}))
     text = " ".join(f.text for f in findings)
     assert findings[0].area == "GPU" and "41 of 60 fps" in findings[0].text
-    assert "no graphics-card encoder is working" in text and "97% busy" in text
+    from sprigcast.core.lang import machine_words  # (Lichen, build 22) "GPU" off Windows
+
+    assert machine_words("no graphics-card encoder is working") in text and "97% busy" in text
     assert "Mic hasn't heard anything" in text and "Desktop audio is clipping" in text
     other_card = " ".join(f.text for f in examine(_checkup(codec="h264_amf")))
-    assert "graphics-card encoder" not in other_card  # an AMD or Intel encoder is not a problem
+    assert machine_words("graphics-card encoder") not in other_card  # an AMD or Intel encoder is not a problem
 
 
 def test_muted_mic_and_no_destination():
@@ -218,14 +221,14 @@ def test_a_capture_card_sending_a_much_bigger_picture_than_its_source_uses_gets_
 def test_a_scan_or_a_heavy_program_is_said_plainly():
     """PC 2026-11-21, live: a Defender scan held the CPU at 100% and the voice went choppy."""
     findings = examine(_checkup(busy_apps=[("Windows Defender", 38.0), ("Chrome", 31.0), ("Discord", 4.0)]))
-    scan = next(f for f in findings if f.area == "PC" and f.level == "warning")
+    scan = next(f for f in findings if f.area == tr("PC") and f.level == "warning")
     assert scan.text == "Windows Defender is using 38% of the CPU: schedule its scans outside stream hours."
-    other = next(f for f in findings if f.area == "PC" and f.level == "info")
+    other = next(f for f in findings if f.area == tr("PC") and f.level == "info")
     assert other.text == "Chrome is using 31% of the CPU: close it if the stream doesn't need it."
     assert not any("Discord" in f.text for f in findings)
     assert headline(findings) == "1 thing to check"
     quiet = examine(_checkup(busy_apps=[("Windows Defender", 3.0), ("Chrome", 9.0)]))
-    assert not any(f.area == "PC" for f in quiet) and not any(f.area == "PC" for f in examine(_checkup()))
+    assert not any(f.area == tr("PC") for f in quiet) and not any(f.area == tr("PC") for f in examine(_checkup()))
 
 
 def test_a_broken_source_is_named_in_plain_words_with_its_whole_title():
@@ -242,7 +245,7 @@ def test_a_broken_source_is_named_in_plain_words_with_its_whole_title():
 def test_python_drawing_next_to_the_engine_is_said_when_it_lasts():
     """The filter lag (2026-11-30) only showed in the log: Stream doctor says it in plain words."""
     canvas = examine(_checkup(slow_drawing=("horizontal", 30.0)))
-    said = [f for f in canvas if f.area == "PC"]
+    said = [f for f in canvas if f.area == tr("PC")]
     assert said and said[0].level == "warning" and said[0].text.startswith("The horizontal canvas makes")
     assert "work harder" in said[0].text and "restart SprigCast" in said[0].text
     assert examine(_checkup(slow_drawing=("view:Filters", 30.0)))[0].text.startswith("A projector or preview window")
@@ -254,7 +257,7 @@ def test_python_drawing_next_to_the_engine_is_said_when_it_lasts():
 
 def test_a_canvas_drawn_slowly_is_named():
     findings = examine(_checkup(slow_drawing=("horizontal", 30.0)))
-    assert any(f.area == "PC" and f.text.startswith("The horizontal canvas makes SprigCast work harder") for f in findings)
+    assert any(f.area == tr("PC") and f.text.startswith("The horizontal canvas makes SprigCast work harder") for f in findings)
 
 
 def test_a_source_drawn_less_often_is_named():

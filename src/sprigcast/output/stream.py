@@ -190,7 +190,9 @@ def open_ingest(url: str):
     in explain_connect. Bounded: a server that never answers must not hold the link (or a stop) forever."""
     import av
 
-    return av.open(url, "w", format="flv", timeout=(CONNECT_TIMEOUT, SEND_TIMEOUT))
+    from sprigcast.output import tls_bridge  # rtmps on a Mac: Python's TLS, FFmpeg's stalls there
+
+    return av.open(tls_bridge.through(url), "w", format="flv", timeout=(CONNECT_TIMEOUT, SEND_TIMEOUT))
 
 
 _PLAIN_REASONS = (
@@ -628,7 +630,10 @@ class Streamer(LiveClock, Recorder):
         self._autopilot_at = now
         kbps = self.autopilot.update(now, backlog, sending)
         if kbps is not None:
-            log.info("stream %s: auto-pilot bitrate %d kbps", self.name, kbps)
+            from sprigcast.output.autopilot import why_lowered
+
+            why = f" (behind {backlog:.2f} s; {why_lowered(self, sending)})" if kbps < self._want_kbps else ""
+            log.info("stream %s: auto-pilot bitrate %d kbps%s", self.name, kbps, why)
             self._want_kbps = kbps
 
     def _write_video(self, container, stream, frame, pts: int | None = None) -> None:

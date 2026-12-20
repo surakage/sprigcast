@@ -90,6 +90,13 @@ PATHS = {
     'stop': '<rect S_ x="6" y="6" width="12" height="12" rx="2"/>',
     'next': '<path S_ d="M5.5 6.2v11.6c0 .7.8 1.1 1.4.7l8-5.8c.5-.4.5-1.1 0-1.4l-8-5.8c-.6-.4-1.4 0-1.4.7z"/><rect S_ x="16.2" y="5.5" width="2.6" height="13" rx="1"/>',
     'previous': '<path S_ d="M18.5 6.2v11.6c0 .7-.8 1.1-1.4.7l-8-5.8c-.5-.4-.5-1.1 0-1.4l8-5.8c.6-.4 1.4 0 1.4.7z"/><rect S_ x="5.2" y="5.5" width="2.6" height="13" rx="1"/>',
+    # (user 2026-12-20 "utilize icons where needed to save space on smaller screens") Chat's Emotes, Shield and Paste
+    # a Link as icons on a short chat card
+    'smile': '<circle T_ cx="12" cy="12" r="8.5"/><circle S_ cx="9" cy="10" r="1.2"/><circle S_ cx="15" cy="10" r="1.2"/>'
+             '<path d="M8.2 14a4.4 4.4 0 0 0 7.6 0"/>',
+    'shield': '<path T_ d="M12 3.2l7 2.8v5.4c0 4.4-3 7.8-7 9.4-4-1.6-7-5-7-9.4V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
+    'link': '<path T_ d="M10.2 13.8a3.6 3.6 0 0 0 5.1 0l3.1-3.1a3.6 3.6 0 0 0-5.1-5.1l-1.4 1.4"/>'
+            '<path T_ d="M13.8 10.2a3.6 3.6 0 0 0-5.1 0l-3.1 3.1a3.6 3.6 0 0 0 5.1 5.1l1.4-1.4"/>',
 }
 
 # The tile colours (top, bottom, edge and lines), as in the mockups.
@@ -110,6 +117,8 @@ TILE = {
     # (user 2026-12-04) Clip and Screenshot each their own: magenta and cocoa
     "magenta": ("#f39ad8", "#c2369b", "#5e0f48"),
     "cocoa": ("#d8a985", "#8f5e3c", "#45291a"),
+    # (user 2026-12-20) a switch that's off, as the place tiles' grey off (platform_logos.off): never a job's colour
+    "off": ("#b9bfbc", "#6f7774", "#2f3533"),
 }
 
 # (user 2026-12-04 "the icons need a make over ... the actual icons for each leaf") Leaf kinds in the pack's own

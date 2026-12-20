@@ -243,6 +243,17 @@ class StoreRow(QFrame):
         if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
             self.page.show_details(self.plugin)
 
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self._fit_height()
+
+    def _fit_height(self) -> None:
+        """(Dew, build 22) as tall as its words at this width: after Add, the "Added" tag sent the name onto two lines
+        and the note showed, and the grid kept the old height, so the name was drawn over the picture."""
+        if self.width() > 0:
+            self.setMinimumHeight(self.layout().totalHeightForWidth(self.width()))
+
     def matches(self, words: str, shelf: str) -> bool:
         """Shown for this search and category pick."""
         if shelf == "added":
@@ -288,6 +299,7 @@ class StoreRow(QFrame):
         details = getattr(self.page, "details", None)
         if details is not None and details.plugin is not None and details.plugin.id == self.plugin.id:
             details.sync(self)
+        self._fit_height()
 
     def say(self, text: str) -> None:
         self.note.setText(tr(text))
@@ -296,6 +308,7 @@ class StoreRow(QFrame):
         details = self.page.details
         if details is not None and details.plugin is not None and details.plugin.id == self.plugin.id:
             details.sync(self)
+        self._fit_height()
 
     def _clicked(self) -> None:
         if getattr(self, "needs", ""):

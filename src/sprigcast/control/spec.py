@@ -488,6 +488,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chatbot.list": [("commands", "array", "{name, about?, level, alsoDoes?, on, places, group?, asks?, refused?}"),
                      ("timers", "array", "{id, name, everyMin, on, places, refused?} (refused: {place: why} for a line "
                       "a place turned down last time)"), ("timersPaused", "boolean", "timed messages paused"),
+                     ("youtubeLines", "object", "today's bot lines on YouTube (its chat costs quota): {day, sent, games, "
+                      "limit, gameLimit, quotaGone}"),
                      ("automod", "object", "{on}")],
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],

@@ -2966,6 +2966,11 @@
           "about": "timed messages paused"
         },
         {
+          "name": "youtubeLines",
+          "type": "object",
+          "about": "today's bot lines on YouTube (its chat costs quota): {day, sent, games, limit, gameLimit, quotaGone}"
+        },
+        {
           "name": "automod",
           "type": "object",
           "about": "{on}"
@@ -8794,6 +8799,87 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Chat Walkers"
+    },
+    {
+      "name": "wordbloom.end",
+      "group": "wordbloom",
+      "about": "Word Bloom: end the game now (its finds count); nothing starts until Start.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.get",
+      "group": "wordbloom",
+      "about": "Word Bloom: the level on now, this month's board and the best rounds.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.next",
+      "group": "wordbloom",
+      "about": "Word Bloom: next level now (this level's finds count).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.pause",
+      "group": "wordbloom",
+      "about": "Word Bloom: pause the game (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.restart",
+      "group": "wordbloom",
+      "about": "Word Bloom: this level again with new letters.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.resume",
+      "group": "wordbloom",
+      "about": "Word Bloom: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.shuffle",
+      "group": "wordbloom",
+      "about": "Word Bloom: shuffle the petals.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.start",
+      "group": "wordbloom",
+      "about": "Word Bloom: start a game (a new one from level 1 after one ended; a paused one carries on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.startOver",
+      "group": "wordbloom",
+      "about": "Word Bloom: start over at level 1.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
     },
     {
       "name": "wordcount.add",

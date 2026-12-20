@@ -299,3 +299,20 @@ def test_each_line_answers_to_the_reward_picked_in_its_reward_column(pu, monkeyp
         other = StreamEvent("redeem", "twitch", user="Fern", reward="Situps", reward_id="rw-other", ref="s2")
         assert pu.heard(other) is None and pu.heard(other) is None
     assert sum("isn't picked on any line" in r.message for r in caplog.records) == 1
+
+
+def test_looking_again_makes_no_new_rewards(pu):
+    """(Dew, build 21 idle 8 h) each look made a fresh OwnReward that joined community._REWARDS for good: about
+    34,000 more Python objects an hour, and every reward lookup slower."""
+    from sprigcast.core.scene import SourceConfig
+
+    settings = {**pu.PunishmentsSource.defaults, "effects": "Barrel Roll | roll | Game | 10 | 150 |",
+                "exercises": "Pushups | 10 | 1000 | 10 Pushups"}
+    source = SourceConfig(id="pu-1", kind=pu.KIND, name="Punishments", settings=dict(settings))
+    api = SimpleNamespace(col=SimpleNamespace(sources=[source]), host=SimpleNamespace(commit=lambda *_: None),
+                          run=lambda *a: {"onAir": {}})
+    pu.look_now(api)
+    before = len(community._REWARDS)
+    for _ in range(5):
+        pu.look_now(api)
+    assert len(community._REWARDS) == before

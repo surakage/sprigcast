@@ -277,7 +277,10 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
             sending = 0.0  # the PC stood still a moment ago: what fell behind meanwhile isn't the upload's doing
         kbps = self.autopilot.update(now, behind, sending)
         if kbps is not None:
-            why = f" ({link.name} behind {link.backlog_seconds():.2f} s)" if kbps < self._want_kbps and link else ""
+            from sprigcast.output.autopilot import why_lowered
+
+            why = (f" ({link.name} behind {link.backlog_seconds():.2f} s; {why_lowered(self, sending)})"
+                   if kbps < self._want_kbps and link else "")
             log.info("shared stream %s: auto-pilot bitrate %d kbps%s", self.label, kbps, why)
             self._want_kbps = kbps
 
@@ -660,7 +663,9 @@ class StreamLink(LiveClock):
             # The reason a connect fails is in what FFmpeg logs (explain_connect), said on the engine's thread:
             # every thread's lines are kept while it connects.
             with avlog.Capture(False) as logs:
-                sender = writer.link(self._url, self.bitrate_kbps, delay_s=self.delay_s, max_backlog_s=MAX_BACKLOG,
+                from sprigcast.output import tls_bridge  # rtmps on a Mac: Python's TLS, FFmpeg's stalls there
+
+                sender = writer.link(tls_bridge.through(self._url), self.bitrate_kbps, delay_s=self.delay_s, max_backlog_s=MAX_BACKLOG,
                                      resume_backlog_s=RESUME_BACKLOG, connect_timeout_s=CONNECT_TIMEOUT,
                                      send_timeout_s=SEND_TIMEOUT, behind_s=NETWORK_BEHIND_S)
                 while (stats := sender.stats()).state_name == "connecting":

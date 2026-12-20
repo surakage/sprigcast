@@ -1101,6 +1101,12 @@ void main() {
     live.onEvent({'type': 'ended', 'why': "Screen sharing didn't start.", 'cancelled': true});
     await tester.pumpAndSettle();
     expect(find.text('Ready Check'), findsOneWidget);
+    // the header now always has the menu (no PC linked too), so the list may need a scroll on a short screen
+    await tester.scrollUntilVisible(
+      find.text("Screen sharing didn't start."),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text("Screen sharing didn't start."), findsOneWidget);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/direct'), null);

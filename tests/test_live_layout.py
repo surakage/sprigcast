@@ -508,3 +508,31 @@ def test_sound_can_be_dragged_narrower_on_a_wide_screen(app, tmp_path, monkeypat
         assert blooms.maximumWidth() == most and sound.width() > before - 20
     finally:
         w.close()
+
+
+def test_a_short_window_with_many_blooms_keeps_the_bottom_cards_inside(app, tmp_path, monkeypatch):
+    """(Dew, build 22 on the PC: 1083 x 644 inside, 8 blooms) Blooms asked 300 for its whole list and all three
+    bottom cards ran past the window's bottom edge: a short window's row gives way to the canvases and Chat, down to
+    what Sound needs, and Blooms' list scrolls."""
+    w = _window(tmp_path, monkeypatch)
+    try:
+        w.show()
+        canvases = [c.id for c in w.collection.canvases if c.enabled]
+        for i in range(8):
+            w._add_bloom_everywhere(f"Bloom {i}", w.build_canvas, canvases)
+        w._set_mode("live")
+        stage = w.live_stage
+        for size in ((1083, 644), (1083, 600)):
+            w.resize(*size)
+            for _ in range(10):
+                app.processEvents()
+            bottom = stage.bottom.mapTo(stage, stage.bottom.rect().bottomLeft()).y()
+            assert bottom <= stage.height(), (size, bottom, stage.height())
+            sound = stage.side.sound
+            assert sound.mapTo(stage, sound.rect().bottomLeft()).y() <= stage.height()
+        w.resize(1352, 900)
+        for _ in range(10):
+            app.processEvents()
+        assert stage.bottom.height() >= 220  # room again: the row as tall as before
+    finally:
+        w.close()

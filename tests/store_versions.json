@@ -36,8 +36,8 @@
   "b9cc2e6e54aaa091ec5faceac6243d3ae1a1649272d07ad3dce5b774decf7c1e"
  ],
  "critter_catch": [
-  22,
-  "b680b588d3b963b3aa8fceb454449449fc6c194c6e973cde69e556af1d45b4b5"
+  26,
+  "cc20f1fe4728e327c73a57e55584c20dda2ba5980a047819c07190c2d2df0fd6"
  ],
  "death_count": [
   9,
@@ -132,8 +132,8 @@
   "55e2984ffac01b2106ccca9b1861c168c87ec464a85104f68479d537425265eb"
  ],
  "punishments": [
-  22,
-  "dae86523cd7470e53d1cee243d47e82a3d28b3f9be43670b5914920e2bb88cab"
+  23,
+  "f28921e77d961a9d3ce2134b1f1cdfae02c560ccdd3abd0aacf6efe51c148efb"
  ],
  "roll_call": [
   20,
@@ -148,8 +148,8 @@
   "e335c5c4ecaa91d08e6fd0fb51f41837f44c74fb9c762d5421057600b4838d06"
  ],
  "socials": [
-  3,
-  "97c103326d229a98777baec616eefa696ff8bbf6fedec1a55395eb1fe99c69b2"
+  4,
+  "65224d4a358581536bf9897edbd96cecb543e2b5aa26abe3532d800fa80966c6"
  ],
  "sponsors": [
   2,
@@ -174,6 +174,10 @@
  "video_requests": [
   8,
   "ee490b48b51e0e8219b9328464ffd497aaf8d94f86f2dc1c0ec992dcabb4c9b8"
+ ],
+ "word_bloom": [
+  13,
+  "cb90a7eaee28925770c2ff09eb6162332b5519ebfd3f04a36d8bec78a6753ee9"
  ],
  "word_count": [
   5,

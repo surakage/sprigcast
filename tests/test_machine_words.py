@@ -76,3 +76,34 @@ def test_the_log_file_says_this_systems_word(on):
     on("win32")
     record = logging.LogRecord("sprigcast.x", logging.INFO, __file__, 1, "the PC carries up to 720p60", (), None)
     assert _Formatter(FORMAT).format(record).endswith("the PC carries up to 720p60")
+
+
+def test_pc_alone_is_a_word_not_a_heading(on):
+    """(Lichen, Ubuntu build 21) Stream Doctor's "PC" chip read "COMPUTER"."""
+    on("linux")
+    assert lang.machine_words("PC") == "Computer"
+    assert lang.machine_words("YOUR PC CAN GROW TO") == "YOUR COMPUTER CAN GROW TO"
+    on("darwin")
+    assert lang.machine_words("PC") == "Mac"
+
+
+def test_off_windows_a_graphics_card_is_the_gpu(on):
+    """(Lichen, Ubuntu build 22) Macs and most Linux computers have no graphics card: tooltips say GPU there."""
+    words = "Off leaves more of the graphics card for the stream"
+    on("win32")
+    assert lang.machine_words(words) == words
+    on("linux")
+    assert lang.machine_words(words) == "Off leaves more of the GPU for the stream"
+    assert lang.machine_words("Your graphics card's encoder is busy") == "Your GPU's encoder is busy"
+    assert lang.tt("Use graphics card") == "Use GPU"
+
+
+def test_the_tour_says_computer_in_lower_case_mid_sentence(on, monkeypatch):
+    """(Lichen, Ubuntu build 22, tour stops 4, 22, 25) "on this computer", never "on this Computer"."""
+    from sprigcast.app import tour
+
+    on("linux")
+    monkeypatch.setattr(tour, "_on_mac", lambda: False)
+    assert tour._computer() == "computer"
+    on("win32")
+    assert tour._computer() == "PC"
