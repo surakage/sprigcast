@@ -101,6 +101,7 @@ def line(message: Any) -> dict[str, Any]:
             "text": message.text, "color": message.color, "badges": list(message.badges), "action": message.action,
             "notice": message.notice, "kind": message.kind, "amountText": message.amount, "time": round(message.at, 3),
             "first": "first" in message.badges, "parts": parts(message),
+            "room": getattr(message, "room", ""),  # YouTube: the live stream it came from (live twice: two chats)
             # (the Chat panel draws badges as words, so no pictures yet: url stays "" until it has them)
             "badgeInfo": [{"id": b, "title": BADGE_TITLES.get(b, b.replace("_", " ").title()), "url": ""}
                           for b in message.badges]}
