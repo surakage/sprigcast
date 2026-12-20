@@ -352,12 +352,18 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
              "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
              # (tour rule) Music Mode switch, PR 1657
-             "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo."),
+             "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.") + " " + tr(
+             # (tour 0.6.x) audio file strips, PRs 1965/2077
+             "An audio file's strip has Play and Pause, a line to skip through it, and the time left."),
              _attr("live_side", "sound_card"), mode="live"),
-        Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live."),
+        Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live.") + " " + tr(
+             # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
+             "Details sets your title and category on each place, and YouTube's privacy and latency."),
              _attr("live_side", "where_card"), mode="live"),
         Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
-             "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids."), _attr("chat_panel"),
+             "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids.") + " " + tr(
+             # (tour 0.6.x) slash commands, PR 2072
+             "Typing /ban, /timeout, /slow or /clear runs it on that place, like on its own site."), _attr("chat_panel"),
              mode="live"),
         # Build: blooms, sprigs and leaves
         Stop(tr("Build"), tr("Blooms, sprigs and leaves"), tr("Three things make your show. Blooms are your scenes. Sprigs are "
@@ -380,7 +386,10 @@ def _stops() -> list[Stop]:
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
              done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then Camera, then New…, and pick "
-             "your camera. Next lights up once it's in."), _attr("add_button"), mode="build",
+             "your camera. Next lights up once it's in.") + " " + tr(
+             # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
+             "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
+             _attr("add_button"), mode="build",
              done=_grew(_leaf_count, "camera"), opens=_add_menu, path=("Camera",), ring=("New…",)),
         Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, then Display Capture, then New…, for your "
              "screen. Game Capture, just below, is for a game.") if systems.has("game_capture") else tr(
@@ -411,10 +420,15 @@ def _stops() -> list[Stop]:
              "Tracker, as its own sprig in the Plugins folder. Plugin Store gets more.") + " " + tr(
              # (tour refresh 2026-12-16) Add to Blooms, + Add > Plugin, PRs 1916/1922
              "Right-click a sprig, then Add to Blooms, to put it in many blooms at once. In a bloom, + then Plugin adds one "
-             "straight in."), _tabs_and_add, mode="build",
+             "straight in.") + " " + tr(
+             # (tour 0.6.x) pick many, PR 1976
+             "Shift-click or {key}-click picks several to move or remove together.", key="⌘" if _on_mac() else "Ctrl"), _tabs_and_add, mode="build",
              prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",)),
         Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level and mute. The gear opens its settings: "
-             "filters, who hears it, and where it goes."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
+             "filters, who hears it, and where it goes.") + " " + tr(
+             # (tour 0.6.x) audio files in Sound, playlists, auto-play, PRs 2066/2077/2083/2148
+             "Music and sound clips go in with + then Audio File. They live here in Sound, can hold a playlist with Shuffle "
+             "and Crossfade, and start by themselves when a bloom you pick goes on air."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press {key}.", key=_key("Ctrl+K")),
              _attr("palette_button"), mode="build"),
         # Settings
@@ -449,14 +463,19 @@ def _stops() -> list[Stop]:
              # (P3) Tools > Loudness Meter
              + " " + tr("Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.")
              # (tour refresh 2026-12-16) Tools > Twitch Extension, PR 1901
-             + " " + tr("Twitch Extension pairs SprigCast's Twitch extension with your channel."), _menu(tr("Tools")),
+             + " " + tr("Twitch Extension pairs SprigCast's Twitch extension with your channel.")
+             # (tour 0.6.x) Word Bloom, PRs 2109-2144
+             + " " + tr("In the store, Word Bloom is a word game your whole chat plays together."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
         Stop(tr("Menus"), tr("Rewards and Chat Bot"), tr("{where} Tools also has these. Rewards makes your channel point rewards on Twitch and "
              "Kick; plugins then pick one from a list. Chat Bot runs your commands, timed messages and points, with its own "
              "bot account.", where=_menus_at()) + " " + tr(
              # (tour refresh 2026-12-16) Chat Bot upgrades + Sap, PRs 1915/1918/1929
              "A command can also play a sound, show a card or switch blooms, and Test Chat tries a line without sending it. "
-             "Sap puts live numbers, like your rank, in a reply. It all runs on your PC, with no account."), _menu(tr("Tools")),
+             "Sap puts live numbers, like your rank, in a reply. It all runs on your PC, with no account.") + " " + tr(
+             # (tour 0.6.x) games, hello, thank-yous, unfollows, PRs 1981/2027/2098/2099
+             "Viewers can spend points on games like roulette, slots and duels. The bot can greet first-time chatters, thank "
+             "follows, subs and raids, and Unfollows tells you who left on Twitch, just for you."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Rewards…", "Chat Bot…")),
         Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Give music, sound effects, TTS and voice chat their own sound "
              "channel, then pick Stream, Me or Both for each, with a separate headphone level. Playing an instrument? Turn on "

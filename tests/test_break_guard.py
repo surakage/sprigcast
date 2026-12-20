@@ -158,6 +158,37 @@ def test_the_ending_goes_ad_then_raid_then_offline_and_stop_stays_live(bg):
     assert g.tick(s, 0.0, now + 400) == []
 
 
+def test_the_raid_is_timed_inside_the_ad_so_the_stream_ends_when_the_ad_does(bg):
+    """(user 2026-12-20) "the raiding should be timed with the ads, so the stream ends when the break timer ends"."""
+    g, now = bg.GUARD, 3600.0
+    s = {"limit": 60, "end_warn": 1, "every": 0}
+    g.tick(s, 0.0, 1)
+    g.finish_within("ad", 180.0, now)
+    raid_at = now + 180 - bg.RAID_LEAD_S  # 100 s before the ad runs out
+    assert ("finish_next", "ad") not in g.tick(s, 0.0, raid_at - 1)
+    assert ("finish_next", "ad") in g.tick(s, 0.0, raid_at)
+    wait = g.raid_wait(raid_at + 2)  # Twitch took 2 s to say who's live
+    assert wait == 98 and wait >= bg.RAID_WAIT_S
+    g.finish("raid", wait, raid_at + 2)
+    assert ("finish_next", "raid") in g.tick(s, 0.0, now + 180)  # offline as the ad's timer runs out
+    # nobody to raid: still offline with the ad, not before it
+    assert g.ending_left(raid_at) == bg.RAID_LEAD_S
+    # a short ad (or No-ad wait): the raid starts at once and the stream ends when it has gone through
+    g.finish_within("wait", 60.0, now + 1000)
+    assert ("finish_next", "wait") in g.tick(s, 0.0, now + 1000)
+    assert g.raid_wait(now + 1000) == bg.RAID_WAIT_S
+
+
+def test_the_raid_card_shows_the_whole_name_game_and_countdown(bg):
+    bg.GUARD.raiding, bg.GUARD.raiding_game = "Basylen", "Hollow Knight: Silksong"
+    words = bg.card_words(bg.BreakGuardSource.defaults, "raid", 85.0, 95.0)
+    assert (words.big, words.small, words.eyebrow, words.chip) == ("Basylen", "Hollow Knight: Silksong",
+                                                                   "Raid in 1:25", "Next Stop")
+    bg.GUARD.raiding_game = ""
+    assert bg.card_words(bg.BreakGuardSource.defaults, "raid", 85.0, 95.0).small == "Thanks for hanging out"
+    bg.GUARD.raiding = bg.GUARD.raiding_game = ""
+
+
 def _ending_api(bg, monkeypatch):
     events, stopped = [], []
     monkeypatch.setattr(bg, "send_event", lambda api, name, data: events.append((name, data)))
@@ -202,7 +233,7 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     shown = bg.GUARD.card(settings, time.monotonic())
     assert shown[0] == "raid"
     words = bg.card_words(settings, *shown, 0.0)
-    assert words.big == "Next stop: FriendTwo" and words.small.startswith("Slime Rancher · raid in")
+    assert words.big == "FriendTwo" and words.small == "Slime Rancher" and words.eyebrow.startswith("Raid in")
     # User 2026-12-08: chat hears it, as StreamBridge's raid does
     assert said == [bg.END_MESSAGE, "Next stop: FriendTwo playing Slime Rancher! Come with us: https://twitch.tv/friendtwo"]
     monkeypatch.setattr(bg, "output_since", lambda what: 0.0)

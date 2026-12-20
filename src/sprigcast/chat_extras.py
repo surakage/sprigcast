@@ -69,6 +69,7 @@ class _Stream:
     def __init__(self):
         self.seen: set[str] = set()  # viewers who chatted this stream
         self.entries: dict[str, tuple[str, str]] = {}  # raffle: viewer key -> (name, platform)
+        self.raffle_open = False  # !join only counts while a moderator's "!raffle open" has opened one
         self.commands: dict[str, dict[str, int]] = {}  # command -> {platform: uses}
         self.timers: dict[str, int] = {}
         self.typo: dict[str, float] = {}  # viewer -> when they were last told "Did you mean"
@@ -273,6 +274,17 @@ def add_quote(args: list[str], by: str) -> str:
         return f"Quote #{len(quotes)} added."
 
 
+def raffle_open() -> bool:
+    return STREAM.raffle_open
+
+
+def open_raffle() -> None:
+    """A moderator's "!raffle open": entries start from nobody, and !join counts until the draw."""
+    with _LOCK:
+        STREAM.entries.clear()
+        STREAM.raffle_open = True
+
+
 def join(key: str, name: str, platform: str) -> str:
     """{join}: the viewer is in the raffle (once); says how many are in."""
     with _LOCK:
@@ -289,6 +301,7 @@ def draw() -> str:
             return "nobody yet (type !join)"
         name, platform = random.choice(list(STREAM.entries.values()))
         STREAM.entries.clear()
+        STREAM.raffle_open = False
         return f"{name} on {PLACE_NAMES.get(platform, platform)}"
 
 
