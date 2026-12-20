@@ -91,8 +91,8 @@ builds 1 to 22 from 2026-12-06 on.
 - Smaller downloads: no OpenCV on Mac, headless OpenCV on Linux, and trims to Chromium and Qt parts (#1389, #1903,
   #1925).
 - Faster cold starts: one file read per module and no source reads at start-up (#1492, #1749).
-- Optimize uses the engine's own drawing speed test, and a weak PC at 60 fps is asked about it before going live
-  (#1633, #1664, #1826).
+- Optimize uses the engine's own drawing speed test, keeps 30 fps when the graphics card is already busy, and a
+  weak PC at 60 fps is asked about it before going live (#1633, #1664, #1826, #2131).
 - Clearer words: Stream doctor, Garden check, the last-stream rating and the status word say only what really
   happened (#1516, #1759, #1799, #2008, #2043, #2044, #2047, #2058, #2069, #2082, #2095, #2097, #2119).
 - Spanish and French are complete again (#1398, #2038).
