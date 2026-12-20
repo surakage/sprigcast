@@ -46,12 +46,13 @@ THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gif
                 "cheer": "Cheer"}
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
-         ("points", "Points"), ("games", "Games"),
+         ("points", "Points"), ("games", "Games"), ("levels", "Levels"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
 IGNORE_PLACES = (("", "All"), *PLACES)
+LEVEL_TABS = (("shared", "Shared"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity: its logo is offered
 # always, and only takes a click while Tools → TikFinity sends TikTok chat (tiktok_ready). Points stay PLACES.
 def _say_places():
@@ -832,6 +833,8 @@ _PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_o
                              "no_timed"), "timed"),
             **dict.fromkeys(("points_on", "points_name", "amount", "give_every", "active", "per_message", "words",
                              "top_count", "point_places"), "points"),
+            **dict.fromkeys(("levels_on", "level_rates", "level_base", "level_growth", "level_word", "titles_box",
+                             "title_rows", "titles_replies", "level_places", "level_tabs", "level_stack"), "levels"),
             **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "win_chance", "pot_open",
                              "game_switches", "game_words"), "games")}
 
@@ -851,24 +854,29 @@ class ChatBotWindow(CardDialog):
         self._filling = False
 
         self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
-        # (2026-12-17: ten tabs with Games) a narrow screen's tabs sit closer, so the window still fits 1024 wide
-        tab_pad = "5px 7px" if self.list_w == SNUG_W else "5px 14px"
+        # (2026-12-17: ten tabs with Games; 0.7: eleven with Levels) the tabs sit as close as the cards' width needs,
+        # measured at the lit tab's bolder weight, so the row never runs past the window on any screen
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        from sprigcast.app.segmented import LIT_WEIGHT
+
+        font = QFont(self.tabs.group.buttons()[0].font())
+        font.setWeight(LIT_WEIGHT)
+        sizes = QFontMetrics(font)
+        texts = [sizes.horizontalAdvance(chip.text()) + 4 for chip in self.tabs.group.buttons()]
+        room = self.list_w + self.edit_w + 16 - 2 * 4 - 2  # the row's own margins and edge
+        side = max(4, min(14, (room - sum(texts)) // (4 * len(texts))))
+        tab_pad = f"5px {side}px"
         self.tabs.setStyleSheet(
             f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
             f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: {tab_pad};"
             f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
             f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}" + theme.pick_checked("#segmented QPushButton"))
         self.tabs.layout().setContentsMargins(4, 4, 4, 4)
-        for chip in self.tabs.group.buttons():
+        self.tabs.layout().setSpacing(0)
+        for chip, text in zip(self.tabs.group.buttons(), texts):
             chip.setMinimumHeight(30)
-            if self.list_w == SNUG_W:  # room for its bold text at the closer padding, not segmented's wider one
-                from PySide6.QtGui import QFont, QFontMetrics
-
-                from sprigcast.app.segmented import LIT_WEIGHT
-
-                font = QFont(chip.font())
-                font.setWeight(LIT_WEIGHT)
-                chip.setMinimumWidth(QFontMetrics(font).horizontalAdvance(chip.text()) + 2 * 7 + 4)
+            chip.setMinimumWidth(text + 2 * side + 2)  # room for its bold text at this padding
         # (2026-12-17: ten tabs with Games) the tabs get their own line under the title on every screen: beside the
         # title they made the window wider than its cards
         self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
@@ -960,7 +968,7 @@ class ChatBotWindow(CardDialog):
             if key == "leaders":
                 self._name_points()
             filler = {"account": self._fill_account, "timed": self._fill_timed_settings,
-                      "points": self._fill_points, "games": self._fill_games}.get(key)
+                      "points": self._fill_points, "games": self._fill_games, "levels": self._fill_levels}.get(key)
             if filler is not None:
                 was, self._filling = self._filling, True
                 try:
@@ -992,7 +1000,8 @@ class ChatBotWindow(CardDialog):
 
             return AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
         return {"leaders": self._leaders_page, "ignore": self._ignore_page, "account": self._account_page,
-                "timed": self._timed_page, "points": self._points_page, "games": self._games_page}[key]()
+                "timed": self._timed_page, "points": self._points_page, "games": self._games_page,
+                "levels": self._levels_page}[key]()
 
     @property
     def sap_page(self):
@@ -1656,6 +1665,251 @@ class ChatBotWindow(CardDialog):
         row.addWidget(frame, 1)
         return page
 
+    # Levels (0.7, user 2026-12-20) ---------------------------------------------------------------------
+
+    def _levels_page(self) -> QWidget:
+        """(user 2026-12-20 "make sure its tabbed for platform ... you can share the title and xp rate") Levels:
+        a Shared tab (XP rates, the level curve, titles, !level) and a tab per place (on there, its level-up words,
+        and on Twitch the level that gives VIP, so VIP is worked for)."""
+        from sprigcast import chat_levels
+
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        self.levels_on = _switch_row(top_box := QVBoxLayout(), "Levels On",
+                                     "Viewers earn XP beside their points and level up in chat")
+        self.levels_on.toggled.connect(self._settings_changed)
+        top.addLayout(top_box, 0)
+        self.level_tabs = Choice(LEVEL_TABS, "shared", pill=True, stretch=False)
+        self.level_tabs.setStyleSheet(self.level_tabs.styleSheet() + theme.pick_checked("#segmented QPushButton"))
+        for place, _words in LEVEL_TABS[1:]:
+            chip = self.level_tabs.chip(place)
+            chip.setIcon(QIcon(platform_logos.tile(place, 18)))
+            chip.setIconSize(QSize(18, 18))
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        from sprigcast.app.segmented import LIT_WEIGHT
+
+        font = QFont(self.level_tabs.chip("shared").font())
+        font.setWeight(LIT_WEIGHT)
+        for place, _words in LEVEL_TABS:  # room for the lit tab's bolder text beside its logo
+            chip = self.level_tabs.chip(place)
+            logo = 18 + 8 if place != "shared" else 0
+            chip.setMinimumWidth(QFontMetrics(font).horizontalAdvance(chip.text()) + logo + 2 * 16 + 6)
+        top.addWidget(self.level_tabs, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addStretch(1)
+        col.addLayout(top)
+        self.level_stack = QStackedWidget()
+        self.level_stack.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.level_stack.addWidget(self._levels_shared())
+        self.level_places: dict[str, SimpleNamespace] = {}
+        for place, words in LEVEL_TABS[1:]:  # in the tabs' own order
+            self.level_stack.addWidget(self._levels_place(place, words, chat_levels))
+        self.level_tabs.group.idClicked.connect(self.level_stack.setCurrentIndex)
+        col.addWidget(self.level_stack, 1)
+        return page
+
+    def _levels_shared(self) -> QWidget:
+        from sprigcast import chat_levels
+
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("XP Rates"), 12)
+        self.level_rates: dict[str, object] = {}
+        for key, words, unit, most in (("per_message", "Per Message", "XP", 1000),
+                                       ("message_gap_s", "At Most Once Every", "s", 3600),
+                                       ("per_watch", "Watching", "XP each Points payout", 10000),
+                                       ("per_game", "Playing a Game", "XP", 10000),
+                                       ("per_reward", "Plugin Thank-Yous", "XP", 10000)):
+            box_ = _number(chat_levels.defaults()[key], 0, most)
+            box_.valueChanged.connect(self._settings_changed)
+            box.addLayout(_column(words, box_, unit=unit))
+            self.level_rates[key] = box_
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+
+        frame, box = section(tt("Level Steps"), 12)
+        self.level_base = _number(100, 10, 100000)
+        self.level_base.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Level 1 Needs", self.level_base, unit="XP"))
+        self.level_growth = _number(50, 0, 100000)
+        self.level_growth.valueChanged.connect(self._settings_changed)
+        box.addLayout(_column("Each Level After Needs", self.level_growth, unit="XP more"))
+        self.level_curve = QLabel()
+        self.level_curve.setWordWrap(True)
+        self.level_curve.setStyleSheet(QUIET)
+        box.addWidget(self.level_curve)
+        bang = QLabel("!")
+        bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
+        self.level_word = _line("level", 160)
+        self.level_word.setMaxLength(30)
+        self.level_word.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("Check Level", bang, self.level_word))
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+
+        frame, box = section(tt("Titles"), 12)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        head.addWidget(_unit(tr("At level")), 0)
+        head.addStretch(1)
+        self.add_title = _tile_button("add", "green", tr("Add a title"), tr("Add a title"))
+        self.add_title.clicked.connect(lambda: self._add_title_row({"level": 0, "title": ""}, focus=True))
+        head.addWidget(self.add_title)
+        box.addLayout(head)
+        inner = QWidget()
+        self.title_rows = QVBoxLayout(inner)
+        self.title_rows.setContentsMargins(0, 0, 0, 0)
+        self.title_rows.setSpacing(6)
+        self.title_rows.addStretch(1)
+        self.titles_box = _scroller(inner)
+        box.addWidget(self.titles_box, 1)
+        self.titles_replies = _switch_row(box, "Titles in Replies", "The bot names viewers with their title")
+        self.titles_replies.toggled.connect(self._settings_changed)
+        row.addWidget(frame, 1)
+        return page
+
+    def _levels_place(self, place: str, words: str, chat_levels) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tr("Levels on {place}", place=tr(words)), 12)
+        on = _switch_row(box, "On Here", "Viewers here earn XP and level up")
+        on.toggled.connect(self._settings_changed)
+        announce = _switch_row(box, "Say Level-Ups", "The bot says so in this chat when someone levels up")
+        announce.toggled.connect(self._settings_changed)
+        text = _line(chat_levels.LEVEL_TEXT)
+        text.setMaxLength(300)
+        text.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("Level-Up Words", text, fill=True))
+        title_text = _line(chat_levels.TITLE_TEXT)
+        title_text.setMaxLength(300)
+        title_text.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("New Title Words", title_text, fill=True))
+        fills = QLabel(tr("Fill-ins: {user}, {name}, {level}, and {title} in New Title Words."))
+        fills.setWordWrap(True)
+        fills.setStyleSheet(QUIET)
+        box.addWidget(fills)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+        frame, box = section(tt("Reward"), 12)
+        vip = None
+        if place in chat_levels.VIP_PLACES:
+            vip = _number(0, 0, chat_levels.MAX_LEVEL)
+            vip.setSpecialValueText(tr("Never"))
+            vip.valueChanged.connect(self._settings_changed)
+            box.addLayout(_column("VIP at Level", vip))
+            why = tr("Reaching this level makes the viewer a VIP of your channel, once, so VIP is earned. "
+                     "Never until you pick a level.")
+        else:
+            why = {"kick": tr("On Kick the title is the reward: Kick's API can't give VIP or OG."),
+                   "youtube": tr("On YouTube the title is the reward: YouTube has no VIP.")}[place]
+        note = QLabel(why)
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(note)
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        self.level_places[place] = SimpleNamespace(on=on, announce=announce, text=text, title_text=title_text,
+                                                   vip=vip)
+        return page
+
+    def _add_title_row(self, item: dict, focus: bool = False) -> None:
+        from sprigcast import chat_levels
+
+        if self.title_rows.count() - 1 >= chat_levels.MOST_TITLES:
+            self._say(tr("{n} titles at most.", n=chat_levels.MOST_TITLES), warn=True)
+            return
+        line = QWidget()
+        line.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(line)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        level = _number(item.get("level") or 1, 1, chat_levels.MAX_LEVEL)
+        level.valueChanged.connect(self._settings_changed)
+        title = _line(tr("Title"))
+        title.setMaxLength(chat_levels.TITLE_LEN)
+        title.setText(item.get("title", ""))
+        title.setCursorPosition(0)
+        title.editingFinished.connect(self._settings_changed)
+        remove = _tile_button("trash", "red", tr("Remove this title"), tr("Remove"))
+        remove.clicked.connect(lambda: (line.hide(), line.deleteLater(), self.title_rows.removeWidget(line),
+                                        self._settings_changed()))
+        lay.addWidget(level)
+        lay.addWidget(title, 1)
+        lay.addWidget(remove)
+        line.level, line.title = level, title
+        self.title_rows.insertWidget(self.title_rows.count() - 1, line)
+        if focus:
+            title.setFocus()
+
+    def _title_lines(self) -> list:
+        lines = []
+        for i in range(self.title_rows.count()):
+            widget = self.title_rows.itemAt(i).widget()
+            if widget is not None and hasattr(widget, "title") and not widget.isHidden():
+                lines.append(widget)
+        return lines
+
+    def _fill_levels(self) -> None:
+        from sprigcast import chat_levels
+
+        levels = chat_levels.clean(self.data.get("levels"))
+        self.levels_on.setChecked(levels["enabled"])
+        for key, box_ in self.level_rates.items():
+            box_.setValue(levels[key])
+        self.level_base.setValue(levels["base"])
+        self.level_growth.setValue(levels["growth"])
+        self.level_word.setText(levels["level_word"])
+        self.titles_replies.setChecked(levels["titles_in_replies"])
+        for line in self._title_lines():
+            self.title_rows.removeWidget(line)
+            line.deleteLater()
+        for item in levels["titles"]:
+            self._add_title_row(item)
+        for place, parts in self.level_places.items():
+            mine = levels["platforms"][place]
+            parts.on.setChecked(mine["enabled"])
+            parts.announce.setChecked(mine["announce"])
+            parts.text.setText(mine["text"])
+            parts.title_text.setText(mine["title_text"])
+            for edit in (parts.text, parts.title_text):
+                edit.setCursorPosition(0)
+            if parts.vip is not None:
+                parts.vip.setValue(mine.get("vip_level", 0))
+        self._show_curve()
+
+    def _show_curve(self) -> None:
+        from sprigcast import chat_levels
+
+        setting = {"base": self.level_base.value(), "growth": self.level_growth.value()}
+        steps = ", ".join(tr("level {n}: {xp} XP", n=n, xp=f"{chat_levels.need(n, setting):,}") for n in (2, 5, 10))
+        self.level_curve.setText(tr("Total to reach {steps}.", steps=steps))
+
+    def _levels_values(self) -> dict:
+        old = self.data.get("levels") or {}
+        self._show_curve()
+        return {**old, "enabled": self.levels_on.isChecked(),
+                **{key: box_.value() for key, box_ in self.level_rates.items()},
+                "base": self.level_base.value(), "growth": self.level_growth.value(),
+                "level_word": self.level_word.text().strip().lstrip("!") or (old.get("level_word") or "level"),
+                "titles_in_replies": self.titles_replies.isChecked(),
+                "titles": [{"level": line.level.value(), "title": line.title.text().strip()}
+                           for line in self._title_lines() if line.title.text().strip()],
+                "platforms": {place: {"enabled": parts.on.isChecked(), "announce": parts.announce.isChecked(),
+                                      "text": parts.text.text().strip(), "title_text": parts.title_text.text().strip(),
+                                      **({"vip_level": parts.vip.value()} if parts.vip is not None else {})}
+                              for place, parts in self.level_places.items()}}
+
     def _games_page(self) -> QWidget:
         """(user 2026-12-17) points games in chat: roulette, slots, coin flip, duels and pots (chat_games)."""
         from sprigcast import chat_games
@@ -1932,7 +2186,8 @@ class ChatBotWindow(CardDialog):
             self.fill_stats()
             self._timed_due = True  # (Dew, build 19) the timed rows are made when Timed Actions shows
             for key, filler in (("account", self._fill_account), ("timed", self._fill_timed_settings),
-                                ("points", self._fill_points), ("games", self._fill_games)):
+                                ("points", self._fill_points), ("games", self._fill_games),
+                                ("levels", self._fill_levels)):
                 if key in self._made:  # a page not opened yet is filled when it's made
                     filler()
             if "timed" in self._made and PAGES[self.pages.currentIndex()][0] == "timed":
@@ -2682,6 +2937,8 @@ class ChatBotWindow(CardDialog):
                      "on": {g: s.isChecked() for g, s in self.game_switches.items()},
                      "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
                                for g, e in self.game_words.items()}}
+        if "levels" in made:
+            extra["levels"] = self._levels_values()
         if self._keep({**self.data, "timed": timed, "points": points, "games": games, **extra}):
             self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
             self._name_points()
