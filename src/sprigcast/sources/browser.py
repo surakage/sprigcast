@@ -168,6 +168,17 @@ _PAGE_NOTES = (DESKTOP_SOUND, "Video can't play: page uses H.264 (MP4)",
                "Video can't play: format not supported", "Page helper keeps stopping")
 
 
+def _opened(settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings a page opens with. A Phone leaf on a call from anywhere shows the guest link's host page
+    (app/phone_away.py; its key is never in the saved settings)."""
+    out = dict(settings)
+    if out.get("phone") and out.get("away"):
+        from sprigcast.app import phone_away
+
+        out["url"] = phone_away.leaf_url(out)
+    return out
+
+
 def _phone_server():
     """The Phone leaves' server, if one runs (never started here)."""
     from sprigcast.app import phone_camera
@@ -265,7 +276,7 @@ class BrowserSource(Source):
         self.status = "ok"
         if not self._open:
             self.first_picture = False
-        _host.open(self.id, dict(self.settings))
+        _host.open(self.id, _opened(self.settings))
         self._open = True
 
     def stop(self) -> None:

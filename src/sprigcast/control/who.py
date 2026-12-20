@@ -15,16 +15,28 @@ log = logging.getLogger("sprigcast.control")
 SOUND_KEYS = ("audio_to_mixer", "mute", "muted", "volume_db", "balance", "mono", "monitor", "sync_ms", "delay_ms",
               "device", "apps", "pids", "blooms", "group", "tracks", "vod")
 _asking: list[str] = []
+_peer: list[str] = []
 
 
 @contextmanager
-def asking(name: str) -> Iterator[None]:
-    """Requests handled inside come from this app."""
+def asking(name: str, peer: str = "") -> Iterator[None]:
+    """Requests handled inside come from this app; peer: its address ("" when not known, as for the web door)."""
     _asking.append(name)
+    _peer.append(peer)
     try:
         yield
     finally:
         _asking.pop()
+        _peer.pop()
+
+
+def asker_home() -> bool:
+    """The app being answered now is on this PC or the home network (an unknown address counts as not)."""
+    if not _peer or not _peer[-1]:
+        return False
+    from sprigcast.app.phone_server import is_home
+
+    return is_home(_peer[-1])
 
 
 def asker(otherwise: str = "") -> str:

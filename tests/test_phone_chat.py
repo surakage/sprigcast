@@ -351,7 +351,8 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
 
     assert out == {"cameras": [{"source": "Phone Cam", "sourceId": "phone-1", "name": "Phone Cam", "kind": "camera", "url": "",
                                 "code": "abc123", "fingerprint": "", "live": False, "state": "", "paired": False,
-                                "streamCaps": stream_caps(), "battery": None, "onAir": False}], "pcId": srv.pc_id(), "usb": False}
+                                "streamCaps": stream_caps(), "battery": None, "onAir": False,
+                                "away": {"on": False, "room": "", "state": "off"}}], "pcId": srv.pc_id(), "usb": False}
     assert re.fullmatch(r"[0-9a-f]{16}", out["pcId"])  # (no certificate before the page first runs: no fingerprint)
     got = api.run("phone.cameraKey", {"source": "Phone Cam"})
     assert got["key"] and got["url"] == "" and got["pcId"] == out["pcId"]  # no page running here: no address yet

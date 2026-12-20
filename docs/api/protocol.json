@@ -1113,6 +1113,26 @@
       }
     },
     {
+      "name": "phone.away",
+      "group": "phone",
+      "about": "Camera From Anywhere's state changed for a Phone Camera leaf: off, connecting, watching (ready for the phone), in use (the leaf shows the call), no internet, taken over (another SprigCast with this phone's key) or pair again.",
+      "fields": [
+        "code",
+        "on",
+        "room",
+        "state"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "on": "boolean",
+        "room": "string",
+        "state": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
       "name": "phone.health",
       "group": "phone",
       "about": "How far behind this PC is taking a phone's stream, about once a second while behind, then once with 0: the phone eases its bitrate off (it needn't poll /health). soundBehindMs: how much later its sound arrives than its picture of the same moment (null: not known); also sent while that is 200 ms or more either way.",
@@ -1651,6 +1671,7 @@
     "phone.update",
     "phone.tally",
     "phone.thumb",
+    "phone.away",
     "stream.marker",
     "events.chat",
     "actions.chat",
@@ -6459,6 +6480,44 @@
       ]
     },
     {
+      "name": "phone.away",
+      "group": "phone",
+      "about": "Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the guest link when it's away from home. Answered only on this PC and the home network. on true answers the secret both sides make the room's names from (the same one while the switch stays on); on false forgets it and ends the room.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "on",
+          "required": true,
+          "about": "true to switch it on, false to switch it off",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the switch is on"
+        },
+        {
+          "name": "secret",
+          "type": "string",
+          "about": "on: 32 bytes, base64url without padding; room = first 16 letters of b64u(HMAC-SHA256(secret, \"room\")), pass = b64u(HMAC(secret, \"pass\"))"
+        },
+        {
+          "name": "room",
+          "type": "string",
+          "about": "on: the guest link room the phone joins as its guest"
+        }
+      ]
+    },
+    {
       "name": "phone.cameraKey",
       "group": "phone",
       "about": "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The leaf's Forget phones still cuts it off.",
@@ -6507,7 +6566,7 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording), away (Phone Camera leaves: {on, room, state} of Camera From Anywhere, state as event phone.away)}"
         },
         {
           "name": "pcId",
