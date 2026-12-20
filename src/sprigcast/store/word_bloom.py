@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 5, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -102,13 +102,36 @@ _STATE: dict[str, Any] = {"held": False, "seen": None, "version": -1, "mixed": 0
 
 
 def _blocked() -> set[str]:
-    """The streamer's own blocked chat words never come up as a row or a bloom word."""
+    """The streamer's own blocked chat words and Auto Mod's blocked words never come up as a row, a bloom word
+    or a bonus word (Maple, the 24/7 stream: a guess of one was deleted by Auto Mod)."""
+    out: set[str] = set()
     try:
         from sprigcast.chat import word_filter
 
-        return {w.rstrip("*") for w in word_filter.load()[0] if w.rstrip("*").isalpha()}
+        out |= {w.rstrip("*").lower() for w in word_filter.load()[0] if w.rstrip("*").isalpha()}
     except Exception:  # noqa: BLE001 (no settings yet)
-        return set()
+        pass
+    try:
+        from sprigcast.chat import automod
+
+        out |= {str(w).strip().lower() for w in automod.one().get().get("words") or [] if str(w).strip().isalpha()}
+    except Exception:  # noqa: BLE001 (Auto Mod never set up)
+        pass
+    return out
+
+
+def is_guess(text: str) -> bool:
+    """A chat line that's a guess in the level on now (Auto Mod doesn't count those as the same message again:
+    a viewer waiting after a find types their next word more than once)."""
+    return GAME.state == "playing" and not _STATE["held"] and bool(word_bloom.guess_of(text))
+
+
+try:
+    from sprigcast.chat import automod as _automod
+
+    _automod.GAME_GUESSES.append(is_guess)
+except Exception:  # noqa: BLE001 (an older SprigCast: Auto Mod has no list of games)
+    log.debug("word bloom: Auto Mod not told of guesses", exc_info=True)
 
 
 def _places(settings: dict[str, Any]) -> tuple[str, ...]:
@@ -332,6 +355,8 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
         name = message.user or "Someone"
+        if _STATE["held"] and not message.text.startswith("!"):
+            continue  # paused: a guess waits for the game
         if message.text.startswith("!"):
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
             continue
@@ -354,8 +379,13 @@ def _playing_allowed(settings: dict[str, Any]) -> bool:
 
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the window thread: start or wait, chat's guesses, the clock, the next level."""
+    if _STATE["held"]:  # paused: the level, its finds and its clock wait (commands still work)
+        GAME.wait(now)
+        read_chat(settings, now)
+        return
     if not _playing_allowed(settings):
         if GAME.state != "stopped":
+            _keep_scores()
             GAME.stop()
         return
     if GAME.state == "stopped":
@@ -414,13 +444,27 @@ def start_over(settings: dict[str, Any], now: float) -> None:
     _start(now, settings, 1)
 
 
+def _keep_scores() -> None:
+    """The level on now is going away unfinished (the stream ended): what was found in it still counts."""
+    level = GAME.level
+    if level is not None and GAME.state == "playing" and level.scores:
+        BOOK.add_round(list(level.scores.values()), level.number, time.time())
+        BOOK.save()
+
+
 def pause(settings: dict[str, Any], now: float) -> None:
+    """The game waits where it is: the level, what's found and the time left are kept until Carry On."""
+    if not _STATE["held"]:
+        GAME._ticked = now  # the time up to now has passed; from here it doesn't
     _STATE["held"] = True
-    GAME.stop()
+    GAME.changed()
 
 
 def resume(settings: dict[str, Any], now: float) -> None:
+    if _STATE["held"]:
+        GAME.wait(now)
     _STATE["held"] = False
+    GAME.changed()
     if GAME.state == "stopped" and _playing_allowed(settings):
         _start(now, settings, BOOK.level)
 
@@ -925,7 +969,8 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
         paused = v.get("state") == "paused"
         text(QRectF(panel.x(), panel.y() + 110, panel.width(), 70), "Paused" if paused else "Word Bloom", 52, gold,
              Qt.AlignmentFlag.AlignCenter)
-        after = f"Level {v.get('number', 1)} is next" if paused else \
+        after = (f"Level {v.get('level') or v.get('number', 1)} carries on soon" if v.get("rows") is not None
+                 else f"Level {v.get('number', 1)} is next") if paused else \
             f"Level {v.get('number', 1)} starts when you go live"
         text(QRectF(panel.x(), panel.y() + 200, panel.width(), 50), after, 30, text_color, Qt.AlignmentFlag.AlignCenter)
         return

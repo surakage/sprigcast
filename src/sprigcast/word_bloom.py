@@ -54,6 +54,15 @@ WORD_MARKS = (25, 50, 100, 250, 500, 1000, 2500, 5000, 10000)  # words found eve
 BEST_WORTH_SAYING = 10  # a new best round is said from this many Leaves
 LATE_SHARE = 0.75  # the second hidden petal opens this far in (time, or words found)
 
+# Words that never come up as a row, a bloom word or a bonus word, and so are never asked of chat: the ones a
+# platform's own filters (or a channel's Auto Mod) would delete or strike a viewer for typing.
+NEVER = frozenset("""abortion anuses behead beheaded beheads bondage booty buggers chink chinked chinking chinks cripple
+crippled cripples crotch crotches enema enemas feces fetishes fondle fondled fondles fondling gassed gayer gayest genital
+genitals genocide groin groins groped harlot harlots heroins homicide hornier horniest junkie junkies lesbian lesbians
+lynch lynched lynches lynching massacre midget midgets molested molests nuder nudest opium oriental pussies pussiest
+queered queerer queerest queering raping rapists retarded slaved slavery sodomy sperms spunk strangle suicidal suicides
+testes testicle urinate urinated urinates virgin virgins vomited vomiting vomits""".split())
+
 _LOCK = threading.Lock()
 _WORDS: tuple[frozenset[str], frozenset[str]] | None = None
 
@@ -72,7 +81,7 @@ def words() -> tuple[frozenset[str], frozenset[str]]:
             for line in text.split("\n"):
                 if line == "#":
                     into = rest
-                elif line:
+                elif line and line not in NEVER:
                     into.add(line)
             _WORDS = (frozenset(easy), frozenset(easy | rest))
         return _WORDS
@@ -294,6 +303,18 @@ class Game:
         self.active_at = 0.0  # the last guess (or the level's start)
         self.idle = False  # chat is quiet: the clock waits
         self._ticked = 0.0
+
+    def wait(self, now: float) -> None:
+        """Paused: time doesn't pass for the game (the level on, its finds and its clock are all kept)."""
+        passed, self._ticked = max(0.0, now - self._ticked), now
+        self.active_at += passed
+        if self.level is not None and self.state == "playing":
+            self.level.started += passed
+            if self.level.ends is not None:
+                self.level.ends += passed
+            self.waits = {k: at + passed for k, at in self.waits.items()}
+        if self.next_at is not None:
+            self.next_at += passed
 
     def cue(self, name: str) -> None:
         count = self.cues[-1][0] + 1 if self.cues else 1

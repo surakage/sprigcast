@@ -249,11 +249,19 @@ def test_controls_next_restart_start_over_pause(plugin):
     assert plugin.GAME.level.number == number and not plugin.GAME.level.found
     plugin.start_over(settings, 7.0)
     assert plugin.GAME.level.number == 1
+    level = plugin.GAME.level
+    word = level.rows[0]
+    plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 7.5, settings)
+    left = wb.seconds_left(level, 8.0)
     plugin.pause(settings, 8.0)
     plugin.tick(settings, 9.0)
-    assert plugin.GAME.state == "stopped" and plugin._answer()["state"] == "paused"
-    plugin.resume(settings, 10.0)
-    assert plugin.GAME.state == "playing"
+    plugin.tick(settings, 500.0)
+    assert plugin._answer()["state"] == "paused" and plugin.view(500.0)["state"] == "paused"
+    assert plugin.GAME.level is level and word in level.found  # the level and its finds are kept
+    assert not plugin.is_guess(level.rows[1])
+    plugin.resume(settings, 600.0)
+    assert plugin.GAME.state == "playing" and plugin.GAME.level is level
+    assert wb.seconds_left(level, 600.0) == left and plugin.is_guess(level.rows[1])  # and so is the time left
 
 
 def test_next_level_by_hand_when_restart_is_off(plugin):
@@ -595,3 +603,45 @@ def test_a_ready_made_look_paints_its_own_colours(plugin):
     night = plugin.paint(plugin.sample_view(), {**settings, "theme": "night"}, 0.5)
     assert own.size() == night.size() and own != night
     assert set(plugin.THEMES) == {k for k, _ in plugin.WordBloomSource.choices["theme"]} - {"own"}
+
+
+def test_a_stream_that_ends_mid_level_keeps_what_was_found(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    plugin.GAME.guess(level.rows[0], "twitch:1", "Fern", "twitch", 1.0, settings)
+    monkeypatch.setattr(plugin, "output_since", lambda what: None)
+    plugin.tick(settings, 2.0)
+    assert plugin.GAME.state == "stopped" and plugin.BOOK.rows["twitch:1"]["words"] == 1
+
+
+def test_risky_words_are_never_asked_of_chat(plugin, monkeypatch):
+    easy, every = wb.words()
+    assert not (wb.NEVER & every) and len(every) > 24_000
+    from sprigcast.chat import automod
+
+    assert not {w for w in automod.BLOCKED_WORDS if w.isalpha()} & every
+    fake = SimpleNamespace(get=lambda: {"words": ["Flower", "two words", "lower"]})
+    monkeypatch.setattr(automod, "one", lambda: fake)
+    monkeypatch.undo()  # (the fixture's own stand-in for _blocked goes too)
+    monkeypatch.setattr(automod, "one", lambda: fake)
+    blocked = plugin._blocked()
+    assert {"flower", "lower"} <= blocked and "two words" not in blocked
+
+
+def test_auto_mod_does_not_call_a_guess_the_same_message_again(plugin, tmp_path):
+    from sprigcast.chat import automod
+
+    assert plugin.is_guess in automod.GAME_GUESSES
+    mod = automod.AutoMod(tmp_path / "automod.json")
+    mod.apply({"on": True, "rules": {"repeat": True}, "repeat_count": 3}, save=False)
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    word = plugin.GAME.level.rows[0]
+    said = [mod.rules_for(word, "twitch", (), "fern", remember=True) for _ in range(5)]
+    assert all("repeat" not in rules for rules in said)
+    chatter = [mod.rules_for("first first first", "twitch", (), "fern", remember=True) for _ in range(3)]
+    assert "repeat" in chatter[-1]  # anything that isn't a guess is still counted
+    plugin.GAME.stop()
+    again = [mod.rules_for(word, "twitch", (), "moss", remember=True) for _ in range(3)]
+    assert "repeat" in again[-1]  # and so is the same word when no level is on
