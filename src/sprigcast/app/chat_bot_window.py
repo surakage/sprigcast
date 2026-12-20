@@ -52,6 +52,11 @@ PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
 IGNORE_PLACES = (("", "All"), *PLACES)
+# (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
+TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
+            ("points", "games", "levels", "leaders", "unfollows"))
+TAB_OFFSET = 28
+BOX_ROW_H = 34  # a number box's row (the Titles list)
 LEVEL_TABS = (("shared", "Shared"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity: its logo is offered
 # always, and only takes a click while Tools → TikFinity sends TikTok chat (tiktok_ready). Points stay PLACES.
@@ -608,6 +613,20 @@ def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLa
     return col
 
 
+def _form(rows) -> QGridLayout:
+    """(user 2026-12-20 "tidy up the settings") short settings as one line each: the name, its box, its unit."""
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(8)
+    grid.setVerticalSpacing(8)
+    for r, (label, box, unit) in enumerate(rows):
+        grid.addWidget(field_label(label), r, 0)
+        grid.addWidget(box, r, 1)
+        if unit:
+            grid.addWidget(_unit(unit), r, 2)
+    grid.setColumnStretch(3, 1)
+    return grid
+
+
 class PlaceChips(QWidget):
     """Twitch, Kick, YouTube and TikTok as logo tiles, each on (its colour tile) or off (the same tile in grey).
     (user 2026-12-17 "please go over everything that uses platform icons and fix them") one size and one on / off
@@ -814,6 +833,27 @@ def _list_head(*columns, gap: int | None = None) -> QHBoxLayout:
     return row
 
 
+class _SnugStack(QStackedWidget):
+    """A stack as tall as the page it shows, not its tallest page (user 2026-12-20 "tidy up the settings")."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        page = self.currentWidget()
+        return page.sizeHint() if page is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        page = self.currentWidget()
+        return page.minimumSizeHint() if page is not None else super().minimumSizeHint()
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return False  # QStackedLayout's height for a width is its tallest page's, which is what this stack avoids
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        page = self.currentWidget()  # the shown page's wrapped words may need more height at this width
+        if page is not None and page.hasHeightForWidth() and page.heightForWidth(self.width()) > self.height():
+            self.setMinimumHeight(page.heightForWidth(self.width()))
+
+
 def _scroller(inner: QWidget) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
@@ -854,8 +894,10 @@ class ChatBotWindow(CardDialog):
         self._filling = False
 
         self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
-        # (2026-12-17: ten tabs with Games; 0.7: eleven with Levels) the tabs sit as close as the cards' width needs,
-        # measured at the lit tab's bolder weight, so the row never runs past the window on any screen
+        # (user 2026-12-20 "have this in two lines offset so it does not clip or get too long") the tabs sit on two
+        # rows by what they're for: the bot itself on top, the viewers' side under it, set in a little. One button
+        # group across both rows (show_page/idClicked by PAGES index); each row measured at the lit tab's bolder
+        # weight so it never runs past the window on any screen
         from PySide6.QtGui import QFont, QFontMetrics
 
         from sprigcast.app.segmented import LIT_WEIGHT
@@ -863,23 +905,42 @@ class ChatBotWindow(CardDialog):
         font = QFont(self.tabs.group.buttons()[0].font())
         font.setWeight(LIT_WEIGHT)
         sizes = QFontMetrics(font)
-        texts = [sizes.horizontalAdvance(chip.text()) + 4 for chip in self.tabs.group.buttons()]
-        room = self.list_w + self.edit_w + 16 - 2 * 4 - 2  # the row's own margins and edge
-        side = max(4, min(14, (room - sum(texts)) // (4 * len(texts))))
-        tab_pad = f"5px {side}px"
-        self.tabs.setStyleSheet(
-            f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: {tab_pad};"
-            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
-            f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}" + theme.pick_checked("#segmented QPushButton"))
-        self.tabs.layout().setContentsMargins(4, 4, 4, 4)
-        self.tabs.layout().setSpacing(0)
-        for chip, text in zip(self.tabs.group.buttons(), texts):
-            chip.setMinimumHeight(30)
-            chip.setMinimumWidth(text + 2 * side + 2)  # room for its bold text at this padding
-        # (2026-12-17: ten tabs with Games) the tabs get their own line under the title on every screen: beside the
-        # title they made the window wider than its cards
-        self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
+        keys = [key for key, _words in PAGES]
+        rows = [[keys.index(key) for key in group if key in keys] for group in TAB_ROWS]
+        texts = {i: sizes.horizontalAdvance(chip.text()) + 4 for i, chip in enumerate(self.tabs.group.buttons())}
+        room = self.list_w + self.edit_w + 16 - TAB_OFFSET - 2 * 4 - 2  # the offset, the row's margins and edge
+        side = max(4, min(14, min((room - sum(texts[i] for i in row)) // (2 * len(row)) - 1 for row in rows)))
+        look = (f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+                f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px {side}px;"
+                f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
+                f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}"
+                + theme.pick_checked("#segmented QPushButton"))
+        self.tab_rows = QWidget()
+        self.tab_rows.setStyleSheet("background: transparent;")
+        stack = QVBoxLayout(self.tab_rows)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(6)
+        for n, row in enumerate(rows):
+            strip = QWidget()
+            strip.setObjectName("segmented")
+            strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            strip.setStyleSheet(look)
+            line = QHBoxLayout(strip)
+            line.setContentsMargins(4, 4, 4, 4)
+            line.setSpacing(0)
+            for i in row:
+                chip = self.tabs.group.button(i)
+                chip.setMinimumHeight(30)
+                chip.setMinimumWidth(texts[i] + 2 * side + 2)  # room for its bold text at this padding
+                line.addWidget(chip)
+            holder = QHBoxLayout()
+            holder.setContentsMargins(TAB_OFFSET * n, 0, 0, 0)
+            holder.addWidget(strip, 0)
+            holder.addStretch(1)
+            stack.addLayout(holder)
+        self.tabs.setParent(self.tab_rows)
+        self.tabs.hide()  # its buttons live in the two rows now; it keeps the group
+        self.body.insertWidget(1, self.tab_rows, 0)
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
@@ -1445,7 +1506,7 @@ class ChatBotWindow(CardDialog):
         four.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
         self.wait_one = _number(5, 0, 3600)
         self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
-        four.addLayout(_column("Each Viewer Waits", self.wait_one, unit="sec"))
+        four.addLayout(_column("Viewer Waits", self.wait_one, unit="sec"))
         box.addLayout(four)
         # (user 2026-12-13) what it does besides its reply: the platform's shout-out, a clip, a marker, one
         # timeout or ban on every place
@@ -1469,7 +1530,7 @@ class ChatBotWindow(CardDialog):
         five.addLayout(_column("Works In", self.works_in, fill=True), 3)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
-        five.addLayout(_column("Its Action Waits", self.action_wait, unit="sec"))
+        five.addLayout(_column("Action Waits", self.action_wait, unit="sec"))
         self.action_for = combo(7)
         for value, words in WHO:
             self.action_for.addItem(tr(words), value)
@@ -1703,14 +1764,19 @@ class ChatBotWindow(CardDialog):
         top.addWidget(self.level_tabs, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addStretch(1)
         col.addLayout(top)
-        self.level_stack = QStackedWidget()
+        self.level_stack = _SnugStack()
         self.level_stack.setStyleSheet("QStackedWidget { background: transparent; }")
         self.level_stack.addWidget(self._levels_shared())
         self.level_places: dict[str, SimpleNamespace] = {}
         for place, words in LEVEL_TABS[1:]:  # in the tabs' own order
             self.level_stack.addWidget(self._levels_place(place, words, chat_levels))
         self.level_tabs.group.idClicked.connect(self.level_stack.setCurrentIndex)
-        col.addWidget(self.level_stack, 1)
+        self.level_stack.currentChanged.connect(lambda _i: (self.level_stack.setMinimumHeight(0),
+                                                            self.level_stack.updateGeometry()))
+        # (user 2026-12-20 "tidy up the settings") the cards hug what they hold instead of running to the window's foot
+        self.level_stack.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        col.addWidget(self.level_stack, 0)
+        col.addStretch(1)
         return page
 
     def _levels_shared(self) -> QWidget:
@@ -1718,42 +1784,67 @@ class ChatBotWindow(CardDialog):
 
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        outer.addLayout(row)
+        outer.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
         frame, box = section(tt("XP Rates"), 12)
         self.level_rates: dict[str, object] = {}
+        rates = []
         for key, words, unit, most in (("per_message", "Per Message", "XP", 1000),
-                                       ("message_gap_s", "At Most Once Every", "s", 3600),
-                                       ("per_watch", "Watching", "XP each Points payout", 10000),
-                                       ("per_game", "Playing a Game", "XP", 10000),
-                                       ("per_reward", "Plugin Thank-Yous", "XP", 10000)):
+                                       ("message_gap_s", "Once Every", "s", 3600),
+                                       ("per_watch", "Watching", "XP", 10000),
+                                       ("per_game", "Each Game", "XP", 10000),
+                                       ("per_reward", "Thank-Yous", "XP", 10000)):
             box_ = _number(chat_levels.defaults()[key], 0, most)
             box_.valueChanged.connect(self._settings_changed)
-            box.addLayout(_column(words, box_, unit=unit))
+            rates.append((words, box_, unit))
             self.level_rates[key] = box_
+        box.addLayout(_form(rates))
+        rule = QLabel(tr("A viewer's messages earn XP once per gap, so spamming earns nothing. Watching pays "
+                         "with each Points payout. Thank-Yous come from plugins like First Five and Roll Call."))
+        rule.setWordWrap(True)
+        rule.setStyleSheet(QUIET)
+        rule.setMinimumWidth(1)  # wraps to its card; never widens it
+        box.addWidget(rule)
         box.addStretch(1)
-        row.addWidget(frame, 1)
+        row.addWidget(frame, 2)
 
         frame, box = section(tt("Level Steps"), 12)
         self.level_base = _number(100, 10, 100000)
         self.level_base.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Level 1 Needs", self.level_base, unit="XP"))
         self.level_growth = _number(50, 0, 100000)
         self.level_growth.valueChanged.connect(self._settings_changed)
-        box.addLayout(_column("Each Level After Needs", self.level_growth, unit="XP more"))
+        self.level_word = _line("level", 120)
+        self.level_word.setMaxLength(30)
+        self.level_word.textChanged.connect(self._settings_changed)
+        word = QWidget()
+        word.setStyleSheet("background: transparent;")
+        word_row = QHBoxLayout(word)
+        word_row.setContentsMargins(0, 0, 0, 0)
+        word_row.setSpacing(4)
+        bang = QLabel("!")
+        bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
+        word_row.addWidget(bang)
+        word_row.addWidget(self.level_word)
+        box.addLayout(_form((("Level 1", self.level_base, "XP"), ("Each Next", self.level_growth, "XP more"))))
         self.level_curve = QLabel()
         self.level_curve.setWordWrap(True)
         self.level_curve.setStyleSheet(QUIET)
+        self.level_curve.setMinimumWidth(1)
         box.addWidget(self.level_curve)
-        bang = QLabel("!")
-        bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
-        self.level_word = _line("level", 160)
-        self.level_word.setMaxLength(30)
-        self.level_word.textChanged.connect(self._settings_changed)
-        box.addLayout(_column("Check Level", bang, self.level_word))
+        word_line = QHBoxLayout()
+        word_line.setSpacing(8)
+        word_line.addWidget(field_label("Check Level"))
+        word_line.addWidget(word)
+        word_line.addStretch(1)
+        box.addSpacing(4)
+        box.addLayout(word_line)
         box.addStretch(1)
-        row.addWidget(frame, 1)
+        row.addWidget(frame, 2)
 
         frame, box = section(tt("Titles"), 12)
         head = QHBoxLayout()
@@ -1770,16 +1861,24 @@ class ChatBotWindow(CardDialog):
         self.title_rows.setSpacing(6)
         self.title_rows.addStretch(1)
         self.titles_box = _scroller(inner)
-        box.addWidget(self.titles_box, 1)
+        self.titles_box.setFixedHeight(6 * (BOX_ROW_H + 6))  # six titles in view, more scroll
+        # its rows never wider than the card: a level box, a title that holds "Ancient Sloth", the trash tile
+        self.titles_box.setMinimumWidth(64 + 8 + 120 + 8 + 28 + 14)
+        box.addWidget(self.titles_box, 0)
         self.titles_replies = _switch_row(box, "Titles in Replies", "The bot names viewers with their title")
         self.titles_replies.toggled.connect(self._settings_changed)
-        row.addWidget(frame, 1)
+        box.addStretch(1)
+        row.addWidget(frame, 3)
         return page
 
     def _levels_place(self, place: str, words: str, chat_levels) -> QWidget:
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        outer.addLayout(row)
+        outer.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
         frame, box = section(tr("Levels on {place}", place=tr(words)), 12)
@@ -1835,9 +1934,11 @@ class ChatBotWindow(CardDialog):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
         level = _number(item.get("level") or 1, 1, chat_levels.MAX_LEVEL)
+        level.setFixedWidth(64)
         level.valueChanged.connect(self._settings_changed)
         title = _line(tr("Title"))
         title.setMaxLength(chat_levels.TITLE_LEN)
+        title.setMinimumWidth(120)  # "Ancient Sloth" whole on a 1024-wide screen
         title.setText(item.get("title", ""))
         title.setCursorPosition(0)
         title.editingFinished.connect(self._settings_changed)

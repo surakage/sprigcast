@@ -5445,5 +5445,7 @@
   "Thank-Yous": "Agradecimientos",
   "The bot thanks viewers for follows, subs, gifts, raids and cheers. Leave a line empty to skip that one.": "El bot agradece a los espectadores los follows, suscripciones, regalos, raids y cheers. Deja una línea vacía para saltarla.",
   "{user} is their name, {amount} how many, {what} what they gave": "{user} es su nombre, {amount} cuántos, {what} lo que dieron",
-  "Gift Subs": "Suscripciones regaladas"
+  "Gift Subs": "Suscripciones regaladas",
+  "Viewer Waits": "Espera por espectador",
+  "Action Waits": "Su acción espera"
 }
