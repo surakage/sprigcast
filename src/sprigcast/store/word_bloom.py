@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 11, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 12, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -76,6 +76,8 @@ THEMES = {"cherry": ("Cherry Blossom", "#f5c6d6", "#8fd16a", "#151c19e8", "#f2f7
           "meadow": ("Spring Meadow", "#fdfdf6", "#7fcf8a", "#12201ae8", "#f2f7f3")}
 MUSIC_PICKS = [("rotate", "Rotate All"), *((str(i), t[0]) for i, t in enumerate(word_bloom_sound.TRACKS))]
 MUSIC_FADE_S = 1.5  # the lofi loop fades in and out over about this long
+MISSED = "#c8a0d6"  # a word nobody found, shown when time runs out (not green: that is a find)
+REVEAL_S, REVEAL_FILL_S = 5.0, 1.6  # time's up: the missed words fill in over this long and show before the result
 WOBBLE_S, BURST_S = 0.6, 1.5  # a near miss shakes the flower this long; a passed level's stars fly in this long
 TIPS_SHARE = 0.25  # in the last quarter of a level, each word still hidden shows its first letter
 MODS = {"moderator", "broadcaster", "owner"}
@@ -370,18 +372,43 @@ def _maybe_tip(key: str, now: float, settings: dict[str, Any]) -> None:
     GAME.changed()
 
 
+def _found(found: dict, key: str, settings: dict[str, Any]) -> str:
+    """A find: its Leaves go to the viewer; the words chat hears about it."""
+    _reward(key, found["name"], found["leaves"] + found["streak"], settings)
+    extra = ", golden word" if found["golden"] else ", bonus word" if found["bonus"] else \
+        ", the bloom word" if found["bloom"] else ""
+    extra += ", last seconds x2" if found["rush"] else ""
+    extra += f", on a roll +{found['streak']}" if found["streak"] else ""
+    return f"{found['name']} found {found['word'].upper()} +{found['leaves']}{extra}"
+
+
+def _say_finds(finds: list[str], settings: dict[str, Any]) -> None:
+    if finds and settings.get("say_finds", True):  # who found what and what it gave, one line for the moment's finds
+        more = len(finds) - FINDS_A_LINE
+        _say("✓ " + " · ".join(finds[:FINDS_A_LINE]) + (f" · and {more} more" if more > 0 else ""), settings)
+
+
 def read_chat(settings: dict[str, Any], now: float) -> None:
     version = FEED.version
     if version == _STATE["version"]:
+        if GAME.queued and not _STATE["held"]:  # no new chat, but a viewer's wait may be over
+            finds = [_found(found, key, settings) for key, found in GAME.due(now, settings)]
+            if finds:
+                _keep_level(now)
+            _say_finds(finds, settings)
         return
     _STATE["version"], lines = FEED.snapshot()
     if _STATE["seen"] is None:  # what chat said before the game was added isn't a guess now
         _STATE["seen"] = max((line.at for line in lines), default=0.0)
+        _STATE["seen_same"] = [line for line in lines if line.at == _STATE["seen"]]
         return
-    newest = _STATE["seen"]
+    seen, same = _STATE["seen"], _STATE.get("seen_same") or []
+    newest = seen
     finds: list[str] = []
     for line in lines:
-        if line.at <= _STATE["seen"]:
+        # lines that arrive in the same instant share a time (a coarse clock, a burst of answers): one read may
+        # catch only some of them, so the rest are told apart by the line itself, not dropped as already read
+        if line.at < seen or (line.at == seen and any(line is old for old in same)):
             continue
         newest = max(newest, line.at)
         message = line.message
@@ -396,20 +423,16 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
             continue
         found = GAME.guess(word_bloom.guess_of(message.text), key, name, message.platform, now, settings)
-        if not found:
-            _maybe_tip(key, now, settings)
         if found:
-            _reward(key, name, found["leaves"] + found["streak"], settings)
-            _keep_level(now)
-            extra = ", golden word" if found["golden"] else ", bonus word" if found["bonus"] else \
-                ", the bloom word" if found["bloom"] else ""
-            extra += ", last seconds x2" if found["rush"] else ""
-            extra += f", on a roll +{found['streak']}" if found["streak"] else ""
-            finds.append(f"{name} found {found['word'].upper()} +{found['leaves']}{extra}")
-    if finds and settings.get("say_finds", True):  # who found what and what it gave, one line for the moment's finds
-        more = len(finds) - FINDS_A_LINE
-        _say("✓ " + " · ".join(finds[:FINDS_A_LINE]) + (f" · and {more} more" if more > 0 else ""), settings)
-    _STATE["seen"] = newest
+            finds.append(_found(found, key, settings))
+        else:
+            _maybe_tip(key, now, settings)
+    for key, found in GAME.due(now, settings):  # typed while waiting after a find: counted now, in order
+        finds.append(_found(found, key, settings))
+    if finds:
+        _keep_level(now)
+    _say_finds(finds, settings)
+    _STATE["seen"], _STATE["seen_same"] = newest, [line for line in lines if line.at == newest]
 
 
 def _playing_allowed(settings: dict[str, Any]) -> bool:
@@ -651,7 +674,7 @@ def view(now: float) -> dict[str, Any]:
         out.update(level=level.number, letters=level.shown_letters(), hidden=level.hidden,
                    rows=[(w, (level.found.get(w) or {}).get("name", ""), (level.found.get(w) or {}).get("platform", ""),
                           w in level.found, len(w) == len(level.root), w == level.golden,
-                          (level.found.get(w) or {}).get("leaves", level.worth(w))) for w in level.rows],
+                          (level.found.get(w) or {}).get("leaves", level.worth(w)), False) for w in level.rows],
                    rush=GAME.state == "playing" and bool(_STATE.get("rush", True)) and level.rush(now),
                    earned=level.earned(), total=level.total(), goal=level.goal(), found=len(level.found),
                    left=word_bloom.clock(word_bloom.seconds_left(level, now)),
@@ -669,6 +692,19 @@ def view(now: float) -> dict[str, Any]:
                            if GAME.state == "playing" and 0 <= now - GAME.wobble_at < WOBBLE_S else None),
                    top=[(r["name"], r["leaves"], r.get("platform", ""), bool(r.get("roll")))
                         for r in level.ranked()[:3]])
+    reveal_s = 0.0
+    if GAME.result is not None and GAME.state in ("between", "waiting") and level is not None:
+        # time ran out: the words nobody found fill in, a row at a time, and show before the result comes up
+        missed = [i for i, row in enumerate(out["rows"]) if not row[3]]
+        out["letters"], out["hidden"] = list(level.letters), -1  # the level is over: no petal stays a bud
+        if missed:
+            since = now - GAME.ended_at
+            reveal_s = REVEAL_S if GAME.next_at is None else min(REVEAL_S, max(0.0, (GAME.next_at - GAME.ended_at) / 2))
+            shown = len(missed) if since >= REVEAL_FILL_S else max(1, math.ceil(len(missed) * max(0.0, since) / REVEAL_FILL_S))
+            for i in missed[:shown]:
+                out["rows"][i] = (*out["rows"][i][:7], True)
+            if 0 <= since < reveal_s:
+                out["reveal"] = shown
     if GAME.result is not None and GAME.state in ("between", "waiting"):
         result = GAME.result
         out["over"], out["ended"] = bool(result.get("over")), bool(result.get("ended"))
@@ -680,8 +716,8 @@ def view(now: float) -> dict[str, Any]:
                          "over": bool(result.get("over")), "ended": bool(result.get("ended")),
                          "pass_bonus": int(result.get("pass_bonus") or 0),
                          "bonus": int(result.get("bonus") or 0),
-                         "burst": (int((now - GAME.ended_at) / FRESH_STEP_S)
-                                   if 0 <= now - GAME.ended_at < BURST_S else None)}
+                         "burst": (int((now - GAME.ended_at - reveal_s) / FRESH_STEP_S)
+                                   if 0 <= now - GAME.ended_at - reveal_s < BURST_S else None)}
     return out
 
 
@@ -859,7 +895,15 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         text(QRectF(48, H - 84, bottom_room, 50), bottom, fitted(bottom, 28, bottom_room), QColor(text_color.red(),
              text_color.green(), text_color.blue(), 220), weight=QFont.Weight.DemiBold)
 
-    if v.get("result") is not None or v.get("state") in ("paused", "stopped", "ended"):
+    if v.get("reveal") is not None:  # time's up: the missed words show on the board before the result covers it
+        note = QRectF(48, H - 88, 700, 56)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(MISSED))  # solid: it takes the bottom line's place
+        p.drawRoundedRect(note, 18, 18)
+        words = "Time's up! Here's what was left to find"
+        text(note, words, fitted(words, 28, note.width() - 40), QColor("#1d1420"), Qt.AlignmentFlag.AlignCenter,
+             weight=QFont.Weight.Black)
+    elif v.get("result") is not None or v.get("state") in ("paused", "stopped", "ended"):
         p.fillPath(card, QColor(8, 12, 10, 150))  # the board steps back behind the panel
         _paint_result(p, v, text, fitted, accent, gold, text_color)
     p.end()
@@ -904,6 +948,7 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
         for i, (word, name, place, found, bloom, *more) in enumerate(group):
             golden = bool(more[0]) if more else False
             leaves = int(more[1]) if len(more) > 1 else len(word) * (2 if bloom else 1)
+            missed = bool(more[2]) if len(more) > 2 else False  # nobody found it: shown when time ran out
             shiny = bloom or golden
             y = area.y() + i * (size + 10)
             step = fresh.get(word)
@@ -914,11 +959,18 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                     grow = size * (pop - 1) / 2
                     box = box.adjusted(-grow, -grow, grow, grow)
                 edge = gold if shiny or step is not None else (accent if found else QColor(255, 255, 255, 30))
+                if missed:
+                    edge = QColor(MISSED)
                 p.setPen(QPen(edge, 3.5 if step is not None else 2.5))
                 if found:
                     fill = QLinearGradient(box.topLeft(), box.bottomLeft())
                     fill.setColorAt(0.0, QColor("#b8862a") if shiny else QColor("#3d8a4b"))
                     fill.setColorAt(1.0, QColor("#8a6118") if shiny else QColor("#2a5f34"))
+                    p.setBrush(fill)
+                elif missed:
+                    fill = QLinearGradient(box.topLeft(), box.bottomLeft())
+                    fill.setColorAt(0.0, QColor("#5b3f63"))
+                    fill.setColorAt(1.0, QColor("#3c2a44"))
                     p.setBrush(fill)
                 elif golden:  # the golden word glows before it's found
                     fill = QLinearGradient(box.topLeft(), box.bottomLeft())
@@ -934,6 +986,9 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                     p.drawRoundedRect(QRectF(box.x() + 4, box.y() + 4, box.width() - 8, box.height() * 0.3), size * 0.12,
                                       size * 0.12)
                     text(box, letter.upper(), size * 0.6 * pop, QColor("#f2f7f3"), Qt.AlignmentFlag.AlignCenter,
+                         weight=QFont.Weight.Black)
+                elif missed:
+                    text(box, letter.upper(), size * 0.6, QColor("#ecd9f2"), Qt.AlignmentFlag.AlignCenter,
                          weight=QFont.Weight.Black)
                 elif tips and j == 0:
                     text(box, letter.upper(), size * 0.55, QColor(text_color.red(), text_color.green(), text_color.blue(), 120),
@@ -959,6 +1014,8 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
                         p.setBrush(rise)
                         p.drawEllipse(QPointF(after - 4 + reach * math.cos(turn), y + size / 2 + reach * math.sin(turn)),
                                       max(1.0, 5 - step * 0.8), max(1.0, 5 - step * 0.8))
+            elif missed:
+                text(QRectF(after + 4, y, 90, size), "missed", min(18, size * 0.4), QColor(MISSED))
             elif shiny:  # what the word is worth (harder words give more), the golden and bloom words starred
                 text(QRectF(after + 4, y, 90, size), f"★ +{leaves}", min(22, size * 0.45), gold)
             else:
