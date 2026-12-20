@@ -5,6 +5,10 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 "Tested" means tried on a real Windows PC. Everything else passed the automated tests but still needs a try.
 
+## Beta 0.7 (not released yet)
+
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds.
+
 ## Beta 0.6.1 (2026-12-20)
 
 A small fix on top of Beta 0.6, which went to testers first.

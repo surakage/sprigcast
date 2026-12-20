@@ -391,3 +391,71 @@ def test_the_canvas_sample_draws_walkers_true_to_size(cw, monkeypatch):
     assert not any(alpha)
     strip = cw.ChatWalkersSource.sample({})  # the pop-up's Preview keeps its close-up
     assert strip.height() < cw.H / 2
+
+
+def test_house_walkers_fill_the_hill_and_make_room_for_viewers(cw):
+    crowd = cw.Crowd()
+    on = settings(cw, most_walkers=5, house_walkers=4)
+    rnd = random.Random(2)
+    crowd.keep_house(4, 0.0, on, rnd)
+    house = [w for w in crowd.walkers.values() if w.key.startswith(cw.HOUSE)]
+    assert len(house) == 4 and all(w.name.endswith("(house)") for w in house)
+    assert not cw.PICKS.rows  # nobody's pick
+    crowd.keep_house(4, 3600.0, on, rnd)
+    crowd.tidy(on, 3600.0)
+    assert len(crowd.walkers) == 4  # they never go quiet
+    for i in range(3):
+        cw.heard(crowd, f"twitch:{i}", f"Viewer{i}", "hi", 3601.0, on, rnd)
+        crowd.keep_house(4, 3601.0, on, rnd)
+    assert len(crowd.walkers) == 5 and sum(k.startswith("twitch:") for k in crowd.walkers) == 3  # viewers first
+    crowd.keep_house(0, 3602.0, on, rnd)
+    assert not any(k.startswith(cw.HOUSE) for k in crowd.walkers)
+
+
+def test_the_garden_opens_a_royale_and_house_walkers_battle_it_out_alone(cw, arena):
+    walker_arena, bank = arena
+    crowd = cw.Crowd()
+    on = settings(cw, house_walkers=4, house_royale=True, house_royale_min=10, house_royale_max=20, royale_join_s=20)
+    rnd = random.Random(5)
+    crowd.keep_house(4, 0.0, on, rnd)
+    assert crowd.house_royale(on, 0.0, False, rnd) == "off"  # only while live
+    assert crowd.house_royale(on, 0.0, True, rnd) == "set" and 600 <= crowd.royale_at <= 1200
+    assert crowd.house_royale(on, 599.0, True, rnd) == "waiting"
+    now = crowd.royale_at
+    assert crowd.house_royale(on, now, True, rnd) == "open" and "!join" in cw.said[-1] and crowd.royale_at > now
+    cw.settle_arena(crowd, on, now + 5, rnd)
+    assert cw.arena(now + 5)["fighters"] == []  # they wait for viewers until the join time is up
+    now += 20
+    cw.settle_arena(crowd, on, now, rnd)
+    assert "house walkers battle it out" in cw.said[-1] and len(cw.arena(now)["fighters"]) == 4
+    while cw.arena(now)["phase"] != "done":
+        now += walker_arena.FIGHT_S
+        cw.settle_arena(crowd, on, now, rnd)
+    winner = cw.arena(now)["winner"]
+    assert winner.startswith(cw.HOUSE) and not bank.points.get(winner) and "Leaves" not in cw.said[-1]
+    assert "(house) is the last walker standing" in cw.said[-1]
+
+
+def test_a_viewer_who_joins_a_garden_royale_fights_the_house_and_can_win_the_bonus(cw, arena):
+    walker_arena, bank = arena
+    bank.points["twitch:1"] = 10
+    on = settings(cw, house_walkers=3, royale_join_s=20)
+    for seed in range(40):
+        walker_arena.ARENA.reset()
+        crowd = cw.Crowd()
+        rnd = random.Random(seed)
+        crowd.keep_house(3, 0.0, on, rnd)
+        cw.heard(crowd, "twitch:1", "Fern", "hi", 0.0, on, rnd)
+        assert walker_arena.open_royale(walker_arena.ARENA, 0, 1.0, on, cw.said.append, house=True) == "open"
+        assert cw.heard(crowd, "twitch:1", "Fern", "!join", 2.0, on, rnd) == "joined"
+        now = 21.0
+        cw.settle_arena(crowd, on, now, rnd)
+        assert "The house walkers join in. 4 walkers" in cw.said[-1]
+        while cw.arena(now)["phase"] != "done":
+            now += walker_arena.FIGHT_S
+            cw.settle_arena(crowd, on, now, rnd)
+        if cw.arena(now)["winner"] == "twitch:1":
+            assert bank.points["twitch:1"] == 10 + walker_arena.BONUS_DEFAULT
+            return
+        assert bank.points["twitch:1"] == 10  # lost to the house: nothing taken
+    raise AssertionError("the viewer never won")

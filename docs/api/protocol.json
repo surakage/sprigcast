@@ -8801,6 +8801,41 @@
       "plugin": "Chat Walkers"
     },
     {
+      "name": "walkers.house",
+      "group": "walker",
+      "about": "Keep this many house walkers on the hill (the garden's own, marked \"(house)\"; 0 for none), until SprigCast closes. The House Walkers setting is the saved one.",
+      "fields": [
+        {
+          "name": "count",
+          "required": true,
+          "about": "how many (0 to 30)",
+          "type": "integer",
+          "min": 0,
+          "max": 30
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.royale",
+      "group": "walker",
+      "about": "Open a Battle Royale now. House walkers join when the join time is up, so it runs even if no viewer joins.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": false,
+          "about": "points to get in (default 0)",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
       "name": "walkers.test",
       "group": "walker",
       "about": "Made-up walkers come in (even off air), to see how it looks.",

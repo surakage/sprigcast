@@ -57,6 +57,10 @@ These three are off until you turn them on.
 - **First-time hello:** a viewer's very first line in your chat gets one hello, such as "Welcome to the stream, {user}!". Each viewer gets it once ever for each account you're signed in with, and only while you're live.
 - **Thank-yous:** follows, subs, resubs, gifts, raids and cheers each get a thank-you line with words you choose. Leave a kind empty to skip it. You can use {user}, {amount} (gifts, months, raiders) and {what} (a cheer's bits, Kicks or Super Chat). During a burst of follows, it thanks once every few seconds instead of for every one.
 
+## Raffles
+
+Add the ready-made **!join** and **!raffle** commands. A moderator types `!raffle open`, and the bot announces "A raffle is open! Type !join to enter." Until then, `!join` does nothing. `!raffle` draws a winner from everyone who joined on any platform and closes the raffle again. Since `!join` only works during a raffle, it's left out of `!commands` and the Twitch extension's command list.
+
 ## Points games
 
 With **Points** on, the **Games** tab lets viewers play with their points in chat. Turn on **Games On**, then each game you want:
@@ -69,7 +73,7 @@ With **Points** on, the **Games** tab lets viewers play with their points in cha
 
 A bet can be a number, `all`, `half` or a percent like `25%`, between your Smallest and Biggest Bet. Each viewer can play once per Wait Between Plays, and with Only While Live on the games open only while you stream. Points move only when a game ends, so nobody loses more than they still have.
 
-Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**.
+Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**. Chat Walkers can also keep **House Walkers on the Hill**: the garden's own walkers, each marked "(house)", so a quiet stream still looks alive; a viewer's walker takes a house walker's place when the hill is full. With **Battle Royale on Its Own** on, a royale opens by itself at a random moment between the two times you set, while you're live. Viewers type `!join` as usual; when the join time is up the house walkers step in, and if nobody joined they battle it out alone. A house walker never gets or takes points; a viewer who wins gets the Win Bonus.
 
 ## Word Bloom
 

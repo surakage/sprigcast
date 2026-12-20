@@ -107,6 +107,25 @@ _SYSTEM_WORDS = {
     "mac": re.compile(r"\bmacOS\b|\bMac (Keychain|\(Apple chip\)|\(Intel\))|\.dmg\b|\*\*Mac[^*]*:\*\*|\bFinder\b"),
     "linux": re.compile(r"\.tar\.gz\b|\*\*Linux:\*\*|\bLinux key store\b"),
 }
+# (Lichen, v0.6.1 on Ubuntu) a line or item that opens with the system's name and a colon, bold or not: "- Mac: ...",
+# "**Windows:** ...", "Mac cameras and mics: ...", "Linux: ..."
+_SYSTEM_LEADS = {
+    name: re.compile(rf"^\s*(?:(?:[-*+]|\d+\.)\s+)?(?:\*\*)?(?:{words})\b[^:*\n]{{0,30}}:")
+    for name, words in (("windows", "Windows"), ("mac", "Mac|macOS"), ("linux", "Linux"))
+}
+_LEAD_NAMES = {"windows": re.compile(r"\bWindows\b"), "mac": re.compile(r"\b(Mac|macOS)\b"),
+               "linux": re.compile(r"\bLinux\b")}
+
+
+def _for_another(text: str, system: str) -> bool:
+    """Opens with another system's name and a colon, and that lead doesn't name this one too ("Mac and Linux:")."""
+    for name, lead in _SYSTEM_LEADS.items():
+        found = lead.match(text) if name != system else None
+        if found and not _LEAD_NAMES[system].search(found.group(0)):
+            return True
+    return False
+
+
 _ITEM = re.compile(r"^(?P<lead>\s*)(?:[-*+]|\d+\.)\s")
 
 
@@ -125,7 +144,8 @@ def for_this_system(markdown: str, system: str | None = None) -> str:
     while i < len(lines):
         found = _ITEM.match(lines[i])
         if not found:
-            out.append(lines[i])
+            if not _for_another(lines[i], system):  # a plain "Mac: ..." line off a Mac
+                out.append(lines[i])
             i += 1
             continue
         lead, j = len(found.group("lead")), i + 1
@@ -133,7 +153,9 @@ def for_this_system(markdown: str, system: str | None = None) -> str:
                 and len(lines[j]) - len(lines[j].lstrip()) > lead:
             j += 1  # the item's wrapped lines
         item = " ".join(line.strip() for line in lines[i:j])
-        if not (any(w.search(item) for w in others) and not mine.search(item)):
+        if _for_another(item, system):
+            pass  # opens with another system's name: about that one only
+        elif not (any(w.search(item) for w in others) and not mine.search(item)):
             out.extend(lines[i:j])
         i = j
     return "\n".join(out)
