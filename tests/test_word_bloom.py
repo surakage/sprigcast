@@ -607,14 +607,50 @@ def test_a_ready_made_look_paints_its_own_colours(plugin):
     assert set(plugin.THEMES) == {k for k, _ in plugin.WordBloomSource.choices["theme"]} - {"own"}
 
 
-def test_a_stream_that_ends_mid_level_keeps_what_was_found(plugin, monkeypatch):
+def test_a_level_carries_on_after_the_stream_or_sprigcast_stops(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    word = level.rows[0]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(word, at=30.0)])
+    plugin.read_chat(settings, 30.0)
+    kept = plugin.BOOK.kept
+    assert kept and word in kept["found"] and kept["left"] == 150.0  # kept as each word is found
+    monkeypatch.setattr(plugin, "output_since", lambda what: None)
+    plugin.tick(settings, 40.0)
+    assert plugin.GAME.state == "stopped" and plugin.BOOK.kept["left"] == 140.0 and not plugin.BOOK.rows
+    # SprigCast closed and opened: a new game reads the board's file
+    import json
+
+    monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(9)))
+    plugin.BOOK.kept = json.loads(json.dumps(plugin.BOOK.kept))
+    monkeypatch.setattr(plugin, "output_since", lambda what: 1.0)
+    plugin.tick(settings, 5000.0)
+    back = plugin.GAME.level
+    assert back.root == level.root and back.letters == level.letters and back.rows == level.rows
+    assert word in back.found and back.hiddens == level.hiddens and back.golden == level.golden
+    assert wb.seconds_left(back, 5000.0) == 140 and "twitch:1" in back.scores
+    assert "carries on" in plugin.GAME.lines[-1][1] and plugin.BOOK.kept is None
+    plugin.next_level(settings, 5001.0)
+    assert plugin.BOOK.rows["twitch:1"]["words"] == 1  # counted once, when the level ends
+
+
+def test_a_kept_level_not_carried_on_still_counts(plugin, monkeypatch):
     settings = dict(plugin.WordBloomSource.defaults)
     plugin.tick(settings, 0.0)
     level = plugin.GAME.level
     plugin.GAME.guess(level.rows[0], "twitch:1", "Fern", "twitch", 1.0, settings)
     monkeypatch.setattr(plugin, "output_since", lambda what: None)
     plugin.tick(settings, 2.0)
-    assert plugin.GAME.state == "stopped" and plugin.BOOK.rows["twitch:1"]["words"] == 1
+    monkeypatch.setattr(plugin, "output_since", lambda what: 1.0)
+    plugin.start_over(settings, 3.0)
+    assert plugin.GAME.level.root != level.root or plugin.GAME.level.found == {}
+    assert plugin.BOOK.rows["twitch:1"]["words"] == 1 and plugin.BOOK.kept is None
+    assert wb.Level.from_kept({"number": 1, "root": "flower", "letters": list("flowre"), "rows": ["flow"]}, 0.0) is None
+    assert wb.Level.from_kept(level.kept(5.0), 9.0, blocked={level.rows[1]}) is None
 
 
 def test_risky_words_are_never_asked_of_chat(plugin, monkeypatch):

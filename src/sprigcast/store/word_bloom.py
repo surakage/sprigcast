@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 7, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 8, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -174,14 +174,37 @@ def _say_level(level: word_bloom.Level, settings: dict[str, Any]) -> None:
                          hidden=_hidden_words(level)), settings)
 
 
-def _start(now: float, settings: dict[str, Any], number: int | None = None) -> None:
-    level = GAME.start(now, settings, number, _blocked())
-    if level is None:
-        log.info("word bloom: no words to play with")
-        return
+def _start(now: float, settings: dict[str, Any], number: int | None = None, fresh: bool = False) -> None:
+    """A level starts: the one kept from before the game stopped (the stream ended, SprigCast closed) carries on
+    as it was when it's the level due and not `fresh`; else a new one, the kept one's finds going to the boards."""
+    kept, BOOK.kept = BOOK.kept, None
+    blocked = _blocked()
+    level = None
+    if kept and not fresh and int(kept.get("number") or 0) == (number if number is not None else GAME.number):
+        level = word_bloom.Level.from_kept(kept, now, blocked)
+    if level is not None:
+        GAME.deck = BOOK.deck
+        GAME.carry_on(level, now, settings)
+    else:
+        if kept and GAME.level is None and kept.get("scores"):  # never carried on: what was found still counts
+            try:
+                BOOK.add_round(list(kept["scores"].values()), int(kept.get("number") or 1), time.time())
+            except (AttributeError, KeyError, TypeError, ValueError):
+                log.debug("word bloom: the kept level's finds weren't counted", exc_info=True)
+        level = GAME.start(now, settings, number, blocked)
+        if level is None:
+            log.info("word bloom: no words to play with")
+            return
     BOOK.level = GAME.number
     BOOK.save()
     _say_level(level, settings)
+
+
+def _keep_level(now: float) -> None:
+    """The level on now into the board's file (after each find, and as the game stops), so it carries on later."""
+    level = GAME.level
+    BOOK.kept = level.kept(now) if level is not None and GAME.state == "playing" else None
+    BOOK.save()
 
 
 def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
@@ -192,6 +215,7 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
             if row.get("boss"):
                 _reward(row["key"], row["name"], int(row["boss"]), settings)
     marks = BOOK.add_round(result["scores"], result["number"], time.time())
+    BOOK.kept = None
     BOOK.level = GAME.number
     BOOK.save()
     _send_global(result, settings)
@@ -365,6 +389,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             _maybe_tip(key, now, settings)
         if found:
             _reward(key, name, found["leaves"] + found["streak"], settings)
+            _keep_level(now)
             if settings.get("say_finds", False):
                 extra = " (golden word)" if found["golden"] else " (bonus word)" if found["bonus"] else ""
                 extra += f" (on a roll +{found['streak']})" if found["streak"] else ""
@@ -385,7 +410,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
         return
     if not _playing_allowed(settings):
         if GAME.state != "stopped":
-            _keep_scores()
+            _keep_level(now)  # the stream ended: this level carries on when it's live again
             GAME.stop()
         return
     if GAME.state == "stopped":
@@ -437,19 +462,11 @@ def restart_level(settings: dict[str, Any], now: float) -> None:
     number = level.number if level is not None and GAME.state == "playing" else GAME.number
     if level is not None and GAME.state == "playing" and level.scores:
         BOOK.add_round(list(level.scores.values()), level.number, time.time())
-    _start(now, settings, number)
+    _start(now, settings, number, fresh=True)
 
 
 def start_over(settings: dict[str, Any], now: float) -> None:
-    _start(now, settings, 1)
-
-
-def _keep_scores() -> None:
-    """The level on now is going away unfinished (the stream ended): what was found in it still counts."""
-    level = GAME.level
-    if level is not None and GAME.state == "playing" and level.scores:
-        BOOK.add_round(list(level.scores.values()), level.number, time.time())
-        BOOK.save()
+    _start(now, settings, 1, fresh=True)
 
 
 def pause(settings: dict[str, Any], now: float) -> None:

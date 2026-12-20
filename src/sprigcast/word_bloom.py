@@ -195,6 +195,36 @@ class Level:
         self.ends: float | None = None  # None: no time limit
         self.scores: dict[str, dict] = {}  # this round: key -> {"name", "leaves", "words"}
 
+    def kept(self, now: float) -> dict:
+        """The level as plain values (the board's file): it comes back as it was after the stream, or SprigCast,
+        stops and starts."""
+        return {"number": self.number, "root": self.root, "letters": list(self.letters), "rows": list(self.rows),
+                "hiddens": list(self.hiddens), "golden": self.golden, "boss": self.boss,
+                "found": {w: {**row, "at": -99.0} for w, row in self.found.items()}, "bonus": dict(self.bonus),
+                "scores": {k: dict(row) for k, row in self.scores.items()}, "more_time": self.more_time,
+                "played": max(0.0, now - self.started),
+                "left": None if self.ends is None else max(0.0, self.ends - now)}
+
+    @classmethod
+    def from_kept(cls, data: dict, now: float, blocked: set[str] = frozenset()) -> "Level | None":
+        """A kept level back, or None when it can't be played now (damaged, or a word of it is blocked since)."""
+        try:
+            root, letters, rows = str(data["root"]), [str(c) for c in data["letters"]], [str(w) for w in data["rows"]]
+            if sorted(letters) != sorted(root) or root not in rows or any(w in blocked for w in rows):
+                return None
+            level = cls(int(data["number"]), root, letters, rows, [int(i) for i in data.get("hiddens") or []])
+            level.golden = str(data.get("golden") or "") if data.get("golden") in rows else ""
+            level.boss, level.blocked = bool(data.get("boss")), frozenset(blocked)
+            level.found = {w: dict(row) for w, row in (data.get("found") or {}).items() if w in rows}
+            level.bonus = {str(w): str(n) for w, n in (data.get("bonus") or {}).items()}
+            level.scores = {str(k): dict(row) for k, row in (data.get("scores") or {}).items()}
+            level.more_time = int(data.get("more_time") or 0)
+            level.started = now - float(data.get("played") or 0.0)
+            level.ends = None if data.get("left") is None else now + float(data["left"])
+            return level
+        except (KeyError, TypeError, ValueError):
+            return None
+
     @property
     def hidden(self) -> int:
         """The next petal to open (index in letters), -1 once all are open."""
@@ -348,6 +378,22 @@ class Game:
         self.lines = []
         self.note("level", f"{'Boss level' if boss else 'Level'} {level.number}: {len(level.rows)} words to find")
         self.cue("boss" if boss else "level")
+        return level
+
+    def carry_on(self, level: Level, now: float, settings: dict[str, Any]) -> Level:
+        """A kept level is the one on again (Level.from_kept): its letters, finds and time left as they were. With
+        the level timer since turned off (or on), the clock follows the setting."""
+        seconds = int(settings.get("level_s", LEVEL_S_DEFAULT) or 0)
+        if seconds <= 0:
+            level.ends = None
+        elif level.ends is None:
+            level.ends = now + seconds * (BOSS_TIME if level.boss else 1)
+        self.number = level.number
+        self.level, self.state, self.next_at, self.waits = level, "playing", None, {}
+        self.active_at, self.idle, self._ticked = now, False, now
+        self.lines = []
+        self.note("level", f"Level {level.number} carries on: {len(level.rows) - len(level.found)} words to find")
+        self.cue("level")
         return level
 
     def stop(self) -> None:
@@ -547,12 +593,14 @@ class Book:
         self.winners: list[dict] = list(data.get("winners") or [])[-24:]
         self.level = int(data.get("level") or 1)  # where the game was (it carries on from here next time)
         self.deck: dict = dict(data.get("deck") or {})  # {"<letters>": [seed, next]}: no bloom word repeats early
+        self.kept: dict | None = data.get("kept") or None  # the level on when the game last stopped (Level.kept)
 
     def save(self) -> None:
         if self._save is not None and self.path is not None:
             self._save(self.path, {"month": self.month, "rows": self.rows, "best": self.best,
                                    "winners": self.winners[-24:], "level": self.level,
-                                   "deck": self.deck})
+                                   "deck": self.deck,
+                                   **({"kept": self.kept} if self.kept else {})})
 
     def turn_month(self, month: str, monthly: bool = True) -> dict | None:
         if not self.month:
