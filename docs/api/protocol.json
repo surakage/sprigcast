@@ -8796,6 +8796,15 @@
       "plugin": "Chat Walkers"
     },
     {
+      "name": "wordbloom.end",
+      "group": "wordbloom",
+      "about": "Word Bloom: end the game now (its finds count); nothing starts until Start.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
       "name": "wordbloom.get",
       "group": "wordbloom",
       "about": "Word Bloom: the level on now, this month's board and the best rounds.",
@@ -8844,6 +8853,15 @@
       "name": "wordbloom.shuffle",
       "group": "wordbloom",
       "about": "Word Bloom: shuffle the petals.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.start",
+      "group": "wordbloom",
+      "about": "Word Bloom: start a game (a new one from level 1 after one ended; a paused one carries on).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

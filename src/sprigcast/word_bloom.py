@@ -479,9 +479,13 @@ class Game:
         return {"word": word, "leaves": BONUS_LEAVES, "name": name, "bloom": False, "opened": False, "tie": False,
                 "golden": False, "rush": False, "streak": 0, "bonus": True}
 
-    def end_level(self, now: float, settings: dict[str, Any]) -> dict:
+    def end_level(self, now: float, settings: dict[str, Any], ended: bool = False) -> dict:
+        """The level on ends now. Passed (the goal reached, or every word found): the next level is due. Not passed:
+        the game is over and the next one starts at level 1 (When a Level Isn't Passed: Game Over), or the same
+        level comes again with new letters ("again"). `ended`: the streamer ended the game (its finds count)."""
         level = self.level
         stars = level.stars() if level else 0
+        over = ended or (stars == 0 and str(settings.get("when_failed") or "over") != "again")
         doubled = bool(level and level.boss and stars > 0)
         if doubled:  # chat beat the boss level: everyone's Leaves again
             for row in level.scores.values():
@@ -495,10 +499,12 @@ class Game:
                        "top": top, "root": level.root if level else "",
                        "letters": "".join(level.letters) if level else "", "scores": list(level.scores.values()) if level else [],
                        "boss": bool(level and level.boss), "doubled": doubled,
-                       "bonus": len(level.bonus) if level else 0}
-        if stars > 0:
+                       "bonus": len(level.bonus) if level else 0, "over": over, "ended": ended}
+        if over:
+            self.number = 1  # a new game starts from the beginning
+        elif stars > 0:
             self.number = after(self.number, stars if settings.get("stars_skip", True) else 1)
-        if settings.get("auto_restart", True):
+        if settings.get("auto_restart", True) and not ended:
             self.state = "between"
             self.next_at = now + max(3, int(settings.get("next_s", NEXT_S_DEFAULT) or NEXT_S_DEFAULT))
         else:
@@ -528,9 +534,8 @@ class Game:
             if len(level.found) == len(level.rows):
                 return self.end_level(now, settings)
             if level.ends is not None and now >= level.ends:
-                if level.stars() == 0 and settings.get("stay_until_passed", True):
-                    # not done: the game doesn't move on. The same board and its finds stay, the clock starts again
-                    # (user 2026-12-19: "if its not done it should not move on to the next")
+                if level.stars() == 0 and str(settings.get("when_failed") or "over") == "stay":
+                    # More Time: the same board and its finds stay and the clock starts again, until it's passed
                     again = max(30.0, level.ends - level.started)
                     level.started, level.ends = now, now + again
                     level.more_time += 1

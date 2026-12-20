@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 8, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 9, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -223,6 +223,12 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
         _say(milestone_words(marks), settings)
     if settings.get("say_levels", True):
         stars = result["stars"]
+        if result.get("over"):
+            top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
+            how = "The game was ended" if result.get("ended") else "Game over"
+            _say(f"Word Bloom: {how} at level {result['number']} ({result['found']} of {result['rows']} found, the "
+                 f"bloom word was {result['root'].upper()}).{' Top: ' + top + '.' if top else ''}", settings)
+            return
         said = (f"passed with {stars} star{'s' if stars != 1 else ''}"
                 + (" (boss level: everyone's Leaves doubled)" if result.get("doubled") else "") if stars else
                 f"ran out of time ({result['found']} of {result['rows']} found)")
@@ -333,9 +339,9 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
         _say(f"@{name} you're {'off' if sub == 'hide' else 'back on'} the global Word Bloom board.", settings,
              (platform,))
         return sub
-    if boss and sub in ("next", "skip", "again", "restart", "start", "stop"):
+    if boss and sub in ("next", "skip", "again", "restart", "start", "end", "stop", "pause", "resume"):
         {"next": next_level, "skip": next_level, "again": restart_level, "restart": restart_level,
-         "start": resume, "stop": pause}[sub](settings, now)
+         "start": start_game, "end": end_game, "stop": end_game, "pause": pause, "resume": resume}[sub](settings, now)
         return sub
     if level is not None and GAME.state == "playing":
         found = len(level.found)
@@ -404,7 +410,7 @@ def _playing_allowed(settings: dict[str, Any]) -> bool:
 
 def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the window thread: start or wait, chat's guesses, the clock, the next level."""
-    if _STATE["held"]:  # paused: the level, its finds and its clock wait (commands still work)
+    if _STATE["held"] or _STATE.get("ended"):  # paused, or ended by hand: nothing moves (commands still work)
         GAME.wait(now)
         read_chat(settings, now)
         return
@@ -469,6 +475,34 @@ def start_over(settings: dict[str, Any], now: float) -> None:
     _start(now, settings, 1, fresh=True)
 
 
+def start_game(settings: dict[str, Any], now: float) -> None:
+    """Start: a new game from level 1 after one ended (by hand or game over); a paused one carries on; one
+    waiting for the streamer gets its next level. A game already playing is left alone."""
+    was_ended = bool(_STATE.get("ended"))
+    _STATE["ended"] = False
+    if _STATE["held"]:
+        resume(settings, now)
+    elif GAME.state != "playing":
+        if GAME.state == "stopped" and not was_ended and not _playing_allowed(settings):
+            return  # Only While Live, and not live: it starts when the stream does
+        over = was_ended or bool((GAME.result or {}).get("over"))
+        _start(now, settings, 1 if over else None, fresh=over)
+
+
+def end_game(settings: dict[str, Any], now: float) -> None:
+    """End: the game is over now (what was found counts) and nothing starts again until Start."""
+    if GAME.state == "playing":
+        _finish(GAME.end_level(now, settings, ended=True), settings, now)
+    else:
+        GAME.number, GAME.state, GAME.next_at = 1, ("waiting" if GAME.result else "stopped"), None
+        if GAME.result:
+            GAME.result = {**GAME.result, "over": True, "ended": True}
+        BOOK.level = 1
+        BOOK.save()
+    _STATE["held"], _STATE["ended"] = False, True
+    GAME.changed()
+
+
 def pause(settings: dict[str, Any], now: float) -> None:
     """The game waits where it is: the level, what's found and the time left are kept until Carry On."""
     if not _STATE["held"]:
@@ -499,9 +533,21 @@ def _need(api) -> dict[str, Any]:
     return settings
 
 
+def _state_word() -> str:
+    """"paused", "ended" (by hand: waits for Start), "over" (a level wasn't passed; the result shows), or the
+    game's own: "playing", "between", "waiting", "stopped"."""
+    if _STATE["held"]:
+        return "paused"
+    if _STATE.get("ended"):
+        return "ended"
+    if GAME.state in ("between", "waiting") and (GAME.result or {}).get("over"):
+        return "over"
+    return GAME.state
+
+
 def _answer() -> dict[str, Any]:
     level = GAME.level
-    out: dict[str, Any] = {"state": "paused" if _STATE["held"] else GAME.state, "level": GAME.number,
+    out: dict[str, Any] = {"state": _state_word(), "level": GAME.number,
                            "month": [{"name": r["name"], "leaves": r["leaves"]} for _k, r in BOOK.ranked()[:10]],
                            "best": [{"name": r["name"], "best": r["best"]} for _k, r in BOOK.best_ranked()[:10]]}
     if level is not None and GAME.state == "playing":
@@ -525,6 +571,10 @@ def _get(api, data):
 
 
 ACTIONS = {
+    "wordbloom.start": ("Word Bloom: start a game (a new one from level 1 after one ended; a paused one carries on).",
+                        start_game, "Start game"),
+    "wordbloom.end": ("Word Bloom: end the game now (its finds count); nothing starts until Start.", end_game,
+                      "End game"),
     "wordbloom.next": ("Word Bloom: next level now (this level's finds count).", next_level, "Next level"),
     "wordbloom.restart": ("Word Bloom: this level again with new letters.", restart_level, "Restart level"),
     "wordbloom.startOver": ("Word Bloom: start over at level 1.", start_over, "Start over at level 1"),
@@ -534,6 +584,8 @@ ACTIONS = {
 }
 register_action("wordbloom.get", "Word Bloom: the level on now, this month's board and the best rounds.", {}, _get)
 # each written out, so the app can tell which plugin brings an action before it's added
+register_action("wordbloom.start", ACTIONS["wordbloom.start"][0], {}, _act(start_game))
+register_action("wordbloom.end", ACTIONS["wordbloom.end"][0], {}, _act(end_game))
 register_action("wordbloom.next", ACTIONS["wordbloom.next"][0], {}, _act(next_level))
 register_action("wordbloom.restart", ACTIONS["wordbloom.restart"][0], {}, _act(restart_level))
 register_action("wordbloom.startOver", ACTIONS["wordbloom.startOver"][0], {}, _act(start_over))
@@ -571,6 +623,9 @@ def _menu(api, source, add):
     for do, (_about, fn, label) in ACTIONS.items():
         if do == "wordbloom.resume" and not _STATE["held"] or do == "wordbloom.pause" and _STATE["held"]:
             continue
+        if do == "wordbloom.start" and GAME.state == "playing" and not _STATE["held"] \
+                or do == "wordbloom.end" and _STATE.get("ended"):
+            continue
         add(label, lambda fn=fn: _act(fn)(api, {}))
 
 
@@ -582,7 +637,7 @@ register_item_menu(_menu)
 def view(now: float) -> dict[str, Any]:
     """What the card shows now, as plain values (painted on the pictures lane)."""
     level = GAME.level
-    out: dict[str, Any] = {"state": "paused" if _STATE["held"] else GAME.state, "number": GAME.number,
+    out: dict[str, Any] = {"state": _state_word(), "number": GAME.number,
                            "lines": [w for _k, w in GAME.lines[-2:]], "result": None}
     if level is not None:
         out.update(level=level.number, letters=level.shown_letters(), hidden=level.hidden,
@@ -608,11 +663,13 @@ def view(now: float) -> dict[str, Any]:
                         for r in level.ranked()[:3]])
     if GAME.result is not None and GAME.state in ("between", "waiting"):
         result = GAME.result
+        out["over"], out["ended"] = bool(result.get("over")), bool(result.get("ended"))
         wait = None if GAME.next_at is None else max(0, int(GAME.next_at - now + 0.999))
         out["result"] = {"number": result["number"], "stars": result["stars"], "found": result["found"],
                          "rows": result["rows"], "root": result["root"].upper(), "next": GAME.number,
                          "wait": wait, "top": [(r["name"], r["leaves"], r.get("platform", "")) for r in result["top"][:3]],
                          "boss": bool(result.get("boss")), "doubled": bool(result.get("doubled")),
+                         "over": bool(result.get("over")), "ended": bool(result.get("ended")),
                          "bonus": int(result.get("bonus") or 0),
                          "burst": (int((now - GAME.ended_at) / FRESH_STEP_S)
                                    if 0 <= now - GAME.ended_at < BURST_S else None)}
@@ -793,7 +850,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         text(QRectF(48, H - 84, bottom_room, 50), bottom, fitted(bottom, 28, bottom_room), QColor(text_color.red(),
              text_color.green(), text_color.blue(), 220), weight=QFont.Weight.DemiBold)
 
-    if v.get("result") is not None or v.get("state") in ("paused", "stopped"):
+    if v.get("result") is not None or v.get("state") in ("paused", "stopped", "ended"):
         p.fillPath(card, QColor(8, 12, 10, 150))  # the board steps back behind the panel
         _paint_result(p, v, text, fitted, accent, gold, text_color)
     p.end()
@@ -990,6 +1047,7 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
              Qt.AlignmentFlag.AlignCenter)
         after = (f"Level {v.get('level') or v.get('number', 1)} carries on soon" if v.get("rows") is not None
                  else f"Level {v.get('number', 1)} is next") if paused else \
+            "A new game starts when the streamer says" if v.get("state") == "ended" else \
             f"Level {v.get('number', 1)} starts when you go live"
         text(QRectF(panel.x(), panel.y() + 200, panel.width(), 50), after, 30, text_color, Qt.AlignmentFlag.AlignCenter)
         return
@@ -1018,7 +1076,9 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
             p.restore()
         p.restore()
     boss = bool(result.get("boss"))
-    head = (f"Boss level {result['number']} beaten!" if boss else f"Level {result['number']} passed!") if stars \
+    over = bool(result.get("over"))
+    head = ("Game ended" if result.get("ended") else "Game over") if over else \
+        (f"Boss level {result['number']} beaten!" if boss else f"Level {result['number']} passed!") if stars \
         else "Time's up!"
     text(QRectF(panel.x(), panel.y() + 24, panel.width(), 70), head, fitted(head, 50, panel.width() - 60),
          gold if stars else accent, Qt.AlignmentFlag.AlignCenter)
@@ -1033,6 +1093,8 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
         text(QRectF(centre - 60, panel.y() + 90, 120, 72), "★" if won else "☆", 54 * grow, color,
              Qt.AlignmentFlag.AlignCenter)
     found = f"{result['found']} of {result['rows']} found · the bloom word was {result['root']}"
+    if over:
+        found = f"Reached level {result['number']} · {found}"
     if result.get("doubled"):
         found = f"{result['found']} of {result['rows']} found · {result['root']} · everyone's Leaves doubled"
     text(QRectF(panel.x() + 20, panel.y() + 162, panel.width() - 40, 40), found, fitted(found, 26, panel.width() - 40),
@@ -1062,6 +1124,9 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
             y += 32
     after = (f"Level {result['next']} in {word_bloom.clock(result['wait'])}" if result.get("wait") is not None
              else f"Level {result['next']} starts when the streamer says")
+    if over:
+        after = (f"New game in {word_bloom.clock(result['wait'])}" if result.get("wait") is not None
+                 else "A new game starts when the streamer says")
     text(QRectF(panel.x(), panel.y() + panel.height() - 62, panel.width(), 44), after, 26, text_color,
          Qt.AlignmentFlag.AlignCenter)
 
@@ -1094,7 +1159,7 @@ class WordBloomSource(Source):
                 "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
                 "boss_levels": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
-                "stay_until_passed": True,
+                "when_failed": "over",
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
@@ -1103,7 +1168,9 @@ class WordBloomSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#8fd16a",
                 "petal_color": "#f5c6d6", "font": ""}
     choices = {"theme": [("own", "Your Own Colors"), *((k, t[0]) for k, t in THEMES.items())],
-               "music_track": MUSIC_PICKS}
+               "music_track": MUSIC_PICKS,
+               "when_failed": [("over", "Game Over (Next Game From Level 1)"), ("stay", "More Time, Same Letters"),
+                               ("again", "Same Level, New Letters")]}
     ranges = {"idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
@@ -1113,7 +1180,7 @@ class WordBloomSource(Source):
               "boss_levels": "Boss Level Every 10th", "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
               "idle_pause": "Pause the Clock While Chat Is Quiet",
-              "stay_until_passed": "Stay on a Level Until It's Passed", "idle_s": "Quiet For",
+              "when_failed": "When a Level Isn't Passed", "idle_s": "Quiet For",
               "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
               "global_board": "Send Best Rounds to the Global Board",
@@ -1128,7 +1195,7 @@ class WordBloomSource(Source):
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
         ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels",
-                  "idle_pause", "idle_s", "stay_until_passed", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
+                  "idle_pause", "idle_s", "when_failed", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
         ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),

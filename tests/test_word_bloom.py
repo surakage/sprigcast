@@ -11,7 +11,7 @@ import pytest
 from sprigcast import word_bloom as wb
 
 SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False,
-            "stay_until_passed": False}
+            "when_failed": "again"}
 
 
 def test_the_word_list_ships_and_has_no_rude_words():
@@ -267,7 +267,7 @@ def test_controls_next_restart_start_over_pause(plugin):
 
 def test_next_level_by_hand_when_restart_is_off(plugin):
     settings = {**plugin.WordBloomSource.defaults, "auto_restart": False, "level_s": 10,
-                "stay_until_passed": False}
+                "when_failed": "again"}
     plugin.tick(settings, 0.0)
     plugin.tick(settings, 11.0)
     assert plugin.GAME.state == "waiting"
@@ -687,7 +687,7 @@ def test_auto_mod_does_not_call_a_guess_the_same_message_again(plugin, tmp_path)
 
 def test_a_level_not_passed_stays_until_it_is():
     game = wb.Game(random.Random(1))
-    stay = {**SETTINGS, "stay_until_passed": True, "find_wait_s": 0, "golden_word": False, "rush": False}
+    stay = {**SETTINGS, "when_failed": "stay", "find_wait_s": 0, "golden_word": False, "rush": False}
     level = game.start(0.0, stay, 7)
     game.guess(level.rows[0], "twitch:1", "Fern", "twitch", 1.0, stay)
     assert game.tick(181.0, stay) is None  # time's up, short of the goal: the same board carries on
@@ -702,3 +702,76 @@ def test_a_level_not_passed_stays_until_it_is():
     assert level.stars() >= 1 and game.state == "playing"  # passed, and the clock still runs for more
     result = game.tick(361.0, stay)
     assert result["passed"] and game.state == "between" and game.number > 7
+
+
+def test_a_level_not_passed_is_game_over_and_the_next_game_starts_at_level_one():
+    game = wb.Game(random.Random(1))
+    rules = {**SETTINGS, "when_failed": "over"}
+    game.start(0.0, rules, 7)
+    result = game.tick(181.0, rules)
+    assert result["over"] and not result["ended"] and not result["passed"] and result["number"] == 7
+    assert game.number == 1 and game.state == "between"
+    game.tick(181.0 + 13, rules)
+    assert game.state == "playing" and game.level.number == 1
+    by_hand = wb.Game(random.Random(1))
+    by_hand.start(0.0, {**rules, "auto_restart": False}, 7)
+    by_hand.tick(181.0, {**rules, "auto_restart": False})
+    assert by_hand.state == "waiting" and by_hand.number == 1
+
+
+def test_reaching_the_goal_moves_on_when_the_time_runs_out():
+    game = wb.Game(random.Random(1))
+    rules = {**SETTINGS, "when_failed": "over", "find_wait_s": 0}
+    level = game.start(0.0, rules, 7)
+    at = 1.0
+    for word in level.rows:
+        if level.stars():
+            break
+        game.guess(word, "twitch:1", "Fern", "twitch", at, rules)
+        at += 1
+    result = game.tick(181.0, rules)
+    assert result["passed"] and not result["over"] and game.number > 7
+
+
+def test_start_and_end_game_by_button_command_and_api(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    assert {"wordbloom.start", "wordbloom.end"} <= set(plugin.ACTIONS)
+    assert {"wordbloom:start", "wordbloom:end"} <= set(plugin.HOTKEYS)
+    plugin.tick(settings, 0.0)
+    plugin.next_level(settings, 1.0)
+    level = plugin.GAME.level
+    plugin.GAME.guess(level.rows[0], "twitch:1", "Fern", "twitch", 2.0, settings)
+    plugin.end_game(settings, 3.0)
+    assert plugin._answer()["state"] == "ended" and plugin.BOOK.rows["twitch:1"]["words"] == 1
+    assert plugin.GAME.result["over"] and plugin.GAME.result["ended"] and "ended" in plugin.said[-1]
+    for now in (4.0, 60.0, 600.0):
+        plugin.tick(settings, now)
+    assert plugin.GAME.state == "waiting" and plugin.view(600.0)["result"]["ended"]  # nothing starts on its own
+    plugin.start_game(settings, 601.0)
+    assert plugin._answer()["state"] == "playing" and plugin.GAME.level.number == 1
+    # moderators in chat
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 602.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line("!bloom end", at=603.0)])
+    plugin.read_chat(settings, 603.0)
+    assert plugin._answer()["state"] == "playing"  # not from a viewer
+    feed.version, feed.snapshot = 3, lambda: (3, [_line("!bloom end", at=604.0, badges=("moderator",))])
+    plugin.read_chat(settings, 604.0)
+    assert plugin._answer()["state"] == "ended"
+    feed.version, feed.snapshot = 4, lambda: (4, [_line("!bloom start", at=605.0, badges=("broadcaster",))])
+    plugin.tick(settings, 605.0)
+    assert plugin._answer()["state"] == "playing" and plugin.GAME.level.number == 1
+
+
+def test_game_over_shows_on_the_card_and_in_chat(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "level_s": 30, "idle_pause": False}
+    plugin.tick(settings, 0.0)
+    plugin.tick(settings, 31.0)
+    assert plugin._answer()["state"] == "over" and "Game over at level 1" in plugin.said[-1]
+    shown = plugin.view(32.0)
+    assert shown["result"]["over"] and shown["result"]["next"] == 1
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    assert not plugin.paint(shown, settings, 0.5).isNull()
