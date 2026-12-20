@@ -257,6 +257,7 @@ def defaults() -> dict[str, Any]:
     return {"enabled": True, "bot": {}, "commands": [], "saps": [], "typo_help": True,
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "first": {"enabled": False, "text": FIRST_TEXT},
+            "walk_ons": {"enabled": False, "items": []},
             "thanks": {"enabled": False, **THANKS_TEXT},
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
@@ -319,7 +320,33 @@ def _command(raw: dict) -> dict:
             "blooms": [str(b).strip()[:80] for b in raw.get("blooms") or [] if str(b).strip()][:50],
             "says": _says_of(raw.get("says")),
             "says_cooldown_s": _int(raw.get("says_cooldown_s"), SAYS_COOLDOWN_S, 0, 3600),
+            "users": _users_of(raw.get("users")),
             **_also_of(raw, name)}
+
+
+USERS_MAX = 25
+
+
+def _users_of(raw: Any) -> list[str]:
+    """(user 2026-12-20 "user specific commands, like i set !penny and that username only can use it") the only
+    viewers a command answers: names, or "kick:name" for one place only. Empty = everyone its Who allows."""
+    names = []
+    for item in raw if isinstance(raw, (list, tuple)) else str(raw or "").replace(",", " ").split():
+        name = str(item).strip().lstrip("@").lower()[:60]
+        if name and name not in names:
+            names.append(name)
+    return names[:USERS_MAX]
+
+
+def user_allowed(command: dict, message) -> bool:
+    """Is this viewer one the command answers (its Only These Viewers list, by name or platform:name)?"""
+    users = command.get("users") or ()
+    if not users:
+        return True
+    name = str(getattr(message, "user", "") or "").lower()
+    uid = str(getattr(message, "user_id", "") or "").lower()
+    mine = {name, uid, f"{message.platform}:{name}", f"{message.platform}:{uid}"} - {"", f"{message.platform}:"}
+    return bool(mine & set(users))
 
 
 def plain_words(text: str) -> str:
@@ -430,6 +457,7 @@ def clean(data: dict) -> dict:
     first = data.get("first") if isinstance(data.get("first"), dict) else {}
     out["first"] = {"enabled": bool(first.get("enabled", False)),
                     "text": chat_sap.convert(str(first.get("text") or "").strip())[:REPLY_MAX] or FIRST_TEXT}
+    out["walk_ons"] = _walk_ons(data.get("walk_ons"))
     thanks = data.get("thanks") if isinstance(data.get("thanks"), dict) else {}
     out["thanks"] = {"enabled": bool(thanks.get("enabled", False)),
                      **{k: str(thanks.get(k, THANKS_TEXT[k]) or "").strip()[:REPLY_MAX] for k in THANKS_KINDS}}
@@ -1598,6 +1626,7 @@ class _Run:
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
         self.watching: dict[str, tuple[str, float]] = {}  # the same for XP (levels on without points too)
         self.xp_at: dict[str, float] = {}  # viewer -> when a chat line last gave XP
+        self.walked: set[str] = set()  # viewers whose walk-on sound played this stream
         self.earn_at: float | None = None
         self.stream_since: float | None = None  # the stream per-stream things belong to
         self.kept: dict[tuple[str, ...], int] = {}  # {random:a-b:keep}: (command, viewer, range) -> number
@@ -1704,6 +1733,7 @@ def _new_stream_check() -> bool:
             return False  # looked at again each second, so a real place joining later still counts it
         RUN.stream_since = since
         RUN.kept.clear()
+        RUN.walked.clear()
         return True
     return False
 
@@ -2029,6 +2059,8 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         return ""  # the plugin answers its own command
     if not _rank_ok(command["who"], badges):
         return ""
+    if not user_allowed(command, message):
+        return ""  # Only These Viewers: someone else's command does nothing, not even an answer
     if not chat_extras.in_blooms(command.get("blooms") or []):
         return ""  # Works In: not in the bloom on air
     raffle = _raffle_gate(command, message, args, boss)
@@ -2086,8 +2118,11 @@ def _typo(text: str, message, data: dict, taken: dict, now: float) -> str:
     if not word or word in taken or (points["enabled"] and word in (points["points_word"], points["top_word"],
                                                                      points["give_word"])):
         return ""
-    known = [w for c in data["commands"] if c["enabled"] and message.platform in c["places"]
-             and _rank_ok(c["who"], getattr(message, "badges", ()) or ()) for w in (c["name"], *c["aliases"])]
+    mine = [c for c in data["commands"] if c["enabled"] and message.platform in c["places"]
+            and _rank_ok(c["who"], getattr(message, "badges", ()) or ())]
+    if any(word in (c["name"], *c["aliases"]) for c in mine):
+        return ""  # someone else's own command (Only These Viewers): no typo help either
+    known = [w for c in mine if user_allowed(c, message) for w in (c["name"], *c["aliases"])]
     guess = chat_extras.did_you_mean(word, known)
     if not guess or not chat_extras.may_tell(viewer_key(message), now):
         return ""
@@ -2426,6 +2461,7 @@ def tick(now: float | None = None) -> None:
                 if not ignored:
                     _chatted(line.message, now)
                     _first_time(line.message)
+                    _walk_on(line.message)
                     _welcome_back(line.message)
                 if ("!" in line.message.text or says) and ignored in ("", "own"):
                     taken = plugin_words() if taken is None else taken
@@ -2444,6 +2480,68 @@ def tick(now: float | None = None) -> None:
     _earn(now)
     _games_tick(now)
     chat_unfollows.tick(now)
+
+
+WALK_ONS_MAX = 200
+
+
+def _walk_ons(raw: Any) -> dict[str, Any]:
+    """Walk-on sounds (user 2026-12-20): {"enabled", "items": [{"user", "platform" ("" = any), "sound"}]}: a sound
+    (a media leaf, by name) plays on that viewer's first chat line of each stream."""
+    raw = raw if isinstance(raw, dict) else {}
+    items, seen = [], set()
+    for item in raw.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        user = str(item.get("user") or "").strip().lstrip("@").lower()[:60]
+        platform = item.get("platform") if item.get("platform") in PLACES else ""
+        sound = str(item.get("sound") or "").strip()[:120]
+        if user and sound and (platform, user) not in seen:
+            seen.add((platform, user))
+            items.append({"user": user, "platform": platform, "sound": sound})
+    return {"enabled": bool(raw.get("enabled", False)), "items": items[:WALK_ONS_MAX]}
+
+
+def walk_on_for(message, data: dict) -> str:
+    """The walk-on sound for this viewer ("" for none): one for their place first, then one for any place."""
+    setting = data.get("walk_ons") or {}
+    if not setting.get("enabled"):
+        return ""
+    name = str(getattr(message, "user", "") or "").lower()
+    uid = str(getattr(message, "user_id", "") or "").lower()
+    found = ""
+    for item in setting["items"]:
+        if item["user"] in (name, uid) and item["platform"] in ("", message.platform):
+            if item["platform"]:
+                return item["sound"]
+            found = found or item["sound"]
+    return found
+
+
+def _walk_on(message) -> None:
+    """A viewer's first line this stream: their walk-on sound, once, while viewers can see you're live."""
+    data = load()
+    if not data["enabled"] or not _viewers_live() or getattr(message, "notice", False):
+        return
+    key = viewer_key(message)
+    if key in RUN.walked:
+        return
+    sound = walk_on_for(message, data)
+    if not sound:
+        return
+    RUN.walked.add(key)
+    from sprigcast.core import workers
+
+    def job() -> None:
+        from sprigcast import chat_actions
+
+        try:
+            chat_actions.sound(message, [], target=sound)
+            log.info("chat bot: walk-on sound on %s", message.platform)  # no names
+        except Exception as exc:  # noqa: BLE001 (no such sound leaf, the window busy)
+            log.info("chat bot: walk-on sound didn't play (%s)", exc)
+
+    workers.run(job, name="chat-bot")
 
 
 def _first_time(message) -> None:
@@ -2541,7 +2639,7 @@ def wanted(_collection=None) -> bool:
     data = load()
     if chat_ai.on():
         return True  # Tools > AI reads chat to answer, sum up and learn
-    return data["enabled"] and (data["points"]["enabled"] or data["levels"]["enabled"]
+    return data["enabled"] and (data["points"]["enabled"] or data["levels"]["enabled"] or data["walk_ons"]["enabled"]
                                 or any(c["enabled"] for c in data["commands"])
                                 or (data["timed"]["enabled"] and any(i["enabled"] for i in data["timed"]["items"])))
 
@@ -2675,6 +2773,8 @@ def _try_line(text: str, platform: str, who: str, user: str) -> dict[str, Any]:
         out["why"] = f"{name} isn't on {PLACE_NAMES[platform]}."
     elif not _rank_ok(command["who"], message.badges):
         out["why"] = f"Only {command['who'].title()} can use {name}."
+    elif not user_allowed(command, message):
+        out["why"] = f"Only {', '.join(command['users'])} can use {name}."
     elif not chat_extras.in_blooms(command.get("blooms") or []):
         out["why"] = f"{name} only works in: {', '.join(command['blooms'])}."
     if out["why"]:
