@@ -547,8 +547,9 @@ def test_plugin_words_cover_every_plugin_command(sent):
                SimpleNamespace(kind="video_requests", settings={"chat_command": "!SR"}),
                SimpleNamespace(kind="instant_replay", settings={"chat_on": False})]
     words = chat_bot.plugin_words(SimpleNamespace(col=SimpleNamespace(sources=sources)))
-    for word in ("walker", "jump", "wave", "dance", "sleep", "royale", "join", "sr", "skip"):
+    for word in ("walker", "jump", "wave", "dance", "sleep", "royale", "sr", "skip"):
         assert words[word] in ("Chat Walkers", "Video Requests"), word
+    assert "join" not in words  # the ready-made !join raffle keeps its word
     assert "replay" not in words and "duel" not in words  # off: chat can't use them
     setup([{"name": "wake", "reply": "Good morning!"}])
     assert chat_bot.heard(msg("!wave"), now=10.0, taken=words) == ""

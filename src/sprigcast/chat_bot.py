@@ -571,7 +571,7 @@ def plugin_words(api=None) -> dict[str, str]:
         if kind == "chat_walkers" and settings.get("duels"):
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
         if kind == "chat_walkers" and settings.get("royale"):
-            words["royale"] = words["join"] = name
+            words["royale"] = name  # not "join": the ready-made !join raffle keeps it (Walkers hears it only mid-royale)
     return words
 
 
