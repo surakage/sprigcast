@@ -516,10 +516,31 @@ def test_a_jar_thrown_just_before_times_up_plays_out_before_it_runs(cc):
     cc.tick(s, visit.ends + 0.1)  # time's up while the Jar is still playing: it waits
     assert visit.status == "wild" and not [m for m in cc.STATE.moves if m[0] == "run"]
     assert not any("wandered off" in line for line in said(cc))
-    assert cc.throw(s, "twitch:2", "Pal", "jar", visit.ends + 0.2, paid=False) == "none"  # no more throws
+    assert cc.throw(s, "twitch:2", "Pal", "jar", visit.ends + 0.2, paid=False) == "too late"  # no more throws
+    assert any(line.startswith("Pal, too late: Moplet already wandered off") for line in said(cc))
     done = thrown + cc._move_length("throw", "missed")
     cc.tick(s, done + 0.1)
     assert visit.status == "left"
     run = [m for m in cc.STATE.moves if m[0] == "run"]
     assert run and run[0][1] >= done
     assert any("wandered off" in line for line in said(cc))
+
+
+def test_a_catch_right_as_or_after_it_wanders_off_is_told_too_late_and_throws_nothing(cc):
+    """(user 2026-12-19 "also if its thrown after the message or right as the message is sent")"""
+    s = cc._SETTINGS
+    visit = cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", visit.ends, paid=False) == "too late"  # as the time runs out
+    lines = said(cc)
+    assert visit.status == "left" and any("wandered off. Watch" in line for line in lines)
+    assert any(line.startswith("Fern, too late") for line in lines)
+    assert not [m for m in cc.STATE.moves if m[0] == "throw"]  # no Jar plays: it only runs off
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:2", "Pal", "jar", visit.ends + 3, paid=False) == "too late"  # just after
+    assert said(cc) == ["Pal, too late: Moplet already wandered off, so no Jar was thrown. Watch for the next visitor!"]
+    assert not [m for m in cc.STATE.moves if m[0] == "throw"]
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:3", "Ivy", "jar", visit.ends + cc.TOO_LATE_S + 1, paid=False) == "none"
+    assert said(cc)[0].startswith("Ivy, no critter is wandering about")

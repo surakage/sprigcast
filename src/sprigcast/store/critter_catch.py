@@ -71,7 +71,7 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 25, "adds":
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A Jar thrown just before time's up plays out first; only then does the critter run off and chat say so."}
+          "new": "A Jar thrown just before time's up plays out first; one a moment too late is told so in chat and throws nothing."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -104,6 +104,8 @@ MISSED = "{critter} broke out of {name}'s {jar}!"
 FLED = "{critter} broke out of {name}'s {jar} and scurried off into the woods."
 LEFT = "{critter} wandered off. Watch for the next visitor!"
 NONE_HERE = "{name}, no critter is wandering about right now. Watch the stream!"
+TOO_LATE = "{name}, too late: {critter} already wandered off, so no Jar was thrown. Watch for the next visitor!"
+TOO_LATE_S = 10.0  # a !catch this soon after a critter left is told it was too late (it may have been typed in time)
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
 HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
 CAUGHT_AGAIN = "{name} caught {critter} again with a {jar}! It's already in their Field Journal ({count} of {total})."
@@ -409,19 +411,26 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
 
 def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, paid: bool,
           rng: random.Random | None = None) -> str:
-    """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "already", "cooldown")."""
+    """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
+    "cooldown")."""
     rng = rng or random
     visit = STATE.visit
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
         _say(settings, text, key.partition(":")[0] or "twitch")
 
+    if visit is not None and (visit.status == "wild" and now >= visit.ends or visit.status == "left"
+                              and visit.ended is not None and now - visit.ended < TOO_LATE_S):
+        # (user 2026-12-19 "also if its thrown after the message or right as the message is sent") time's up: no
+        # Jar is thrown and none plays, and the thrower is told it was too late (one already thrown plays out
+        # first, then it runs)
+        if visit.status == "wild" and not throw_playing(now):
+            end(settings, now)
+        if not paid:  # a paid Jar is refunded with the same reason (heard)
+            say(community.words(TOO_LATE, name=name, critter=visit.critter.name))
+        return "too late"
     if visit is None or visit.status != "wild":
         if not paid:
             say(community.words(NONE_HERE, name=name))
-        return "none"
-    if now >= visit.ends:  # time's up: no more throws (one already thrown plays out first, then it runs)
-        if not throw_playing(now):
-            end(settings, now)
         return "none"
     critter = visit.critter
     if key in visit.keys:
@@ -498,6 +507,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     own[jar].settle(event.ref, thrown)
     if not thrown:
         reason = {"already": "you caught it already",
+                  "too late": f"too late, {STATE.visit.critter.name if STATE.visit else 'it'} already wandered off",
                   "have it": f"{STATE.visit.critter.name if STATE.visit else 'it'} is already in your Field Journal"
                   }.get(result, "no critter is here right now")
         _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
