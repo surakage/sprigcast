@@ -14,11 +14,6 @@ const BOARDS = [
   ["roll_call", "Roll Call", "check-ins"],
   ["first_five", "First Five", "points"],
   ["word_bloom", "Word Bloom", "letters"],
-  ["picture_peek", "Picture Peek", "Leaves"],
-  ["letter_race", "Letter Race", "Leaves"],
-  ["pond_cast", "Pond Cast", "Leaves"],
-  ["seed_race", "Seed Race", "Leaves"],
-  ["tier_vote", "Tier Vote", "matches"],
   ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
 ];
 const STALE_MS = 60 * 1000;  // the viewer's own points and the commands are asked for again after this, when opened

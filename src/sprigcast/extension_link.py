@@ -38,8 +38,7 @@ PICKS_EVERY_S = 10.0
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
-         "word_bloom", "tier_vote", "picture_peek", "letter_race", "pond_cast", "seed_race")
-GAME_BOARDS = ("tier_vote", "picture_peek", "letter_race", "pond_cast", "seed_race")  # stream_games.Board files
+         "word_bloom")
 BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot's points are on for Twitch)
 POINTS_ROWS = 25  # the points board holds more than a plugin's: it's the one most viewers look for themselves on
 MAX_COMMANDS = 4096
@@ -102,11 +101,6 @@ def boards(on: set[str], files: dict[str, dict], monthly: dict[str, bool]) -> di
         rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("leaves", 0), r.get("first", 0)))
         board("word_bloom", _rows([(r.get("name", ""), r.get("leaves", 0)) for r in rows]),
               str(data.get("month") or ""))
-    for kind in GAME_BOARDS:
-        if kind in on:
-            data = files.get(kind, {})
-            rows = sorted((data.get("rows") or {}).values(), key=lambda r: (-r.get("score", 0), r.get("first", 0)))
-            board(kind, _rows([(r.get("name", ""), r.get("score", 0)) for r in rows]), str(data.get("month") or ""))
     return out
 
 
@@ -377,8 +371,7 @@ class Link:
             files = {kind: community.load_json(community.account_file(name)) for kind, name in
                      (("critter_catch", "critter-catch.json"), ("fan_crown", "fan_crown.json"),
                       ("roll_call", "roll_call.json"), ("first_five", "first_five.json"),
-                      ("word_bloom", "word_bloom.json"),
-                      *((kind, f"{kind}.json") for kind in GAME_BOARDS))}
+                      ("word_bloom", "word_bloom.json"))}
             text = snapshot(on, files, monthly, live)
             if text != self._last_snapshot:
                 self._last_snapshot = text
