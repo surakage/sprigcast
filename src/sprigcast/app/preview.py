@@ -927,9 +927,17 @@ class Preview(QWidget):
                 p.setFont(small)
                 p.setPen(QColor(255, 220, 235))
                 p.setClipRect(box)
-                if metrics.horizontalAdvance(words) > room.width() and wrapped.height() <= room.height() \
-                        and wrapped.width() <= room.width():
+                fits = metrics.horizontalAdvance(words) <= room.width()
+                if not fits and wrapped.height() <= room.height() and wrapped.width() <= room.width():
                     p.drawText(room, int(flags | Qt.TextFlag.TextWordWrap), words)
+                elif not fits and room.height() > room.width() \
+                        and QFontMetrics(font).horizontalAdvance(words) <= room.height():
+                    # (Lichen, Ubuntu build 22: "Side…" in a normal window's Vertical canvas) a tall, narrow zone
+                    # (the side buttons) reads its name down its length, whole, in the zones' own size
+                    p.setFont(font)
+                    p.translate(room.right(), room.top())
+                    p.rotate(90)
+                    p.drawText(QRectF(0, 0, room.height(), room.width()), int(flags), words)
                 else:
                     p.drawText(room, flags, metrics.elidedText(words, Qt.TextElideMode.ElideRight, int(room.width())))
                 p.restore()

@@ -1455,7 +1455,7 @@ class ChatBotWindow(CardDialog):
         self.also_target = ""
         five = QHBoxLayout()
         five.setSpacing(12)
-        self.works_in = combo(11)  # (Lichen, Ubuntu build 21) "Every Bloom" whole, not "Every Bloom" cut
+        self.works_in = combo(12)  # (Lichen, Ubuntu builds 21/22) "Every Bloom" whole, its last "m" too
         self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
         five.addLayout(_column("Works In", self.works_in, fill=True), 3)
         self.action_wait = _number(0, 0, 3600)
