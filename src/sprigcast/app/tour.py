@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
     QMenu,
@@ -43,7 +43,9 @@ PLAIN_S, TRY_S = 15, 45  # about how long a stop takes to read, and to do (the e
 CHECK_MS = 500  # a "try it" stop looks this often for it to be done
 PAD = 8  # the lit-up spot reaches this far past the widget
 CARD_W = 500  # four buttons (End Tour, Back, Skip, Next) side by side, none cut short
-SHADE = QColor(5, 8, 7, 175)
+# (user 2026-12-20 "not that black") the dimming is the app's own panel green, not black, and lighter still on a
+# try-it stop, where the person works in the window under it
+SHADE_ALPHA, TRY_SHADE_ALPHA = 140, 80
 
 
 @dataclass
@@ -722,10 +724,11 @@ class _Shade(QWidget):
         self.more: list[QRect] = []  # other spots lit up with it (the button a shown menu opens from)
         self._picture: QPixmap | None = None
         self._made_for = None
+        self.light = False  # a try-it stop: dimmed less
 
     def _make(self) -> QPixmap:
         ratio = self.devicePixelRatioF()
-        key = (self.size(), self.hole, tuple(self.more), ratio)
+        key = (self.size(), self.hole, tuple(self.more), ratio, self.light)
         if self._picture is None or self._made_for != key:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
             picture.setDevicePixelRatio(ratio)
@@ -739,7 +742,9 @@ class _Shade(QWidget):
                 hole = QPainterPath()
                 hole.addRoundedRect(QRectF(spot), 16, 16)
                 shade = shade.subtracted(hole)
-            p.fillPath(shade, SHADE)
+            colour = QColor(theme.PANEL)
+            colour.setAlpha(TRY_SHADE_ALPHA if self.light else SHADE_ALPHA)
+            p.fillPath(shade, colour)
             p.setPen(QPen(QColor(theme.ACCENT), 3))
             for spot in holes:
                 p.drawRoundedRect(QRectF(spot), 16, 16)
@@ -879,13 +884,27 @@ class _Card(QFrame):
         if not self.isWindow():
             self.setParent(host, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                            | Qt.WindowType.NoDropShadowWindowHint)
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            # (user 2026-12-20 "not that black") no see-through window: some systems fill those black, card and
+            # all. The window is the card's own panel green, cut round by its mask
+            self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
             self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+            self.resizeEvent(QResizeEvent(self.size(), self.size()))
 
     def dock(self, host: QWidget) -> None:
         """Back inside `host`, as a part of it."""
         if self.isWindow():
             self.setParent(host, Qt.WindowType.Widget)
+            self.clearMask()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.isWindow():  # its own window: cut to its rounded shape, so no square corners show where a system
+            # draws see-through windows black (no compositor)
+            from PySide6.QtGui import QRegion
+
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(self.rect()), 24, 24)
+            self.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
     def show_stop(self, stop: Stop, number: int, total: int, ready: bool) -> None:
         self.pip.set_art(stop.pip)
@@ -1304,6 +1323,7 @@ class Tour(QObject):
         spot = self._spot()
         self.shade.hole = spot
         self.shade.more = []
+        self.shade.light = self.stops[self.at].done is not None
         if self.opened and spot is not None:
             # the button lit up too, and the card kept clear of every open menu and the button
             button = self._target_spot()
