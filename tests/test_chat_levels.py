@@ -26,8 +26,17 @@ def msg(text, user="Fern", platform="twitch", user_id="f", badges=()):
     return ChatMessage(platform=platform, user=user, text=text, user_id=user_id, badges=tuple(badges))
 
 
-def _levels(**changes):
+def _levels(places=None, **changes):
     data = chat_bot.defaults()
+    platforms = data["levels"]["platforms"]
+    for key in ("text", "title_text", "vip_level", "announce"):
+        if key in changes:
+            value = changes.pop(key)
+            for name, place in platforms.items():
+                if key != "vip_level" or name == "twitch":
+                    place[key] = value
+    for name, place in platforms.items():
+        place["enabled"] = places is None or name in places
     data["levels"].update(enabled=True, **changes)
     return chat_bot.save(data, taken={})
 
@@ -110,3 +119,13 @@ def test_your_own_level_command_wins(sent):
     data["levels"].update(enabled=True)
     chat_bot.save(data, taken={})
     assert chat_bot.heard(msg("!level"), taken={}) == "mine"
+
+
+def test_each_place_has_its_own_tab_and_vip_is_twitch_only():
+    s = chat_levels.clean({"enabled": True, "platforms": {"kick": {"enabled": False, "text": "Kick {level}",
+                                                                   "vip_level": 9},
+                                                          "twitch": {"vip_level": 25}}})
+    assert s["places"] == ["twitch", "youtube"] and s["platforms"]["kick"]["text"] == "Kick {level}"
+    assert "vip_level" not in s["platforms"]["kick"] and "vip_level" not in s["platforms"]["youtube"]
+    assert s["platforms"]["twitch"]["vip_level"] == 25
+    assert chat_levels.clean({})["platforms"]["twitch"]["vip_level"] == 0  # VIP only once you pick a level
