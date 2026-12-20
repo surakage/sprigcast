@@ -1,12 +1,13 @@
 // The violet Menu button's sheet (user 2026-12-12 overhaul): which PC and the Dark Mode toggle, then one round icon
 // button per job (Guest green, Send Logs indigo, What's New violet, Updates sky blue, Tip gold, Help blue), the Send Logs to My PC
 // toggle, and Forget PC on its own in red.
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../log.dart';
+import '../report_upload.dart';
 import '../update_check.dart' show checkForUpdateNow;
 import '../main.dart' show look;
 import '../whats_new.dart';
@@ -50,6 +51,9 @@ class _MenuSheetState extends State<MenuSheet> {
   bool sending = false;
   ({bool ok, String words})? sent;
 
+  /// The report number the inbox gave the last Send Logs (shown with a Copy button), or null.
+  String? reportId;
+
   /// Dark now: the saved pick, or the phone's own look until one is picked.
   bool get _dark => look.value == 'system'
       ? WidgetsBinding.instance.platformDispatcher.platformBrightness == Brightness.dark
@@ -76,7 +80,25 @@ class _MenuSheetState extends State<MenuSheet> {
     setState(() {
       sending = true;
       sent = null;
+      reportId = null;
     });
+    // first straight to the report inbox (user 2026-12-19), so the support team can pull it by its number
+    final platform = Theme.of(context).platform == TargetPlatform.iOS ? 'ios' : 'android';
+    try {
+      final id = await uploadPhoneLog([...PhoneLog.recent, ...await PhoneLog.screenShareLines()], platform: platform);
+      PhoneLog.add('logs sent to the report inbox as $id');
+      if (!mounted) return;
+      HapticFeedback.mediumImpact();
+      setState(() {
+        sending = false;
+        sent = (ok: true, words: t('Logs Sent. Your Report Number Is {0}.', [id]));
+        reportId = id;
+      });
+      return;
+    } catch (e) {
+      PhoneLog.add('logs not sent to the report inbox: $e');
+      if (!mounted) return;
+    }
     final model = widget.model;
     if (model == null || model.link != Link.connected) {
       final said = await _shareLogs(from);
@@ -321,6 +343,23 @@ class _MenuSheetState extends State<MenuSheet> {
                         style: TextStyle(color: Canopy.bright, fontSize: 14, fontWeight: FontWeight.w700),
                       ),
                     ),
+                    // the number to give support (Discord, email): one tap copies it
+                    if (reportId case final id?)
+                      SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: IconButton(
+                          key: const Key('copyReportId'),
+                          tooltip: t('Copy'),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(Icons.copy_rounded, size: 20, color: Canopy.bright),
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            Clipboard.setData(ClipboardData(text: id));
+                            setState(() => sent = (ok: true, words: t('Copied {0}.', [id])));
+                          },
+                        ),
+                      ),
                   ],
                 ),
               ],

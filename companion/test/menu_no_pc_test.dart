@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/i18n.dart';
+import 'package:sprigcast_companion/report_upload.dart';
+import 'package:sprigcast_companion/ui/menu_sheet.dart';
 import 'package:sprigcast_companion/ui/pair_screen.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -26,6 +28,8 @@ void main() {
   var shared = 0;
   setUp(() {
     shared = 0;
+    // the report inbox can't be reached: Send Logs falls back to Share
+    reportPosterForTests = (_, _) async => throw const HttpException('offline');
     final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     // no camera in tests: the scanner's channels answer nothing (the camera just never starts)
     m.setMockMethodCallHandler(
@@ -44,7 +48,10 @@ void main() {
       return 'com.google.android.gm';
     });
   });
-  tearDown(() => appLang.value = 'en');
+  tearDown(() {
+    appLang.value = 'en';
+    reportPosterForTests = null;
+  });
 
   Future<void> shot(WidgetTester tester, String name) async {
     if (shots == null) return;
@@ -106,6 +113,59 @@ void main() {
         await shot(tester, 'menu-no-pc-logs-$lang-$name');
       });
     }
+  }
+
+  for (final lang in ['en', 'es', 'fr']) {
+    testWidgets('Send Logs goes to the report inbox and shows the number to copy ($lang 320)', (tester) async {
+      appLang.value = lang;
+      Canopy.use(true);
+      tester.view.physicalSize = const Size(320, 568) * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      Uint8List? zip;
+      Map<String, String>? headers;
+      reportPosterForTests = (z, h) async {
+        zip = z;
+        headers = h;
+        return 'SC-7F3K2M';
+      };
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+        if (c.method == 'Clipboard.setData') copied = (c.arguments as Map)['text'] as String?;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: TextButton(onPressed: () => showMenuSheet(context, null), child: const Text('open')),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('menuSendLogs')));
+      for (var i = 0; i < 20 && find.byKey(const Key('copyReportId')).evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      expect(shared, 0); // no Share sheet when the inbox took it
+      expect(zip!.sublist(0, 4), [0x50, 0x4b, 0x03, 0x04]);
+      expect(headers!['X-SprigCast-Kind'], 'problem');
+      expect(headers!['X-SprigCast-Version'], startsWith('Companion '));
+      expect(headers!['Content-Type'], 'application/zip');
+      expect(find.text(t('Logs Sent. Your Report Number Is {0}.', ['SC-7F3K2M'])), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'menu-report-number-$lang-320');
+      await tester.tap(find.byKey(const Key('copyReportId')));
+      await tester.pump();
+      expect(copied, 'SC-7F3K2M');
+      expect(find.text(t('Copied {0}.', ['SC-7F3K2M'])), findsOneWidget);
+    });
   }
 
   testWidgets('Go Live On Phone with no PC has the menu', (tester) async {
