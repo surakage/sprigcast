@@ -23,13 +23,26 @@
 // knocks. Such a room also turns itself off when nobody is on it for IDLE_MS (from when it's made, or since the
 // guest left), so a link the streamer forgot to end doesn't stay open. Rooms made without ask=1 (older SprigCast)
 // work as before.
+//
+// Phone rooms (user 2026-12-20 "lets use guest link to send the camera"): the paired SprigCast phone app sends its
+// camera to SprigCast from anywhere, not only on home Wi-Fi. SprigCast makes the room itself (POST /v1/phone-rooms)
+// from ids it derives from the phone's pairing secret, so the same room comes back after a restart. While SprigCast's
+// "from anywhere" switch is on it keeps one small watch socket on the room (asleep almost all the time). The phone
+// joins as the guest with its pass (no knock, no admit), the watch socket hears "knock", and SprigCast opens its
+// host page as usual. No idle-off; the room forgets itself PHONE_LIFE_MS after SprigCast was last on it, and a new
+// pairing makes a new room. Only a hash of the pass is kept.
 
 const ROOM_LIFE_MS = 12 * 60 * 60 * 1000; // a link works for 12 hours at most
+const PHONE_LIFE_MS = 14 * 24 * 60 * 60 * 1000; // a phone room lasts this long after SprigCast was last on it
+const RENEW_MS = 60 * 60 * 1000; // renew a phone room's time at most once an hour (each renewal is a storage write)
 const IDLE_MS = 60 * 1000; // an asking room with nobody on it this long turns off (SprigCast's guest.IDLE_S)
 const GONE_MS = 10 * 60 * 1000; // how long a room that turned off remembers why, for SprigCast and the guest page
 const STUN = "stun:stun.cloudflare.com:3478";
 const MAX_MESSAGE = 16 * 1024; // an offer with every candidate is ~5 KB
 const ROOM = /^[A-Za-z0-9_-]{16}$/;
+const HOST_KEY = /^[A-Za-z0-9_-]{32,128}$/;
+const PASS_HASH = /^[0-9a-f]{64}$/; // lowercase hex SHA-256 of the pass (as text)
+const PHONE_GONE_WHY = "this phone isn't paired with this SprigCast any more: pair it again";
 const RELAYED = new Set(["offer", "answer", "ice"]);
 const STATES = new Set(["waiting", "connecting", "connected", "failed", "left"]);
 // What the two pages may tell the room about a call, for SprigCast's log (user 2026-12-15 "update logs to track these
@@ -62,9 +75,20 @@ export function sameKey(a, b) {
   return diff === 0;
 }
 
+/** Lowercase hex SHA-256 of some text: how a phone room keeps its pass. */
+export async function sha256hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(text)));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function limited(env, request) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   return env.LIMITER ? !(await env.LIMITER.limit({ key: ip })).success : false;
+}
+
+function roleOf(url) {
+  const role = url.searchParams.get("role");
+  return role === "host" || role === "watch" ? role : "guest";
 }
 
 function roomStub(env, room) {
@@ -89,6 +113,28 @@ async function newRoom(request, env, url) {
   });
 }
 
+/** SprigCast makes (or renews) the room for one paired phone. Its ids come from the phone's pairing secret. */
+async function phoneRoom(request, env) {
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (Number(request.headers.get("content-length") || 0) > 1024) return json({ error: "too_big" }, 413);
+  if (await limited(env, request)) return json({ error: "too_many", why: "too many tries, wait a minute" }, 429);
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "bad_request" }, 400);
+  }
+  const { id, hostKey, passHash } = body || {};
+  if (!ROOM.test(String(id)) || !HOST_KEY.test(String(hostKey)) || !PASS_HASH.test(String(passHash))) {
+    return json({ error: "bad_request" }, 400);
+  }
+  const made = await roomStub(env, id).fetch(new Request("https://room/phone", {
+    method: "POST", body: JSON.stringify({ key: hostKey, passHash }),
+  }));
+  if (!made.ok) return made;
+  return json({ room: id, stun: STUN, life_s: PHONE_LIFE_MS / 1000, ...(await made.json()) });
+}
+
 async function roomCall(request, env, room, path) {
   if (!ROOM.test(room)) return json({ error: "not_found" }, 404);
   if (request.method === "POST" && !["admit", "refuse"].includes(path)) return json({ error: "not_found" }, 404);
@@ -101,8 +147,8 @@ async function roomCall(request, env, room, path) {
 async function openSocket(request, env, room, url) {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json({ error: "websocket_only" }, 426);
   if (!ROOM.test(room)) return refuse("this guest link isn't right: ask the streamer for it again", 4004);
-  const role = url.searchParams.get("role") === "host" ? "host" : "guest";
-  if (role === "guest" && (await limited(env, request))) return refuse("too many tries, wait a minute", 4029);
+  const role = roleOf(url);
+  if (role !== "host" && (await limited(env, request))) return refuse("too many tries, wait a minute", 4029);
   return roomStub(env, room).fetch(new Request(`https://room/connect?role=${role}`, { headers: request.headers }));
 }
 
@@ -134,6 +180,7 @@ export default {
     const parts = url.pathname.split("/").filter(Boolean);
     if (url.pathname === "/v1/health") return json({ ok: true });
     if (url.pathname === "/v1/rooms") return newRoom(request, env, url);
+    if (url.pathname === "/v1/phone-rooms") return phoneRoom(request, env);
     if (parts[0] === "v1" && parts[1] === "rooms" && parts.length === 3) {
       if (request.method === "GET") return roomCall(request, env, parts[2], "state");
       if (request.method === "DELETE") return roomCall(request, env, parts[2], "end");
@@ -164,6 +211,7 @@ export class Room {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/make") return this.make(request);
+    if (url.pathname === "/phone") return this.phone(request);
     const key = await this.ctx.storage.get("key");
     if (url.pathname === "/connect") return this.connect(url, key);
     if (!key) {
@@ -188,6 +236,36 @@ export class Room {
     return json({ ok: true });
   }
 
+  /** A phone room: made the first time, renewed (with this pairing's pass) when SprigCast asks again with its key. */
+  async phone(request) {
+    const { key, passHash } = await request.json();
+    const now = Date.now();
+    const have = await this.ctx.storage.get("key");
+    if (have) {
+      if ((await this.ctx.storage.get("kind")) !== "phone" || !sameKey(key, have)) return json({ error: "taken" }, 409);
+      const until = now + PHONE_LIFE_MS;
+      await this.ctx.storage.put({ pass_hash: passHash, until });
+      await this.ctx.storage.setAlarm(until);
+      return json({ ok: true, renewed: true });
+    }
+    const until = now + PHONE_LIFE_MS;
+    await this.ctx.storage.deleteAll(); // a note left from an older room on this name
+    await this.ctx.storage.put({ key, kind: "phone", made: now, until, pass_hash: passHash, state: "waiting",
+                                 guest: "", ask: false, idle_at: 0 });
+    await this.ctx.storage.setAlarm(until);
+    return json({ ok: true, renewed: false });
+  }
+
+  /** SprigCast is on its phone room: it lasts PHONE_LIFE_MS from now (written at most once an hour). */
+  async touch() {
+    if ((await this.ctx.storage.get("kind")) !== "phone") return;
+    const now = Date.now();
+    const until = (await this.ctx.storage.get("until")) || 0;
+    if (until - now > PHONE_LIFE_MS - RENEW_MS) return;
+    await this.ctx.storage.put("until", now + PHONE_LIFE_MS);
+    await this.ctx.storage.setAlarm(now + PHONE_LIFE_MS);
+  }
+
   /** The next thing the room has to do by itself: turn off when idle, or run out of time. */
   async schedule() {
     const [made, idleAt] = await Promise.all([this.ctx.storage.get("made"), this.ctx.storage.get("idle_at")]);
@@ -207,11 +285,15 @@ export class Room {
   }
 
   async connect(url, key) {
-    const role = url.searchParams.get("role") === "host" ? "host" : "guest";
+    const role = roleOf(url);
+    const phone = (await this.ctx.storage.get("kind")) === "phone";
     if (!key) {
+      // SprigCast's watch on a room that's gone: the phone was paired again, or the room ran out of time
+      if (role === "watch") return refuse(PHONE_GONE_WHY, 4404);
       const idle = (await this.ctx.storage.get("gone")) === "idle";
       return refuse(idle ? IDLE_WHY : "this guest link has ended: ask the streamer for a new one", 4404);
     }
+    if (role === "watch" && !phone) return refuse("this isn't a phone room", 4004);
     if (role === "guest" && this.sockets("guest").length) {
       return refuse("someone is already on this guest link", 4409);
     }
@@ -219,10 +301,12 @@ export class Room {
     this.ctx.acceptWebSocket(server, [role]);
     // The host proves itself with the key first. A guest on an asking room knocks until the streamer lets them in
     // (or they bring this link's pass); on an older room they're in at once.
-    const ask = role === "guest" && !!(await this.ctx.storage.get("ask"));
+    // A phone room's guest (the phone) brings its pass in its first message instead of knocking.
+    const ask = role === "guest" && (phone || !!(await this.ctx.storage.get("ask")));
     server.serializeAttachment({ role, ok: role === "guest" && !ask });
     if (role === "guest") {
-      server.send(JSON.stringify({ type: "hello", stun: STUN, ask }));
+      server.send(JSON.stringify(phone ? { type: "hello", stun: STUN, ask: false, phone: true }
+        : { type: "hello", stun: STUN, ask }));
       await this.idle(false);
       if (!ask) await this.ready();
     }
@@ -270,6 +354,10 @@ export class Room {
     return this.sockets("host").filter((s) => (s.deserializeAttachment() || {}).ok);
   }
 
+  watchers() {
+    return this.sockets("watch").filter((s) => (s.deserializeAttachment() || {}).ok);
+  }
+
   /** Both are here: the guest makes the offer. */
   async ready() {
     const guests = this.guests(true);
@@ -289,15 +377,56 @@ export class Room {
       return;
     }
     const me = socket.deserializeAttachment() || {};
+    if (me.role === "watch") {
+      if (me.ok) return; // a watch socket only listens (its keep-alive pings are answered without waking the room)
+      if (data.type === "key" && sameKey(String(data.key || ""), (await this.ctx.storage.get("key")) || "")) {
+        for (const old of this.watchers()) { // SprigCast came back (restart, new network): the old socket goes
+          try {
+            old.close(4409, "replaced");
+          } catch {
+            // already closed
+          }
+        }
+        socket.serializeAttachment({ role: "watch", ok: true });
+        send(socket, { type: "hello" });
+        await this.touch();
+        const waiting = this.guests(true);
+        if (waiting.length && !this.hosts().length) {
+          send(socket, { type: "knock", name: (await this.ctx.storage.get("guest")) || "" });
+        }
+      } else {
+        send(socket, { type: "error", why: "this isn't this SprigCast's phone room" });
+        socket.close(4403, "wrong key");
+      }
+      return;
+    }
     if (me.role === "host" && !me.ok) {
       if (data.type === "key" && sameKey(String(data.key || ""), (await this.ctx.storage.get("key")) || "")) {
         socket.serializeAttachment({ role: "host", ok: true });
         send(socket, { type: "hello", stun: STUN });
+        await this.touch();
         await this.ready();
       } else {
         send(socket, { type: "error", why: "this isn't the streamer's link" });
         socket.close(4403, "wrong key");
       }
+      return;
+    }
+    if (me.role === "guest" && data.type === "name" && (await this.ctx.storage.get("kind")) === "phone") {
+      if (me.ok) return;
+      const want = (await this.ctx.storage.get("pass_hash")) || "";
+      if (!sameKey(await sha256hex(String(data.pass || "").slice(0, 256)), want)) {
+        send(socket, { type: "error", why: PHONE_GONE_WHY });
+        socket.close(4403, "wrong pass");
+        return;
+      }
+      const name = String(data.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
+      await this.ctx.storage.put({ guest: name, device: plain(data.device, 40) });
+      socket.serializeAttachment({ role: "guest", ok: true });
+      send(socket, { type: "admitted" });
+      for (const host of this.hosts()) send(host, { type: "name", name });
+      if (!this.hosts().length) for (const watcher of this.watchers()) send(watcher, { type: "knock", name });
+      await this.ready();
       return;
     }
     if (me.role === "guest" && data.type === "name") {
@@ -339,6 +468,7 @@ export class Room {
       // already closed
     }
     const me = socket.deserializeAttachment() || {};
+    if (me.role === "watch") return; // SprigCast's switch went off (or it dropped): the room stays for the phone
     if (me.role === "guest" && !me.ok) { // a knock nobody answered: the link waits for someone again
       if (await this.ctx.storage.get("key")) {
         await this.ctx.storage.put({ guest: "", camera: false, mic: false, screen: false });
@@ -359,16 +489,19 @@ export class Room {
   }
 
   async state() {
-    const [made, state, guest, camera, mic, screen, ask, idleAt, detail, device] = await Promise.all(
-      ["made", "state", "guest", "camera", "mic", "screen", "ask", "idle_at", "detail", "device"].map(
+    const [made, state, guest, camera, mic, screen, ask, idleAt, detail, device, kind, until] = await Promise.all(
+      ["made", "state", "guest", "camera", "mic", "screen", "ask", "idle_at", "detail", "device", "kind", "until"].map(
         (k) => this.ctx.storage.get(k)));
+    const phone = kind === "phone";
     const asking = this.guests(false).length > 0;
     return json({ state: asking ? "asking" : state || "waiting", guest: guest || "",
                   here: this.sockets("guest").length > 0, asking, ask: !!ask,
                   // host: SprigCast's guest leaf has its page on the link (a call can't start without it)
                   host: this.hosts().length > 0, detail: detail || "", device: device || "",
                   camera: !!camera, mic: !!mic, screen: !!screen,
-                  ends_in_s: Math.max(0, Math.round(((made || 0) + ROOM_LIFE_MS - Date.now()) / 1000)),
+                  ...(phone ? { kind: "phone", watch: this.watchers().length > 0 } : {}),
+                  ends_in_s: Math.max(0, Math.round(((phone ? until || 0 : (made || 0) + ROOM_LIFE_MS) - Date.now())
+                    / 1000)),
                   ...(ask ? { idle_ends_in_s: idleAt ? Math.max(0, Math.round((idleAt - Date.now()) / 1000)) : 0 }
                     : {}) });
   }
@@ -396,8 +529,14 @@ export class Room {
       await this.ctx.storage.deleteAll();
       return;
     }
-    const [made, idleAt, ask] = await Promise.all(["made", "idle_at", "ask"].map((k) => this.ctx.storage.get(k)));
+    const [made, idleAt, ask, kind, until] = await Promise.all(
+      ["made", "idle_at", "ask", "kind", "until"].map((k) => this.ctx.storage.get(k)));
     const now = Date.now();
+    if (kind === "phone") { // no idle-off: it only runs out PHONE_LIFE_MS after SprigCast was last on it
+      if (now >= (until || 0)) await this.close("this phone link ran out of time: turn it on in SprigCast again");
+      else await this.ctx.storage.setAlarm(until);
+      return;
+    }
     if (!ask || now >= (made || 0) + ROOM_LIFE_MS) {
       await this.close("this guest link ran out of time: ask the streamer for a new one");
     } else if (idleAt && now >= idleAt && !this.sockets("guest").length) {
@@ -718,6 +857,6 @@ open();
 
 // Tests read these; Workers only allow handlers and classes as the module's own exports.
 export function shared() {
-  return { ROOM_LIFE_MS, IDLE_MS, GONE_MS, IDLE_WHY, REFUSED_WHY, STUN, MAX_MESSAGE, FAILED, TIPS, GUEST_PAGE,
+  return { ROOM_LIFE_MS, PHONE_LIFE_MS, RENEW_MS, PHONE_GONE_WHY, IDLE_MS, GONE_MS, IDLE_WHY, REFUSED_WHY, STUN, MAX_MESSAGE, FAILED, TIPS, GUEST_PAGE,
            HOST_PAGE };
 }
