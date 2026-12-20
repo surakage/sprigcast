@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 13, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 14, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -202,7 +202,33 @@ def _start(now: float, settings: dict[str, Any], number: int | None = None, fres
             return
     BOOK.level = GAME.number
     BOOK.save()
+    _log_start(level, now, carried=bool(level.found or level.scores))
     _say_level(level, settings)
+
+
+def _log_start(level: word_bloom.Level, now: float, carried: bool = False) -> None:
+    """One line in the logbook as a level starts (no words and no names: a count of each)."""
+    left = word_bloom.seconds_left(level, now)
+    log.info("word bloom: level %d %s (%d letters, %d words, goal %d Leaves, %s%s)", level.number,
+             "carries on" if carried else "starts", len(level.letters), len(level.rows), level.goal(),
+             "no time limit" if left is None else f"{int(left)} s", ", boss" if level.boss else "")
+
+
+def _log_end(result: dict, now: float) -> None:
+    """One line in the logbook as a level ends: how it ended, the finds, and who played from where (counts)."""
+    level = GAME.level
+    how = "ended by hand" if result.get("ended") else "game over" if result.get("over") else \
+        f"passed, {result['stars']} star{'s' if result['stars'] != 1 else ''}" if result["stars"] else "not passed"
+    places: dict[str, int] = {}
+    for row in result.get("scores") or []:
+        place = str(row.get("platform") or "?")
+        places[place] = places.get(place, 0) + 1
+    most = max((int(row.get("words") or 0) for row in result.get("scores") or []), default=0)
+    log.info("word bloom: level %d over after %d s: %s, %d of %d words found, %d bonus words, players %s, "
+             "most words by one player %d", result["number"],
+             int(max(0.0, now - level.started)) if level is not None else 0, how, result["found"], result["rows"],
+             int(result.get("bonus") or 0),
+             ", ".join(f"{place} {count}" for place, count in sorted(places.items())) or "none", most)
 
 
 def _keep_level(now: float) -> None:
@@ -214,6 +240,7 @@ def _keep_level(now: float) -> None:
 
 def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
     """A level ended: its scores onto the boards, Leaves already given, chat hears how it went."""
+    _log_end(result, now)
     _turn_month(settings)
     for row in result["scores"]:  # the pass bonus (by words found), and a beaten boss level's doubled Leaves
         extra = int(row.get("pass") or 0) + int(row.get("boss") or 0)
@@ -471,6 +498,9 @@ def _duel_tick(settings: dict[str, Any] | None, now: float, stop: bool = False) 
     _STATE["duel"] = None
     here = (duel["platform"],)
     a, b, stake = duel["a"], duel["b"], duel["stake"]
+    if duel["stage"] == "on":
+        log.info("word bloom: a duel on %s ended %d words to %d (%d points each%s)", duel["platform"],
+                 len(a["words"]), len(b["words"]), stake, ", stopped early" if stop else "")
     if duel["stage"] == "asked":
         if settings is not None:
             _say(f"@{a['name']} no answer: the word duel with {b['name']} is off.", settings, here)
@@ -518,6 +548,7 @@ def _buy_hint(name: str, key: str, platform: str, settings: dict[str, Any], now:
     GAME.active_at = now
     GAME.cue("bud")
     GAME.note("hint", f"{name} used a hint")
+    log.info("word bloom: a hint was bought on %s (%d points, %d letters showing)", platform, cost, len(hint["shown"]))
     spent = f" ({cost} points)" if cost else ""
     _say(f"{name} used a hint{spent}: {'a' if hint['new'] else 'another'} letter is showing in a "
          f"{len(hint['word'])}-letter word, and that word is locked to {name}. {name}, you have {int(lock_s)} "
@@ -637,6 +668,7 @@ def tick(settings: dict[str, Any], now: float) -> None:
         BOOK.level = GAME.number
         BOOK.save()
         if GAME.level is not None:
+            _log_start(GAME.level, now)
             _say_level(GAME.level, settings)
 
 
