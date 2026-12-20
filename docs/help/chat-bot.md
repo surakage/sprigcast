@@ -83,7 +83,8 @@ Turn on **Levels** and viewers earn XP beside their points, and level up in chat
 - Bots, your own bot and your own account never earn XP.
 - When someone levels up, the bot says so in their chat. At set levels they get a **title** (Seedling, Sprout, Bloom, Grove Keeper and Ancient Sloth to start; change them as you like), and the bot then puts it before their name wherever it names them: "Hello Sprout Fern!".
 - `!level` shows their level and how far they are to the next one. `!level @name` shows someone else's. A command of your own called `!level` wins.
-- **VIP at a level (Twitch only):** pick a level and reaching it makes the viewer a VIP of your channel, once. Kick's API has no way to give VIP or OG, and YouTube has no VIP role, so there the title is the reward.
+- **Each place has its own tab** (Twitch, YouTube, Kick): turn levels on or off there and write its own level-up message. The XP rates and titles are shared by all three.
+- **VIP at a level (Twitch tab only, off until you pick a level):** reaching that level makes the viewer a VIP of your channel, once, so VIP is something they work for. Kick's API has no way to give VIP or OG, and YouTube has no VIP role, so there the title is the reward.
 
 ## Word Bloom
 

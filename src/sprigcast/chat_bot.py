@@ -1327,14 +1327,16 @@ def add_xp(key: str, amount: int, name: str = "", why: str = "chat", data: dict 
         row["xp"] = int(row.get("xp", 0)) + int(amount)
         after = chat_levels.level_of(row["xp"], setting)
         shown = row["name"]
-        vip = platform == "twitch" and setting["vip_level"] and after >= setting["vip_level"] and not row.get("vip")
+        place = setting["platforms"][platform]
+        vip_level = place.get("vip_level", 0)
+        vip = bool(vip_level) and after >= vip_level and not row.get("vip")
         if vip:
             row["vip"] = True  # asked once: a refused VIP (no free slot) isn't asked again each level
     if after > before:
         log.info("chat bot: a viewer reached level %d on %s (%s)", after, platform, why)  # no names
-        if setting["announce"]:
+        if place["announce"]:
             title = chat_levels.new_title(before, after, setting)
-            text = setting["title_text"] if title else setting["text"]
+            text = place["title_text"] if title else place["text"]
             words = (text.replace("{user}", chat_levels.named(shown, after, setting)).replace("{name}", shown)
                      .replace("{level}", str(after)).replace("{title}", title))
             say(words, (platform,))

@@ -15,6 +15,10 @@ Where XP comes from (each a setting, 0 = none):
 * per_watch: each time watching earns points (Points' every_min, for the ones who chatted lately),
 * per_game: a points game played (Hickory's games), per_reward: a store plugin's thank-you (First Five, Roll Call...).
 
+Settings (user 2026-12-20 "set it up in the settings ... tabbed for platform"): the XP rates, the level curve and
+the titles are shared; each place's tab ("platforms") has its own on/off, level-up words and, Twitch only, the
+level that gives VIP (0 = never: VIP is earned only once you pick a level).
+
 Levels: level 1 needs `base` XP, each next level `growth` more than the one before (100, 150, 200... by default).
 Titles: the highest title reached goes before the name wherever the bot names them ({user}): "Sprout Fern".
 VIP (Twitch only, off until vip_level is set): reaching that level makes them a VIP of your channel, once. Kick's
@@ -35,11 +39,24 @@ TITLE_LEN = 24
 MAX_LEVEL = 1000
 
 
+VIP_PLACES = ("twitch",)  # where a level can give a role (Kick's API has no VIP/OG call; YouTube has no VIP)
+
+
+def place_defaults(platform: str) -> dict[str, Any]:
+    """One place's own tab: on there, its level-up words, and (Twitch) the level that gives VIP (0 = never)."""
+    out = {"enabled": True, "announce": True, "text": LEVEL_TEXT, "title_text": TITLE_TEXT}
+    if platform in VIP_PLACES:
+        out["vip_level"] = 0
+    return out
+
+
 def defaults() -> dict[str, Any]:
-    return {"enabled": False, "places": list(PLACES), "per_message": 5, "message_gap_s": 60, "per_watch": 20,
-            "per_game": 10, "per_reward": 10, "base": 100, "growth": 50, "announce": True, "text": LEVEL_TEXT,
-            "title_text": TITLE_TEXT, "titles": [dict(t) for t in TITLES], "titles_in_replies": True,
-            "vip_level": 0, "level_word": "level"}
+    """Shared by every place (user 2026-12-20 "you can share the title and xp rate"): the XP rates, the level
+    curve, the titles; each place has its own tab under "platforms". "places" = the ones on (made by clean())."""
+    return {"enabled": False, "per_message": 5, "message_gap_s": 60, "per_watch": 20, "per_game": 10,
+            "per_reward": 10, "base": 100, "growth": 50, "titles": [dict(t) for t in TITLES],
+            "titles_in_replies": True, "level_word": "level",
+            "platforms": {p: place_defaults(p) for p in PLACES}, "places": list(PLACES)}
 
 
 def _int(value, default: int, low: int, high: int) -> int:
@@ -54,15 +71,24 @@ def clean(raw: Any, word_ok=lambda w: True) -> dict[str, Any]:
     base = defaults()
     out = dict(base)
     out["enabled"] = bool(raw.get("enabled", False))
-    out["places"] = [p for p in dict.fromkeys(raw.get("places") or base["places"]) if p in PLACES] or list(PLACES)
     for key, low, high in (("per_message", 0, 1000), ("message_gap_s", 0, 3600), ("per_watch", 0, 10000),
                            ("per_game", 0, 10000), ("per_reward", 0, 10000), ("base", 10, 100000),
-                           ("growth", 0, 100000), ("vip_level", 0, MAX_LEVEL)):
+                           ("growth", 0, 100000)):
         out[key] = _int(raw.get(key), base[key], low, high)
-    out["announce"] = bool(raw.get("announce", True))
     out["titles_in_replies"] = bool(raw.get("titles_in_replies", True))
-    out["text"] = str(raw.get("text") or "").strip()[:300] or LEVEL_TEXT
-    out["title_text"] = str(raw.get("title_text") or "").strip()[:300] or TITLE_TEXT
+    given = raw.get("platforms") if isinstance(raw.get("platforms"), dict) else {}
+    out["platforms"] = {}
+    for platform in PLACES:
+        mine = given.get(platform) if isinstance(given.get(platform), dict) else {}
+        place = place_defaults(platform)
+        place["enabled"] = bool(mine.get("enabled", True))
+        place["announce"] = bool(mine.get("announce", True))
+        place["text"] = str(mine.get("text") or "").strip()[:300] or LEVEL_TEXT
+        place["title_text"] = str(mine.get("title_text") or "").strip()[:300] or TITLE_TEXT
+        if "vip_level" in place:
+            place["vip_level"] = _int(mine.get("vip_level"), 0, 0, MAX_LEVEL)
+        out["platforms"][platform] = place
+    out["places"] = [p for p in PLACES if out["platforms"][p]["enabled"]]
     titles, seen = [], set()
     for item in raw.get("titles", base["titles"]) or []:
         if not isinstance(item, dict):
