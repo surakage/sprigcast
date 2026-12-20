@@ -1637,7 +1637,10 @@ class ChatPanel(QWidget):
         video = getattr(self.hub.readers.get("youtube"), "video", "") or ""  # YouTube sends to the live video's chat
         if not video and len(sends) > 1:  # All, before YouTube's live chat is found: the others still go
             sends = [t for t in sends if t[0] != "youtube"]
-        sends = [(p, video if p == "youtube" else name) for p, name in sends]
+        reader = self.hub.readers.get("youtube")
+        videos = list(getattr(reader, "videos", None) or []) or ([video] if video else [])
+        # YouTube live twice (horizontal + vertical broadcasts): your line goes in each one's chat
+        sends = [(p, v) for p, name in sends for v in (videos if p == "youtube" else [name])]
         self._sending = True
         self.say.setEnabled(False)
         from sprigcast.core import workers
@@ -1726,8 +1729,8 @@ class ChatPanel(QWidget):
         from sprigcast.core import workers
 
         channel = self.hub.names().get(message.platform)
-        if message.platform == "youtube":  # YouTube works on the live video's chat, not the channel name
-            channel = getattr(self.hub.readers.get("youtube"), "video", "") or ""
+        if message.platform == "youtube":  # YouTube works on the live video's chat (the one the line came from)
+            channel = message.room or getattr(self.hub.readers.get("youtube"), "video", "") or ""
         if not channel or action not in self.powers(message):
             return
 

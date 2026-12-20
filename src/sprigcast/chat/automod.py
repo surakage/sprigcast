@@ -611,7 +611,8 @@ class AutoMod:
     def _run_on_worker(self, message: Any, rule: str, action: str, seconds: int) -> None:
         from sprigcast.core import workers
 
-        channel = self.channel(message.platform)
+        channel = getattr(message, "room", "") if message.platform == "youtube" else ""
+        channel = channel or self.channel(message.platform)  # YouTube: the live stream the line was written in
         workers.run(self.act, message, rule, action, seconds, channel, name="auto-mod")
 
     def act(self, message: Any, rule: str, action: str, seconds: int, channel: str) -> bool:
