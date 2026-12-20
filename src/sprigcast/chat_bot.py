@@ -49,7 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_extras, chat_games, chat_sap, chat_unfollows
+from sprigcast import chat_extras, chat_games, chat_levels, chat_sap, chat_unfollows
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -251,7 +251,7 @@ def defaults() -> dict[str, Any]:
             "thanks": {"enabled": False, **THANKS_TEXT},
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
-            "points": dict(POINT_DEFAULTS), "games": chat_games.clean({})}
+            "points": dict(POINT_DEFAULTS), "games": chat_games.clean({}), "levels": chat_levels.defaults()}
 
 
 def _word(name: Any) -> str:
@@ -438,6 +438,9 @@ def clean(data: dict) -> dict:
                 raise ValueError(f"!{word} is a points game; rename !{used[word]}.")
             if word in points_words:
                 raise ValueError(f"!{word} is both a points game and a points command.")
+    taken_words = set(used) | {out["points"][k] for k in ("points_word", "top_word", "give_word")}
+    taken_words |= set(chat_games.words(out["games"]))
+    out["levels"] = chat_levels.clean(data.get("levels"), lambda word: word not in taken_words)
     return out
 
 
@@ -1020,7 +1023,8 @@ _OWNERS: dict[str, Any] = {"at": -1e9, "now": None}
 
 def _row(v: dict) -> dict:
     return {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
-            "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12)}
+            "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12),
+            "xp": _int(v.get("xp"), 0, 0, 10 ** 12), "vip": bool(v.get("vip", False))}
 
 
 def _signed_in(platform: str) -> str:
@@ -1164,6 +1168,105 @@ def add_points(key: str, amount: int, name: str = "") -> int:
         return row["points"]
 
 
+# Levels (chat_levels): XP beside the points, in the same rows --------------------------------------------------
+
+def _not_a_viewer(key: str) -> bool:
+    """Bots and your own accounts never level up (user 2026-12-20 "ignore bots and ur own accounts")."""
+    platform, _, who = key.partition(":")
+    names = {n.lower() for n in bot_names()} | {(_channel(platform) or "").lower()}
+    row = _ledger()["viewers"].get(key) or {}
+    return who.lower() in names or str(row.get("name", "")).lower() in names
+
+
+def xp_of(key: str) -> int:
+    row = _ledger()["viewers"].get(key)
+    return int(row.get("xp", 0)) if row else 0
+
+
+def level_of(key: str, data: dict | None = None) -> int:
+    setting = (data or load())["levels"]
+    return chat_levels.level_of(xp_of(key), setting) if setting["enabled"] else 0
+
+
+def add_xp(key: str, amount: int, name: str = "", why: str = "chat", data: dict | None = None) -> int:
+    """Give XP (levels on, their place counted, not a bot or you). Says a level-up in their chat, and (Twitch) makes
+    them a VIP at vip_level once. The level now (0 for none given)."""
+    data = load() if data is None else data
+    setting = data["levels"]
+    platform = key.split(":", 1)[0]
+    if amount <= 0 or not setting["enabled"] or platform not in setting["places"] or not _owned(key):
+        return 0
+    if _not_a_viewer(key) or _TRYING.on:
+        return 0
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
+                                                    "month": 0, "xp": 0, "vip": False})
+        if name:
+            row["name"] = name[:40]
+        before = chat_levels.level_of(row.get("xp", 0), setting)
+        row["xp"] = int(row.get("xp", 0)) + int(amount)
+        after = chat_levels.level_of(row["xp"], setting)
+        shown = row["name"]
+        vip = platform == "twitch" and setting["vip_level"] and after >= setting["vip_level"] and not row.get("vip")
+        if vip:
+            row["vip"] = True  # asked once: a refused VIP (no free slot) isn't asked again each level
+    if after > before:
+        log.info("chat bot: a viewer reached level %d on %s (%s)", after, platform, why)  # no names
+        if setting["announce"]:
+            title = chat_levels.new_title(before, after, setting)
+            text = setting["title_text"] if title else setting["text"]
+            words = (text.replace("{user}", chat_levels.named(shown, after, setting)).replace("{name}", shown)
+                     .replace("{level}", str(after)).replace("{title}", title))
+            say(words, (platform,))
+        save_points()
+    if vip:
+        _make_vip(key.split(":", 1)[1])
+    return after
+
+
+def _make_vip(user_id: str) -> None:
+    """Twitch only: Kick's public API has no VIP or OG call, YouTube has no VIP role. A helper thread."""
+    from sprigcast.core import workers
+
+    def job() -> None:
+        from sprigcast.output import twitch_auth
+
+        try:
+            twitch_auth.helix_send("POST", lambda uid: f"/channels/vips?broadcaster_id={uid}&user_id="
+                                   f"{urllib.parse.quote(user_id)}", None, scope=twitch_auth.VIPS_SCOPE)
+            log.info("chat bot: a viewer's level made them a VIP")
+        except twitch_auth.TwitchAuthError as exc:  # no free VIP slot, a moderator already, or the sign-in is old
+            log.info("chat bot: level VIP not given (%s)", str(exc)[:120])
+
+    if user_id.isdigit():
+        workers.run(job, name="chat-bot")
+
+
+def _named(message, data: dict | None = None) -> str:
+    """How the bot names someone: their title first ("Sprout Fern") once they've reached one."""
+    user = str(getattr(message, "user", "") or "")
+    data = load() if data is None else data
+    setting = data["levels"]
+    if not user or not setting["enabled"] or not setting["titles_in_replies"]:
+        return user
+    return chat_levels.named(user, chat_levels.level_of(xp_of(viewer_key(message)), setting), setting)
+
+
+def _level_command(word: str, args: list[str], message, data: dict) -> str | None:
+    setting = data["levels"]
+    if not setting["enabled"] or word != setting["level_word"] or message.platform not in setting["places"]:
+        return None
+    if _find(word, data) is not None:
+        return None  # a command of yours with that name wins
+    key = _find_viewer(message.platform, args[0]) if args else viewer_key(message)
+    row = _ledger()["viewers"].get(key or "")
+    if not row:
+        return f"No XP yet for {args[0].lstrip('@')}." if args else f"{message.user}, chat to earn XP!"
+    got = chat_levels.progress(row.get("xp", 0), setting)
+    who = chat_levels.named(row["name"], got["level"], setting)
+    return f"{who} is level {got['level']} ({got['into']:,}/{got['next']:,} XP to the next)."
+
+
 def reward(key: str, amount: Any, name: str = "", why: str = "a plugin") -> int:
     """A store plugin's thank-you in Chat Bot points (user 2026-12-17: First Five, Roll Call, Fan Crown, Critter
     Catch, Chat Walkers): only while Points are on and the viewer's place is one Points count on. Saved now. What
@@ -1178,6 +1281,9 @@ def reward(key: str, amount: Any, name: str = "", why: str = "a plugin") -> int:
     add_points(key, amount, name)
     save_points()
     log.info("chat bot: %s gave points", why)
+    data = load()
+    if data["levels"]["per_reward"]:
+        add_xp(key, data["levels"]["per_reward"], name, why, data)
     return amount
 
 
@@ -1308,8 +1414,11 @@ def _games_command(word: str, args: list[str], message, data: dict, now: float,
     boss = bool(set(getattr(message, "badges", ()) or ()) & MODS)
     # heard() says the answer it gets back, so play() itself stays quiet here: saying it in both places posted every
     # game result twice (user 2026-12-19, !roulette and !slots)
-    return chat_games.play(game, args, key, message.user, message.platform, boss, data["games"], _bank(), now,
-                           _live_since() is not None, lambda text: None, find)
+    answer = chat_games.play(game, args, key, _named(message, data), message.platform, boss, data["games"], _bank(),
+                             now, _live_since() is not None, lambda text: None, find)
+    if answer and data["levels"]["per_game"]:
+        add_xp(key, data["levels"]["per_game"], message.user, "a game", data)
+    return answer
 
 
 def _games_tick(now: float) -> None:
@@ -1320,8 +1429,9 @@ def _games_tick(now: float) -> None:
 
 def _earn(now: float) -> None:
     """Points for the viewers who chatted lately, every `every_min` minutes while live."""
-    points = load()["points"]
-    if not points["enabled"] or not _viewers_live():
+    data = load()
+    points, levels = data["points"], data["levels"]
+    if not (points["enabled"] or levels["enabled"]) or not _viewers_live():
         RUN.earn_at = None
         return
     every = points["every_min"] * 60.0
@@ -1337,9 +1447,14 @@ def _earn(now: float) -> None:
         if at < recent:
             del RUN.active[key]
             continue
-        if points["amount"]:
+        if points["enabled"] and points["amount"]:
             add_points(key, points["amount"], name)
             given += 1
+    for key, (name, at) in list(RUN.watching.items()):
+        if at < recent:
+            del RUN.watching[key]
+        elif levels["enabled"] and levels["per_watch"]:
+            add_xp(key, levels["per_watch"], name, "watching", data)
     save_points()
     if given:
         log.info("chat bot: points for %d viewers", given)
@@ -1359,6 +1474,8 @@ class _Run:
         self.info: dict[str, dict[str, str]] = {}  # place -> {"game", "title", "viewers"} as last read
         self.info_at = -1e9
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
+        self.watching: dict[str, tuple[str, float]] = {}  # the same for XP (levels on without points too)
+        self.xp_at: dict[str, float] = {}  # viewer -> when a chat line last gave XP
         self.earn_at: float | None = None
         self.stream_since: float | None = None  # the stream per-stream things belong to
         self.kept: dict[tuple[str, ...], int] = {}  # {random:a-b:keep}: (command, viewer, range) -> number
@@ -1484,7 +1601,7 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             n = int(key)
             return args[n - 1] if 1 <= n <= len(args) else ""
         if key == "user":
-            return user
+            return _named(message, data) if message is not None else user
         if key in ("target", "touser"):
             return args[0].lstrip("@") if args else user
         if key in ("args", "query"):
@@ -1636,6 +1753,8 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
     parts = text[1:].split() if text.startswith("!") else []
     if parts:
         answer = _points_command(parts[0].lower(), parts[1:], message, data)
+        if answer is None:
+            answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
             answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
         if answer is not None:
@@ -2015,13 +2134,20 @@ def _asked(key: str, platform: str, message, args) -> str:
 
 def _chatted(message, now: float) -> None:
     """A chat line: its viewer counts as watching (for points), and earns per_message while live."""
-    points = load()["points"]
-    if not points["enabled"] or message.platform not in points["places"] or not _viewers_live():
+    data = load()
+    points, levels = data["points"], data["levels"]
+    if not _viewers_live():
         return
     key = viewer_key(message)
-    RUN.active[key] = (message.user, now)
-    if points["per_message"]:
-        add_points(key, points["per_message"], message.user)
+    if points["enabled"] and message.platform in points["places"]:
+        RUN.active[key] = (message.user, now)
+        if points["per_message"]:
+            add_points(key, points["per_message"], message.user)
+    if levels["enabled"] and message.platform in levels["places"]:
+        RUN.watching[key] = (message.user, now)
+        if levels["per_message"] and now - RUN.xp_at.get(key, -1e9) >= levels["message_gap_s"]:
+            RUN.xp_at[key] = now
+            add_xp(key, levels["per_message"], message.user, "chat", data)
 
 
 def tick(now: float | None = None) -> None:
@@ -2157,7 +2283,8 @@ def _went_live() -> None:
 def wanted(_collection=None) -> bool:
     """Your chats are read for the bot while it's on with a command or a timed message."""
     data = load()
-    return data["enabled"] and (data["points"]["enabled"] or any(c["enabled"] for c in data["commands"])
+    return data["enabled"] and (data["points"]["enabled"] or data["levels"]["enabled"]
+                                or any(c["enabled"] for c in data["commands"])
                                 or (data["timed"]["enabled"] and any(i["enabled"] for i in data["timed"]["items"])))
 
 
