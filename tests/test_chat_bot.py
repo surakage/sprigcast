@@ -537,3 +537,20 @@ def test_plugins_reward_chat_bot_points_only_while_points_are_on():
     chat_bot.save(data, taken={})
     before = chat_bot.points_of("twitch:r")
     assert chat_bot.reward("twitch:r", 25, "Rue") == 25 and chat_bot.points_of("twitch:r") == before + 25
+
+
+def test_plugin_words_cover_every_plugin_command(sent):
+    """!wave is Chat Walkers': typo help never asks "Did you mean !wake?" (user 2026-12-20, 24/7 stream)."""
+    from types import SimpleNamespace
+
+    sources = [SimpleNamespace(kind="chat_walkers", settings={"royale": True}),
+               SimpleNamespace(kind="video_requests", settings={"chat_command": "!SR"}),
+               SimpleNamespace(kind="instant_replay", settings={"chat_on": False})]
+    words = chat_bot.plugin_words(SimpleNamespace(col=SimpleNamespace(sources=sources)))
+    for word in ("walker", "jump", "wave", "dance", "sleep", "royale", "sr", "skip"):
+        assert words[word] in ("Chat Walkers", "Video Requests"), word
+    assert "join" not in words  # the ready-made !join raffle keeps its word
+    assert "replay" not in words and "duel" not in words  # off: chat can't use them
+    setup([{"name": "wake", "reply": "Good morning!"}])
+    assert chat_bot.heard(msg("!wave"), now=10.0, taken=words) == ""
+    assert chat_bot.heard(msg("!wkae"), now=10.0, taken=words) == "Did you mean !wake?"
