@@ -490,7 +490,7 @@ def save(data: dict, taken: dict[str, str] | None = None) -> dict[str, Any]:
     with _LOCK:
         _DATA.clear()
         _DATA.update(checked)
-        _write()
+        _changed()
     RUN.bag.clear()  # timed messages changed: a fresh round
     _chat_wanted_changed()
     thanks_wanted()
@@ -519,10 +519,15 @@ def _tell_apps(_timers_on: bool = True) -> None:
         log.debug("chat bot: apps not told", exc_info=True)
 
 
+def _changed() -> None:
+    """_DATA changed (always under _LOCK): load()'s JSON copy is made again, and the file is written."""
+    _TEXT[0] = ""
+    _write()
+
+
 def _write() -> None:
     from sprigcast import community
 
-    _TEXT[0] = ""  # (always under _LOCK, right after _DATA changed)
     community.save_json(_path(), _DATA)
 
 
@@ -718,7 +723,7 @@ def poll_bot(code) -> str:
     data["bot"]["twitch"] = {"login": login, "user_id": user_id}
     with _LOCK:
         _DATA.update(clean(data))
-        _write()
+        _changed()
     log.info("chat bot: bot account signed in")
     return login
 
@@ -739,7 +744,7 @@ def finish_bot(flow, cancelled: threading.Event | None = None) -> str:
     data["bot"][flow.service] = {"login": fetched.account, "user_id": fetched.key}
     with _LOCK:
         _DATA.update(clean(data))
-        _write()
+        _changed()
     log.info("chat bot: %s bot account signed in", flow.service)
     return fetched.account
 
@@ -755,7 +760,7 @@ def sign_out_bot(platform: str = "twitch") -> None:
     data["bot"].pop(platform, None)
     with _LOCK:
         _DATA.update(clean(data))
-        _write()
+        _changed()
     log.info("chat bot: bot account signed out")
 
 
@@ -1678,7 +1683,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         for kept in _DATA["commands"]:
             if kept["name"] == command["name"]:
                 kept["count"] = command["count"] = kept["count"] + 1
-        _write()
+        _changed()
     log.info("chat bot: !%s answered", command["name"])
     as_bot = command["send_as"] == "bot"
     reply = words_for(command, message.platform)  # each place its own words (user 2026-12-13)
@@ -2382,7 +2387,7 @@ def phone_run(name: str, args: str = "") -> dict[str, Any]:
         for kept in _DATA["commands"]:
             if kept["name"] == command["name"]:
                 kept["count"] = command["count"] = kept["count"] + 1
-        _write()
+        _changed()
     chat_extras.used(command["name"], places[0])
     as_bot = command["send_as"] == "bot"
     for n, platform in enumerate(places):
