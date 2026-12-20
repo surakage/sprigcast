@@ -47,13 +47,15 @@ def tls_server(tmp_path):
         finally:
             listener.close()
 
-    threading.Thread(target=serve, daemon=True).start()
+    served = threading.Thread(target=serve, daemon=True)
+    served.start()
     client_ctx = ssl.create_default_context(cafile=str(cert))
-    yield listener.getsockname()[1], client_ctx, got
+    port = listener.getsockname()[1]
+    yield port, client_ctx, got, served
 
 
 def test_the_bridge_carries_every_byte_both_ways_over_tls(tls_server):
-    port, ctx, got = tls_server
+    port, ctx, got, served = tls_server
     bridge = tls_bridge.Bridge("localhost", port, ctx)
     sent = bytes(range(256)) * 12_000  # ~3 MB, more than the bridge holds at once
     heard = bytearray()
@@ -65,13 +67,14 @@ def test_the_bridge_carries_every_byte_both_ways_over_tls(tls_server):
         plain.shutdown(socket.SHUT_WR)
         bridge.thread.join(10)
         reader.join(5)
+    served.join(10)  # the server reads the last bytes after the bridge has handed them on and closed
     assert not bridge.thread.is_alive()
-    assert bytes(got) == sent
+    assert bytes(got) == sent, (len(got), len(sent), bridge.ended)
     assert bytes(heard).startswith(b"hello") and b"ack" in bytes(heard)
 
 
 def test_a_server_with_a_wrong_certificate_is_not_trusted(tls_server):
-    port, _, got = tls_server
+    port, _, got, _ = tls_server
     bridge = tls_bridge.Bridge("localhost", port)  # the system's trust: the test certificate isn't in it
     with socket.create_connection(("127.0.0.1", bridge.port)) as plain:
         plain.settimeout(5)
