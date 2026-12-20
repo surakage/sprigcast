@@ -130,8 +130,8 @@ builds 1 to 22 from 2026-12-06 on.
 - Linux: no cut-off text in Paste a Link and short windows, with Sound beside the Vertical canvas (#2025, #2108,
   #2111).
 - Auto Mod stops the Kick AI bot wave, and Kick timed messages go out without links (#2041, #2045).
-- Critter Catch and Punishments: no idle memory pile-up, no window freeze from stage sounds, and a last-second
-  Jar plays out (#2118, #2121, #2129).
+- Critter Catch and Punishments: no idle memory pile-up, no window freeze from stage sounds, a last-second
+  Jar plays out, and chat says caught only after the Basket plays (#2118, #2121, #2129, #2132).
 - Go Live On Phone: dead zones, weak uploads, a steady frame rate and louder Read Chat Aloud (#2016 to #2021,
   #2024, #2026, #2035, #2037, #2115).
 - Installer: a fresh uninstall log each install (#2060).
