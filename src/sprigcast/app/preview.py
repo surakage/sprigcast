@@ -14,6 +14,7 @@ import math
 import os
 import sys
 import weakref
+from typing import ClassVar
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
@@ -30,6 +31,8 @@ HANDLE_PX = 12  # handle size on screen (user 2026-12-16: bigger, easier to grab
 HIT_PX = 10  # how near a handle a press grabs it, screen pixels
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # Build canvas zoom, 1 = fits
 SNAP_PX = 10  # default snap distance on screen
+# The old way (smoothed previews, a 1x checker tile) for comparison: main_window.sharp_screen_cap reads it too.
+SMOOTH_UP = bool(os.environ.get("SPRIGCAST_PREVIEW_SMOOTH_UP"))
 
 
 def snap_settings() -> dict:
@@ -525,6 +528,14 @@ class Preview(QWidget):
             p.drawImage(QPointF(round(rect.x() * dpr) / dpr, round(rect.y() * dpr) / dpr), image)
             return
         image.setDevicePixelRatio(1.0)
+        if (dpr >= 1.99 and abs(dpr - round(dpr)) < 0.01 and abs(image.width() - rect.width()) <= 1.0
+                and abs(image.height() - rect.height()) <= 1.0 and not SMOOTH_UP):
+            # One picture pixel a point on a 2x screen (main_window.sharp_screen_cap): each pixel doubled as it is,
+            # not smoothed. Smoothing it up was most of the Mac's preview time with a News Ticker moving (Maple,
+            # build 22, 2026-12-20).
+            p.drawImage(QRectF(round(rect.x() * dpr) / dpr, round(rect.y() * dpr) / dpr,
+                               image.width(), image.height()), image)
+            return
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.drawImage(rect, image)
 
@@ -929,19 +940,26 @@ class Preview(QWidget):
             p.drawRect(QRectF(self.to_widget(x, y), self.to_widget(x + cw, y + ch)))
         p.restore()
 
-    _checker: QBrush | None = None
+    _checkers: ClassVar[dict[float, QBrush]] = {}
 
     @classmethod
     def _paint_checker(cls, p: QPainter, rect: QRectF, cell: int = 12) -> None:
-        if cls._checker is None:
-            tile = QPixmap(2 * cell, 2 * cell)
+        """A checkerboard of cell-point squares. The tile has the screen's own pixels: a 1x tile on a 2x screen had
+        Qt scale the tile for every pixel it filled, 3 to 4 times the time (Maple, Mac build 22, 2026-12-20)."""
+        device = p.device()
+        dpr = 1.0 if SMOOTH_UP or device is None else round(float(device.devicePixelRatioF()) or 1.0, 2)
+        brush = cls._checkers.get(dpr)
+        if brush is None:
+            side = round(cell * dpr)
+            tile = QPixmap(2 * side, 2 * side)
             tile.fill(QColor("#2b2b2b"))
             tp = QPainter(tile)
-            tp.fillRect(0, 0, cell, cell, QColor("#3d3d3d"))
-            tp.fillRect(cell, cell, cell, cell, QColor("#3d3d3d"))
+            tp.fillRect(0, 0, side, side, QColor("#3d3d3d"))
+            tp.fillRect(side, side, side, side, QColor("#3d3d3d"))
             tp.end()
-            cls._checker = QBrush(tile)
-        p.fillRect(rect, cls._checker)
+            tile.setDevicePixelRatio(dpr)
+            brush = cls._checkers[dpr] = QBrush(tile)
+        p.fillRect(rect, brush)
 
     def _paint_inner(self, p: QPainter) -> None:
         """While a part is edited in place: dim the rest of the show and outline the part.
