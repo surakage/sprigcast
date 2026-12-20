@@ -33,6 +33,7 @@ from sprigcast.app.labels import literal
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.lang import tr, tt
 
+PAGES = (("lights", "Your Lights"), ("add", "Add Lights"), ("rules", "Rules"))
 RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.OFF, "Turn Off"))
 COOL_EDGE, WARM_EDGE = "#a9d4f5", "#f7b267"  # Control Center's temperature track, cool to warm
 DIM_EDGE, BRIGHT_EDGE = "#1d2328", "#e9eef2"
@@ -115,6 +116,7 @@ class LightRow(QWidget):
         slider.setCursor(Qt.CursorShape.PointingHandCursor)
         slider.setAccessibleName(tr(words))
         slider.setMinimumWidth(200)
+        slider.setFixedHeight(28)  # the round knob (18 px) sits whole above and below its 8 px track
         row.addWidget(slider, 1)
         box.addLayout(row)
         self._last_row = row
@@ -199,12 +201,14 @@ class LightsWindow(CardDialog):
         self.lights_box = self.section("Your Lights")
         self.empty = pop_look.text(tr("No lights yet. Find Lights looks on your Wi-Fi for them. Lights show "
                                       "around SprigCast only once you add one."), pop_look.NOTE)
-        self.lights_box.addWidget(self.empty)
         self.list_box = QVBoxLayout()
         self.list_box.setSpacing(18)
         self.lights_box.addLayout(self.list_box)
 
-        add = self.section("Add a Light")
+        self.lights_frame = self.lights_box.parentWidget()
+        add = self.section("Add Lights")
+        self.add_frame = add.parentWidget()
+        add.addWidget(self.empty)
         row = QHBoxLayout()
         row.setSpacing(8)
         self.find_button = pop_look.button("Find Lights")
@@ -232,7 +236,7 @@ class LightsWindow(CardDialog):
                                        "your Wi-Fi with no account. Govee and Yeelight: turn on LAN Control in their "
                                        "app first."), pop_look.NOTE))
 
-        self.rules_frame_box = self.section("When To Change Them")
+        self.rules_frame_box = self.section("When To Change Them By Themselves")
         self.rules_frame = self.rules_frame_box.parentWidget()
         self.rule_boxes = {}
         for key, words, tip in ((key_lights.LIVE, "Going Live", "When you go live"),
@@ -253,6 +257,20 @@ class LightsWindow(CardDialog):
         self.rules_frame_box.addWidget(pop_look.text(
             tr("For a bloom: right-click it, then Lights. Hotkeys for each light are in Tools > Hotkeys."),
             pop_look.NOTE))
+
+        # (user 2026-12-20 "it does not look like one long page") one card at a time, under pill tabs on the
+        # title's line, as Rewards and Chat Bot: Your Lights | Add Lights | Rules
+        from sprigcast.app.media_dialog import Choice
+
+        self.tabs = Choice(PAGES, "lights", pill=True, stretch=False)
+        self.tabs.layout().setContentsMargins(4, 4, 4, 4)
+        for chip in self.tabs.group.buttons():
+            chip.setMinimumHeight(30)
+        self.tabs.group.idClicked.connect(lambda i: self.show_page(PAGES[i][0]))
+        title = self.body.itemAt(0).layout()
+        title.insertSpacing(2, 14)
+        title.insertWidget(3, self.tabs)
+        self.page = "lights"
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -293,9 +311,19 @@ class LightsWindow(CardDialog):
             for x in items:
                 self.rows[x.id].name.setText(literal(x.name))
         self.empty.setVisible(not items)
-        self.rules_frame.setVisible(bool(items))  # (user 2026-12-20) nothing about lights until one is added
+        # (user 2026-12-20) nothing about lights until one is added: no tabs then, just Add Lights
+        self.tabs.setVisible(bool(items))
+        self.show_page(self.page if items else "add")
         for key, box in self.rule_boxes.items():
             box.setCurrentIndex(max(0, box.findData(key_lights.rule(key) or "")))
+
+    def show_page(self, page: str) -> None:
+        if key_lights.has_lights():
+            self.page = page
+        frames = {"lights": self.lights_frame, "add": self.add_frame, "rules": self.rules_frame}
+        for name, frame in frames.items():
+            frame.setVisible(name == page)
+        self.tabs.group.button([p for p, _ in PAGES].index(page)).setChecked(True)
 
     def _rule_picked(self, key: str, box) -> None:
         do = box.currentData() or None
@@ -344,6 +372,7 @@ class LightsWindow(CardDialog):
         self.address.clear()
         if new:
             self._say(tr("Added: {names}", names=", ".join(literal(w.name) for w in new)))
+            self.show_page("lights")
         elif found:
             self._say(tr("Your lights are all here already."))
         else:
@@ -403,6 +432,8 @@ class LightsWindow(CardDialog):
         for who in lights:
             key_lights.add_light(who)
         self._show_pairables([])
+        if lights:
+            self.show_page("lights")
         self._say(tr("Added: {names}", names=", ".join(literal(w.name) for w in lights)) if lights else
                   tr("Paired, but it has no lights that dim yet."))
         key_lights.read_all()

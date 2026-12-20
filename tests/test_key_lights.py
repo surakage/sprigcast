@@ -231,12 +231,16 @@ def test_window_shows_rules_only_once_a_light_is_added(fresh):
     win = LightsWindow()
     win.show()
     _pump(app, 0.1)
-    assert win.empty.isVisible() and not win.rules_frame.isVisible()
+    assert win.empty.isVisible() and win.add_frame.isVisible()
+    assert not win.tabs.isVisible() and not win.rules_frame.isVisible()  # nothing but Add until a light is added
     win.address.setText("192.168.1.40")
     win._add_address()
     _pump(app, 0.6)
     assert list(win.rows) == ["elgato:CW99K1A05837"]
-    assert win.rules_frame.isVisible() and not win.empty.isVisible()
+    assert win.tabs.isVisible() and win.lights_frame.isVisible() and not win.add_frame.isVisible()
+    assert not win.empty.isVisible()
+    win.show_page("rules")
+    assert win.rules_frame.isVisible() and not win.lights_frame.isVisible()
     row = win.rows["elgato:CW99K1A05837"]
     assert row.switch.isEnabled() and row.kelvin_text.text() == "4700 K"
     row.brightness.setValue(80)
