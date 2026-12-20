@@ -5,7 +5,8 @@ on the home Wi-Fi, port 9123. No setup: Find Lights asks for `_elg._tcp.local.` 
     GET  /elgato/lights          -> {"numberOfLights": 1, "lights": [{"on": 0|1, "brightness": 3-100,
                                                                       "temperature": 143-344}]}
     PUT  /elgato/lights          (the same shape)
-temperature is in mireds: 1,000,000 / kelvin, so 143 = 7000 K and 344 = 2900 K.
+temperature is in mireds: 1,000,000 / kelvin, so 143 = 7000 K and 344 = 2900 K. A Light Strip also takes colour:
+"hue" 0-360 and "saturation" 0-100 in place of "temperature".
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ PORT = 9123
 SERVICE = "_elg._tcp.local"
 WARM_K, COOL_K = 2900, 7000
 MIN_BRIGHTNESS = 3  # a Key Light won't go under 3 %
+COLOR = False  # Key Lights are white only; a Light Strip (extra "color") takes colours
 SETUP = "Plug it in and set it up in Control Center once; SprigCast finds it on your Wi-Fi."
 
 
@@ -34,19 +36,30 @@ def _url(light: Light, path: str) -> str:
     return f"http://{base.url_host(light.host)}:{light.port or PORT}{path}"
 
 
+def can_color(light: Light) -> bool:
+    return bool(light.extra.get("color"))
+
+
 def state_of(reply: dict) -> State | None:
     try:
         first = (reply.get("lights") or [])[0]
+        color = ""
+        if "hue" in first and "temperature" not in first and float(first.get("saturation") or 0) > 0:
+            color = base.hs_hex(first["hue"], first["saturation"])
         return State(bool(first.get("on")), base.clamp(first.get("brightness", 20), MIN_BRIGHTNESS, 100),
-                     mireds_to_kelvin(first.get("temperature", 213)))
+                     mireds_to_kelvin(first.get("temperature", 213)), color)
     except (IndexError, TypeError, ValueError, AttributeError):
         return None
 
 
 def body(state: State) -> dict:
-    return {"numberOfLights": 1, "lights": [
-        {"on": int(state.on), "brightness": base.clamp(state.brightness, MIN_BRIGHTNESS, 100),
-         "temperature": kelvin_to_mireds(state.kelvin)}]}
+    light = {"on": int(state.on), "brightness": base.clamp(state.brightness, MIN_BRIGHTNESS, 100)}
+    if state.color:
+        hue, saturation = base.hex_hs(state.color)
+        light.update(hue=hue, saturation=saturation)
+    else:
+        light["temperature"] = kelvin_to_mireds(state.kelvin)
+    return {"numberOfLights": 1, "lights": [light]}
 
 
 def read(light: Light) -> State | None:
@@ -73,7 +86,8 @@ def info(host: str, port: int = PORT) -> Light | None:
         mac = str(about.get("macAddress") or "").replace(":", "")
         if mac:
             shown += f" {mac[-4:].upper()}"  # as Control Center: "Elgato Key Light MK.2 5837"
-    return Light(f"{KIND}:{serial or host}", shown, host, port, KIND, WARM_K, COOL_K)
+    extra = {"color": True} if "strip" in product.lower() else {}
+    return Light(f"{KIND}:{serial or host}", shown, host, port, KIND, WARM_K, COOL_K, extra)
 
 
 def find(seconds: float = 2.5):

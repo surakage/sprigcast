@@ -342,6 +342,120 @@ void main() {
     });
   }
 
+  // user 2026-12-20: Wi-Fi lights from the Deck (PC Tools > Lights, SprigCast 0.7: lights.set / lights.color)
+  test('a light key keeps what it presses and its colour', () {
+    const k = DeckKey(KeyKind.light, id: 'lifx:b', label: 'Strip', op: 'color', color: '#8000ff');
+    final back = DeckKey.fromJson(k.toJson())!;
+    expect((back.kind, back.id, back.op, back.color), (KeyKind.light, 'lifx:b', 'color', '#8000ff'));
+    expect(DeckKey.fromJson({'kind': 'light', 'id': '*', 'op': 'restart'})!.op, 'toggle');
+    expect(DeckKey.fromJson({'kind': 'media', 'id': 'm1', 'op': 'dimmer'})!.op, 'toggle');
+    expect(lightShade('#ff0000'), const Color(0xFFFF0000));
+    expect(lightShade('warm'), isNotNull);
+    expect(lightShade('nope'), isNull);
+  });
+
+  for (final (name, size) in [('915', const Size(915, 412)), ('568', const Size(568, 320))]) {
+    testWidgets('light keys: add, on and off, lit while on, a colour, $name', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      tester.view.physicalSize = size * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      Canopy.use(true);
+      final (model, pc) = await connect(tester);
+      pc
+        ..answers['lights.list'] = {
+          'lights': [
+            {'id': 'elgato:a', 'name': 'Key Light', 'on': false, 'color': '', 'colors': false},
+            {'id': 'lifx:b', 'name': 'Strip', 'on': true, 'color': '#8000ff', 'colors': true},
+          ],
+        }
+        ..answers['lights.set'] = {
+          'states': [
+            {'id': 'elgato:a', 'name': 'Key Light', 'on': true, 'color': '', 'colors': false},
+          ],
+        }
+        ..answers['lights.color'] = {
+          'states': [
+            {'id': 'lifx:b', 'name': 'Strip', 'on': true, 'color': '#00ffff', 'colors': true},
+          ],
+        };
+      await tester.runAsync(model.loadLights);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: Canopy.theme(),
+            builder: fitTextToScreen,
+            home: Scaffold(body: DeckTab(model: model, turn: false)),
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(model.lights.map((l) => l.name), ['Key Light', 'Strip']);
+      await tester.tap(find.bySemanticsLabel(t('Add a button here')).first);
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), 'l');
+      await settle(tester);
+      expect(find.text(t('Lights').toUpperCase()), findsOneWidget);
+      expect(find.text(t('All Lights')), findsOneWidget);
+      await shot(tester, 'deck-lights-add-$name');
+      await tester.tap(find.text('Key Light'));
+      await settle(tester);
+      expect(find.text(t('Off')), findsOneWidget);
+      pc.got.clear();
+      await tester.tap(find.text('Key Light'));
+      await settle(tester);
+      expect(
+        pc.got.any(
+          (m) => m['do'] == 'lights.set' && (m['data'] as Map)['light'] == 'elgato:a' && (m['data'] as Map)['on'] == 'toggle',
+        ),
+        isTrue,
+      );
+      expect(model.light('elgato:a')!.on, isTrue);
+      expect(find.text(t('On')), findsOneWidget);
+      await shot(tester, 'deck-lights-on-$name');
+
+      // a white-only light offers whites only for Colour
+      await tester.longPress(find.text('Key Light'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('lightOp-color')));
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('swatch-cool')),
+        80,
+        scrollable: find
+            .ancestor(of: find.byKey(const Key('lightOp-color')), matching: find.byType(Scrollable))
+            .first,
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('swatch-warm')), findsOneWidget);
+      expect(find.byKey(const Key('swatch-#ff0000')), findsNothing);
+      await tester.tap(find.byKey(const Key('swatch-cool')));
+      await tester.pump();
+      await shot(tester, 'deck-lights-settings-$name');
+      await tester.scrollUntilVisible(
+        find.widgetWithText(CanopyButton, t('Save')),
+        80,
+        scrollable: find
+            .ancestor(of: find.byKey(const Key('lightOp-color')), matching: find.byType(Scrollable))
+            .first,
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(CanopyButton, t('Save')));
+      await settle(tester);
+      pc.got.clear();
+      await tester.tap(find.text('Key Light'));
+      await settle(tester);
+      expect(pc.got.any((m) => m['do'] == 'lights.color' && (m['data'] as Map)['color'] == 'cool'), isTrue);
+      expect(tester.takeException(), isNull);
+
+      model.client.close();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 40));
+    });
+  }
+
   for (final dark in [true, false]) {
     testWidgets('the whole app on the Deck, sideways, ${dark ? 'Dark' : 'Light'}', (tester) async {
       FlutterSecureStorage.setMockInitialValues({'firstRunSeen': 'yes', 'whatsNewSeen': whatsNew.first.id});

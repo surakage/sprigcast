@@ -5,6 +5,7 @@
     GET  /api/v1/<key>/              -> {"name", "state": {"on": {"value"}, "brightness": {"value": 0-100},
                                                            "ct": {"value", "min", "max"}}}
     PUT  /api/v1/<key>/state  {"on": {"value": true}, "brightness": {"value": 50}, "ct": {"value": 4000}}
+         (a colour: "hue": {"value": 0-360}, "sat": {"value": 0-100}; "colorMode" is "hs" or "ct")
 The key is kept encrypted for this computer's user (control/secret_store.py).
 """
 
@@ -21,6 +22,7 @@ SERVICE = "_nanoleafapi._tcp.local"
 WARM_K, COOL_K = 1200, 6500
 SETUP = "Hold its power button for 5 to 7 seconds until it flashes, then Pair."
 HOW = "Hold its power button 5 to 7 seconds until it flashes, then Pair"
+COLOR = True
 
 
 def _key(light: Light) -> str:
@@ -41,8 +43,11 @@ def _value(state: dict, name: str, default):
 def state_of(state: dict, warm: int = WARM_K, cool: int = COOL_K) -> State | None:
     if not isinstance(state, dict) or "on" not in state:
         return None
+    color = ""
+    if state.get("colorMode") == "hs":
+        color = base.hs_hex(_value(state, "hue", 0), _value(state, "sat", 0))
     return State(bool(_value(state, "on", False)), base.clamp(_value(state, "brightness", 50), 1, 100),
-                 base.clamp(_value(state, "ct", 4000), warm, cool))
+                 base.clamp(_value(state, "ct", 4000), warm, cool), color)
 
 
 def read(light: Light) -> State | None:
@@ -54,7 +59,11 @@ def write(light: Light, state: State) -> State | None:
     body: dict = {"on": {"value": bool(state.on)}}
     if state.on:
         body["brightness"] = {"value": base.clamp(state.brightness, 1, 100)}
-        body["ct"] = {"value": base.clamp(state.kelvin, light.warm_k, light.cool_k)}
+        if state.color:
+            hue, sat = base.hex_hs(state.color)
+            body["hue"], body["sat"] = {"value": hue}, {"value": sat}
+        else:
+            body["ct"] = {"value": base.clamp(state.kelvin, light.warm_k, light.cool_k)}
     base.http_json(f"{_base(light.host, light.port)}/{_key(light)}/state", body)
     return state
 

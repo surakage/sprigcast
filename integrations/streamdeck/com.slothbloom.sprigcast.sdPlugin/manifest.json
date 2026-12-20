@@ -599,6 +599,29 @@
       "DisableAutomaticStates": true
     },
     {
+      "Name": "Light",
+      "UUID": "com.slothbloom.sprigcast.light",
+      "Icon": "imgs/actions/light/icon",
+      "Tooltip": "Your Wi-Fi lights from SprigCast's Tools > Lights: on or off, brighter, warmer, or a colour. Lit while the light is on.",
+      "PropertyInspectorPath": "ui/settings.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/actions/light/key0",
+          "Name": "Off",
+          "TitleAlignment": "bottom"
+        },
+        {
+          "Image": "imgs/actions/light/key1",
+          "Name": "On",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "DisableAutomaticStates": true
+    },
+    {
       "Name": "SprigCast",
       "UUID": "com.slothbloom.sprigcast.app",
       "Icon": "imgs/actions/app/icon",

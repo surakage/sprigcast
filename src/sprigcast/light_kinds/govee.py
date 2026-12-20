@@ -18,6 +18,7 @@ from sprigcast.light_kinds.base import Light, State
 KIND, LABEL = "govee", "Govee"
 SCAN_PORT, ANSWER_PORT, PORT = 4001, 4002, 4003
 WARM_K, COOL_K = 2000, 9000
+COLOR = True
 SETUP = "In the Govee Home app: the light's settings, then turn on LAN Control."
 
 
@@ -38,9 +39,13 @@ def _data(raw: bytes | None, cmd: str) -> dict | None:
 def state_of(data: dict | None) -> State | None:
     if not data or "onOff" not in data:
         return None
-    kelvin = data.get("colorTemInKelvin") or 4800
+    kelvin = data.get("colorTemInKelvin") or 0
+    rgb = data.get("color") if isinstance(data.get("color"), dict) else {}
+    color = ""
+    if not kelvin and any(rgb.get(c) for c in ("r", "g", "b")):
+        color = base.rgb_hex(rgb.get("r", 0), rgb.get("g", 0), rgb.get("b", 0))
     return State(bool(data.get("onOff")), base.clamp(data.get("brightness", 50), 1, 100),
-                 base.clamp(kelvin, WARM_K, COOL_K))
+                 base.clamp(kelvin or 4800, WARM_K, COOL_K), color)
 
 
 def read(light: Light) -> State | None:
@@ -53,9 +58,12 @@ def write(light: Light, state: State) -> State | None:
     base.udp_send(_cmd("turn", {"value": 1 if state.on else 0}), light.host, PORT)
     if state.on:
         base.udp_send(_cmd("brightness", {"value": base.clamp(state.brightness, 1, 100)}), light.host, PORT)
-        base.udp_send(_cmd("colorwc", {"color": {"r": 0, "g": 0, "b": 0},
-                                       "colorTemInKelvin": base.clamp(state.kelvin, WARM_K, COOL_K)}),
-                      light.host, PORT)
+        if state.color:
+            r, g, b = base.full_rgb(state.color)
+            paint = {"color": {"r": r, "g": g, "b": b}, "colorTemInKelvin": 0}
+        else:
+            paint = {"color": {"r": 0, "g": 0, "b": 0}, "colorTemInKelvin": base.clamp(state.kelvin, WARM_K, COOL_K)}
+        base.udp_send(_cmd("colorwc", paint), light.host, PORT)
     return state  # Govee doesn't answer commands: what was sent is what it does
 
 

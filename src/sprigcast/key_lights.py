@@ -11,6 +11,11 @@ Rules: a bloom (by id), Going live and Stream ends can each Use Lights As They A
 light) or Turn Lights Off. Leaving a bloom undoes nothing: the next bloom's rule says what happens. The look once
 a second (as Rewards' Show In does) only runs while a rule exists, and costs one set compare on a quiet second.
 
+Colours (user 2026-12-20 "the option to have api setup and commands to change the colors of lights ... so the
+viewers can get involved"): a light that takes colours (light_kinds.can_color) can show one as well as white; a
+State's color is "#rrggbb", or "" for white at its kelvin. Viewers change them by a chat command or a reward they
+type into (light_viewers.py), and apps by lights.color.
+
 Every call to a light runs on one worker thread, in order. A slider dragged sends only its newest value.
 """
 
@@ -24,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from sprigcast import community
-from sprigcast.light_kinds import KINDS, base, kind_of
+from sprigcast.light_kinds import KINDS, base, can_color, kind_of
 from sprigcast.light_kinds.base import Light, NotReady, Pairable, State
 
 log = logging.getLogger(__name__)
@@ -43,15 +48,16 @@ def min_brightness(x: Light) -> int:
 
 
 def fit(x: Light, state: State) -> State:
-    """A look kept inside what this light can do."""
+    """A look kept inside what this light can do (a white-only light shows white)."""
     return State(bool(state.on), base.clamp(state.brightness, min_brightness(x), 100),
-                 base.clamp(state.kelvin, x.warm_k, x.cool_k))
+                 base.clamp(state.kelvin, x.warm_k, x.cool_k), state.color if can_color(x) else "")
 
 
 @dataclass
 class Store:
     lights: list[Light] = field(default_factory=list)
     rules: dict[str, dict] = field(default_factory=dict)  # bloom id / LIVE / END -> {"do": USE|OFF, "looks": {...}}
+    viewers: dict = field(default_factory=dict)  # chat and reward colour changes (light_viewers.DEFAULTS)
 
 
 # Saved file ------------------------------------------------------------------------------------------------------
@@ -89,16 +95,23 @@ def from_json(data: dict) -> Store:
     for key, rule in (data.get("rules") or {}).items():
         if isinstance(rule, dict) and rule.get("do") in (USE, OFF):
             looks = {str(k): State(bool(v.get("on")), base.clamp(v.get("brightness", 20), 1, 100),
-                                   int(v.get("kelvin", 4800)))
+                                   int(v.get("kelvin", 4800)), _color(v.get("color")))
                      for k, v in (rule.get("looks") or {}).items() if isinstance(v, dict)}
             rules[str(key)] = {"do": rule["do"], "looks": looks}
-    return Store(lights, rules)
+    viewers = data.get("viewers") if isinstance(data.get("viewers"), dict) else {}
+    return Store(lights, rules, dict(viewers))
+
+
+def _color(value) -> str:
+    text = str(value or "").strip().lower()
+    return text if len(text) == 7 and text.startswith("#") and all(c in "0123456789abcdef" for c in text[1:]) else ""
 
 
 def to_json(s: Store) -> dict:
     return {"lights": [asdict(light) for light in s.lights],
             "rules": {k: {"do": r["do"], "looks": {lid: asdict(st) for lid, st in r["looks"].items()}}
-                      for k, r in s.rules.items()}}
+                      for k, r in s.rules.items()},
+            **({"viewers": s.viewers} if s.viewers else {})}
 
 
 def save() -> None:
@@ -209,7 +222,7 @@ def apply_rule(key: str) -> bool:
     else:
         for lid, st in found["looks"].items():
             if light(lid) is not None:
-                change(lid, on=st.on, brightness=st.brightness, kelvin=st.kelvin)
+                change(lid, on=st.on, brightness=st.brightness, kelvin=st.kelvin, color=st.color)
     log.info("key lights: %s rule used (%s)", "bloom" if key not in (LIVE, END) else key, found["do"])
     return True
 
@@ -275,7 +288,7 @@ def _work() -> None:
                     continue  # a newer change already went out with this one's values
                 base = _KNOWN.get(light_id) or State()
                 st = State(want.get("on", base.on), want.get("brightness", base.brightness),
-                           want.get("kelvin", base.kelvin))
+                           want.get("kelvin", base.kelvin), want.get("color", base.color))
                 _tell(light_id, brand.write(x, fit(x, st)) or st)
         except base.NET_ERRORS as exc:
             if _REACHABLE.get(light_id) is not False:
@@ -301,12 +314,16 @@ def read_all() -> None:
 
 
 def change(light_id: str, **fields: Any) -> None:
-    """Turn a light on/off, set brightness (%) or kelvin (kept in the light's own range). Only the newest change
-    is sent."""
-    fields = {k: v for k, v in fields.items() if k in ("on", "brightness", "kelvin") and v is not None}
+    """Turn a light on/off, set brightness (%), kelvin (kept in the light's own range) or color ("#rrggbb", "" for
+    white). A kelvin alone means white light. Only the newest change is sent."""
+    fields = {k: v for k, v in fields.items() if k in ("on", "brightness", "kelvin", "color") and v is not None}
     x = light(light_id)
     if x is None or not fields:
         return
+    if "color" in fields:
+        fields["color"] = _color(fields["color"]) if can_color(x) else ""
+    elif "kelvin" in fields:
+        fields["color"] = ""  # a white picked: no colour
     if "brightness" in fields:
         fields["brightness"] = base.clamp(fields["brightness"], min_brightness(x), 100)
     if "kelvin" in fields:
@@ -314,7 +331,7 @@ def change(light_id: str, **fields: Any) -> None:
     was = _KNOWN.get(light_id)
     if was is not None:  # shown at once in the window; the light's answer corrects it
         _KNOWN[light_id] = State(fields.get("on", was.on), fields.get("brightness", was.brightness),
-                                 fields.get("kelvin", was.kelvin))
+                                 fields.get("kelvin", was.kelvin), fields.get("color", was.color))
     with _LOCK:
         waiting = light_id in _WANT
         _WANT.setdefault(light_id, {}).update(fields)
@@ -432,16 +449,23 @@ def follow(col, live: bool) -> None:
 
 
 def _look() -> None:
-    from sprigcast import plugin_hooks
+    from sprigcast import light_viewers, plugin_hooks
 
     window = _API[0]
-    follow(getattr(window, "collection", None), plugin_hooks.output_since("stream") is not None)
+    live = plugin_hooks.output_since("stream") is not None
+    follow(getattr(window, "collection", None), live)
+    try:
+        light_viewers.tick(live)
+    except Exception:
+        log.warning("lights: viewers' colours failed", exc_info=True)
 
 
 def _restart_follow() -> None:
-    """The timer runs only while a light and a rule exist."""
+    """The timer runs only while a light exists and a rule does, or viewers may change colours."""
     global _TIMER
-    want = bool(store().lights and store().rules)
+    from sprigcast import light_viewers
+
+    want = bool(store().lights and (store().rules or light_viewers.wanted()))
     if _TIMER is None and not want:
         return
     try:
@@ -508,7 +532,7 @@ def run_hotkey(action: str) -> bool:
 
 def _pick(name: str) -> list[Light]:
     name = str(name or "").strip()
-    if not name:
+    if not name or name == "*":
         return lights()
     return [x for x in lights() if name in (x.id, x.name) or x.name.lower() == name.lower()]
 
@@ -520,23 +544,75 @@ def _api_set(_api, data: dict) -> dict:
     if not targets:
         raise ApiError("not_found", f"No light called {data.get('light')!r}.")
     on = data.get("on")
+    color = data.get("color")
+    if color is not None:
+        color = _api_color(color)
+    what = str(data.get("step") or "")
+    if what and what not in ("brighter", "dimmer", "warmer", "cooler"):
+        raise ApiError("bad_request", "step is brighter, dimmer, warmer or cooler.")
+    if on == "toggle" and len(targets) > 1:  # all the same way: on unless every one is on
+        on = not all((_KNOWN.get(x.id) or State()).on for x in targets)
     for x in targets:
+        if what:
+            step(x.id, what)
         if on == "toggle":
             toggle(x.id)
             fields = {}
         else:
-            fields = {"on": bool(on) if on is not None else None}
-        change(x.id, brightness=data.get("brightness"), kelvin=data.get("kelvin"), **fields)
-    return {"lights": [x.name for x in targets]}
+            fields = {"on": bool(on) if on is not None else (True if color else None)}
+        change(x.id, brightness=data.get("brightness"), kelvin=data.get("kelvin"), color=color, **fields)
+    return {"lights": [x.name for x in targets], **_answer(targets)}
+
+
+def _api_color(value) -> str:
+    """A colour an app sends: a name or #hex (light_kinds.colors), "" or "white" for white light."""
+    from sprigcast.control.native import ApiError
+    from sprigcast.light_kinds import colors
+
+    if str(value).strip().lower() in ("", "white"):
+        return ""
+    said = colors.words(str(value))
+    if said is None or said[0] != "color":
+        raise ApiError("bad_request", f"{value!r} isn't a colour a light can show (try red, purple or #ff8800).")
+    return str(said[1])
+
+
+def _api_color_set(_api, data: dict) -> dict:
+    """lights.color: a colour (or a white: warm, cool, 4000K) on the lights that take it."""
+    from sprigcast.control.native import ApiError
+    from sprigcast.light_kinds import colors
+
+    targets = _pick(data.get("light", ""))
+    if not targets:
+        raise ApiError("not_found", f"No light called {data.get('light')!r}.")
+    said = colors.words(str(data.get("color") or ""))
+    if said is None:
+        raise ApiError("bad_request", f"{data.get('color')!r} isn't a colour a light can show (try red or #ff8800).")
+    kind, value = said
+    if kind == "color" and not any(can_color(x) for x in targets):
+        raise ApiError("not_allowed", "These lights are white only: try warm, cool or 4000K.")
+    for x in targets:
+        if kind == "kelvin":
+            change(x.id, on=True, kelvin=value)
+        elif can_color(x):
+            change(x.id, on=True, color=value)
+    return {"lights": [x.name for x in targets], **_answer(targets)}
+
+
+def _answer(targets: list[Light]) -> dict:
+    """What the keys light up from: each light's state as it is now (the light's own answer corrects it)."""
+    return {"states": [_listed(x) for x in targets]}
+
+
+def _listed(x: Light) -> dict:
+    st = _KNOWN.get(x.id)
+    return {"id": x.id, "name": x.name, "brand": kind_of(x).LABEL, "reachable": _REACHABLE.get(x.id),
+            "colors": can_color(x),
+            **({"on": st.on, "brightness": st.brightness, "kelvin": st.kelvin, "color": st.color} if st else {})}
 
 
 def _api_list(_api, _data: dict) -> dict:
-    out = []
-    for x in lights():
-        st = _KNOWN.get(x.id)
-        out.append({"id": x.id, "name": x.name, "brand": kind_of(x).LABEL, "reachable": _REACHABLE.get(x.id),
-                    **({"on": st.on, "brightness": st.brightness, "kelvin": st.kelvin} if st else {})})
-    return {"lights": out}
+    return {"lights": [_listed(x) for x in lights()]}
 
 
 _REGISTERED = [False]
@@ -549,10 +625,16 @@ def _sync() -> None:
     except ImportError:
         return
     if has_lights() and not _REGISTERED[0]:
-        native.register_action("lights.set", "Turn your lights on or off, or set brightness and temperature",
+        native.register_action("lights.set", "Turn your lights on or off, or set brightness, temperature or colour",
                                {"light": "?the light's name or id; none for every light",
                                 "on": "?true, false or \"toggle\"", "brightness": "?1-100 (%)",
-                                "kelvin": "?the light's own range, e.g. 2900-7000"}, _api_set)
+                                "kelvin": "?the light's own range, e.g. 2900-7000",
+                                "color": "?a colour light: a name or #rrggbb; \"white\" for white",
+                                "step": "?brighter, dimmer, warmer or cooler"}, _api_set)
+        native.register_action("lights.color", "Show a colour (red, #ff8800) or a white (warm, cool, 4000K)",
+                               {"light": "?the light's name or id; none for every light",
+                                "color": "a colour's name, #rrggbb, warm, cool or a kelvin like 4000K"},
+                               _api_color_set)
         native.register_action("lights.list", "Your lights and what each is doing", {}, _api_list)
         _REGISTERED[0] = True
     elif not has_lights() and _REGISTERED[0]:

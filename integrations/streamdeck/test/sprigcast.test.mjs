@@ -528,3 +528,18 @@ test("a Goal key adds 1 to goal 1 unless set", () => {
 	assert.equal(goalAmount({ amount: "-1" }), -1);
 	assert.equal(goalAmount({ amount: "abc" }), 1);
 });
+
+test("Light keys: lit while their light is on, or any light for All lights", () => {
+	const sc = new SprigCast();
+	assert.equal(sc.lightOn("*"), false);
+	sc.setLights([{ id: "elgato:a", name: "Key Light", on: false }, { id: "lifx:b", name: "Strip", on: true, color: "#8000ff", colors: true }]);
+	assert.equal(sc.lightOn("elgato:a"), false);
+	assert.equal(sc.lightOn("Strip"), true);
+	assert.equal(sc.lightOn("*"), true);
+	assert.equal(sc.lightOn(""), true);
+	sc.setLights([{ id: "lifx:b", name: "Strip", on: false }]); // a press's answer: that light only
+	assert.equal(sc.lightOn("*"), false);
+	assert.equal(sc.state.lights["lifx:b"].color, "");
+	sc.setLights(undefined); // an older SprigCast, or no lights added
+	assert.equal(Object.keys(sc.state.lights).length, 2);
+});

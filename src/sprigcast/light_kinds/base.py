@@ -41,6 +41,37 @@ class State:
     on: bool = False
     brightness: int = 20  # 1-100 %
     kelvin: int = 4800
+    color: str = ""  # "#rrggbb" while a colour light shows a colour; "" for white light at kelvin
+
+
+def hex_rgb(color: str) -> tuple[int, int, int]:
+    color = color.lstrip("#")
+    return int(color[0:2], 16), int(color[2:4], 16), int(color[4:6], 16)
+
+
+def rgb_hex(r, g, b) -> str:
+    return f"#{clamp(r, 0, 255):02x}{clamp(g, 0, 255):02x}{clamp(b, 0, 255):02x}"
+
+
+def hex_hs(color: str) -> tuple[int, int]:
+    """(hue 0-359, saturation 0-100) of a colour; its brightness is the light's own, set apart."""
+    import colorsys
+
+    r, g, b = hex_rgb(color)
+    h, s, _v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+    return round(h * 360) % 360, round(s * 100)
+
+
+def hs_hex(hue, saturation) -> str:
+    import colorsys
+
+    r, g, b = colorsys.hsv_to_rgb((float(hue) % 360) / 360, max(0.0, min(1.0, float(saturation) / 100)), 1.0)
+    return rgb_hex(r * 255, g * 255, b * 255)
+
+
+def full_rgb(color: str) -> tuple[int, int, int]:
+    """The colour at full strength (brightness is set apart), as an RGB light wants it."""
+    return hex_rgb(hs_hex(*hex_hs(color)))
 
 
 @dataclass

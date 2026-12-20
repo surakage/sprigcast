@@ -3,7 +3,7 @@ no setup. Find Lights asks the whole home network once (GetService, broadcast); 
 
 A message is a 36-byte header then its payload. Used here: GetService 2 / StateService 3, Get 101 / LightState 107
 (hue, saturation, brightness, kelvin as 0-65535 numbers, power, label), SetColor 102, SetLightPower 117.
-White light is saturation 0 at a kelvin.
+White light is saturation 0 at a kelvin; a colour is its hue and saturation.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from sprigcast.light_kinds.base import Light, State
 KIND, LABEL = "lifx", "LIFX"
 PORT = 56700
 WARM_K, COOL_K = 2500, 9000
+COLOR = True
 SETUP = "Set it up in the LIFX app once; SprigCast finds it on your Wi-Fi."
 GET_SERVICE, STATE_SERVICE, GET, SET_COLOR, LIGHT_STATE, SET_POWER = 2, 3, 101, 102, 107, 117
 SOURCE = int.from_bytes(os.urandom(4), "little") or 1  # who's asking, so answers come back to SprigCast
@@ -44,9 +45,10 @@ def parse(data: bytes) -> tuple[int, bytes, bytes] | None:
 def state_of(payload: bytes) -> tuple[State, str] | None:
     if len(payload) < 52:
         return None
-    _hue, _sat, bright, kelvin, _res, power = struct.unpack("<HHHHhH", payload[:12])
+    hue, sat, bright, kelvin, _res, power = struct.unpack("<HHHHhH", payload[:12])
     label = payload[12:44].split(b"\x00", 1)[0].decode("utf-8", "replace").strip()
-    return State(power > 0, base.clamp(bright * 100 / 65535, 1, 100), base.clamp(kelvin, WARM_K, COOL_K)), label
+    color = base.hs_hex(hue * 360 / 65536, sat * 100 / 65535) if sat > 655 else ""
+    return State(power > 0, base.clamp(bright * 100 / 65535, 1, 100), base.clamp(kelvin, WARM_K, COOL_K), color), label
 
 
 def _target(light: Light) -> bytes:
@@ -68,7 +70,9 @@ def write(light: Light, state: State) -> State | None:
     target = _target(light)
     base.udp_send(packet(SET_POWER, struct.pack("<HI", 65535 if state.on else 0, FADE_MS), target), light.host,
                   light.port or PORT)
-    color = struct.pack("<BHHHHI", 0, 0, 0, base.clamp(state.brightness * 65535 / 100, 655, 65535),
+    hue, sat = base.hex_hs(state.color) if state.color else (0, 0)
+    color = struct.pack("<BHHHHI", 0, base.clamp(hue * 65536 / 360, 0, 65535), base.clamp(sat * 65535 / 100, 0, 65535),
+                        base.clamp(state.brightness * 65535 / 100, 655, 65535),
                         base.clamp(state.kelvin, WARM_K, COOL_K), FADE_MS)
     return _ask(light, packet(SET_COLOR, color, target, res=True)) or state
 

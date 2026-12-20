@@ -2,8 +2,8 @@
 title: Lights
 group: Using SprigCast
 order: 6
-summary: Turn Wi-Fi lights (Elgato, Philips Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) on and off and set their brightness and temperature from SprigCast, by bloom, going live, stream end or hotkey.
-keywords: lights, key light, elgato, control center, hue, philips, lifx, govee, nanoleaf, wiz, yeelight, brightness, temperature, warm, cool, lamp, light strip
+summary: Turn Wi-Fi lights (Elgato, Philips Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) on and off and set their brightness, temperature and colour from SprigCast, by bloom, going live, stream end, hotkey, Stream Deck, the phone's Deck, or your viewers' chat and rewards.
+keywords: lights, key light, elgato, control center, hue, philips, lifx, govee, nanoleaf, wiz, yeelight, brightness, temperature, warm, cool, lamp, light strip, colour, color, rgb, viewers, chat command, !light, reward, channel points, stream deck, deck
 opens: tool:lights
 ---
 
@@ -32,6 +32,7 @@ Your computer and the lights must be on the same network. Lights that need an on
 - The switch turns it on or off.
 - **Temperature**: cooler to the left, warmer to the right, across what that light can do.
 - **Brightness**: up to 100%.
+- **Colour** (only on lights that show colours, such as LIFX, Hue colour bulbs, Govee, Nanoleaf, WiZ, Yeelight colour bulbs and the Elgato Light Strip): white first, then the common colours, and **+** for any colour. Elgato Key Lights are white only.
 - **⋯** renames or removes it.
 
 ## Change them by themselves
@@ -39,7 +40,21 @@ Your computer and the lights must be on the same network. Lights that need an on
 - **A bloom**: right-click it, then **Lights**. **Use Lights As They Are Now** keeps how every light is set right now, and puts them back that way each time that bloom goes on air. **Turn Lights Off** turns them all off. **Leave Lights Alone** does nothing.
 - **Going Live** and **Stream Ends**: the same three choices, in Tools → Lights.
 - **Hotkeys**: Tools → Hotkeys has a **Lights** group: on, off, on / off, brighter, dimmer, warmer, cooler for each light, and for all lights at once.
-- **Apps** like Stream Deck can use the Control API's `lights.set` and `lights.list`.
+- **Stream Deck**: the **Light** key turns a light (or all of them) on or off, brighter, dimmer, warmer, cooler, or to a colour, and lights up while the light is on.
+- **The phone's Deck**: **+**, then **Lights**: the same jobs as the Stream Deck key.
+- **Apps** can use the Control API's `lights.set`, `lights.color` and `lights.list`.
+
+## Let your viewers change them
+
+The **Viewers** page in Tools → Lights (off until you turn on **Let Viewers Change Them**):
+
+- **Chat Command**: viewers type `!light purple`, `!light #ff8800` or `!light warm`, on the places you pick. **Who** can use it, and **Waits** for everyone and for each viewer. Moderators don't wait.
+- **Rewards**: make a reward that asks viewers for text in **Tools → Rewards**, then pick it here (Twitch, Kick). A word that isn't a colour gets the viewer's points back.
+- **Lights**: pick which lights viewers can change. None picked means all of them.
+- **Go Back After**: puts the lights back as they were after that many seconds. **0** leaves them.
+- **Only While Live**: on by default.
+
+Viewers can type a colour's name (red, hot pink, teal, gold…), a `#hex` colour, `random`, or a white: `warm`, `white`, `cool`, `daylight`, or a kelvin like `4000K`. Colours go only to lights that show colours; whites go to every light. Brightness always stays yours, so no one can make a light dark.
 
 ## Light
 

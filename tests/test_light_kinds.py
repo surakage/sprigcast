@@ -186,7 +186,7 @@ def keys(monkeypatch):
     from sprigcast.control import secret_store
 
     monkeypatch.setattr(secret_store, "protect", lambda v: "p:" + v)
-    monkeypatch.setattr(secret_store, "unprotect", lambda v: v[2:] if v.startswith("p:") else v)
+    monkeypatch.setattr(secret_store, "unprotect", lambda v: v.removeprefix("p:"))
 
 
 def test_hue_needs_the_button_then_brings_its_lights(monkeypatch, keys):
@@ -266,3 +266,87 @@ def test_find_asks_every_brand_and_one_failing_stops_none(monkeypatch, tmp_path)
             monkeypatch.setattr(module, "find", lambda s: ([], []))
     lights, pairables = kl.find(0.1)
     assert [x.name for x in lights] == ["Lamp"] and [p.name for p in pairables] == ["Hue Bridge"]
+
+
+def test_colour_words():
+    from sprigcast.light_kinds import colors
+
+    assert colors.words("Hot Pink") == ("color", "#ff69b4")
+    assert colors.words("#0f0") == ("color", "#00ff00")
+    assert colors.words("warm") == ("kelvin", 2900)
+    assert colors.words("4000K") == ("kelvin", 4000)
+    assert colors.words("#202020") == ("kelvin", 4800)  # a grey is white light
+    assert colors.words("#400000") == ("color", "#ff0000")  # shown at full strength: no one makes it dark
+    for refused in ("black", "#000000", "", "banana", "99999k", "<script>"):
+        assert colors.words(refused) is None, refused
+    kind, value = colors.words("random")
+    assert kind == "color" and value.startswith("#") and len(value) == 7
+
+
+def test_colour_helpers_round_trip():
+    assert base.hex_hs("#ff0000") == (0, 100)
+    assert base.hs_hex(240, 100) == "#0000ff"
+    assert base.full_rgb("#800080") == (255, 0, 255)
+
+
+def test_lifx_sets_a_colour():
+    state = {"power": 65535, "hue": 0, "sat": 0, "bright": 0x8000, "kelvin": 3500}
+
+    def answer(data):
+        kind, _mac, payload = lifx.parse(data)
+        if kind == lifx.SET_POWER:
+            return None
+        if kind == lifx.SET_COLOR:
+            _r, state["hue"], state["sat"], state["bright"], state["kelvin"], _d = struct.unpack("<BHHHHI", payload)
+        body = struct.pack("<HHHHhH", state["hue"], state["sat"], state["bright"], state["kelvin"], 0, state["power"])
+        body += b"Strip".ljust(32, b"\x00") + b"\x00" * 8
+        return lifx.packet(lifx.LIGHT_STATE, body, b"\xd0\x73\xd5\x01\x02\x03\x00\x00")
+
+    sock, port, _heard = _udp_light(answer)
+    try:
+        light = Light("lifx:d073d5010203", "LIFX", "127.0.0.1", port, "lifx", 2500, 9000, {"mac": "d073d5010203"})
+        got = lifx.write(light, State(True, 50, 4000, "#0000ff"))
+        assert got.color == "#0000ff" and state["sat"] == 65535
+    finally:
+        sock.close()
+
+
+def test_wiz_colour_and_back_to_white():
+    state = {"state": True, "dimming": 40, "temp": 3000}
+
+    def answer(data):
+        msg = json.loads(data)
+        if msg["method"] == "setPilot":
+            state.clear()
+            state.update(msg["params"])
+            return json.dumps({"method": "setPilot", "result": {"success": True}}).encode()
+        return json.dumps({"method": "getPilot", "result": {"mac": "a8bb50aabbcc", **state}}).encode()
+
+    sock, port, _heard = _udp_light(answer)
+    try:
+        light = Light("wiz:a8bb50aabbcc", "WiZ", "127.0.0.1", port, "wiz", 2200, 6500)
+        assert wiz.write(light, State(True, 50, 3000, "#ff0000")).color == "#ff0000"
+        assert (state["r"], state["g"], state["b"]) == (255, 0, 0) and "temp" not in state
+        assert wiz.write(light, State(True, 50, 3000)).color == ""
+    finally:
+        sock.close()
+
+
+def test_hue_nanoleaf_and_elgato_strip_bodies(monkeypatch, keys):
+    from sprigcast.light_kinds import can_color, elgato
+
+    web = FakeWeb({("PUT", "/lights/1/state"): {}, ("PUT", "/state"): {}})
+    monkeypatch.setattr(base, "http_open", web)
+    colour_bulb = Light("hue:b:1", "Lamp", "127.0.0.1", 80, "hue", 2000, 6500, {"key": "p:k", "number": "1",
+                                                                                "color": True})
+    white_bulb = Light("hue:b:2", "Hall", "127.0.0.1", 80, "hue", 2000, 6500, {"key": "p:k", "number": "2",
+                                                                               "color": False})
+    assert can_color(colour_bulb) and not can_color(white_bulb)
+    hue.write(colour_bulb, State(True, 50, 4000, "#00ff00"))
+    assert web.calls[-1][2]["hue"] == 21845 and web.calls[-1][2]["sat"] == 254
+    panel = Light("nanoleaf:1", "Panels", "127.0.0.1", 16021, "nanoleaf", 1200, 6500, {"key": "p:k"})
+    nanoleaf.write(panel, State(True, 50, 4000, "#0000ff"))
+    assert web.calls[-1][2]["hue"] == {"value": 240} and "ct" not in web.calls[-1][2]
+    assert elgato.body(State(True, 50, 4000, "#ff0000"))["lights"][0] == {"on": 1, "brightness": 50, "hue": 0,
+                                                                         "saturation": 100}
+    assert not can_color(Light("elgato:x", "Key Light", "h"))  # a Key Light is white only

@@ -31,6 +31,8 @@ PACK = {
 
 # Drawn for the keys in the same style (no app icon of their own).
 KEYS_ONLY = {
+    'bulb': '<path T_ d="M12 3.2a6.2 6.2 0 0 0-3.6 11.3c.7.5 1.1 1.3 1.1 2.1v.6h5v-.6c0-.8.4-1.6 1.1-2.1A6.2 6.2 0 0 0 12 3.2z"/>'
+            '<path d="M9.8 20.3h4.4"/>',  # the app's own (icon_pack.py): Tools > Lights
  # new pack-style drawings for keys the app has no icon for (24 box, T_ body, S_ solid)
  'path': '<path d="M4 7h16M4 12h16M4 17h16"/><circle T_ cx="9" cy="7" r="2.3"/><circle T_ cx="15" cy="12" r="2.3"/><circle T_ cx="11" cy="17" r="2.3"/>',
  'play': '<rect T_ x="3" y="5" width="18" height="14" rx="3"/><path S_ d="M10 9l5 3-5 3z"/>',

@@ -39,6 +39,9 @@ const FIELDS = {
 		["text", "Message", null], ["as", "Send as", [["me", "Me"], ["bot", "My bot"]]],
 		["reward", "Reward name", null],
 		["platform", "Where", [["all", "Everywhere"], ["twitch", "Twitch"], ["youtube", "YouTube"], ["kick", "Kick"]]]],
+	light: [["light", "Light", "getLights"], ["mode", "Press", [["toggle", "On or off"], ["on", "On"], ["off", "Off"],
+		["brighter", "Brighter"], ["dimmer", "Dimmer"], ["warmer", "Warmer"], ["cooler", "Cooler"], ["color", "Colour"]]],
+		["color", "Colour (red, #ff8800, warm)", null]],
 	garden: [["garden", "Garden", "getGardens"]],
 	path: [["path", "Path", "getPaths"]],
 	timer: [["mode", "Press", [["toggle", "Start or pause"], ["start", "Start"], ["pause", "Pause"]]]],
@@ -130,6 +133,7 @@ const ONLY_WHEN = {
 		as: (mode) => mode === "chat", reward: (mode) => mode === "reward", platform: (mode) => mode === "chat" || mode === "reward",
 	},
 	freeze: { seconds: (mode) => !mode || mode === "freeze" }, // Hang and Hide stay until pressed again
+	light: { color: (mode) => mode === "color" },
 };
 
 function showFor(kind) {

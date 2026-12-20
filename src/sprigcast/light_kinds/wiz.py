@@ -1,7 +1,7 @@
 """WiZ bulbs (Philips WiZ, and the many brands built on WiZ): JSON over UDP port 38899, on by default with no setup.
 
     {"method": "getPilot", "params": {}}  -> {"result": {"mac", "state": true, "dimming": 10-100, "temp": 2200-6500}}
-    {"method": "setPilot", "params": {"state": true, "dimming": 50, "temp": 4000}}
+    {"method": "setPilot", "params": {"state": true, "dimming": 50, "temp": 4000}}   (or "r", "g", "b" for a colour)
 Find Lights sends getPilot to the whole home network; each bulb answers with its MAC.
 """
 
@@ -15,6 +15,7 @@ from sprigcast.light_kinds.base import Light, State
 KIND, LABEL = "wiz", "WiZ"
 PORT = 38899
 WARM_K, COOL_K = 2200, 6500
+COLOR = True  # (a white-only WiZ bulb ignores a colour)
 SETUP = "Set it up in the WiZ app once; SprigCast finds it on your Wi-Fi."
 
 
@@ -31,8 +32,11 @@ def state_of(data: bytes | None) -> State | None:
         return None
     if "state" not in result:
         return None
+    color = ""
+    if not result.get("temp") and any(result.get(c) for c in ("r", "g", "b")):
+        color = base.rgb_hex(result.get("r", 0), result.get("g", 0), result.get("b", 0))
     return State(bool(result.get("state")), base.clamp(result.get("dimming", 50), 10, 100),
-                 base.clamp(result.get("temp", 4000), WARM_K, COOL_K))
+                 base.clamp(result.get("temp") or 4000, WARM_K, COOL_K), color)
 
 
 def _is(method: str):
@@ -51,7 +55,11 @@ def read(light: Light) -> State | None:
 def write(light: Light, state: State) -> State | None:
     params = {"state": bool(state.on)}
     if state.on:
-        params.update(dimming=base.clamp(state.brightness, 10, 100), temp=base.clamp(state.kelvin, WARM_K, COOL_K))
+        params["dimming"] = base.clamp(state.brightness, 10, 100)
+        if state.color:
+            params.update(zip("rgb", base.full_rgb(state.color)))
+        else:
+            params["temp"] = base.clamp(state.kelvin, WARM_K, COOL_K)
     base.udp_ask(_message("setPilot", params), light.host, light.port or PORT, want=_is("setPilot"))
     return read(light) or state
 

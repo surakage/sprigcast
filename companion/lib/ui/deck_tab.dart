@@ -298,6 +298,27 @@ class _DeckTabState extends State<DeckTab> {
         await _run('hotkey.run', {'hotkey': k.id});
       case KeyKind.media:
         await _run('media.${mediaOps.contains(k.op) ? k.op : 'toggle'}', {'media': k.id});
+      case KeyKind.light:
+        await _light(k);
+    }
+  }
+
+  /// A Light key: on or off, brighter or dimmer, or its colour, on its light or (All Lights) every one.
+  Future<void> _light(DeckKey k) async {
+    final which = <String, Object>{if (k.id.isNotEmpty && k.id != '*') 'light': k.id};
+    final (String, Map<String, Object>) job = switch (k.op) {
+      'on' => ('lights.set', {'on': true}),
+      'off' => ('lights.set', {'on': false}),
+      'brighter' || 'dimmer' => ('lights.set', {'step': k.op}),
+      'color' => ('lights.color', {'color': k.color.isEmpty ? 'white' : k.color}),
+      _ => ('lights.set', {'on': 'toggle'}),
+    };
+    try {
+      final r = await m.client.ask(job.$1, {...which, ...job.$2});
+      m.setLights(r['states']);
+    } on ApiError catch (e) {
+      // lights.* are there only once a light is added on the PC
+      _say(e.code == 'unknown_action' ? t('Add a light on the PC first: Tools > Lights.') : e.message);
     }
   }
 
@@ -338,6 +359,7 @@ class _DeckTabState extends State<DeckTab> {
         .catchError((Object _) => <DeckKey>[]);
     m.loadSounds().catchError((_) {});
     m.loadMedia().catchError((_) {});
+    m.loadLights().catchError((_) {});
     setState(() => panel = (page: p, slot: slot, add: add));
   }
 
@@ -378,6 +400,7 @@ class _DeckTabState extends State<DeckTab> {
           : _KeyPanel(
               key: ValueKey('${at.page}-${at.slot}'),
               deckKey: key,
+              colors: key.id == '*' ? m.lights.any((l) => l.colors) : (m.light(key.id)?.colors ?? true),
               onSave: _put,
               onRemove: () => _put(null),
               onChange: () => setState(() => panel = (page: at.page, slot: at.slot, add: true)),
@@ -670,6 +693,15 @@ class _Key extends StatelessWidget {
                 'paused' => t('Paused'),
                 _ => null,
               };
+      case KeyKind.light:
+        // lit amber while on; a Colour key (or a light showing a colour) wears that colour
+        final on = m.lightOn(k.id);
+        final l = m.light(k.id);
+        icon = on ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded;
+        final shown = lightShade(k.op == 'color' ? k.color : (l?.color ?? ''));
+        iconColor = shown ?? (on ? Canopy.standBy : null);
+        if (on) edge = Canopy.standBy;
+        under = l == null && k.id != '*' ? (m.lights.isNotEmpty ? t('Not Found') : null) : (on ? t('On') : t('Off'));
     }
     return Semantics(
       button: true,
@@ -815,6 +847,13 @@ class _AddPanelState extends State<_AddPanel> {
       (t('Blooms'), [for (final b in m.blooms) DeckKey(KeyKind.bloom, id: b.id, label: b.name)]),
       (t('Sound'), [for (final s in m.sounds) DeckKey(KeyKind.sound, id: s.id, label: s.name)]),
       (t('Videos & Sound Files'), [for (final f in m.media) DeckKey(KeyKind.media, id: f.id, label: f.name)]),
+      (
+        t('Lights'),
+        [
+          if (m.lights.length > 1) DeckKey(KeyKind.light, id: '*', label: t('All Lights')),
+          for (final l in m.lights) DeckKey(KeyKind.light, id: l.id, label: l.name),
+        ],
+      ),
       (t('Actions'), widget.hotkeys),
     ];
     return ListView(
@@ -923,8 +962,12 @@ class _KeyPanel extends StatefulWidget {
     required this.canLeft,
     required this.canRight,
     required this.onClose,
+    this.colors = true,
   });
   final DeckKey deckKey;
+
+  /// A Light key's light shows colours (else its Colour press offers whites only).
+  final bool colors;
   final ValueChanged<DeckKey> onSave;
   final VoidCallback onRemove, onChange, onClose;
   final ValueChanged<int>? onMove;
@@ -938,6 +981,7 @@ class _KeyPanelState extends State<_KeyPanel> {
   late final label = TextEditingController(text: widget.deckKey.title);
   late bool hold = widget.deckKey.hold;
   late String op = widget.deckKey.op;
+  late String color = widget.deckKey.color;
 
   @override
   void dispose() {
@@ -955,6 +999,7 @@ class _KeyPanelState extends State<_KeyPanel> {
     KeyKind.item => t('Show / Hide a Leaf'),
     KeyKind.action => t('Run Action'),
     KeyKind.media => t('Play a File'),
+    KeyKind.light => t('Light'),
   };
 
   @override
@@ -1038,6 +1083,41 @@ class _KeyPanelState extends State<_KeyPanel> {
             ],
           ),
         ],
+        if (k.kind == KeyKind.light) ...[
+          const SizedBox(height: 10),
+          Text(t('Press'), style: small),
+          const SizedBox(height: 4),
+          for (final line in [
+            [('toggle', t('On / Off')), ('on', t('On')), ('off', t('Off'))],
+            [('brighter', t('Brighter')), ('dimmer', t('Dimmer')), ('color', t('Colour'))],
+          ]) ...[
+            Row(
+              children: [
+                for (final (i, (id, words)) in line.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: Chip2(
+                      key: Key('lightOp-$id'),
+                      label: words,
+                      on: op == id,
+                      onTap: () => setState(() => op = id),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (op == 'color')
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final c in [...lightWhites, if (widget.colors) ...lightColors])
+                  _Swatch(color: c, on: color == c, onTap: () => setState(() => color = c)),
+              ],
+            ),
+        ],
         if (k.kind != KeyKind.live)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -1079,7 +1159,14 @@ class _KeyPanelState extends State<_KeyPanel> {
               child: CanopyButton.job(
                 Canopy.save,
                 label: t('Save'),
-                onTap: () => widget.onSave(k.copy(label: fixed ? null : label.text.trim(), hold: hold, op: op)),
+                onTap: () => widget.onSave(
+                  k.copy(
+                    label: fixed ? null : label.text.trim(),
+                    hold: hold,
+                    op: op,
+                    color: op == 'color' ? (color.isEmpty ? 'white' : color) : null,
+                  ),
+                ),
               ),
             ),
           ],
@@ -1087,6 +1174,63 @@ class _KeyPanelState extends State<_KeyPanel> {
       ],
     );
   }
+}
+
+/// What a Light key's colour looks like on the phone: a #hex, or a white's word (warm, white, cool); null for none.
+Color? lightShade(String c) {
+  if (c.length == 7 && c.startsWith('#')) {
+    final v = int.tryParse(c.substring(1), radix: 16);
+    return v == null ? null : Color(0xFF000000 | v);
+  }
+  return switch (c) {
+    'warm' => const Color(0xFFF7B267),
+    'white' => const Color(0xFFF4F1E6),
+    'cool' => const Color(0xFFA9D4F5),
+    _ => null,
+  };
+}
+
+/// One colour a Light key can show: a round dot, ringed when picked, its name for screen readers.
+class _Swatch extends StatelessWidget {
+  const _Swatch({required this.color, required this.on, required this.onTap});
+  final String color;
+  final bool on;
+  final VoidCallback onTap;
+
+  String get _name => switch (color) {
+    'warm' => t('Warm'),
+    'white' => t('White'),
+    'cool' => t('Cool'),
+    '#ff0000' => t('Red'),
+    '#ff8000' => t('Orange'),
+    '#ffff00' => t('Yellow'),
+    '#00ff00' => t('Green'),
+    '#00ffff' => t('Cyan'),
+    '#0000ff' => t('Blue'),
+    '#8000ff' => t('Purple'),
+    '#ff6eb4' => t('Pink'),
+    _ => t('Colour'),
+  };
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    label: _name,
+    child: GestureDetector(
+      key: Key('swatch-$color'),
+      onTap: onTap,
+      child: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: lightShade(color),
+          shape: BoxShape.circle,
+          border: Border.all(color: on ? Canopy.pickEdge : Canopy.sectionEdge, width: on ? 3.5 : 1.5),
+        ),
+      ),
+    ),
+  );
 }
 
 /// "End Stream?" (or Go Live?, or any key set to Hold to Confirm): hold the disc for a second (Petal deckhold).

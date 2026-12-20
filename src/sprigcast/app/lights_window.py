@@ -7,6 +7,9 @@ press; an Elgato, WiZ or Yeelight can also be added by its address.
 With lights added: Going Live and Stream Ends rules here, and each bloom's own under its right-click > Lights
 (key_lights.py). With none added, this window is the only place lights show (user 2026-12-20).
 
+A light that shows colours also gets a row of colour dots (White first, then the common colours, then + for any
+colour). The Viewers page lets chat and a reward change them (light_viewers.py).
+
 Light: nothing is asked of a light while this window is closed, except what a rule or hotkey sends. Sliders send
 their newest value only (key_lights.change), and the window hears answers through one queued signal.
 """
@@ -17,6 +20,7 @@ import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -26,14 +30,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast import key_lights
+from sprigcast import key_lights, light_viewers
 from sprigcast.app import pop_look, theme
 from sprigcast.app.card import CardDialog, combo
 from sprigcast.app.labels import literal
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.lang import tr, tt
 
-PAGES = (("lights", "Your Lights"), ("add", "Add Lights"), ("rules", "Rules"))
+PAGES = (("lights", "Your Lights"), ("add", "Add Lights"), ("rules", "Rules"), ("viewers", "Viewers"))
+SWATCHES = (("", "White"), ("#ff0000", "Red"), ("#ff8000", "Orange"), ("#ffff00", "Yellow"), ("#00ff00", "Green"),
+            ("#00ffff", "Cyan"), ("#0000ff", "Blue"), ("#8000ff", "Purple"), ("#ff6eb4", "Pink"))
+WHO_NAMES = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
+LABEL_W = 96
 RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.OFF, "Turn Off"))
 COOL_EDGE, WARM_EDGE = "#a9d4f5", "#f7b267"  # Control Center's temperature track, cool to warm
 DIM_EDGE, BRIGHT_EDGE = "#4a535a", "#eef2f4"  # dim end still shows on a dark card
@@ -101,6 +109,11 @@ class LightRow(QWidget):
         self.brightness = self._slider(box, "Brightness", key_lights.min_brightness(light), 100, DIM_EDGE,
                                        BRIGHT_EDGE)
         self.brightness_text = self._value_label(box)
+        self.swatches: dict[str, QPushButton] = {}
+        from sprigcast.light_kinds import can_color
+
+        if can_color(light):
+            self._swatch_row(box)
         self.kelvin.valueChanged.connect(self._kelvin_moved)
         self.brightness.valueChanged.connect(self._brightness_moved)
         self._filling = False
@@ -110,7 +123,7 @@ class LightRow(QWidget):
         row = QHBoxLayout()
         row.setSpacing(10)
         label = pop_look.text(tr(words), pop_look.NOTE, wrap=False)
-        label.setFixedWidth(96)
+        label.setFixedWidth(LABEL_W)
         row.addWidget(label)
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setRange(low, high)
@@ -123,6 +136,65 @@ class LightRow(QWidget):
         box.addLayout(row)
         self._last_row = row
         return slider
+
+    def _swatch_row(self, box: QVBoxLayout) -> None:
+        """Colour: White, the common colours, and + for any other (a colour light only)."""
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        label = pop_look.text(tr("Colour"), pop_look.NOTE, wrap=False)
+        label.setFixedWidth(LABEL_W)
+        row.addWidget(label)
+        for color, name in SWATCHES:
+            dot = QPushButton()
+            dot.setCheckable(True)
+            dot.setFixedSize(26, 26)
+            dot.setCursor(Qt.CursorShape.PointingHandCursor)
+            dot.setToolTip(tr(name))
+            dot.setAccessibleName(tr(name))
+            dot.setAutoDefault(False)
+            fill = color or "#f4f1e6"
+            dot.setStyleSheet(f"QPushButton {{ background: {fill}; border: 2px solid {theme.EDGE}; border-radius: 13px;"
+                              " padding: 0; min-width: 22px; min-height: 22px; }"
+                              f"QPushButton:checked {{ border: 3px solid {theme.ACCENT}; }}"
+                              f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
+            dot.clicked.connect(lambda _=False, c=color: self._colour(c))
+            row.addWidget(dot)
+            self.swatches[color] = dot
+        more = QPushButton("+")
+        more.setFixedSize(26, 26)
+        more.setToolTip(tr("Any colour…"))
+        more.setAccessibleName(tr("Any colour"))
+        more.setCursor(Qt.CursorShape.PointingHandCursor)
+        more.setAutoDefault(False)
+        more.setStyleSheet(f"QPushButton {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 800;"
+                           f" border: 2px solid {theme.EDGE}; border-radius: 13px; padding: 0; min-width: 22px;"
+                           f" min-height: 22px; }} QPushButton:hover, QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
+        more.clicked.connect(self._pick_colour)
+        row.addWidget(more)
+        row.addStretch(1)
+        box.addLayout(row)
+
+    def _colour(self, color: str) -> None:
+        if color:
+            key_lights.change(self.light_id, on=True, color=color)
+        else:
+            st = key_lights.known(self.light_id)
+            key_lights.change(self.light_id, kelvin=st.kelvin if st else 4800)
+        self._mark(color)
+
+    def _pick_colour(self) -> None:
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+
+        st = key_lights.known(self.light_id)
+        picked = QColorDialog.getColor(QColor(st.color if st and st.color else "#ff0000"), self.window,
+                                       tt("Light Colour"))
+        if picked.isValid():
+            self._colour(picked.name())
+
+    def _mark(self, color: str) -> None:
+        for value, dot in self.swatches.items():
+            dot.setChecked(value == color)
 
     def _value_label(self, box: QVBoxLayout) -> QLabel:
         text = pop_look.text("", pop_look.NAME, wrap=False)
@@ -142,6 +214,7 @@ class LightRow(QWidget):
                 self.brightness.setValue(st.brightness)
                 self.kelvin_text.setText(f"{st.kelvin} K")
                 self.brightness_text.setText(f"{st.brightness}%")
+                self._mark(st.color)
         finally:
             self._filling = False
         if answered is False:
@@ -150,7 +223,7 @@ class LightRow(QWidget):
             self.note.setText(tr("Asking…"))
         else:
             self.note.setText("" if st.on else tr("Off"))
-        for widget in (self.switch, self.kelvin, self.brightness):
+        for widget in (self.switch, self.kelvin, self.brightness, *self.swatches.values()):
             widget.setEnabled(st is not None)
 
     def _switched(self, on: bool) -> None:
@@ -260,8 +333,11 @@ class LightsWindow(CardDialog):
             tr("For a bloom: right-click it, then Lights. Hotkeys for each light are in Tools > Hotkeys."),
             pop_look.NOTE))
 
+        self.viewers = ViewersPage(self)
+        self.viewers_frame = self.viewers.frame
+
         # (user 2026-12-20 "it does not look like one long page") one card at a time, under pill tabs on the
-        # title's line, as Rewards and Chat Bot: Your Lights | Add Lights | Rules
+        # title's line, as Rewards and Chat Bot: Your Lights | Add Lights | Rules | Viewers
         from sprigcast.app.media_dialog import Choice
 
         self.tabs = Choice(PAGES, "lights", pill=True, stretch=False)
@@ -318,11 +394,13 @@ class LightsWindow(CardDialog):
         self.show_page(self.page if items else "add")
         for key, box in self.rule_boxes.items():
             box.setCurrentIndex(max(0, box.findData(key_lights.rule(key) or "")))
+        self.viewers.fill()
 
     def show_page(self, page: str) -> None:
         if key_lights.has_lights():
             self.page = page
-        frames = {"lights": self.lights_frame, "add": self.add_frame, "rules": self.rules_frame}
+        frames = {"lights": self.lights_frame, "add": self.add_frame, "rules": self.rules_frame,
+                  "viewers": self.viewers_frame}
         for name, frame in frames.items():
             frame.setVisible(name == page)
         self.tabs.group.button([p for p, _ in PAGES].index(page)).setChecked(True)
@@ -443,6 +521,201 @@ class LightsWindow(CardDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         key_lights.read_all()  # what each is doing now (someone may have used Control Center)
+
+
+class ViewersPage:
+    """Viewers: chat's !light and a reward they type into change the lights' colour (light_viewers.py)."""
+
+    def __init__(self, window: LightsWindow):
+        from sprigcast.app.chat_bot_window import PlaceChips
+        from sprigcast.app.leaf_pops import _number
+
+        self.window = window
+        self._filling = False
+        box = window.section("Viewers Change Colours")
+        self.frame = box.parentWidget()
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.on = Switch()
+        self.on.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.on.setAccessibleName(tr("Let viewers change the lights"))
+        self.on.toggled.connect(lambda v: self._save(on=v))
+        top.addWidget(self.on)
+        top.addWidget(pop_look.text(tr("Let Viewers Change Them"), pop_look.NAME, wrap=False))
+        top.addStretch(1)
+        box.addLayout(top)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(2, 1)
+        at = [0]
+
+        def line(words: str, *widgets, tip: str = "") -> None:
+            label = pop_look.text(tr(words), pop_look.NOTE, wrap=False)
+            label.setToolTip(tr(tip) if tip else "")
+            grid.addWidget(label, at[0], 0)
+            holder = QHBoxLayout()
+            holder.setSpacing(8)
+            for widget in widgets:
+                if isinstance(widget, str):
+                    holder.addWidget(pop_look.text(tr(widget), pop_look.NOTE, wrap=False))
+                else:
+                    holder.addWidget(widget)
+            holder.addStretch(1)
+            grid.addLayout(holder, at[0], 1, 1, 2)
+            at[0] += 1
+
+        self.chat = Switch()
+        self.chat.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chat.setAccessibleName(tr("Chat command on"))
+        self.chat.toggled.connect(lambda v: self._save(chat=v))
+        self.word = window.line_edit("light")
+        self.word.setFixedWidth(120)
+        self.word.setToolTip(tr("What viewers type first: !light purple"))
+        self.word.editingFinished.connect(lambda: self._save(word=self.word.text()))
+        self.places = PlaceChips((), on_change=lambda: self._save(places=self.places.places()))
+        tiktok = self.places.chips.pop("tiktok", None)
+        if tiktok is not None:
+            tiktok.hide()
+        line("Chat Command", self.chat, pop_look.text("!", pop_look.NAME, wrap=False), self.word, self.places)
+
+        self.who = combo(10)
+        for value, name in WHO_NAMES:
+            self.who.addItem(tr(name), value)
+        from sprigcast.app.card import snug_combo
+
+        snug_combo(self.who)
+        self.who.activated.connect(lambda _i: self._save(who=self.who.currentData()))
+        line("Who", self.who, tip="Who may use the chat command")
+
+        self.wait_all = _number(10, 0, 3600)
+        self.wait_all.setToolTip(tr("Seconds before anyone can change them again"))
+        self.wait_all.valueChanged.connect(lambda v: self._save(cooldown_s=v))
+        self.wait_one = _number(60, 0, 3600)
+        self.wait_one.setToolTip(tr("Seconds before the same viewer can change them again"))
+        self.wait_one.valueChanged.connect(lambda v: self._save(viewer_cooldown_s=v))
+        line("Waits", tr("Everyone"), self.wait_all, "s", tr("Each Viewer"), self.wait_one, "s")
+
+        from sprigcast.app import platform_logos
+
+        rewards = []
+        for place, name in (("twitch", "Twitch"), ("kick", "Kick")):
+            mark = QLabel()
+            mark.setPixmap(platform_logos.tile(place, 24))
+            mark.setToolTip(tr(name))
+            mark.setStyleSheet("background: transparent;")
+            box_ = combo(10)
+            box_.setFixedWidth(150)
+            box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools > Rewards", place=tr(name)))
+            box_.activated.connect(lambda _i, b=box_, k=f"{place}_reward": self._save(**{k: b.currentData()}))
+            rewards += [mark, box_]
+        self.twitch_reward, self.kick_reward = rewards[1], rewards[3]
+        line("Rewards", *rewards, tip="A reward viewers type a colour into (Tools > Rewards: turn on Viewer Types Text)")
+
+        self.which = QGridLayout()  # two to a line: long names never widen the card
+        self.which.setHorizontalSpacing(6)
+        self.which.setVerticalSpacing(6)
+        self.which_pills: dict[str, QPushButton] = {}
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        holder.setLayout(self.which)
+        self.which.setContentsMargins(0, 0, 0, 0)
+        line("Lights", holder, tip="None picked: every light")
+
+        self.back = _number(0, 0, 3600)
+        self.back.setToolTip(tr("Put the lights back as they were after this many seconds. 0: they stay"))
+        self.back.valueChanged.connect(lambda v: self._save(back_s=v))
+        self.only_live = Switch()
+        self.only_live.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.only_live.setAccessibleName(tr("Only while live"))
+        self.only_live.toggled.connect(lambda v: self._save(only_live=v))
+        line("Go Back After", self.back, "s", tr("Only While Live"), self.only_live)
+        box.addLayout(grid)
+        self.white_note = pop_look.text("", pop_look.NOTE)
+        box.addWidget(self.white_note)
+        self.how = pop_look.text("", pop_look.NOTE)
+        box.addWidget(self.how)
+        self.grid = grid
+
+    def fill(self) -> None:
+        from sprigcast import community
+        from sprigcast.light_kinds import can_color
+
+        s = light_viewers.settings()
+        self._filling = True
+        try:
+            self.on.setChecked(s["on"])
+            self.chat.setChecked(s["chat"])
+            self.word.setText(s["word"])
+            self.places.set_places(s["places"])
+            self.who.setCurrentIndex(max(0, self.who.findData(s["who"])))
+            self.wait_all.setValue(s["cooldown_s"])
+            self.wait_one.setValue(s["viewer_cooldown_s"])
+            self.back.setValue(s["back_s"])
+            self.only_live.setChecked(s["only_live"])
+            for box, place, key in ((self.twitch_reward, "twitch", "twitch_reward"),
+                                    (self.kick_reward, "kick", "kick_reward")):
+                box.clear()
+                for value, title in community.reward_choices(place):
+                    box.addItem(literal(title) if value else tr(title), value)
+                if s[key] and box.findData(s[key]) < 0:
+                    box.addItem(tr("A reward not found"), s[key])
+                box.setCurrentIndex(max(0, box.findData(s[key])))
+            items = key_lights.lights()
+            if [x.id for x in items] != list(self.which_pills):
+                from sprigcast.app.recording_dialog import pick_pill
+
+                for pill in self.which_pills.values():
+                    self.which.removeWidget(pill)
+                    pill.hide()  # gone at once, not a stray box until it's deleted
+                    pill.deleteLater()
+                self.which_pills = {}
+                for n, x in enumerate(items):
+                    pill = pick_pill(literal(x.name))
+                    pill.setAutoDefault(False)
+                    pill.toggled.connect(lambda _v: self._save(lights=[i for i, p in self.which_pills.items()
+                                                                       if p.isChecked()]))
+                    self.which.addWidget(pill, n // 2, n % 2)
+                    self.which_pills[x.id] = pill
+            for light_id, pill in self.which_pills.items():
+                pill.setChecked(light_id in s["lights"])
+            white = [x.name for x in light_viewers.targets(s) if not can_color(x)]
+            self.white_note.setText(tr("White only (warm, cool, 4000K): {names}",
+                                       names=", ".join(literal(n) for n in white)) if white else "")
+            self.how.setText(tr("Viewers type !{word} purple, #ff8800 or warm. Not a colour: points back.",
+                                word=s["word"]))
+            self.white_note.setVisible(bool(white))
+        finally:
+            self._filling = False
+        self._enable(s["on"])
+
+    def _enable(self, on: bool) -> None:
+        for row in range(self.grid.rowCount()):
+            for col in range(self.grid.columnCount()):
+                item = self.grid.itemAtPosition(row, col)
+                if item is not None and item.widget() is not None:
+                    item.widget().setEnabled(on)
+                elif item is not None and item.layout() is not None:
+                    _enable_layout(item.layout(), on)
+
+    def _save(self, **changes) -> None:
+        if self._filling:
+            return
+        light_viewers.set_settings(**changes)
+        if "on" in changes:
+            self._enable(bool(changes["on"]))
+        if "word" in changes:
+            self.word.setText(light_viewers.settings()["word"])
+
+
+def _enable_layout(layout, on: bool) -> None:
+    for i in range(layout.count()):
+        item = layout.itemAt(i)
+        if item.widget() is not None:
+            item.widget().setEnabled(on)
+        elif item.layout() is not None:
+            _enable_layout(item.layout(), on)
 
 
 def open_lights(window) -> LightsWindow:
