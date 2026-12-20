@@ -2966,6 +2966,11 @@
           "about": "timed messages paused"
         },
         {
+          "name": "youtubeLines",
+          "type": "object",
+          "about": "today's bot lines on YouTube (its chat costs quota): {day, sent, games, limit, gameLimit, quotaGone}"
+        },
+        {
           "name": "automod",
           "type": "object",
           "about": "{on}"
