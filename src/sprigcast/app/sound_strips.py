@@ -954,7 +954,8 @@ class SoundStrips(QFrame):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._place_fade()
-        self._fit_head()
+        if event.size().width() != event.oldSize().width():  # (Maple, Mac build 22: 450 ms while the window was
+            self._fit_head()  # dragged taller) the head's row only cares about the width
 
     side = False
 
