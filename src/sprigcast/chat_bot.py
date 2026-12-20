@@ -1000,15 +1000,42 @@ def youtube_budget() -> dict[str, Any]:
             "gameLimit": YOUTUBE_GAME_LINES_A_DAY, "quotaGone": b["gone"]}
 
 
+def reply_place(message) -> str:
+    """Where a reply to `message` goes: its place, and on YouTube the live stream it was written in
+    ("youtube@<video>"; Maple 2026-12-20: horizontal and vertical are two broadcasts with a chat each)."""
+    platform = str(getattr(message, "platform", "") or "")
+    room = str(getattr(message, "room", "") or "")
+    return f"youtube@{room}" if platform == "youtube" and room else platform
+
+
+def youtube_rooms() -> list[str]:
+    """Every live YouTube stream whose chat is read now (the first is the one /live shows)."""
+    hub = _HUB[0]
+    reader = getattr(hub, "readers", {}).get("youtube") if hub is not None else None
+    videos = [str(v) for v in (getattr(reader, "videos", None) or []) if v]
+    if not videos:
+        video = _channel("youtube")
+        videos = [video] if video else []
+    return videos
+
+
+def _targets(place: str) -> list[tuple[str, str]]:
+    """(platform, channel) a line for `place` goes to: "youtube@<video>" that stream's chat, plain "youtube" every
+    live stream's (each line counted against the day's YouTube budget), the others their one channel."""
+    platform, _, room = place.partition("@")
+    if platform == "youtube":
+        rooms = [room] if room else youtube_rooms()
+        return [("youtube", r) for r in rooms]
+    channel = _channel(platform)
+    return [(platform, channel)] if channel else []
+
+
 def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
     """Send on each place (a helper thread). what ("timer:<id>", "command:<name>"): whose line, so a refusal shows on
     its row."""
     from sprigcast.chat import moderation
 
-    for platform in places:
-        channel = _channel(platform)
-        if not channel:
-            continue
+    for platform, channel in [t for place in places for t in _targets(place)]:
         parts = parts_for(text, platform)
         if platform == "youtube" and (held := _youtube_may_send(what, len(parts))):
             if held != "game":
@@ -1079,7 +1106,8 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
         return
     from sprigcast.core import workers
 
-    workers.run(_send_now, text, tuple(p for p in places if p in SAY_PLACES), as_bot, what, name="chat-bot")
+    workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
+                name="chat-bot")
 
 
 # Points and leaderboards ------------------------------------------------------------------------------------
@@ -1733,14 +1761,14 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
             answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
         if answer is not None:
             if answer:
-                say(answer, (message.platform,))
+                say(answer, (reply_place(message),))
             return answer
     found = _match(text, data)
     if found is None:
         taken = plugin_words() if taken is None else taken
         answer = _typo(text, message, data, taken, now)
         if answer:
-            say(answer, (message.platform,))
+            say(answer, (reply_place(message),))
         return answer
     return _answer(found, message, data, now, taken)
 
@@ -1806,7 +1834,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
     if cost and not spend(viewer_key(message), cost):
         unit = data["points"]["name"]
         answer = f"{message.user}, !{command['name']} costs {cost:,} {unit} (you have {points_of(viewer_key(message)):,})."
-        say(answer, (message.platform,))
+        say(answer, (reply_place(message),))
         return answer
     RUN.used[command["name"]] = RUN.viewer[viewer] = now
     chat_extras.used(command["name"], message.platform)
@@ -1825,7 +1853,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
             said = fill_words(reply, message.platform, message, args, count, slow=True, command=name)
             said = str(said or "").strip()[:REPLY_MAX]
             if said:
-                _send_now(said, (message.platform,), as_bot, f"command:{name}")
+                _send_now(said, (reply_place(message),), as_bot, f"command:{name}")
 
         if not _act(command, message, args, as_bot, then=later):
             workers.run(later, name="chat-bot")
@@ -1833,8 +1861,8 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
     answer = fill(reply, message, args, command["count"], command["name"])
     what = f"command:{command['name']}"
     if not _act(command, message, args, as_bot,
-                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot, what)):
-        say(answer, (message.platform,), as_bot=as_bot, what=what)
+                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (reply_place(message),), as_bot, what)):
+        say(answer, (reply_place(message),), as_bot=as_bot, what=what)
     return answer
 
 
@@ -1910,14 +1938,14 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
                 log.info("chat bot: !%s's %s didn't work (%s)", command["name"], item["kind"], exc)
                 said = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
                 if said:
-                    _send_now(said[:REPLY_MAX], (message.platform,), as_bot)
+                    _send_now(said[:REPLY_MAX], (reply_place(message),), as_bot)
                 return
             if extra:
                 extras.append(str(extra))
         if then is not None:
             then()
         for extra in extras:
-            _send_now(extra[:REPLY_MAX], (message.platform,), as_bot)
+            _send_now(extra[:REPLY_MAX], (reply_place(message),), as_bot)
 
     workers.run(run, name="chat-bot")
     return True
@@ -2213,7 +2241,7 @@ def _first_time(message) -> None:
     if not chat_extras.first_time(owner, key, known):
         return
     log.info("chat bot: first-time hello on %s", message.platform)  # no names
-    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+    say(fill_words(setting["text"], message.platform, message, data=data), (reply_place(message),))
 
 
 def _thanks_words(event) -> str:
@@ -2267,7 +2295,7 @@ def _welcome_back(message) -> None:
     setting = data["streak"]
     if not data["enabled"] or not setting["enabled"] or streak < setting["min"]:
         return
-    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+    say(fill_words(setting["text"], message.platform, message, data=data), (reply_place(message),))
 
 
 def _went_live() -> None:
