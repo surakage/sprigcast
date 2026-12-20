@@ -63,6 +63,9 @@ LAST_TEXT = "Nothing is scheduled on YouTube, so this is your last stream's. Sav
 DUAL_SETUP_URL = "https://www.youtube.com/live_dashboard"  # opens YouTube Studio's Live Control Room  # every platform chip the same width
 SEARCH_WAIT_MS = 350  # look a category up once typing pauses
 PRIVACY_NAMES = {"public": "Public", "unlisted": "Unlisted", "private": "Private"}
+LATENCY_NAMES = {"normal": "Normal", "low": "Low", "ultraLow": "Ultra Low"}
+LATENCY_TIP = ("How far behind live your viewers are. Low and Ultra Low keep chat closer to the stream; Ultra Low "
+               "turns off captions and anything above 1080p on YouTube. Set before the stream starts.")
 BOX_STYLE = (f"QPlainTextEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
              f" padding: 6px 8px; color: {theme.TEXT}; font-weight: 600; }} QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
 
@@ -203,7 +206,7 @@ class Pane(QWidget):
         self.title = self._edit("Title")
         self.title.setMaxLength(sd.TITLE_MAX[service])
         form.addLayout(_row(tr("Title"), tr(self.title)))
-        self.category = self.tags = self.description = self.privacy = None
+        self.category = self.tags = self.description = self.privacy = self.latency = None
         self.waiting_note = None
         if service in ("twitch", "kick"):
             self.category = self._edit("Search")
@@ -242,14 +245,20 @@ class Pane(QWidget):
                 self.privacy.setStyleSheet(combo_style())
             except Exception:  # noqa: BLE001
                 pass
+            self.latency = QComboBox()  # (user 2026-12-20 via Maple) YouTube's latency, set on the stream made
+            for key in sd.LATENCY:
+                self.latency.addItem(tr(LATENCY_NAMES[key]), key)
+            self.latency.setToolTip(tr(LATENCY_TIP))
             self.video_category = QComboBox()
             for key, name in sorted(sd.YOUTUBE_CATEGORIES.items(), key=lambda kv: kv[1]):
                 self.video_category.addItem(name, key)
             self.video_category.setStyleSheet(self.privacy.styleSheet())
+            self.latency.setStyleSheet(self.privacy.styleSheet())
             video, form = cards.section("Video", spacing=10)
             outer.addWidget(video)
             form.addLayout(_row(tr("Category"), self.video_category))  # (V1: Category, then Privacy)
             form.addLayout(_row(tr("Privacy"), self.privacy))
+            form.addLayout(_row(tr("Latency"), self.latency))
             thumb = QWidget()
             tl = QHBoxLayout(thumb)
             tl.setContentsMargins(0, 0, 0, 0)
@@ -342,6 +351,7 @@ class Pane(QWidget):
         if self.description is not None:
             self.description.setPlainText(details.description)
             self.privacy.setCurrentIndex(max(0, self.privacy.findData(details.privacy)))
+            self.latency.setCurrentIndex(max(0, self.latency.findData(details.latency)))
             found = self.video_category.findData(details.video_category or "20")  # a new stream: Gaming
             self.video_category.setCurrentIndex(max(0, found))
             if details.broadcast_id and details.youtube_privacy:  # YouTube has the waiting stream otherwise
@@ -453,6 +463,7 @@ class Pane(QWidget):
         if self.description is not None:
             details.description = self.description.toPlainText()
             details.privacy = self.privacy.currentData()
+            details.latency = self.latency.currentData()
             details.video_category = self.video_category.currentData()
         return details
 
