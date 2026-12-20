@@ -1,5 +1,6 @@
 #pragma once
-// Where the frames that ran late spent their time, told once a minute (Windows engine, engine.cpp).
+// Where the frames that ran late spent their time, told once a minute (engine.cpp on Windows, gl_engine.cpp on
+// Mac and Linux: Maple's Mac 24/7 run, build 21, had bursts of 7-11 late frames with nothing saying why).
 //
 // The owner's build 20 stream (Dew, 2026-12-19): 2,432 frames ran into the next frame's time, ~1,100 of them in five
 // minutes, and the log had no word on why: the engine only fed the frame budget, which eased the previews and said
