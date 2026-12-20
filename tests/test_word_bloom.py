@@ -10,7 +10,8 @@ import pytest
 
 from sprigcast import word_bloom as wb
 
-SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True}
+SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False, "pass_bonus": 0,
+            "when_failed": "again"}
 
 
 def test_the_word_list_ships_and_has_no_rude_words():
@@ -29,7 +30,7 @@ def test_a_level_hides_words_in_its_letters(number, size):
     have = Counter(level.root)
     assert all(wb.spells(w, have) and len(w) >= 3 for w in level.rows)
     assert level.rows == sorted(level.rows, key=lambda w: (len(w), w))
-    assert 0 <= level.hidden < size and level.shown_letters().count("?") == 1
+    assert 0 <= level.hidden < size and level.shown_letters().count("?") == (2 if size >= 7 else 1)
 
 
 def test_no_bloom_word_repeats_until_all_are_used():
@@ -249,15 +250,24 @@ def test_controls_next_restart_start_over_pause(plugin):
     assert plugin.GAME.level.number == number and not plugin.GAME.level.found
     plugin.start_over(settings, 7.0)
     assert plugin.GAME.level.number == 1
+    level = plugin.GAME.level
+    word = level.rows[0]
+    plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 7.5, settings)
+    left = wb.seconds_left(level, 8.0)
     plugin.pause(settings, 8.0)
     plugin.tick(settings, 9.0)
-    assert plugin.GAME.state == "stopped" and plugin._answer()["state"] == "paused"
-    plugin.resume(settings, 10.0)
-    assert plugin.GAME.state == "playing"
+    plugin.tick(settings, 500.0)
+    assert plugin._answer()["state"] == "paused" and plugin.view(500.0)["state"] == "paused"
+    assert plugin.GAME.level is level and word in level.found  # the level and its finds are kept
+    assert not plugin.is_guess(level.rows[1])
+    plugin.resume(settings, 600.0)
+    assert plugin.GAME.state == "playing" and plugin.GAME.level is level
+    assert wb.seconds_left(level, 600.0) == left and plugin.is_guess(level.rows[1])  # and so is the time left
 
 
 def test_next_level_by_hand_when_restart_is_off(plugin):
-    settings = {**plugin.WordBloomSource.defaults, "auto_restart": False, "level_s": 10}
+    settings = {**plugin.WordBloomSource.defaults, "auto_restart": False, "level_s": 10,
+                "when_failed": "again"}
     plugin.tick(settings, 0.0)
     plugin.tick(settings, 11.0)
     assert plugin.GAME.state == "waiting"
@@ -372,3 +382,432 @@ def test_the_card_shows_a_fresh_find_and_first_letters_near_the_end(monkeypatch)
     assert plugin.view(100.0 + 120 * 0.8)["tips"] is True  # the last quarter: first letters show
     assert plugin.WordBloomSource.defaults["first_letters"] is True
     assert plugin.paint(plugin.view(101.2), dict(plugin.WordBloomSource.defaults), 0.5).width() == plugin.W // 2
+
+
+def test_only_a_line_that_is_just_the_word_is_a_guess():
+    assert wb.guess_of("Flower") == "flower" and wb.guess_of("  flower!! ") == "flower"
+    for line in ("i think it is flower", "flower?? maybe", "flower lower", "@Moss flower", "flow3r", "fl", "!flower now"):
+        assert wb.guess_of(line) == "", line
+    game = _game()
+    assert game.guess(wb.guess_of(f"is it {game.level.rows[0]}"), "twitch:1", "Fern", "twitch", 1.0, SETTINGS) is None
+    assert not game.level.found
+
+
+def test_big_blooms_hide_two_petals_that_open_one_at_a_time():
+    game = wb.Game(random.Random(5))
+    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 21)  # 7 petals
+    assert len(level.letters) == 7 and len(level.hiddens) == 2 and level.shown_letters().count("?") == 2
+    first, second = (level.letters[i] for i in level.hiddens)
+    level.shuffle(random.Random(1))
+    assert [level.letters[i] for i in level.hiddens] == [first, second]
+    game.tick(199.0, SETTINGS)
+    assert len(level.hiddens) == 2
+    game.tick(201.0, SETTINGS)  # halfway: one opens
+    assert len(level.hiddens) == 1 and level.letters[level.hiddens[0]] == second
+    game.tick(249.0, SETTINGS)
+    assert len(level.hiddens) == 1
+    game.tick(251.0, SETTINGS)  # three quarters in: the other
+    assert not level.hiddens and level.hidden == -1 and "?" not in level.shown_letters()
+
+
+def test_a_find_with_a_hidden_letter_opens_that_petal():
+    game = wb.Game(random.Random(5))
+    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 21)
+    late = level.letters[level.hiddens[1]]
+    early = level.letters[level.hiddens[0]]
+    word = next((w for w in level.rows if late in w and early not in w), None)
+    if word is None:
+        word = level.root
+    found = game.guess(word, "twitch:1", "Fern", "twitch", 101.0, SETTINGS)
+    assert found["opened"] and len(level.hiddens) == 1
+
+
+def test_the_golden_word_gives_triple_and_counts_toward_the_goal():
+    game = _game()
+    level = game.level
+    assert level.golden in level.rows and len(level.golden) != len(level.root)
+    plain = sum(wb.Level.leaves_of(w, level.root) for w in level.rows)
+    assert level.total() == plain + 2 * len(level.golden)
+    found = game.guess(level.golden, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
+    assert found["golden"] and found["leaves"] == 3 * len(level.golden) and level.earned() == found["leaves"]
+    off = wb.Game(random.Random(3))
+    assert off.start(0.0, {**SETTINGS, "golden_word": False}, 1).golden == ""
+
+
+def test_finds_in_the_last_seconds_give_double():
+    game = wb.Game(random.Random(3))
+    level = game.start(100.0, {**SETTINGS, "level_s": 120, "golden_word": False}, 1)
+    a, b, c = level.rows[:3]
+    assert game.guess(a, "twitch:1", "Fern", "twitch", 199.0, SETTINGS)["leaves"] == len(a)
+    found = game.guess(b, "twitch:2", "Moss", "twitch", 201.0, SETTINGS)
+    assert found["rush"] and found["leaves"] == 2 * len(b)
+    tie = game.guess(b, "kick:3", "Bud", "kick", 201.5, SETTINGS)
+    assert tie["leaves"] == found["leaves"]
+    assert game.guess(c, "kick:4", "Ivy", "kick", 205.0, {**SETTINGS, "rush": False})["leaves"] == len(c)
+    short = wb.Game(random.Random(3))
+    quick = short.start(0.0, {**SETTINGS, "level_s": 30}, 1)
+    assert not quick.rush(15.0)  # a level this short has no last-seconds double
+
+
+def _off_board(level, short=0):
+    """A real word with no row: one the letters spell (short=0) or one letter off (short=1)."""
+    _easy, every = wb.words()
+    have = Counter(level.letters)
+    for word in sorted(every):
+        if 3 <= len(word) <= len(level.letters) and word not in level.rows \
+                and sum((Counter(word) - have).values()) == short:
+            return word
+    return None
+
+
+def test_a_real_word_with_no_row_is_a_bonus_word_once():
+    game = wb.Game(random.Random(2))
+    level = game.start(0.0, {**SETTINGS, "find_wait_s": 0}, 30)  # a boss level: more words than rows
+    word = _off_board(level)
+    assert word, "no bonus word in this bloom"
+    found = game.guess(word, "twitch:1", "Fern", "twitch", 1.0, {**SETTINGS, "find_wait_s": 0})
+    assert found["bonus"] and found["leaves"] == wb.BONUS_LEAVES and word in level.bonus
+    assert word not in level.found and level.earned() == 0  # no row filled, nothing toward the goal
+    assert level.scores["twitch:1"]["leaves"] == wb.BONUS_LEAVES and level.scores["twitch:1"]["found"] == []
+    assert game.guess(word, "twitch:2", "Moss", "twitch", 2.0, SETTINGS) is None  # once a level
+    other = wb.Game(random.Random(2))
+    other.start(0.0, SETTINGS, 30)
+    assert other.guess(word, "twitch:1", "Fern", "twitch", 1.0, {**SETTINGS, "bonus_words": False}) is None
+
+
+def test_a_real_word_one_letter_off_only_shakes_the_flower():
+    game = _game()
+    level = game.level
+    word = _off_board(level, short=1)
+    assert game.guess(word, "twitch:1", "Fern", "twitch", 5.0, SETTINGS) is None
+    assert game.wobble_at == 5.0 and game.cues[-1][1] == "miss" and not level.scores
+    game.guess(word, "twitch:2", "Moss", "twitch", 5.5, SETTINGS)
+    assert game.wobble_at == 5.0  # not again so soon
+    assert game.guess("zzzzz", "twitch:3", "Bud", "twitch", 9.0, SETTINGS) is None and game.wobble_at == 5.0
+
+
+def test_the_third_find_in_a_level_puts_a_viewer_on_a_roll():
+    game = wb.Game(random.Random(1))
+    quick = {**SETTINGS, "find_wait_s": 0, "golden_word": False}
+    level = game.start(0.0, quick, 7)
+    finds = [game.guess(w, "twitch:1", "Fern", "twitch", 1.0 + i, quick) for i, w in enumerate(level.rows[:4])]
+    assert [f["streak"] for f in finds] == [0, 0, wb.STREAK_BONUS, 0]
+    row = level.scores["twitch:1"]
+    assert row["roll"] and row["leaves"] == sum(len(w) for w in level.rows[:4]) + wb.STREAK_BONUS
+    assert level.earned() == sum(len(w) for w in level.rows[:4])  # the goal counts the words only
+
+
+def test_every_tenth_level_is_a_boss_level_and_stars_never_skip_it():
+    assert wb.is_boss(10) and wb.is_boss(40) and not wb.is_boss(11) and not wb.is_boss(0)
+    assert wb.after(8, 3) == 10 and wb.after(9, 1) == 10 and wb.after(10, 3) == 13 and wb.after(3, 2) == 5
+    game = wb.Game(random.Random(4))
+    quick = {**SETTINGS, "find_wait_s": 0, "golden_word": False, "streaks": False, "rush": False}
+    level = game.start(0.0, quick, 10)
+    assert level.boss and len(level.letters) == wb.letters_for(10) + 1 and level.ends == 270.0
+    for i, word in enumerate(level.rows):
+        game.guess(word, f"twitch:{i % 2}", "Fern" if i % 2 == 0 else "Moss", "twitch", 1.0 + i, quick)
+    before = {k: r["leaves"] for k, r in level.scores.items()}
+    result = game.tick(100.0, quick)
+    assert result["boss"] and result["doubled"] and result["stars"] == 3 and game.number == 13
+    assert {r["key"]: r["leaves"] for r in result["scores"]} == {k: 2 * n for k, n in before.items()}
+    assert {r["key"]: r["boss"] for r in result["scores"]} == before
+    plain = wb.Game(random.Random(4))
+    assert not plain.start(0.0, {**quick, "boss_levels": False}, 10).boss
+
+
+def test_the_game_cues_a_sound_for_each_moment():
+    game = wb.Game(random.Random(1))
+    quick = {**SETTINGS, "find_wait_s": 0}
+    level = game.start(0.0, quick, 7)
+    assert game.cues[-1] == (1, "level")
+    game.guess(level.golden, "twitch:1", "Fern", "twitch", 1.0, quick)
+    game.guess(level.root, "twitch:2", "Moss", "twitch", 2.0, quick)
+    names = [name for _n, name in game.cues]
+    assert "golden" in names and "bloom" in names
+    assert [n for n, _ in game.cues] == list(range(1, len(game.cues) + 1))
+    for i in range(60):
+        game.cue("tick")
+    assert len(game.cues) == wb.CUES_KEPT and game.cues[-1][0] == len(names) + 60
+
+
+def test_the_clock_waits_while_chat_is_quiet_and_runs_on_a_guess():
+    game = wb.Game(random.Random(1))
+    quick = {**SETTINGS, "level_s": 300, "idle_s": 60, "idle_pause": True}
+    level = game.start(0.0, quick, 7)
+    for now in range(1, 60):
+        game.tick(float(now), quick)
+    assert not game.idle and wb.seconds_left(level, 59.0) == 241
+    for now in range(60, 200):
+        game.tick(float(now), quick)
+    assert game.idle and wb.seconds_left(level, 199.0) == 241 and len(level.hiddens) == 1  # nothing moved on
+    game.guess("zzzzz", "twitch:1", "Fern", "twitch", 199.5, quick)  # any guess wakes it
+    assert not game.idle
+    game.tick(200.0, quick)
+    game.tick(210.0, quick)
+    assert wb.seconds_left(level, 210.0) == 230
+    off = wb.Game(random.Random(1))
+    still = off.start(0.0, {**quick, "idle_pause": False}, 7)
+    for now in range(1, 200):
+        off.tick(float(now), {**quick, "idle_pause": False})
+    assert not off.idle and wb.seconds_left(still, 199.0) == 101
+    endless = wb.Game(random.Random(1))
+    endless.start(0.0, {**quick, "level_s": 0}, 7)
+    endless.tick(500.0, {**quick, "level_s": 0})
+    assert not endless.idle  # no clock, nothing to pause
+
+
+def test_the_board_tells_of_word_counts_reached_and_new_best_rounds():
+    book = wb.Book()
+    assert book.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 40, "words": 24}], 3, 1.0) == []
+    marks = book.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 12, "words": 3},
+                            {"key": "kick:2", "name": "Moss", "leaves": 5, "words": 1}], 4, 2.0)
+    assert marks == [{"key": "twitch:1", "name": "Fern", "kind": "words", "value": 25}]
+    assert book.best["twitch:1"]["words"] == 27 and book.best["twitch:1"]["best"] == 40
+    marks = book.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 55, "words": 30},
+                            {"key": "kick:2", "name": "Moss", "leaves": 7, "words": 2}], 5, 3.0)
+    assert {"key": "twitch:1", "name": "Fern", "kind": "best", "value": 55} in marks
+    assert {"key": "twitch:1", "name": "Fern", "kind": "words", "value": 50} in marks
+    assert all(m["key"] != "kick:2" for m in marks)  # a small new best isn't news
+    assert book.best["twitch:1"]["words"] == 57
+
+
+def test_a_newcomers_chat_shows_how_to_play_once(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin._STATE.update(tip_at=-999.0, greeted=set())
+    plugin.tick(settings, 0.0)
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line("hi everyone", at=2.0)])
+    plugin.read_chat(settings, 2.0)
+    assert plugin.view(3.0)["tip"] == "" and plugin.view(2.0 + plugin.TIP_S + 1)["tip"] is None
+    feed.version, feed.snapshot = 3, lambda: (3, [_line("what is this", "kick", "Ivy", "2", at=20.0)])
+    plugin.read_chat(settings, 20.0)
+    assert plugin._STATE["tip_at"] == 2.0  # not again so soon
+    word = plugin.GAME.level.rows[0]
+    feed.version, feed.snapshot = 4, lambda: (4, [_line(word, at=200.0), _line("nice one", at=201.0)])
+    plugin.read_chat(settings, 201.0)
+    assert plugin._STATE["tip_at"] == 2.0  # someone who has played isn't a newcomer
+
+
+def test_milestones_are_one_chat_line(plugin):
+    line = plugin.milestone_words([{"key": "a", "name": "Fern", "kind": "best", "value": 31},
+                                   {"key": "b", "name": "Moss", "kind": "words", "value": 1000}])
+    assert line == "Word Bloom: Moss has found 1,000 words · Fern set a new best round (31 Leaves)!"
+
+
+def test_a_ready_made_look_paints_its_own_colours(plugin):
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    settings = dict(plugin.WordBloomSource.defaults)
+    own = plugin.paint(plugin.sample_view(), settings, 0.5)
+    night = plugin.paint(plugin.sample_view(), {**settings, "theme": "night"}, 0.5)
+    assert own.size() == night.size() and own != night
+    assert set(plugin.THEMES) == {k for k, _ in plugin.WordBloomSource.choices["theme"]} - {"own"}
+
+
+def test_a_level_carries_on_after_the_stream_or_sprigcast_stops(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    word = level.rows[0]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(word, at=30.0)])
+    plugin.read_chat(settings, 30.0)
+    kept = plugin.BOOK.kept
+    assert kept and word in kept["found"] and kept["left"] == 150.0  # kept as each word is found
+    monkeypatch.setattr(plugin, "output_since", lambda what: None)
+    plugin.tick(settings, 40.0)
+    assert plugin.GAME.state == "stopped" and plugin.BOOK.kept["left"] == 140.0 and not plugin.BOOK.rows
+    # SprigCast closed and opened: a new game reads the board's file
+    import json
+
+    monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(9)))
+    plugin.BOOK.kept = json.loads(json.dumps(plugin.BOOK.kept))
+    monkeypatch.setattr(plugin, "output_since", lambda what: 1.0)
+    plugin.tick(settings, 5000.0)
+    back = plugin.GAME.level
+    assert back.root == level.root and back.letters == level.letters and back.rows == level.rows
+    assert word in back.found and back.hiddens == level.hiddens and back.golden == level.golden
+    assert wb.seconds_left(back, 5000.0) == 140 and "twitch:1" in back.scores
+    assert "carries on" in plugin.GAME.lines[-1][1] and plugin.BOOK.kept is None
+    plugin.next_level(settings, 5001.0)
+    assert plugin.BOOK.rows["twitch:1"]["words"] == 1  # counted once, when the level ends
+
+
+def test_a_kept_level_not_carried_on_still_counts(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    plugin.GAME.guess(level.rows[0], "twitch:1", "Fern", "twitch", 1.0, settings)
+    monkeypatch.setattr(plugin, "output_since", lambda what: None)
+    plugin.tick(settings, 2.0)
+    monkeypatch.setattr(plugin, "output_since", lambda what: 1.0)
+    plugin.start_over(settings, 3.0)
+    assert plugin.GAME.level.root != level.root or plugin.GAME.level.found == {}
+    assert plugin.BOOK.rows["twitch:1"]["words"] == 1 and plugin.BOOK.kept is None
+    assert wb.Level.from_kept({"number": 1, "root": "flower", "letters": list("flowre"), "rows": ["flow"]}, 0.0) is None
+    assert wb.Level.from_kept(level.kept(5.0), 9.0, blocked={level.rows[1]}) is None
+
+
+def test_risky_words_are_never_asked_of_chat(plugin, monkeypatch):
+    easy, every = wb.words()
+    assert not (wb.NEVER & every) and len(every) > 24_000
+    from sprigcast.chat import automod
+
+    assert not {w for w in automod.BLOCKED_WORDS if w.isalpha()} & every
+    fake = SimpleNamespace(get=lambda: {"words": ["Flower", "two words", "lower"]})
+    monkeypatch.setattr(automod, "one", lambda: fake)
+    monkeypatch.undo()  # (the fixture's own stand-in for _blocked goes too)
+    monkeypatch.setattr(automod, "one", lambda: fake)
+    blocked = plugin._blocked()
+    assert {"flower", "lower"} <= blocked and "two words" not in blocked
+
+
+def test_auto_mod_does_not_call_a_guess_the_same_message_again(plugin, tmp_path):
+    from sprigcast.chat import automod
+
+    assert plugin.is_guess in automod.GAME_GUESSES
+    mod = automod.AutoMod(tmp_path / "automod.json")
+    mod.apply({"on": True, "rules": {"repeat": True}, "repeat_count": 3}, save=False)
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    word = plugin.GAME.level.rows[0]
+    said = [mod.rules_for(word, "twitch", (), "fern", remember=True) for _ in range(5)]
+    assert all("repeat" not in rules for rules in said)
+    chatter = [mod.rules_for("first first first", "twitch", (), "fern", remember=True) for _ in range(3)]
+    assert "repeat" in chatter[-1]  # anything that isn't a guess is still counted
+    plugin.GAME.stop()
+    again = [mod.rules_for(word, "twitch", (), "moss", remember=True) for _ in range(3)]
+    assert "repeat" in again[-1]  # and so is the same word when no level is on
+
+
+def test_a_level_not_passed_stays_until_it_is():
+    game = wb.Game(random.Random(1))
+    stay = {**SETTINGS, "when_failed": "stay", "find_wait_s": 0, "golden_word": False, "rush": False}
+    level = game.start(0.0, stay, 7)
+    game.guess(level.rows[0], "twitch:1", "Fern", "twitch", 1.0, stay)
+    assert game.tick(181.0, stay) is None  # time's up, short of the goal: the same board carries on
+    assert game.state == "playing" and game.level is level and level.rows[0] in level.found
+    assert level.more_time == 1 and level.ends == 361.0 and game.number == 7
+    at = 182.0
+    for word in level.rows[1:]:
+        if level.stars():
+            break
+        game.guess(word, "twitch:1", "Fern", "twitch", at, stay)
+        at += 1
+    assert level.stars() >= 1 and game.state == "playing"  # passed, and the clock still runs for more
+    result = game.tick(361.0, stay)
+    assert result["passed"] and game.state == "between" and game.number > 7
+
+
+def test_a_level_not_passed_is_game_over_and_the_next_game_starts_at_level_one():
+    game = wb.Game(random.Random(1))
+    rules = {**SETTINGS, "when_failed": "over"}
+    game.start(0.0, rules, 7)
+    result = game.tick(181.0, rules)
+    assert result["over"] and not result["ended"] and not result["passed"] and result["number"] == 7
+    assert game.number == 1 and game.state == "between"
+    game.tick(181.0 + 13, rules)
+    assert game.state == "playing" and game.level.number == 1
+    by_hand = wb.Game(random.Random(1))
+    by_hand.start(0.0, {**rules, "auto_restart": False}, 7)
+    by_hand.tick(181.0, {**rules, "auto_restart": False})
+    assert by_hand.state == "waiting" and by_hand.number == 1
+
+
+def test_reaching_the_goal_moves_on_when_the_time_runs_out():
+    game = wb.Game(random.Random(1))
+    rules = {**SETTINGS, "when_failed": "over", "find_wait_s": 0}
+    level = game.start(0.0, rules, 7)
+    at = 1.0
+    for word in level.rows:
+        if level.stars():
+            break
+        game.guess(word, "twitch:1", "Fern", "twitch", at, rules)
+        at += 1
+    result = game.tick(181.0, rules)
+    assert result["passed"] and not result["over"] and game.number > 7
+
+
+def test_start_and_end_game_by_button_command_and_api(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    assert {"wordbloom.start", "wordbloom.end"} <= set(plugin.ACTIONS)
+    assert {"wordbloom:start", "wordbloom:end"} <= set(plugin.HOTKEYS)
+    plugin.tick(settings, 0.0)
+    plugin.next_level(settings, 1.0)
+    level = plugin.GAME.level
+    plugin.GAME.guess(level.rows[0], "twitch:1", "Fern", "twitch", 2.0, settings)
+    plugin.end_game(settings, 3.0)
+    assert plugin._answer()["state"] == "ended" and plugin.BOOK.rows["twitch:1"]["words"] == 1
+    assert plugin.GAME.result["over"] and plugin.GAME.result["ended"] and "ended" in plugin.said[-1]
+    for now in (4.0, 60.0, 600.0):
+        plugin.tick(settings, now)
+    assert plugin.GAME.state == "waiting" and plugin.view(600.0)["result"]["ended"]  # nothing starts on its own
+    plugin.start_game(settings, 601.0)
+    assert plugin._answer()["state"] == "playing" and plugin.GAME.level.number == 1
+    # moderators in chat
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 602.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line("!bloom end", at=603.0)])
+    plugin.read_chat(settings, 603.0)
+    assert plugin._answer()["state"] == "playing"  # not from a viewer
+    feed.version, feed.snapshot = 3, lambda: (3, [_line("!bloom end", at=604.0, badges=("moderator",))])
+    plugin.read_chat(settings, 604.0)
+    assert plugin._answer()["state"] == "ended"
+    feed.version, feed.snapshot = 4, lambda: (4, [_line("!bloom start", at=605.0, badges=("broadcaster",))])
+    plugin.tick(settings, 605.0)
+    assert plugin._answer()["state"] == "playing" and plugin.GAME.level.number == 1
+
+
+def test_game_over_shows_on_the_card_and_in_chat(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "level_s": 30, "idle_pause": False}
+    plugin.tick(settings, 0.0)
+    plugin.tick(settings, 31.0)
+    assert plugin._answer()["state"] == "over" and "Game over at level 1" in plugin.said[-1]
+    shown = plugin.view(32.0)
+    assert shown["result"]["over"] and shown["result"]["next"] == 1
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    assert not plugin.paint(shown, settings, 0.5).isNull()
+
+
+def test_passing_a_level_gives_more_for_each_word_a_viewer_found():
+    game = wb.Game(random.Random(1))
+    rules = {**SETTINGS, "pass_bonus": 2, "find_wait_s": 0, "golden_word": False, "streaks": False, "rush": False}
+    level = game.start(0.0, rules, 7)
+    game.guess(level.rows[0], "kick:9", "Moss", "kick", 1.0, rules)  # one word
+    at = 2.0
+    for word in level.rows[1:]:
+        if level.stars():
+            break
+        game.guess(word, "twitch:1", "Fern", "twitch", at, rules)  # several
+        at += 1
+    before = {k: (r["leaves"], r["words"]) for k, r in level.scores.items()}
+    assert before["twitch:1"][1] > 1
+    result = game.tick(181.0, rules)
+    assert result["passed"] and result["pass_bonus"] == 2
+    rows = {r["key"]: r for r in result["scores"]}
+    assert rows["kick:9"]["pass"] == 2 and rows["kick:9"]["leaves"] == before["kick:9"][0] + 2
+    assert rows["twitch:1"]["pass"] == 2 * before["twitch:1"][1]
+    assert rows["twitch:1"]["leaves"] == before["twitch:1"][0] + 2 * before["twitch:1"][1]
+    missed = wb.Game(random.Random(1))
+    lost = missed.start(0.0, rules, 7)
+    missed.guess(lost.rows[0], "kick:9", "Moss", "kick", 1.0, rules)
+    result = missed.tick(181.0, rules)
+    assert not result["passed"] and result["pass_bonus"] == 0 and "pass" not in result["scores"][0]
+
+
+def test_the_pass_bonus_is_given_as_leaves(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "find_wait_s": 0, "streaks": False}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    for i, word in enumerate(level.rows):
+        plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 1.0 + i, settings)
+    plugin.tick(settings, 60.0)
+    assert plugin.given[-1] == ("twitch:1", 2 * len(level.rows)) and "+2 Leaves for each word" in plugin.said[-1]
