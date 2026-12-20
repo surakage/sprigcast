@@ -655,7 +655,7 @@
     {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
+      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere).",
       "fields": [
         "platform",
         "id",
@@ -671,7 +671,8 @@
         "time",
         "first",
         "parts",
-        "badgeInfo"
+        "badgeInfo",
+        "room"
       ],
       "fieldTypes": {
         "platform": "string",
@@ -688,7 +689,8 @@
         "time": "number",
         "first": "boolean",
         "parts": "array",
-        "badgeInfo": "array"
+        "badgeInfo": "array",
+        "room": "string"
       }
     },
     {
@@ -2870,6 +2872,13 @@
           "required": false,
           "about": "twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools \u2192 TikFinity sends TikTok chat)",
           "type": "string"
+        },
+        {
+          "name": "room",
+          "required": false,
+          "about": "YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
+          "type": "string",
+          "accepts": "a YouTube video id (chat.received's room)"
         },
         {
           "name": "as",
@@ -6114,6 +6123,73 @@
       "oneStep": false
     },
     {
+      "name": "media.set",
+      "group": "media",
+      "about": "Change how a sound file plays, as its settings window does: only the fields sent change.",
+      "fields": [
+        {
+          "name": "media",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "plays",
+          "required": false,
+          "about": "bloom (while a bloom it's in is on air), hand (Play or its key) or open (from when SprigCast opens)",
+          "type": "string",
+          "values": [
+            "bloom",
+            "hand",
+            "open"
+          ]
+        },
+        {
+          "name": "backOnAir",
+          "required": false,
+          "about": "restart or resume",
+          "type": "string",
+          "values": [
+            "restart",
+            "resume"
+          ]
+        },
+        {
+          "name": "fadeIn",
+          "required": false,
+          "about": "seconds (0 to 10)",
+          "type": "number",
+          "min": 0.0,
+          "max": 10.0
+        },
+        {
+          "name": "fadeOut",
+          "required": false,
+          "about": "seconds (0 to 10)",
+          "type": "number",
+          "min": 0.0,
+          "max": 10.0
+        },
+        {
+          "name": "crossfade",
+          "required": false,
+          "about": "a playlist's crossfade, seconds (0 to 12, 0 off)",
+          "type": "number",
+          "min": 0.0,
+          "max": 12.0
+        },
+        {
+          "name": "loopList",
+          "required": false,
+          "about": "a playlist starts over after its last file",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "media.shuffle",
       "group": "media",
       "about": "Play a playlist in a mixed order or as listed (no on: toggle).",
@@ -6210,6 +6286,36 @@
           "name": "tracks",
           "type": "number",
           "about": "how many files the playlist has (loaded, with a playlist)"
+        },
+        {
+          "name": "loopList",
+          "type": "boolean",
+          "about": "the playlist starts over after its last file (only with a playlist)"
+        },
+        {
+          "name": "crossfade",
+          "type": "number",
+          "about": "seconds the next file fades in over the last one, 0 off (only with a playlist)"
+        },
+        {
+          "name": "plays",
+          "type": "string",
+          "about": "a sound file: bloom (while a bloom it's in is on air), hand (Play or its key) or open (from when SprigCast opens)"
+        },
+        {
+          "name": "backOnAir",
+          "type": "string",
+          "about": "a sound file: restart or resume when its bloom is back on air"
+        },
+        {
+          "name": "fadeIn",
+          "type": "number",
+          "about": "a sound file: seconds it fades in on play"
+        },
+        {
+          "name": "fadeOut",
+          "type": "number",
+          "about": "a sound file: seconds it fades out on pause or stop"
         }
       ]
     },
@@ -8886,8 +8992,7 @@
           "name": "entry",
           "required": false,
           "about": "points to get in (default 0)",
-          "type": "string",
-          "accepts": "request id (from vr.list)"
+          "type": "integer"
         }
       ],
       "looksOnly": false,

@@ -2056,6 +2056,7 @@ class NativeApi:
     @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
             "Tools → TikFinity sends TikTok chat)",
+            room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
             **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
     def chat_send(self, data):
         from sprigcast import chat_bot
@@ -2075,6 +2076,11 @@ class NativeApi:
         if who not in ("me", "bot"):
             raise _bad("as must be one of me, bot.")
         places = (*chat_bot.PLACES, *(("tiktok",) if tiktok else ())) if platform == "all" else (platform,)
+        room = _get(data, "room", str, optional=True, default="").strip()
+        if room:
+            if platform != "youtube":
+                raise _bad("room goes with platform youtube.")
+            places = (f"youtube@{room}",)
         chat_bot.say(text, places, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
         return {"sent": list(places)}
 
@@ -3474,6 +3480,15 @@ class NativeApi:
         if playlist.is_playlist(source.settings):  # (user 2026-12-19) a sound file with a playlist
             out["playlist"] = playlist.tracks(source.settings)
             out["shuffle"] = bool(source.settings.get("shuffle"))
+            out["loopList"] = playlist.loops(source.settings)
+            out["crossfade"] = playlist.crossfade_seconds(source.settings)
+        from sprigcast.sources import media as media_files
+
+        if media_files.is_sound_file(str(source.settings.get("path", ""))):  # how a sound file plays (Sound)
+            out.update({"plays": media_files.plays_mode(source.settings),
+                        "backOnAir": "restart" if source.settings.get("restart_on_show", True) else "resume",
+                        "fadeIn": media_files.fade_seconds(source.settings, "in"),
+                        "fadeOut": media_files.fade_seconds(source.settings, "out")})
         return out
 
     def _media_do(self, data: dict[str, Any], what: str, seconds: float | None = None) -> dict[str, Any]:
@@ -3527,6 +3542,45 @@ class NativeApi:
         on = _get(data, "on", bool, optional=True)
         source.settings = {**source.settings, "shuffle": (not source.settings.get("shuffle")) if on is None else on}
         self.host.commit("sources")
+        return self._media_info(source)
+
+    @action("media.set", "Change how a sound file plays, as its settings window does: only the fields sent change.",
+            media="name or id", plays="?bloom (while a bloom it's in is on air), hand (Play or its key) or open "
+            "(from when SprigCast opens)", backOnAir="?restart or resume", fadeIn="?seconds (0 to 10)",
+            fadeOut="?seconds (0 to 10)", crossfade="?a playlist's crossfade, seconds (0 to 12, 0 off)",
+            loopList="?a playlist starts over after its last file")
+    def media_set(self, data):
+        from sprigcast import playlist
+        from sprigcast.sources import media as media_files
+
+        source = self._media(data)
+        if not media_files.is_sound_file(str(source.settings.get("path", ""))):
+            raise ApiError("bad_request", f"{source.name!r} is a video: only sound files have these settings.")
+        change: dict[str, Any] = {}
+        plays = _get(data, "plays", str, optional=True)
+        if plays is not None:
+            if plays not in media_files.PLAYS:
+                raise _bad("plays must be bloom, hand or open.")
+            change.update({"plays": plays, "play_on_start": plays == "open"})
+        back = _get(data, "backOnAir", str, optional=True)
+        if back is not None:
+            if back not in ("restart", "resume"):
+                raise _bad("backOnAir must be restart or resume.")
+            change["restart_on_show"] = back == "restart"
+        for field, key, most in (("fadeIn", "fade_in_s", media_files.FADE_MAX_S),
+                                 ("fadeOut", "fade_out_s", media_files.FADE_MAX_S),
+                                 ("crossfade", "crossfade_s", playlist.CROSSFADE_MAX_S)):
+            value = _get(data, field, float, optional=True)
+            if value is not None:
+                change[key] = round(min(max(value, 0.0), most), 1)
+        loop_list = _get(data, "loopList", bool, optional=True)
+        if loop_list is not None:
+            change["loop_list"] = loop_list
+        if ("crossfade_s" in change or "loop_list" in change) and not playlist.is_playlist(source.settings):
+            raise ApiError("bad_request", f"{source.name!r} has no playlist: crossfade and loopList need one.")
+        if change:
+            source.settings = {**source.settings, **change}
+            self.host.commit("sources")
         return self._media_info(source)
 
     @action("media.seek", "Jump to a time.", media="name or id", seconds="?time from the start",

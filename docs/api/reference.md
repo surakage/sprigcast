@@ -28,7 +28,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **item**: [`item.add`](#itemadd), [`item.duplicate`](#itemduplicate), [`item.hide`](#itemhide), [`item.lock`](#itemlock), [`item.order`](#itemorder), [`item.place`](#itemplace), [`item.remove`](#itemremove), [`item.show`](#itemshow), [`item.status`](#itemstatus), [`item.swap`](#itemswap), [`item.toggle`](#itemtoggle), [`item.toggleLock`](#itemtogglelock), [`item.transition`](#itemtransition), [`items.list`](#itemslist)
   - **layout**: [`layout.get`](#layoutget)
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
-  - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
+  - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
   - **phone**: [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
@@ -659,6 +659,7 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 | --- | --- | --- | --- |
 | `text` | yes | string | what to say |
 | `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → TikFinity sends TikTok chat) |
+| `room` | no | string | YouTube: one live stream's chat (a chat.received line's room); without it each live stream's (a YouTube video id (chat.received's room)) |
 | `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
 
 ```json
@@ -1587,6 +1588,24 @@ Jump to a time.
 {"id": "1", "do": "media.seek", "media": "Name"}
 ```
 
+#### `media.set`
+
+Change how a sound file plays, as its settings window does: only the fields sent change.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `media` | yes | string | name or id |
+| `plays` | no | `bloom` \| `hand` \| `open` | bloom (while a bloom it's in is on air), hand (Play or its key) or open (from when SprigCast opens) |
+| `backOnAir` | no | `restart` \| `resume` | restart or resume |
+| `fadeIn` | no | number, 0.0 to 10.0 | seconds (0 to 10) |
+| `fadeOut` | no | number, 0.0 to 10.0 | seconds (0 to 10) |
+| `crossfade` | no | number, 0.0 to 12.0 | a playlist's crossfade, seconds (0 to 12, 0 off) |
+| `loopList` | no | boolean | a playlist starts over after its last file |
+
+```json
+{"id": "1", "do": "media.set", "media": "Name"}
+```
+
 #### `media.shuffle`
 
 Play a playlist in a mixed order or as listed (no on: toggle).
@@ -1622,6 +1641,12 @@ What a video or sound file is doing, where it is and how long it is. *(looks onl
 | `shuffle` | boolean | the playlist plays in a mixed order (only with a playlist) |
 | `track` | string | the playlist's file now, as "Name (2 of 5)" (loaded, with a playlist) |
 | `tracks` | number | how many files the playlist has (loaded, with a playlist) |
+| `loopList` | boolean | the playlist starts over after its last file (only with a playlist) |
+| `crossfade` | number | seconds the next file fades in over the last one, 0 off (only with a playlist) |
+| `plays` | string | a sound file: bloom (while a bloom it's in is on air), hand (Play or its key) or open (from when SprigCast opens) |
+| `backOnAir` | string | a sound file: restart or resume when its bloom is back on air |
+| `fadeIn` | number | a sound file: seconds it fades in on play |
+| `fadeOut` | number | a sound file: seconds it fades out on pause or stop |
 
 ```json
 {"id": "1", "do": "media.status", "media": "Name"}
@@ -2698,7 +2723,7 @@ Open a Battle Royale now. House walkers join when the join time is up, so it run
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `entry` | no | string | points to get in (default 0) (request id (from vr.list)) |
+| `entry` | no | integer | points to get in (default 0) |
 
 ```json
 {"id": "1", "do": "walkers.royale"}
@@ -4271,7 +4296,7 @@ High volume: only when asked for by name.
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |
 | `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |

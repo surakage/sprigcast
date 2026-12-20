@@ -27,6 +27,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     **{name: {"type": "string", "accepts": "name or id"} for name in (
         "bloom", "sprig", "source", "item", "sound", "media", "filter", "in")},
     **{name: {"type": "string", "accepts": "name"} for name in ("garden", "path", "copy")},
+    "room": {"type": "string", "accepts": "a YouTube video id (chat.received's room)"},
     "place": {"type": "string", "accepts": "id, name or service"},
     "hotkey": {"type": "string", "accepts": "hotkey action id"},
     "audio": {"type": "string", "values": ["stream", "vod"]},
@@ -134,8 +135,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "album", "app", "artist", "bloomId", "effect", "file", "id", "itemId", "login", "mode", "monitor", "reason",
         "service", "sourceId", "sprigId", "step", "text", "title", "was", "from", "at", "event", "raid", "raidLogin",
         "list", "during", "userLogin", "tier", "currency", "amountText", "giftName", "messageId", "redemptionId",
-        "status", "choice", "choiceId", "winner", "args", "user_id", "reward_id", "tier", "money", "ref", "picture",
-        "kind", "color", "code", "model", "room")},
+        "status", "choice", "choiceId", "winner", "args", "user_id", "reward_id", "tier", "money", "ref", "picture", "room",
+        "kind", "color", "code", "model")},
     **{name: "number" for name in (
         "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
@@ -178,6 +179,12 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("hang.toggle", "how"): {"type": "string", "values": ["sideways", "upside_down", "both"]},
     ("hide.toggle", "how"): {"type": "string", "values": ["pixelate", "blackout"], "default": "pixelate"},
     ("bloom.new", "shape"): {"type": "string", "values": list(SHAPES), "default": "both"},
+    ("walkers.royale", "entry"): {"type": "integer"},  # points, not Video Requests' request id
+    ("media.set", "plays"): {"type": "string", "values": ["bloom", "hand", "open"]},
+    ("media.set", "backOnAir"): {"type": "string", "values": ["restart", "resume"]},
+    **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},
+    ("media.set", "loopList"): {"type": "boolean"},
+
 }
 
 _RANGE = re.compile(r"(-?\d+(?:\.\d+)?) to (-?\d+(?:\.\d+)?)")
@@ -292,9 +299,10 @@ EVENTS: dict[str, dict[str, Any]] = {
                       "badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). "
                       "first: their first line in this channel (Twitch). notice: an event the platform announced "
                       "(sub, raid); kind and amountText say which. time: "
-                      "when it came, in seconds since 1970.",
+                      "when it came, in seconds since 1970. room: on YouTube, the live video it was written in "
+                      "(a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere).",
                       "fields": ["platform", "id", "user", "userId", "text", "color", "badges", "action", "notice",
-                                 "kind", "amountText", "time", "first", "parts", "badgeInfo"]},
+                                 "kind", "amountText", "time", "first", "parts", "badgeInfo", "room"]},
     "chat.deleted": {"group": "chat", "about": "A moderator deleted one line.", "fields": ["platform", "id"]},
     "chat.cleared": {"group": "chat", "about": "A chatter's lines were removed (a timeout or ban), or the whole chat "
                      "when userId is empty.", "fields": ["platform", "userId"]},
@@ -422,7 +430,15 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                      ("playlist", "array", "a sound file's playlist: its files in order (only when it has one)"),
                      ("shuffle", "boolean", "the playlist plays in a mixed order (only with a playlist)"),
                      ("track", "string", "the playlist's file now, as \"Name (2 of 5)\" (loaded, with a playlist)"),
-                     ("tracks", "number", "how many files the playlist has (loaded, with a playlist)")],
+                     ("tracks", "number", "how many files the playlist has (loaded, with a playlist)"),
+                     ("loopList", "boolean", "the playlist starts over after its last file (only with a playlist)"),
+                     ("crossfade", "number", "seconds the next file fades in over the last one, 0 off (only with a "
+                      "playlist)"),
+                     ("plays", "string", "a sound file: bloom (while a bloom it's in is on air), hand (Play or its "
+                      "key) or open (from when SprigCast opens)"),
+                     ("backOnAir", "string", "a sound file: restart or resume when its bloom is back on air"),
+                     ("fadeIn", "number", "a sound file: seconds it fades in on play"),
+                     ("fadeOut", "number", "a sound file: seconds it fades out on pause or stop")],
     "paths.list": [("path", "string", "the one in use"), ("paths", "array", "every path's name")],
     "places.list": [("places", "array", "{id, service, shape, on, bitrateKbps, name, fullName, ready, problem, size, "
                      "fps}, plus enhanced and bandwidth_test where the service has them")],

@@ -293,6 +293,25 @@ void main() {
     t.call.dispose();
   });
 
+  test('let in once: a drop brings the pass back, so nobody has to press Let In again', () async {
+    final t = makeCall();
+    await t.call.join('Fern');
+    await flush();
+    expect(t.socket.sentJson.first, {'type': 'name', 'name': 'Fern'}); // no pass yet
+    t.socket.say({'type': 'asking'});
+    await flush();
+    expect(t.call.state, GuestState.waiting);
+    expect(t.call.note, 'Asking the streamer to let you in…');
+    t.socket.say({'type': 'admitted', 'pass': 'pass123'});
+    await flush();
+    expect(t.call.note, 'Waiting for the streamer…');
+    t.call.leave();
+    await t.call.join('Fern'); // the same link again
+    await flush();
+    expect(t.socket.sentJson.last, {'type': 'name', 'name': 'Fern', 'pass': 'pass123'});
+    t.call.dispose();
+  });
+
   test('a live call that loses its link gets a new offer and comes back', () async {
     final t = makeCall(iceWaitMs: 0);
     await t.call.join('Fern');
