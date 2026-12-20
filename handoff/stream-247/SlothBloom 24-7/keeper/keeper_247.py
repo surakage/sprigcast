@@ -155,6 +155,9 @@ def load_config(path: Path) -> dict:
     cfg = dict(DEFAULTS)
     if path.is_file():
         cfg.update(json.loads(path.read_text("utf-8-sig")))
+    for key, default in DEFAULTS.items():  # "false" typed as words still means false
+        if isinstance(default, bool) and isinstance(cfg.get(key), str):
+            cfg[key] = cfg[key].strip().lower() in ("1", "true", "yes", "on")
     return cfg
 
 
@@ -351,6 +354,7 @@ class Keeper:
             self.alert("doctor", f"Stream doctor warned before going live ({why}): {warnings}. Went live anyway.")
         if ok:
             log("live:", why, [p.get("service") for p in res.get("places", [])])
+            self.state["reconnects"] = {}
             self.state["went_live"] = self.state.get("went_live", 0) + 1
             self.save()
         elif ok is False and res.get("code") != "busy":
@@ -400,7 +404,7 @@ class Keeper:
         ok, mod = self.call("automod.get")
         acted = (mod.get("done") or {}).get("acted", 0) if ok else "?"
         self.alert("summary", f"Daily summary: live {hours:.1f} h of the last day, {day.get('drops', 0)} drops, "
-                   f"{day.get('reopens', 0)} reopens, {self.state.get('restarts', 0)} planned restarts so far. "
+                   f"{day.get('blips', 0)} short dropouts fixed by SprigCast, {day.get('reopens', 0)} reopens, {self.state.get('restarts', 0)} planned restarts so far. "
                    f"Top commands: {top or 'none yet'}. Auto Mod acted {acted} times since SprigCast opened.",
                    force=True)
         self.state["day"] = {}
@@ -470,6 +474,7 @@ class Keeper:
                                "Twitch trouble).")
             else:
                 self.reconnect_since = None
+            self.reconnects(status)
             seconds = float(status.get("seconds") or 0)
             if seconds > self.cfg["force_restart_h"] * 3600:
                 self.restart_stream("close to Twitch's 48-hour limit")
@@ -483,6 +488,20 @@ class Keeper:
         if self.due("summary_day", self.cfg["summary_at"]):
             self.summary()
         self.save()
+
+    def reconnects(self, status: dict) -> None:
+        """A drop SprigCast fixed between two checks (a 3 s dropout) only shows as a place's reconnect count going up."""
+        seen = self.state.setdefault("reconnects", {})
+        for place in status.get("places") or []:
+            key, count = str(place.get("id")), int(place.get("reconnects") or 0)
+            before = seen.get(key)
+            seen[key] = count
+            if before is not None and count > before:
+                day = self.state.setdefault("day", {})
+                day["blips"] = day.get("blips", 0) + count - before
+                self.alert("blip", f"{place.get('name') or place.get('service')} dropped and SprigCast reconnected "
+                           f"by itself ({count - before} time{'s' if count - before > 1 else ''}; "
+                           f"{count} this stream). Still live.")
 
     def health(self, status: dict) -> None:
         now = time.time()
@@ -516,9 +535,16 @@ def main() -> None:
         print("sent" if keeper.hook else "no Discord webhook set")
         return
     keeper.rebooted()
+    log("guards: garden", repr(keeper.cfg["garden"]), "path", repr(keeper.cfg["path"]), "bloom",
+        repr(keeper.cfg["bloom"]), "| hidden test mode only:", keeper.cfg["test_only"])
     log("keeper started; SprigCast:", keeper.launcher, "| Discord:", "on" if keeper.hook else "off")
     while True:
         try:
+            fresh = load_config(cfg_path)  # edits to keeper-247.json apply at the next check, no restart
+            if fresh != keeper.cfg:
+                log("settings changed:", {k: v for k, v in fresh.items() if keeper.cfg.get(k) != v
+                                          and "webhook" not in k})
+                keeper.cfg = fresh
             keeper.check()
         except Exception as exc:  # keep going whatever happens
             log("check failed:", repr(exc))
