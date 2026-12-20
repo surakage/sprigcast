@@ -20,7 +20,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
@@ -78,6 +78,14 @@ class Stop:
     # window open for this stop, said inside it like Settings: "chat_bot/commands", "chat_bot/timed", "rewards",
     # "audio_split". None: closed
     inside: str | None = None
+    # (user 2026-12-20 "if a user does not have it available pip will just explain and not do an hands on") a try
+    # stop that needs something first (signed in to Twitch, say): `can` says if it's there now; when it isn't,
+    # Pip says `plain` instead and nothing waits
+    can: Callable[["Tour"], bool] | None = None
+    plain: str = ""
+    # (user 2026-12-20 "dont let pip cover the area it is working with") where the person does the work (the
+    # command editor, say), kept clear of the card as the lit spot is
+    work: Callable[["Tour"], tuple[QWidget, QRect] | None] | None = None
 
 
 # The Tools windows a stop can be said inside: (module, class, the main window's opener)
@@ -389,11 +397,49 @@ def _tool_button(tip: str):
     return find
 
 
+def _tool_part(*path: str):
+    """A part of the open Tools window by attribute (Chat Bot's editor)."""
+    def find(tour: Tour):
+        obj = tour.tool_window()
+        for name in path:
+            obj = getattr(obj, name, None) if obj is not None else None
+        return _shown(obj) if isinstance(obj, QWidget) else None
+
+    return find
+
+
+def _section_of(tip: str):
+    """The card a Tools window's button sits on (the timed messages list round its +)."""
+    def find(tour: Tour):
+        found = _tool_button(tip)(tour)
+        widget = found[0].parentWidget() if found else None
+        while widget is not None and not (isinstance(widget, QFrame) and widget.height() > 120):
+            widget = widget.parentWidget()
+        return _shown(widget) if widget is not None and not widget.isWindow() else None
+
+    return find
+
+
 def _first_strip(tour: Tour):
     """Audio Split's first channel (Music)."""
     tool = tour.tool_window()
     strips = list(getattr(tool, "strips", {}).values()) if tool is not None else []
     return _shown(strips[0]) if strips else None
+
+
+def _can_reward(tour: Tour) -> bool:
+    """Rewards can be made here: signed in to Twitch, or Kick Rewards turned on."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast import community, rewards
+
+    return bool(community._account()) or QSettings().value(rewards.KICK_REWARDS, False, type=bool)
+
+
+def _can_chat_bot(tour: Tour) -> bool:
+    from sprigcast.app.chat_bot_window import has_chat_bot
+
+    return has_chat_bot() and getattr(tour.window, "open_chat_bot", None) is not None
 
 
 def _commands_made(tour: Tour) -> int:
@@ -503,7 +549,7 @@ def _stops() -> list[Stop]:
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
              _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "camera"), opens=_add_menu, path=("Camera",), ring=("New…",)),
+             done=_grew(_leaf_count, "camera"), work=_attr("center"), opens=_add_menu, path=("Camera",), ring=("New…",)),
         Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press the green + again, then Display Capture, then New…, for your "
              "screen. Game Capture, just below, is for a game.") if systems.has("game_capture") else tr(
              "Try it: press the green + again, then Display Capture, then New…, for your screen. A game shows "
@@ -511,7 +557,7 @@ def _stops() -> list[Stop]:
              # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
              "Web Pages shows an overlay link or a chat pop-out: paste the link and it names and sizes itself, with a "
              "live preview."), _attr("add_button"), mode="build",
-             done=_grew(_leaf_count, "screen"), opens=_add_menu, path=("Display Capture",), ring=("New…",)),
+             done=_grew(_leaf_count, "screen"), work=_attr("center"), opens=_add_menu, path=("Display Capture",), ring=("New…",)),
         Stop(tr("Build"), tr("Your phone"), tr("The green + also has Phone Camera, your phone's camera over Wi-Fi with a code "
              "to scan, and Phone Screen, your phone's screen for mobile games: over its USB cable, or over Wi-Fi from the "
              "SprigCast phone app.") + " " + tr(
@@ -544,7 +590,7 @@ def _stops() -> list[Stop]:
              opens=_library_plus(True), ring=("New Sprig…",)),
         Stop(tr("Build"), tr("Fill your sprig"), tr("Try it: your new sprig is open on the canvas. Press the green + beside "
              "Leaves and add something to it, like your camera or a Text. Next lights up once it has a leaf."),
-             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), opens=_add_menu),
+             _attr("add_button"), mode="build", done=_grew(_leaf_count, "sprig leaf"), work=_attr("center"), opens=_add_menu),
         Stop(tr("Build"), tr("Put it in your blooms"), tr("Try it: right-click your sprig in the Sprigs list, then Add to "
              "Blooms, and tick the bloom you made. The sprig now sits in that bloom next to the bloom's own sprig, in "
              "every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in."),
@@ -564,7 +610,8 @@ def _stops() -> list[Stop]:
         Stop(tr("Live"), tr("On air and off air"), tr("Try it: you're on Live now. Tap the bloom you made to put it on "
              "air. The canvas at the top is what viewers see; your sprig and its leaves are there now. In Build you "
              "change a bloom off air, and viewers only see it once Live puts it on air. Next lights up once it's on."),
-             _attr("live_stage", "blooms_card"), mode="live", done=_newest_bloom_on_air),
+             _attr("live_stage", "blooms_card"), mode="live", done=_newest_bloom_on_air,
+             work=_attr("live_stage", "card")),
         # Settings
         Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
@@ -610,7 +657,10 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Make a reward"), tr("Your turn. Press the green + at the top of the list to make a "
              "reward. Give it a name, like Hydrate, and a cost, pick the blooms it shows in, then press Apply. It's on "
              "your channel right away. Not signed in to Twitch or Kick yet? Press Skip and come back later."),
-             _tool_button("Make a new reward"), inside="rewards", done=_grew(_own_rewards, "rewards")),
+             _tool_button("Make a new reward"), inside="rewards", work=_tool_part("main"), done=_grew(_own_rewards, "rewards"),
+             can=_can_reward, plain=tr("Once you sign in to Twitch (Settings → Stream), or turn on Kick Rewards, the "
+             "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
+             "blooms it shows in, then press Apply. It's on your channel right away.")),
         Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools has Chat Bot, which runs on your {computer} with no account. "
              "Bot Account signs in a second account to answer as. Commands is your list: each has its replies per place, "
              "who can use it, its waits, and what it also does, like play a sound or switch blooms. Test Chat tries a "
@@ -623,7 +673,9 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Make a command"), tr("Your turn. Press the green + to add a command. Type its name, "
              "like !discord, and its reply, like Join us at discord.gg/yours, then press Apply. Under it you pick who can "
              "use it and how long it waits between uses, and Test Chat tries it without sending anything."),
-             _tool_button("Add a command"), inside="chat_bot/commands", done=_grew(_commands_made, "commands")),
+             _tool_button("Add a command"), inside="chat_bot/commands", work=_tool_part("editor"), done=_grew(_commands_made, "commands"),
+             can=_can_chat_bot, plain=tr("In Chat Bot's Commands tab, the green + adds a command: type its name, "
+             "like !discord, and its reply, then press Apply.")),
         Stop(tr("Menus"), tr("Timed messages"), tr("Chat Bot's Timed Actions tab sends messages while you're live, like "
              "a Discord link every 15 minutes. Each one picks its places and can wait until chat has said enough lines. "
              "They pause on breaks if you like. The Bot Account tab also has First-Time Hello for new chatters and "
@@ -632,7 +684,9 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Add a timed message"), tr("Your turn. Press the green + beside Messages, type a line "
              "like Follow so you never miss a stream!, and press Enter. Tick the places it goes to. When They Send, "
              "on the same tab, sets how often they go out and how busy chat must be first."),
-             _tool_button("Add a message"), inside="chat_bot/timed", done=_grew(_timed_written, "timed")),
+             _tool_button("Add a message"), inside="chat_bot/timed", work=_section_of("Add a message"), done=_grew(_timed_written, "timed"),
+             can=_can_chat_bot, plain=tr("On Chat Bot's Timed Actions tab, the green + beside Messages adds a "
+             "message: type the line and tick the places it goes to.")),
         Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Turn it on at the top. It has four "
              "channels, Music, SFX, TTS and Voice: the + on each puts an app in it, like Spotify in Music or Discord in "
              "Voice. Each channel picks Stream, Me or Both, and has a Stream slider and a Me slider for your headphones, "
@@ -785,6 +839,53 @@ class _Card(QFrame):
         self.back.clicked.connect(tour.back)
         self.skip.clicked.connect(tour.forward)
         self.next.clicked.connect(tour.forward)
+        self.dragged = False  # moved by hand on this stop: left where it was put
+        self._grab: QPoint | None = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setToolTip(tr("Drag Pip's card if it's in the way"))
+
+    # (user 2026-12-20 "make sure pip does not block anything") the card can be dragged out of the way
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._grab = event.globalPosition().toPoint() - self.pos()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._grab is None:
+            return super().mouseMoveEvent(event)
+        at = event.globalPosition().toPoint() - self._grab
+        room = (self.screen().availableGeometry() if self.isWindow()
+                else self.parentWidget().rect() if self.parentWidget() is not None else None)
+        if room is not None:
+            at = QPoint(max(room.left(), min(at.x(), room.right() - self.width())),
+                        max(room.top(), min(at.y(), room.bottom() - self.height())))
+        self.move(at)
+        self.dragged = True
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._grab is not None:
+            self._grab = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def float_beside(self, host: QWidget) -> None:
+        """Its own little window beside `host`, so nothing in a Tools window is under it."""
+        if not self.isWindow():
+            self.setParent(host, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                           | Qt.WindowType.NoDropShadowWindowHint)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+
+    def dock(self, host: QWidget) -> None:
+        """Back inside `host`, as a part of it."""
+        if self.isWindow():
+            self.setParent(host, Qt.WindowType.Widget)
 
     def show_stop(self, stop: Stop, number: int, total: int, ready: bool) -> None:
         self.pip.set_art(stop.pip)
@@ -800,6 +901,9 @@ class _Card(QFrame):
         self.end.setVisible(not last)
         self.next.setText((tr("Done") if last else tr("Next")))
         self.next.setEnabled(ready)
+        if stop is not getattr(self, "_shown_stop", None):  # a new stop: placed afresh
+            self.dragged = False
+            self._shown_stop = stop
         self.fit()
 
     def fit(self) -> None:
@@ -818,6 +922,7 @@ class Tour(QObject):
         super().__init__(window)
         self.window = window
         self.stops = stop_list if stop_list is not None else stops()
+        self._asked = list(self.stops)  # each stop as written: a try stop said plainly (can) comes back from here
         self.at = -1
         self.at_start: dict[str, int] = {}
         self.host: QWidget | None = None
@@ -860,9 +965,25 @@ class Tour(QObject):
         self.at = -1
         self.deleteLater()
 
+    def _as_said(self, stop: Stop) -> Stop:
+        """A try stop whose thing isn't there here (no Twitch or Kick sign-in for Rewards, no Chat Bot): said, not
+        done (user 2026-12-20 "pip will just explain and not do an hands on")."""
+        if stop.done is None or stop.can is None:
+            return stop
+        try:
+            can = stop.can(self)
+        except Exception:  # noqa: BLE001 (can't tell: explained, nothing waits)
+            log.debug("tour: couldn't tell if %s can be tried", stop.title, exc_info=True)
+            can = False
+        if can:
+            return stop
+        from dataclasses import replace
+
+        return replace(stop, text=stop.plain or stop.text, done=None, inside=None, target=None, can=None)
+
     def _go(self, index: int) -> None:
         self.at = index
-        stop = self.stops[index]
+        stop = self.stops[index] = self._as_said(self._asked[index] if index < len(self._asked) else self.stops[index])
         if stop.mode is not None and getattr(self.window, "mode", None) != stop.mode:
             self.window._set_mode(stop.mode)
         if stop.prepare is not None:
@@ -1067,7 +1188,7 @@ class Tour(QObject):
         self.opened = []
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if watched is self.host and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+        if watched is self.host and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest, QEvent.Type.Move):
             QTimer.singleShot(0, self, self._place)
         elif watched is self.host and watched is self._tool and event.type() == QEvent.Type.Hide:
             QTimer.singleShot(0, self, self._tool_closed)  # closed by hand: the card comes back to the window
@@ -1143,6 +1264,20 @@ class Tour(QObject):
             return opened.adjusted(-PAD, -PAD, PAD, PAD).intersected(self.host.rect().adjusted(2, 2, -2, -2))
         return self._target_spot()
 
+    def _work_spot(self) -> QRect | None:
+        """The stop's work area, in host coords (Stop.work)."""
+        stop = self.stops[self.at] if 0 <= self.at < len(self.stops) else None
+        if stop is None or stop.work is None or self.host is None:
+            return None
+        try:
+            found = stop.work(self)
+        except Exception:  # noqa: BLE001 (not showing: only the spot is kept clear)
+            return None
+        if found is None or found[0].window() is not self.host.window():
+            return None
+        widget, rect = found
+        return QRect(widget.mapTo(self.host, rect.topLeft()), rect.size())
+
     def _target_spot(self) -> QRect | None:
         stop = self.stops[self.at]
         if stop.target is None or self.host is None:
@@ -1177,24 +1312,105 @@ class Tour(QObject):
                 spot = spot.united(part)
         self.card.fit()
         w, h = self.card.width(), self.card.height()
+        outside = self._outside(w, h)
+        if outside is not None:  # a Tools window: the card beside it, never over it
+            self.card.float_beside(self.host)
+            if not self.card.dragged:
+                self.card.move(outside)
+            self._show_parts()
+            return
+        self.card.dock(self.host)
+        if self.card.dragged:
+            self._show_parts()
+            return
         if spot is None:  # in the middle
             x, y = area.center().x() - w // 2, area.center().y() - h // 2
-        else:  # below the spot, else above it, else beside it; always inside the window
-            gap = 16
-            x = spot.center().x() - w // 2
-            if spot.width() < 260 and spot.top() > 40 and spot.right() + gap + w <= area.right() - 12:
-                # a small spot under the menus: beside it, so a list (Settings' pages) stays readable
-                x, y = spot.right() + gap, spot.center().y() - h // 2
-            elif spot.bottom() + gap + h <= area.bottom():
-                y = spot.bottom() + gap
-            elif spot.top() - gap - h >= area.top():
-                y = spot.top() - gap - h
-            else:
-                y = spot.center().y() - h // 2
-                x = spot.right() + gap if spot.right() + gap + w <= area.right() else spot.left() - gap - w
+        else:
+            work = self._work_spot()
+            x, y = self._clear_of(spot, area, w, h, work)
         x = max(area.left() + 12, min(x, area.right() - w - 12))
         y = max(area.top() + 12, min(y, area.bottom() - h - 12))
         self.card.move(x, y)
+        self._show_parts()
+
+    @staticmethod
+    def _clear_of(spot: QRect, area: QRect, w: int, h: int, work: QRect | None = None) -> tuple[int, int]:
+        """(user 2026-12-20 "dont let pip cover the area it is working with") the card's corner inside `area`,
+        never over the lit spot: beside a small spot (a list stays readable), else below, above, right, left,
+        then the window's corners, clear of the work area too; if nothing is, never on the spot and over as
+        little of the work area as can be."""
+        gap = 16
+        inner = area.adjusted(12, 12, -12, -12)
+
+        def kept(x: int, y: int) -> QRect:
+            return QRect(max(inner.left(), min(x, inner.right() - w)), max(inner.top(), min(y, inner.bottom() - h)),
+                         w, h)
+
+        mid_x, mid_y = spot.center().x() - w // 2, spot.center().y() - h // 2
+        tries = []
+        if spot.width() < 260 and spot.top() > 40:
+            tries.append(kept(spot.right() + gap, mid_y))
+        tries += [kept(mid_x, spot.bottom() + gap), kept(mid_x, spot.top() - gap - h),
+                  kept(spot.right() + gap, mid_y), kept(spot.left() - gap - w, mid_y),
+                  kept(inner.right(), inner.bottom()), kept(inner.left(), inner.bottom()),
+                  kept(inner.right(), inner.top()), kept(inner.left(), inner.top())]
+        for place in tries:
+            if not place.intersects(spot) and (work is None or not place.intersects(work)):
+                return place.left(), place.top()
+
+        def covered(place: QRect, of: QRect) -> int:
+            over = place.intersected(of)
+            return over.width() * over.height() if over.isValid() else 0
+
+        best = min(tries, key=lambda place: (covered(place, spot), covered(place, work) if work is not None else 0))
+        return best.left(), best.top()
+
+    def _outside(self, w: int, h: int) -> QPoint | None:
+        """(user 2026-12-20 "pip is blocking") where the card goes outside a Tools window, on screen: right of
+        it, else left, below, above. None: the main window or Settings (big: the card is placed inside, clear
+        of the spot), or no room round it on this screen."""
+        if self.host is None or self.host is self.window or self.host is self._settings:
+            return None
+        screen = self.host.screen()
+        if screen is None:
+            return None
+        room = screen.availableGeometry().adjusted(8, 8, -8, -8)
+        box = self.host.frameGeometry()
+        gap = 12
+        middle_y = box.center().y() - h // 2
+        middle_x = box.center().x() - w // 2
+        tries = [QPoint(box.right() + gap, middle_y), QPoint(box.left() - gap - w, middle_y),
+                 QPoint(middle_x, box.bottom() + gap), QPoint(middle_x, box.top() - gap - h)]
+        for n, at in enumerate(tries):
+            spot = QRect(at, QSize(w, h))
+            if n < 2:  # beside: slid up or down to stay on screen
+                spot.moveTop(max(room.top(), min(spot.top(), room.bottom() - h)))
+            else:
+                spot.moveLeft(max(room.left(), min(spot.left(), room.right() - w)))
+            if room.contains(spot) and not spot.intersects(box):
+                return spot.topLeft()
+        # no clear room (a small screen): at a screen edge, off the lit spot, over as little of the window as can be
+        lit = self.shade.hole if self.shade is not None else None
+        lit = QRect(self.host.mapToGlobal(lit.topLeft()), lit.size()) if lit is not None else QRect()
+        work = self._work_spot()
+        if work is not None:
+            work = QRect(self.host.mapToGlobal(work.topLeft()), work.size())
+            lit = work.united(lit) if lit.isValid() else work
+        best, least = None, None
+        for at in (QPoint(room.right() - w, middle_y), QPoint(room.left(), middle_y),
+                   QPoint(room.right() - w, room.top()), QPoint(room.left(), room.top()),
+                   QPoint(room.right() - w, room.bottom() - h), QPoint(room.left(), room.bottom() - h)):
+            spot = QRect(at, QSize(w, h))
+            spot.moveTop(max(room.top(), min(spot.top(), room.bottom() - h)))
+            if lit.isValid() and spot.intersects(lit):
+                continue
+            over = spot.intersected(box)
+            cost = over.width() * over.height() if over.isValid() else 0
+            if least is None or cost < least:
+                best, least = spot.topLeft(), cost
+        return best
+
+    def _show_parts(self) -> None:
         self.shade.show()
         self.shade.raise_()
         for label in self.opened:  # the open menus over the shade, under the card

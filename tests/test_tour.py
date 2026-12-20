@@ -224,6 +224,7 @@ def test_on_a_mac_the_tour_says_mac_keys_and_shows_the_menus_from_the_top(window
 def test_tools_stops_open_their_window_and_wait_for_the_work(window, monkeypatch):
     """(user 2026-12-20) Make a command: Chat Bot opens on Commands, the card is said inside it, and Next waits
     until a command is there; closing the window by hand brings the card back to the main window."""
+    from PySide6.QtCore import QPoint, QRect
     from PySide6.QtTest import QTest
 
     from sprigcast import chat_bot
@@ -252,10 +253,35 @@ def test_tools_stops_open_their_window_and_wait_for_the_work(window, monkeypatch
     bot = walk.tool_window()
     assert isinstance(bot, ChatBotWindow) and walk.host is bot
     assert not walk.card.next.isEnabled()
+    # (user 2026-12-20 "pip is blocking") the card never sits on the + it points at
+    lit = walk.shade.hole
+    assert lit is not None
+    lit = QRect(bot.mapToGlobal(lit.topLeft()), lit.size())
+    card = walk.card.geometry() if walk.card.isWindow() else QRect(walk.card.mapToGlobal(QPoint(0, 0)), walk.card.size())
+    assert not card.intersects(lit)
     bot.data["commands"].append({"name": "!discord", "aliases": [], "enabled": True})
     walk._look()
     assert walk.card.next.isEnabled()
     bot.reject()
     wait_for(lambda: walk.host is window, 2000)
     assert walk.host is window
+    walk.end()
+
+
+def test_a_try_stop_that_cant_be_done_here_is_only_explained(window, monkeypatch):
+    """(user 2026-12-20 "if a user does not have it available pip will just explain and not do an hands on"):
+    not signed in to Twitch and no Kick Rewards: Make a reward just says how, opens nothing and waits for nothing."""
+    from sprigcast.app import tour
+
+    from dataclasses import replace
+
+    walk = tour.Tour(window)
+    at = next(i for i, s in enumerate(walk._asked) if s.title == "Make a reward")
+
+    walk._asked[at] = replace(walk._asked[at], can=lambda t: False)
+    walk._go(at)
+    said = walk.stops[at]
+    assert said.done is None and said.inside is None and said.text.startswith("Once you sign in")
+    assert walk.host is window and walk.tool_window("rewards") is None
+    assert walk.card.next.isEnabled() and not walk.card.skip.isVisible()
     walk.end()
