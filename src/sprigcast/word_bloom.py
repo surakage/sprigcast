@@ -5,6 +5,9 @@ that those letters spell, each in its own row of empty boxes. The first viewer t
 a Leaf for each letter (the bloom word, all the letters, gives double). One petal starts hidden and opens halfway
 (or when a find uses its letter); blooms of 7 and 8 petals hide two, and the second opens three quarters in. One
 row each level is the golden word (triple), and every find in the last 20 seconds of a timed level gives double.
+A viewer's third find in a level puts them on a roll (a few Leaves more). A real word the letters spell that has no
+row is a bonus word (1 Leaf, once a level); a real word one letter off only makes the flower wobble. Every 10th
+level is a boss level: a petal more, half as long again, and everyone's Leaves doubled when chat passes it.
 The group has a goal (most of the Leaves on the board): reach it and the level passes with 1 star, more found
 gives 2, all of them 3, and the stars skip levels ahead. A level runs out of time (or never does), and the next one
 starts on its own after a short pause, or when the streamer says (Restart On Its Own off).
@@ -38,6 +41,14 @@ TWO_BUDS_FROM = 7  # blooms this big hide two petals
 GOLDEN_TIMES = 3  # the golden word's Leaves
 RUSH_S = 20  # every find this close to the end of a timed level gives double
 RUSH_TIMES = 2
+STREAK_AT = 3  # a viewer's finds in one level that put them on a roll
+STREAK_BONUS = 3  # the Leaves that gives, once a level
+BONUS_LEAVES = 1  # a real word the letters spell that isn't a row
+BOSS_EVERY = 10
+BOSS_TIME = 1.5  # a boss level's clock, times the usual
+BOSS_TIMES = 2  # everyone's Leaves when chat passes it
+WOBBLE_EVERY_S = 1.5  # the flower wobbles for a near miss no more often than this
+CUES_KEPT = 24
 LATE_SHARE = 0.75  # the second hidden petal opens this far in (time, or words found)
 
 _LOCK = threading.Lock()
@@ -67,6 +78,16 @@ def words() -> tuple[frozenset[str], frozenset[str]]:
 def letters_for(level: int) -> int:
     """How many petals a level has: 5 at first, up to 8."""
     return 5 if level <= 5 else 6 if level <= 15 else 7 if level <= 40 else 8
+
+
+def is_boss(number: int) -> bool:
+    return number > 0 and number % BOSS_EVERY == 0
+
+
+def after(number: int, stars: int) -> int:
+    """The level after `number` passed with `stars`: that many ahead, but never past a boss level."""
+    boss = (number // BOSS_EVERY + 1) * BOSS_EVERY
+    return min(number + max(1, stars), boss)
 
 
 def spells(word: str, have: Counter) -> bool:
@@ -111,22 +132,22 @@ def deal(size: int, deck: dict | None, rng: random.Random, blocked: set[str] = f
 
 
 def make_level(number: int, rng: random.Random | None = None, blocked: set[str] = frozenset(),
-               tries: int = 60, deck: dict | None = None) -> "Level | None":
-    """A new level: a familiar word of the level's size (its letters shuffled) with enough words inside it."""
+               tries: int = 60, deck: dict | None = None, boss: bool = False) -> "Level | None":
+    """A new level: a familiar word of the level's size (its letters shuffled) with enough words inside it. A boss
+    level has a petal more and the fullest board of a few words dealt."""
     rng = rng or random.Random()
     easy, every = words()
-    size = letters_for(number)
+    size = min(MAX_LETTERS, letters_for(number) + 1) if boss else letters_for(number)
     if not roots_of(size, blocked):
         return None
     best = None
-    for _ in range(tries):
+    for n in range(tries):
         root = deal(size, deck, rng, blocked)
         rows = rows_of(root, every, blocked, easy)
-        if FEWEST_SLOTS <= len(rows):
-            best = (root, rows)
-            break
         if best is None or len(rows) > len(best[1]):
             best = (root, rows)
+        if len(best[1]) >= (MOST_SLOTS if boss and n < 7 else FEWEST_SLOTS):
+            break
     root, rows = best
     letters = list(root)
     while True:
@@ -137,7 +158,10 @@ def make_level(number: int, rng: random.Random | None = None, blocked: set[str] 
         hidden = rng.sample(range(len(letters)), 2)
     else:
         hidden = [rng.randrange(len(letters))]
-    return Level(number, root, letters, rows, hidden)
+    level = Level(number, root, letters, rows, hidden)
+    level.boss = boss
+    level.blocked = frozenset(blocked)
+    return level
 
 
 class Level:
@@ -150,6 +174,9 @@ class Level:
         self.hiddens: list[int] = [hidden] if isinstance(hidden, int) else list(hidden)
         self.hiddens = [i for i in self.hiddens if 0 <= i < len(letters)]
         self.golden = ""  # the row that gives triple ("" for none)
+        self.boss = False
+        self.blocked: frozenset[str] = frozenset()
+        self.bonus: dict[str, str] = {}  # bonus words found (real words with no row) -> who
         self.found: dict[str, dict] = {}  # word -> {"key", "name", "platform", "leaves"}
         self.started = 0.0
         self.ends: float | None = None  # None: no time limit
@@ -258,6 +285,13 @@ class Game:
         self.lines: list[tuple[str, str]] = []  # the card's last few happenings: (kind, words)
         self.version = 0  # goes up with each change (the card is painted again only then)
         self.deck: dict | None = None  # the bloom words still to come (Book.deck: none repeat until all are used)
+        self.cues: list[tuple[int, str]] = []  # (count, moment) for the sounds: each leaf plays a new one once
+        self.wobble_at = -99.0  # when a near miss last shook the flower
+        self.ended_at = -99.0  # when the last level ended (the result's moment)
+
+    def cue(self, name: str) -> None:
+        count = self.cues[-1][0] + 1 if self.cues else 1
+        self.cues = [*self.cues, (count, name)][-CUES_KEPT:]
 
     def changed(self) -> None:
         self.version += 1
@@ -270,17 +304,21 @@ class Game:
               blocked: set[str] = frozenset()) -> Level | None:
         if number is not None:
             self.number = max(1, int(number))
-        level = make_level(self.number, self.rng, blocked, deck=self.deck)
+        boss = bool(settings.get("boss_levels", True)) and is_boss(self.number)
+        level = make_level(self.number, self.rng, blocked, deck=self.deck, boss=boss)
         if level is None:
             return None
         level.started = now
         seconds = int(settings.get("level_s", LEVEL_S_DEFAULT) or 0)
+        if boss:
+            seconds = int(seconds * BOSS_TIME)
         level.ends = now + seconds if seconds > 0 else None
         if settings.get("golden_word", True):
             level.pick_golden(self.rng)
         self.level, self.state, self.next_at, self.waits = level, "playing", None, {}
         self.lines = []
-        self.note("level", f"Level {level.number}: {len(level.rows)} words to find")
+        self.note("level", f"{'Boss level' if boss else 'Level'} {level.number}: {len(level.rows)} words to find")
+        self.cue("boss" if boss else "level")
         return level
 
     def stop(self) -> None:
@@ -292,10 +330,12 @@ class Game:
         """A viewer's guess: the find ({"word", "leaves", "name", "bloom", "opened", "golden", "rush"}) or None
         (not a row, found already, or they're waiting)."""
         level = self.level
-        if self.state != "playing" or level is None or word not in level.rows:
+        if self.state != "playing" or level is None or not word:
             return None
         if self.waits.get(key, 0.0) > now:
             return None
+        if word not in level.rows:
+            return self._off_board(word, key, name, platform, now, settings)
         rush = bool(settings.get("rush", True)) and level.rush(now)
         leaves = level.worth(word) * (RUSH_TIMES if rush else 1)
         first = level.found.get(word)
@@ -318,19 +358,67 @@ class Game:
         bloom = len(word) == len(level.root)
         golden = word == level.golden
         self.note("find", f"{name} {'also found' if first is not None else 'found'} {word.upper()} +{leaves}")
+        streak = 0
+        if row["words"] == STREAK_AT and not row.get("roll") and settings.get("streaks", True):
+            streak = STREAK_BONUS
+            row.update(roll=True, leaves=row["leaves"] + streak)
+            self.note("roll", f"{name} is on a roll +{streak}")
+        self.cue("bloom" if bloom else "golden" if golden else "find")
+        if opened:
+            self.cue("bud")
+        if streak:
+            self.cue("streak")
         return {"word": word, "leaves": leaves, "name": name, "bloom": bloom, "opened": opened,
-                "tie": first is not None, "golden": golden, "rush": rush}
+                "tie": first is not None, "golden": golden, "rush": rush, "streak": streak, "bonus": False}
+
+    def _off_board(self, word: str, key: str, name: str, platform: str, now: float,
+                   settings: dict[str, Any]) -> dict | None:
+        """A guess with no row: a real word the letters spell is a bonus word (1 Leaf, once a level); a real word
+        one letter off shakes the flower; anything else is nothing."""
+        level = self.level
+        _easy, every = words()
+        if word not in every or word in level.blocked or len(word) > len(level.letters):
+            return None
+        short = sum((Counter(word) - Counter(level.letters)).values())
+        if short == 1:
+            if now - self.wobble_at >= WOBBLE_EVERY_S:
+                self.wobble_at = now
+                self.cue("miss")
+                self.changed()
+            return None
+        if short or word in level.bonus or not settings.get("bonus_words", True):
+            return None
+        level.bonus[word] = name
+        row = level.scores.setdefault(key, {"key": key, "name": name, "leaves": 0, "words": 0, "first": now,
+                                            "platform": platform, "found": []})
+        row.update(name=name, leaves=row["leaves"] + BONUS_LEAVES, bonus=row.get("bonus", 0) + 1)
+        wait = float(settings.get("find_wait_s", WAIT_DEFAULT) or 0)
+        if wait > 0:
+            self.waits[key] = now + wait
+        self.note("bonus", f"{name} found a bonus word: {word.upper()} +{BONUS_LEAVES}")
+        self.cue("bonus")
+        return {"word": word, "leaves": BONUS_LEAVES, "name": name, "bloom": False, "opened": False, "tie": False,
+                "golden": False, "rush": False, "streak": 0, "bonus": True}
 
     def end_level(self, now: float, settings: dict[str, Any]) -> dict:
         level = self.level
         stars = level.stars() if level else 0
+        doubled = bool(level and level.boss and stars > 0)
+        if doubled:  # chat beat the boss level: everyone's Leaves again
+            for row in level.scores.values():
+                row["boss"] = row["leaves"] * (BOSS_TIMES - 1)
+                row["leaves"] *= BOSS_TIMES
         top = level.ranked()[:ROUND_ROWS] if level else []
+        self.ended_at = now
+        self.cue("pass" if stars else "fail")
         self.result = {"number": level.number if level else self.number, "stars": stars, "passed": stars > 0,
                        "found": len(level.found) if level else 0, "rows": len(level.rows) if level else 0,
                        "top": top, "root": level.root if level else "",
-                       "letters": "".join(level.letters) if level else "", "scores": list(level.scores.values()) if level else []}
+                       "letters": "".join(level.letters) if level else "", "scores": list(level.scores.values()) if level else [],
+                       "boss": bool(level and level.boss), "doubled": doubled,
+                       "bonus": len(level.bonus) if level else 0}
         if stars > 0:
-            self.number += stars if settings.get("stars_skip", True) else 1
+            self.number = after(self.number, stars if settings.get("stars_skip", True) else 1)
         if settings.get("auto_restart", True):
             self.state = "between"
             self.next_at = now + max(3, int(settings.get("next_s", NEXT_S_DEFAULT) or NEXT_S_DEFAULT))
@@ -347,6 +435,7 @@ class Game:
             if level.bud_due(now):
                 level.open_hidden()
                 self.note("open", "A hidden petal opened" if level.two_buds else "The hidden petal opened")
+                self.cue("bud")
             if len(level.found) == len(level.rows) or (level.ends is not None and now >= level.ends):
                 return self.end_level(now, settings)
         elif self.state == "between" and self.next_at is not None and now >= self.next_at:

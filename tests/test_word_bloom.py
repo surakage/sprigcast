@@ -385,7 +385,7 @@ def test_only_a_line_that_is_just_the_word_is_a_guess():
 
 def test_big_blooms_hide_two_petals_that_open_one_at_a_time():
     game = wb.Game(random.Random(5))
-    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 20)  # 7 petals
+    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 21)  # 7 petals
     assert len(level.letters) == 7 and len(level.hiddens) == 2 and level.shown_letters().count("?") == 2
     first, second = (level.letters[i] for i in level.hiddens)
     level.shuffle(random.Random(1))
@@ -402,7 +402,7 @@ def test_big_blooms_hide_two_petals_that_open_one_at_a_time():
 
 def test_a_find_with_a_hidden_letter_opens_that_petal():
     game = wb.Game(random.Random(5))
-    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 20)
+    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 21)
     late = level.letters[level.hiddens[1]]
     early = level.letters[level.hiddens[0]]
     word = next((w for w in level.rows if late in w and early not in w), None)
@@ -437,3 +437,84 @@ def test_finds_in_the_last_seconds_give_double():
     short = wb.Game(random.Random(3))
     quick = short.start(0.0, {**SETTINGS, "level_s": 30}, 1)
     assert not quick.rush(15.0)  # a level this short has no last-seconds double
+
+
+def _off_board(level, short=0):
+    """A real word with no row: one the letters spell (short=0) or one letter off (short=1)."""
+    _easy, every = wb.words()
+    have = Counter(level.letters)
+    for word in sorted(every):
+        if 3 <= len(word) <= len(level.letters) and word not in level.rows \
+                and sum((Counter(word) - have).values()) == short:
+            return word
+    return None
+
+
+def test_a_real_word_with_no_row_is_a_bonus_word_once():
+    game = wb.Game(random.Random(2))
+    level = game.start(0.0, {**SETTINGS, "find_wait_s": 0}, 30)  # a boss level: more words than rows
+    word = _off_board(level)
+    assert word, "no bonus word in this bloom"
+    found = game.guess(word, "twitch:1", "Fern", "twitch", 1.0, {**SETTINGS, "find_wait_s": 0})
+    assert found["bonus"] and found["leaves"] == wb.BONUS_LEAVES and word in level.bonus
+    assert word not in level.found and level.earned() == 0  # no row filled, nothing toward the goal
+    assert level.scores["twitch:1"]["leaves"] == wb.BONUS_LEAVES and level.scores["twitch:1"]["found"] == []
+    assert game.guess(word, "twitch:2", "Moss", "twitch", 2.0, SETTINGS) is None  # once a level
+    other = wb.Game(random.Random(2))
+    other.start(0.0, SETTINGS, 30)
+    assert other.guess(word, "twitch:1", "Fern", "twitch", 1.0, {**SETTINGS, "bonus_words": False}) is None
+
+
+def test_a_real_word_one_letter_off_only_shakes_the_flower():
+    game = _game()
+    level = game.level
+    word = _off_board(level, short=1)
+    assert game.guess(word, "twitch:1", "Fern", "twitch", 5.0, SETTINGS) is None
+    assert game.wobble_at == 5.0 and game.cues[-1][1] == "miss" and not level.scores
+    game.guess(word, "twitch:2", "Moss", "twitch", 5.5, SETTINGS)
+    assert game.wobble_at == 5.0  # not again so soon
+    assert game.guess("zzzzz", "twitch:3", "Bud", "twitch", 9.0, SETTINGS) is None and game.wobble_at == 5.0
+
+
+def test_the_third_find_in_a_level_puts_a_viewer_on_a_roll():
+    game = wb.Game(random.Random(1))
+    quick = {**SETTINGS, "find_wait_s": 0, "golden_word": False}
+    level = game.start(0.0, quick, 7)
+    finds = [game.guess(w, "twitch:1", "Fern", "twitch", 1.0 + i, quick) for i, w in enumerate(level.rows[:4])]
+    assert [f["streak"] for f in finds] == [0, 0, wb.STREAK_BONUS, 0]
+    row = level.scores["twitch:1"]
+    assert row["roll"] and row["leaves"] == sum(len(w) for w in level.rows[:4]) + wb.STREAK_BONUS
+    assert level.earned() == sum(len(w) for w in level.rows[:4])  # the goal counts the words only
+
+
+def test_every_tenth_level_is_a_boss_level_and_stars_never_skip_it():
+    assert wb.is_boss(10) and wb.is_boss(40) and not wb.is_boss(11) and not wb.is_boss(0)
+    assert wb.after(8, 3) == 10 and wb.after(9, 1) == 10 and wb.after(10, 3) == 13 and wb.after(3, 2) == 5
+    game = wb.Game(random.Random(4))
+    quick = {**SETTINGS, "find_wait_s": 0, "golden_word": False, "streaks": False, "rush": False}
+    level = game.start(0.0, quick, 10)
+    assert level.boss and len(level.letters) == wb.letters_for(10) + 1 and level.ends == 270.0
+    for i, word in enumerate(level.rows):
+        game.guess(word, f"twitch:{i % 2}", "Fern" if i % 2 == 0 else "Moss", "twitch", 1.0 + i, quick)
+    before = {k: r["leaves"] for k, r in level.scores.items()}
+    result = game.tick(100.0, quick)
+    assert result["boss"] and result["doubled"] and result["stars"] == 3 and game.number == 13
+    assert {r["key"]: r["leaves"] for r in result["scores"]} == {k: 2 * n for k, n in before.items()}
+    assert {r["key"]: r["boss"] for r in result["scores"]} == before
+    plain = wb.Game(random.Random(4))
+    assert not plain.start(0.0, {**quick, "boss_levels": False}, 10).boss
+
+
+def test_the_game_cues_a_sound_for_each_moment():
+    game = wb.Game(random.Random(1))
+    quick = {**SETTINGS, "find_wait_s": 0}
+    level = game.start(0.0, quick, 7)
+    assert game.cues[-1] == (1, "level")
+    game.guess(level.golden, "twitch:1", "Fern", "twitch", 1.0, quick)
+    game.guess(level.root, "twitch:2", "Moss", "twitch", 2.0, quick)
+    names = [name for _n, name in game.cues]
+    assert "golden" in names and "bloom" in names
+    assert [n for n, _ in game.cues] == list(range(1, len(game.cues) + 1))
+    for i in range(60):
+        game.cue("tick")
+    assert len(game.cues) == wb.CUES_KEPT and game.cues[-1][0] == len(names) + 60

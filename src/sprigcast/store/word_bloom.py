@@ -42,7 +42,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, word_bloom
+from sprigcast import community, word_bloom, word_bloom_sound
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import painted
@@ -51,13 +51,13 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 3, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 4, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "New: chat finds words in a flower of letters together, with Leaves, stars, a monthly board "
-                 "and each viewer's best round."}
+          "new": "Sounds and an optional lofi loop, a golden word, two locked buds on big blooms, bonus words, "
+                 "being on a roll, double Leaves in the last seconds and a boss level every 10th."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -67,6 +67,8 @@ NAME_W = 130  # room beside a filled row for who found it
 PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
 MIX_EVERY_S = 15.0
 FRESH_S, FRESH_STEP_S = 0.9, 0.15  # a word just found pops on the card this long, redrawn at these steps
+MUSIC_FADE_S = 1.5  # the lofi loop fades in and out over about this long
+WOBBLE_S, BURST_S = 0.6, 1.5  # a near miss shakes the flower this long; a passed level's stars fly in this long
 TIPS_SHARE = 0.25  # in the last quarter of a level, each word still hidden shows its first letter
 MODS = {"moderator", "broadcaster", "owner"}
 LEVEL_WORDS = "Word Bloom level {level}: {letters} and {hidden}. Type any word you can make!"
@@ -153,13 +155,18 @@ def _start(now: float, settings: dict[str, Any], number: int | None = None) -> N
 def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
     """A level ended: its scores onto the boards, Leaves already given, chat hears how it went."""
     _turn_month(settings)
+    if result.get("doubled"):  # chat beat a boss level: the other half of everyone's doubled Leaves
+        for row in result["scores"]:
+            if row.get("boss"):
+                _reward(row["key"], row["name"], int(row["boss"]), settings)
     BOOK.add_round(result["scores"], result["number"], time.time())
     BOOK.level = GAME.number
     BOOK.save()
     _send_global(result, settings)
     if settings.get("say_levels", True):
         stars = result["stars"]
-        said = (f"passed with {stars} star{'s' if stars != 1 else ''}" if stars else
+        said = (f"passed with {stars} star{'s' if stars != 1 else ''}"
+                + (" (boss level: everyone's Leaves doubled)" if result.get("doubled") else "") if stars else
                 f"ran out of time ({result['found']} of {result['rows']} found)")
         top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
         _say(community.words(str(settings.get("done_words") or DONE_WORDS), level=result["number"], result=said,
@@ -296,9 +303,10 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             continue
         found = GAME.guess(word_bloom.guess_of(message.text), key, name, message.platform, now, settings)
         if found:
-            _reward(key, name, found["leaves"], settings)
+            _reward(key, name, found["leaves"] + found["streak"], settings)
             if settings.get("say_finds", False):
-                extra = " (golden word)" if found["golden"] else ""
+                extra = " (golden word)" if found["golden"] else " (bonus word)" if found["bonus"] else ""
+                extra += f" (on a roll +{found['streak']})" if found["streak"] else ""
                 extra += " (last seconds, double)" if found["rush"] else ""
                 _say(f"{name} found {found['word'].upper()} +{found['leaves']}{extra}", settings, (message.platform,))
     _STATE["seen"] = newest
@@ -318,6 +326,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
         _turn_month(settings)
         _start(now, settings, BOOK.level)
     _STATE["rush"] = bool(settings.get("rush", True))
+    if GAME.state == "playing" and GAME.level is not None and _STATE["rush"] and GAME.level.rush(now):
+        GAME.cue("tick")
     read_chat(settings, now)
     before = GAME.state
     result = GAME.tick(now, settings)
@@ -489,13 +499,21 @@ def view(now: float) -> dict[str, Any]:
                    tips=level.ends is not None and level.ends - now <= (level.ends - level.started) * TIPS_SHARE,
                    fresh={w: int((now - row["at"]) / FRESH_STEP_S) for w, row in level.found.items()
                           if GAME.state == "playing" and 0 <= now - row.get("at", -99.0) < FRESH_S},
-                   top=[(r["name"], r["leaves"], r.get("platform", "")) for r in level.ranked()[:3]])
+                   boss=level.boss, bonus=len(level.bonus),
+                   wobble=(int((now - GAME.wobble_at) / FRESH_STEP_S)
+                           if GAME.state == "playing" and 0 <= now - GAME.wobble_at < WOBBLE_S else None),
+                   top=[(r["name"], r["leaves"], r.get("platform", ""), bool(r.get("roll")))
+                        for r in level.ranked()[:3]])
     if GAME.result is not None and GAME.state in ("between", "waiting"):
         result = GAME.result
         wait = None if GAME.next_at is None else max(0, int(GAME.next_at - now + 0.999))
         out["result"] = {"number": result["number"], "stars": result["stars"], "found": result["found"],
                          "rows": result["rows"], "root": result["root"].upper(), "next": GAME.number,
-                         "wait": wait, "top": [(r["name"], r["leaves"], r.get("platform", "")) for r in result["top"][:3]]}
+                         "wait": wait, "top": [(r["name"], r["leaves"], r.get("platform", "")) for r in result["top"][:3]],
+                         "boss": bool(result.get("boss")), "doubled": bool(result.get("doubled")),
+                         "bonus": int(result.get("bonus") or 0),
+                         "burst": (int((now - GAME.ended_at) / FRESH_STEP_S)
+                                   if 0 <= now - GAME.ended_at < BURST_S else None)}
     return out
 
 
@@ -566,8 +584,17 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     text(QRectF(48, 30, 460, 70), title, size, accent, weight=QFont.Weight.Black)
     if v.get("level"):
         after = 48 + QFontMetricsF(font(size, QFont.Weight.Black)).horizontalAdvance(title) + 22
-        text(QRectF(after, 40, 200, 60), f"Level {v['level']}", 30,
-             QColor(text_color.red(), text_color.green(), text_color.blue(), 200), weight=QFont.Weight.DemiBold)
+        if v.get("boss"):  # a boss level wears a gold tag
+            tag = f"BOSS LEVEL {v['level']}"
+            wide = QFontMetricsF(font(24, QFont.Weight.Black)).horizontalAdvance(tag) + 32
+            pill = QRectF(after, 50, wide, 40)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(gold)
+            p.drawRoundedRect(pill, 20, 20)
+            text(pill, tag, 24, QColor("#2b2108"), Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
+        else:
+            text(QRectF(after, 40, 200, 60), f"Level {v['level']}", 30,
+                 QColor(text_color.red(), text_color.green(), text_color.blue(), 200), weight=QFont.Weight.DemiBold)
     if v.get("rows") is not None:
         right = f"{v['found']} of {len(v['rows'])} found" + (f" · {v['left']} left" if v.get("left") else "")
         rush = bool(v.get("rush")) and v.get("state") == "playing"
@@ -596,20 +623,40 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         fresh = v.get("fresh") or {}
         tips = bool(v.get("tips")) and bool(settings.get("first_letters", True)) and v.get("state") == "playing"
         _paint_rows(p, v["rows"], QRectF(48, 156, 700, 470), text, fitted, accent, gold, box_dark, text_color, fresh, tips)
+        wobble = v.get("wobble") if v.get("state") == "playing" else None
+        p.save()
+        if wobble is not None:  # a near miss: the flower shakes its head
+            p.translate(FLOWER_AT)
+            p.rotate((7.0, -6.0, 4.0, -2.0)[min(3, int(wobble))])
+            p.translate(-FLOWER_AT.x(), -FLOWER_AT.y())
         _paint_flower(p, v, FLOWER_AT, text, petal, gold, box_dark, accent, set("".join(fresh)))
+        p.restore()
+        if v.get("bonus"):
+            count = int(v["bonus"])
+            tally = f"+{count} bonus word{'s' if count != 1 else ''}"
+            text(QRectF(548, H - 84, 200, 50), tally, 22, accent, Qt.AlignmentFlag.AlignRight)
 
         # this round's top finders, above the flower
-        for i, (name, leaves, place) in enumerate(v.get("top") or []):
+        for i, (name, leaves, place, *roll) in enumerate(v.get("top") or []):
             y = 150 + i * 36
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
             p.drawRoundedRect(QRectF(800, y + 13, 12, 12), 3, 3)
-            text(QRectF(822, y, 300, 34), f"{i + 1}. {name}", fitted(f"{i + 1}. {name}", 24, 300), text_color)
+            room = 300.0
+            if roll and roll[0]:  # three finds this level: on a roll
+                room = 196.0
+                pill = QRectF(1028, y + 6, 96, 24)
+                p.setBrush(QColor(gold.red(), gold.green(), gold.blue(), 44))
+                p.setPen(QPen(gold, 1.5))
+                p.drawRoundedRect(pill, 12, 12)
+                text(pill, "ON A ROLL", 13, gold, Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
+            text(QRectF(822, y, room, 34), f"{i + 1}. {name}", fitted(f"{i + 1}. {name}", 24, room), text_color)
             text(QRectF(1120, y, 112, 34), f"{leaves}", 24, accent, Qt.AlignmentFlag.AlignRight)
 
     hint = (v.get("lines") or [""])[-1] if v.get("state") == "playing" and v.get("lines") else ""
-    bottom = hint if hint and " found " in hint else str(settings.get("hint") or "Type any word you see in chat")
-    text(QRectF(48, H - 84, 700, 50), bottom, fitted(bottom, 28, 700), QColor(text_color.red(),
+    bottom_room = 490 if v.get("bonus") else 700
+    bottom = hint if hint and (" found " in hint or " on a roll " in hint) else str(settings.get("hint") or "Type any word you see in chat")
+    text(QRectF(48, H - 84, bottom_room, 50), bottom, fitted(bottom, 28, bottom_room), QColor(text_color.red(),
          text_color.green(), text_color.blue(), 220), weight=QFont.Weight.DemiBold)
 
     if v.get("result") is not None or v.get("state") in ("paused", "stopped"):
@@ -757,7 +804,8 @@ def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozens
             fill.setColorAt(0.0, base.lighter(112))
             fill.setColorAt(0.7, base)
             fill.setColorAt(1.0, base.darker(122))
-            p.setPen(QPen(gold if glowing else petal.darker(135), 3.5 if glowing else 2))
+            p.setPen(QPen(gold if glowing or v.get("boss") else petal.darker(135),
+                          3.5 if glowing else 3 if v.get("boss") else 2))
             p.setBrush(fill)
         p.drawPath(shape)
         if not hidden:  # the petal's vein
@@ -792,7 +840,7 @@ def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozens
 def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
     """Between levels (or paused): a panel over the board with how the level went and what's next."""
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QPainterPath, QPen
+    from PySide6.QtGui import QColor, QFontMetricsF, QPainterPath, QPen
 
     panel = QRectF(240, 170, W - 480, 400)
     path = QPainterPath()
@@ -811,41 +859,84 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
         text(QRectF(panel.x(), panel.y() + 200, panel.width(), 50), after, 30, text_color, Qt.AlignmentFlag.AlignCenter)
         return
     stars = result["stars"]
-    if stars:  # petals scattered over a passed level's panel
-        from PySide6.QtGui import QColor as _Color
-
+    burst = result.get("burst")  # the first moments after a pass: 0, 1, 2 ... (None once settled)
+    spread = 1.0 if burst is None else min(1.0, (burst + 1) / 7)
+    if stars:  # petals burst from the middle of a passed level's panel and settle at its sides
         bits = random.Random(int(result["number"]) * 31 + stars)
         p.save()
         p.setClipPath(path)
         p.setPen(Qt.PenStyle.NoPen)
+        middle = panel.center()
         for _ in range(14 * stars):
             side = bits.random() < 0.5
-            x = panel.x() + (bits.uniform(0, 0.2) if side else bits.uniform(0.8, 1.0)) * panel.width()
-            color = _Color(bits.choice(("#f5c6d6", "#f2b84b", "#8fd16a", "#6bc5f2", "#b18cf2")))
+            x = panel.x() + (bits.uniform(0, 0.13) if side else bits.uniform(0.87, 1.0)) * panel.width()
+            y = panel.y() + bits.random() * panel.height()
+            color = QColor(bits.choice(("#f5c6d6", "#f2b84b", "#8fd16a", "#6bc5f2", "#b18cf2")))
             color.setAlpha(210)
+            turn = bits.uniform(0, 360)
             p.setBrush(color)
             p.save()
-            p.translate(x, panel.y() + bits.random() * panel.height())
-            p.rotate(bits.uniform(0, 360))
+            p.translate(middle.x() + (x - middle.x()) * spread, middle.y() + (y - middle.y()) * spread)
+            p.rotate(turn + (1 - spread) * 220)
+            p.scale(0.4 + 0.6 * spread, 0.4 + 0.6 * spread)
             p.drawPath(_leaf(26, 13))
             p.restore()
         p.restore()
-    head = f"Level {result['number']} passed!" if stars else "Time's up!"
-    text(QRectF(panel.x(), panel.y() + 24, panel.width(), 70), head, 50, gold if stars else accent,
-         Qt.AlignmentFlag.AlignCenter)
-    text(QRectF(panel.x(), panel.y() + 96, panel.width(), 60), "★" * stars + "☆" * (3 - stars), 52, gold,
-         Qt.AlignmentFlag.AlignCenter)
-    found = f"{result['found']} of {result['rows']} found · the bloom word was {result['root']}"
-    text(QRectF(panel.x() + 20, panel.y() + 160, panel.width() - 40, 44), found, fitted(found, 26, panel.width() - 40),
-         text_color, Qt.AlignmentFlag.AlignCenter)
-    for i, (name, leaves, _place) in enumerate(result["top"]):
-        line = f"{i + 1}. {name}  {leaves}"
-        text(QRectF(panel.x(), panel.y() + 212 + i * 38, panel.width(), 36), line, 26, accent,
+    boss = bool(result.get("boss"))
+    head = (f"Boss level {result['number']} beaten!" if boss else f"Level {result['number']} passed!") if stars \
+        else "Time's up!"
+    text(QRectF(panel.x(), panel.y() + 24, panel.width(), 70), head, fitted(head, 50, panel.width() - 60),
+         gold if stars else accent, Qt.AlignmentFlag.AlignCenter)
+    for i in range(3):  # the stars fly in one after another, each landing with a little bounce
+        centre = panel.x() + panel.width() / 2 + (i - 1) * 76
+        won = i < stars
+        since = None if burst is None or not won else burst - i * 2
+        if since is not None and since < 0:
+            won = False  # not here yet: its empty place shows
+        grow = 1.0 if since is None or since < 0 else (1.7, 1.3, 1.1)[since] if since < 3 else 1.0
+        color = gold if won else QColor(gold.red(), gold.green(), gold.blue(), 70)
+        text(QRectF(centre - 60, panel.y() + 90, 120, 72), "★" if won else "☆", 54 * grow, color,
              Qt.AlignmentFlag.AlignCenter)
+    found = f"{result['found']} of {result['rows']} found · the bloom word was {result['root']}"
+    if result.get("doubled"):
+        found = f"{result['found']} of {result['rows']} found · {result['root']} · everyone's Leaves doubled"
+    text(QRectF(panel.x() + 20, panel.y() + 162, panel.width() - 40, 40), found, fitted(found, 26, panel.width() - 40),
+         text_color, Qt.AlignmentFlag.AlignCenter)
+    y = panel.y() + 206
+    for i, (name, leaves, _place, *_more) in enumerate(result["top"]):
+        if i == 0:  # the level's top finder, large
+            line = f"{name}  {leaves}"
+            size = fitted(line, 38, panel.width() - 220)
+            wide = QFontMetricsF(_font_of(p, size)).horizontalAdvance(line)
+            left = panel.x() + (panel.width() - wide) / 2
+            p.save()  # a gold leaf either side of the name
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(gold)
+            for at, turn in ((left - 18, 200), (left + wide + 18, -20)):
+                p.save()
+                p.translate(at, y + 26)
+                p.rotate(turn)
+                p.drawPath(_leaf(30, 15))
+                p.restore()
+            p.restore()
+            text(QRectF(panel.x(), y, panel.width(), 50), line, size, gold, Qt.AlignmentFlag.AlignCenter)
+            y += 52
+        else:
+            line = f"{i + 1}. {name}  {leaves}"
+            text(QRectF(panel.x(), y, panel.width(), 32), line, 24, accent, Qt.AlignmentFlag.AlignCenter)
+            y += 32
     after = (f"Level {result['next']} in {word_bloom.clock(result['wait'])}" if result.get("wait") is not None
              else f"Level {result['next']} starts when the streamer says")
-    text(QRectF(panel.x(), panel.y() + panel.height() - 64, panel.width(), 44), after, 28, text_color,
+    text(QRectF(panel.x(), panel.y() + panel.height() - 62, panel.width(), 44), after, 26, text_color,
          Qt.AlignmentFlag.AlignCenter)
+
+
+def _font_of(p, size: float):
+    from PySide6.QtGui import QFont
+
+    f = QFont(p.font())
+    f.setPixelSize(max(1, round(size)))
+    return f
 
 
 def sample_view() -> dict[str, Any]:
@@ -856,7 +947,8 @@ def sample_view() -> dict[str, Any]:
             ("rowel", "", "", False, False), ("flower", "", "", False, True)]
     return {"state": "playing", "number": 7, "level": 7, "letters": list("rlo?ef"), "hidden": 3, "rows": rows,
             "earned": 21, "total": 53, "goal": 32, "found": 4, "left": "1:24", "secs": 84, "tips": False, "rush": False, "fresh": {}, "lines": ["Fernbeetle found LOWER +5"],
-            "top": [("Fernbeetle", 9, "twitch"), ("Moplet", 4, "twitch"), ("Budling", 4, "kick")], "result": None}
+            "boss": False, "bonus": 2, "wobble": None,
+            "top": [("Fernbeetle", 9, "twitch", True), ("Moplet", 4, "twitch"), ("Budling", 4, "kick")], "result": None}
 
 
 @register(KIND)
@@ -864,29 +956,36 @@ class WordBloomSource(Source):
     label = "Word Bloom"
     defaults = {"command": "bloom", "level_s": word_bloom.LEVEL_S_DEFAULT, "find_wait_s": word_bloom.WAIT_DEFAULT,
                 "auto_restart": True, "next_s": word_bloom.NEXT_S_DEFAULT, "stars_skip": True, "only_live": True,
-                "first_letters": True, "golden_word": True, "rush": True,
+                "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
+                "boss_levels": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
                 "level_words": LEVEL_WORDS, "done_words": DONE_WORDS, "winner_words": WINNER_WORDS,
                 "title": "Word Bloom", "hint": "Type any word you see in chat",
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#8fd16a",
                 "petal_color": "#f5c6d6", "font": ""}
-    ranges = {"level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
+    ranges = {"sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
               "only_live": "Only While Live", "first_letters": "Show First Letters Near the End",
-              "golden_word": "Golden Word (Triple Leaves)", "rush": "Double Leaves in the Last 20 Seconds", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
+              "golden_word": "Golden Word (Triple Leaves)", "rush": "Double Leaves in the Last 20 Seconds",
+              "streaks": "On a Roll (Bonus for 3 Finds)", "bonus_words": "Bonus Words (1 Leaf)",
+              "boss_levels": "Boss Level Every 10th", "sounds": "Sounds", "sound_level": "Sound Level",
+              "music": "Lofi Music", "music_level": "Music Level", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
               "global_board": "Send Best Rounds to the Global Board",
               "say_levels": "Say Each Level", "say_finds": "Say Each Find", "say_winner": "Say the Month's Winner",
               "level_words": "Level Words", "done_words": "Done Words", "winner_words": "Winner Words",
               "title": "Title", "hint": "Bottom Line", "petal_color": "Petal Color"}
-    shows_when = {"next_s": ("auto_restart", (True,)), "level_words": ("say_levels", (True,)),
+    shows_when = {"sound_level": ("sounds", (True,)), "music_level": ("music", (True,)),
+                  "next_s": ("auto_restart", (True,)), "level_words": ("say_levels", (True,)),
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
-        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "auto_restart", "next_s", "stars_skip", "only_live")),
+        ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels",
+                  "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds")),
+        ("Sound", ("sounds", "sound_level", "music", "music_level")),
         ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
         ("Card", ("title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
@@ -907,6 +1006,12 @@ class WordBloomSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self.status = "ok"
+        self._heard = GAME.cues[-1][0] if GAME.cues else 0  # a moment from before this leaf came isn't played
+        self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
+        self._music_at = 0  # where the loop is (mixer thread)
+        self._music_gain = 0.0  # the loop fades in and out rather than snapping
+        self._quiet: np.ndarray | None = None
+        word_bloom_sound.warm(bool({**self.defaults, **settings}.get("music")))
 
     @property
     def size(self) -> tuple[int, int]:
@@ -915,6 +1020,48 @@ class WordBloomSource(Source):
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._card.forget()
+        if {**self.defaults, **settings}.get("music"):
+            word_bloom_sound.warm(True)
+
+    # Sound (mixer thread) -------------------------------------------------------------------------------------
+
+    def read_block(self, count: int) -> np.ndarray:
+        """Its sounds, mixed: each new moment of the game once (GAME.cues), over the lofi loop while a game is on.
+        Nothing is made here: a sound not ready yet is skipped (word_bloom_sound.warm makes them on its thread)."""
+        settings = {**self.defaults, **self.settings}
+        cues = GAME.cues
+        if cues and cues[-1][0] != self._heard:
+            if settings.get("sounds", True):
+                level = community.number(settings, "sound_level", 80, 0, 200) / 100
+                for seq, name in cues:
+                    sound = word_bloom_sound.sfx(name) if seq > self._heard else None
+                    if sound is not None:
+                        self._playing.append([sound * level if level != 1.0 else sound, 0])
+            self._heard = cues[-1][0]
+        want = (community.number(settings, "music_level", 50, 0, 200) / 100
+                if settings.get("music") and GAME.state != "stopped" and not _STATE["held"] else 0.0)
+        if not self._playing and want == 0.0 and self._music_gain == 0.0:
+            if self._quiet is None or len(self._quiet) != count:
+                self._quiet = np.zeros((count, 2), dtype=np.float32)
+            return self._quiet
+        block = np.zeros((count, 2), dtype=np.float32)
+        if want or self._music_gain:
+            loop, self._music_at = word_bloom_sound.music_block(self._music_at, count)
+            if loop is None:
+                self._music_gain = 0.0
+            else:
+                step = count / (word_bloom_sound.RATE * MUSIC_FADE_S) * max(want, self._music_gain, 0.5)
+                gain = min(want, self._music_gain + step) if want > self._music_gain else \
+                    max(want, self._music_gain - step)
+                block += loop * np.linspace(self._music_gain, gain, count, dtype=np.float32)[:, None]
+                self._music_gain = gain
+        for playing in self._playing:
+            sound, at = playing
+            part = sound[at:at + count]
+            block[:len(part)] += part
+            playing[1] = at + count
+        self._playing = [p for p in self._playing if p[1] < len(p[0])][-6:]
+        return block
 
     def sleep(self) -> None:
         self._frame.release()
