@@ -329,6 +329,10 @@ def view(now: float) -> dict[str, Any]:
             out["shut"] = sorted(k for k in range(len(course.gates)) if sim["gates"].get(k, 1e9) > t)
             out["out"] = sorted(i for i, gone in sim["out"].items() if gone <= frame)
             out["home"] = sorted((i for i, at in sim["home"].items() if at <= t), key=lambda i: sim["home"][i])
+            lately = sim["frames"][max(0, frame - 9):frame + 1]
+            landed = np.argwhere((lately[:-1, :, 2] > 0.05) & (lately[1:, :, 2] <= 0.0))  # (frames ago, seed)
+            out["puffs"] = [(round(float(lately[k + 1, i, 0]), 4), round(float(lately[k + 1, i, 1]), 2),
+                             round((len(lately) - 2 - k) / 9.0, 2)) for k, i in landed.tolist()]
     elif RACE.state in ("finished", "waiting") and RACE.order and sim is not None:
         out["at"] = [(round(float(d), 4), round(float(u), 2), 0.0) for d, u, _up in sim["frames"][-1]]
         out["cam"] = CLOSE_CAMS
@@ -490,7 +494,7 @@ def _prop(scene, kind: str, x: float, y: float, z: float, rng, look: dict[str, A
 
 
 _WORLDS: dict[str, tuple] = {}  # map -> (its 3D layers, bottom first; the same made ready for a moving camera)
-LEAN = (4.0, 1.5, 0.6, 0.0, -0.4, -0.8, -2.0)  # how far back each layer sorts when all are drawn together
+LEAN = (7.0, 3.0, 1.2, 0.0, -3.0, -6.0, -10.0)  # how far back each layer sorts when all are drawn together
 
 
 def world(map_id: str) -> tuple[list, Any]:
@@ -503,14 +507,15 @@ def world(map_id: str) -> tuple[list, Any]:
     course = st.track(map_id)
     half_at = course.half_at
     look = st.THEMES.get(course.theme, st.THEMES["meadow"])
-    fog = (look["haze"], 190.0, 420.0)
+    fog = (look["haze"], 130.0 * st.GROW, 280.0 * st.GROW)
     scene = lp.Scene(sun=(-0.35, 0.86, -0.36), ambient=0.6, fog=fog, seed=11)
     rng = scene.rng
-    for x, z, r, tall in ((-130, 200, 80, 46), (-10, 230, 110, 58), (125, 205, 90, 40), (-210, 60, 70, 40),
-                          (215, 40, 80, 44)):  # far hills
-        scene.add(*lp.ball((x, -4, z), (r, tall, 40), 9, 4), color=look["far"], vary=0.06)
-    xs = [-120 + i * 5.6 for i in range(44)]
-    zs = [-118 + i * 5.6 for i in range(46)]
+    g = st.GROW
+    for x, z, r, tall in ((-90, 135, 55, 34), (-8, 155, 75, 42), (84, 138, 60, 30), (-140, 40, 48, 30),
+                          (144, 28, 54, 32)):  # far hills
+        scene.add(*lp.ball((x * g, -4, z * g), (r * g, tall * g * 0.7, 28 * g), 9, 4), color=look["far"], vary=0.06)
+    xs = [(-76 + i * 3.6) * g for i in range(43)]
+    zs = [(-78 + i * 3.6) * g for i in range(45)]
     verts, faces = lp.ground(xs, zs, lambda x, z: 0.0)
     for vert in verts:  # nudge the grid so the grass doesn't read as a checkerboard
         vert[0] += rng.uniform(-1.6, 1.6)
@@ -542,7 +547,7 @@ def world(map_id: str) -> tuple[list, Any]:
     banks = lp.Scene(sun=scene.sun, ambient=0.55, fog=fog, seed=3)  # where the track stands over the ground
     for side in (-1, 1):
         for run in runs:
-            rim = [edge(d, side * (half_at(d) + 1.1), 0.12) for d in run]
+            rim = [edge(d, side * (half_at(d) + 1.1), 0.12) for d in run[:-1:2] + [run[-1]]]
             foot = [(x + 0, min(y, hill(course, x, z) - 0.2), z) for x, y, z in rim]
             banks.add(*lp.ribbon(rim, foot), color=look["bank"], vary=0.05)
     for i in range(0, len(spots), 5):
@@ -628,7 +633,7 @@ def world(map_id: str) -> tuple[list, Any]:
     layers.append(marks)
     scene = lp.Scene(sun=scene.sun, ambient=0.5, fog=fog, seed=11)
     rng = scene.rng
-    posts = max(40, int(course.long / 3.0))
+    posts = max(40, int(course.long / 4.5))
     for side in (-1, 1):  # a low rail along both edges: the walls the seeds bounce off
         for i in range(posts):
             d, d2 = i / posts * (1 + past), (i + 1) / posts * (1 + past)
@@ -636,8 +641,10 @@ def world(map_id: str) -> tuple[list, Any]:
                 continue
             x, y, z = course.point(d, side * (half_at(d) + 0.7))
             nx, ny, nz = course.point(d2, side * (half_at(d2) + 0.7))
-            if i % 3 == 0:
-                scene.add(*lp.box((x, y + 0.8, z), (0.45, 1.6, 0.45)), color=(226, 214, 190), vary=0.05)
+            if i % 2 == 0:  # a post: two crossed boards
+                for ax, az in ((0.3, 0.0), (0.0, 0.3)):
+                    scene.add(*lp.ribbon([(x - ax, y + 1.6, z - az), (x + ax, y + 1.6, z + az)],
+                                         [(x - ax, y, z - az), (x + ax, y, z + az)]), color=(226, 214, 190), vary=0.05)
             scene.add(*lp.ribbon([(x, y + 1.35, z), (nx, ny + 1.35, nz)], [(x, y + 0.95, z), (nx, ny + 0.95, nz)]),
                       color=(236, 226, 204))
     for bar in course.gates:  # a tipping gate's two posts (its bar is drawn while it is shut)
@@ -656,14 +663,14 @@ def world(map_id: str) -> tuple[list, Any]:
         lx, ly, lz = course.point(part, -half_at(part) - 1.5)
         rx, ry, rz = course.point(part, half_at(part) + 1.5)
         for x, y, z in ((lx, ly, lz), (rx, ry, rz)):
-            scene.add(*lp.prism((x, y, z), 0.5, 0.42, 8.0, 6), color=(236, 226, 204), vary=0.04)
-            scene.add(*lp.ball((x, y + 9.6, z), (1.1, 1.4, 1.1), 7, 4), color=color, vary=0.05)  # a balloon
+            scene.add(*lp.prism((x, y, z), 0.5, 0.42, 13.0, 6), color=(236, 226, 204), vary=0.04)
+            scene.add(*lp.ball((x, y + 14.6, z), (1.1, 1.4, 1.1), 7, 4), color=color, vary=0.05)  # a balloon
         for c in range(6):
             a, b = c / 6, (c + 1) / 6
-            scene.add(*lp.ribbon([(lx + (rx - lx) * a, ly + (ry - ly) * a + 8.0, lz + (rz - lz) * a),
-                                  (lx + (rx - lx) * b, ly + (ry - ly) * b + 8.0, lz + (rz - lz) * b)],
-                                 [(lx + (rx - lx) * a, ly + (ry - ly) * a + 6.8, lz + (rz - lz) * a),
-                                  (lx + (rx - lx) * b, ly + (ry - ly) * b + 6.8, lz + (rz - lz) * b)]),
+            scene.add(*lp.ribbon([(lx + (rx - lx) * a, ly + (ry - ly) * a + 13.0, lz + (rz - lz) * a),
+                                  (lx + (rx - lx) * b, ly + (ry - ly) * b + 13.0, lz + (rz - lz) * b)],
+                                 [(lx + (rx - lx) * a, ly + (ry - ly) * a + 11.6, lz + (rz - lz) * a),
+                                  (lx + (rx - lx) * b, ly + (ry - ly) * b + 11.6, lz + (rz - lz) * b)]),
                       color=color if c % 2 == 0 else (250, 250, 250))
     for where in course.walls:  # the wall that splits the track
         d0, d1 = where / course.long, (where + st.WALL_LONG) / course.long
@@ -708,11 +715,11 @@ def world(map_id: str) -> tuple[list, Any]:
                           (lx + (rx - lx) * b, ly + (ry - ly) * b + low, lz + (rz - lz) * b)]
                 scene.add(*lp.ribbon(quad_l, quad_r), color=banner[(c + row) % 2])
     placed = tries = 0
-    while placed < 84 and tries < 4000:  # trees, rocks and flowers, kept off the track: most of them near it
+    while placed < 96 and tries < 5000:  # trees, rocks and flowers, kept off the track: most of them near it
         tries += 1
-        x, z = rng.uniform(-112, 112), rng.uniform(-96, 124)
+        x, z = rng.uniform(-74, 74) * st.GROW, rng.uniform(-64, 82) * st.GROW
         _level, away = course.near(x, z)
-        if away < course.widest + 5 or (away > 40 and placed % 3) or (z < -34 * st.GROW and abs(x) < 46):
+        if away < course.widest + 5 or (away > 45 and placed % 3) or (z < -34 * st.GROW and abs(x) < 46):
             continue
         y = hill(course, x, z)
         _prop(scene, look["trees"][placed % 5], x, y, z, rng, look, lambda fx, fz: hill(course, fx, fz))
@@ -720,11 +727,85 @@ def world(map_id: str) -> tuple[list, Any]:
     layers.append(scene)
     while len(_WORLDS) >= 2:
         _WORLDS.pop(next(iter(_WORLDS)))
-    _WORLDS[map_id] = (layers, lp.Baked(list(zip(layers, LEAN))))
+    crowd = []  # sprouts watching from beside the track: (x, y, z, colour, their own beat, how far down they stand)
+    pick = random.Random(5)
+    for k in range(int(course.long / 4.0)):
+        d = (k + pick.random()) * 4.0 / course.long
+        side = pick.choice((-1, 1))
+        if pick.random() < 0.1 or course.hidden(d) or d >= 1.0:
+            continue
+        x, y, z = course.point(d, side * (half_at(d) + pick.uniform(3.2, 6.0)))
+        ground = hill(course, x, z)
+        if y - ground > 4.0:  # no standing room where the track is up on a tall bank
+            continue
+        crowd.append((x, ground, z, pick.choice(SEED_COLORS), pick.uniform(0.0, 6.28), d))
+    _WORLDS[map_id] = (layers, lp.Baked(list(zip(layers, LEAN))), crowd)
     return _WORLDS[map_id]
 
 
-def _sky(p, course: st.Track, horizon: float | None = None) -> None:
+def _life(p, camera, course: st.Track, t: float, star_d: float | None, too_near: float, box) -> list[tuple]:
+    """The living things on a map at time t: birds drawn straight away (they are over everything), and the crowd
+    given back as things to draw in with the seeds, far ones first: (-size, -3, hop, x, y, sx, sy, size, z)."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPen
+
+    night = course.theme == "night"
+    for k in range(6):  # birds (fireflies at night) wheeling over the hill
+        turn = t * (0.22 + k * 0.03) + k * 1.9
+        reach = (26.0 + k * 9.0) * st.GROW / 1.5
+        x, z = reach * math.cos(turn), 10.0 + reach * 0.8 * math.sin(turn)
+        sx, sy, size = camera.point(x, float(course.xyz[0, 1]) * 0.5 + 24.0 + 4.0 * math.sin(turn * 2.3 + k), z)
+        if not box.contains(QPointF(sx, sy)) or size >= too_near or size < 0.6:
+            continue
+        if night:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 240, 150, 120 + int(100 * abs(math.sin(t * 3 + k)))))
+            p.drawEllipse(QPointF(sx, sy), max(1.5, size * 0.45), max(1.5, size * 0.45))
+            continue
+        flap = math.sin(t * 9.0 + k * 1.3) * 0.9
+        wing = max(3.0, size * 1.5)
+        p.setPen(QPen(QColor(40, 44, 52, 220), max(1.2, size * 0.28), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(sx, sy), QPointF(sx - wing, sy - wing * flap * 0.6))
+        p.drawLine(QPointF(sx, sy), QPointF(sx + wing, sy - wing * flap * 0.6))
+    crowd = world(course.id)[2]
+    if not crowd:
+        return []
+    xy, deep = camera.project([(x, y + 1.3, z) for x, y, z, _c, _b, _d in crowd])
+    out = []
+    for (x, y, z, _color, beat, d), (sx, sy), ahead in zip(crowd, xy.tolist(), deep.tolist()):
+        size = 1.5 * camera.focal / max(0.05, ahead)
+        if ahead < 1.0 or size > 64 or size < 4.0 or not box.adjusted(-30, -30, 30, 30).contains(QPointF(sx, sy)):
+            continue
+        cheer = star_d is not None and abs(d - star_d) < 45.0 / course.long  # the race is going by: they jump
+        hop = abs(math.sin(t * (7.0 if cheer else 2.2) + beat)) * (1.1 if cheer else 0.25)
+        out.append((-size, -3, (hop, _color, cheer), x, y, sx, sy, size, z))
+    return out
+
+
+def _sprout(p, sx: float, sy: float, size: float, hop: float, color, cheer: bool) -> None:
+    """One of the crowd: a round little body with eyes and a leaf on top, hopping."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPen
+
+    sy -= hop * size
+    body = QColor(color)
+    p.setPen(QPen(QColor(20, 16, 10, 140), max(1.0, size * 0.08)))
+    p.setBrush(body)
+    p.drawEllipse(QPointF(sx, sy), size * 0.8, size * 0.9)
+    p.setPen(QPen(QColor(74, 148, 84), max(1.2, size * 0.22), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawLine(QPointF(sx, sy - size * 0.9), QPointF(sx + size * 0.35, sy - size * 1.5))
+    if cheer:  # arms up
+        p.setPen(QPen(body.darker(130), max(1.2, size * 0.18), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(QPointF(sx - size * 0.7, sy - size * 0.2), QPointF(sx - size * 1.1, sy - size * 1.0))
+        p.drawLine(QPointF(sx + size * 0.7, sy - size * 0.2), QPointF(sx + size * 1.1, sy - size * 1.0))
+    if size > 5:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(20, 16, 10))
+        p.drawEllipse(QPointF(sx - size * 0.28, sy - size * 0.15), size * 0.11, size * 0.15)
+        p.drawEllipse(QPointF(sx + size * 0.28, sy - size * 0.15), size * 0.11, size * 0.15)
+
+
+def _sky(p, course: st.Track, horizon: float | None = None, drift: float = 0.0) -> None:
     """A map's sky, sun and clouds over the scene's box; with `horizon` (a y), its haze fills the box below that."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QLinearGradient, QRadialGradient
@@ -744,7 +825,7 @@ def _sky(p, course: st.Track, horizon: float | None = None) -> None:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(255, 255, 255, 40 if course.theme == "night" else 150))
     for cx, cy, r in ((0.16, 0.1, 44), (0.2, 0.12, 30), (0.52, 0.06, 36), (0.56, 0.08, 24)):
-        p.drawEllipse(QPointF(x0 + w * cx, y0 + h * cy), r * 1.8, r * 0.5)
+        p.drawEllipse(QPointF(x0 + w * ((cx + drift) % 1.2 - 0.1), y0 + h * cy), r * 1.8, r * 0.5)
 
 
 def hill_picture(detail: float, map_id: str, cam: int = 0):
@@ -807,7 +888,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         q.scale(small, small)
         q.translate(-box.x(), -box.y())
         far = camera.eye + camera.forward * np.array((1.0, 0.0, 1.0)) * 1000.0
-        _sky(q, course, float(camera.project((far,))[0][0, 1]))
+        _sky(q, course, float(camera.project((far,))[0][0, 1]), float(v.get("t") or 0.0) * 0.004)
         world(course.id)[1].draw(q, camera, FOLLOW_REACH, SCENE, seams=False)
         q.end()
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -839,6 +920,15 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             sx, sy, k = camera.point(x, y + SEED_R * 0.85 + up * 1.6, z)
             if k < too_near:
                 spots.append((-k, i, d, x, y, sx, sy, k, z))
+        star_d = at[star][0] if star is not None and star < len(at) else (at[lead][0] if lead >= 0 else None)
+        spots += _life(p, camera, course, float(v.get("t") or 0.0), star_d if state == "racing" else None, too_near, box)
+        for puff_d, puff_lane, age in v.get("puffs") or ():  # dust where a seed has just landed
+            x, y, z = course.point(puff_d, puff_lane)
+            sx, sy, k = camera.point(x, y + 0.4, z)
+            if k < too_near:
+                p.setPen(QPen(QColor(255, 250, 235, int(170 * (1 - age))), max(1.0, 0.35 * k * (1 - age))))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawEllipse(QPointF(sx, sy), (1.2 + 3.2 * age) * k, (1.2 + 3.2 * age) * k * 0.4)
         for where, reach, phase in course.sliders:  # the moving bumpers
             x, y, z = course.point(where / course.long, st.Track.slider_side(reach, phase, float(v.get("t") or 0.0)))
             sx, sy, k = camera.point(x, y + 1.2, z)
@@ -850,6 +940,13 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                 sx, sy, k = camera.point(x, y + 1.3, z)
                 if k < too_near:
                     spots.append((-k, -2, 0.0, x, y, sx, sy, k, z))
+            ends = [camera.point(*course.point((where + side * reach * math.cos(turn)) / course.long,
+                                               side * reach * math.sin(turn)))
+                    for turn in (2 * math.pi * float(v.get("t") or 0.0) / st.SPIN_S + phase,) for side in (-1, 1)]
+            if all(k < too_near for _x, _y, k in ends):  # the bar itself, under its knobs
+                (ax, ay, ak), (bx, by, bk) = ends
+                p.setPen(QPen(QColor(120, 84, 48), max(2.0, 0.5 * (ak + bk) / 2), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                p.drawLine(QPointF(ax, ay - 1.3 * ak), QPointF(bx, by - 1.3 * bk))
         for k_gate in v.get("shut") or ():  # a shut gate's bar, striped, across the track
             d = course.gates[k_gate] / course.long
             wide = course.half_at(d) + 0.2
@@ -864,10 +961,13 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                 p.drawPolygon(QPolygonF([QPointF(float(qx), float(qy)) for qx, qy in quad]))
         labels = []
         for _far, i, d, x, y, sx, sy, k, z in sorted(spots, reverse=True):  # far ones first
-            if i >= 0 and at[i][2] < 0:  # down a pit: it shrinks away
+            if i >= 0 and at[i][2] < 0 and state == "racing":  # down a pit: it shrinks away
                 k *= max(0.0, 1.0 + at[i][2] / 3.5)
                 if k <= 0.01:
                     continue
+            if i == -3:
+                _sprout(p, sx, sy, k, *d)
+                continue
             lp.shadow(p, camera, x + 0.7, y + 0.25, z, SEED_R * 1.5, 100)
             if i == -2:
                 lp.orb(p, sx, sy, 1.0 * k, "#f2b84b")
@@ -891,6 +991,37 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             p.setBrush(QColor(16, 22, 19, 200))
             p.drawRoundedRect(tag, 13, 13)
             pen.text(tag, words, size, pen.gold if i in (lead, star) else pen.text_color, Qt.AlignmentFlag.AlignCenter)
+    if state == "racing" and at and not v.get("count"):  # who is where: the first five, and how many are home
+        home = v.get("home") or []
+        rest = sorted((i for i in range(len(at)) if i not in gone and i not in home), key=lambda i: -at[i][0])
+        rows = (home + rest)[:5]
+        board = QRectF(box.x() + 18, box.y() + 62, 214, 30 + 28 * len(rows))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(16, 22, 19, 190))
+        p.drawRoundedRect(board, 16, 16)
+        for row, i in enumerate(rows):
+            y = board.y() + 10 + 28 * row
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(SEED_COLORS[i % len(SEED_COLORS)]))
+            p.drawEllipse(QPointF(board.x() + 40, y + 13), 8, 8)
+            pen.text(QRectF(board.x() + 8, y, 22, 26), str(row + 1), 16, pen.dim, Qt.AlignmentFlag.AlignCenter)
+            name = names[i][0] if i < len(names) else ""
+            while name and pen.width(name, 17) > 150:
+                name = name[:-1]
+            pen.text(QRectF(board.x() + 56, y, 152, 26), name, 17, pen.gold if i in home or i == star else pen.text_color,
+                     Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        pen.text(QRectF(board.x(), board.bottom() - 24, board.width(), 20), f"{len(home)} of {len(at)} home", 13, pen.dim,
+                 Qt.AlignmentFlag.AlignCenter)
+    if state in ("finished", "waiting") and v.get("podium"):  # confetti for the winner
+        bits = random.Random(len(v["podium"][0]) * 7 + 3)
+        p.setPen(Qt.PenStyle.NoPen)
+        for _ in range(90):
+            p.setBrush(QColor(bits.choice(SEED_COLORS)))
+            p.save()
+            p.translate(box.x() + bits.random() * box.width(), box.y() + bits.random() * box.height())
+            p.rotate(bits.random() * 180)
+            p.drawRect(QRectF(-6, -3, 12, 6))
+            p.restore()
     if v.get("count"):  # ready, set, go
         pen.text(QRectF(box.x(), box.y() + 40, box.width(), 150), str(v["count"]), 130, pen.gold,
                  Qt.AlignmentFlag.AlignCenter)

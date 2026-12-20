@@ -172,11 +172,21 @@ class Baked:
         rel = self.centre - camera.eye
         ahead = rel @ camera.forward
         near = np.flatnonzero((ahead > -self.size) & (ahead < reach))
-        faces = self.faces[near]
-        used, back = np.unique(faces, return_inverse=True)
-        xy, z = camera.project(self.verts[used])
-        back = back.reshape(faces.shape)
-        points, deep = xy[back], z[back]
+        corners = self.verts[self.faces[near]]  # (F, 4, 3)
+        deep = (corners - camera.eye) @ camera.forward
+        cut = 0.6  # a face that reaches behind the camera has those corners pulled in to just ahead of it, so big
+        behind = deep < cut  # things beside the camera lose a corner, not the whole face (no holes in the ground)
+        some = behind.any(axis=1) & ~behind.all(axis=1) & (self.lean[near] >= 0)  # only the ground and the track
+        if some.any():
+            part = corners[some]
+            d = deep[some]
+            ahead_now = ~behind[some]
+            anchor = (part * ahead_now[:, :, None]).sum(axis=1) / ahead_now.sum(axis=1)[:, None]  # its seen middle
+            anchor_deep = (anchor - camera.eye) @ camera.forward
+            slide = np.clip((cut - d) / np.maximum(1e-6, anchor_deep[:, None] - d), 0.0, 1.0) * behind[some]
+            corners[some] = part + (anchor[:, None, :] - part) * slide[:, :, None]
+        xy, z = camera.project(corners.reshape(-1, 3))
+        points, deep = xy.reshape(-1, 4, 2), z.reshape(-1, 4)
         x0, y0, w, h = rect
         wide = points[:, :, 0].max(axis=1) - points[:, :, 0].min(axis=1)
         tall = points[:, :, 1].max(axis=1) - points[:, :, 1].min(axis=1)

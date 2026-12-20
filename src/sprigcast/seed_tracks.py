@@ -24,7 +24,7 @@ BANK, SWING = 0.9, 0.55  # the track's dish brings seeds back to the middle; ben
 BOUNCE = 0.7
 MOST_S = 240.0  # a race of length 1 is stopped here; longer races get as much more
 RUN_UP, RUN_OFF = 14.0, 16.0  # level track behind the start line and past the finish
-GROW = 1.5  # a map's line is laid out on a plan 72 across and 110 deep; the hill it is built on is this much bigger
+GROW = 2.0  # a map's line is laid out on a plan 72 across and 110 deep; the hill it is built on is this much bigger
 KNOCKOUT_GATES = (0.3, 0.52, 0.74)
 KNOCKOUT_SHARE = 0.2
 MODES = ("race", "knockout", "grand_prix")
@@ -232,10 +232,11 @@ THEMES: dict[str, dict[str, Any]] = {
               "edge": (120, 86, 54), "bank": (196, 170, 124), "haze": (222, 240, 240), "far": (96, 190, 206),
               "trees": ("palm", "rock", "palm", "umbrella", "palm"), "leaf": (72, 160, 96)},
 }
+WIDER = 1.2  # every track is this much wider than its map says: room to pass
 PEG_R = {"peg": 0.7, "bumper": 1.0, "slider": 1.0, "post": 0.45, "pin": 0.45}
 PINS_LONG, PIN_GAP = 17.0, 4.7  # a pin board: rows of pins a seed bounces down between
 BOUNCE_R, BOUNCE_UP = 2.3, 12.5  # a trampoline pad and how hard it throws a seed up
-LIFT_SPEED = 8.0  # a lift carries seeds up at this speed, whatever they came in at
+LIFT_SPEED = 14.0  # a lift carries seeds up at this speed, whatever they came in at
 GATE_S = 4.5  # a tipping gate holds the seeds this long after the first one reaches it
 RAMP_LONG, WALL_LONG = 5.0, 16.0  # a jump ramp, and the wall that splits the track in two for a stretch
 PIT_R, PIT_S, PIT_BACK = 2.3, 1.6, 13.0  # a pit: a seed that rolls in is gone this long, then dropped in this far back
@@ -266,7 +267,7 @@ class Track:
     def __init__(self, spec: dict[str, Any]):
         self.spec = spec
         self.id, self.name, self.theme = spec["id"], spec["name"], spec["theme"]
-        self.wide = float(spec["wide"])
+        self.wide = float(spec["wide"]) * WIDER
         flat = _smooth([(x * GROW, (z * 0.88 + 4.0) * GROW) for x, z in spec["line"]])  # room below the line for the run-off
         step = np.linalg.norm(np.diff(flat, axis=0), axis=1)
         rough = np.concatenate(((0.0,), np.cumsum(step)))
@@ -282,8 +283,8 @@ class Track:
             pad = 14
             height = np.convolve(np.pad(height, pad, mode="edge"), np.hanning(2 * pad + 1) / np.hanning(2 * pad + 1).sum(),
                                  mode="valid")
-        widths = np.asarray(spec.get("wides") or ((0.0, self.wide), (1.0, self.wide)), dtype=np.float64)
-        self.half = np.interp(part, widths[:, 0], widths[:, 1]) / 2  # half the track's width all the way down
+        widths = np.asarray(spec.get("wides") or ((0.0, spec["wide"]), (1.0, spec["wide"])), dtype=np.float64)
+        self.half = np.interp(part, widths[:, 0], widths[:, 1]) / 2 * WIDER  # half the track's width all the way down
         self.xyz = np.column_stack((flat[:, 0], height, flat[:, 1]))
         tangent = np.gradient(flat, axis=0)
         tangent /= np.linalg.norm(tangent, axis=1)[:, None]
