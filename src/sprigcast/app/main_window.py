@@ -1289,6 +1289,9 @@ class MainWindow(QMainWindow):
         from sprigcast import reward_blooms
 
         reward_blooms.start()  # Tools > Rewards > Show In: rewards on only in the blooms picked
+        from sprigcast import key_lights
+
+        key_lights.start(self)  # Tools > Lights (0.7): nothing runs until a light is added
         self._chat_to_apps()
 
     def _chat_to_apps(self) -> None:
@@ -2464,6 +2467,12 @@ class MainWindow(QMainWindow):
                 if sum(c.enabled for c in self.collection.canvases) > 1:
                     link = menu.addMenu(icons.icon("link"), tr("Link With"))
                     self._fill_link_menu(link, scene)
+                from sprigcast import key_lights
+
+                if key_lights.has_lights():  # (user 2026-12-20) only for a streamer who added a light
+                    from sprigcast.app.lights_window import fill_bloom_menu
+
+                    fill_bloom_menu(menu.addMenu(tt("Lights")), scene.id, self)
             else:
                 part = self.collection.main_part(scene)
                 self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
@@ -4557,6 +4566,9 @@ class MainWindow(QMainWindow):
             entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
         entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
         entry(tools_menu, "speaker", tt("Loudness Meter…")).triggered.connect(lambda: self.open_loudness())
+        # (0.7, user 2026-12-20) Elgato Key Lights the way Control Center does them; the only place lights show
+        # until one is added
+        entry(tools_menu, "bulb", tt("Lights…")).triggered.connect(lambda: self.open_lights())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -12712,6 +12724,12 @@ class MainWindow(QMainWindow):
         except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)
             log.exception("tiktok send: couldn't start")
 
+    def open_lights(self) -> None:
+        """Tools → Lights (0.7): Elgato Key Lights on/off, brightness and temperature."""
+        from sprigcast.app.lights_window import open_lights
+
+        open_lights(self)
+
     def open_loudness(self) -> None:
         """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
         from sprigcast.app.loudness_window import open_loudness
@@ -14363,6 +14381,10 @@ class MainWindow(QMainWindow):
             self._screenshot(background=True)
         elif action.startswith("plugin:"):
             plugin_hooks.run_hotkey(self.api, action, self._hotkey_note)
+        elif action.startswith("light:"):
+            from sprigcast import key_lights
+
+            return key_lights.run_hotkey(action)
         elif action.startswith(GAME_PREFIX):
             self._game_grab(action[len(GAME_PREFIX):])
         elif action.startswith(STAND_BY_PREFIX):

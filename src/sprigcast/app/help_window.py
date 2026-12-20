@@ -123,7 +123,7 @@ class HelpWindow(CardDialog):
         elif kind == "tool":
             opener = {"rewards": "open_rewards", "chat-bot": "open_chat_bot", "audio-split": "open_audio_split",
                       "optimize": "open_optimizer", "garden-check": "_open_garden_check",
-                      "loudness": "open_loudness"}.get(where)
+                      "loudness": "open_loudness", "lights": "open_lights"}.get(where)
             if opener and hasattr(window, opener):
                 getattr(window, opener)()
 

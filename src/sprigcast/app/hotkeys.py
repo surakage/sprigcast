@@ -117,6 +117,9 @@ def sections(collection: SceneCollection) -> list[tuple[str, list[tuple[str, str
                                 for source in collection.sources if can_stand_by(source)]))
     from sprigcast import plugin_hooks
 
+    from sprigcast import key_lights
+
+    groups.append(("Lights", key_lights.hotkey_actions()))  # none (no group) until a light is added
     groups.append(("Plugins", plugin_hooks.hotkey_actions(collection)))
     groups.append(("Gardens and paths", shelf_actions()))
     groups.append(("SprigCast", [(TOGGLE_MODE, "Switch Build / Live")]))

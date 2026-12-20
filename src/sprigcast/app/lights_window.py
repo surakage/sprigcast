@@ -1,0 +1,371 @@
+"""Tools > Lights (0.7, user 2026-12-20): Elgato Key Lights the way Control Center shows them. Each light: its name,
+an on/off switch, a temperature slider (cool on the left, warm on the right, as Control Center) and a brightness
+slider. Find Lights looks on the home Wi-Fi; a light can also be added by its address.
+
+With lights added: Going Live and Stream Ends rules here, and each bloom's own under its right-click > Lights
+(key_lights.py). With none added, this window is the only place lights show (user 2026-12-20).
+
+Light: nothing is asked of a light while this window is closed, except what a rule or hotkey sends. Sliders send
+their newest value only (key_lights.change), and the window hears answers through one queued signal.
+"""
+
+from __future__ import annotations
+
+import threading
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sprigcast import key_lights
+from sprigcast.app import pop_look, theme
+from sprigcast.app.card import CardDialog, combo
+from sprigcast.app.labels import literal
+from sprigcast.app.live_stage import Switch
+from sprigcast.core.lang import tr, tt
+
+RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.OFF, "Turn Off"))
+COOL_EDGE, WARM_EDGE = "#a9d4f5", "#f7b267"  # Control Center's temperature track, cool to warm
+DIM_EDGE, BRIGHT_EDGE = "#1d2328", "#e9eef2"
+
+
+def _track(left: str, right: str) -> str:
+    return ("QSlider::groove:horizontal { height: 8px; border-radius: 4px; background: qlineargradient("
+            f"x1:0, y1:0, x2:1, y2:0, stop:0 {left}, stop:1 {right}); }}"
+            "QSlider::handle:horizontal { width: 18px; height: 18px; margin: -6px 0; border-radius: 9px;"
+            f" background: #ffffff; border: 2px solid {theme.EDGE_STRONG}; }}"
+            "QSlider::sub-page:horizontal, QSlider::add-page:horizontal { background: transparent; }")
+
+
+class _Ears(QObject):
+    heard = Signal(str)  # a light answered (or didn't), from the worker thread
+    found = Signal(list)  # Find Lights / Add finished: the lights found
+
+
+class LightRow(QWidget):
+    """One light: name, what it's doing, on/off; temperature and brightness sliders under it."""
+
+    def __init__(self, light: key_lights.Light, window: LightsWindow):
+        super().__init__()
+        self.light_id, self.window = light.id, window
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.switch = Switch()
+        self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.switch.setAccessibleName(tr("{name} on", name=light.name))
+        self.switch.toggled.connect(self._switched)
+        top.addWidget(self.switch)
+        self.name = pop_look.text(literal(light.name), pop_look.NAME, wrap=False)
+        top.addWidget(self.name)
+        self.note = pop_look.text("", pop_look.NOTE, wrap=False)
+        top.addWidget(self.note)
+        top.addStretch(1)
+        more = QPushButton("⋯")
+        more.setToolTip(tr("Rename or remove this light"))
+        more.setAccessibleName(tr("More for {name}", name=light.name))
+        more.setStyleSheet(theme.SMALL_PILL_STYLE)
+        more.setCursor(Qt.CursorShape.PointingHandCursor)
+        more.setAutoDefault(False)
+        more.clicked.connect(lambda: self._more(more))
+        top.addWidget(more)
+        box.addLayout(top)
+
+        self.kelvin = self._slider(box, "Temperature", key_lights.kelvin_to_mireds(key_lights.COOL_K),
+                                   key_lights.kelvin_to_mireds(key_lights.WARM_K), COOL_EDGE, WARM_EDGE)
+        self.kelvin.setToolTip(tr("Cooler to the left, warmer to the right"))
+        self.kelvin_text = self._value_label(box)
+        self.brightness = self._slider(box, "Brightness", key_lights.MIN_BRIGHTNESS, key_lights.MAX_BRIGHTNESS,
+                                       DIM_EDGE, BRIGHT_EDGE)
+        self.brightness_text = self._value_label(box)
+        self.kelvin.valueChanged.connect(self._kelvin_moved)
+        self.brightness.valueChanged.connect(self._brightness_moved)
+        self._filling = False
+        self.show_state()
+
+    def _slider(self, box: QVBoxLayout, words: str, low: int, high: int, left: str, right: str) -> QSlider:
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        label = pop_look.text(tr(words), pop_look.NOTE, wrap=False)
+        label.setFixedWidth(96)
+        row.addWidget(label)
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(low, high)
+        slider.setStyleSheet(_track(left, right))
+        slider.setCursor(Qt.CursorShape.PointingHandCursor)
+        slider.setAccessibleName(tr(words))
+        slider.setMinimumWidth(200)
+        row.addWidget(slider, 1)
+        box.addLayout(row)
+        self._last_row = row
+        return slider
+
+    def _value_label(self, box: QVBoxLayout) -> QLabel:
+        text = pop_look.text("", pop_look.NAME, wrap=False)
+        text.setFixedWidth(64)
+        text.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._last_row.addWidget(text)
+        return text
+
+    def show_state(self) -> None:
+        st = key_lights.known(self.light_id)
+        answered = key_lights.reachable(self.light_id)
+        self._filling = True
+        try:
+            if st is not None:
+                self.switch.setChecked(st.on)
+                self.kelvin.setValue(key_lights.kelvin_to_mireds(st.kelvin))
+                self.brightness.setValue(st.brightness)
+                self.kelvin_text.setText(f"{st.kelvin} K")
+                self.brightness_text.setText(f"{st.brightness}%")
+        finally:
+            self._filling = False
+        if answered is False:
+            self.note.setText(tr("Not answering: is it on and on your Wi-Fi?"))
+        elif st is None:
+            self.note.setText(tr("Asking…"))
+        else:
+            self.note.setText("" if st.on else tr("Off"))
+        for widget in (self.switch, self.kelvin, self.brightness):
+            widget.setEnabled(st is not None)
+
+    def _switched(self, on: bool) -> None:
+        if not self._filling:
+            key_lights.change(self.light_id, on=on)
+            self.note.setText("" if on else tr("Off"))
+
+    def _kelvin_moved(self, mireds: int) -> None:
+        kelvin = key_lights.mireds_to_kelvin(mireds)
+        self.kelvin_text.setText(f"{kelvin} K")
+        if not self._filling:
+            key_lights.change(self.light_id, kelvin=kelvin)
+
+    def _brightness_moved(self, value: int) -> None:
+        self.brightness_text.setText(f"{value}%")
+        if not self._filling:
+            key_lights.change(self.light_id, brightness=value)
+
+    def _more(self, button: QPushButton) -> None:
+        menu = QMenu(self)
+        theme.rounded_menus(menu)
+        menu.addAction(tt("Rename…")).triggered.connect(lambda: QTimer.singleShot(0, self, self._rename))
+        # after the menu has closed: the row (the menu's owner) goes with the light
+        menu.addAction(tt("Remove")).triggered.connect(
+            lambda: QTimer.singleShot(0, lambda lid=self.light_id: key_lights.remove_light(lid)))
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
+
+    def _rename(self) -> None:
+        from sprigcast.app import card
+
+        found = key_lights.light(self.light_id)
+        if found is None:
+            return
+        name, ok = card.ask_text(self.window, tt("Rename Light"), tt("Name"), found.name, tt("Rename"))
+        if ok and name.strip():
+            key_lights.rename_light(self.light_id, name)
+
+
+class LightsWindow(CardDialog):
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(tt("Lights"), parent, width=560)
+        self.add_close("pack:bulb", theme.ACCENT)
+        self.ears = _Ears()
+        self.ears.heard.connect(self._heard)
+        self.ears.found.connect(self._found)
+        self.rows: dict[str, LightRow] = {}
+
+        self.lights_box = self.section("Your Lights")
+        self.empty = pop_look.text(tr("No lights yet. Find Lights looks on your Wi-Fi for Elgato Key Lights. "
+                                      "Lights show here only once you add one."), pop_look.NOTE)
+        self.lights_box.addWidget(self.empty)
+        self.list_box = QVBoxLayout()
+        self.list_box.setSpacing(18)
+        self.lights_box.addLayout(self.list_box)
+
+        add = self.section("Add a Light")
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.find_button = pop_look.button("Find Lights")
+        self.find_button.setToolTip(tr("Look on your Wi-Fi for Elgato Key Lights, as Control Center does"))
+        self.find_button.setAutoDefault(False)
+        self.find_button.clicked.connect(self._find)
+        row.addWidget(self.find_button)
+        self.address = self.line_edit("Or type its address")
+        self.address.setToolTip(tr("Like 192.168.1.40. Control Center shows it in the light's settings"))
+        self.address.returnPressed.connect(self._add_address)
+        row.addWidget(self.address, 1)
+        self.add_button = pop_look.button("Add", pop_look.GO_PILL)
+        self.add_button.setAutoDefault(False)
+        self.add_button.clicked.connect(self._add_address)
+        row.addWidget(self.add_button)
+        add.addLayout(row)
+        self.add_note = pop_look.text("", pop_look.NOTE)
+        self.add_note.hide()
+        add.addWidget(self.add_note)
+
+        self.rules_frame_box = self.section("When To Change Them")
+        self.rules_frame = self.rules_frame_box.parentWidget()
+        self.rule_boxes = {}
+        for key, words, tip in ((key_lights.LIVE, "Going Live", "When you go live"),
+                                (key_lights.END, "Stream Ends", "When the stream ends")):
+            line = QHBoxLayout()
+            name = pop_look.text(tr(words), pop_look.NAME, wrap=False)
+            name.setToolTip(tr(tip))
+            name.setFixedWidth(120)
+            line.addWidget(name)
+            box = combo(14)
+            for value, label in RULE_CHOICES:
+                box.addItem(tr(label), value)
+            box.setToolTip(tr("“As They Are Now” keeps each light's on/off, temperature and brightness as set above"))
+            box.activated.connect(lambda _i, k=key, b=box: self._rule_picked(k, b))
+            line.addWidget(box, 1)
+            self.rules_frame_box.addLayout(line)
+            self.rule_boxes[key] = box
+        self.rules_frame_box.addWidget(pop_look.text(
+            tr("For a bloom: right-click it, then Lights. Hotkeys for each light are in Tools > Hotkeys."),
+            pop_look.NOTE))
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        done = pop_look.button("Done", pop_look.GO_PILL)
+        done.clicked.connect(self.accept)
+        buttons.addWidget(done)
+        self.body.addLayout(buttons)
+
+        key_lights.on_heard(self._heard_from_worker)
+        key_lights.on_changed(self.refresh)
+        self.destroyed.connect(lambda: (key_lights.forget_heard(self._heard_from_worker),
+                                        key_lights.forget_listener(self.refresh)))
+        self.refresh()
+
+    # what a light said, from the worker thread: over to the window's thread
+    def _heard_from_worker(self, light_id: str, _state) -> None:
+        self.ears.heard.emit(light_id)
+
+    def _heard(self, light_id: str) -> None:
+        row = self.rows.get(light_id)
+        if row is not None:
+            row.show_state()
+
+    def refresh(self) -> None:
+        """Rows for the lights added (made again only when the list changed), and the rules."""
+        items = key_lights.lights()
+        ids = [x.id for x in items]
+        if ids != list(self.rows):
+            for row in self.rows.values():
+                self.list_box.removeWidget(row)
+                row.deleteLater()
+            self.rows = {}
+            for x in items:
+                row = LightRow(x, self)
+                self.rows[x.id] = row
+                self.list_box.addWidget(row)
+        else:
+            for x in items:
+                self.rows[x.id].name.setText(literal(x.name))
+        self.empty.setVisible(not items)
+        self.rules_frame.setVisible(bool(items))  # (user 2026-12-20) nothing about lights until one is added
+        for key, box in self.rule_boxes.items():
+            box.setCurrentIndex(max(0, box.findData(key_lights.rule(key) or "")))
+
+    def _rule_picked(self, key: str, box) -> None:
+        do = box.currentData() or None
+        if not key_lights.set_rule(key, do) and do == key_lights.USE:
+            box.setCurrentIndex(max(0, box.findData(key_lights.rule(key))))
+            self._say(tr("No light has answered yet, so there's nothing to keep. Check they're on, then try again."))
+
+    def _say(self, words: str) -> None:
+        self.add_note.setText(words)
+        self.add_note.setVisible(bool(words))
+
+    def _busy(self, busy: bool) -> None:
+        self.find_button.setEnabled(not busy)
+        self.add_button.setEnabled(not busy)
+
+    def _find(self) -> None:
+        self._busy(True)
+        self._say(tr("Looking on your Wi-Fi…"))
+        threading.Thread(target=lambda: self.ears.found.emit(key_lights.find()), name="key-lights-find",
+                         daemon=True).start()
+
+    def _add_address(self) -> None:
+        text = self.address.text().strip()
+        if not text:
+            return
+        host, _, port = text.rpartition(":") if text.count(":") == 1 else (text, "", "")
+        try:
+            port_number = int(port) if port else key_lights.PORT
+        except ValueError:
+            port_number = key_lights.PORT
+        self._busy(True)
+        self._say(tr("Asking {address}…", address=host))
+
+        def job():
+            who = key_lights.info(host, port_number)
+            self.ears.found.emit([who] if who is not None else [])
+
+        threading.Thread(target=job, name="key-lights-add", daemon=True).start()
+
+    def _found(self, found: list) -> None:
+        self._busy(False)
+        if not found:
+            self._say(tr("No Elgato light answered. Check it's plugged in and on the same Wi-Fi as this computer. "
+                         "Its address is in Control Center, under the light's settings."))
+            return
+        before = {x.id for x in key_lights.lights()}
+        for who in found:
+            key_lights.add_light(who)
+        new = [who for who in found if who.id not in before]
+        self.address.clear()
+        if new:
+            self._say(tr("Added: {names}", names=", ".join(literal(w.name) for w in new)))
+        else:
+            self._say(tr("Your lights are all here already."))
+        key_lights.read_all()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        key_lights.read_all()  # what each is doing now (someone may have used Control Center)
+
+
+def open_lights(window) -> LightsWindow:
+    """Tools > Lights: one window, left open beside the app (not modal)."""
+    card = getattr(window, "_lights_window", None)
+    if card is None:
+        card = window._lights_window = LightsWindow(window)
+    card.show()
+    card.raise_()
+    card.activateWindow()
+    return card
+
+
+def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
+    """A bloom's right-click > Lights (only shown when a light is added): what its lights do when it goes on air."""
+    now = key_lights.rule(bloom_id)
+    group = []
+    for value, label in ((key_lights.USE, "Use Lights As They Are Now"), (key_lights.OFF, "Turn Lights Off"),
+                         (None, "Leave Lights Alone")):
+        action = menu.addAction(tt(label))
+        action.setCheckable(True)
+        action.setChecked(now == value)
+        if value == key_lights.USE:
+            action.setToolTip(tr("When this bloom goes on air, each light goes back to how it is right now"))
+            if not any(key_lights.known(x.id) for x in key_lights.lights()):
+                action.setEnabled(False)
+                action.setToolTip(tr("No light has answered yet: check they're on, in Tools > Lights"))
+        action.triggered.connect(lambda _=False, v=value: key_lights.set_rule(bloom_id, v))
+        group.append(action)
+    menu.setToolTipsVisible(True)
+    menu.addSeparator()
+    menu.addAction(tt("Open Lights…")).triggered.connect(
+        lambda: QTimer.singleShot(0, window, lambda: open_lights(window)))
