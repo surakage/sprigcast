@@ -46,7 +46,7 @@ THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gif
                 "cheer": "Cheer"}
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
-         ("points", "Points"), ("games", "Games"),
+         ("points", "Points"), ("games", "Games"), ("levels", "Levels"), ("walkons", "Walk-Ons"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
 # (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
 TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
@@ -56,6 +56,15 @@ PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
 IGNORE_PLACES = (("", "All"), *PLACES)
+# (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
+TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
+            ("points", "games", "levels", "walkons", "leaders", "unfollows"))
+TAB_OFFSET = 28
+BOX_ROW_H = 34  # a number box's row (the Titles list)
+WALK_NAME_W, WALK_PLACE_W = 150, 128  # a walk-on row: "suraruisuh" whole, "Any Place" with its logo room
+LEVEL_TABS = (("shared", "Shared"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))
+# (user 2026-12-20) a command's editor tabs: what it says, who can use it, its waits and cost, what else it does
+EDIT_TABS = (("reply", "Reply"), ("when", "When"), ("who", "Who"), ("waits", "Waits"), ("does", "Actions"))
 # (user 2026-12-16) commands and timed messages can answer in TikTok chat too, through TikFinity: its logo is offered
 # always, and only takes a click while Tools → TikFinity sends TikTok chat (tiktok_ready). Points stay PLACES.
 def _say_places():
@@ -611,6 +620,20 @@ def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLa
     return col
 
 
+def _form(rows) -> QGridLayout:
+    """(user 2026-12-20 "tidy up the settings") short settings as one line each: the name, its box, its unit."""
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(8)
+    grid.setVerticalSpacing(8)
+    for r, (label, box, unit) in enumerate(rows):
+        grid.addWidget(field_label(label), r, 0)
+        grid.addWidget(box, r, 1)
+        if unit:
+            grid.addWidget(_unit(unit), r, 2)
+    grid.setColumnStretch(3, 1)
+    return grid
+
+
 class PlaceChips(QWidget):
     """Twitch, Kick, YouTube and TikTok as logo tiles, each on (its colour tile) or off (the same tile in grey).
     (user 2026-12-17 "please go over everything that uses platform icons and fix them") one size and one on / off
@@ -817,6 +840,57 @@ def _list_head(*columns, gap: int | None = None) -> QHBoxLayout:
     return row
 
 
+class _EvenStack(QStackedWidget):
+    """A stack as tall as its tallest page needs at its width (wrapped words counted), the same for every page,
+    so switching tabs never moves what's under it (the command editor's tabs)."""
+
+    def _need(self, width: int) -> int:
+        need = 0
+        for i in range(self.count()):
+            page = self.widget(i)
+            if page.hasHeightForWidth() and width > 0:
+                need = max(need, page.heightForWidth(width))
+            else:
+                need = max(need, page.sizeHint().height())
+        return need
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(super().sizeHint().width(), self._need(self.width()))
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(super().minimumSizeHint().width(), self._need(self.width()))
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return False
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        need = self._need(self.width())
+        if need != self.minimumHeight():
+            self.setMinimumHeight(need)
+
+
+class _SnugStack(QStackedWidget):
+    """A stack as tall as the page it shows, not its tallest page (user 2026-12-20 "tidy up the settings")."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        page = self.currentWidget()
+        return page.sizeHint() if page is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        page = self.currentWidget()
+        return page.minimumSizeHint() if page is not None else super().minimumSizeHint()
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return False  # QStackedLayout's height for a width is its tallest page's, which is what this stack avoids
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        page = self.currentWidget()  # the shown page's wrapped words may need more height at this width
+        if page is not None and page.hasHeightForWidth() and page.heightForWidth(self.width()) > self.height():
+            self.setMinimumHeight(page.heightForWidth(self.width()))
+
+
 def _scroller(inner: QWidget) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
@@ -836,6 +910,9 @@ _PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_o
                              "no_timed"), "timed"),
             **dict.fromkeys(("points_on", "points_name", "amount", "give_every", "active", "per_message", "words",
                              "top_count", "point_places"), "points"),
+            **dict.fromkeys(("levels_on", "level_rates", "level_base", "level_growth", "level_word", "titles_box",
+                             "title_rows", "titles_replies", "level_places", "level_tabs", "level_stack"), "levels"),
+            **dict.fromkeys(("walk_on", "walk_rows", "walk_box"), "walkons"),
             **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "win_chance", "pot_open",
                              "game_switches", "game_words"), "games")}
 
@@ -990,7 +1067,8 @@ class ChatBotWindow(CardDialog):
             if key == "leaders":
                 self._name_points()
             filler = {"account": self._fill_account, "timed": self._fill_timed_settings,
-                      "points": self._fill_points, "games": self._fill_games}.get(key)
+                      "points": self._fill_points, "games": self._fill_games, "levels": self._fill_levels,
+                      "walkons": self._fill_walk_ons}.get(key)
             if filler is not None:
                 was, self._filling = self._filling, True
                 try:
@@ -1022,7 +1100,8 @@ class ChatBotWindow(CardDialog):
 
             return AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
         return {"leaders": self._leaders_page, "ignore": self._ignore_page, "account": self._account_page,
-                "timed": self._timed_page, "points": self._points_page, "games": self._games_page}[key]()
+                "timed": self._timed_page, "points": self._points_page, "games": self._games_page,
+                "levels": self._levels_page, "walkons": self._walk_ons_page}[key]()
 
     @property
     def sap_page(self):
@@ -1390,7 +1469,27 @@ class ChatBotWindow(CardDialog):
         box.addLayout(pair)
         # (user 2026-12-13 "have these as a pop up that shows each platform with its character limit") the words
         # live in the Replies pop-up, one box per place; here, each place's count under its limit
-        box.addWidget(field_label("Replies"))
+        # (user 2026-12-20 "organize and make our own branded version", from Streamer.bot's command editor) the
+        # command's settings on five tabs under its name: what it says, when it answers, who can use it, how long
+        # it waits, and what else it does. Test Chat stays under them, on every tab.
+        self.edit_tabs = Choice(EDIT_TABS, "reply", pill=True)  # the editor's width, shared evenly
+        self.edit_tabs.setStyleSheet(self.edit_tabs.styleSheet() + theme.pick_checked("#segmented QPushButton"))
+        box.addWidget(self.edit_tabs)
+        # one height for every tab (its tallest), so the window never jumps as you switch
+        self.edit_stack = _EvenStack()
+        self.edit_stack.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.edit_stack.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        pages: dict[str, QVBoxLayout] = {}
+        for key, _words in EDIT_TABS:
+            tab = QWidget()
+            tab.setStyleSheet("background: transparent;")
+            lay = QVBoxLayout(tab)
+            lay.setContentsMargins(0, 4, 0, 0)
+            lay.setSpacing(8)
+            pages[key] = lay
+            self.edit_stack.addWidget(tab)
+        self.edit_tabs.group.idClicked.connect(self.edit_stack.setCurrentIndex)
+        outer_box, box = box, pages["reply"]
         self.shared, self.own = "", {}
         # (user 2026-12-17 "these need to be fixed": TikTok's count cut at the right edge) each place's logo with
         # its count as one piece, on their own line: pieces that don't fit wrap to the next line, never cut
@@ -1403,9 +1502,14 @@ class ChatBotWindow(CardDialog):
                                   "limit, with fill-ins and what viewers will see", small=True)
         self.write_button.clicked.connect(self._write_replies)
         # (user 2026-12-17 "move these into their own line") the button on its line, the counts on the next
+        # (user 2026-12-20 "make sure nothing is clipped") Answer As beside the button, its name in front, so the
+        # editor's Delete and Apply stay in view on a 768-high screen
         button_line = QHBoxLayout()
+        button_line.setSpacing(8)
         button_line.addWidget(self.write_button)
         button_line.addStretch(1)
+        self.answer_as_label = field_label("Answer As")
+        button_line.addWidget(self.answer_as_label)
         box.addLayout(button_line)
         # (user 2026-12-13 "make the places the icons only") each place's logo, on or off, with its count beside
         self.places = PlaceChips(on_change=self._reply_changed)
@@ -1425,8 +1529,6 @@ class ChatBotWindow(CardDialog):
             fills.addWidget(piece)
             self.place_counts[place] = count
         box.addWidget(self.fills_box)
-        three = QHBoxLayout()
-        three.setSpacing(10)
         self.who = combo(7)
         for value, words in WHO:
             self.who.addItem(tr(words), value)
@@ -1438,10 +1540,13 @@ class ChatBotWindow(CardDialog):
         for value, words in SEND_AS:
             self.send_as.addItem(tr(words), value)
         self.send_as.setToolTip(tr("Who answers: the bot account, or your own"))
-        three.addLayout(_column("Who", self.who, fill=True), 3)
-        three.addLayout(_column("Where in Line", self.where, fill=True), 3)
-        three.addLayout(_column("Answer As", self.send_as, fill=True), 2)
-        box.addLayout(three)
+        button_line.addWidget(self.send_as)
+        # When it answers: where the !command sits in the line, and plain phrases that answer too
+        box = pages["when"]
+        where = QHBoxLayout()  # Where in Line and Works In share a line
+        where.setSpacing(12)
+        where.addLayout(_column("Where in Line", self.where, fill=True), 1)
+        box.addLayout(where)
         # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
         says = QHBoxLayout()
         says.setSpacing(12)
@@ -1459,6 +1564,18 @@ class ChatBotWindow(CardDialog):
         self.says_wait_col.setLayout(wait_col)
         says.addWidget(self.says_wait_col)
         box.addLayout(says)
+        # Who can use it: everyone, subscribers, VIPs or moderators, or only the viewers named
+        box = pages["who"]
+        who_line = QHBoxLayout()
+        who_line.setSpacing(12)
+        who_line.addLayout(_column("Who Can Use It", self.who, fill=True), 1)
+        who_line.addStretch(1)
+        box.addLayout(who_line)
+        self.only_users = _line("Empty: everyone Who allows")
+        self.only_users.setToolTip(tr("Names split by commas or spaces. kick:name, twitch:name or youtube:name keeps a "
+                                      "name to one place. Up to 25 names. Empty: everyone Who allows."))
+        box.addLayout(_column("Only These Viewers", self.only_users, fill=True))
+        box = pages["waits"]
         four = QHBoxLayout()
         four.setSpacing(12)
         self.wait_all = _number(30, 0, 3600)
@@ -1467,7 +1584,11 @@ class ChatBotWindow(CardDialog):
         self.wait_one = _number(5, 0, 3600)
         self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
         four.addLayout(_column("Viewer Waits", self.wait_one, unit="sec"))
+        four.addStretch(1)
         box.addLayout(four)
+        box = pages["does"]
+        does = QHBoxLayout()
+        does.setSpacing(12)
         # (user 2026-12-13) what it does besides its reply: the platform's shout-out, a clip, a marker, one
         # timeout or ban on every place
         self.action = combo(8)
@@ -1480,14 +1601,21 @@ class ChatBotWindow(CardDialog):
         self.action.setToolTip(tr("Something it does besides the reply. Timeout and ban act on the name after the "
                                   "command, on every place that name chatted."))
         self.action.activated.connect(self._action_picked)
-        four.addLayout(_column("Also Does", self.action, fill=True), 1)
+        does.addLayout(_column("Also Does", self.action, fill=True), 1)
+        # (Fir 2026-12-20, sound commands) the quickest pick: a sound from your garden, one press
+        self.play_sound = _tile_button("speaker", "orange", tr("Play a Sound: pick a sound or video from your garden "
+                                                              "to play when the command is used"), tr("Play a Sound"))
+        self.play_sound.clicked.connect(self._quick_sound)
+        does.addWidget(self.play_sound, 0, Qt.AlignmentFlag.AlignBottom)
+        box.addLayout(does)
         self.also: list[dict] = []  # the command's Also Does: the first is edited here, the rest are kept
         self.also_target = ""
         five = QHBoxLayout()
         five.setSpacing(12)
         self.works_in = combo(12)  # (Lichen, Ubuntu builds 21/22) "Every Bloom" whole, its last "m" too
         self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
-        five.addLayout(_column("Works In", self.works_in, fill=True), 3)
+        # (on When, beside Where in Line: it answers only while this bloom is on air)
+        where.addLayout(_column("Works In", self.works_in, fill=True), 1)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
         five.addLayout(_column("Action Waits", self.action_wait, unit="sec"))
@@ -1496,6 +1624,7 @@ class ChatBotWindow(CardDialog):
             self.action_for.addItem(tr(words), value)
         self.action_for.setToolTip(tr("Who sets off Also Does. Others still get the reply."))
         five.addLayout(_column("Action For", self.action_for, fill=True), 3)
+        five.addStretch(1)
         # (Fir 2026-12-19, for the 24/7 stream's !tour) a bloom or card Also Does can go back after a while: the
         # earlier bloom comes back, the card hides again. 0 = it stays. Shown only for those two.
         self.go_back = _number(0, 0, _bot().BACK_MAX_S)
@@ -1516,6 +1645,10 @@ class ChatBotWindow(CardDialog):
         back_line.addStretch(1)
         box.addLayout(five)
         box.addWidget(self.go_back_box)
+        for lay in pages.values():
+            lay.addStretch(1)  # a shorter tab's fields sit at the top
+        outer_box.addWidget(self.edit_stack)
+        box = outer_box
         box.addWidget(self._test_card())
         self.cost_row = QWidget()
         self.cost_row.setStyleSheet("background: transparent;")
@@ -1529,7 +1662,7 @@ class ChatBotWindow(CardDialog):
         self.cost_unit = _unit("points")
         cost.addWidget(self.cost_unit)
         cost.addStretch(1)
-        box.addWidget(self.cost_row)
+        pages["waits"].addWidget(self.cost_row)
         self.problem = QLabel()
         self.problem.setWordWrap(True)
         self.problem.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
@@ -1685,6 +1818,407 @@ class ChatBotWindow(CardDialog):
         box.addStretch(1)
         row.addWidget(frame, 1)
         return page
+
+    # Levels (0.7, user 2026-12-20) ---------------------------------------------------------------------
+
+    def _levels_page(self) -> QWidget:
+        """(user 2026-12-20 "make sure its tabbed for platform ... you can share the title and xp rate") Levels:
+        a Shared tab (XP rates, the level curve, titles, !level) and a tab per place (on there, its level-up words,
+        and on Twitch the level that gives VIP, so VIP is worked for)."""
+        from sprigcast import chat_levels
+
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        self.levels_on = _switch_row(top_box := QVBoxLayout(), "Levels On",
+                                     "Viewers earn XP beside their points and level up in chat")
+        self.levels_on.toggled.connect(self._settings_changed)
+        top.addLayout(top_box, 0)
+        self.level_tabs = Choice(LEVEL_TABS, "shared", pill=True, stretch=False)
+        self.level_tabs.setStyleSheet(self.level_tabs.styleSheet() + theme.pick_checked("#segmented QPushButton"))
+        for place, _words in LEVEL_TABS[1:]:
+            chip = self.level_tabs.chip(place)
+            chip.setIcon(QIcon(platform_logos.tile(place, 18)))
+            chip.setIconSize(QSize(18, 18))
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        from sprigcast.app.segmented import LIT_WEIGHT
+
+        font = QFont(self.level_tabs.chip("shared").font())
+        font.setWeight(LIT_WEIGHT)
+        for place, _words in LEVEL_TABS:  # room for the lit tab's bolder text beside its logo
+            chip = self.level_tabs.chip(place)
+            logo = 18 + 8 if place != "shared" else 0
+            chip.setMinimumWidth(QFontMetrics(font).horizontalAdvance(chip.text()) + logo + 2 * 16 + 6)
+        top.addWidget(self.level_tabs, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addStretch(1)
+        col.addLayout(top)
+        self.level_stack = _SnugStack()
+        self.level_stack.setStyleSheet("QStackedWidget { background: transparent; }")
+        self.level_stack.addWidget(self._levels_shared())
+        self.level_places: dict[str, SimpleNamespace] = {}
+        for place, words in LEVEL_TABS[1:]:  # in the tabs' own order
+            self.level_stack.addWidget(self._levels_place(place, words, chat_levels))
+        self.level_tabs.group.idClicked.connect(self.level_stack.setCurrentIndex)
+        self.level_stack.currentChanged.connect(lambda _i: (self.level_stack.setMinimumHeight(0),
+                                                            self.level_stack.updateGeometry()))
+        # (user 2026-12-20 "tidy up the settings") the cards hug what they hold instead of running to the window's foot
+        self.level_stack.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        col.addWidget(self.level_stack, 0)
+        col.addStretch(1)
+        return page
+
+    def _levels_shared(self) -> QWidget:
+        from sprigcast import chat_levels
+
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        outer.addLayout(row)
+        outer.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("XP Rates"), 12)
+        self.level_rates: dict[str, object] = {}
+        rates = []
+        for key, words, unit, most in (("per_message", "Per Message", "XP", 1000),
+                                       ("message_gap_s", "Once Every", "s", 3600),
+                                       ("per_watch", "Watching", "XP", 10000),
+                                       ("per_game", "Each Game", "XP", 10000),
+                                       ("per_reward", "Thank-Yous", "XP", 10000)):
+            box_ = _number(chat_levels.defaults()[key], 0, most)
+            box_.valueChanged.connect(self._settings_changed)
+            rates.append((words, box_, unit))
+            self.level_rates[key] = box_
+        box.addLayout(_form(rates))
+        rule = QLabel(tr("A viewer's messages earn XP once per gap, so spamming earns nothing. Watching pays "
+                         "with each Points payout. Thank-Yous come from plugins like First Five and Roll Call."))
+        rule.setWordWrap(True)
+        rule.setStyleSheet(QUIET)
+        rule.setMinimumWidth(1)  # wraps to its card; never widens it
+        box.addWidget(rule)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+
+        frame, box = section(tt("Level Steps"), 12)
+        self.level_base = _number(100, 10, 100000)
+        self.level_base.valueChanged.connect(self._settings_changed)
+        self.level_growth = _number(50, 0, 100000)
+        self.level_growth.valueChanged.connect(self._settings_changed)
+        self.level_word = _line("level", 120)
+        self.level_word.setMaxLength(30)
+        self.level_word.textChanged.connect(self._settings_changed)
+        word = QWidget()
+        word.setStyleSheet("background: transparent;")
+        word_row = QHBoxLayout(word)
+        word_row.setContentsMargins(0, 0, 0, 0)
+        word_row.setSpacing(4)
+        bang = QLabel("!")
+        bang.setStyleSheet(f"color: {theme.ACCENT}; font-size: 16px; font-weight: 900; background: transparent;")
+        word_row.addWidget(bang)
+        word_row.addWidget(self.level_word)
+        box.addLayout(_form((("Level 1", self.level_base, "XP"), ("Each Next", self.level_growth, "XP more"))))
+        self.level_curve = QLabel()
+        self.level_curve.setWordWrap(True)
+        self.level_curve.setStyleSheet(QUIET)
+        self.level_curve.setMinimumWidth(1)
+        box.addWidget(self.level_curve)
+        word_line = QHBoxLayout()
+        word_line.setSpacing(8)
+        word_line.addWidget(field_label("Check Level"))
+        word_line.addWidget(word)
+        word_line.addStretch(1)
+        box.addSpacing(4)
+        box.addLayout(word_line)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+
+        frame, box = section(tt("Titles"), 12)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        head.addWidget(_unit(tr("At level")), 0)
+        head.addStretch(1)
+        self.add_title = _tile_button("add", "green", tr("Add a title"), tr("Add a title"))
+        self.add_title.clicked.connect(lambda: self._add_title_row({"level": 0, "title": ""}, focus=True))
+        head.addWidget(self.add_title)
+        box.addLayout(head)
+        inner = QWidget()
+        self.title_rows = QVBoxLayout(inner)
+        self.title_rows.setContentsMargins(0, 0, 0, 0)
+        self.title_rows.setSpacing(6)
+        self.title_rows.addStretch(1)
+        self.titles_box = _scroller(inner)
+        self.titles_box.setFixedHeight(6 * (BOX_ROW_H + 6))  # six titles in view, more scroll
+        # its rows never wider than the card: a level box, a title that holds "Ancient Sloth", the trash tile
+        self.titles_box.setMinimumWidth(64 + 8 + 120 + 8 + 28 + 14)
+        box.addWidget(self.titles_box, 0)
+        self.titles_replies = _switch_row(box, "Titles in Replies", "The bot names viewers with their title")
+        self.titles_replies.toggled.connect(self._settings_changed)
+        box.addStretch(1)
+        row.addWidget(frame, 3)
+        return page
+
+    def _levels_place(self, place: str, words: str, chat_levels) -> QWidget:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        outer.addLayout(row)
+        outer.addStretch(1)  # cards sit at the top, as tall as the tallest one beside them
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tr("Levels on {place}", place=tr(words)), 12)
+        on = _switch_row(box, "On Here", "Viewers here earn XP and level up")
+        on.toggled.connect(self._settings_changed)
+        announce = _switch_row(box, "Say Level-Ups", "The bot says so in this chat when someone levels up")
+        announce.toggled.connect(self._settings_changed)
+        text = _line(chat_levels.LEVEL_TEXT)
+        text.setMaxLength(300)
+        text.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("Level-Up Words", text, fill=True))
+        title_text = _line(chat_levels.TITLE_TEXT)
+        title_text.setMaxLength(300)
+        title_text.textChanged.connect(self._settings_changed)
+        box.addLayout(_column("New Title Words", title_text, fill=True))
+        fills = QLabel(tr("Fill-ins: {user}, {name}, {level}, and {title} in New Title Words."))
+        fills.setWordWrap(True)
+        fills.setStyleSheet(QUIET)
+        box.addWidget(fills)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+        frame, box = section(tt("Reward"), 12)
+        vip = None
+        if place in chat_levels.VIP_PLACES:
+            vip = _number(0, 0, chat_levels.MAX_LEVEL)
+            vip.setSpecialValueText(tr("Never"))
+            vip.valueChanged.connect(self._settings_changed)
+            box.addLayout(_column("VIP at Level", vip))
+            why = tr("Reaching this level makes the viewer a VIP of your channel, once, so VIP is earned. "
+                     "Never until you pick a level.")
+        else:
+            why = {"kick": tr("On Kick the title is the reward: Kick's API can't give VIP or OG."),
+                   "youtube": tr("On YouTube the title is the reward: YouTube has no VIP.")}[place]
+        note = QLabel(why)
+        note.setWordWrap(True)
+        note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+        box.addWidget(note)
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        self.level_places[place] = SimpleNamespace(on=on, announce=announce, text=text, title_text=title_text,
+                                                   vip=vip)
+        return page
+
+    # Walk-On Sounds (user 2026-12-20, 0.7) ---------------------------------------------------------------------
+
+    def _walk_ons_page(self) -> QWidget:
+        """A sound for a viewer: it plays on their first chat line each stream, while you're live. One row per
+        viewer (their name, which place, which sound from your garden), the green tile adds a row."""
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        outer.addLayout(row)
+        outer.addStretch(1)
+        frame, box = section(tt("Walk-On Sounds"), 12)
+        self.walk_on = _switch_row(box, "Walk-Ons On", "A viewer's sound plays on their first line each stream")
+        self.walk_on.toggled.connect(self._settings_changed)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        for words, width in (("Viewer", WALK_NAME_W), ("Place", WALK_PLACE_W), ("Sound", 0)):
+            label = _unit(tr(words))
+            if width:
+                label.setFixedWidth(width)
+            head.addWidget(label, 0 if width else 1)
+        add = _tile_button("add", "green", tr("Add a viewer"), tr("Add a viewer"))
+        add.clicked.connect(lambda: self._add_walk_row({"user": "", "platform": "", "sound": ""}, focus=True))
+        head.addWidget(add)
+        box.addLayout(head)
+        inner = QWidget()
+        self.walk_rows = QVBoxLayout(inner)
+        self.walk_rows.setContentsMargins(0, 0, 0, 0)
+        self.walk_rows.setSpacing(6)
+        self.walk_rows.addStretch(1)
+        self.walk_box = _scroller(inner)
+        self.walk_box.setFixedHeight(7 * (BOX_ROW_H + 6))  # seven viewers in view, more scroll
+        self.walk_box.setMinimumWidth(WALK_NAME_W + WALK_PLACE_W + 140 + 3 * 8 + 32 + 14)
+        box.addWidget(self.walk_box, 0)
+        row.addWidget(frame, 3)
+        frame, box = section(tt("When It Plays"), 12)
+        for words in ("Once a stream: the viewer's first chat line, only while you're live.",
+                      "A row for one place wins over Any Place for the same name.",
+                      "Sounds are your garden's sound and video leaves, by name.",
+                      "Make a sound command on Commands: Also Does, or the speaker tile."):
+            note = QLabel(tr(words))
+            note.setWordWrap(True)
+            note.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
+            box.addWidget(note)
+        box.addStretch(1)
+        row.addWidget(frame, 2)
+        return page
+
+    def _add_walk_row(self, item: dict, focus: bool = False) -> None:
+        if len(self._walk_lines()) >= _bot().WALK_ONS_MAX:
+            self._say(tr("{n} walk-ons at most.", n=_bot().WALK_ONS_MAX), warn=True)
+            return
+        line = QWidget()
+        line.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(line)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        user = _line(tr("Name"))
+        user.setMaxLength(60)
+        user.setFixedWidth(WALK_NAME_W)
+        user.setText(item.get("user", ""))
+        user.setCursorPosition(0)
+        user.editingFinished.connect(self._settings_changed)
+        place = combo(9)
+        place.setFixedWidth(WALK_PLACE_W)
+        place.addItem(tr("Any Place"), "")
+        for key, words in BOT_PLACES:
+            place.addItem(platform_logos.icon(key, 16), tr(words), key)
+        place.setCurrentIndex(max(0, place.findData(item.get("platform") or "")))
+        place.activated.connect(self._settings_changed)
+        sound = combo(12)
+        sound.setMinimumWidth(140)
+        names = self.target_names("sound")
+        picked = item.get("sound") or ""
+        if picked and picked not in names:  # a sound since renamed or removed: kept, and said so
+            sound.addItem(tr("{name} (missing)", name=picked), picked)
+        if not names and not picked:
+            sound.addItem(tr("No sounds in this garden"), "")
+        for name in names:
+            sound.addItem(name, name)
+        sound.setCurrentIndex(max(0, sound.findData(picked)))
+        sound.activated.connect(self._settings_changed)
+        remove = _tile_button("trash", "red", tr("Remove this walk-on"), tr("Remove"))
+        remove.clicked.connect(lambda: (line.hide(), line.deleteLater(), self.walk_rows.removeWidget(line),
+                                        self._settings_changed()))
+        lay.addWidget(user)
+        lay.addWidget(place)
+        lay.addWidget(sound, 1)
+        lay.addWidget(remove)
+        line.user, line.place, line.sound = user, place, sound
+        self.walk_rows.insertWidget(self.walk_rows.count() - 1, line)
+        if focus:
+            user.setFocus()
+
+    def _walk_lines(self) -> list:
+        return [w for i in range(self.walk_rows.count()) if (w := self.walk_rows.itemAt(i).widget()) is not None
+                and hasattr(w, "sound") and not w.isHidden()]
+
+    def _fill_walk_ons(self) -> None:
+        walk = self.data.get("walk_ons") or {}
+        self.walk_on.setChecked(bool(walk.get("enabled")))
+        for line in self._walk_lines():
+            self.walk_rows.removeWidget(line)
+            line.deleteLater()
+        for item in walk.get("items") or []:
+            self._add_walk_row(item)
+
+    def _walk_ons_values(self) -> dict:
+        """Rows with a name and a sound; a row still being filled in waits on screen (chat_bot keeps only whole ones)."""
+        items = [{"user": line.user.text().strip(), "platform": line.place.currentData() or "",
+                  "sound": line.sound.currentData() or ""} for line in self._walk_lines()]
+        return {"enabled": self.walk_on.isChecked(), "items": [i for i in items if i["user"] and i["sound"]]}
+
+    def _add_title_row(self, item: dict, focus: bool = False) -> None:
+        from sprigcast import chat_levels
+
+        if self.title_rows.count() - 1 >= chat_levels.MOST_TITLES:
+            self._say(tr("{n} titles at most.", n=chat_levels.MOST_TITLES), warn=True)
+            return
+        line = QWidget()
+        line.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(line)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        level = _number(item.get("level") or 1, 1, chat_levels.MAX_LEVEL)
+        level.setFixedWidth(64)
+        level.valueChanged.connect(self._settings_changed)
+        title = _line(tr("Title"))
+        title.setMaxLength(chat_levels.TITLE_LEN)
+        title.setMinimumWidth(120)  # "Ancient Sloth" whole on a 1024-wide screen
+        title.setText(item.get("title", ""))
+        title.setCursorPosition(0)
+        title.editingFinished.connect(self._settings_changed)
+        remove = _tile_button("trash", "red", tr("Remove this title"), tr("Remove"))
+        remove.clicked.connect(lambda: (line.hide(), line.deleteLater(), self.title_rows.removeWidget(line),
+                                        self._settings_changed()))
+        lay.addWidget(level)
+        lay.addWidget(title, 1)
+        lay.addWidget(remove)
+        line.level, line.title = level, title
+        self.title_rows.insertWidget(self.title_rows.count() - 1, line)
+        if focus:
+            title.setFocus()
+
+    def _title_lines(self) -> list:
+        lines = []
+        for i in range(self.title_rows.count()):
+            widget = self.title_rows.itemAt(i).widget()
+            if widget is not None and hasattr(widget, "title") and not widget.isHidden():
+                lines.append(widget)
+        return lines
+
+    def _fill_levels(self) -> None:
+        from sprigcast import chat_levels
+
+        levels = chat_levels.clean(self.data.get("levels"))
+        self.levels_on.setChecked(levels["enabled"])
+        for key, box_ in self.level_rates.items():
+            box_.setValue(levels[key])
+        self.level_base.setValue(levels["base"])
+        self.level_growth.setValue(levels["growth"])
+        self.level_word.setText(levels["level_word"])
+        self.titles_replies.setChecked(levels["titles_in_replies"])
+        for line in self._title_lines():
+            self.title_rows.removeWidget(line)
+            line.deleteLater()
+        for item in levels["titles"]:
+            self._add_title_row(item)
+        for place, parts in self.level_places.items():
+            mine = levels["platforms"][place]
+            parts.on.setChecked(mine["enabled"])
+            parts.announce.setChecked(mine["announce"])
+            parts.text.setText(mine["text"])
+            parts.title_text.setText(mine["title_text"])
+            for edit in (parts.text, parts.title_text):
+                edit.setCursorPosition(0)
+            if parts.vip is not None:
+                parts.vip.setValue(mine.get("vip_level", 0))
+        self._show_curve()
+
+    def _show_curve(self) -> None:
+        from sprigcast import chat_levels
+
+        setting = {"base": self.level_base.value(), "growth": self.level_growth.value()}
+        steps = ", ".join(tr("level {n}: {xp} XP", n=n, xp=f"{chat_levels.need(n, setting):,}") for n in (2, 5, 10))
+        self.level_curve.setText(tr("Total to reach {steps}.", steps=steps))
+
+    def _levels_values(self) -> dict:
+        old = self.data.get("levels") or {}
+        self._show_curve()
+        return {**old, "enabled": self.levels_on.isChecked(),
+                **{key: box_.value() for key, box_ in self.level_rates.items()},
+                "base": self.level_base.value(), "growth": self.level_growth.value(),
+                "level_word": self.level_word.text().strip().lstrip("!") or (old.get("level_word") or "level"),
+                "titles_in_replies": self.titles_replies.isChecked(),
+                "titles": [{"level": line.level.value(), "title": line.title.text().strip()}
+                           for line in self._title_lines() if line.title.text().strip()],
+                "platforms": {place: {"enabled": parts.on.isChecked(), "announce": parts.announce.isChecked(),
+                                      "text": parts.text.text().strip(), "title_text": parts.title_text.text().strip(),
+                                      **({"vip_level": parts.vip.value()} if parts.vip is not None else {})}
+                              for place, parts in self.level_places.items()}}
 
     def _games_page(self) -> QWidget:
         """(user 2026-12-17) points games in chat: roulette, slots, coin flip, duels and pots (chat_games)."""
@@ -1962,7 +2496,8 @@ class ChatBotWindow(CardDialog):
             self.fill_stats()
             self._timed_due = True  # (Dew, build 19) the timed rows are made when Timed Actions shows
             for key, filler in (("account", self._fill_account), ("timed", self._fill_timed_settings),
-                                ("points", self._fill_points), ("games", self._fill_games)):
+                                ("points", self._fill_points), ("games", self._fill_games),
+                                ("levels", self._fill_levels)):
                 if key in self._made:  # a page not opened yet is filled when it's made
                     filler()
             if "timed" in self._made and PAGES[self.pages.currentIndex()][0] == "timed":
@@ -2360,6 +2895,7 @@ class ChatBotWindow(CardDialog):
             self._show_also(self.also[0] if self.also else {"kind": command.get("action") or ""})
             self._fill_works_in(command.get("blooms") or [])
             self.who.setCurrentIndex(max(0, self.who.findData(command["who"])))
+            self.only_users.setText(", ".join(command.get("users") or []))
             self.where.setCurrentIndex(max(0, self.where.findData(command["location"])))
             self.send_as.setCurrentIndex(max(0, self.send_as.findData(command["send_as"])))
             self.places.set_places(command["places"])
@@ -2394,7 +2930,7 @@ class ChatBotWindow(CardDialog):
                 "enabled": old.get("enabled", True), "count": old.get("count", 0),
                 "group": self.group.currentText().strip(), "blooms": list(self.works_in.currentData() or []),
                 "says": self._says_phrases(), "says_cooldown_s": self.says_wait.value(),
-                **self._also_draft()}
+                "users": self._only_users(), **self._also_draft()}
 
     # Also Does, Works In and Test Chat (user 2026-12-16, Chat Bot upgrades) ------------------------------------
 
@@ -2445,6 +2981,21 @@ class ChatBotWindow(CardDialog):
             self.action_for.setCurrentIndex(max(0, self.action_for.findData(default)))
         self._kind = kind
         self._name_targets()
+
+    def _quick_sound(self) -> None:
+        """The speaker tile beside Also Does: pick a sound and the command plays it (Also Does = Play a Sound)."""
+        name = self.ask_target("sound")
+        if not name:
+            return
+        if self._kind != "sound":
+            self.action_for.setCurrentIndex(max(0, self.action_for.findData("everyone")))
+        self._kind, self.also_target = "sound", name
+        self.action.setCurrentIndex(max(0, self.action.findData("sound")))
+        self._name_targets()
+
+    def _only_users(self) -> list[str]:
+        """Only These Viewers as typed: commas or spaces between names (chat_bot.save tidies them)."""
+        return [n for n in self.only_users.text().replace(",", " ").split() if n][:25]
 
     def target_names(self, kind: str) -> list[str]:
         """Your garden's sound files (sound), other leaves (card) or blooms, one shape each (bloom), by name A-Z."""
@@ -2712,6 +3263,10 @@ class ChatBotWindow(CardDialog):
                      "on": {g: s.isChecked() for g, s in self.game_switches.items()},
                      "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
                                for g, e in self.game_words.items()}}
+        if "levels" in made:
+            extra["levels"] = self._levels_values()
+        if "walkons" in made:
+            extra["walk_ons"] = self._walk_ons_values()
         if self._keep({**self.data, "timed": timed, "points": points, "games": games, **extra}):
             self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
             self._name_points()
