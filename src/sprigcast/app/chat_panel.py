@@ -77,6 +77,10 @@ MOD_MODES = (("slow_mode", "Slow", "One message every 30 seconds"),
              ("subscriber_mode", "Subs", "Only subscribers can chat"),
              ("emote_mode", "Emotes", "Emotes only"),
              ("shield", "Shield", "Shield Mode: Twitch's stricter settings for a raid or a flood"))
+MODE_ICONS = {"slow_mode": "hourglass", "follower_mode": "people", "subscriber_mode": "star", "emote_mode": "smile",
+              "shield": "shield"}  # (user 2026-12-20) the Mod chips as icons on a short chat card
+ICONS_UNDER = 430  # (user 2026-12-20 "utilize icons where needed to save space on smaller screens") a chat panel this
+# short or shorter: Mod's chips and the empty card's two buttons are icons (their words in tooltips)
 USER_LINK = "chatuser:"  # a name's link: opens the chatter's card, never a page
 MARK_SIZE = 16  # the platform logo that starts each line when several chats are mixed
 
@@ -199,10 +203,38 @@ class _EmptyChatPage(QWidget):
             return
         self.compact = on
         for button in self.row._shown():
-            button.setStyleSheet(button.property("look") + (COMPACT_PAD if on else ""))
+            button.setStyleSheet(button.property("look") + (ICON_PAD if self.icons_on else COMPACT_PAD if on else ""))
             button.setMinimumWidth(0)
             button.ensurePolished()
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
+        self.row._refit()
+
+    icons_on = False
+
+    def set_icons(self, on: bool) -> None:
+        """Add Channels and Paste a Link as icons with their words in tooltips (a short chat card)."""
+        if on == self.icons_on or self.row is None:
+            return
+        self.icons_on = on
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+
+        for button in self.row._shown():
+            words, name, ink = button.property("words"), button.property("icon_name"), button.property("ink")
+            button.setText("" if on else words)
+            button.setIcon(icons.icon(name, ink, 18) if on else QIcon())
+            button.setIconSize(QSize(18, 18))
+            button.setToolTip(words if on else "")
+            button.setAccessibleName(words)
+            button.setStyleSheet(button.property("look") + (ICON_PAD if on else COMPACT_PAD if self.compact else ""))
+            button.setMinimumWidth(0)
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())
+        title, hint = self.words
+        title.setStyleSheet(f"color: {theme.TEXT}; font-size: {13 if on else 15}px; font-weight: 600")
+        hint.setStyleSheet(f"color: {theme.MUTED};" + (" font-size: 12px;" if on else ""))
+        self.layout().setSpacing(6 if on else 12)
         self.row._refit()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -218,7 +250,9 @@ class _EmptyChatPage(QWidget):
         self.sloth.setVisible(room >= self.sloth.height())
 
 
-COMPACT_PAD = "QPushButton { padding: 4px 9px; font-size: 13px; border-radius: 13px; }"  # a short chat card's two buttons (set_compact)
+ICON_CHIP = "QPushButton { padding: 4px 6px; min-width: 0px; }"  # an icon-only Mod chip (ChatPanel.set_icons)
+COMPACT_PAD = "QPushButton { padding: 4px 9px; font-size: 13px; border-radius: 13px; }"
+ICON_PAD = "QPushButton { padding: 5px 12px; }"  # the empty card's buttons as icons (set_icons)  # a short chat card's two buttons (set_compact)
 GO_STYLE = (
     f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
     f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
@@ -1219,8 +1253,8 @@ class ChatPanel(QWidget):
         # Wraps to a second line in a narrow panel: in one row the chips were squeezed until their names were
         # cut ("low", "Subs" as "Sub:") on the Mac's 2026-11-30 test.
         layout = FlowLayout(row, spacing=6)
-        chip = CHIP_STYLE.replace("padding: 7px 16px", "padding: 4px 12px").replace("border-radius: 15px",
-                                                                                      "border-radius: 12px")
+        chip = self._mod_chip = CHIP_STYLE.replace("padding: 7px 16px", "padding: 4px 12px").replace(
+            "border-radius: 15px", "border-radius: 12px")
         self.mode_buttons: dict[str, QPushButton] = {}
         for mode, label, tip in MOD_MODES:
             button = QPushButton(tt(label))
@@ -1241,7 +1275,7 @@ class ChatPanel(QWidget):
         self._clear_sure = QTimer(self)
         self._clear_sure.setSingleShot(True)
         self._clear_sure.setInterval(3000)
-        self._clear_sure.timeout.connect(lambda: self.clear_button.setText(tr("Clear")))
+        self._clear_sure.timeout.connect(lambda: self._clear_face(False))
         self.modes_read.connect(self._modes_read)
         self.mode_set.connect(self._mode_set)
         self.mod_row = row
@@ -1261,6 +1295,51 @@ class ChatPanel(QWidget):
         if shown and not self.mod_row.isVisible():
             self._read_modes(channel)
         self.mod_row.setVisible(shown)
+
+    icons_on = False
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.set_icons(0 < self.height() <= ICONS_UNDER)
+
+    def set_icons(self, on: bool) -> None:
+        """(user 2026-12-20: "scale properly and utilize icons where needed to save space on smaller screens") on a
+        short chat card the Mod chips are icons on one line and the empty card's buttons are icons, their words in
+        tooltips and for screen readers: the second Mod line and Paste a Link were cut in half at 1083 x 644."""
+        if on == self.icons_on or not hasattr(self, "mode_buttons"):
+            return
+        self.icons_on = on
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+
+        for (mode, label, _tip), button in zip(MOD_MODES, self.mode_buttons.values()):
+            button.setText("" if on else tt(label))
+            button.setIcon(icons.icon(f"pack:{MODE_ICONS[mode]}", theme.TEXT, 16) if on else QIcon())
+            button.setIconSize(QSize(16, 16))
+            button.setAccessibleName(tt(label))
+            button.setStyleSheet(self._mod_chip + (ICON_CHIP if on else ""))
+        self.clear_button.setStyleSheet(self._mod_chip + (ICON_CHIP if on else ""))
+        self.clear_button.setAccessibleName(tt("Clear"))
+        self._clear_face(self._clear_sure.isActive())
+        empty = getattr(self, "empty", None)
+        if empty is not None:
+            empty.set_icons(on)
+        self.mod_row.updateGeometry()
+
+    def _clear_face(self, sure: bool) -> None:
+        """Clear, or "Sure?" while it waits for the second press (words even on a short card: it asks)."""
+        from PySide6.QtCore import QSize
+
+        from sprigcast.app import icons
+
+        if self.icons_on and not sure:
+            self.clear_button.setText("")
+            self.clear_button.setIcon(icons.icon("pack:trash", theme.TEXT, 16))
+            self.clear_button.setIconSize(QSize(16, 16))
+        else:
+            self.clear_button.setIcon(QIcon())
+            self.clear_button.setText(tr("Sure?") if sure else tt("Clear"))
 
     def _mod_toggled(self, on: bool) -> None:
         QSettings().setValue(MOD_BAR, on)
@@ -1326,11 +1405,11 @@ class ChatPanel(QWidget):
         from sprigcast.output import twitch_auth
 
         if not self._clear_sure.isActive():
-            self.clear_button.setText(tr("Sure?"))
+            self._clear_face(True)
             self._clear_sure.start()
             return
         self._clear_sure.stop()
-        self.clear_button.setText(tr("Clear"))
+        self._clear_face(False)
         channel = self._mod_channel()
         if not channel:
             return
@@ -1736,10 +1815,15 @@ class ChatPanel(QWidget):
 
         row = WrapRow(8)
         row.box.addStretch(1)
-        for text, style, slot in (("Add channels", GO_STYLE, self.ask_names), ("Paste a link", CHIP_STYLE, self.ask_link)):
+        for text, style, slot, icon_name, ink in (
+                ("Add channels", GO_STYLE, self.ask_names, "pack:add", theme.ACCENT_TEXT),
+                ("Paste a link", CHIP_STYLE, self.ask_link, "pack:link", theme.TEXT)):
             button = QPushButton(tt(text))
             button.setStyleSheet(style)
             button.setProperty("look", style)
+            button.setProperty("words", tt(text))
+            button.setProperty("icon_name", icon_name)
+            button.setProperty("ink", ink)
             button.ensurePolished()
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
             button.setCursor(Qt.CursorShape.PointingHandCursor)
