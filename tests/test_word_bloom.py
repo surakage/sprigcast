@@ -29,7 +29,7 @@ def test_a_level_hides_words_in_its_letters(number, size):
     have = Counter(level.root)
     assert all(wb.spells(w, have) and len(w) >= 3 for w in level.rows)
     assert level.rows == sorted(level.rows, key=lambda w: (len(w), w))
-    assert 0 <= level.hidden < size and level.shown_letters().count("?") == 1
+    assert 0 <= level.hidden < size and level.shown_letters().count("?") == (2 if size >= 7 else 1)
 
 
 def test_no_bloom_word_repeats_until_all_are_used():
@@ -372,3 +372,68 @@ def test_the_card_shows_a_fresh_find_and_first_letters_near_the_end(monkeypatch)
     assert plugin.view(100.0 + 120 * 0.8)["tips"] is True  # the last quarter: first letters show
     assert plugin.WordBloomSource.defaults["first_letters"] is True
     assert plugin.paint(plugin.view(101.2), dict(plugin.WordBloomSource.defaults), 0.5).width() == plugin.W // 2
+
+
+def test_only_a_line_that_is_just_the_word_is_a_guess():
+    assert wb.guess_of("Flower") == "flower" and wb.guess_of("  flower!! ") == "flower"
+    for line in ("i think it is flower", "flower?? maybe", "flower lower", "@Moss flower", "flow3r", "fl", "!flower now"):
+        assert wb.guess_of(line) == "", line
+    game = _game()
+    assert game.guess(wb.guess_of(f"is it {game.level.rows[0]}"), "twitch:1", "Fern", "twitch", 1.0, SETTINGS) is None
+    assert not game.level.found
+
+
+def test_big_blooms_hide_two_petals_that_open_one_at_a_time():
+    game = wb.Game(random.Random(5))
+    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 20)  # 7 petals
+    assert len(level.letters) == 7 and len(level.hiddens) == 2 and level.shown_letters().count("?") == 2
+    first, second = (level.letters[i] for i in level.hiddens)
+    level.shuffle(random.Random(1))
+    assert [level.letters[i] for i in level.hiddens] == [first, second]
+    game.tick(199.0, SETTINGS)
+    assert len(level.hiddens) == 2
+    game.tick(201.0, SETTINGS)  # halfway: one opens
+    assert len(level.hiddens) == 1 and level.letters[level.hiddens[0]] == second
+    game.tick(249.0, SETTINGS)
+    assert len(level.hiddens) == 1
+    game.tick(251.0, SETTINGS)  # three quarters in: the other
+    assert not level.hiddens and level.hidden == -1 and "?" not in level.shown_letters()
+
+
+def test_a_find_with_a_hidden_letter_opens_that_petal():
+    game = wb.Game(random.Random(5))
+    level = game.start(100.0, {**SETTINGS, "level_s": 200}, 20)
+    late = level.letters[level.hiddens[1]]
+    early = level.letters[level.hiddens[0]]
+    word = next((w for w in level.rows if late in w and early not in w), None)
+    if word is None:
+        word = level.root
+    found = game.guess(word, "twitch:1", "Fern", "twitch", 101.0, SETTINGS)
+    assert found["opened"] and len(level.hiddens) == 1
+
+
+def test_the_golden_word_gives_triple_and_counts_toward_the_goal():
+    game = _game()
+    level = game.level
+    assert level.golden in level.rows and len(level.golden) != len(level.root)
+    plain = sum(wb.Level.leaves_of(w, level.root) for w in level.rows)
+    assert level.total() == plain + 2 * len(level.golden)
+    found = game.guess(level.golden, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
+    assert found["golden"] and found["leaves"] == 3 * len(level.golden) and level.earned() == found["leaves"]
+    off = wb.Game(random.Random(3))
+    assert off.start(0.0, {**SETTINGS, "golden_word": False}, 1).golden == ""
+
+
+def test_finds_in_the_last_seconds_give_double():
+    game = wb.Game(random.Random(3))
+    level = game.start(100.0, {**SETTINGS, "level_s": 120, "golden_word": False}, 1)
+    a, b, c = level.rows[:3]
+    assert game.guess(a, "twitch:1", "Fern", "twitch", 199.0, SETTINGS)["leaves"] == len(a)
+    found = game.guess(b, "twitch:2", "Moss", "twitch", 201.0, SETTINGS)
+    assert found["rush"] and found["leaves"] == 2 * len(b)
+    tie = game.guess(b, "kick:3", "Bud", "kick", 201.5, SETTINGS)
+    assert tie["leaves"] == found["leaves"]
+    assert game.guess(c, "kick:4", "Ivy", "kick", 205.0, {**SETTINGS, "rush": False})["leaves"] == len(c)
+    short = wb.Game(random.Random(3))
+    quick = short.start(0.0, {**SETTINGS, "level_s": 30}, 1)
+    assert not quick.rush(15.0)  # a level this short has no last-seconds double

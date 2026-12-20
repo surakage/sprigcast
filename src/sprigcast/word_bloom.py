@@ -2,7 +2,9 @@
 
 A level is a bloom of 5 to 8 letters on petals. Chat finds the words hidden in it: every word of 3 letters or more
 that those letters spell, each in its own row of empty boxes. The first viewer to type a word fills its row and gets
-a Leaf for each letter (the bloom word, all the letters, gives double). One petal starts hidden and opens halfway.
+a Leaf for each letter (the bloom word, all the letters, gives double). One petal starts hidden and opens halfway
+(or when a find uses its letter); blooms of 7 and 8 petals hide two, and the second opens three quarters in. One
+row each level is the golden word (triple), and every find in the last 20 seconds of a timed level gives double.
 The group has a goal (most of the Leaves on the board): reach it and the level passes with 1 star, more found
 gives 2, all of them 3, and the stars skip levels ahead. A level runs out of time (or never does), and the next one
 starts on its own after a short pause, or when the streamer says (Restart On Its Own off).
@@ -32,6 +34,11 @@ TWO_STARS = 0.8
 ROUND_ROWS = 5
 TIE_S = 1.5  # chat reaches SprigCast later from some places than others: the same word this soon after shares the find
 FEED_ROWS = 4
+TWO_BUDS_FROM = 7  # blooms this big hide two petals
+GOLDEN_TIMES = 3  # the golden word's Leaves
+RUSH_S = 20  # every find this close to the end of a timed level gives double
+RUSH_TIMES = 2
+LATE_SHARE = 0.75  # the second hidden petal opens this far in (time, or words found)
 
 _LOCK = threading.Lock()
 _WORDS: tuple[frozenset[str], frozenset[str]] | None = None
@@ -126,28 +133,53 @@ def make_level(number: int, rng: random.Random | None = None, blocked: set[str] 
         rng.shuffle(letters)
         if "".join(letters) != root or len(set(letters)) == 1:
             break
-    hidden = rng.randrange(len(letters))
+    if len(letters) >= TWO_BUDS_FROM:
+        hidden = rng.sample(range(len(letters)), 2)
+    else:
+        hidden = [rng.randrange(len(letters))]
     return Level(number, root, letters, rows, hidden)
 
 
 class Level:
-    def __init__(self, number: int, root: str, letters: list[str], rows: list[str], hidden: int):
+    def __init__(self, number: int, root: str, letters: list[str], rows: list[str], hidden: "int | list[int]"):
         self.number = number
         self.root = root
         self.letters = letters
         self.rows = rows
-        self.hidden = hidden  # the petal that starts hidden (index in letters), -1 once open
+        # the petals still hidden (indexes in letters), in the order they open
+        self.hiddens: list[int] = [hidden] if isinstance(hidden, int) else list(hidden)
+        self.hiddens = [i for i in self.hiddens if 0 <= i < len(letters)]
+        self.golden = ""  # the row that gives triple ("" for none)
         self.found: dict[str, dict] = {}  # word -> {"key", "name", "platform", "leaves"}
         self.started = 0.0
         self.ends: float | None = None  # None: no time limit
         self.scores: dict[str, dict] = {}  # this round: key -> {"name", "leaves", "words"}
 
+    @property
+    def hidden(self) -> int:
+        """The next petal to open (index in letters), -1 once all are open."""
+        return self.hiddens[0] if self.hiddens else -1
+
     @staticmethod
     def leaves_of(word: str, root: str) -> int:
         return len(word) * (2 if len(word) == len(root) else 1)
 
+    def worth(self, word: str) -> int:
+        """A row's Leaves on this level (the golden word gives triple), before any last-seconds double."""
+        return self.leaves_of(word, self.root) * (GOLDEN_TIMES if word == self.golden else 1)
+
+    def pick_golden(self, rng: random.Random) -> str:
+        """One row, not the bloom word, turns golden."""
+        rows = [w for w in self.rows if len(w) != len(self.root)]
+        self.golden = rng.choice(rows) if rows else ""
+        return self.golden
+
+    def rush(self, now: float) -> bool:
+        """The last seconds of a timed level (not when the whole level is that short)."""
+        return self.ends is not None and self.ends - self.started > RUSH_S * 2 and 0 <= self.ends - now <= RUSH_S
+
     def total(self) -> int:
-        return sum(self.leaves_of(w, self.root) for w in self.rows)
+        return sum(self.worth(w) for w in self.rows)
 
     def goal(self) -> int:
         return max(1, round(self.total() * GOAL_SHARE))
@@ -164,25 +196,40 @@ class Level:
         return 1 if earned >= self.goal() else 0
 
     def shown_letters(self) -> list[str]:
-        return [("?" if i == self.hidden else c) for i, c in enumerate(self.letters)]
+        return [("?" if i in self.hiddens else c) for i, c in enumerate(self.letters)]
 
-    def open_hidden(self) -> bool:
-        if self.hidden < 0:
-            return False
-        self.hidden = -1
-        return True
+    def open_hidden(self, word: str | None = None) -> bool:
+        """Open one hidden petal: the next one, or with `word` the first whose letter that word uses."""
+        for i in self.hiddens:
+            if word is None or self.letters[i] in word:
+                self.hiddens.remove(i)
+                return True
+        return False
 
     def shuffle(self, rng: random.Random | None = None) -> None:
         rng = rng or random.Random()
-        keep = self.letters[self.hidden] if self.hidden >= 0 else None
-        rng.shuffle(self.letters)
-        if keep is not None:
-            self.hidden = self.letters.index(keep)
+        order = list(range(len(self.letters)))
+        rng.shuffle(order)  # order[new place] = old place
+        self.letters = [self.letters[i] for i in order]
+        self.hiddens = [order.index(i) for i in self.hiddens]
 
     def halfway(self, now: float) -> bool:
-        if len(self.found) * 2 >= len(self.rows):
+        return self.far_in(now, 0.5)
+
+    def far_in(self, now: float, share: float) -> bool:
+        if len(self.found) >= len(self.rows) * share:
             return True
-        return self.ends is not None and now >= self.started + (self.ends - self.started) / 2
+        return self.ends is not None and now >= self.started + (self.ends - self.started) * share
+
+    def bud_due(self, now: float) -> bool:
+        """A hidden petal should open now: the first halfway, the last one (of two) three quarters in."""
+        if not self.hiddens:
+            return False
+        return self.far_in(now, 0.5 if len(self.hiddens) > 1 or not self.two_buds else LATE_SHARE)
+
+    @property
+    def two_buds(self) -> bool:
+        return len(self.letters) >= TWO_BUDS_FROM
 
     def ranked(self) -> list[dict]:
         return sorted(self.scores.values(), key=lambda r: (-r["leaves"], r["first"]))
@@ -229,6 +276,8 @@ class Game:
         level.started = now
         seconds = int(settings.get("level_s", LEVEL_S_DEFAULT) or 0)
         level.ends = now + seconds if seconds > 0 else None
+        if settings.get("golden_word", True):
+            level.pick_golden(self.rng)
         self.level, self.state, self.next_at, self.waits = level, "playing", None, {}
         self.lines = []
         self.note("level", f"Level {level.number}: {len(level.rows)} words to find")
@@ -240,22 +289,24 @@ class Game:
 
     def guess(self, word: str, key: str, name: str, platform: str, now: float,
               settings: dict[str, Any]) -> dict | None:
-        """A viewer's guess: the find ({"word", "leaves", "name", "bloom", "opened"}) or None (not a row, found
-        already, or they're waiting)."""
+        """A viewer's guess: the find ({"word", "leaves", "name", "bloom", "opened", "golden", "rush"}) or None
+        (not a row, found already, or they're waiting)."""
         level = self.level
         if self.state != "playing" or level is None or word not in level.rows:
             return None
         if self.waits.get(key, 0.0) > now:
             return None
-        leaves = Level.leaves_of(word, level.root)
+        rush = bool(settings.get("rush", True)) and level.rush(now)
+        leaves = level.worth(word) * (RUSH_TIMES if rush else 1)
         first = level.found.get(word)
         if first is not None:  # a tie (Twitch, YouTube and Kick chat arrive with different delays): both get it
             if first["key"] == key or key in first["also"] or now - first["at"] > TIE_S:
                 return None
             first["also"].append(key)
+            leaves, rush = first["leaves"], bool(first.get("rush"))  # a shared find gives both the same
         else:
             level.found[word] = {"key": key, "name": name, "platform": platform, "leaves": leaves, "at": now,
-                                 "also": []}
+                                 "also": [], "rush": rush}
         row = level.scores.setdefault(key, {"key": key, "name": name, "leaves": 0, "words": 0, "first": now,
                                             "platform": platform, "found": []})
         row.update(name=name, leaves=row["leaves"] + leaves, words=row["words"] + 1)
@@ -263,11 +314,12 @@ class Game:
         wait = float(settings.get("find_wait_s", WAIT_DEFAULT) or 0)
         if wait > 0:
             self.waits[key] = now + wait
-        opened = level.hidden >= 0 and level.letters[level.hidden] in word and level.open_hidden()
+        opened = level.open_hidden(word)
         bloom = len(word) == len(level.root)
+        golden = word == level.golden
         self.note("find", f"{name} {'also found' if first is not None else 'found'} {word.upper()} +{leaves}")
         return {"word": word, "leaves": leaves, "name": name, "bloom": bloom, "opened": opened,
-                "tie": first is not None}
+                "tie": first is not None, "golden": golden, "rush": rush}
 
     def end_level(self, now: float, settings: dict[str, Any]) -> dict:
         level = self.level
@@ -292,9 +344,9 @@ class Game:
         The ended level's result when one ends now."""
         level = self.level
         if self.state == "playing" and level is not None:
-            if level.hidden >= 0 and level.halfway(now):
+            if level.bud_due(now):
                 level.open_hidden()
-                self.note("open", "The hidden petal opened")
+                self.note("open", "A hidden petal opened" if level.two_buds else "The hidden petal opened")
             if len(level.found) == len(level.rows) or (level.ends is not None and now >= level.ends):
                 return self.end_level(now, settings)
         elif self.state == "between" and self.next_at is not None and now >= self.next_at:
