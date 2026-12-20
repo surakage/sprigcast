@@ -100,7 +100,10 @@ class EnhancedIngest:
         self._flv = av.open(self._memory, "w", format="flv",
                             options={"flvflags": "no_duration_filesize", "flush_packets": "1"})
         options = {"rtmp_enhanced_codecs": "avc1"} if url.startswith("rtmp") else {}
-        self._out = (open_out or av.open)(url, "w", format="data", options=options, timeout=timeout)
+        from sprigcast.output import tls_bridge  # rtmps on a Mac: Python's TLS, FFmpeg's stalls there
+
+        self._out = (open_out or av.open)(tls_bridge.through(url), "w", format="data", options=options,
+                                          timeout=timeout)
         self._data = self._out.add_data_stream()
         self.name = url
 

@@ -663,7 +663,9 @@ class StreamLink(LiveClock):
             # The reason a connect fails is in what FFmpeg logs (explain_connect), said on the engine's thread:
             # every thread's lines are kept while it connects.
             with avlog.Capture(False) as logs:
-                sender = writer.link(self._url, self.bitrate_kbps, delay_s=self.delay_s, max_backlog_s=MAX_BACKLOG,
+                from sprigcast.output import tls_bridge  # rtmps on a Mac: Python's TLS, FFmpeg's stalls there
+
+                sender = writer.link(tls_bridge.through(self._url), self.bitrate_kbps, delay_s=self.delay_s, max_backlog_s=MAX_BACKLOG,
                                      resume_backlog_s=RESUME_BACKLOG, connect_timeout_s=CONNECT_TIMEOUT,
                                      send_timeout_s=SEND_TIMEOUT, behind_s=NETWORK_BEHIND_S)
                 while (stats := sender.stats()).state_name == "connecting":

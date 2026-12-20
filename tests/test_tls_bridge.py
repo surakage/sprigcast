@@ -1,0 +1,156 @@
+"""(Maple, build 22) rtmps on a Mac goes through Python's TLS: FFmpeg's SecureTransport layer stalled after a few
+frames. The bridge carries every byte both ways, checks the certificate, and is only used on a Mac."""
+import shutil
+import socket
+import ssl
+import subprocess
+import threading
+
+import pytest
+
+from sprigcast.output import tls_bridge
+
+
+def test_only_rtmps_on_a_mac_goes_through_the_bridge():
+    assert tls_bridge.through("rtmps://a.rtmps.youtube.com:443/live2/key", "linux") == \
+        "rtmps://a.rtmps.youtube.com:443/live2/key"
+    assert tls_bridge.through("rtmp://a.rtmp.youtube.com/live2/key", "darwin") == "rtmp://a.rtmp.youtube.com/live2/key"
+    assert tls_bridge.needed("RTMPS://x/app/k", "darwin") and not tls_bridge.needed("srt://x:9000", "darwin")
+
+
+@pytest.fixture
+def tls_server(tmp_path):
+    if not shutil.which("openssl"):
+        pytest.skip("no openssl to make a test certificate")
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+                    "-addext", "subjectAltName=DNS:localhost", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True)
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(cert, key)
+    listener = socket.create_server(("127.0.0.1", 0))
+    got = bytearray()
+    done = threading.Event()
+
+    def serve():
+        conn, _ = listener.accept()
+        try:
+            with server_ctx.wrap_socket(conn, server_side=True) as tls:
+                tls.sendall(b"hello")  # the server speaks first now and then (RTMP acks), mid-stream
+                while chunk := tls.recv(65536):
+                    got.extend(chunk)
+                    if len(got) >= 1_000_000 and not done.is_set():
+                        tls.sendall(b"ack")
+                        done.set()
+        except ssl.SSLError:  # the bridge turned the certificate down
+            pass
+        finally:
+            listener.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    client_ctx = ssl.create_default_context(cafile=str(cert))
+    yield listener.getsockname()[1], client_ctx, got
+
+
+def test_the_bridge_carries_every_byte_both_ways_over_tls(tls_server):
+    port, ctx, got = tls_server
+    bridge = tls_bridge.Bridge("localhost", port, ctx)
+    sent = bytes(range(256)) * 12_000  # ~3 MB, more than the bridge holds at once
+    heard = bytearray()
+    with socket.create_connection(("127.0.0.1", bridge.port)) as plain:
+        reader = threading.Thread(target=lambda: [heard.extend(c) for c in iter(lambda: plain.recv(4096), b"")],
+                                  daemon=True)
+        reader.start()
+        plain.sendall(sent)
+        plain.shutdown(socket.SHUT_WR)
+        bridge.thread.join(10)
+        reader.join(5)
+    assert not bridge.thread.is_alive()
+    assert bytes(got) == sent
+    assert bytes(heard).startswith(b"hello") and b"ack" in bytes(heard)
+
+
+def test_a_server_with_a_wrong_certificate_is_not_trusted(tls_server):
+    port, _, got = tls_server
+    bridge = tls_bridge.Bridge("localhost", port)  # the system's trust: the test certificate isn't in it
+    with socket.create_connection(("127.0.0.1", bridge.port)) as plain:
+        plain.settimeout(5)
+        assert plain.recv(10) == b""  # closed: nothing reaches the server
+    bridge.thread.join(5)
+    assert "couldn't reach the server" in bridge.ended and not got
+
+
+def test_a_bridge_nobody_takes_closes(monkeypatch):
+    monkeypatch.setattr(tls_bridge, "ACCEPT_S", 0.2)
+    bridge = tls_bridge.Bridge("localhost", 9)
+    bridge.thread.join(3)
+    assert bridge.ended == "nobody connected"
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", bridge.port), timeout=1)
+
+
+def test_ffmpeg_streams_rtmp_through_the_bridge_to_a_tls_server(tmp_path, monkeypatch):
+    """The whole way: FFmpeg's RTMP -> the bridge -> TLS -> an RTMP server, every frame arrives."""
+    import time
+
+    import av
+    import numpy as np
+
+    from sprigcast.output import stream as stream_mod
+    from test_stream import free_port, needs_ffmpeg, rtmp_server
+
+    if not shutil.which("ffmpeg") or not shutil.which("openssl"):
+        pytest.skip("needs ffmpeg and openssl")
+    del needs_ffmpeg
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+                    "-addext", "subjectAltName=DNS:localhost", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True)
+    plain_port, out = free_port(), tmp_path / "got.flv"
+    server = rtmp_server(plain_port, out)
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(cert, key)
+    front = socket.create_server(("127.0.0.1", 0))
+
+    def terminate():  # TLS in, plain RTMP on to ffmpeg (what YouTube's ingest does on its side)
+        conn, _ = front.accept()
+        tls = server_ctx.wrap_socket(conn, server_side=True)
+        back = socket.create_connection(("127.0.0.1", plain_port))
+
+        def copy(a, b):
+            try:
+                while data := a.recv(65536):
+                    b.sendall(data)
+            except OSError:
+                pass
+            finally:
+                for s in (a, b):
+                    try:
+                        s.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+        threading.Thread(target=copy, args=(back, tls), daemon=True).start()
+        copy(tls, back)
+
+    threading.Thread(target=terminate, daemon=True).start()
+    time.sleep(0.5)
+    monkeypatch.setattr(tls_bridge, "needed", lambda url, platform=None: url.startswith("rtmps://"))
+    trusted = ssl.create_default_context(cafile=str(cert))
+    monkeypatch.setattr(tls_bridge.ssl, "create_default_context", lambda: trusted)
+    container = stream_mod.open_ingest(f"rtmps://localhost:{front.getsockname()[1]}/app/secretkey")
+    video = container.add_stream("libx264", rate=30)
+    video.width, video.height, video.pix_fmt = 160, 96, "yuv420p"
+    video.codec_context.options = {"preset": "ultrafast", "tune": "zerolatency", "g": "30"}
+    frames = 90
+    for n in range(frames):
+        frame = av.VideoFrame.from_ndarray(np.full((96, 160, 3), n % 255, np.uint8), format="rgb24")
+        frame.pts = n
+        for packet in video.encode(frame.reformat(format="yuv420p")):
+            container.mux(packet)
+    for packet in video.encode():
+        container.mux(packet)
+    container.close()
+    server.wait(15)
+    with av.open(str(out)) as got:
+        assert sum(1 for _ in got.decode(video=0)) == frames
