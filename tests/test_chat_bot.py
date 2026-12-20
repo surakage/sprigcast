@@ -554,3 +554,30 @@ def test_plugin_words_cover_every_plugin_command(sent):
     setup([{"name": "wake", "reply": "Good morning!"}])
     assert chat_bot.heard(msg("!wave"), now=10.0, taken=words) == ""
     assert chat_bot.heard(msg("!wkae"), now=10.0, taken=words) == "Did you mean !wake?"
+
+
+def test_the_raffle_only_while_open_and_situational_commands_arent_listed(sent):
+    """(Maple, 24/7 stream 2026-12-20) !join says nothing until a moderator opens a raffle, and !commands leaves out
+    commands that only work while something runs."""
+    from sprigcast import chat_extras
+
+    chat_extras.STREAM.__init__()
+    data = chat_bot.defaults()
+    data["commands"] = [chat_bot.preset("join"), chat_bot.preset("raffle"),
+                        {"name": "hi", "reply": "Hi {user}"}]
+    for c in data["commands"]:
+        c.update(cooldown_s=0, viewer_cooldown_s=0)
+    chat_bot.save(data, taken={})
+    assert chat_bot.heard(msg("!join"), taken={}) == ""
+    assert "Start one with !raffle open" in chat_bot.heard(msg("!raffle", badges=("moderator",)), taken={})
+    assert chat_bot.heard(msg("!raffle open"), taken={}) != "🎟️ A raffle is open! Type !join to enter."  # viewers can't
+    assert chat_bot.heard(msg("!raffle open", badges=("moderator",)), taken={}) \
+        == "🎟️ A raffle is open! Type !join to enter."
+    assert "in the raffle! (1 in so far)" in chat_bot.heard(msg("!join"), taken={})
+    assert "Fern on Twitch" in chat_bot.heard(msg("!raffle", badges=("moderator",)), taken={})
+    assert chat_bot.heard(msg("!join", user="Moss", user_id="m"), taken={}) == ""  # drawn: closed again
+    words = chat_bot.commands_for("twitch")
+    assert "join" not in words and "hi" in words and "raffle" in words
+    from sprigcast import extension_link
+
+    assert "join" not in [row[0] for row in extension_link.bot_commands(chat_bot.load())]

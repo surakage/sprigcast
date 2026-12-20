@@ -186,6 +186,7 @@ def test_raffle_draws_from_every_place_and_quotes_add_up(sent, monkeypatch):
     for command in added["commands"]:
         command.update(cooldown_s=0, viewer_cooldown_s=0)
     chat_bot.save(added, taken={})
+    chat_bot.heard(msg("!raffle open", badges=("moderator",)), taken={})  # !join counts only while one is open
     chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
     chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
     assert sent[-1] == "Moss is in the raffle! (1 in so far) 🎟️"

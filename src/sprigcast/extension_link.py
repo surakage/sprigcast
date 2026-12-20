@@ -233,8 +233,8 @@ def bot_commands(data: dict) -> list[list]:
         from sprigcast import chat_bot
 
         text = chat_bot.words_for(command, "twitch")
-        if SECRETISH.search(text) or SECRETISH.search(name):
-            continue
+        if SECRETISH.search(text) or SECRETISH.search(name) or "{join}" in text:
+            continue  # (also the raffle's !join: it only answers while a raffle is open, which says so)
         cost = int(command.get("cost") or 0)
         out.append([name[:25], _plain_reply(text, unit), "" if who == "everyone" else who, max(0, cost)])
     if points.get("enabled") and "twitch" in (points.get("places") or ()):
