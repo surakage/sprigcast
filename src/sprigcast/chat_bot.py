@@ -603,6 +603,12 @@ def plugin_words(api=None) -> dict[str, str]:
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
         if kind == "chat_walkers" and settings.get("royale"):
             words["royale"] = name  # not "join": the ready-made !join raffle keeps it (Walkers hears it only mid-royale)
+    try:  # Tools > Lights' viewer colours (!light purple), while they're on
+        from sprigcast import light_viewers
+
+        words.update(light_viewers.chat_words())
+    except Exception:  # noqa: BLE001
+        log.debug("chat bot: the lights' word couldn't be read", exc_info=True)
     return words
 
 

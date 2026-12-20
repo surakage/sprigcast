@@ -1,7 +1,8 @@
 // The Deck: pages of big keys that press SprigCast things, like a Stream Deck (user 2026-12-10, first version).
 // Keys use the same Control API actions as the Stream Deck plugin (bloom.show, sound.toggle, stream.start/stop,
 // record.start/stop, clip.save, stream.marker / record.chapter, item.toggle, hotkey.run, media.toggle/restart/stop),
-// so nothing new on the PC.
+// so nothing new on the PC. Light keys (user 2026-12-20, SprigCast 0.7) use lights.set and lights.color, there once
+// a light is added in the PC's Tools > Lights.
 // The layout is kept on the phone.
 import 'dart:convert';
 
@@ -11,16 +12,35 @@ import '../api/model.dart';
 import '../i18n.dart';
 
 /// What a key does. [id] names the bloom, sound, item, action or video/sound file; [bloom] is the bloom an item
-/// sits in. [media] keys (user 2026-12-19: "play and pause" audio files from the Deck) do [op].
-enum KeyKind { live, record, clip, mark, bloom, sound, item, action, media }
+/// sits in. [media] keys (user 2026-12-19: "play and pause" audio files from the Deck) do [op]. [light] keys turn
+/// a light ([id], or "*" for every light) on or off, brighter or dimmer, or to [color] (a color or warm / cool).
+enum KeyKind { live, record, clip, mark, bloom, sound, item, action, media, light }
 
 /// What a video or sound file key does: Play / Pause, Play From Start, or Stop (media.toggle / restart / stop).
 const mediaOps = ['toggle', 'restart', 'stop'];
 
+/// What a Light key does: On / Off, On, Off, Brighter, Dimmer, or Color (its [DeckKey.color]).
+const lightOps = ['toggle', 'on', 'off', 'brighter', 'dimmer', 'color'];
+
+/// A Light key's choices for Color: a white for any light, a color for a light that shows colors.
+const lightWhites = ['warm', 'white', 'cool'];
+const lightColors = ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#8000ff', '#ff6eb4'];
+
 class DeckKey {
-  const DeckKey(this.kind, {this.id = '', this.label = '', this.bloom, this.hold = false, this.op = 'toggle'});
+  const DeckKey(
+    this.kind, {
+    this.id = '',
+    this.label = '',
+    this.bloom,
+    this.hold = false,
+    this.op = 'toggle',
+    this.color = '',
+  });
   final KeyKind kind;
   final String id, label;
+
+  /// A Light key's color for its Color press: a color's #hex or a white's word (warm, white, cool).
+  final String color;
 
   /// A media key's press ([mediaOps]); other keys ignore it.
   final String op;
@@ -31,8 +51,15 @@ class DeckKey {
 
   bool get holds => hold || kind == KeyKind.live;
 
-  DeckKey copy({String? label, bool? hold, String? op}) =>
-      DeckKey(kind, id: id, label: label ?? this.label, bloom: bloom, hold: hold ?? this.hold, op: op ?? this.op);
+  DeckKey copy({String? label, bool? hold, String? op, String? color}) => DeckKey(
+    kind,
+    id: id,
+    label: label ?? this.label,
+    bloom: bloom,
+    hold: hold ?? this.hold,
+    op: op ?? this.op,
+    color: color ?? this.color,
+  );
 
   Map<String, String> toJson() => {
     'kind': kind.name,
@@ -40,20 +67,23 @@ class DeckKey {
     if (label.isNotEmpty) 'label': label,
     'bloom': ?bloom,
     if (hold) 'hold': 'yes',
-    if (kind == KeyKind.media && op != 'toggle') 'op': op,
+    if ((kind == KeyKind.media || kind == KeyKind.light) && op != 'toggle') 'op': op,
+    if (kind == KeyKind.light && color.isNotEmpty) 'color': color,
   };
 
   static DeckKey? fromJson(Object? j) {
     if (j is! Map) return null;
     final kind = KeyKind.values.where((k) => k.name == j['kind']).firstOrNull;
     if (kind == null) return null;
+    final ops = kind == KeyKind.light ? lightOps : mediaOps;
     return DeckKey(
       kind,
       id: '${j['id'] ?? ''}',
       label: '${j['label'] ?? ''}',
       bloom: j['bloom'] as String?,
       hold: j['hold'] == 'yes',
-      op: mediaOps.contains(j['op']) ? '${j['op']}' : 'toggle',
+      op: ops.contains(j['op']) ? '${j['op']}' : 'toggle',
+      color: '${j['color'] ?? ''}',
     );
   }
 

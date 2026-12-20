@@ -178,6 +178,26 @@ class MediaFile {
   bool get playing => state == 'playing';
 }
 
+/// A Wi-Fi light from the PC's Tools > Lights (lights.list, SprigCast 0.7): on or off, and its color ("" = white).
+/// [colors]: it shows colors (an Elgato Key Light is white only).
+class LightInfo {
+  LightInfo(this.id, this.name, {this.on = false, this.color = '', this.colors = false});
+  final String id, name;
+  bool on;
+  String color;
+  final bool colors;
+
+  static LightInfo? from(Object? j) => j is Map && j['id'] != null
+      ? LightInfo(
+          '${j['id']}',
+          '${j['name'] ?? j['id']}',
+          on: j['on'] == true,
+          color: '${j['color'] ?? ''}',
+          colors: j['colors'] == true,
+        )
+      : null;
+}
+
 class Health {
   const Health({this.places = const [], this.droppedPercent = 0, this.reconnecting = false});
   final List<Map<String, dynamic>> places;
@@ -258,6 +278,9 @@ class CompanionModel extends ChangeNotifier {
 
   /// Videos and sound files the Deck can play and pause (media.list; Root 2026-12-19).
   List<MediaFile> media = [];
+
+  /// The PC's lights (none until one is added in Tools > Lights there).
+  List<LightInfo> lights = [];
   final List<ChatLine> chat = [];
   Map<String, dynamic> reading = {};
 
@@ -295,6 +318,7 @@ class CompanionModel extends ChangeNotifier {
         _loadChat(),
         loadSounds(),
         loadMedia(),
+        loadLights(),
       ].map((f) => f.catchError((_) {})),
     );
     await _refreshPins().catchError((_) {});
@@ -544,6 +568,38 @@ class CompanionModel extends ChangeNotifier {
 
   MediaFile? mediaFile(String id) => media.where((f) => f.id == id).firstOrNull;
 
+  /// lights.list (SprigCast 0.7, and only once a light is added there): none on an older PC or with no lights.
+  Future<void> loadLights() async {
+    try {
+      final r = await client.ask('lights.list');
+      lights = ((r['lights'] as List?) ?? const []).map(LightInfo.from).whereType<LightInfo>().toList();
+    } on ApiError {
+      lights = [];
+    }
+    notifyListeners();
+  }
+
+  /// A lights.* answer's states: those lights as they are now.
+  void setLights(Object? states) {
+    if (states is! List) return;
+    for (final s in states.map(LightInfo.from).whereType<LightInfo>()) {
+      final known = light(s.id);
+      if (known == null) {
+        lights = [...lights, s];
+      } else {
+        known
+          ..on = s.on
+          ..color = s.color;
+      }
+    }
+    notifyListeners();
+  }
+
+  LightInfo? light(String id) => lights.where((l) => l.id == id).firstOrNull;
+
+  /// A Light key's light is on: that one, or (All Lights, "*") any of them.
+  bool lightOn(String id) => id == '*' ? lights.any((l) => l.on) : (light(id)?.on ?? false);
+
   /// The PC's Chat Bot as the phone's Chat Bot card shows it (chatbot.list; null: this PC has no "chatbot.phone").
   ChatBot? chatBot;
 
@@ -557,7 +613,7 @@ class CompanionModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// How the phone lays out the Bot tab (order, hidden, colours, up to 5 shown on the Chat page); kept on the phone.
+  /// How the phone lays out the Bot tab (order, hidden, colors, up to 5 shown on the Chat page); kept on the phone.
   BotLayout botLayout = BotLayout();
 
   void saveBotLayout(BotLayout layout) {
@@ -968,7 +1024,7 @@ class ChatBot {
 }
 
 /// The phone's own layout of the Bot tab: key order (by command name; new commands go at the end), hidden keys,
-/// a colour per key, and up to [mostQuick] commands shown above the chat box.
+/// a color per key, and up to [mostQuick] commands shown above the chat box.
 class BotLayout {
   BotLayout({List<String>? order, Set<String>? hidden, List<String>? quick, Map<String, int>? colors})
     : order = order ?? [],

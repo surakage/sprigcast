@@ -1,0 +1,270 @@
+"""Tools > Lights (0.7): Wi-Fi lights (Elgato first, then Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) on/off,
+brightness and temperature, found on the home network, bloom rules."""
+
+from __future__ import annotations
+
+import io
+import json
+import socket
+import struct
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from sprigcast import key_lights as kl
+from sprigcast.light_kinds import base, elgato
+
+
+class FakeLight:
+    """One Key Light's web control: remembers what it was told, answers like the real one."""
+
+    def __init__(self):
+        self.state = {"on": 0, "brightness": 20, "temperature": 213}
+        self.calls = []
+
+    def __call__(self, request, timeout=None):
+        self.calls.append((request.get_method(), request.full_url, request.data))
+        if request.full_url.endswith("/elgato/accessory-info"):
+            body = {"productName": "Key Light MK.2", "serialNumber": "CW99K1A05837", "displayName": "",
+                    "macAddress": "3C:6A:9D:21:58:37"}
+        else:
+            if request.data:
+                self.state.update(json.loads(request.data)["lights"][0])
+            body = {"numberOfLights": 1, "lights": [dict(self.state)]}
+        return io.BytesIO(json.dumps(body).encode())
+
+
+@pytest.fixture
+def fresh(monkeypatch, tmp_path):
+    monkeypatch.setattr(kl.community, "data_file", lambda name: tmp_path / name)
+    monkeypatch.setattr(kl, "_STORE", None)
+    monkeypatch.setattr(kl, "_REGISTERED", [False])
+    kl._KNOWN.clear()
+    kl._REACHABLE.clear()
+    kl._WANT.clear()
+    kl._SEEN[0] = None
+    fake = FakeLight()
+    monkeypatch.setattr(base, "http_open", fake)
+    yield fake
+    from sprigcast.control import native
+
+    native.unregister_actions(kl.__name__)
+
+
+def _settle():
+    for _ in range(200):
+        if kl._JOBS.empty() and not kl._WANT:
+            time.sleep(0.02)
+            return
+        time.sleep(0.01)
+
+
+def test_kelvin_and_mireds_match_control_center():
+    assert elgato.kelvin_to_mireds(7000) == 143
+    assert elgato.kelvin_to_mireds(2900) == 344
+    assert elgato.mireds_to_kelvin(213) == 4700
+    assert elgato.kelvin_to_mireds(99999) == 143 and elgato.kelvin_to_mireds(10) == 344
+    x = kl.Light("elgato:1", "K", "h", 9123, "elgato", 2900, 7000)
+    assert kl.fit(x, kl.State(True, 0, 99999)) == kl.State(True, 3, 7000)
+
+
+def test_nothing_shows_or_runs_until_a_light_is_added(fresh):
+    assert not kl.has_lights()
+    assert kl.hotkey_actions() == []
+    kl.start(SimpleNamespace(collection=None))
+    assert kl._TIMER is None or not kl._TIMER.isActive()
+    from sprigcast.control import native
+
+    assert "lights.set" not in native._PLUGIN_ACTIONS
+    assert fresh.calls == []  # not one question to the network
+
+
+def test_info_names_it_as_control_center_does(fresh):
+    who = elgato.info("192.168.1.40")
+    assert who.id == "elgato:CW99K1A05837"
+    assert who.name == "Elgato Key Light MK.2 5837"
+    assert who.host == "192.168.1.40" and who.port == 9123
+
+
+def test_add_change_and_api(fresh):
+    who = kl.add_light(elgato.info("192.168.1.40"))
+    assert kl.has_lights()
+    from sprigcast.control import native
+
+    assert "lights.set" in native._PLUGIN_ACTIONS  # only now
+    kl.read(who.id)
+    _settle()
+    assert kl.known(who.id) == kl.State(False, 20, 4700)
+    kl.change(who.id, on=True)
+    kl.change(who.id, brightness=55)
+    kl.change(who.id, kelvin=3200)
+    _settle()
+    assert fresh.state == {"on": 1, "brightness": 55, "temperature": elgato.kelvin_to_mireds(3200)}
+    puts = [c for c in fresh.calls if c[0] == "PUT"]
+    assert 1 <= len(puts) <= 3  # a dragged slider sends only its newest value
+    native._PLUGIN_ACTIONS["lights.set"].run(None, {"on": False})
+    _settle()
+    assert fresh.state["on"] == 0
+    listed = native._PLUGIN_ACTIONS["lights.list"].run(None, {})
+    assert listed["lights"][0]["name"] == "Elgato Key Light MK.2 5837"
+    kl.remove_light(who.id)
+    assert "lights.set" not in native._PLUGIN_ACTIONS and kl.hotkey_actions() == []
+
+
+def test_saved_and_read_back(fresh, tmp_path, monkeypatch):
+    who = kl.add_light(kl.Light("A1", "Key Light E920", "10.0.0.5"))
+    kl._KNOWN[who.id] = kl.State(True, 40, 5000)
+    assert kl.set_rule("bloom-1", kl.USE)
+    assert kl.set_rule(kl.END, kl.OFF)
+    monkeypatch.setattr(kl, "_STORE", None)
+    again = kl.store()
+    assert again.lights[0].name == "Key Light E920"
+    assert again.rules["bloom-1"]["looks"]["A1"] == kl.State(True, 40, 5000)
+    assert kl.rule(kl.END) == kl.OFF and kl.rule("other") is None
+
+
+def test_use_as_now_needs_an_answer(fresh):
+    kl.add_light(kl.Light("A1", "Key Light", "10.0.0.5"))
+    assert kl.set_rule("bloom-1", kl.USE) is False
+    assert kl.rule("bloom-1") is None
+
+
+def test_hotkeys(fresh, monkeypatch):
+    kl.add_light(kl.Light("A1", "Left", "10.0.0.5"))
+    kl.add_light(kl.Light("B2", "Right", "10.0.0.6"))
+    ids = [a for a, _ in kl.hotkey_actions()]
+    assert "light:*:toggle" in ids and "light:A1:brighter" in ids and "light:B2:warmer" in ids
+    kl._KNOWN["A1"] = kl.State(True, 50, 5000)
+    kl._KNOWN["B2"] = kl.State(False, 50, 5000)
+    sent = []
+    monkeypatch.setattr(kl, "change", lambda lid, **f: sent.append((lid, f)))
+    assert kl.run_hotkey("light:*:toggle")
+    assert sent == [("A1", {"on": True}), ("B2", {"on": True})]
+    assert not kl.run_hotkey("light:nope:on")
+    assert not kl.run_hotkey("scene:x")
+
+
+class _Col:
+    def __init__(self):
+        self.canvases = [SimpleNamespace(id="horizontal", enabled=True)]
+        self.on = "a"
+
+    def active_scene(self, _canvas):
+        return SimpleNamespace(id=self.on)
+
+
+def test_follow_blooms_and_live(fresh, monkeypatch):
+    kl.add_light(kl.Light("A1", "Key Light", "10.0.0.5"))
+    kl._KNOWN["A1"] = kl.State(True, 70, 4000)
+    kl.set_rule("a", kl.USE)
+    kl.set_rule("brb", kl.OFF)
+    kl.set_rule(kl.LIVE, kl.USE, {"A1": kl.State(True, 90, 5600)})
+    used = []
+    monkeypatch.setattr(kl, "apply_rule", lambda key: used.append(key) or True)
+    col = _Col()
+    kl.follow(col, False)
+    assert used == []  # SprigCast just opened: lights left as they are
+    col.on = "brb"
+    kl.follow(col, False)
+    kl.follow(col, False)  # a quiet second does nothing
+    col.on = "nothing-set"
+    kl.follow(col, False)  # a bloom with no rule: leaves the lights alone
+    col.on = "a"
+    kl.follow(col, True)
+    kl.follow(col, False)
+    assert used == ["brb", kl.LIVE, "a", kl.END]
+
+
+def test_apply_rule_off_turns_every_light_off(fresh, monkeypatch):
+    kl.add_light(kl.Light("A1", "L", "10.0.0.5"))
+    kl.add_light(kl.Light("B2", "R", "10.0.0.6"))
+    kl.set_rule("brb", kl.OFF)
+    sent = []
+    monkeypatch.setattr(kl, "change", lambda lid, **f: sent.append((lid, f)))
+    assert kl.apply_rule("brb")
+    assert sorted(sent) == [("A1", {"on": False}), ("B2", {"on": False})]
+    assert not kl.apply_rule("not-set")
+
+
+def _answer(instance: str, host: str, address: str, port: int = 9123) -> bytes:
+    from sprigcast.app.phone_mdns import PTR, SRV, A, name_bytes, record
+
+    records = [record(elgato.SERVICE, PTR, name_bytes(instance), flush=False),
+               record(instance, SRV, struct.pack("!HHH", 0, 0, port) + name_bytes(host)),
+               record(host, A, socket.inet_aton(address))]
+    return struct.pack("!HHHHHH", 0, 0x8400, 0, len(records), 0, 0) + b"".join(records)
+
+
+def test_mdns_answers_give_each_lights_address():
+    one = _answer("Elgato Key Light MK.2 5837._elg._tcp.local", "elgato-key-light-mk2-5837.local", "192.168.1.41")
+    two = _answer("Elgato Key Light E920._elg._tcp.local", "elgato-key-light-e920.local", "192.168.1.42")
+    found = base.mdns_found(elgato.SERVICE, [(one, "192.168.1.41"), (two, "192.168.1.42"), (one, "192.168.1.41")],
+                            9123)
+    assert found == [("192.168.1.41", 9123, "Elgato Key Light MK.2 5837"), ("192.168.1.42", 9123,
+                                                                          "Elgato Key Light E920")]
+    assert base.mdns_found(elgato.SERVICE, [(base.mdns_query(elgato.SERVICE), "192.168.1.9")], 9123) == []
+    assert base.mdns_found(elgato.SERVICE, [(b"junk", "1.2.3.4")], 9123) == []
+
+
+def _app():
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def _pump(app, seconds=0.5):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def test_window_shows_rules_only_once_a_light_is_added(fresh):
+    app = _app()
+    from sprigcast.app.lights_window import LightsWindow
+
+    win = LightsWindow()
+    win.show()
+    _pump(app, 0.1)
+    assert win.empty.isVisible() and win.add_frame.isVisible()
+    assert not win.tabs.isVisible() and not win.rules_frame.isVisible()  # nothing but Add until a light is added
+    win.address.setText("192.168.1.40")
+    win._add_address()
+    _pump(app, 0.6)
+    assert list(win.rows) == ["elgato:CW99K1A05837"]
+    assert win.tabs.isVisible() and win.lights_frame.isVisible() and not win.add_frame.isVisible()
+    assert not win.empty.isVisible()
+    win.show_page("rules")
+    assert win.rules_frame.isVisible() and not win.lights_frame.isVisible()
+    row = win.rows["elgato:CW99K1A05837"]
+    assert row.switch.isEnabled() and row.kelvin_text.text() == "4700 K"
+    row.brightness.setValue(80)
+    _settle()
+    assert fresh.state["brightness"] == 80
+    win.rule_boxes[kl.LIVE].setCurrentIndex(2)
+    win._rule_picked(kl.LIVE, win.rule_boxes[kl.LIVE])
+    assert kl.rule(kl.LIVE) == kl.OFF
+    win.close()
+    win.deleteLater()
+
+
+def test_bloom_menu(fresh):
+    _app()
+    from PySide6.QtWidgets import QMenu, QWidget
+
+    from sprigcast.app.lights_window import fill_bloom_menu
+
+    kl.add_light(kl.Light("A1", "L", "10.0.0.5"))
+    menu = QMenu()
+    fill_bloom_menu(menu, "b1", QWidget())
+    texts = [a.text() for a in menu.actions() if a.text()]
+    assert texts[:3] == ["Use Lights As They Are Now", "Turn Lights Off", "Leave Lights Alone"]
+    assert not menu.actions()[0].isEnabled()  # no light has answered yet
+    assert menu.actions()[2].isChecked()
+    menu.actions()[1].trigger()
+    assert kl.rule("b1") == kl.OFF
