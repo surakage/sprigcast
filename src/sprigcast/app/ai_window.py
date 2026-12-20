@@ -324,7 +324,7 @@ class AIWindow(CardDialog):
             if provider != self._provider():
                 return
             have = bool(found) and error is None
-            self.key.setPlaceholderText(tr("Key saved. Paste a new one to change it") if have
+            self.key.setPlaceholderText(tr("Key saved. Paste to change it") if have
                                         else tr("Paste your key"))
             self.forget_key.setVisible(have)
 
