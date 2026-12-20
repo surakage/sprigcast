@@ -49,7 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_extras, chat_games, chat_levels, chat_sap, chat_unfollows
+from sprigcast import chat_ai, chat_extras, chat_games, chat_levels, chat_sap, chat_unfollows
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -119,9 +119,18 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "text_to_speech": ("chat_command", "tts"),
     "word_bloom": ("command", "bloom"),
 }
-PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done")}
+# A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
+# answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
+PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
+                                            "chat_walkers": ("jump", "wave", "dance", "sleep"),
+                                            "video_requests": ("skip",)}
+# Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
+# must be on for chat to use it ("" = always).
+PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
+                                                "instant_replay": ("chat_command", "replay", "chat_on")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
-                "punishments": "Punishments", "word_bloom": "Word Bloom"}
+                "punishments": "Punishments", "word_bloom": "Word Bloom", "video_requests": "Video Requests",
+                "instant_replay": "Instant Replay"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
 # organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
@@ -585,8 +594,15 @@ def plugin_words(api=None) -> dict[str, str]:
             words[_word((source.settings or {}).get(key) or word)] = name
         for word in PLUGIN_FIXED.get(kind, ()):
             words[word] = name
-        if kind == "chat_walkers" and (source.settings or {}).get("duels"):
+        settings = source.settings or {}
+        if kind in PLUGIN_ASKS:
+            key, word, needs = PLUGIN_ASKS[kind]
+            if not needs or settings.get(needs):
+                words[_word(str(settings.get(key) or word).lstrip("!"))] = name
+        if kind == "chat_walkers" and settings.get("duels"):
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
+        if kind == "chat_walkers" and settings.get("royale"):
+            words["royale"] = name  # not "join": the ready-made !join raffle keeps it (Walkers hears it only mid-royale)
     return words
 
 
@@ -946,17 +962,118 @@ def _refused(what: str, platform: str, why: str) -> None:
             _REFUSED[what].pop(platform, None)
 
 
+# YouTube's chat costs quota (Maple 2026-12-20, the 24/7 stream): each line sent is liveChatMessages.insert, about 50
+# units of the daily quota that every SprigCast user shares (10,000 a day unless Google raised it). Twitch and Kick
+# have no such limit. So the bot's YouTube lines are budgeted per YouTube day (quota resets at midnight Pacific):
+# YOUTUBE_LINES_A_DAY in all (~5,000 units, half), of which game lines (a level, a find: GAME_LINES) take at most
+# YOUTUBE_GAME_LINES_A_DAY and one per YOUTUBE_GAME_GAP_S, so replies to viewers still go out. Once YouTube says the
+# quota is used up, no more YouTube lines until its next day. Your own lines typed in the chat panel aren't counted.
+YOUTUBE_LINES_A_DAY = 100
+YOUTUBE_GAME_LINES_A_DAY = 30
+YOUTUBE_GAME_GAP_S = 300.0
+GAME_LINES = ("word bloom",)  # what= of lines a game says on its own (no viewer asked)
+QUOTA_GONE = "daily limit for SprigCast is used up"  # stream_details._worded's quotaExceeded words
+_YT_BUDGET: dict[str, Any] = {"day": "", "all": 0, "games": 0, "game_at": -1e9, "gone": False, "told": False}
+_YT_LOCK = threading.Lock()
+
+
+def _youtube_day() -> str:
+    """YouTube's quota day: the date in Pacific time, when the quota resets."""
+    import datetime
+
+    try:
+        from zoneinfo import ZoneInfo
+
+        return datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:  # noqa: BLE001 (no time zone data): UTC-8, close enough for a daily count
+        return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=8)).date().isoformat()
+
+
+def _youtube_may_send(what: str, parts: int = 1, now: float | None = None) -> str:
+    """"" when this bot line (in `parts` messages) may go to YouTube now, and it's counted; else why not, worded for
+    the streamer ("game": a game's own line skipped there quietly)."""
+    now = time.monotonic() if now is None else now
+    game = what in GAME_LINES
+    with _YT_LOCK:
+        b = _YT_BUDGET
+        day = _youtube_day()
+        if b["day"] != day:
+            b.update(day=day, all=0, games=0, game_at=-1e9, gone=False, told=False)
+        if b["gone"]:
+            why = "YouTube's daily limit for SprigCast is used up, so YouTube gets no bot lines until tomorrow."
+        elif b["all"] + parts > YOUTUBE_LINES_A_DAY:
+            why = (f"the bot sent its {YOUTUBE_LINES_A_DAY} YouTube lines for today (each costs YouTube quota), "
+                   "so this went to the other places only.")
+        elif game and (b["games"] >= YOUTUBE_GAME_LINES_A_DAY or now - b["game_at"] < YOUTUBE_GAME_GAP_S):
+            return "game"  # a game's own line: quietly Twitch/Kick only this time (YouTube sees the board on stream)
+        else:
+            b["all"] += parts
+            if game:
+                b["games"], b["game_at"] = b["games"] + 1, now
+            return ""
+        if not b["told"]:
+            b["told"] = True
+            log.info("chat bot: YouTube lines held back for today (%d sent; YouTube quota)", b["all"])
+        return why
+
+
+def _youtube_said_no(why: str) -> None:
+    if QUOTA_GONE in why:
+        with _YT_LOCK:
+            _YT_BUDGET["gone"] = True
+
+
+def youtube_budget() -> dict[str, Any]:
+    """Today's YouTube bot lines: {"day", "sent", "games", "limit", "gameLimit", "quotaGone"} (chatbot.list)."""
+    with _YT_LOCK:
+        b = dict(_YT_BUDGET)
+    return {"day": b["day"], "sent": b["all"], "games": b["games"], "limit": YOUTUBE_LINES_A_DAY,
+            "gameLimit": YOUTUBE_GAME_LINES_A_DAY, "quotaGone": b["gone"]}
+
+
+def reply_place(message) -> str:
+    """Where a reply to `message` goes: its place, and on YouTube the live stream it was written in
+    ("youtube@<video>"; Maple 2026-12-20: horizontal and vertical are two broadcasts with a chat each)."""
+    platform = str(getattr(message, "platform", "") or "")
+    room = str(getattr(message, "room", "") or "")
+    return f"youtube@{room}" if platform == "youtube" and room else platform
+
+
+def youtube_rooms() -> list[str]:
+    """Every live YouTube stream whose chat is read now (the first is the one /live shows)."""
+    hub = _HUB[0]
+    reader = getattr(hub, "readers", {}).get("youtube") if hub is not None else None
+    videos = [str(v) for v in (getattr(reader, "videos", None) or []) if v]
+    if not videos:
+        video = _channel("youtube")
+        videos = [video] if video else []
+    return videos
+
+
+def _targets(place: str) -> list[tuple[str, str]]:
+    """(platform, channel) a line for `place` goes to: "youtube@<video>" that stream's chat, plain "youtube" every
+    live stream's (each line counted against the day's YouTube budget), the others their one channel."""
+    platform, _, room = place.partition("@")
+    if platform == "youtube":
+        rooms = [room] if room else youtube_rooms()
+        return [("youtube", r) for r in rooms]
+    channel = _channel(platform)
+    return [(platform, channel)] if channel else []
+
+
 def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
     """Send on each place (a helper thread). what ("timer:<id>", "command:<name>"): whose line, so a refusal shows on
     its row."""
     from sprigcast.chat import moderation
 
-    for platform in places:
-        channel = _channel(platform)
-        if not channel:
+    for platform, channel in [t for place in places for t in _targets(place)]:
+        parts = parts_for(text, platform)
+        if platform == "youtube" and (held := _youtube_may_send(what, len(parts))):
+            if held != "game":
+                _refused(what, platform, held)
             continue
         went = True
-        for n, part in enumerate(parts_for(text, platform)):
+        for n, part in enumerate(parts):
             if n:
                 time.sleep(PART_GAP_S)  # (a helper thread)
             try:
@@ -964,6 +1081,8 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
                     moderation.say(platform, channel, part)
             except Exception as exc:  # worded for the streamer; never stops the other places
                 log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
+                if platform == "youtube":
+                    _youtube_said_no(str(exc))
                 _refused(what, platform, str(exc) or type(exc).__name__)
                 went = False
                 break
@@ -1018,7 +1137,8 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
         return
     from sprigcast.core import workers
 
-    workers.run(_send_now, text, tuple(p for p in places if p in SAY_PLACES), as_bot, what, name="chat-bot")
+    workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
+                name="chat-bot")
 
 
 # Points and leaderboards ------------------------------------------------------------------------------------
@@ -1561,13 +1681,14 @@ def commands_for(platform: str, data: dict | None = None) -> list[str]:
     """{commands}: what viewers can type on a place: your commands that are on there, the points words, and the
     plugins' own (A to Z, no doubles)."""
     data = load() if data is None else data
-    words = {c["name"] for c in data["commands"] if c["enabled"] and platform in c["places"]}
+    words = {c["name"] for c in data["commands"] if c["enabled"] and platform in c["places"]
+             and not situational(c, platform)}
     points = data["points"]
     if points["enabled"] and platform in points["places"]:
         words |= {points["points_word"], points["top_word"]}
         words |= {w for w in chat_games.words(data["games"]) if w != "accept"}
     try:
-        words |= set(plugin_words())
+        words |= set(plugin_words()) - SITUATIONAL  # Chat Walkers' !accept and !royale only mean something mid-game
     except Exception:  # noqa: BLE001 (no window yet: yours only)
         pass
     return sorted(words)
@@ -1746,12 +1867,99 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     if getattr(message, "notice", False):
         return ""
     data = load()
-    if not data["enabled"]:
+    if not data["enabled"]:  # Tools > AI is its own section: it answers even with the Chat Bot off
+        if not chat_ai.on() or getattr(message, "ignored", "") not in ("", "own"):
+            return ""
+        if text.lstrip().lower().split()[:1] == ["!recap"]:
+            return _ai_recap(message, now)
+        return "" if text.lstrip().startswith("!") else _ai_reply(text, message, data, now)
+    if text.lstrip().startswith("!"):
+        return _bang(text, message, data, now, taken)
+    if "!" in text:  # a command used anywhere in the line ("gg !lurk")
+        answer = _bang(text, message, data, now, taken)
+        if answer:
+            return answer
+    found = _says(text, message, data, now)
+    return _answer(found, message, data, now, taken) if found else _ai_reply(text, message, data, now)
+
+
+def _ai_reply(text: str, message, data: dict, now: float) -> str:
+    """Free AI replies (chat_ai, off until turned on): a plain line that talks to the bot gets the model's short
+    answer, from a helper thread. "" here: the answer comes later, or not at all (busy, cooldown, no runner)."""
+    setting = chat_ai.load()  # its own section, Tools > AI
+    if not setting["enabled"] or not chat_ai.allowed() or message.platform not in setting["places"]:
         return ""
-    if "!" not in text:
-        found = _says(text, message, data, now)
-        return _answer(found, message, data, now, taken) if found else ""
-    return _bang(text, message, data, now, taken)
+    if getattr(message, "ignored", "") or not _rank_ok(setting.get("who", "everyone"), message.badges):
+        return ""
+    user = str(getattr(message, "user", "")).lower()
+    bots = bot_names()
+    if user in bots | {(_channel(message.platform) or "").lower()}:
+        return ""
+    names = set(setting.get("names") or ()) | bots
+    if not names or not chat_ai.addressed(text, names) or not chat_ai.GATE.take(viewer_key(message), now,
+                                                                                 setting["cooldown_s"]):
+        return ""
+    from sprigcast.core import workers
+
+    bot = bot_account(message.platform) or next(iter(setting.get("names") or ()), "the bot")
+    system = chat_ai.persona_for(setting, bot, _channel(message.platform) or "") + chat_ai.notes_for(
+        f"{message.platform}:{user}")
+    asked = f"{message.user} says: {text}"
+    platform, who = message.platform, message.user
+
+    def job() -> None:
+        try:
+            words = chat_ai.tidy(chat_ai.ask(setting, system, asked), setting["max_words"],
+                                 CHAT_LIMITS.get(platform, REPLY_MAX))
+            if words:
+                if not words.lower().startswith(who.lower()):
+                    words = f"@{who} {words}"
+                _send_now(words[:CHAT_LIMITS.get(platform, REPLY_MAX)], (platform,), True)
+                log.info("chat bot: AI reply sent on %s", platform)  # no words or names
+        except chat_ai.AIError as exc:
+            log.info("chat bot: no AI reply (%s)", exc)
+        finally:
+            chat_ai.GATE.done()
+
+    workers.run(job, name="chat-ai")
+    return ""
+
+
+_RECAP_LAST = [-1e9]
+
+
+def _ai_recap(message, now: float) -> str:
+    """!recap (Tools > AI, off until turned on): the model sums up recent chat for a viewer who just came in, from
+    a helper thread, once per its cooldown for the whole chat."""
+    setting = chat_ai.load()
+    recap = setting["recap"]
+    if not (setting["enabled"] and recap["enabled"] and chat_ai.allowed()) or message.platform not in setting["places"]:
+        return ""
+    if getattr(message, "ignored", "") not in ("", "own") or not _rank_ok(recap["who"], message.badges):
+        return ""
+    if now - _RECAP_LAST[0] < recap["cooldown_s"]:
+        return ""
+    _RECAP_LAST[0] = now
+    from sprigcast.core import workers
+
+    platform, channel = message.platform, _channel(message.platform) or ""
+
+    def job() -> None:
+        line = chat_ai.recap_line(CHAT_LIMITS.get(platform, REPLY_MAX), channel)
+        if line:
+            _send_now(line, (platform,), True)
+            log.info("chat bot: recap sent on %s", platform)
+
+    workers.run(job, name="chat-ai")
+    return ""
+
+
+def _ai_learn() -> None:
+    """Chat Memory: the model reads the newest chat for notes worth keeping, on a helper thread."""
+    from sprigcast.core import workers
+
+    channel = next((c for c in (_channel(p) for p in PLACES) if c), "")
+    workers.run(chat_ai.learn, channel, name="chat-ai")
 
 
 def _says(text: str, message, data: dict, now: float):
@@ -1783,6 +1991,8 @@ def says_command(text: str, data: dict, platform: str) -> dict | None:
 
 def _bang(text: str, message, data: dict, now: float, taken) -> str:
     parts = text[1:].split() if text.startswith("!") else []
+    if parts and parts[0].lower() == "recap" and _find("recap", data) is None:
+        return _ai_recap(message, now)  # Tools > AI's !recap (a command of yours named recap wins)
     if parts:
         answer = _points_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
@@ -1791,16 +2001,51 @@ def _bang(text: str, message, data: dict, now: float, taken) -> str:
             answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
         if answer is not None:
             if answer:
-                say(answer, (message.platform,))
+                say(answer, (reply_place(message),))
             return answer
     found = _match(text, data)
     if found is None:
         taken = plugin_words() if taken is None else taken
         answer = _typo(text, message, data, taken, now)
         if answer:
-            say(answer, (message.platform,))
+            say(answer, (reply_place(message),))
         return answer
     return _answer(found, message, data, now, taken)
+
+
+RAFFLE_OPEN_WORDS = ("open", "start")
+RAFFLE_OPENED = "🎟️ A raffle is open! Type !{join} to enter."
+
+
+def _raffle_gate(command: dict, message, args: list[str], boss: bool) -> str | None:
+    """(Maple, 24/7 stream 2026-12-20) the raffle only while one is open: !join says nothing until a moderator's
+    "!raffle open" (which announces it), and !raffle with nobody in and none open says how to start one. None: go
+    on as usual."""
+    reply = words_for(command, message.platform)
+    if "{join}" in reply and not chat_extras.raffle_open():
+        return ""
+    if "{raffle}" not in reply or not boss:
+        return None
+    if args and str(args[0]).lower() in RAFFLE_OPEN_WORDS:
+        chat_extras.open_raffle()
+        join = next((c["name"] for c in load()["commands"] if c["enabled"] and "{join}" in words_for(
+            c, message.platform)), "join")
+        answer = RAFFLE_OPENED.replace("{join}", join)
+    elif not chat_extras.raffle_open() and not chat_extras.STREAM.entries:
+        answer = f"No raffle is open. Start one with !{command['name']} open."
+    else:
+        return None
+    say(answer, (message.platform,))
+    return answer
+
+
+SITUATIONAL = {"accept", "decline", "join", "royale", "skip"}  # only while a game runs, or moderators': not listed
+
+
+def situational(command: dict, platform: str = "twitch") -> bool:
+    """A command that only answers while something is running (the raffle's !join): left out of the lists viewers
+    see; the game says it when it starts."""
+    return "{join}" in words_for(command, platform)
 
 
 def _answer(found, message, data: dict, now: float, taken) -> str:
@@ -1818,6 +2063,9 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         return ""  # Only These Viewers: someone else's command does nothing, not even an answer
     if not chat_extras.in_blooms(command.get("blooms") or []):
         return ""  # Works In: not in the bloom on air
+    raffle = _raffle_gate(command, message, args, boss)
+    if raffle is not None:
+        return raffle
     viewer = (command["name"], f"{message.platform}:{getattr(message, 'user_id', '') or message.user.lower()}")
     if not boss:
         if now - RUN.used.get(command["name"], -1e9) < command["cooldown_s"]:
@@ -1828,7 +2076,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
     if cost and not spend(viewer_key(message), cost):
         unit = data["points"]["name"]
         answer = f"{message.user}, !{command['name']} costs {cost:,} {unit} (you have {points_of(viewer_key(message)):,})."
-        say(answer, (message.platform,))
+        say(answer, (reply_place(message),))
         return answer
     RUN.used[command["name"]] = RUN.viewer[viewer] = now
     chat_extras.used(command["name"], message.platform)
@@ -1847,7 +2095,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
             said = fill_words(reply, message.platform, message, args, count, slow=True, command=name)
             said = str(said or "").strip()[:REPLY_MAX]
             if said:
-                _send_now(said, (message.platform,), as_bot, f"command:{name}")
+                _send_now(said, (reply_place(message),), as_bot, f"command:{name}")
 
         if not _act(command, message, args, as_bot, then=later):
             workers.run(later, name="chat-bot")
@@ -1855,8 +2103,8 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
     answer = fill(reply, message, args, command["count"], command["name"])
     what = f"command:{command['name']}"
     if not _act(command, message, args, as_bot,
-                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot, what)):
-        say(answer, (message.platform,), as_bot=as_bot, what=what)
+                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (reply_place(message),), as_bot, what)):
+        say(answer, (reply_place(message),), as_bot=as_bot, what=what)
     return answer
 
 
@@ -1935,14 +2183,14 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
                 log.info("chat bot: !%s's %s didn't work (%s)", command["name"], item["kind"], exc)
                 said = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
                 if said:
-                    _send_now(said[:REPLY_MAX], (message.platform,), as_bot)
+                    _send_now(said[:REPLY_MAX], (reply_place(message),), as_bot)
                 return
             if extra:
                 extras.append(str(extra))
         if then is not None:
             then()
         for extra in extras:
-            _send_now(extra[:REPLY_MAX], (message.platform,), as_bot)
+            _send_now(extra[:REPLY_MAX], (reply_place(message),), as_bot)
 
     workers.run(run, name="chat-bot")
     return True
@@ -2198,12 +2446,16 @@ def tick(now: float | None = None) -> None:
             RUN.newest = max((line.at for line in lines), default=0.0)
         else:
             newest, taken = RUN.newest, None
-            says = any(c.get("says") for c in load()["commands"])  # a plain line may be a Says phrase
+            data_now = load()  # a plain line may be a Says phrase, or talk to the AI replies
+            ai_on = chat_ai.on()
+            says = any(c.get("says") for c in data_now["commands"]) or ai_on
             for line in lines:
                 if line.at <= RUN.newest or line.message.notice:
                     continue
                 newest = max(newest, line.at)
                 RUN.lines += 1
+                if ai_on:
+                    chat_ai.hear(line.message, line.at)  # Chat Summary and Chat Memory (in memory only)
                 # The Ignore List: no points; commands only from your own account.
                 ignored = getattr(line.message, "ignored", "")
                 if not ignored:
@@ -2218,6 +2470,8 @@ def tick(now: float | None = None) -> None:
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
             RUN.newest = newest
+            if ai_on and chat_ai.learn_wanted():
+                _ai_learn()
     if _new_stream_check():
         chat_extras.went_live()
         _went_live()
@@ -2308,7 +2562,7 @@ def _first_time(message) -> None:
     if not chat_extras.first_time(owner, key, known):
         return
     log.info("chat bot: first-time hello on %s", message.platform)  # no names
-    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+    say(fill_words(setting["text"], message.platform, message, data=data), (reply_place(message),))
 
 
 def _thanks_words(event) -> str:
@@ -2362,7 +2616,7 @@ def _welcome_back(message) -> None:
     setting = data["streak"]
     if not data["enabled"] or not setting["enabled"] or streak < setting["min"]:
         return
-    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+    say(fill_words(setting["text"], message.platform, message, data=data), (reply_place(message),))
 
 
 def _went_live() -> None:
@@ -2383,6 +2637,8 @@ def _went_live() -> None:
 def wanted(_collection=None) -> bool:
     """Your chats are read for the bot while it's on with a command or a timed message."""
     data = load()
+    if chat_ai.on():
+        return True  # Tools > AI reads chat to answer, sum up and learn
     return data["enabled"] and (data["points"]["enabled"] or data["levels"]["enabled"] or data["walk_ons"]["enabled"]
                                 or any(c["enabled"] for c in data["commands"])
                                 or (data["timed"]["enabled"] and any(i["enabled"] for i in data["timed"]["items"])))
@@ -2413,6 +2669,9 @@ def start(hub=None, on_wanted: Callable[[], None] | None = None) -> None:
 
     EVENTS.listen(_thanked)  # thank-yous for follows, subs, raids... (off until you turn them on)
     thanks_wanted()
+    from sprigcast.core import workers
+
+    workers.run(chat_ai.can_run, name="chat-ai")  # Tools > AI: can this computer run a model (graphics names)
     if _TIMER[0] is None:
         try:
             from PySide6.QtCore import QTimer
@@ -2558,7 +2817,7 @@ _ASKS_USER = re.compile(r"\{(?:target|touser)\}", re.IGNORECASE)
 
 def phone_list() -> dict[str, Any]:
     """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, places, group?, asks?}],
-    timers: [{id, name, everyMin, on, places}], timersPaused, automod: {on}}. places: where it's said (twitch,
+    timers: [{id, name, everyMin, on, places}], timersPaused, youtubeLines (youtube_budget), automod: {on}}. places: where it's said (twitch,
     youtube, kick, tiktok). asks: "user" when the reply names someone
     ({target}), "words" when it uses what's typed after ({args}, {1}..), so the phone can ask first."""
     data = load()
@@ -2595,6 +2854,7 @@ def phone_list() -> dict[str, Any]:
     except Exception:  # noqa: BLE001 (Auto Mod not made yet)
         mod_on = False
     return {"commands": commands, "timers": timers, "timersPaused": not data["timed"]["enabled"],
+            "youtubeLines": youtube_budget(),
             "automod": {"on": mod_on}}
 
 

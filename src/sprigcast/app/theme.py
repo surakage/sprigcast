@@ -195,7 +195,7 @@ THEMES = {
     "spring": "Spring Orchid",
     "meadow": "Golden Meadow",
     "pale": "Pale Stone",
-    "system": "System (Windows default)",
+    "system": "System (Windows default)" if sys.platform == "win32" else "System",
 }
 # The light themes: each its own theme with its own name, drawn pale with dark text. A theme is in one mode only.
 # Which list a theme is in (Settings → Appearance → Light / Dark); the ones not named are dark. Windows' own look is

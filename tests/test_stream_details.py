@@ -275,7 +275,8 @@ def test_youtube_with_nothing_waiting_makes_a_stream_on_the_sprigcast_key(monkey
     web.on("POST", sd.YOUTUBE_API + "/liveBroadcasts/bind", {})
     saved = sd.save("youtube", sd.Details(title="Hello", privacy="public"), stream_key_ref="out-yt")
     insert = next(c for c in web.calls if c["url"].startswith(sd.YOUTUBE_API + "/liveBroadcasts?part="))
-    assert insert["body"]["contentDetails"] == {"enableAutoStart": True, "enableAutoStop": True}
+    assert insert["body"]["contentDetails"] == {"enableAutoStart": True, "enableAutoStop": True,
+                                                "latencyPreference": "normal"}
     assert insert["body"]["snippet"]["scheduledStartTime"].endswith("Z")
     assert "streamId=mine" in web.calls[-1]["url"] and "id=new1" in web.calls[-1]["url"]
     assert saved.broadcast_id == "new1" and saved.starts == "x"
@@ -614,3 +615,59 @@ def test_tag_box_keeps_each_places_limits():
     youtube.box.setText("x" * 480)
     youtube._take()
     assert len(youtube.tags()) == 2 and youtube.box.text()  # over 500: refused, the words stay to shorten
+
+
+def test_youtube_latency_goes_on_a_new_stream_and_a_waiting_one_keeping_its_other_settings(monkeypatch):
+    """(user 2026-12-20 via Maple) YouTube streams at Low latency: SprigCast never set latencyPreference."""
+    _signed_in("youtube")
+    set_key("out-yt", "my-key")
+    web = Web(monkeypatch)
+    web.on("GET", sd.YOUTUBE_API + "/liveStreams", {"items": [
+        {"id": "mine", "cdn": {"ingestionInfo": {"streamName": "my-key"}}, "contentDetails": {"isReusable": True}}]})
+    web.on("POST", sd.YOUTUBE_API + "/liveBroadcasts?part=", {"id": "new1", "snippet": {"scheduledStartTime": "x"}})
+    web.on("POST", sd.YOUTUBE_API + "/liveBroadcasts/bind", {})
+    sd.save("youtube", sd.Details(title="Hello", latency="low"), stream_key_ref="out-yt")
+    insert = next(c for c in web.calls if c["url"].startswith(sd.YOUTUBE_API + "/liveBroadcasts?part="))
+    assert insert["body"]["contentDetails"]["latencyPreference"] == "low"
+    assert sd.chosen_latency() == "low"  # the next stream starts from it
+
+    web = Web(monkeypatch)
+    web.on("PUT", sd.YOUTUBE_API + "/liveBroadcasts", {})
+    setup = {"contentDetails": {"boundStreamId": "mine", "enableAutoStart": True, "enableAutoStop": True,
+                                "enableDvr": True, "monitorStream": {"enableMonitorStream": False},
+                                "enableClosedCaptions": True, "closedCaptionsType": "closedCaptionsEmbedded",
+                                "latencyPreference": "normal"},
+             "status": {"lifeCycleStatus": "ready"}}
+    sd.save("youtube", sd.Details(title="T", broadcast_id="b1", starts="s", latency="ultraLow", waiting_setup=setup))
+    update = next(c for c in web.calls if "part=contentDetails" in c["url"])
+    sent = update["body"]["contentDetails"]
+    assert sent["latencyPreference"] == "ultraLow" and sent["enableDvr"] and sent["monitorStream"]
+    assert sent["enableClosedCaptions"] is False and "closedCaptionsType" not in sent  # YouTube's rule for Ultra low
+    assert "boundStreamId" not in sent
+
+    web = Web(monkeypatch)
+    web.on("PUT", sd.YOUTUBE_API + "/liveBroadcasts", {})
+    live = {"contentDetails": dict(setup["contentDetails"]), "status": {"lifeCycleStatus": "live"}}
+    sd.save("youtube", sd.Details(title="T", broadcast_id="b1", latency="low", waiting_setup=live))
+    assert not [c for c in web.calls if "part=contentDetails" in c["url"]]  # started: YouTube keeps its latency
+    sd.save("youtube", sd.Details(title="T", broadcast_id="b1", starts="s", latency="normal", waiting_setup=setup))
+    assert not [c for c in web.calls if "part=contentDetails" in c["url"]]  # already so: no call spent
+
+
+def test_the_youtube_card_has_a_latency_pick_that_saves(monkeypatch):
+    from sprigcast.app import stream_details_dialog as sdd
+
+    calls = []
+    monkeypatch.setattr(sd, "account", lambda service: "sloth" if service == "youtube" else "")
+    monkeypatch.setattr(sd, "load", lambda service, key=None, vertical=None: sd.Details(title="Hi", latency="low"))
+    monkeypatch.setattr(sd, "save", lambda service, details, thumb, key: calls.append(details) or details)
+    dialog = sdd.StreamDetailsDialog(None, ["youtube"])
+    pane = dialog.panes["youtube"]
+    assert _wait(dialog, lambda: pane.loaded)
+    assert pane.latency.currentData() == "low" and pane.latency.currentText() == "Low"
+    pane.latency.setCurrentIndex(pane.latency.findData("ultraLow"))
+    dialog._save()
+    assert _wait(dialog, lambda: calls)
+    assert calls[0].latency == "ultraLow"
+    dialog.done(0)
+    dialog.deleteLater()

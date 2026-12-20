@@ -113,6 +113,10 @@ class GuestCall extends ChangeNotifier {
   bool _done = false;
 
   String _name = '';
+
+  /// This link's pass, once the streamer let this phone in: a drop comes straight back in, with nobody at the PC to
+  /// press Let In again. Kept in memory for this link only, never logged.
+  String _pass = '';
   String _stun = 'stun:stun.cloudflare.com:3478';
   bool _wasLive = false; // the call was on once: a drop is a blip, not a blocked network
   DateTime? _lostAt; // first drop of this blip
@@ -191,7 +195,7 @@ class GuestCall extends ChangeNotifier {
       onError: (e) => PhoneLog.add('guest: guest server error: ${e.runtimeType}'),
     );
     try {
-      ws.sink.add(jsonEncode({'type': 'name', 'name': _name}));
+      ws.sink.add(jsonEncode({'type': 'name', 'name': _name, if (_pass.isNotEmpty) 'pass': _pass}));
     } catch (_) {}
     _ping = Timer.periodic(const Duration(seconds: 30), (_) {
       try {
@@ -261,6 +265,17 @@ class GuestCall extends ChangeNotifier {
         _done = true;
         _drop();
         _set(GuestState.ended, _sentence('${data['why'] ?? t('This guest link has ended.')}'));
+      case 'asking':
+        // a knock: the streamer has to press Let In (also after a drop when the pass is no good, so nothing here
+        // keeps counting down)
+        PhoneLog.add('guest: asking to be let in');
+        _lostAt = null;
+        _tries = 0;
+        _set(GuestState.waiting, t('Asking the streamer to let you in…'));
+      case 'admitted':
+        PhoneLog.add('guest: let in');
+        _pass = '${data['pass'] ?? ''}';
+        if (!retrying) _set(GuestState.waiting, t('Waiting for the streamer…'));
       case 'left':
         PhoneLog.add('guest: the streamer\'s page left');
         _back();

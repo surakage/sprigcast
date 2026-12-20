@@ -48,6 +48,10 @@ THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gif
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
          ("points", "Points"), ("games", "Games"), ("levels", "Levels"), ("walkons", "Walk-Ons"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
+# (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
+TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
+            ("points", "games", "levels", "leaders", "unfollows"))
+TAB_OFFSET = 28
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
@@ -1608,7 +1612,7 @@ class ChatBotWindow(CardDialog):
         self.also_target = ""
         five = QHBoxLayout()
         five.setSpacing(12)
-        self.works_in = combo(11)  # (Lichen, Ubuntu build 21) "Every Bloom" whole, not "Every Bloom" cut
+        self.works_in = combo(12)  # (Lichen, Ubuntu builds 21/22) "Every Bloom" whole, its last "m" too
         self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
         # (on When, beside Where in Line: it answers only while this bloom is on air)
         where.addLayout(_column("Works In", self.works_in, fill=True), 1)

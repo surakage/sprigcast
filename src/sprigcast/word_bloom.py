@@ -29,7 +29,7 @@ WORDS_FILE = Path(__file__).resolve().parent / "store" / "assets" / "word_bloom"
 MOST_SLOTS = 16
 FEWEST_SLOTS = 5
 MAX_LETTERS = 8
-WAIT_DEFAULT = 5  # seconds a viewer waits after a find (so one fast typist can't take the whole board)
+WAIT_DEFAULT = 0  # seconds a viewer waits after a find. 0: every quick answer counts (a wait drops the words typed in it)
 LEVEL_S_DEFAULT = 180
 NEXT_S_DEFAULT = 12  # the pause between levels (the result shows)
 GOAL_SHARE = 0.6
@@ -65,15 +65,14 @@ queered queerer queerest queering raping rapists retarded slaved slavery sodomy 
 testes testicle urinate urinated urinates virgin virgins vomited vomiting vomits""".split())
 
 _LOCK = threading.Lock()
-_WORDS: tuple[frozenset[str], frozenset[str]] | None = None
+_WORDS: tuple[frozenset[str], frozenset[str], frozenset[str]] | None = None
 
 
-def words() -> tuple[frozenset[str], frozenset[str]]:
-    """(familiar words, all words): the familiar ones are the bloom words; any of all can be a row."""
+def _read_words() -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
     global _WORDS
     with _LOCK:
         if _WORDS is None:
-            easy, rest = set(), set()
+            easy, rest, more = set(), set(), set()
             try:
                 text = gzip.decompress(WORDS_FILE.read_bytes()).decode("ascii")
             except OSError:
@@ -82,15 +81,41 @@ def words() -> tuple[frozenset[str], frozenset[str]]:
             for line in text.split("\n"):
                 if line == "#":
                     into = rest
+                elif line == "+":
+                    into = more
                 elif line and line not in NEVER:
                     into.add(line)
-            _WORDS = (frozenset(easy), frozenset(easy | rest))
+            _WORDS = (frozenset(easy), frozenset(easy | rest), frozenset(easy | rest | more))
         return _WORDS
+
+
+def words() -> tuple[frozenset[str], frozenset[str]]:
+    """(familiar words, all words): the familiar ones are the bloom words; any of all can be a row."""
+    return _read_words()[:2]
+
+
+def accepted() -> frozenset[str]:
+    """Every word a guess can be: the rows' words and the rarer real ones (never a row: too hard to ask for, but a
+    viewer who knows one gets a bonus word for it)."""
+    return _read_words()[2]
 
 
 def letters_for(level: int) -> int:
     """How many petals a level has: 5 at first, up to 8."""
     return 5 if level <= 5 else 6 if level <= 15 else 7 if level <= 40 else 8
+
+
+# What a word is worth, by how hard it is to find: longer words give more than a Leaf a letter, and a word outside
+# the familiar ones (the rarer half of the list) gives a little more again. The bloom word gives double.
+LENGTH_LEAVES = {3: 3, 4: 4, 5: 6, 6: 8, 7: 11, 8: 14}
+RARE_LEAVES = 2
+
+
+def points(word: str, root: str = "") -> int:
+    """A word's Leaves by its difficulty (length, and whether it's a familiar word), doubled for the bloom word."""
+    easy, _every = words()
+    base = LENGTH_LEAVES.get(len(word), len(word)) + (0 if word in easy or not easy else RARE_LEAVES)
+    return base * (2 if root and len(word) == len(root) else 1)
 
 
 def is_boss(number: int) -> bool:
@@ -226,6 +251,50 @@ class Level:
         except (KeyError, TypeError, ValueError):
             return None
 
+    def hint_of(self, word: str, now: float) -> dict | None:
+        """The hint on a word while its lock holds (only that viewer can answer it), else None."""
+        hint = getattr(self, "hints", {}).get(word)
+        return hint if hint and word not in self.found and hint["until"] > now else None
+
+    def hint_for(self, key: str, now: float) -> str:
+        """The word locked to this viewer now ("" for none)."""
+        for word, hint in getattr(self, "hints", {}).items():
+            if hint["key"] == key and word not in self.found and hint["until"] > now:
+                return word
+        return ""
+
+    def hint_room(self, key: str, now: float) -> bool:
+        """Is there a hint to give this viewer: another letter of their word, or a word nobody holds?"""
+        mine = self.hint_for(key, now)
+        if mine:
+            return len(self.hints[mine]["shown"]) < len(mine) - 1
+        return any(w not in self.found and w != self.root and self.hint_of(w, now) is None for w in self.rows)
+
+    def give_hint(self, key: str, name: str, now: float, lock_s: float, rng: random.Random) -> dict | None:
+        """A hint: one more letter shows in a word, and the word is this viewer's alone for `lock_s`. Their own
+        locked word gets the next letter; otherwise a word nobody found or holds (never the bloom word). The hint
+        ({"word", "shown", "new"}) or None when there's nothing to give."""
+        if not hasattr(self, "hints"):
+            self.hints = {}
+        word = self.hint_for(key, now)
+        new = not word
+        if new:
+            free = [w for w in self.rows if w not in self.found and w != self.root and self.hint_of(w, now) is None]
+            if not free:
+                return None
+            word = rng.choice(free)
+            shown = list((self.hints.get(word) or {}).get("shown") or [])  # an old hint's letters stay showing
+        else:
+            shown = list(self.hints[word]["shown"])
+        left = [i for i in range(len(word)) if i not in shown]
+        if len(left) <= 1:
+            if not new:
+                return None
+        else:
+            shown.append(rng.choice(left))
+        self.hints[word] = {"key": key, "name": name, "shown": sorted(shown), "until": now + max(5.0, lock_s)}
+        return {"word": word, "shown": sorted(shown), "new": new}
+
     @property
     def hidden(self) -> int:
         """The next petal to open (index in letters), -1 once all are open."""
@@ -233,7 +302,7 @@ class Level:
 
     @staticmethod
     def leaves_of(word: str, root: str) -> int:
-        return len(word) * (2 if len(word) == len(root) else 1)
+        return points(word, root)
 
     def worth(self, word: str) -> int:
         """A row's Leaves on this level (the golden word gives triple), before any last-seconds double."""
@@ -315,6 +384,42 @@ def guess_of(text: str) -> str:
     return word
 
 
+HINT_COST_DEFAULT, HINT_LOCK_S_DEFAULT = 25, 30  # a hint for points: a letter shows in a word that's theirs this long
+DUEL_S_DEFAULT, DUEL_ASK_S, DUEL_LETTERS, DUEL_LEAST_WORDS = 60, 60, 6, 10  # a chat duel: time, time to accept
+DUEL_MOST_DEFAULT = 1000  # the most points one viewer can put up
+
+
+def spells(word: str, letters: str) -> bool:
+    """Can `word` be made from these letters (each used once)?"""
+    return bool(word) and not (Counter(word) - Counter(letters))
+
+
+def duel_letters(rng: random.Random, blocked: set[str] = frozenset()) -> tuple[str, str]:
+    """A jumble for a duel: (its word, the letters mixed). A familiar word with plenty of words inside it."""
+    easy, every = words()
+    roots = sorted(w for w in easy if len(w) == DUEL_LETTERS and w not in blocked)
+    if not roots:
+        return "", ""
+    for _try in range(12):
+        root = rng.choice(roots)
+        if sum(1 for w in every if len(w) <= DUEL_LETTERS and spells(w, root)) >= DUEL_LEAST_WORDS:
+            break
+    mixed = list(root)
+    for _try in range(8):
+        rng.shuffle(mixed)
+        if "".join(mixed) != root:
+            break
+    return root, "".join(mixed)
+
+
+def duel_word(word: str, letters: str, blocked: set[str] = frozenset()) -> bool:
+    """Does this guess count in a duel: a real word of 3 letters or more from the jumble?"""
+    return len(word) >= 3 and word in accepted() and word not in blocked and spells(word, letters)
+
+
+QUEUE_KEPT = 12  # the words one viewer typed while waiting after a find: each has its turn when the wait is over
+
+
 class Game:
     """One Word Bloom game: the level on now, between levels, or stopped. Changed on the window thread only."""
 
@@ -326,6 +431,7 @@ class Game:
         self.result: dict | None = None  # the last level's {"number", "stars", "passed", "found", "rows", "top"}
         self.next_at: float | None = None
         self.waits: dict[str, float] = {}
+        self.queued: dict[str, list[tuple[str, str, str]]] = {}  # who's waiting: their (word, name, place) to come
         self.lines: list[tuple[str, str]] = []  # the card's last few happenings: (kind, words)
         self.version = 0  # goes up with each change (the card is painted again only then)
         self.deck: dict | None = None  # the bloom words still to come (Book.deck: none repeat until all are used)
@@ -345,6 +451,8 @@ class Game:
             if self.level.ends is not None:
                 self.level.ends += passed
             self.waits = {k: at + passed for k, at in self.waits.items()}
+            for hint in getattr(self.level, "hints", {}).values():
+                hint["until"] += passed
         if self.next_at is not None:
             self.next_at += passed
 
@@ -375,6 +483,7 @@ class Game:
         if settings.get("golden_word", True):
             level.pick_golden(self.rng)
         self.level, self.state, self.next_at, self.waits = level, "playing", None, {}
+        self.queued = {}
         self.active_at, self.idle, self._ticked = now, False, now
         self.lines = []
         self.note("level", f"{'Boss level' if boss else 'Level'} {level.number}: {len(level.rows)} words to find")
@@ -391,6 +500,7 @@ class Game:
             level.ends = now + seconds * (BOSS_TIME if level.boss else 1)
         self.number = level.number
         self.level, self.state, self.next_at, self.waits = level, "playing", None, {}
+        self.queued = {}
         self.active_at, self.idle, self._ticked = now, False, now
         self.lines = []
         self.note("level", f"Level {level.number} carries on: {len(level.rows) - len(level.found)} words to find")
@@ -399,12 +509,14 @@ class Game:
 
     def stop(self) -> None:
         self.level, self.state, self.next_at, self.result = None, "stopped", None, None
+        self.queued = {}
         self.changed()
 
     def guess(self, word: str, key: str, name: str, platform: str, now: float,
               settings: dict[str, Any]) -> dict | None:
         """A viewer's guess: the find ({"word", "leaves", "name", "bloom", "opened", "golden", "rush"}) or None
-        (not a row, found already, or they're waiting)."""
+        (not a row, or found already). A viewer waiting after a find loses nothing: the word is kept and has its
+        turn when the wait is over (due())."""
         level = self.level
         if self.state != "playing" or level is None or not word:
             return None
@@ -413,9 +525,15 @@ class Game:
             self.idle = False
             self.changed()
         if self.waits.get(key, 0.0) > now:
+            kept = self.queued.setdefault(key, [])
+            if len(kept) < QUEUE_KEPT and all(word != w for w, _n, _p in kept):
+                kept.append((word, name, platform))
             return None
         if word not in level.rows:
             return self._off_board(word, key, name, platform, now, settings)
+        held = level.hint_of(word, now)
+        if held is not None and held["key"] != key:
+            return None  # a hint was bought for this word: for now it's that viewer's alone
         rush = bool(settings.get("rush", True)) and level.rush(now)
         leaves = level.worth(word) * (RUSH_TIMES if rush else 1)
         first = level.found.get(word)
@@ -451,12 +569,30 @@ class Game:
         return {"word": word, "leaves": leaves, "name": name, "bloom": bloom, "opened": opened,
                 "tie": first is not None, "golden": golden, "rush": rush, "streak": streak, "bonus": False}
 
+    def due(self, now: float, settings: dict[str, Any]) -> list[tuple[str, dict]]:
+        """The words viewers typed while waiting after a find, now that their wait is over: [(key, find)]. Each
+        viewer's words go in the order typed, and a find starts their next wait."""
+        out: list[tuple[str, dict]] = []
+        if self.state != "playing" or self.level is None:
+            self.queued = {}
+            return out
+        for key in list(self.queued):
+            kept = self.queued[key]
+            while kept and self.waits.get(key, 0.0) <= now:
+                word, name, platform = kept.pop(0)
+                found = self.guess(word, key, name, platform, now, settings)
+                if found:
+                    out.append((key, found))
+            if not kept:
+                del self.queued[key]
+        return out
+
     def _off_board(self, word: str, key: str, name: str, platform: str, now: float,
                    settings: dict[str, Any]) -> dict | None:
         """A guess with no row: a real word the letters spell is a bonus word (1 Leaf, once a level); a real word
         one letter off shakes the flower; anything else is nothing."""
         level = self.level
-        _easy, every = words()
+        every = accepted()
         if word not in every or word in level.blocked or len(word) > len(level.letters):
             return None
         short = sum((Counter(word) - Counter(level.letters)).values())

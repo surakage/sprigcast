@@ -73,7 +73,7 @@ def test_the_first_finder_takes_the_row_and_waits():
     level = game.level
     word = next(w for w in level.rows if w != level.root)
     found = game.guess(word, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
-    assert found["leaves"] == len(word) and level.found[word]["name"] == "Fern"
+    assert found["leaves"] == wb.points(word) and level.found[word]["name"] == "Fern"
     assert game.guess(word, "kick:2", "Ivy", "kick", 3.0, SETTINGS) is None  # taken already
     assert game.guess(word, "twitch:1", "Fern", "twitch", 1.2, SETTINGS) is None  # not twice
     other = next(w for w in level.rows if w not in level.found and w != level.root)
@@ -87,15 +87,15 @@ def test_a_tie_from_slower_chat_shares_the_find():
     word = game.level.rows[0]
     game.guess(word, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
     tie = game.guess(word, "youtube:2", "Moss", "youtube", 2.0, SETTINGS)  # YouTube's chat came a second later
-    assert tie["tie"] and tie["leaves"] == len(word)
-    assert game.level.found[word]["also"] == ["youtube:2"] and game.level.earned() == len(word)
-    assert game.level.scores["youtube:2"]["leaves"] == len(word)
+    assert tie["tie"] and tie["leaves"] == wb.points(word)
+    assert game.level.found[word]["also"] == ["youtube:2"] and game.level.earned() == wb.points(word)
+    assert game.level.scores["youtube:2"]["leaves"] == wb.points(word)
 
 
 def test_the_bloom_word_gives_double():
     game = _game()
     found = game.guess(game.level.root, "youtube:9", "Moss", "youtube", 1.0, SETTINGS)
-    assert found["bloom"] and found["leaves"] == 2 * len(game.level.root)
+    assert found["bloom"] and found["leaves"] == 2 * wb.points(game.level.root)
 
 
 def test_the_hidden_petal_opens_halfway():
@@ -427,9 +427,9 @@ def test_the_golden_word_gives_triple_and_counts_toward_the_goal():
     level = game.level
     assert level.golden in level.rows and len(level.golden) != len(level.root)
     plain = sum(wb.Level.leaves_of(w, level.root) for w in level.rows)
-    assert level.total() == plain + 2 * len(level.golden)
+    assert level.total() == plain + 2 * wb.points(level.golden)
     found = game.guess(level.golden, "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
-    assert found["golden"] and found["leaves"] == 3 * len(level.golden) and level.earned() == found["leaves"]
+    assert found["golden"] and found["leaves"] == 3 * wb.points(level.golden) and level.earned() == found["leaves"]
     off = wb.Game(random.Random(3))
     assert off.start(0.0, {**SETTINGS, "golden_word": False}, 1).golden == ""
 
@@ -438,12 +438,12 @@ def test_finds_in_the_last_seconds_give_double():
     game = wb.Game(random.Random(3))
     level = game.start(100.0, {**SETTINGS, "level_s": 120, "golden_word": False}, 1)
     a, b, c = level.rows[:3]
-    assert game.guess(a, "twitch:1", "Fern", "twitch", 199.0, SETTINGS)["leaves"] == len(a)
+    assert game.guess(a, "twitch:1", "Fern", "twitch", 199.0, SETTINGS)["leaves"] == wb.points(a)
     found = game.guess(b, "twitch:2", "Moss", "twitch", 201.0, SETTINGS)
-    assert found["rush"] and found["leaves"] == 2 * len(b)
+    assert found["rush"] and found["leaves"] == 2 * wb.points(b)
     tie = game.guess(b, "kick:3", "Bud", "kick", 201.5, SETTINGS)
     assert tie["leaves"] == found["leaves"]
-    assert game.guess(c, "kick:4", "Ivy", "kick", 205.0, {**SETTINGS, "rush": False})["leaves"] == len(c)
+    assert game.guess(c, "kick:4", "Ivy", "kick", 205.0, {**SETTINGS, "rush": False})["leaves"] == wb.points(c)
     short = wb.Game(random.Random(3))
     quick = short.start(0.0, {**SETTINGS, "level_s": 30}, 1)
     assert not quick.rush(15.0)  # a level this short has no last-seconds double
@@ -493,8 +493,8 @@ def test_the_third_find_in_a_level_puts_a_viewer_on_a_roll():
     finds = [game.guess(w, "twitch:1", "Fern", "twitch", 1.0 + i, quick) for i, w in enumerate(level.rows[:4])]
     assert [f["streak"] for f in finds] == [0, 0, wb.STREAK_BONUS, 0]
     row = level.scores["twitch:1"]
-    assert row["roll"] and row["leaves"] == sum(len(w) for w in level.rows[:4]) + wb.STREAK_BONUS
-    assert level.earned() == sum(len(w) for w in level.rows[:4])  # the goal counts the words only
+    assert row["roll"] and row["leaves"] == sum(wb.points(w) for w in level.rows[:4]) + wb.STREAK_BONUS
+    assert level.earned() == sum(wb.points(w) for w in level.rows[:4])  # the goal counts the words only
 
 
 def test_every_tenth_level_is_a_boss_level_and_stars_never_skip_it():
@@ -811,3 +811,259 @@ def test_the_pass_bonus_is_given_as_leaves(plugin):
         plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 1.0 + i, settings)
     plugin.tick(settings, 60.0)
     assert plugin.given[-1] == ("twitch:1", 2 * len(level.rows)) and "+2 Leaves for each word" in plugin.said[-1]
+
+
+def test_a_word_gives_leaves_by_how_hard_it_is():
+    easy, every = wb.words()
+    common = next(w for w in sorted(easy) if len(w) == 4)
+    rare = next(w for w in sorted(every - easy) if len(w) == 4)
+    assert wb.points(common) == 4 and wb.points(rare) == 4 + wb.RARE_LEAVES
+    lengths = [wb.points(next(w for w in sorted(easy) if len(w) == n)) for n in range(3, 9)]
+    assert lengths == [3, 4, 6, 8, 11, 14] and lengths == sorted(lengths)
+    root = next(w for w in sorted(easy) if len(w) == 6)
+    assert wb.points(root, root) == 16 and wb.Level.leaves_of(root, root) == 16
+
+
+def test_chat_hears_who_found_each_word_and_what_it_gave(plugin, monkeypatch):
+    settings = {**plugin.WordBloomSource.defaults, "golden_word": False}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    a, b = [w for w in level.rows if w != level.root][:2]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line(a, at=2.0), _line(b, "kick", "Ivy", "2", at=2.5),
+                                                  _line("not a guess at all", "kick", "Ivy", "2", at=2.6)])
+    plugin.said.clear()
+    plugin.read_chat(settings, 3.0)
+    assert plugin.said == [f"✓ Fern found {a.upper()} +{wb.points(a)} · Ivy found {b.upper()} +{wb.points(b)}"]
+    assert plugin.given == [("twitch:1", wb.points(a)), ("kick:2", wb.points(b))]
+    shown = dict((row[0], row[6]) for row in plugin.view(3.0)["rows"])
+    assert shown[level.root] == wb.points(level.root, level.root)  # each empty row shows what it's worth
+    quiet = {**settings, "say_finds": False}
+    c = next(w for w in level.rows if w not in (a, b, level.root))
+    feed.version, feed.snapshot = 3, lambda: (3, [_line(c, "youtube", "Moss", "3", at=10.0)])
+    plugin.said.clear()
+    plugin.read_chat(quiet, 10.0)
+    assert not plugin.said and c in level.found
+
+
+def test_quick_answers_all_count_and_a_wait_keeps_them_in_line():
+    game = wb.Game(random.Random(4))
+    level = game.start(0.0, {**SETTINGS, "find_wait_s": 0}, 30)
+    words = [w for w in level.rows if w != level.root][:4]
+    quick = {**SETTINGS, "find_wait_s": 0}
+    assert all(game.guess(w, "twitch:1", "Fern", "twitch", 1.0, quick) for w in words)  # no wait: every one counts
+    game = wb.Game(random.Random(4))
+    level = game.start(0.0, SETTINGS, 30)
+    words = [w for w in level.rows if w != level.root][:3]
+    assert game.guess(words[0], "twitch:1", "Fern", "twitch", 1.0, SETTINGS)
+    assert game.guess(words[1], "twitch:1", "Fern", "twitch", 1.2, SETTINGS) is None  # waiting: kept, not lost
+    assert game.guess(words[2], "twitch:1", "Fern", "twitch", 1.4, SETTINGS) is None
+    assert game.due(3.0, SETTINGS) == []
+    assert [f["word"] for _k, f in game.due(6.1, SETTINGS)] == [words[1]]  # one after each wait, in the order typed
+    assert game.guess(words[2], "kick:2", "Ivy", "kick", 7.0, SETTINGS)  # someone else got there first
+    assert game.due(12.0, SETTINGS) == [] and not game.queued
+    assert level.scores["twitch:1"]["words"] == 2
+    assert wb.WAIT_DEFAULT == 0
+
+
+def test_answers_that_arrive_in_the_same_instant_are_all_read(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    words = [w for w in level.rows if w != level.root][:3]
+    lines = [_line("hello", at=1.0)]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, list(lines)))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    lines.append(_line(words[0], at=2.0))
+    feed.version = 2
+    plugin.read_chat(settings, 2.0)
+    lines.extend([_line(words[1], at=2.0), _line(words[2], at=2.0)])  # the same instant as the one read already
+    feed.version = 3
+    plugin.read_chat(settings, 3.0)
+    assert len(level.found) == 3 and len(plugin.given) == 3
+    assert sum(text.startswith("✓") for text in plugin.said) == 2
+
+
+def test_when_time_runs_out_the_missed_words_fill_in_before_the_result(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "next_s": 12}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    word = [w for w in level.rows if w != level.root][0]
+    assert plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 1.0, settings)
+    assert not any(row[7] for row in plugin.view(2.0)["rows"])  # nothing is given away while the level is on
+    plugin.GAME.end_level(100.0, settings)
+    first = plugin.view(100.1)
+    assert first["reveal"] >= 1 and 1 <= sum(row[7] for row in first["rows"]) <= len(level.rows) - 1
+    shown = plugin.view(102.0)
+    assert sum(row[7] for row in shown["rows"]) == len(level.rows) - 1 and shown["reveal"] is not None
+    assert not [row for row in shown["rows"] if row[0] == word][0][7]  # the found word stays a find
+    later = plugin.view(100.0 + plugin.REVEAL_S + 0.1)
+    assert "reveal" not in later and later["result"]["burst"] is not None or later["result"]["stars"] == 0
+    assert sum(row[7] for row in later["rows"]) == len(level.rows) - 1  # still there behind the result
+    plugin.paint(first, settings, 0.5), plugin.paint(later, settings, 0.5)
+
+
+def test_every_row_can_be_spelled_from_the_letters_on_the_petals():
+    game = wb.Game(random.Random(11))
+    for number in [*range(1, 61)] * 5:
+        level = game.start(0.0, SETTINGS, number)
+        have = Counter(level.letters)
+        assert level.root in level.rows and len(set(level.rows)) == len(level.rows)
+        assert not [w for w in level.rows if Counter(w) - have], (number, level.letters, level.rows)
+
+
+def test_rarer_real_words_count_as_bonus_words_but_are_never_asked_for():
+    easy, every = wb.words()
+    more = wb.accepted()
+    assert every < more and "tine" in more and "tine" not in every and not (wb.NEVER & more)
+    game = wb.Game(random.Random(4))
+    quick = {**SETTINGS, "find_wait_s": 0}
+    for number in range(1, 400):
+        level = game.start(0.0, quick, 20)
+        assert all(w in every for w in level.rows)
+        have = Counter(level.letters)
+        rare = [w for w in more - every if len(w) <= len(level.letters) and not (Counter(w) - have) and w not in level.blocked]
+        if rare:
+            found = game.guess(rare[0], "twitch:1", "Fern", "twitch", 1.0, quick)
+            assert found and found["bonus"] and found["leaves"] == wb.BONUS_LEAVES
+            return
+    raise AssertionError("no level had a rarer word to try")
+
+
+def test_a_hint_for_points_shows_a_letter_and_locks_the_word_to_the_buyer(plugin, monkeypatch):
+    settings = {**plugin.WordBloomSource.defaults, "hint_cost": 25}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    purse = {"twitch:1": 60}
+
+    def spend(key, cost):
+        if purse.get(key, 0) < cost:
+            return False
+        purse[key] = purse.get(key, 0) - cost
+        return True
+
+    monkeypatch.setattr(plugin, "_spend", spend)
+    assert plugin.command("!bloom hint", "Ivy", "kick:2", "kick", False, settings, 1.0) == "hint"
+    assert "costs 25 points" in plugin.said[-1] and not getattr(level, "hints", {})  # no points: nothing happens
+    plugin.command("!bloom hint", "Fern", "twitch:1", "twitch", False, settings, 2.0)
+    (word, hint), = level.hints.items()
+    assert purse["twitch:1"] == 35 and word != level.root and len(hint["shown"]) == 1 \
+        and "locked to Fern. Fern, you have 30 seconds" in plugin.said[-1]
+    row = [r for r in plugin.view(3.0)["rows"] if r[0] == word][0]
+    assert row[8] == (tuple(hint["shown"]), "Fern")
+    plugin.paint(plugin.view(3.0), settings, 0.5)
+    assert plugin.GAME.guess(word, "kick:2", "Ivy", "kick", 4.0, settings) is None and word not in level.found
+    plugin.command("!bloom tip", "Fern", "twitch:1", "twitch", False, settings, 5.0)  # another letter, same word
+    assert purse["twitch:1"] == 10 and len(level.hints) == 1 and len(level.hints[word]["shown"]) == 2
+    plugin.command("!bloom hint", "Fern", "twitch:1", "twitch", False, settings, 6.0)
+    assert purse["twitch:1"] == 10 and ("costs 25" in plugin.said[-1] or "no hint to give" in plugin.said[-1])
+    assert [r for r in plugin.view(60.0)["rows"] if r[0] == word][0][8][1] == ""  # the lock ran out: letters stay
+    assert plugin.GAME.guess(word, "kick:2", "Ivy", "kick", 60.0, settings)  # now anyone can
+    game = wb.Game(random.Random(2))
+    level = game.start(0.0, SETTINGS, 3)
+    hint = level.give_hint("twitch:1", "Fern", 1.0, 45, game.rng)
+    assert game.guess(hint["word"], "twitch:1", "Fern", "twitch", 2.0, SETTINGS)  # the buyer answers it
+    assert level.hint_for("twitch:1", 3.0) == ""
+
+
+def test_a_word_duel_in_chat_pays_the_pot_and_keeps_both_out_of_the_level(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    purse = {"twitch:1": 100, "twitch:2": 100}
+
+    def spend(key, cost):
+        if purse.get(key, 0) < cost:
+            return False
+        purse[key] -= cost
+        return True
+
+    monkeypatch.setattr(plugin, "_spend", spend)
+    monkeypatch.setattr(plugin, "_points", lambda key: purse.get(key, 0))
+    monkeypatch.setattr(plugin, "_give_points", lambda key, amount, name: purse.__setitem__(key, purse[key] + amount))
+    plugin.command("!bloom duel @Ivy 500", "Fern", "twitch:1", "twitch", False, settings, 1.0)
+    assert plugin._STATE.get("duel") is None and "don't have 500" in plugin.said[-1]
+    plugin.command("!bloom duel @Ivy 40", "Fern", "twitch:1", "twitch", False, settings, 2.0)
+    assert plugin._STATE["duel"]["stage"] == "asked" and "challenges you" in plugin.said[-1] and purse["twitch:1"] == 100
+    plugin.command("!bloom accept", "Moss", "twitch:3", "twitch", False, settings, 3.0)  # not the one asked
+    assert plugin._STATE["duel"]["stage"] == "asked"
+    plugin.command("!bloom accept", "Ivy", "twitch:2", "twitch", False, settings, 4.0)
+    duel = plugin._STATE["duel"]
+    assert duel["stage"] == "on" and purse == {"twitch:1": 60, "twitch:2": 60} and "for 80 points" in plugin.said[-1]
+    assert sorted(duel["letters"]) == sorted(duel["root"]) and duel["letters"] != duel["root"]
+    inside = sorted(w for w in wb.words()[1] if wb.duel_word(w, duel["letters"]))
+    assert len(inside) >= 3
+    row = [w for w in level.rows if w != level.root][0]
+    lines = [_line("hello", at=1.0)]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, list(lines)))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 5.0)
+    lines.extend([_line(inside[0], user="Fern", uid="1", at=6.0), _line(inside[0], user="Ivy", uid="2", at=6.1),
+                  _line(inside[1], user="Fern", uid="1", at=6.2), _line(inside[2], user="Ivy", uid="2", at=6.3),
+                  _line("zzzz", user="Ivy", uid="2", at=6.4), _line(row, user="Fern", uid="1", at=6.5)])
+    feed.version = 2
+    plugin.read_chat(settings, 7.0)
+    extra = int(wb.duel_word(row, duel["letters"]) and row not in inside[:3])
+    assert len(duel["a"]["words"]) == 2 + extra and duel["b"]["words"] == [inside[2]]
+    assert row not in level.found  # a duelist's words never reach the level
+    plugin.tick(settings, 30.0)
+    assert plugin._STATE["duel"] is not None
+    plugin.tick(settings, 65.0)
+    assert plugin._STATE["duel"] is None and purse == {"twitch:1": 140, "twitch:2": 60}
+    assert f"Fern beats Ivy {2 + extra} words to 1 and takes 80 points" in plugin.said[-1]
+    plugin.command("!bloom duel @Ivy 10", "Fern", "twitch:1", "twitch", False, settings, 70.0)
+    plugin.tick(settings, 70.0 + wb.DUEL_ASK_S + 1)  # nobody answered
+    assert plugin._STATE["duel"] is None and purse["twitch:1"] == 140 and "is off" in plugin.said[-1]
+    plugin.command("!bloom duel @Ivy 10", "Fern", "twitch:1", "twitch", False, settings, 200.0)
+    plugin.command("!bloom accept", "ivy", "twitch:2", "twitch", False, settings, 201.0)
+    plugin.tick(settings, 300.0)  # no words either side: a tie, the points go back
+    assert purse == {"twitch:1": 140, "twitch:2": 60} and "a tie" in plugin.said[-1]
+
+
+def test_a_word_duel_works_with_no_level_on(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    monkeypatch.setattr(plugin, "output_since", lambda what: None)  # not live: the game itself waits
+    purse = {"twitch:1": 50, "twitch:2": 50}
+    monkeypatch.setattr(plugin, "_spend", lambda key, cost: purse.get(key, 0) >= cost and not purse.__setitem__(key, purse[key] - cost))
+    monkeypatch.setattr(plugin, "_points", lambda key: purse.get(key, 0))
+    monkeypatch.setattr(plugin, "_give_points", lambda key, amount, name: purse.__setitem__(key, purse[key] + amount))
+    lines = [_line("hello", at=1.0)]
+    feed = SimpleNamespace(version=1, snapshot=lambda: (feed.version, list(lines)))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.tick(settings, 1.0)
+    assert plugin.GAME.state == "stopped"
+    lines.append(_line("!bloom duel @Ivy 20", user="Fern", uid="1", at=2.0))
+    feed.version = 2
+    plugin.tick(settings, 2.0)
+    lines.append(_line("!bloom accept", user="Ivy", uid="2", at=3.0))
+    feed.version = 3
+    plugin.tick(settings, 3.0)
+    duel = plugin._STATE["duel"]
+    assert duel["stage"] == "on" and plugin.GAME.state == "stopped"
+    word = sorted(w for w in wb.words()[1] if wb.duel_word(w, duel["letters"]))[0]
+    lines.append(_line(word, user="Ivy", uid="2", at=4.0))
+    feed.version = 4
+    plugin.tick(settings, 4.0)
+    plugin.tick(settings, 70.0)
+    assert purse == {"twitch:1": 30, "twitch:2": 70} and plugin.GAME.state == "stopped"
+
+
+def test_the_logbook_has_a_line_for_each_level_start_and_end_without_names(plugin, caplog):
+    import logging
+
+    settings = dict(plugin.WordBloomSource.defaults)
+    with caplog.at_level(logging.INFO):
+        plugin.tick(settings, 0.0)
+        level = plugin.GAME.level
+        word = [w for w in level.rows if w != level.root][0]
+        plugin.GAME.guess(word, "youtube:9", "Fernbeetle", "youtube", 1.0, settings)
+        plugin.GAME.guess(level.rows[-1] if level.rows[-1] not in (word, level.root) else level.rows[1], "youtube:9",
+                          "Fernbeetle", "youtube", 2.0, settings)
+        plugin._finish(plugin.GAME.end_level(50.0, settings), settings, 50.0)
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("word bloom: level")]
+    assert "starts" in said[0] and f"{len(level.rows)} words" in said[0]
+    assert "over after 50 s" in said[-1] and "players youtube 1" in said[-1] and "most words by one player 2" in said[-1]
+    assert not any("Fernbeetle" in line or word in line for line in said)

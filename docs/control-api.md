@@ -162,6 +162,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `phone.link` | phone.cameras says code, fingerprint, pcId and streamCaps; the event group "phone" (asked for by name) brings phone.keyframe and phone.health; the PC answers mDNS as `_sprigcast._tcp` on the home network |
 | `phone.usb` | phone.cameras says `usb` (true while a phone plugged in by cable reaches this PC through `adb reverse` of the page's and the API's ports; only while adb already runs on the PC); the app can then use 127.0.0.1; the event phone.usb {usb, model} (group "phone") says when a phone links or unlinks |
 | `phone.tally` | phone.cameras `onAir`; the event `phone.tally` {code, onAir} (group "phone") when a Phone leaf goes on or off air while live or recording |
+| `phone.away` | phone.away {code, on}: Camera From Anywhere through the guest link (home network only); phone.cameras `away` {on, room, state}; the event `phone.away` (group "phone") when its state changes |
 | `phone.thumb` | phone.thumb: a small JPEG of a Phone leaf for the companion app's leaf cards |
 | `stream.marker` | stream.marker: a Twitch stream marker and/or a recording chapter, answering where it went |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
@@ -220,7 +221,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 | `custom` | `custom` (data), sent by another app with `app.broadcast` |
 | `plugin` | `plugins.changed` (plugins, added, removed: plugin ids) when a plugin is added or removed, and events sent by added plugins (`<plugin>.<what>`, see below) |
 | `alert` | Your Twitch channel's events, while a plugin that reacts to them is added and Twitch is connected: `alert.follow`, `alert.sub`, `alert.resub`, `alert.gift`, `alert.cheer`, `alert.raid`, `alert.redeem`, `alert.online`, `alert.offline` (kind, platform, user, userId, amount: bits, raid viewers, subs given, months or points, text, reward, rewardId, tier: 1, 2, 3 or prime, test, id). `events.test` {kind} sends a made-up one to try your alerts. Follows, subs and bits need Twitch connected again once after updating |
-| `chat` | Chat lines from Twitch, YouTube and Kick as the Chat panel reads them, only when asked for by name: `chat.received` (platform, id, user, userId, text, color, badges, action, notice, kind, amountText, time), `chat.deleted` (platform, id), `chat.cleared` (platform, userId: a whole user's lines, or all of them when empty), `chat.status` (places: each chat connected, connecting, failed or off), `chat.pinned` (platform, id, until), `chat.unpinned` (platform, id). `chat.received` also has `parts` (the words in order: `{text}` or an emote picture `{emote, url, w, h}`), `badgeInfo` (`{id, title, url}` per badge) and `first` (their first line in the channel). `chat.recent` answers the last 50. Chat is read for apps only while one asks for it |
+| `chat` | Chat lines from Twitch, YouTube and Kick as the Chat panel reads them, only when asked for by name: `chat.received` (platform, id, user, userId, text, color, badges, action, notice, kind, amountText, time), `chat.deleted` (platform, id), `chat.cleared` (platform, userId: a whole user's lines, or all of them when empty), `chat.status` (places: each chat connected, connecting, failed or off), `chat.pinned` (platform, id, until), `chat.unpinned` (platform, id). `chat.received` also has `parts` (the words in order: `{text}` or an emote picture `{emote, url, w, h}`), `badgeInfo` (`{id, title, url}` per badge) `first` (their first line in the channel) and `room` (YouTube: the live video it was written in; a channel live twice, horizontal and vertical, has a chat for each and both are read). `chat.recent` answers the last 50. Chat is read for apps only while one asks for it |
 | `meters` | `meters` (levels per sound: peakDb, rmsDb), about 15 a second, only when asked for by name |
 
 **Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
@@ -404,9 +405,10 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `media.play` | Play (from the start if it ended or was stopped). | `media`: name or id |
 | `media.previous` | A playlist's file before, or this one from the start when it's a few seconds in. | `media`: name or id |
 | `media.restart` | Play from the start. | `media`: name or id |
+| `media.set` | Change how a sound file plays, as its settings window in Sound does: only the fields sent change. Answers as `media.status`; a video is `bad_request`, and so is `crossfade` or `loopList` on a file with no playlist. | `media`: name or id, `plays` (optional): `bloom` (while a bloom it's in is on air), `hand` (Play or its key) or `open` (from when SprigCast opens), `backOnAir` (optional): `restart` or `resume`, `fadeIn` / `fadeOut` (optional): seconds, 0 to 10, `crossfade` (optional): a playlist's crossfade, 0 to 12 seconds (0 off), `loopList` (optional): true or false |
 | `media.seek` | Jump to a time. | `media`: name or id, `seconds` (optional): time from the start, `change` (optional): seconds to move (negative: back) |
 | `media.shuffle` | Play a playlist in a mixed order or as listed (no on: toggle). | `media`: name or id, `on` (optional): true or false |
-| `media.status` | What a video or sound file is doing, where it is and how long it is. | `media`: name or id |
+| `media.status` | What a video or sound file is doing, where it is and how long it is. A playlist adds `playlist`, `shuffle`, `loopList`, `crossfade` (seconds) and, once loaded, `track` and `tracks`; a sound file adds `plays`, `backOnAir`, `fadeIn` and `fadeOut`. | `media`: name or id |
 | `media.stop` | Stop and show nothing (play starts from the beginning). | `media`: name or id |
 | `media.toggle` | Pause if playing, else play. | `media`: name or id |
 
@@ -530,6 +532,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `phone.cameras` | The garden's Phone Camera and Phone Screen leaves: `cameras` [{source, sourceId, name, kind (`camera` or `screen`), url, live, state, paired, code, fingerprint, battery, onAir, bloom}], plus `pcId`, `usb` and `streamCaps`. `battery` is what the app last said ({pct, charging}) or null. `bloom` is the bloom it shows in: the one on air, else the first holding it (left out when none). `url` is the phone's page (https on the home network, empty without one). | |
 | `phone.thumb` | A small picture of a Phone leaf as SprigCast shows it now, for the companion app's leaf cards: `jpeg` (base64), `width`, `height`. Ask while the card is on screen, at most every 10 s. | `code` (the leaf's pairing code), `maxSide` (optional, 32-480, default 160) |
 | `phone.cameraKey` | A new phone key for one Phone Camera leaf, as typing its pairing code gives, so an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. Answers `url` and `key` (send as `X-Key`). The leaf's Forget phones still cuts it off. | `source` (name or id of a Phone Camera leaf) |
+| `phone.away` | Camera From Anywhere for one Phone Camera leaf: when the phone is away from home it sends its camera through the guest link (no TURN relay, so a network that blocks direct calls can't connect). Answered only on this PC and the home network. `on` true answers `secret` (32 bytes, base64url, no padding; the same one while the switch stays on) and `room`; both sides make the room's names from the secret: room = first 16 letters of b64u(HMAC-SHA256(secret, "room")), host key = b64u(HMAC(secret, "host")), pass = b64u(HMAC(secret, "pass")). SprigCast keeps the room and one watch socket while it's on; the phone joins as the guest with its pass, and the same leaf shows the call until it ends or the phone is home. `on` false forgets the secret and ends the room. phone.cameras gives `away` {on, room, state}; event `phone.away` says when the state changes (off, connecting, watching, in use, no internet, taken over, pair again). | `code` (the leaf's pairing code), `on` (true or false) |
 | `phone.update` | The companion app says how its phone is doing, when it changes (at most every 30 s). The Phone Camera window shows "Battery 54%, charging"; phone.cameras carries it; under 15% is noted once in the log. `paused` true (the app's Privacy Pause) shows the leaf's Stand By card until `paused` false; send it with each update. | `code` (the leaf's pairing code), `battery` ({pct 0-100, charging true or false}), `paused?` |
 
 ### chat
@@ -537,7 +540,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | Action | What it does | Fields |
 | --- | --- | --- |
 | `chat.recent` | The last chat lines (up to 50, oldest first) as `lines`, and `reading`: how each chat's reading is going. Lines are kept only while an app asks for chat (`events: ["chat"]`). | `count` (optional: 1 to 50, the default 50) |
-| `chat.send` | Say something in chat. It goes out on a helper thread; `sent` lists where it's going. | `text`, `platform` (optional: `twitch`, `youtube`, `kick` or `all`, the default), `as` (optional: `me`, the default, or `bot` for the Chat bot account where one is signed in) |
+| `chat.send` | Say something in chat. It goes out on a helper thread; `sent` lists where it's going. | `text`, `platform` (optional: `twitch`, `youtube`, `kick` or `all`, the default), `as` (optional: `me`, the default, or `bot` for the Chat bot account where one is signed in), `room` (optional, YouTube: one live stream's chat, a `chat.received` line's `room`; without it the line goes to each live stream) |
 | `chat.status` | How reading each chat is going: `places` has `{platform, state, why}` for Twitch, YouTube and Kick, state `connected`, `connecting`, `failed` (why says what) or `off` (why `no channel named (Chat panel, Names)` when chat is read but that place has no channel). The `chat.status` event says when it changes. | none |
 | `chat.checkNow` | You went live from somewhere else (a phone): chats still waiting for a stream to start look again now. Ask again 15 to 45 s later too. Answers `checking`: the chats being read. | none |
 | `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
@@ -548,7 +551,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `automod.test` | Which rules a line would break, nothing done to anyone: `rules` (keys) and `words` (as the tab shows them). | `text` |
 | `automod.bans` | Auto Mod's ban log (the tab's Recent Bans, kept across restarts), newest first: `id`, `when` (seconds since 1970), `platform`, `user`, `rule`, `text`, `places`, `undone`. | none |
 | `automod.unban` | Undo one of those bans everywhere it was made, as Recent Bans' Undo. A connected app gets `undone` once every place answered (`failed` if one didn't); a web link or step gets `queued`. | `ban`: its id from `automod.bans` |
-| `chatbot.list` | The Chat Bot for the phone's Bot tab: `commands` (`name` with `!`, `about` (the reply, short), `level` `everyone`, `subs` or `mods` (VIP-only shows as `subs`), `alsoDoes` (what else it does, in words), `on`, `places` (where it's said: `twitch`, `youtube`, `kick`, `tiktok`), `group`, `asks`: `user` when the reply names someone, `words` when it uses what's typed after it), `timers` (`id`, `name`, `everyMin`, `on`, `places`; commands and timers also carry `refused` `{place: why}` when a place turned their last line down), `timersPaused` and `automod` (`on`). The `chatbot.changed` event (group `chat`) says when it changed: `timersPaused`, `automod`, or neither when commands were added, removed or renamed. | none |
+| `chatbot.list` | The Chat Bot for the phone's Bot tab: `commands` (`name` with `!`, `about` (the reply, short), `level` `everyone`, `subs` or `mods` (VIP-only shows as `subs`), `alsoDoes` (what else it does, in words), `on`, `places` (where it's said: `twitch`, `youtube`, `kick`, `tiktok`), `group`, `asks`: `user` when the reply names someone, `words` when it uses what's typed after it), `timers` (`id`, `name`, `everyMin`, `on`, `places`; commands and timers also carry `refused` `{place: why}` when a place turned their last line down), `timersPaused`, `youtubeLines` (today's bot lines on YouTube, whose chat costs quota: `day`, `sent`, `games`, `limit`, `gameLimit`, `quotaGone`) and `automod` (`on`). On YouTube a reply goes to the live stream's chat its line came from; timed messages go to each live stream, each counted. The `chatbot.changed` event (group `chat`) says when it changed: `timersPaused`, `automod`, or neither when commands were added, removed or renamed. | none |
 | `chatbot.run` | Run a command as you: Mod level, no cooldown, on each place it's on (its Also Does once). Answers `sent`, and `why` when it couldn't. | `command` (with or without `!`), `args` (optional: the words after it) |
 | `chatbot.timers` | Pause or resume every timed message. Answers `paused` and sends `chatbot.changed`. | `paused` |
 | `chatbot.unfollows` | Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your whole follower list every 30 minutes while tracking is on (off at first). Answers `on`, `login`, `checked`, `followers`, `problem` and `unfollows` (`{id, name, left, back}` newest first). | `track` (optional): true / false; `checkNow` (optional): true to look again now; `forget` (optional): a viewer id, or `all` |
@@ -564,7 +567,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chat.pin` | Pin a chat line on stream with the Pinned message plugin (`plugin_missing` without it). Answers and sends `chat.pinned` with `until`. | `platform`, `id`, `seconds` (optional: 1 to 3600; without it the line stays until `chat.unpin`) |
 | `chat.unpin` | Take the pinned line down; sends `chat.unpinned`. | none |
 | `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Accounts; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
-| `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `videoCategoryId` (optional, YouTube) |
+| `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `latency` (optional, YouTube: `normal`, `low`, `ultraLow`; before the stream starts), `videoCategoryId` (optional, YouTube) |
 | `details.categories` | Twitch or Kick categories matching what was typed (2 letters or more): `categories` `[{id, name}]`, at most 12. | `platform` (`twitch` or `kick`), `query` |
 
 ### reward
@@ -640,20 +643,46 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `break.later` | Break & End Guard | Put the next break off. | `minutes` (optional, default 30) |
 | `end.later` | Break & End Guard | Move the stream limit later. | `minutes` (optional, default 60) |
 | `end.in` | Break & End Guard | The stream limit this many minutes from now, sooner or later (0.5 is 30 seconds); `not_allowed` while no limit runs. | `minutes` (optional, default 15) |
-| `break.get` | Break & End Guard | `{"onBreak", "breakLeft", "nextBreakIn", "endIn"}` (seconds or null). | |
+| `break.get` | Break & End Guard | `{"onBreak", "breakLeft", "nextBreakIn", "endIn", "ending"}` (seconds or null; `ending`: the step of the end running now, `ad`, `wait`, `raid` or `offline`, else null). | |
+| `end.stop` | Break & End Guard | Stop the ending (ad, raid, offline): stay live. | |
 | `adbreak.get` | Ad break countdown | `{"nextAdIn", "adLeft", "duration"}` (seconds or null). | |
 | `clips.next` | Random clip player | Skip to the next clip. | |
 | `clips.get` | Random clip player | `{"title", "by", "problem"}` of the clip playing. | |
 | `wordcount.get` | Chat word counter | `{"count", "word"}`. | |
 | `wordcount.add` | Chat word counter | More (or fewer, negative). | `amount` (optional, default 1) |
 | `wordcount.reset` | Chat word counter | Back to 0. | |
-| `wordbloom.get` | Word Bloom | `{"state", "level", "letters", "found", "words", "goal", "earned", "secondsLeft", "month", "best"}` (the level's parts only while one plays). | |
+| `wordbloom.get` | Word Bloom | `{"state", "level", "letters", "found", "words", "goal", "earned", "secondsLeft", "month", "best"}` (the level's parts only while one plays). `state`: `playing`, `between`, `waiting`, `stopped`, `paused`, `over` (a level wasn't passed: game over) or `ended` (ended by hand: waits for `wordbloom.start`). | |
+| `wordbloom.start` | Word Bloom | Start a game (a new one from level 1 after one ended; a paused one carries on). | |
+| `wordbloom.end` | Word Bloom | End the game now (its finds count); nothing starts until `wordbloom.start`. | |
 | `wordbloom.next` | Word Bloom | End this level now (its finds count) and start the next. | |
 | `wordbloom.restart` | Word Bloom | This level again with new letters. | |
 | `wordbloom.startOver` | Word Bloom | Start over at level 1. | |
 | `wordbloom.shuffle` | Word Bloom | Shuffle the petals. | |
 | `wordbloom.pause` | Word Bloom | Pause the game (the card waits). | |
 | `wordbloom.resume` | Word Bloom | Carry on after a pause. | |
+| `emotes.burst` | Emote wall | Send a shower of one emote across the Emote wall. | `emote` (an https picture link), `count` (optional, default 40) |
+| `emotes.clear` | Emote wall | Take every emote off the Emote wall. | |
+| `firstfive.resetMonth` | First Five | Start this month's First Five scores again (no winner is said). | |
+| `goal.get` | Goal tracker | Every goal's name, count and target. | |
+| `goal.add` | Goal tracker | Add to a goal (below 0 takes off). | `goal` (1, 2 or 3), `amount` (optional, default 1) |
+| `goal.set` | Goal tracker | Set a goal's count and/or target. | `goal` (1, 2 or 3), `count`, `target` (both optional) |
+| `hang.start` | Hang | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
+| `hang.stop` | Hang | Flip it back. | `sprig` or `source`, `in` (optional) |
+| `hang.toggle` | Hang | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |
+| `move.play` | Move | Move something in a bloom the way its Move filter says (or back where it was). | `source` or `sprig`, `in`, `back` (all optional) |
+| `move.toggle` | Move | Move it there if it's home, or back home if it's there. Answers `at`: `moved` or `home`. | `source` or `sprig`, `in` (optional) |
+| `move.value` | Move | Slide a setting the way its Move value filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
+| `move.camera` | Move | Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back). | `source` or `sprig`, `in`, `back` (all optional) |
+| `pngtuber.outfit` | PNGtuber | Put on one of the PNGtuber's saved outfits. | `outfit`, `source` (optional; default all of them) |
+| `pngtuber.outfits` | PNGtuber | The saved outfits and the one it's wearing. | `source` (optional) |
+| `pngtuber.react` | PNGtuber | A quick reaction, for a follow, a sub or a raid. | `reaction` (`hop`, `sparkle` or `shake`), `source` (optional) |
+| `queue.list` | Built in (reward queues) | Every queue: blocking, paused, what's on screen, how many wait. | |
+| `queue.pause` | Built in (reward queues) | Pause a queue (none given: every queue): its redemptions wait. | `queue` (its name) |
+| `queue.resume` | Built in (reward queues) | Resume a queue (none given: every queue). | `queue` (its name) |
+| `replay.save` | Instant replay | Save This Replay: the replay that just played (or the last seconds) as a file in the recordings folder's Clips. Answers with the file names; `replay.saved` says when each is written. | `source` (optional; default all) |
+| `replay.status` | Instant replay | Each Instant replay: on air, seconds ready, playing, and chat's cooldown left. | `source` (optional) |
+| `walkers.house` | Chat Walkers | Keep this many house walkers on the hill (the garden's own, marked "(house)"; 0 for none) until SprigCast closes. The House Walkers setting is the saved one. A house walker never gets or takes points. | `count` (0 to 30) |
+| `walkers.royale` | Chat Walkers | Open a Battle Royale now. House walkers join when the join time is up, so it runs even if no viewer joins. | `entry` (optional): points to get in, default 0 |
 | `pin.set` | Pinned message | Pin words on stream. | `text`, `user` (optional) |
 | `pin.clear` | Pinned message | Take the pinned message down. | |
 | `pin.get` | Pinned message | `{"text", "user"}` (null when nothing is pinned). | |

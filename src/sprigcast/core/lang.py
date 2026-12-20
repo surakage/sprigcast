@@ -96,6 +96,8 @@ def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
                 text = text.replace(old, new.format(word))
         if "PC" in text:  # (Maple, Mac build 21) "a slower PC", "PC name", "YOUR PC CAN GROW TO", "PC room used"
             text = _ANY_PC.sub(lambda m: _pc_word(text, m, title), text)
+    if "raphics" in text:  # (Lichen, Ubuntu build 22) Macs and most Linux computers have no graphics CARD: the GPU
+        text = _GRAPHICS_CARD.sub(lambda m: _GPU_WORDS[m.group(0)], text)
     if keys and _machine() == "Mac":  # Qt's Ctrl shortcuts are Command on a Mac: say so the Mac way
         if "Ctrl+" in text:
             text = text.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+Alt+", "⌥⌘").replace("Ctrl+", "⌘")
@@ -104,6 +106,10 @@ def machine_words(text: str, title: bool = False, keys: bool = True) -> str:
     return text
 
 
+_GPU_WORDS = {"graphics card's": "GPU's", "graphics cards": "GPUs", "graphics card": "GPU", "graphics-card": "GPU",
+              "Graphics card's": "GPU's", "Graphics cards": "GPUs", "Graphics card": "GPU", "Graphics Card's": "GPU's",
+              "Graphics Cards": "GPUs", "Graphics Card": "GPU"}
+_GRAPHICS_CARD = re.compile("|".join(re.escape(k) for k in sorted(_GPU_WORDS, key=len, reverse=True)))
 _ANY_PC = re.compile(r"(?<![\w-])PC(s?)(?![\w-])")
 _CTRL = re.compile(r"(?<![\w-])Ctrl(?![\w-])")
 _WINDOWS_PC = re.compile(r"Windows\s+$")

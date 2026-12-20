@@ -534,9 +534,14 @@ def measured_limits(p: PcProfile) -> tuple[int, int, list[str]]:
     gpu = p.extra.get(GPU_BUSY)
     if gpu is not None and gpu >= SOME_BUSY_GPU:
         short = 720
-        if gpu >= BUSY_GPU:
+        # (Maple, Mac build 22: an Intel MacBook's Radeon at 57-80% drawing 30 a second was moved to 60, then ran at
+        # 92-96% and SprigCast said the Mac was busy) twice the pictures is about twice the card's work: one that's
+        # this busy at 30 a second stays at 30
+        rate = p.extra.get("drawn_target")
+        at_30 = rate is not None and float(rate) <= 31
+        if gpu >= BUSY_GPU or at_30:
             fps = 30
-        why.append(f"the graphics card is already {gpu:.0f}% busy")
+        why.append(f"the graphics card is already {gpu:.0f}% busy" + (" at 30 frames a second" if at_30 else ""))
     draw = p.extra.get(DRAW_MS)
     tested = False
     if not draw:  # nothing drawn to read yet (no garden open): the speed test's typical bloom

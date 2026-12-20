@@ -1488,7 +1488,8 @@ class CameraTab(QWidget):
         ready = text == "Ready"
         self.status.setText((f"\u25cf  {text}" if ready else tr(text)))
         self.on_text.setText((tr("On") if self.on.isChecked() else tr("Off")))
-        self.privacy.setVisible(bool(blocked) or self.vc.state.privacy_failed)
+        # Windows' camera privacy page: never offered on a Mac or Linux (Lichen, Ubuntu build 22)
+        self.privacy.setVisible(systems.is_windows() and (bool(blocked) or self.vc.state.privacy_failed))
         colour = theme.ACCENT if ready else theme.MUTED if installed or not ok else theme.TEXT
         self.status.setStyleSheet(f"color: {colour}; font-weight: {600 if ready else 400}")
         self.setup.setVisible(ok and (not installed or self.vc.needs_update()))

@@ -69,7 +69,9 @@ def cc(tmp_path, monkeypatch):
     assert "critter_catch" not in known_kinds()
 
 
-def said(cc):
+def said(cc, now=float("inf")):
+    """What chat was told by now: a throw's result is held until its Basket has played out (say_due)."""
+    cc.say_due(cc._SETTINGS, now)
     return [c[1][1] for c in cc.calls if c[0] == "send_chat"]
 
 
@@ -503,3 +505,85 @@ def test_looking_again_makes_no_new_jar_rewards(cc, monkeypatch):
     for _ in range(5):
         cc.look_now(None)
     assert len(community._REWARDS) == before
+
+
+def test_a_jar_thrown_just_before_times_up_plays_out_before_it_runs(cc):
+    """(user 2026-12-19) !catch as time ran out: chat said it wandered off while the Jar still fell, then it ran."""
+    s = cc._SETTINGS
+    visit = cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    thrown = visit.ends - 0.5
+    assert cc.throw(s, "twitch:1", "Fern", "jar", thrown, paid=False, rng=Rolls([0.99])) == "missed"
+    cc.calls.clear()
+    cc.tick(s, visit.ends + 0.1)  # time's up while the Jar is still playing: it waits
+    assert visit.status == "wild" and not [m for m in cc.STATE.moves if m[0] == "run"]
+    assert not any("wandered off" in line for line in said(cc))
+    assert cc.throw(s, "twitch:2", "Pal", "jar", visit.ends + 0.2, paid=False) == "too late"  # no more throws
+    assert any(line.startswith("Pal, too late: Moplet already wandered off") for line in said(cc))
+    done = thrown + cc._move_length("throw", "missed")
+    cc.tick(s, done + 0.1)
+    assert visit.status == "left"
+    run = [m for m in cc.STATE.moves if m[0] == "run"]
+    assert run and run[0][1] >= done
+    assert any("wandered off" in line for line in said(cc))
+
+
+def test_a_catch_right_as_or_after_it_wanders_off_is_told_too_late_and_throws_nothing(cc):
+    """(user 2026-12-19 "also if its thrown after the message or right as the message is sent")"""
+    s = cc._SETTINGS
+    visit = cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", visit.ends, paid=False) == "too late"  # as the time runs out
+    lines = said(cc)
+    assert visit.status == "left" and any("wandered off. Watch" in line for line in lines)
+    assert any(line.startswith("Fern, too late") for line in lines)
+    assert not [m for m in cc.STATE.moves if m[0] == "throw"]  # no Jar plays: it only runs off
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:2", "Pal", "jar", visit.ends + 3, paid=False) == "too late"  # just after
+    assert said(cc) == ["Pal, too late: Moplet already wandered off, so no Jar was thrown. Watch for the next visitor!"]
+    assert not [m for m in cc.STATE.moves if m[0] == "throw"]
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:3", "Ivy", "jar", visit.ends + cc.TOO_LATE_S + 1, paid=False) == "none"
+    assert said(cc)[0].startswith("Ivy, no critter is wandering about")
+
+
+def test_chat_says_caught_only_once_the_basket_has_played_out(cc):
+    """(user 2026-12-20 "chat message shows before animation start .. chat said i caught before animation ended")"""
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
+    done = 1.0 + cc._move_length("throw", "caught")
+    assert said(cc, 1.0) == [] and said(cc, done - 0.1) == []  # the Basket still falls, rocks and settles
+    cc.tick(s, done)
+    assert said(cc, done)[0] == "Fern caught Moplet with a Basket! Field Journal: 1 of 151."
+    assert said(cc, done)[1].startswith("Field Journal #001 Moplet: ")
+
+
+def test_a_second_throw_is_said_after_its_own_turn_on_stage(cc):
+    """Jars play one after another, so the second Keeper's result waits for both."""
+    s = cc._SETTINGS
+    s["first_catch_only"] = False
+    s["say_misses"] = True
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.99])) == "missed"
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 1.5, paid=False, rng=Rolls([0.0])) == "caught"
+    first = 1.0 + cc._move_length("throw", "missed")
+    second = first + cc._move_length("throw", "caught")
+    assert len(said(cc, first)) == 1 and "Fern" in said(cc, first)[0]
+    assert len(said(cc, second - 0.1)) == 1
+    assert said(cc, second)[1].startswith("Pal caught Moplet")
+
+
+def test_a_jar_that_breaks_out_and_scares_it_off_is_said_after_it_plays(cc):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.99], flee=0)) == "fled"
+    assert said(cc, 1.5) == []
+    assert said(cc, 1.0 + cc._move_length("throw", "fled"))[-1].endswith("scurried off into the woods.")

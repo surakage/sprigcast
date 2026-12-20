@@ -655,7 +655,7 @@
     {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970.",
+      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere).",
       "fields": [
         "platform",
         "id",
@@ -671,7 +671,8 @@
         "time",
         "first",
         "parts",
-        "badgeInfo"
+        "badgeInfo",
+        "room"
       ],
       "fieldTypes": {
         "platform": "string",
@@ -688,7 +689,8 @@
         "time": "number",
         "first": "boolean",
         "parts": "array",
-        "badgeInfo": "array"
+        "badgeInfo": "array",
+        "room": "string"
       }
     },
     {
@@ -1110,6 +1112,26 @@
       ],
       "fieldTypes": {
         "paths": "array"
+      }
+    },
+    {
+      "name": "phone.away",
+      "group": "phone",
+      "about": "Camera From Anywhere's state changed for a Phone Camera leaf: off, connecting, watching (ready for the phone), in use (the leaf shows the call), no internet, taken over (another SprigCast with this phone's key) or pair again.",
+      "fields": [
+        "code",
+        "on",
+        "room",
+        "state"
+      ],
+      "fieldTypes": {
+        "code": "string",
+        "on": "boolean",
+        "room": "string",
+        "state": [
+          "string",
+          "null"
+        ]
       }
     },
     {
@@ -1651,6 +1673,7 @@
     "phone.update",
     "phone.tally",
     "phone.thumb",
+    "phone.away",
     "stream.marker",
     "events.chat",
     "actions.chat",
@@ -2851,6 +2874,13 @@
           "type": "string"
         },
         {
+          "name": "room",
+          "required": false,
+          "about": "YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
+          "type": "string",
+          "accepts": "a YouTube video id (chat.received's room)"
+        },
+        {
           "name": "as",
           "required": false,
           "about": "me (default) or bot: the Chat bot account where one is signed in there",
@@ -2964,6 +2994,11 @@
           "name": "timersPaused",
           "type": "boolean",
           "about": "timed messages paused"
+        },
+        {
+          "name": "youtubeLines",
+          "type": "object",
+          "about": "today's bot lines on YouTube (its chat costs quota): {day, sent, games, limit, gameLimit, quotaGone}"
         },
         {
           "name": "automod",
@@ -3708,6 +3743,11 @@
           "about": "YouTube: public, unlisted, private"
         },
         {
+          "name": "latency",
+          "type": "string",
+          "about": "YouTube: normal, low, ultraLow (the stream's latency, your last pick)"
+        },
+        {
           "name": "videoCategoryId",
           "type": "string",
           "about": "YouTube: its category id (\"\" = left as it is)"
@@ -3775,6 +3815,17 @@
             "public",
             "unlisted",
             "private"
+          ]
+        },
+        {
+          "name": "latency",
+          "required": false,
+          "about": "YouTube: normal, low or ultraLow (set before the stream starts)",
+          "type": "string",
+          "values": [
+            "normal",
+            "low",
+            "ultraLow"
           ]
         },
         {
@@ -6072,6 +6123,73 @@
       "oneStep": false
     },
     {
+      "name": "media.set",
+      "group": "media",
+      "about": "Change how a sound file plays, as its settings window does: only the fields sent change.",
+      "fields": [
+        {
+          "name": "media",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "plays",
+          "required": false,
+          "about": "bloom (while a bloom it's in is on air), hand (Play or its key) or open (from when SprigCast opens)",
+          "type": "string",
+          "values": [
+            "bloom",
+            "hand",
+            "open"
+          ]
+        },
+        {
+          "name": "backOnAir",
+          "required": false,
+          "about": "restart or resume",
+          "type": "string",
+          "values": [
+            "restart",
+            "resume"
+          ]
+        },
+        {
+          "name": "fadeIn",
+          "required": false,
+          "about": "seconds (0 to 10)",
+          "type": "number",
+          "min": 0.0,
+          "max": 10.0
+        },
+        {
+          "name": "fadeOut",
+          "required": false,
+          "about": "seconds (0 to 10)",
+          "type": "number",
+          "min": 0.0,
+          "max": 10.0
+        },
+        {
+          "name": "crossfade",
+          "required": false,
+          "about": "a playlist's crossfade, seconds (0 to 12, 0 off)",
+          "type": "number",
+          "min": 0.0,
+          "max": 12.0
+        },
+        {
+          "name": "loopList",
+          "required": false,
+          "about": "a playlist starts over after its last file",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false
+    },
+    {
       "name": "media.shuffle",
       "group": "media",
       "about": "Play a playlist in a mixed order or as listed (no on: toggle).",
@@ -6168,6 +6286,36 @@
           "name": "tracks",
           "type": "number",
           "about": "how many files the playlist has (loaded, with a playlist)"
+        },
+        {
+          "name": "loopList",
+          "type": "boolean",
+          "about": "the playlist starts over after its last file (only with a playlist)"
+        },
+        {
+          "name": "crossfade",
+          "type": "number",
+          "about": "seconds the next file fades in over the last one, 0 off (only with a playlist)"
+        },
+        {
+          "name": "plays",
+          "type": "string",
+          "about": "a sound file: bloom (while a bloom it's in is on air), hand (Play or its key) or open (from when SprigCast opens)"
+        },
+        {
+          "name": "backOnAir",
+          "type": "string",
+          "about": "a sound file: restart or resume when its bloom is back on air"
+        },
+        {
+          "name": "fadeIn",
+          "type": "number",
+          "about": "a sound file: seconds it fades in on play"
+        },
+        {
+          "name": "fadeOut",
+          "type": "number",
+          "about": "a sound file: seconds it fades out on pause or stop"
         }
       ]
     },
@@ -6438,6 +6586,44 @@
       ]
     },
     {
+      "name": "phone.away",
+      "group": "phone",
+      "about": "Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the guest link when it's away from home. Answered only on this PC and the home network. on true answers the secret both sides make the room's names from (the same one while the switch stays on); on false forgets it and ends the room.",
+      "fields": [
+        {
+          "name": "code",
+          "required": true,
+          "about": "the leaf's code (phone.cameras)",
+          "type": "string"
+        },
+        {
+          "name": "on",
+          "required": true,
+          "about": "true to switch it on, false to switch it off",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "on",
+          "type": "boolean",
+          "about": "the switch is on"
+        },
+        {
+          "name": "secret",
+          "type": "string",
+          "about": "on: 32 bytes, base64url without padding; room = first 16 letters of b64u(HMAC-SHA256(secret, \"room\")), pass = b64u(HMAC(secret, \"pass\"))"
+        },
+        {
+          "name": "room",
+          "type": "string",
+          "about": "on: the guest link room the phone joins as its guest"
+        }
+      ]
+    },
+    {
       "name": "phone.cameraKey",
       "group": "phone",
       "about": "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The leaf's Forget phones still cuts it off.",
@@ -6486,7 +6672,7 @@
         {
           "name": "cameras",
           "type": "array",
-          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording)}"
+          "about": "{source, sourceId, name, kind (camera or screen), url (the phone's page, https; empty without a home network), code (the leaf's code: phone.keyframe and phone.health name it), fingerprint (SHA-256 of the page's certificate, hex: pin it), live (a phone is sending now), state, paired, streamCaps (what /stream takes, as /caps; rotation sprg1 when SprigCast reads turn notes), battery ({pct, charging} as phone.update last said, or null), onAir (showing in a bloom on air while live or recording), away (Phone Camera leaves: {on, room, state} of Camera From Anywhere, state as event phone.away)}"
         },
         {
           "name": "pcId",
@@ -8776,6 +8962,40 @@
       "about": "Who's walking now, and as which critter.",
       "fields": [],
       "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.house",
+      "group": "walker",
+      "about": "Keep this many house walkers on the hill (the garden's own, marked \"(house)\"; 0 for none), until SprigCast closes. The House Walkers setting is the saved one.",
+      "fields": [
+        {
+          "name": "count",
+          "required": true,
+          "about": "how many (0 to 30)",
+          "type": "integer",
+          "min": 0,
+          "max": 30
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.royale",
+      "group": "walker",
+      "about": "Open a Battle Royale now. House walkers join when the join time is up, so it runs even if no viewer joins.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": false,
+          "about": "points to get in (default 0)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
       "oneStep": false,
       "plugin": "Chat Walkers"
     },
