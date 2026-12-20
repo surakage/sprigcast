@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 9, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 10, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -210,10 +210,10 @@ def _keep_level(now: float) -> None:
 def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
     """A level ended: its scores onto the boards, Leaves already given, chat hears how it went."""
     _turn_month(settings)
-    if result.get("doubled"):  # chat beat a boss level: the other half of everyone's doubled Leaves
-        for row in result["scores"]:
-            if row.get("boss"):
-                _reward(row["key"], row["name"], int(row["boss"]), settings)
+    for row in result["scores"]:  # the pass bonus (by words found), and a beaten boss level's doubled Leaves
+        extra = int(row.get("pass") or 0) + int(row.get("boss") or 0)
+        if extra:
+            _reward(row["key"], row["name"], extra, settings)
     marks = BOOK.add_round(result["scores"], result["number"], time.time())
     BOOK.kept = None
     BOOK.level = GAME.number
@@ -230,6 +230,7 @@ def _finish(result: dict, settings: dict[str, Any], now: float) -> None:
                  f"bloom word was {result['root'].upper()}).{' Top: ' + top + '.' if top else ''}", settings)
             return
         said = (f"passed with {stars} star{'s' if stars != 1 else ''}"
+                + (f", +{result['pass_bonus']} Leaves for each word you found" if result.get("pass_bonus") else "")
                 + (" (boss level: everyone's Leaves doubled)" if result.get("doubled") else "") if stars else
                 f"ran out of time ({result['found']} of {result['rows']} found)")
         top = ", ".join(f"{r['name']} {r['leaves']}" for r in result["top"][:3])
@@ -670,6 +671,7 @@ def view(now: float) -> dict[str, Any]:
                          "wait": wait, "top": [(r["name"], r["leaves"], r.get("platform", "")) for r in result["top"][:3]],
                          "boss": bool(result.get("boss")), "doubled": bool(result.get("doubled")),
                          "over": bool(result.get("over")), "ended": bool(result.get("ended")),
+                         "pass_bonus": int(result.get("pass_bonus") or 0),
                          "bonus": int(result.get("bonus") or 0),
                          "burst": (int((now - GAME.ended_at) / FRESH_STEP_S)
                                    if 0 <= now - GAME.ended_at < BURST_S else None)}
@@ -1095,8 +1097,11 @@ def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
     found = f"{result['found']} of {result['rows']} found · the bloom word was {result['root']}"
     if over:
         found = f"Reached level {result['number']} · {found}"
+    if result.get("pass_bonus") and stars:
+        found = f"{result['found']} of {result['rows']} found · {result['root']} · +{result['pass_bonus']} Leaves a word"
     if result.get("doubled"):
-        found = f"{result['found']} of {result['rows']} found · {result['root']} · everyone's Leaves doubled"
+        found = f"{found} · Leaves doubled" if result.get("pass_bonus") else \
+            f"{result['found']} of {result['rows']} found · {result['root']} · everyone's Leaves doubled"
     text(QRectF(panel.x() + 20, panel.y() + 162, panel.width() - 40, 40), found, fitted(found, 26, panel.width() - 40),
          text_color, Qt.AlignmentFlag.AlignCenter)
     y = panel.y() + 206
@@ -1159,7 +1164,7 @@ class WordBloomSource(Source):
                 "first_letters": True, "golden_word": True, "rush": True, "streaks": True, "bonus_words": True,
                 "boss_levels": True, "sounds": True, "sound_level": 80, "music": False, "music_level": 50,
                 "music_track": "rotate", "idle_pause": True, "idle_s": word_bloom.IDLE_S_DEFAULT,
-                "when_failed": "over",
+                "when_failed": "over", "pass_bonus": word_bloom.PASS_BONUS_DEFAULT,
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": False, "say_winner": True,
@@ -1171,7 +1176,7 @@ class WordBloomSource(Source):
                "music_track": MUSIC_PICKS,
                "when_failed": [("over", "Game Over (Next Game From Level 1)"), ("stay", "More Time, Same Letters"),
                                ("again", "Same Level, New Letters")]}
-    ranges = {"idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
+    ranges = {"pass_bonus": (0, 20, 1, ""), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
               "only_live": "Only While Live", "first_letters": "Show First Letters Near the End",
@@ -1180,7 +1185,8 @@ class WordBloomSource(Source):
               "boss_levels": "Boss Level Every 10th", "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
               "idle_pause": "Pause the Clock While Chat Is Quiet",
-              "when_failed": "When a Level Isn't Passed", "idle_s": "Quiet For",
+              "when_failed": "When a Level Isn't Passed",
+              "pass_bonus": "Pass Bonus (Leaves for Each Word Found)", "idle_s": "Quiet For",
               "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
               "global_board": "Send Best Rounds to the Global Board",
@@ -1195,7 +1201,7 @@ class WordBloomSource(Source):
                   "done_words": ("say_levels", (True,)), "winner_words": ("say_winner", (True,))}
     cards = (
         ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels",
-                  "idle_pause", "idle_s", "when_failed", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
+                  "idle_pause", "idle_s", "when_failed", "pass_bonus", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
         ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
         ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),

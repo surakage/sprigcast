@@ -44,6 +44,7 @@ RUSH_TIMES = 2
 STREAK_AT = 3  # a viewer's finds in one level that put them on a roll
 STREAK_BONUS = 3  # the Leaves that gives, once a level
 BONUS_LEAVES = 1  # a real word the letters spell that isn't a row
+PASS_BONUS_DEFAULT = 2  # Leaves more for each word a viewer found in a level that chat passed in time
 BOSS_EVERY = 10
 BOSS_TIME = 1.5  # a boss level's clock, times the usual
 BOSS_TIMES = 2  # everyone's Leaves when chat passes it
@@ -486,6 +487,11 @@ class Game:
         level = self.level
         stars = level.stars() if level else 0
         over = ended or (stars == 0 and str(settings.get("when_failed") or "over") != "again")
+        bonus = max(0, int(settings.get("pass_bonus", PASS_BONUS_DEFAULT) or 0)) if level and stars > 0 else 0
+        if bonus:  # the goal reached before the time ran out: more for everyone, by how many words they found
+            for row in level.scores.values():
+                row["pass"] = bonus * int(row.get("words", 0))
+                row["leaves"] += row["pass"]
         doubled = bool(level and level.boss and stars > 0)
         if doubled:  # chat beat the boss level: everyone's Leaves again
             for row in level.scores.values():
@@ -499,7 +505,7 @@ class Game:
                        "top": top, "root": level.root if level else "",
                        "letters": "".join(level.letters) if level else "", "scores": list(level.scores.values()) if level else [],
                        "boss": bool(level and level.boss), "doubled": doubled,
-                       "bonus": len(level.bonus) if level else 0, "over": over, "ended": ended}
+                       "bonus": len(level.bonus) if level else 0, "over": over, "ended": ended, "pass_bonus": bonus}
         if over:
             self.number = 1  # a new game starts from the beginning
         elif stars > 0:

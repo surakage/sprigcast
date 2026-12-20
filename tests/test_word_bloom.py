@@ -10,7 +10,7 @@ import pytest
 
 from sprigcast import word_bloom as wb
 
-SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False,
+SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False, "pass_bonus": 0,
             "when_failed": "again"}
 
 
@@ -775,3 +775,39 @@ def test_game_over_shows_on_the_card_and_in_chat(plugin):
 
     _app = QApplication.instance() or QApplication([])
     assert not plugin.paint(shown, settings, 0.5).isNull()
+
+
+def test_passing_a_level_gives_more_for_each_word_a_viewer_found():
+    game = wb.Game(random.Random(1))
+    rules = {**SETTINGS, "pass_bonus": 2, "find_wait_s": 0, "golden_word": False, "streaks": False, "rush": False}
+    level = game.start(0.0, rules, 7)
+    game.guess(level.rows[0], "kick:9", "Moss", "kick", 1.0, rules)  # one word
+    at = 2.0
+    for word in level.rows[1:]:
+        if level.stars():
+            break
+        game.guess(word, "twitch:1", "Fern", "twitch", at, rules)  # several
+        at += 1
+    before = {k: (r["leaves"], r["words"]) for k, r in level.scores.items()}
+    assert before["twitch:1"][1] > 1
+    result = game.tick(181.0, rules)
+    assert result["passed"] and result["pass_bonus"] == 2
+    rows = {r["key"]: r for r in result["scores"]}
+    assert rows["kick:9"]["pass"] == 2 and rows["kick:9"]["leaves"] == before["kick:9"][0] + 2
+    assert rows["twitch:1"]["pass"] == 2 * before["twitch:1"][1]
+    assert rows["twitch:1"]["leaves"] == before["twitch:1"][0] + 2 * before["twitch:1"][1]
+    missed = wb.Game(random.Random(1))
+    lost = missed.start(0.0, rules, 7)
+    missed.guess(lost.rows[0], "kick:9", "Moss", "kick", 1.0, rules)
+    result = missed.tick(181.0, rules)
+    assert not result["passed"] and result["pass_bonus"] == 0 and "pass" not in result["scores"][0]
+
+
+def test_the_pass_bonus_is_given_as_leaves(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "find_wait_s": 0, "streaks": False}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    for i, word in enumerate(level.rows):
+        plugin.GAME.guess(word, "twitch:1", "Fern", "twitch", 1.0 + i, settings)
+    plugin.tick(settings, 60.0)
+    assert plugin.given[-1] == ("twitch:1", 2 * len(level.rows)) and "+2 Leaves for each word" in plugin.said[-1]
