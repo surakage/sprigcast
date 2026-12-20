@@ -66,8 +66,8 @@ builds 1 to 22 from 2026-12-06 on.
 - Linux as one AppImage file too, and global hotkeys on Wayland (#1513, #1533).
 - Break & End Guard: Goodbyes, a Just Chatting bloom a few minutes before the ending (#2003).
 - Word Bloom: a word game chat plays together on Twitch, YouTube and Kick, with a global board, start and end,
-  sounds and optional lofi music, looks, golden words, boss levels and an idle mode (#2109, #2112, #2113, #2114,
-  #2123).
+  sounds and optional lofi music, looks, golden words, boss levels, an idle mode and Leaves by difficulty (#2109, #2112,
+  #2113, #2114, #2123, #2130).
 - Chat Bot points games: roulette, slots, coin flip, duels and pots, and plugins that give points (#2027, #2064).
 - Chat Bot Says phrases, First-Time Hello and Thank-Yous, Also Does actions that go back after N seconds, and a
   Turn On a Filter action (#2091, #2092, #2098, #2099).
@@ -125,14 +125,17 @@ builds 1 to 22 from 2026-12-06 on.
 - Streams: sound no longer drifts ahead of the picture, a link that caught up asks for a keyframe, and
   one-connection streams get a bigger send buffer (#2022, #2050, #2053).
 - Mac: no freeze when macOS asks for iCloud Drive access, and auto-pilot really changes the VideoToolbox
-  bitrate (#2087, #2120, #2124).
+  bitrate, and a busy bloom's Live preview costs far less on Retina screens (#2087, #2120,
+  #2124, #2126, #2127).
 - Linux: no cut-off text in Paste a Link and short windows, with Sound beside the Vertical canvas (#2025, #2108,
   #2111).
 - Auto Mod stops the Kick AI bot wave, and Kick timed messages go out without links (#2041, #2045).
-- Critter Catch and Punishments: no idle memory pile-up and no window freeze from stage sounds (#2118, #2121).
+- Critter Catch and Punishments: no idle memory pile-up, no window freeze from stage sounds, and a last-second
+  Jar plays out (#2118, #2121, #2129).
 - Go Live On Phone: dead zones, weak uploads, a steady frame rate and louder Read Chat Aloud (#2016 to #2021,
   #2024, #2026, #2035, #2037, #2115).
 - Installer: a fresh uninstall log each install (#2060).
+- Short windows keep their bottom panels, and a closed sound-file pop-up leaves nothing running (#2122, #2128).
 
 ### Removed
 
