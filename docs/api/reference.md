@@ -48,7 +48,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
-  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.test`](#walkerstest)
+  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.test`](#walkerstest)
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
@@ -74,6 +74,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
+  - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
@@ -719,6 +720,7 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 | `commands` | array | {name, about?, level, alsoDoes?, on, places, group?, asks?, refused?} |
 | `timers` | array | {id, name, everyMin, on, places, refused?} (refused: {place: why} for a line a place turned down last time) |
 | `timersPaused` | boolean | timed messages paused |
+| `youtubeLines` | object | today's bot lines on YouTube (its chat costs quota): {day, sent, games, limit, gameLimit, quotaGone} |
 | `automod` | object | {on} |
 
 ```json
@@ -930,6 +932,7 @@ Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream
 | `limits` | object | {title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none |
 | `description` | string | YouTube |
 | `privacy` | string | YouTube: public, unlisted, private |
+| `latency` | string | YouTube: normal, low, ultraLow (the stream's latency, your last pick) |
 | `videoCategoryId` | string | YouTube: its category id ("" = left as it is) |
 | `videoCategories` | array | YouTube: {id, name} for each category |
 | `waiting` | boolean | YouTube: a stream is waiting (false: Save makes one) |
@@ -951,6 +954,7 @@ Change your stream's details on Twitch, YouTube or Kick, as the Stream Details c
 | `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none |
 | `description` | no | string | YouTube |
 | `privacy` | no | `public` \| `unlisted` \| `private` | YouTube: public, unlisted or private |
+| `latency` | no | `normal` \| `low` \| `ultraLow` | YouTube: normal, low or ultraLow (set before the stream starts) |
 | `videoCategoryId` | no | string | YouTube: one of details.get's videoCategories (id (details.get videoCategories)) |
 
 ```json
@@ -2657,6 +2661,30 @@ Who's walking now, and as which critter. *(looks only)*
 {"id": "1", "do": "walkers.get"}
 ```
 
+#### `walkers.house`
+
+Keep this many house walkers on the hill (the garden's own, marked "(house)"; 0 for none), until SprigCast closes. The House Walkers setting is the saved one.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | yes | integer, 0 to 30 | how many (0 to 30) |
+
+```json
+{"id": "1", "do": "walkers.house", "count": 1}
+```
+
+#### `walkers.royale`
+
+Open a Battle Royale now. House walkers join when the join time is up, so it runs even if no viewer joins.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | no | string | points to get in (default 0) (request id (from vr.list)) |
+
+```json
+{"id": "1", "do": "walkers.royale"}
+```
+
 #### `walkers.test`
 
 Made-up walkers come in (even off air), to see how it looks.
@@ -3865,6 +3893,80 @@ Skip the video playing; the next one starts.
 
 ```json
 {"id": "1", "do": "vr.skip"}
+```
+
+### Word Bloom
+
+#### `wordbloom.end`
+
+Word Bloom: end the game now (its finds count); nothing starts until Start.
+
+```json
+{"id": "1", "do": "wordbloom.end"}
+```
+
+#### `wordbloom.get`
+
+Word Bloom: the level on now, this month's board and the best rounds. *(looks only)*
+
+```json
+{"id": "1", "do": "wordbloom.get"}
+```
+
+#### `wordbloom.next`
+
+Word Bloom: next level now (this level's finds count).
+
+```json
+{"id": "1", "do": "wordbloom.next"}
+```
+
+#### `wordbloom.pause`
+
+Word Bloom: pause the game (the card waits).
+
+```json
+{"id": "1", "do": "wordbloom.pause"}
+```
+
+#### `wordbloom.restart`
+
+Word Bloom: this level again with new letters.
+
+```json
+{"id": "1", "do": "wordbloom.restart"}
+```
+
+#### `wordbloom.resume`
+
+Word Bloom: carry on after a pause.
+
+```json
+{"id": "1", "do": "wordbloom.resume"}
+```
+
+#### `wordbloom.shuffle`
+
+Word Bloom: shuffle the petals.
+
+```json
+{"id": "1", "do": "wordbloom.shuffle"}
+```
+
+#### `wordbloom.start`
+
+Word Bloom: start a game (a new one from level 1 after one ended; a paused one carries on).
+
+```json
+{"id": "1", "do": "wordbloom.start"}
+```
+
+#### `wordbloom.startOver`
+
+Word Bloom: start over at level 1.
+
+```json
+{"id": "1", "do": "wordbloom.startOver"}
 ```
 
 ### community

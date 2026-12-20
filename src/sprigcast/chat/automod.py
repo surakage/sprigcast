@@ -82,6 +82,21 @@ BLOCKED_WORDS = (
     "child porn",
 )
 
+# A game on stream that chat plays by typing (Word Bloom) lists a check here: a line it's waiting for isn't "the
+# same message again", however often a viewer types it (Maple, the 24/7 stream: five of one guess tripped the rule).
+GAME_GUESSES: list = []
+
+
+def _game_guess(text: str) -> bool:
+    for check in GAME_GUESSES:
+        try:
+            if check(text):
+                return True
+        except Exception:  # noqa: BLE001 (a plugin's check must never stop chat)
+            log.debug("auto mod: a game's guess check failed", exc_info=True)
+    return False
+
+
 DEFAULTS: dict[str, Any] = {
     "on": False,  # watch chat
     "act": False,  # also act on the platform (the tab asks first)
@@ -362,7 +377,7 @@ class AutoMod:
             self._chatted.add(key)
             if len(self._chatted) > 20000:  # a very long, very busy stream: start again rather than grow
                 self._chatted.clear()
-        if rules["repeat"] and user:
+        if rules["repeat"] and user and not _game_guess(text):
             now, said = self._clock(), " ".join(text.lower().split())
             seen = self._seen.setdefault(key, deque(maxlen=20))
             while seen and now - seen[0][0] > s["repeat_window_s"]:

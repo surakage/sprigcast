@@ -11,6 +11,13 @@
 #include "writer.h"
 #include "big_file.h"
 
+#ifdef __APPLE__
+namespace sc {
+bool vt_set_bitrate(AVCodecContext *venc, int kbps, int max_kbps);  // vt_rate_mac.cpp
+}
+using sc::vt_set_bitrate;
+#endif
+
 #if defined(_WIN32)
 #  include <d3d11.h>
 #  if defined(_MSC_VER)
@@ -599,6 +606,15 @@ void Core::encode_video(AVFrame *frame, bool key) {
                 if (peak > 0) venc->rc_max_rate = static_cast<int64_t>(peak) * 1000;
                 if (buffer > 0) venc->rc_buffer_size = buffer * 1000;
             }
+#ifdef __APPLE__
+            // VideoToolbox reads bit_rate only when it opens: its session takes the new one (vt_rate_mac.cpp)
+            if (std::strstr(venc->codec->name, "videotoolbox") && !vt_set_bitrate(venc, kbps, peak)) {
+                static std::atomic<bool> said{false};
+                if (!said.exchange(true))
+                    sc::log_line(SC_LOG_WARNING, std::string("writer: ") + venc->codec->name
+                                 + " didn't take a new bitrate mid-stream; it keeps the one it opened with");
+            }
+#endif
         } else if (held_max > 0) {
             venc->rc_max_rate = static_cast<int64_t>(held_max) * 1000;
             if (held_buffer > 0) venc->rc_buffer_size = held_buffer * 1000;

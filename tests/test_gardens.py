@@ -349,6 +349,7 @@ def test_set_aside_files_are_not_gardens(setup):
     file = shelf.garden_file(entry)
     file.with_suffix(".broken.json").write_text("{", encoding="utf-8")
     file.with_suffix(".before-sprigs.json").write_text("{}", encoding="utf-8")
+    file.with_suffix(".before-sound-files.json").write_text("{}", encoding="utf-8")  # (Maple, Mac build 22)
     shelf.index_path.unlink()  # a lost list is rebuilt from the files: the set-aside copies stay out of it
     again = Shelf(folder)
     assert sorted(g.name for g in again.gardens()) == ["Gaming", "Main"]

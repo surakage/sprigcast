@@ -53,6 +53,8 @@ WINDOWS = {
     "main-build-leaf": "w._set_mode('build'); pick_leaf(w, col)",
     "main-build-names": "w._set_mode('build'); long_names(w, col)",
     "main-build-ad-break": "w._set_mode('build'); ad_break_card(w, col)",
+    "main-build-word-bloom": "w._set_mode('build'); word_bloom_card(w, col)",
+    "word-bloom-settings": "w._edit_source_settings(word_bloom_card(w, col))",
     "settings-general": "w._open_settings('General')",
     "settings-appearance": "w._open_settings('Appearance')",
     "settings-stream": "w._open_settings('Stream')",
@@ -456,6 +458,23 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         win._refresh_all()
         win.source_list.setCurrentRow(0)
 
+    def word_bloom_card(win, collection):
+        """(user 2026-12-19) Word Bloom's game card in its own sprig on Horizontal; the leaf, for its settings."""
+        import sprigcast.store.word_bloom  # noqa: F401 (registers its kind, as an added store plugin does)
+        from sprigcast.core.source import source_class
+
+        show = collection.active_scene("horizontal")
+        cls = source_class("word_bloom")
+        config = SourceConfig(id="sizecheck-wb", kind="word_bloom", name="Word Bloom", settings=dict(cls.defaults))
+        collection.sources.append(config)
+        collection.own_sprig(show, "sizecheck-wb", tuple(cls.own_sprig), "Word Bloom", cls.own_sprig_corner,
+                             cls.own_sprig_height)
+        win._changed()
+        win.selected_scene_id = show.id
+        win._refresh_all()
+        win.source_list.setCurrentRow(0)
+        return config
+
     def live_sounds(win, collection) -> None:
         """Live with a sound in each group, Web Pages among them (Lichen, build 19: its last letter was cut)."""
         show = collection.active_scene("horizontal")
@@ -506,6 +525,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
             exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
+                                   "word_bloom_card": word_bloom_card,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)
         except Exception as error:  # noqa: BLE001  (a window that can't open here is named, not a failure)

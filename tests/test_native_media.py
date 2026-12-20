@@ -30,6 +30,15 @@ MEDIA_SOURCES = ("base.cpp", "ffmpeg.cpp", "media.cpp", "writer.cpp", "mixer.cpp
                  "memory_cap.cpp")  # the PC's memory (memory_cap.h)
 
 
+def build_media_lib(out, compiler: str = "g++") -> None:
+    """The engine's media parts as one library at out. Linux CI builds it once before the tests
+    (python tests/test_native_media.py <path>, .github/workflows/linux.yml) instead of once per test group."""
+    subprocess.run([compiler, "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
+                    f"-I{CORE / 'include'}", f"-I{ROOT / 'native' / 'third_party' / 'ffmpeg' / 'include'}",
+                    "-o", str(out), *(str(CORE / "src" / name) for name in MEDIA_SOURCES),
+                    "-ldl", "-pthread"], check=True)
+
+
 @pytest.fixture(scope="session")
 def player_lib(tmp_path_factory):
     """Makes sure sprigcore can reach a media player, building one on Linux."""
@@ -38,10 +47,7 @@ def player_lib(tmp_path_factory):
         if compiler is None:
             pytest.skip("no g++ to build the player with")
         out = tmp_path_factory.mktemp("sprigmedia") / "libsprigmedia.so"
-        subprocess.run([compiler, "-std=c++20", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
-                        f"-I{CORE / 'include'}", f"-I{ROOT / 'native' / 'third_party' / 'ffmpeg' / 'include'}",
-                        "-o", str(out), *(str(CORE / "src" / name) for name in MEDIA_SOURCES),
-                        "-ldl", "-pthread"], check=True)
+        build_media_lib(out, compiler)
         os.environ["SPRIGCAST_MEDIA_LIB"] = str(out)
         sprigcore._media_lib.cache_clear()
         sprigcore.media_ready.cache_clear()
@@ -819,3 +825,84 @@ def test_a_small_pc_keeps_less_in_hand_and_plays_the_same(player_lib, files, tmp
     assert "decoded 60" in out and "ended" in out, out[-2000:]
     assert "keeps less in hand" in out, out[-2000:]
     logging.getLogger(__name__).info(out)
+
+
+if __name__ == "__main__":
+    build_media_lib(sys.argv[1])
+
+
+def test_a_playlist_crossfade_plays_both_tracks_at_equal_power(player_lib, files, monkeypatch):
+    """(user 2026-12-20 via Maple, 24/7 music) the next track fades in on its own player while the old one fades out
+    as a sound of its own in the mix; together they hold the loudness (sine/cosine)."""
+    from sprigcast.sources.media import MediaSource
+
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
+    source = MediaSource("m5", {**MediaSource.defaults, "path": files["sound"], "play_on_start": True})
+    source.start()
+    deadline = time.monotonic() + 3
+    while source.state != "playing" and time.monotonic() < deadline:
+        source.read_block(240)
+        time.sleep(0.005)
+    assert source.crossfade_to(files["video"], 0.5) is None  # a file with a picture changes the usual way
+    old = source._native
+    tail = source.crossfade_to(files["sound"], 0.4)
+    assert tail is not None and tail.player is old and source._native is not old and source.crossfading()
+    assert tail.id == "m5:crossfade" and tail.settings is source.settings and tail.native_sound() is old
+    assert tail.audio_chain is None and source.settings["loop"] is False
+    loud_in = loud_out = 0
+    middle = None
+    while not tail.finished() and time.monotonic() < deadline + 2:
+        now = time.monotonic()
+        if middle is None and now - tail.began >= 0.2:
+            middle = (source.gain, tail.gain)
+        loud_in += int(np.abs(source.read_block(240)).max() > 0.2)
+        loud_out += int(np.abs(tail.read_block(240)).max() > 0.2)
+        time.sleep(0.005)
+    assert loud_in > 10 and loud_out > 10  # both players made sound through the fade
+    assert middle is not None and abs(middle[0] ** 2 + middle[1] ** 2 - 1.0) < 0.05
+    assert source.gain == pytest.approx(1.0) and tail.gain == 0.0 and not source.crossfading()
+    tail.close()
+    assert tail.native_sound() is None and not np.abs(tail.read_block(240)).any()
+    again = source.crossfade_to(files["sound"], 0.4)
+    source.stop()  # stopping mid-fade: the old track goes at once
+    assert again is not None and again.finished() and again.gain == 0.0
+    again.close()
+
+
+def test_the_engines_mixer_reads_both_crossfade_players_itself(player_lib, files, monkeypatch):
+    """The track going out is a sound of its own in the engine's mixer, read straight from its player (no Python in
+    the sound's path), and let go of before its player closes."""
+    from sprigcast.audio.native_mixer import NativeMixer
+    from sprigcast.sources.media import MediaSource
+
+    monkeypatch.setenv("SPRIGCAST_ENGINE", "native")
+    source = MediaSource("m6", {**MediaSource.defaults, "path": files["sound"], "play_on_start": True})
+    source.start()
+    mixer = NativeMixer(lambda levels: None, clocked=False)
+    got = []
+    try:
+        mixer.set_sources([source])
+        mixer.add_tap(got.append, ("stream",))
+        deadline = time.monotonic() + 3
+        while source.state != "playing" and time.monotonic() < deadline:
+            mixer.tick()
+            time.sleep(0.005)
+        tail = source.crossfade_to(files["sound"], 0.3)
+        assert tail is not None
+        mixer.add_extra(tail)
+        mixer.tick()
+        linked = {getattr(s.obj, "id", None): s.media for s in mixer._known.values()}
+        assert linked == {"m6": source._native, "m6:crossfade": tail.player}
+        loud = 0
+        while not tail.finished() and time.monotonic() < deadline + 2:
+            mixer.tick()
+            loud += int(np.abs(got[-1]).max() > 0.1)
+            time.sleep(0.005)
+        assert loud > 10
+        mixer.remove_extra(tail)
+        tail.close()
+        mixer.tick()
+        assert [getattr(s.obj, "id", None) for s in mixer._known.values()] == ["m6"]
+    finally:
+        mixer._engine.close()
+        source.stop()

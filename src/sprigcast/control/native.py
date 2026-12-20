@@ -2743,7 +2743,7 @@ class NativeApi:
                        "tagLength": sd.TWITCH_TAG_LEN if platform == "twitch" else None,
                        "tagLetters": sd.YOUTUBE_TAGS_MAX if platform == "youtube" else None}}
         if platform == "youtube":
-            out.update(description=d.description, privacy=d.privacy, videoCategoryId=d.video_category,
+            out.update(description=d.description, privacy=d.privacy, latency=d.latency, videoCategoryId=d.video_category,
                        videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
                        waiting=bool(d.broadcast_id))
         if d.note:
@@ -2766,6 +2766,7 @@ class NativeApi:
             categoryId="?Twitch, Kick: the category's id (details.categories), \"\" for none",
             tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
             description="?YouTube", privacy="?YouTube: public, unlisted or private",
+            latency="?YouTube: normal, low or ultraLow (set before the stream starts)",
             videoCategoryId="?YouTube: one of details.get's videoCategories")
     def details_set(self, data):
         from sprigcast.output import stream_details as sd
@@ -2794,9 +2795,12 @@ class NativeApi:
             problem = sd.tag_problem(tags) if platform == "twitch" else sd.youtube_tag_problem(tags)
             if problem:
                 raise _bad(problem, field="tags", reason="out_of_range")
-        youtube_only = {k: _get(data, k, str, optional=True) for k in ("description", "privacy", "videoCategoryId")}
+        youtube_only = {k: _get(data, k, str, optional=True)
+                        for k in ("description", "privacy", "latency", "videoCategoryId")}
         if platform != "youtube" and any(v is not None for v in youtube_only.values()):
-            raise _bad("description, privacy and videoCategoryId are YouTube's.")
+            raise _bad("description, privacy, latency and videoCategoryId are YouTube's.")
+        if youtube_only["latency"] is not None and youtube_only["latency"] not in sd.LATENCY:
+            raise _bad("latency must be one of normal, low, ultraLow.", field="latency")
         if youtube_only["privacy"] is not None and youtube_only["privacy"] not in sd.PRIVACY:
             raise _bad("privacy must be one of public, unlisted, private.", field="privacy")
         video_category = youtube_only["videoCategoryId"]
@@ -2817,6 +2821,8 @@ class NativeApi:
                 details.description = youtube_only["description"]
             if youtube_only["privacy"] is not None:
                 details.privacy = youtube_only["privacy"]
+            if youtube_only["latency"] is not None:
+                details.latency = youtube_only["latency"]
             if video_category is not None:
                 details.video_category = video_category
             if not details.title.strip():

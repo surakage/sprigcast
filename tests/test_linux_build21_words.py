@@ -42,3 +42,43 @@ def test_the_update_window_leaves_out_install_steps():
     assert "Setup.exe" not in out and "Windows protected" not in out
     assert "Thanks." in out and "## 2. First setup" in out and "Answer the questions." in out
     assert without_install_steps("## What's new\n\n- Faster.\n") == "## What's new\n\n- Faster.\n"
+
+
+def test_the_update_window_leaves_out_lines_only_about_another_system():
+    """(Lichen, build 22 on Ubuntu) "To uninstall, use Windows Settings → Apps" still showed."""
+    from sprigcast.app.updates import without_install_steps
+
+    notes = ("## 7. If something goes really wrong\n\n"
+             "- If SprigCast closes unexpectedly, it offers **safe mode** on the next start.\n"
+             "- To uninstall, use **Windows Settings → Apps**. Your stream keys and sign-ins are always removed. Tick "
+             "**Also\n  delete my SprigCast data** to remove your settings too.\n\n"
+             "Your stream keys stay in your system's own key store (Windows Credential Manager, the Mac Keychain or "
+             "the Linux key store).\n\nThank you for helping!\n")
+    linux = without_install_steps(notes, "linux")
+    assert "Windows Settings" not in linux and "delete my SprigCast data" not in linux
+    assert "safe mode" in linux and "Thank you" in linux and "Mac Keychain" in linux  # a line for every system stays
+    assert "Windows Settings" in without_install_steps(notes, "windows")
+    assert "Windows Settings" not in without_install_steps(notes, "mac")
+
+
+def test_plain_system_leads_are_left_out_on_the_other_systems():
+    """(Lichen, v0.6.1 on Ubuntu) "- Mac: ending a stream ..." (no bold) still showed on Linux."""
+    from sprigcast.app.updates import for_this_system
+
+    notes = ("### Fixed\n\n"
+             "- Mac: ending a stream to YouTube, Kick or Facebook sends the last of the stream before closing, instead"
+             " of\n  cutting it off (#2142).\n"
+             "- Chat: a custom place on a youtube.com server counts as that place (#2142).\n"
+             "- Windows: a sign-out or shutdown is not a crash (#1541).\n"
+             "- **Linux:** Wayland screen shares that stay picked (#2025).\n"
+             "- Mac cameras and mics: a pause between frames is no longer taken as unplugged (#1080).\n"
+             "- Mac and Linux: the same engine everywhere (#1).\n"
+             "Windows: a plain line.\n")
+    linux = for_this_system(notes, "linux")
+    assert "ending a stream" not in linux and "cutting it off" not in linux and "sign-out" not in linux
+    assert "Mac cameras" not in linux and "a plain line" not in linux
+    assert "Chat: a custom place" in linux and "Wayland" in linux and "the same engine" in linux
+    mac = for_this_system(notes, "mac")
+    assert "ending a stream" in mac and "Mac cameras" in mac and "Wayland" not in mac and "sign-out" not in mac
+    windows = for_this_system(notes, "windows")
+    assert "sign-out" in windows and "a plain line" in windows and "ending a stream" not in windows

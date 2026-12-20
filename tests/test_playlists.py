@@ -246,3 +246,96 @@ def test_a_playlist_plays_from_a_folder(tmp_path, monkeypatch):
     d2.show()
     d2._remove_files()
     assert d2.values()["playlist_folder"] == ""
+
+
+def test_crossfade_seconds_stay_in_range():
+    assert playlist.crossfade_seconds({}) == 0.0 and playlist.crossfade_seconds({"crossfade_s": "x"}) == 0.0
+    assert playlist.crossfade_seconds({"crossfade_s": 4}) == 4.0
+    assert playlist.crossfade_seconds({"crossfade_s": 99}) == playlist.CROSSFADE_MAX_S
+    assert playlist.crossfade_seconds({"crossfade_s": -2}) == 0.0
+
+
+class _Tail:
+    def __init__(self):
+        self.done = self.closed = False
+
+    def finished(self, now=None):
+        return self.done
+
+    def close(self):
+        self.closed = True
+
+
+class _Mixer:
+    def __init__(self):
+        self.extras = []
+
+    def add_extra(self, sound):
+        self.extras.append(sound)
+
+    def remove_extra(self, sound):
+        self.extras.remove(sound)
+
+
+def test_near_the_end_the_next_track_fades_in_over_it():
+    """(user 2026-12-20 via Maple, 24/7 music) crossfade_s before the end the next track starts on its own player; the
+    old one is mixed until it has faded out, then closed."""
+    from sprigcast.app.playlists import Playlists
+
+    window, config, source = _window({"path": FILES[0], "playlist": FILES, "crossfade_s": 4})
+    window.engine = SimpleNamespace(mixer=_Mixer())
+    asked, tails = [], []
+    source.duration = 60.0
+    source.crossfading = lambda: bool(tails) and not tails[-1].done
+
+    def crossfade_to(path, seconds):
+        asked.append((path, seconds))
+        tails.append(_Tail())
+        return tails[-1]
+
+    source.crossfade_to = crossfade_to
+    lists = Playlists(window)
+    source.position = 50.0
+    lists.look()
+    assert not asked  # not yet
+    source.position = 56.5
+    lists.look()
+    assert asked == [(FILES[1], 4.0)] and config.settings["path"] == FILES[1] and window.changed == 1
+    assert window.engine.mixer.extras == tails
+    source.state, source.position = "playing", 1.0
+    lists.look()
+    assert len(asked) == 1 and source.played == 0  # the new track already plays: nothing to start
+    tails[0].done = True
+    lists.look()
+    assert tails[0].closed and window.engine.mixer.extras == []
+
+    config.settings = {**config.settings, "crossfade_s": 0}  # off: the list changes at the end as before
+    source.position = 59.5
+    lists.look()
+    assert len(asked) == 1
+    source.duration = 6.0  # a track shorter than two crossfades just changes at its end
+    config.settings = {**config.settings, "crossfade_s": 4}
+    source.position = 5.0
+    lists.look()
+    assert len(asked) == 1
+
+
+def test_the_settings_card_holds_the_crossfade():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.media_dialog import MediaDialog
+
+    d = MediaDialog("Lofi", {"path": FILES[0], "playlist": FILES, "crossfade_s": 4}, only="sound")
+    d.show()
+    assert d.crossfade_row.isVisible() and d.crossfade.value() == 4.0
+    d.crossfade.setValue(6.5)
+    assert d.values()["crossfade_s"] == 6.5 and d.crossfade.slider.value() == 65  # its slider follows the box
+    d.crossfade.slider.setValue(30)
+    assert d.values()["crossfade_s"] == 3.0  # and the box follows the slider
+    d.fade_in.slider.setValue(15)
+    assert d.values()["fade_in_s"] == 1.5 and d.fade_out.slider.maximum() == round(d.fade_out.maximum() * 10)
+    one = MediaDialog("Lofi", {"path": FILES[0]}, only="sound")
+    one.show()
+    assert not one.crossfade_row.isVisible()

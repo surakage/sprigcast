@@ -19,6 +19,7 @@ from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -41,9 +42,16 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
+THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gift Subs", "raid": "Raid",
+                "cheer": "Cheer"}
+
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
          ("points", "Points"), ("games", "Games"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
+# (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
+TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
+            ("points", "games", "levels", "leaders", "unfollows"))
+TAB_OFFSET = 28
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
@@ -579,6 +587,13 @@ def _line(placeholder: str = "", width: int | None = None) -> QLineEdit:
     return edit
 
 
+def _answer_as() -> str:
+    """A new command's or timed message's Answer As (user 2026-12-19 "if its signed in uses the bot account", "no
+    only if its signed out" for your own): Bot while a bot account is signed in on any place, else You."""
+    bot = _bot()
+    return "bot" if any(bot.bot_account(p) for p, _label in BOT_PLACES) else "main"
+
+
 def _column(label: str, *widgets, unit: str = "", fill: bool = False) -> QVBoxLayout:
     """A field's name over its box (and a unit beside the box)."""
     col = QVBoxLayout()
@@ -813,6 +828,18 @@ def _scroller(inner: QWidget) -> QScrollArea:
     return area
 
 
+# Widgets made with a page that waits for its tab (ChatBotWindow.__getattr__ makes the page when one is asked for)
+_PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_out", "open_page", "code_card",
+                             "code_words", "code_hint", "sign_note", "typo_help", "streak_on", "streak_text",
+                             "first_on", "first_text", "thanks_on", "thanks_text", "thanks_box"), "account"),
+            **dict.fromkeys(("timed_on", "every", "min_lines", "shuffle", "skip_used", "pause_breaks", "timed_rows",
+                             "no_timed"), "timed"),
+            **dict.fromkeys(("points_on", "points_name", "amount", "give_every", "active", "per_message", "words",
+                             "top_count", "point_places"), "points"),
+            **dict.fromkeys(("games_on", "games_live", "min_bet", "max_bet", "game_wait", "win_chance", "pot_open",
+                             "game_switches", "game_words"), "games")}
+
+
 class ChatBotWindow(CardDialog):
     """Tools → Chat Bot."""
 
@@ -828,34 +855,61 @@ class ChatBotWindow(CardDialog):
         self._filling = False
 
         self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
-        # (2026-12-17: ten tabs with Games) a narrow screen's tabs sit closer, so the window still fits 1024 wide
-        tab_pad = "5px 7px" if self.list_w == SNUG_W else "5px 14px"
-        self.tabs.setStyleSheet(
-            f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: {tab_pad};"
-            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
-            f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}" + theme.pick_checked("#segmented QPushButton"))
-        self.tabs.layout().setContentsMargins(4, 4, 4, 4)
-        for chip in self.tabs.group.buttons():
-            chip.setMinimumHeight(30)
-            if self.list_w == SNUG_W:  # room for its bold text at the closer padding, not segmented's wider one
-                from PySide6.QtGui import QFont, QFontMetrics
+        # (user 2026-12-20 "have this in two lines offset so it does not clip or get too long") the tabs sit on two
+        # rows by what they're for: the bot itself on top, the viewers' side under it, set in a little. One button
+        # group across both rows (show_page/idClicked by PAGES index); each row measured at the lit tab's bolder
+        # weight so it never runs past the window on any screen
+        from PySide6.QtGui import QFont, QFontMetrics
 
-                from sprigcast.app.segmented import LIT_WEIGHT
+        from sprigcast.app.segmented import LIT_WEIGHT
 
-                font = QFont(chip.font())
-                font.setWeight(LIT_WEIGHT)
-                chip.setMinimumWidth(QFontMetrics(font).horizontalAdvance(chip.text()) + 2 * 7 + 4)
-        # (2026-12-17: ten tabs with Games) the tabs get their own line under the title on every screen: beside the
-        # title they made the window wider than its cards
-        self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
+        font = QFont(self.tabs.group.buttons()[0].font())
+        font.setWeight(LIT_WEIGHT)
+        sizes = QFontMetrics(font)
+        keys = [key for key, _words in PAGES]
+        rows = [[keys.index(key) for key in group if key in keys] for group in TAB_ROWS]
+        texts = {i: sizes.horizontalAdvance(chip.text()) + 4 for i, chip in enumerate(self.tabs.group.buttons())}
+        room = self.list_w + self.edit_w + 16 - TAB_OFFSET - 2 * 4 - 2  # the offset, the row's margins and edge
+        side = max(4, min(14, min((room - sum(texts[i] for i in row)) // (2 * len(row)) - 1 for row in rows)))
+        look = (f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+                f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px {side}px;"
+                f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
+                f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}"
+                + theme.pick_checked("#segmented QPushButton"))
+        self.tab_rows = QWidget()
+        self.tab_rows.setStyleSheet("background: transparent;")
+        stack = QVBoxLayout(self.tab_rows)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(6)
+        for n, row in enumerate(rows):
+            strip = QWidget()
+            strip.setObjectName("segmented")
+            strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            strip.setStyleSheet(look)
+            line = QHBoxLayout(strip)
+            line.setContentsMargins(4, 4, 4, 4)
+            line.setSpacing(0)
+            for i in row:
+                chip = self.tabs.group.button(i)
+                chip.setMinimumHeight(30)
+                chip.setMinimumWidth(texts[i] + 2 * side + 2)  # room for its bold text at this padding
+                line.addWidget(chip)
+            holder = QHBoxLayout()
+            holder.setContentsMargins(TAB_OFFSET * n, 0, 0, 0)
+            holder.addWidget(strip, 0)
+            holder.addStretch(1)
+            stack.addLayout(holder)
+        self.tabs.setParent(self.tab_rows)
+        self.tabs.hide()  # its buttons live in the two rows now; it keeps the group
+        self.body.insertWidget(1, self.tab_rows, 0)
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
         # (Dew, build 20: Chat Bot still held 619-756 ms opening while live) the pages that fill themselves when they
-        # show are made the first time they're opened, like Auto Mod (build 14); the rest are made now
-        made_now = {"account": self._account_page, "commands": self._commands_page, "timed": self._timed_page,
-                    "points": self._points_page, "games": self._games_page}
+        # show are made the first time they're opened, like Auto Mod (build 14). (Mike export 2026-12-19-1721: 7-11 s
+        # opening on a 4 GB PC) Bot Account, Timed Actions, Points and Games wait for their tab too: only Commands is
+        # made now
+        made_now = {"commands": self._commands_page}
         self._made: dict[str, QWidget] = {}
         self._spots: dict[str, QWidget] = {}
         for key, _words in PAGES:
@@ -928,9 +982,31 @@ class ChatBotWindow(CardDialog):
             self.pages.insertWidget(self.pages.indexOf(spot), page)
             self.pages.removeWidget(spot)
             spot.deleteLater()
+            if self.isVisible():  # the window's one look over its boxes ran as it showed: this page missed it
+                from sprigcast.app.card import fit_texts, name_icon_buttons
+
+                fit_texts(page)
+                name_icon_buttons(page)
             if key == "leaders":
                 self._name_points()
+            filler = {"account": self._fill_account, "timed": self._fill_timed_settings,
+                      "points": self._fill_points, "games": self._fill_games}.get(key)
+            if filler is not None:
+                was, self._filling = self._filling, True
+                try:
+                    filler()
+                finally:
+                    self._filling = was
         return page
+
+    def __getattr__(self, name: str):
+        """A widget of a page not made yet (its tab never opened): the page is made then, so nothing finds it
+        missing."""
+        key = _PAGE_OF.get(name)
+        if key is None or key in self.__dict__.get("_made", {}) or "_spots" not in self.__dict__:
+            raise AttributeError(name)
+        self._page(key)
+        return self.__dict__[name]
 
     def _make_page(self, key: str) -> QWidget:
         if key == "sap":
@@ -945,7 +1021,8 @@ class ChatBotWindow(CardDialog):
             from sprigcast.app.automod_page import AutoModPage
 
             return AutoModPage(say=lambda text, warn=False: self._say(text, warn=warn))
-        return {"leaders": self._leaders_page, "ignore": self._ignore_page}[key]()
+        return {"leaders": self._leaders_page, "ignore": self._ignore_page, "account": self._account_page,
+                "timed": self._timed_page, "points": self._points_page, "games": self._games_page}[key]()
 
     @property
     def sap_page(self):
@@ -1022,6 +1099,37 @@ class ChatBotWindow(CardDialog):
         self.streak_text.setToolTip(tr("{user} is their name, {streak} how many streams in a row"))
         self.streak_text.textEdited.connect(self._settings_changed)
         box.addWidget(self.streak_text)
+        # (24/7 stream, Fir's first / thanks) a one-time hello for first-time chatters, and thank-yous
+        self.first_on = _switch_row(box, "First-Time Hello", "The first time someone ever chats, the bot says "
+                                    "this once")
+        self.first_on.toggled.connect(self._settings_changed)
+        self.first_on.toggled.connect(lambda on: self.first_text.setVisible(on))
+        self.first_text = _line(_bot().FIRST_TEXT)
+        self.first_text.setMaxLength(_bot().REPLY_MAX)
+        self.first_text.setToolTip(tr("{user} is their name"))
+        self.first_text.textEdited.connect(self._settings_changed)
+        box.addWidget(self.first_text)
+        self.thanks_on = _switch_row(box, "Thank-Yous", "The bot thanks viewers for follows, subs, gifts, raids "
+                                     "and cheers. Leave a line empty to skip that one.")
+        self.thanks_on.toggled.connect(self._settings_changed)
+        self.thanks_on.toggled.connect(lambda on: self.thanks_box.setVisible(on))
+        self.thanks_box = QWidget()
+        self.thanks_box.setStyleSheet("background: transparent;")
+        grid = QGridLayout(self.thanks_box)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(6)
+        self.thanks_text: dict[str, QLineEdit] = {}
+        for at, kind in enumerate(_bot().THANKS_KINDS):
+            grid.addWidget(field_label(THANKS_NAMES[kind]), at, 0)
+            edit = _line(_bot().THANKS_TEXT[kind])
+            edit.setMaxLength(_bot().REPLY_MAX)
+            edit.setToolTip(tr("{user} is their name, {amount} how many, {what} what they gave"))
+            edit.textEdited.connect(self._settings_changed)
+            grid.addWidget(edit, at, 1)
+            self.thanks_text[kind] = edit
+        grid.setColumnStretch(1, 1)
+        box.addWidget(self.thanks_box)
         box.addStretch(1)
         row.addWidget(frame, 2)
         return page
@@ -1334,6 +1442,23 @@ class ChatBotWindow(CardDialog):
         three.addLayout(_column("Where in Line", self.where, fill=True), 3)
         three.addLayout(_column("Answer As", self.send_as, fill=True), 2)
         box.addLayout(three)
+        # (24/7 stream, Fir's Says) the command also answers plain chat lines holding one of these phrases
+        says = QHBoxLayout()
+        says.setSpacing(12)
+        self.says = _line("what game is this, which game")
+        self.says.setToolTip(tr("Phrases split by commas (up to {count}). A chat line holding one gets this "
+                                "command's reply, without the !command.").format(count=_bot().SAYS_MAX))
+        self.says.textEdited.connect(lambda _text: self._says_changed())
+        says.addLayout(_column("Also Answers When Chat Says", self.says, fill=True), 1)
+        self.says_wait = _number(_bot().SAYS_COOLDOWN_S, 0, 3600)
+        self.says_wait.setToolTip(tr("Seconds before a phrase can answer again"))
+        self.says_wait_col = QWidget()
+        self.says_wait_col.setStyleSheet("background: transparent;")
+        wait_col = _column("Phrases Wait", self.says_wait, unit="sec")
+        wait_col.setContentsMargins(0, 0, 0, 0)
+        self.says_wait_col.setLayout(wait_col)
+        says.addWidget(self.says_wait_col)
+        box.addLayout(says)
         four = QHBoxLayout()
         four.setSpacing(12)
         self.wait_all = _number(30, 0, 3600)
@@ -1341,7 +1466,7 @@ class ChatBotWindow(CardDialog):
         four.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
         self.wait_one = _number(5, 0, 3600)
         self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
-        four.addLayout(_column("Each Viewer Waits", self.wait_one, unit="sec"))
+        four.addLayout(_column("Viewer Waits", self.wait_one, unit="sec"))
         box.addLayout(four)
         # (user 2026-12-13) what it does besides its reply: the platform's shout-out, a clip, a marker, one
         # timeout or ban on every place
@@ -1360,12 +1485,12 @@ class ChatBotWindow(CardDialog):
         self.also_target = ""
         five = QHBoxLayout()
         five.setSpacing(12)
-        self.works_in = combo(7)
+        self.works_in = combo(12)  # (Lichen, Ubuntu builds 21/22) "Every Bloom" whole, its last "m" too
         self.works_in.setToolTip(tr("The command answers only while this bloom is on air"))
         five.addLayout(_column("Works In", self.works_in, fill=True), 3)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
-        five.addLayout(_column("Its Action Waits", self.action_wait, unit="sec"))
+        five.addLayout(_column("Action Waits", self.action_wait, unit="sec"))
         self.action_for = combo(7)
         for value, words in WHO:
             self.action_for.addItem(tr(words), value)
@@ -1833,54 +1958,74 @@ class ChatBotWindow(CardDialog):
     def fill_all(self) -> None:
         self._filling = True
         try:
-            self.bot_on.setChecked(self.data["enabled"])
-            self._show_account()
             self.fill_commands(self.picked)
             self.fill_stats()
-            # (Dew, build 19) the timed rows are made when Timed Actions shows: making them at once held the window
-            # 400+ ms each time Chat Bot opened, mostly on another page
-            if PAGES[self.pages.currentIndex()][0] == "timed":
+            self._timed_due = True  # (Dew, build 19) the timed rows are made when Timed Actions shows
+            for key, filler in (("account", self._fill_account), ("timed", self._fill_timed_settings),
+                                ("points", self._fill_points), ("games", self._fill_games)):
+                if key in self._made:  # a page not opened yet is filled when it's made
+                    filler()
+            if "timed" in self._made and PAGES[self.pages.currentIndex()][0] == "timed":
                 self.fill_timed()
-            else:
-                self._timed_due = True
-            timed = self.data["timed"]
-            self.timed_on.setChecked(timed["enabled"])
-            self.every.setValue(timed["every_min"])
-            self.min_lines.setValue(timed["min_lines"])
-            self.shuffle.setChecked(timed["shuffle"])
-            self.skip_used.setChecked(bool(timed.get("skip_if_used_s", 300)))
-            self.pause_breaks.setChecked(timed.get("pause_on_breaks", True))
-            self.typo_help.setChecked(self.data.get("typo_help", True))
-            streak = self.data.get("streak") or {}
-            self.streak_on.setChecked(streak.get("enabled", True))
-            self.streak_text.setText(streak.get("text") or _bot().STREAK_TEXT)
-            self.streak_text.setVisible(self.streak_on.isChecked())
-            points = self.data["points"]
-            self.points_on.setChecked(points["enabled"])
-            self.points_name.setText(points["name"])
-            self.amount.setValue(points["amount"])
-            self.give_every.setValue(points["every_min"])
-            self.active.setValue(points["active_min"])
-            self.per_message.setValue(points["per_message"])
-            for key, edit in self.words.items():
-                edit.setText(points[key])
-            self.top_count.setValue(points["top_count"])
-            for place, switch in self.point_places.items():
-                switch.setChecked(place in points["places"])
-            games = self.data.get("games") or _bot().chat_games.clean({})
-            self.games_on.setChecked(games["enabled"])
-            self.games_live.setChecked(games["live_only"])
-            self.min_bet.setValue(games["min_bet"])
-            self.max_bet.setValue(games["max_bet"])
-            self.game_wait.setValue(games["cooldown_s"])
-            self.win_chance.setValue(games["win_chance"])
-            self.pot_open.setValue(games["pot_join_s"])
-            for game, switch in self.game_switches.items():
-                switch.setChecked(games["on"][game])
-                self.game_words[game].setText(games["words"][game])
             self._name_points()
         finally:
             self._filling = False
+
+    def _fill_account(self) -> None:
+        self.bot_on.setChecked(self.data["enabled"])
+        self._show_account()
+        self.typo_help.setChecked(self.data.get("typo_help", True))
+        streak = self.data.get("streak") or {}
+        self.streak_on.setChecked(streak.get("enabled", True))
+        self.streak_text.setText(streak.get("text") or _bot().STREAK_TEXT)
+        self.streak_text.setVisible(self.streak_on.isChecked())
+        first = self.data.get("first") or {}
+        self.first_on.setChecked(first.get("enabled", False))
+        self.first_text.setText(first.get("text") or _bot().FIRST_TEXT)
+        self.first_text.setVisible(self.first_on.isChecked())
+        thanks = self.data.get("thanks") or {}
+        self.thanks_on.setChecked(thanks.get("enabled", False))
+        for kind, edit in self.thanks_text.items():
+            edit.setText(thanks.get(kind, _bot().THANKS_TEXT[kind]) or "")
+        for edit in (self.streak_text, self.first_text, *self.thanks_text.values()):
+            edit.setCursorPosition(0)  # (Lichen, Ubuntu build 21) a long line shows its start, not "elcome back"
+        self.thanks_box.setVisible(self.thanks_on.isChecked())
+
+    def _fill_timed_settings(self) -> None:
+        timed = self.data["timed"]
+        self.timed_on.setChecked(timed["enabled"])
+        self.every.setValue(timed["every_min"])
+        self.min_lines.setValue(timed["min_lines"])
+        self.shuffle.setChecked(timed["shuffle"])
+        self.skip_used.setChecked(bool(timed.get("skip_if_used_s", 300)))
+        self.pause_breaks.setChecked(timed.get("pause_on_breaks", True))
+
+    def _fill_points(self) -> None:
+        points = self.data["points"]
+        self.points_on.setChecked(points["enabled"])
+        self.points_name.setText(points["name"])
+        self.amount.setValue(points["amount"])
+        self.give_every.setValue(points["every_min"])
+        self.active.setValue(points["active_min"])
+        self.per_message.setValue(points["per_message"])
+        for key, edit in self.words.items():
+            edit.setText(points[key])
+        self.top_count.setValue(points["top_count"])
+        for place, switch in self.point_places.items():
+            switch.setChecked(place in points["places"])
+
+    def _fill_games(self) -> None:
+        games = self.data.get("games") or _bot().chat_games.clean({})
+        self.games_on.setChecked(games["enabled"])
+        self.games_live.setChecked(games["live_only"])
+        self.min_bet.setValue(games["min_bet"])
+        self.max_bet.setValue(games["max_bet"])
+        self.game_wait.setValue(games["cooldown_s"])
+        self.win_chance.setValue(games["win_chance"])
+        self.pot_open.setValue(games["pot_join_s"])
+        for game, switch in self.game_switches.items():
+            switch.setChecked(games["on"][game])
+            self.game_words[game].setText(games["words"][game])
 
     def fill_ignored(self, fresh: bool = False) -> None:
         """The Ignore List tab from the list as kept (fresh: read the file and your bot names again)."""
@@ -1943,6 +2088,8 @@ class ChatBotWindow(CardDialog):
         self.cost_row.setVisible(self.data["points"]["enabled"])
 
     def _show_account(self) -> None:
+        if "account" not in self._made:
+            return  # filled when Bot Account is first opened
         for platform, row in self.bot_rows.items():
             login = _bot().bot_account(platform)
             waiting = self.code is not None if platform == "twitch" else platform in self.flows
@@ -2019,6 +2166,7 @@ class ChatBotWindow(CardDialog):
                       else tr("Added !{name}.", name=added[0]))
 
     def fill_timed(self) -> None:
+        self._page("timed")  # (made the first time it's asked for)
         self._timed_due = False
         self._clear(self.timed_rows)
         folded = _folded("timed")
@@ -2198,7 +2346,7 @@ class ChatBotWindow(CardDialog):
                 self.edit_title.setText(tt("New Command"))
                 command = {"name": "", "aliases": [], "reply": "", "places": ["twitch"], "who": "everyone",
                            "cooldown_s": 30, "viewer_cooldown_s": 5, "cost": 0, "location": "start",
-                           "send_as": "bot"}
+                           "send_as": _answer_as()}
             else:
                 self.edit_title.setText("!" + command["name"])
             self.name.setText(command["name"])
@@ -2218,11 +2366,21 @@ class ChatBotWindow(CardDialog):
             self.wait_all.setValue(command["cooldown_s"])
             self.wait_one.setValue(command["viewer_cooldown_s"])
             self.cost.setValue(command["cost"])
+            self.says.setText(", ".join(command.get("says") or []))
+            self.says_wait.setValue(command.get("says_cooldown_s", _bot().SAYS_COOLDOWN_S))
         finally:
             self._filling = was
         self.delete_button.setVisible(bool(name))
         self.problem.hide()
+        self._says_changed()
         self._reply_changed()
+
+    def _says_phrases(self) -> list[str]:
+        return [p.strip() for p in self.says.text().split(",") if p.strip()][:_bot().SAYS_MAX]
+
+    def _says_changed(self) -> None:
+        """Phrases Wait only means something once there is a phrase (its room is kept, so nothing jumps)."""
+        self.says_wait_col.setEnabled(bool(self._says_phrases()))
 
     def draft(self) -> dict:
         """The editor's command, as chat_bot keeps one."""
@@ -2235,6 +2393,7 @@ class ChatBotWindow(CardDialog):
                 "viewer_cooldown_s": self.wait_one.value(), "cost": self.cost.value(),
                 "enabled": old.get("enabled", True), "count": old.get("count", 0),
                 "group": self.group.currentText().strip(), "blooms": list(self.works_in.currentData() or []),
+                "says": self._says_phrases(), "says_cooldown_s": self.says_wait.value(),
                 **self._also_draft()}
 
     # Also Does, Works In and Test Chat (user 2026-12-16, Chat Bot upgrades) ------------------------------------
@@ -2475,7 +2634,7 @@ class ChatBotWindow(CardDialog):
         key = f"t{len(items) + 1}"
         while any(i["id"] == key for i in items):
             key += "x"
-        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": "bot", "group": ""}
+        item = {"id": key, "text": "", "places": ["twitch"], "enabled": True, "send_as": _answer_as(), "group": ""}
         items.append(item)
         self.fill_timed()  # a new one starts in My Messages, at the top of it (no words yet)
         row = self.timed_by_id[key]
@@ -2518,31 +2677,42 @@ class ChatBotWindow(CardDialog):
 
     def _keep_settings(self) -> None:
         self._keep_later.stop()
-        timed = {**self.data["timed"], "enabled": self.timed_on.isChecked(), "every_min": self.every.value(),
-                 "min_lines": self.min_lines.value(), "shuffle": self.shuffle.isChecked(),
-                 "skip_if_used_s": (self.data["timed"].get("skip_if_used_s") or 300) if self.skip_used.isChecked()
-                 else 0, "pause_on_breaks": self.pause_breaks.isChecked(),
-                 "items": [i for i in self.data["timed"]["items"] if i["text"].strip()]}
-        points = {**self.data["points"], "enabled": self.points_on.isChecked(),
-                  "name": self.points_name.text().strip() or self.data["points"]["name"],
-                  "amount": self.amount.value(), "every_min": self.give_every.value(),
-                  "active_min": self.active.value(), "per_message": self.per_message.value(),
-                  "top_count": self.top_count.value(),
-                  "places": [p for p, s in self.point_places.items() if s.isChecked()],
-                  **{k: e.text().strip().lstrip("!") or self.data["points"][k] for k, e in self.words.items()}}
+        made = self._made
+        timed, points, games = self.data["timed"], self.data["points"], self.data.get("games") or {}
+        if "timed" in made:  # a page never opened keeps its settings as saved
+            timed = {**timed, "enabled": self.timed_on.isChecked(), "every_min": self.every.value(),
+                     "min_lines": self.min_lines.value(), "shuffle": self.shuffle.isChecked(),
+                     "skip_if_used_s": (timed.get("skip_if_used_s") or 300) if self.skip_used.isChecked() else 0,
+                     "pause_on_breaks": self.pause_breaks.isChecked()}
+        timed = {**timed, "items": [i for i in self.data["timed"]["items"] if i["text"].strip()]}
+        if "points" in made:
+            points = {**points, "enabled": self.points_on.isChecked(),
+                      "name": self.points_name.text().strip() or points["name"],
+                      "amount": self.amount.value(), "every_min": self.give_every.value(),
+                      "active_min": self.active.value(), "per_message": self.per_message.value(),
+                      "top_count": self.top_count.value(),
+                      "places": [p for p, s in self.point_places.items() if s.isChecked()],
+                      **{k: e.text().strip().lstrip("!") or points[k] for k, e in self.words.items()}}
         unsaved = [i for i in self.data["timed"]["items"] if not i["text"].strip()]
-        streak = {**(self.data.get("streak") or {}), "enabled": self.streak_on.isChecked(),
-                  "text": self.streak_text.text().strip() or _bot().STREAK_TEXT}
-        old = self.data.get("games") or {}
-        games = {**old, "enabled": self.games_on.isChecked(), "live_only": self.games_live.isChecked(),
-                 "min_bet": self.min_bet.value(), "max_bet": max(self.min_bet.value(), self.max_bet.value()),
-                 "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
-                 "pot_join_s": self.pot_open.value(),
-                 "on": {g: s.isChecked() for g, s in self.game_switches.items()},
-                 "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
-                           for g, e in self.game_words.items()}}
-        if self._keep({**self.data, "timed": timed, "points": points, "typo_help": self.typo_help.isChecked(),
-                       "streak": streak, "games": games}):
+        extra = {}
+        if "account" in made:
+            extra = {"typo_help": self.typo_help.isChecked(),
+                     "streak": {**(self.data.get("streak") or {}), "enabled": self.streak_on.isChecked(),
+                                "text": self.streak_text.text().strip() or _bot().STREAK_TEXT},
+                     "first": {"enabled": self.first_on.isChecked(),
+                               "text": self.first_text.text().strip() or _bot().FIRST_TEXT},
+                     "thanks": {"enabled": self.thanks_on.isChecked(),
+                                **{kind: edit.text().strip() for kind, edit in self.thanks_text.items()}}}
+        if "games" in made:
+            old = games
+            games = {**old, "enabled": self.games_on.isChecked(), "live_only": self.games_live.isChecked(),
+                     "min_bet": self.min_bet.value(), "max_bet": max(self.min_bet.value(), self.max_bet.value()),
+                     "cooldown_s": self.game_wait.value(), "win_chance": self.win_chance.value(),
+                     "pot_join_s": self.pot_open.value(),
+                     "on": {g: s.isChecked() for g, s in self.game_switches.items()},
+                     "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
+                               for g, e in self.game_words.items()}}
+        if self._keep({**self.data, "timed": timed, "points": points, "games": games, **extra}):
             self.data["timed"]["items"] += unsaved  # a new message still being typed stays in the list
             self._name_points()
             self._say(tr("Saved."))

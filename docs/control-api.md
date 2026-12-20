@@ -564,7 +564,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chat.pin` | Pin a chat line on stream with the Pinned message plugin (`plugin_missing` without it). Answers and sends `chat.pinned` with `until`. | `platform`, `id`, `seconds` (optional: 1 to 3600; without it the line stays until `chat.unpin`) |
 | `chat.unpin` | Take the pinned line down; sends `chat.unpinned`. | none |
 | `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Accounts; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
-| `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `videoCategoryId` (optional, YouTube) |
+| `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `latency` (optional, YouTube: `normal`, `low`, `ultraLow`; before the stream starts), `videoCategoryId` (optional, YouTube) |
 | `details.categories` | Twitch or Kick categories matching what was typed (2 letters or more): `categories` `[{id, name}]`, at most 12. | `platform` (`twitch` or `kick`), `query` |
 
 ### reward
@@ -647,6 +647,13 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `wordcount.get` | Chat word counter | `{"count", "word"}`. | |
 | `wordcount.add` | Chat word counter | More (or fewer, negative). | `amount` (optional, default 1) |
 | `wordcount.reset` | Chat word counter | Back to 0. | |
+| `wordbloom.get` | Word Bloom | `{"state", "level", "letters", "found", "words", "goal", "earned", "secondsLeft", "month", "best"}` (the level's parts only while one plays). | |
+| `wordbloom.next` | Word Bloom | End this level now (its finds count) and start the next. | |
+| `wordbloom.restart` | Word Bloom | This level again with new letters. | |
+| `wordbloom.startOver` | Word Bloom | Start over at level 1. | |
+| `wordbloom.shuffle` | Word Bloom | Shuffle the petals. | |
+| `wordbloom.pause` | Word Bloom | Pause the game (the card waits). | |
+| `wordbloom.resume` | Word Bloom | Carry on after a pause. | |
 | `pin.set` | Pinned message | Pin words on stream. | `text`, `user` (optional) |
 | `pin.clear` | Pinned message | Take the pinned message down. | |
 | `pin.get` | Pinned message | `{"text", "user"}` (null when nothing is pinned). | |

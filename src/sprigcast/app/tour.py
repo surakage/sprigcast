@@ -251,7 +251,11 @@ def _hold() -> str:
 
 
 def _computer() -> str:
-    return tr("Mac") if _on_mac() else tr("PC")
+    """This system's word mid-sentence: PC, Mac, or "computer" in lower case (Lichen, Ubuntu build 22: tr("PC")
+    alone read as a sentence's start, "on this Computer")."""
+    from sprigcast.core import lang
+
+    return tr("Mac") if _on_mac() else "PC" if not lang._machine() else lang._machine()
 
 
 def _menus_at() -> str:

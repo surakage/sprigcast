@@ -69,6 +69,7 @@ class _Stream:
     def __init__(self):
         self.seen: set[str] = set()  # viewers who chatted this stream
         self.entries: dict[str, tuple[str, str]] = {}  # raffle: viewer key -> (name, platform)
+        self.raffle_open = False  # !join only counts while a moderator's "!raffle open" has opened one
         self.commands: dict[str, dict[str, int]] = {}  # command -> {platform: uses}
         self.timers: dict[str, int] = {}
         self.typo: dict[str, float] = {}  # viewer -> when they were last told "Did you mean"
@@ -156,9 +157,29 @@ def live_places() -> set[str] | None:
         if col is None or running is None:
             return None
         sending = running() or {}
-        return {str(o.service) for o in col.outputs if o.type == "stream" and o.id in sending and not test_only(o)}
+        return {place_of(o) for o in col.outputs if o.type == "stream" and o.id in sending and not test_only(o)}
     except Exception:  # noqa: BLE001 (a window still starting: unknown)
         return None
+
+
+# A custom place sent to a chat place's own server is that place (Maple, Mac 24/7: YouTube as Custom RTMP to
+# rtmp://a.rtmp.youtube.com/live2, and timed messages skipped YouTube). Kick's server (live-video.net) is shared
+# with other Amazon IVS services, so only hosts that name the place count.
+_SERVER_PLACES = (("youtube.com", "youtube"), ("twitch.tv", "twitch"), ("kick.com", "kick"))
+
+
+def place_of(output) -> str:
+    """The chat place an output streams to: its service, or a custom place's server host when it names one."""
+    service = str(getattr(output, "service", "") or "")
+    if service not in ("", "custom"):
+        return service
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(str(getattr(output, "server", "") or "")).hostname or "").lower()
+    for domain, place in _SERVER_PLACES:
+        if host == domain or host.endswith("." + domain):
+            return place
+    return service
 
 
 def test_only(output) -> bool:
@@ -253,6 +274,17 @@ def add_quote(args: list[str], by: str) -> str:
         return f"Quote #{len(quotes)} added."
 
 
+def raffle_open() -> bool:
+    return STREAM.raffle_open
+
+
+def open_raffle() -> None:
+    """A moderator's "!raffle open": entries start from nobody, and !join counts until the draw."""
+    with _LOCK:
+        STREAM.entries.clear()
+        STREAM.raffle_open = True
+
+
 def join(key: str, name: str, platform: str) -> str:
     """{join}: the viewer is in the raffle (once); says how many are in."""
     with _LOCK:
@@ -269,6 +301,7 @@ def draw() -> str:
             return "nobody yet (type !join)"
         name, platform = random.choice(list(STREAM.entries.values()))
         STREAM.entries.clear()
+        STREAM.raffle_open = False
         return f"{name} on {PLACE_NAMES.get(platform, platform)}"
 
 

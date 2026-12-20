@@ -158,6 +158,37 @@ def test_the_ending_goes_ad_then_raid_then_offline_and_stop_stays_live(bg):
     assert g.tick(s, 0.0, now + 400) == []
 
 
+def test_the_raid_is_timed_inside_the_ad_so_the_stream_ends_when_the_ad_does(bg):
+    """(user 2026-12-20) "the raiding should be timed with the ads, so the stream ends when the break timer ends"."""
+    g, now = bg.GUARD, 3600.0
+    s = {"limit": 60, "end_warn": 1, "every": 0}
+    g.tick(s, 0.0, 1)
+    g.finish_within("ad", 180.0, now)
+    raid_at = now + 180 - bg.RAID_LEAD_S  # 100 s before the ad runs out
+    assert ("finish_next", "ad") not in g.tick(s, 0.0, raid_at - 1)
+    assert ("finish_next", "ad") in g.tick(s, 0.0, raid_at)
+    wait = g.raid_wait(raid_at + 2)  # Twitch took 2 s to say who's live
+    assert wait == 98 and wait >= bg.RAID_WAIT_S
+    g.finish("raid", wait, raid_at + 2)
+    assert ("finish_next", "raid") in g.tick(s, 0.0, now + 180)  # offline as the ad's timer runs out
+    # nobody to raid: still offline with the ad, not before it
+    assert g.ending_left(raid_at) == bg.RAID_LEAD_S
+    # a short ad (or No-ad wait): the raid starts at once and the stream ends when it has gone through
+    g.finish_within("wait", 60.0, now + 1000)
+    assert ("finish_next", "wait") in g.tick(s, 0.0, now + 1000)
+    assert g.raid_wait(now + 1000) == bg.RAID_WAIT_S
+
+
+def test_the_raid_card_shows_the_whole_name_game_and_countdown(bg):
+    bg.GUARD.raiding, bg.GUARD.raiding_game = "Basylen", "Hollow Knight: Silksong"
+    words = bg.card_words(bg.BreakGuardSource.defaults, "raid", 85.0, 95.0)
+    assert (words.big, words.small, words.eyebrow, words.chip) == ("Basylen", "Hollow Knight: Silksong",
+                                                                   "Raid in 1:25", "Next Stop")
+    bg.GUARD.raiding_game = ""
+    assert bg.card_words(bg.BreakGuardSource.defaults, "raid", 85.0, 95.0).small == "Thanks for hanging out"
+    bg.GUARD.raiding = bg.GUARD.raiding_game = ""
+
+
 def _ending_api(bg, monkeypatch):
     events, stopped = [], []
     monkeypatch.setattr(bg, "send_event", lambda api, name, data: events.append((name, data)))
@@ -202,7 +233,7 @@ def test_no_ad_from_twitch_waits_90_seconds_then_raids_the_first_live_channel(bg
     shown = bg.GUARD.card(settings, time.monotonic())
     assert shown[0] == "raid"
     words = bg.card_words(settings, *shown, 0.0)
-    assert words.big == "Next stop: FriendTwo" and words.small.startswith("Slime Rancher · raid in")
+    assert words.big == "FriendTwo" and words.small == "Slime Rancher" and words.eyebrow.startswith("Raid in")
     # User 2026-12-08: chat hears it, as StreamBridge's raid does
     assert said == [bg.END_MESSAGE, "Next stop: FriendTwo playing Slime Rancher! Come with us: https://twitch.tv/friendtwo"]
     monkeypatch.setattr(bg, "output_since", lambda what: 0.0)
@@ -411,10 +442,27 @@ def test_the_warning_cards_show_for_ten_seconds_at_each_quarter(bg):
     assert kinds(g.tick(s, 0.0, 45 * M)) == ["end_soon"]
     shown = [t for t in range(45 * 60, 60 * 60) if g.card(s, float(t)) is not None]
     starts = [t for t in shown if t - 1 not in shown]
-    assert [60 * 60 - t for t in starts] == [15 * 60, 675, 450, 225]  # seconds left when each one starts
-    assert len(shown) == 4 * 10
+    # seconds left when each one starts: the quarters, then the last 30 s before the Goodbye bloom (3 min) and the end
+    assert [60 * 60 - t for t in starts] == [15 * 60, 675, 450, 225, 210, 30]
+    assert len(shown) == 4 * 10 + 31 + 30
     assert g.card({**s, "card_times": "always"}, 50 * M) == ("end", 10 * M)
     assert g.card({**s, "show_end_in": False}, 45 * M) is None  # its own switch, apart from the break card's
+
+
+def test_the_card_stays_up_for_the_last_30_seconds_before_each_switch(bg):
+    """(user 2026-12-20 "show the timer fully when 30 seconds remain ... it switch on me without warning") a break,
+    the Goodbye bloom and the end each get the whole last 30 s on the card."""
+    g, s = bg.GUARD, {"every": 60, "warn": 5, "limit": 240, "end_warn": 15, "goodbye_minutes": 3}
+    g.tick(s, 0.0, 1)
+    g.tick(s, 0.0, 55 * M)  # the break's warning
+    assert all(g.card(s, 60 * M - left) == ("soon", left) for left in range(1, 31))
+    assert g.card(s, 60 * M - 40) is None  # between the quarters, more than 30 s out
+    g2, s2 = bg.Guard(), {"every": 0, "limit": 60, "end_warn": 15, "goodbye_minutes": 3}
+    g2.tick(s2, 0.0, 1)
+    g2.tick(s2, 0.0, 45 * M)
+    assert all(g2.card(s2, 57 * M - left)[0] == "end" for left in range(0, 31))  # before the Goodbye bloom
+    assert all(g2.card(s2, 60 * M - left)[0] == "end" for left in range(1, 31))  # before the end
+    assert g2.card({**s2, "goodbye_minutes": 0}, 57 * M - 20) is None  # no Goodbye bloom: nothing to warn of
 
 
 def test_a_late_warning_still_shows_first(bg):

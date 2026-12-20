@@ -46,7 +46,9 @@ def test_the_label_shows_only_while_the_warning_holds(monkeypatch):
     assert label.isHidden() and label.text() == ""
     sprigcore.note_engine_failed("a frame stuck for 3 s")  # the engine stops while SprigCast runs
     label.refresh()
-    assert not label.isHidden() and label.text() == (
+    from sprigcast.core.lang import machine_words  # (Lichen, build 22) "GPU" off Windows
+
+    assert not label.isHidden() and label.text() == machine_words(
         "Engine paused: the graphics card fell behind. The old engine draws until you restart SprigCast")
 
 

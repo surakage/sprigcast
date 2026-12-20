@@ -2966,6 +2966,11 @@
           "about": "timed messages paused"
         },
         {
+          "name": "youtubeLines",
+          "type": "object",
+          "about": "today's bot lines on YouTube (its chat costs quota): {day, sent, games, limit, gameLimit, quotaGone}"
+        },
+        {
           "name": "automod",
           "type": "object",
           "about": "{on}"
@@ -3708,6 +3713,11 @@
           "about": "YouTube: public, unlisted, private"
         },
         {
+          "name": "latency",
+          "type": "string",
+          "about": "YouTube: normal, low, ultraLow (the stream's latency, your last pick)"
+        },
+        {
           "name": "videoCategoryId",
           "type": "string",
           "about": "YouTube: its category id (\"\" = left as it is)"
@@ -3775,6 +3785,17 @@
             "public",
             "unlisted",
             "private"
+          ]
+        },
+        {
+          "name": "latency",
+          "required": false,
+          "about": "YouTube: normal, low or ultraLow (set before the stream starts)",
+          "type": "string",
+          "values": [
+            "normal",
+            "low",
+            "ultraLow"
           ]
         },
         {
@@ -8780,6 +8801,41 @@
       "plugin": "Chat Walkers"
     },
     {
+      "name": "walkers.house",
+      "group": "walker",
+      "about": "Keep this many house walkers on the hill (the garden's own, marked \"(house)\"; 0 for none), until SprigCast closes. The House Walkers setting is the saved one.",
+      "fields": [
+        {
+          "name": "count",
+          "required": true,
+          "about": "how many (0 to 30)",
+          "type": "integer",
+          "min": 0,
+          "max": 30
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.royale",
+      "group": "walker",
+      "about": "Open a Battle Royale now. House walkers join when the join time is up, so it runs even if no viewer joins.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": false,
+          "about": "points to get in (default 0)",
+          "type": "string",
+          "accepts": "request id (from vr.list)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
       "name": "walkers.test",
       "group": "walker",
       "about": "Made-up walkers come in (even off air), to see how it looks.",
@@ -8794,6 +8850,87 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "Chat Walkers"
+    },
+    {
+      "name": "wordbloom.end",
+      "group": "wordbloom",
+      "about": "Word Bloom: end the game now (its finds count); nothing starts until Start.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.get",
+      "group": "wordbloom",
+      "about": "Word Bloom: the level on now, this month's board and the best rounds.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.next",
+      "group": "wordbloom",
+      "about": "Word Bloom: next level now (this level's finds count).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.pause",
+      "group": "wordbloom",
+      "about": "Word Bloom: pause the game (the card waits).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.restart",
+      "group": "wordbloom",
+      "about": "Word Bloom: this level again with new letters.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.resume",
+      "group": "wordbloom",
+      "about": "Word Bloom: carry on after a pause.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.shuffle",
+      "group": "wordbloom",
+      "about": "Word Bloom: shuffle the petals.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.start",
+      "group": "wordbloom",
+      "about": "Word Bloom: start a game (a new one from level 1 after one ended; a paused one carries on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
+      "name": "wordbloom.startOver",
+      "group": "wordbloom",
+      "about": "Word Bloom: start over at level 1.",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
     },
     {
       "name": "wordcount.add",
