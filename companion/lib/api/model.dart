@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
 import '../golive/extra_emotes.dart' show withExtras;
+import '../guest/away.dart';
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
@@ -244,6 +245,7 @@ class CompanionModel extends ChangeNotifier {
     'phone.health',
     'phone.usb',
     'phone.tally',
+    'phone.away',
   ];
 
   Link link = Link.connecting;
@@ -393,6 +395,52 @@ class CompanionModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Camera From Anywhere per phone leaf, by leaf code (phone.cameras "away": {on, room, state}; Root's state words:
+  /// off, connecting, watching, in use, no internet, taken over, pair again). Only from PCs with phone.away.
+  final Map<String, ({bool on, String state})> away = {};
+  AwayKeeper awayKeeper = AwayKeeper();
+  final Map<String, String> leafNames = {};
+
+  bool get canAway => features.contains('phone.away');
+
+  /// Learns each leaf's switch from phone.cameras, and keeps this phone's secret in step: a switch that's on with no
+  /// secret here (a reinstall) asks for it again at home (the PC hands back the same one); a switch the PC turned
+  /// off forgets it.
+  Future<void> readAway(Map<String, dynamic> cameras) async {
+    if (!canAway) return;
+    for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      final a = c['away'];
+      if (code.isEmpty || a is! Map) continue;
+      final on = a['on'] == true;
+      leafNames[code] = '${c['name'] ?? ''}';
+      away[code] = (on: on, state: '${a['state'] ?? (on ? 'connecting' : 'off')}');
+      final have = await awayKeeper.secret(code) != null;
+      if (on && !have && link == Link.connected) {
+        await setAway(code, true).catchError((_) {});
+      } else if (!on && have) {
+        await awayKeeper.forget(code);
+        PhoneLog.add('away: SprigCast turned Camera From Anywhere off for a leaf');
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Turns Camera From Anywhere on or off for a leaf (home link only: the PC refuses it from anywhere else).
+  Future<void> setAway(String code, bool on) async {
+    final got = await client.ask('phone.away', {'code': code, 'on': on});
+    final isOn = got['on'] == true;
+    final secret = '${got['secret'] ?? ''}';
+    if (isOn && AwayRoom.fromSecret(secret) != null) {
+      await awayKeeper.save(code, secret, leaf: leafNames[code] ?? '');
+    } else if (!isOn) {
+      await awayKeeper.forget(code);
+    }
+    away[code] = (on: isOn, state: '${got['state'] ?? (isOn ? 'connecting' : 'off')}');
+    PhoneLog.add('away: Camera From Anywhere ${isOn ? 'on' : 'off'} for a leaf');
+    notifyListeners();
+  }
+
   /// The leaf's picture from the PC (null: not drawing, or an older PC). Never more often than every 10 s per leaf.
   Future<Uint8List?> thumb(String code, {int maxSide = 160}) async {
     if (code.isEmpty || !features.contains('phone.thumb')) return null;
@@ -419,6 +467,7 @@ class CompanionModel extends ChangeNotifier {
     final got = await client.ask('phone.cameras');
     _learnPcId('${got['pcId'] ?? ''}');
     _readTally(got);
+    await readAway(got);
     // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
     if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
@@ -723,6 +772,16 @@ class CompanionModel extends ChangeNotifier {
           HapticFeedback.mediumImpact();
         }
         notifyListeners();
+        return;
+      case 'phone.away':
+        // Camera From Anywhere changed for a leaf (Root PR 2163): its state, or the switch turned in SprigCast
+        final code = '${e.data['code'] ?? ''}';
+        if (code.isEmpty) return;
+        readAway({
+          'cameras': [
+            {'code': code, 'name': leafNames[code] ?? '', 'away': e.data},
+          ],
+        }).catchError((_) {});
         return;
       case 'phone.usb':
         // a phone was just plugged in and linked by cable (Root PR 1617; the PC looks every 5 s): try moving over.
