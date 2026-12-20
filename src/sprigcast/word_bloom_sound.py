@@ -18,13 +18,24 @@ log = logging.getLogger(__name__)
 
 RATE = 48_000  # the mix rate (sources.audio.SAMPLE_RATE; said here so this needs no Qt or devices to test)
 MUSIC_RATE = RATE // 2
-BPM = 72
 BARS = 8
+# The tracks: (name, beats a minute, two bars each of (chord notes, bass note), a melody note and its beat for each
+# bar, how late the off-beats sit, how bright the top end is).
+TRACKS = (
+    ("Petal Rain", 72, (((53, 57, 60, 64), 41), ((52, 55, 59, 62), 40), ((50, 53, 57, 64), 38), ((48, 52, 55, 59), 36)),
+     ((72, 0.0), (69, 2.5), (67, 0.0), (64, 3.0), (65, 0.5), (69, 2.0), (67, 1.0), (64, 2.5)), 0.16, 3400.0),
+    ("Night Garden", 64, (((57, 60, 64, 67), 45), ((53, 57, 60, 64), 41), ((50, 53, 57, 60), 38), ((52, 56, 59, 62), 40)),
+     ((76, 1.0), (72, 3.0), (72, 0.5), (69, 2.5), (69, 1.0), (65, 3.0), (68, 0.5), (71, 2.0)), 0.2, 2600.0),
+    ("Slow Sunday", 80, (((55, 59, 62, 66), 43), ((52, 55, 59, 62), 40), ((48, 52, 55, 59), 36), ((50, 54, 57, 60), 38)),
+     ((74, 0.0), (71, 1.5), (71, 0.0), (67, 2.0), (67, 0.5), (64, 2.5), (66, 0.0), (69, 1.5)), 0.12, 4000.0),
+)
+BPM = TRACKS[0][1]
+ROTATE_LOOPS = 4  # with Rotate, each track plays round this many times before the next
 NAMES = ("find", "golden", "bloom", "bud", "tick", "pass", "fail", "miss", "bonus", "streak", "boss", "level")
 
 _LOCK = threading.Lock()
 _SFX: dict[str, np.ndarray] = {}
-_MUSIC: list[np.ndarray] = []
+_MUSIC: dict[int, np.ndarray] = {}
 _warming: list[threading.Thread] = []
 
 
@@ -152,19 +163,17 @@ def _hz(midi: float) -> float:
     return 440.0 * 2 ** ((midi - 69) / 12)
 
 
-def make_music() -> np.ndarray:
-    """The lofi loop: mono int16 at MUSIC_RATE, BARS bars at BPM. Its end joins its start."""
-    beat = 60.0 / BPM
+def make_music(track: int = 0) -> np.ndarray:
+    """A lofi loop: mono int16 at MUSIC_RATE, BARS bars at the track's pace. Its end joins its start."""
+    _name, bpm, chords, tune, late, bright = TRACKS[track % len(TRACKS)]
+    beat = 60.0 / bpm
     bar = beat * 4
     rate = MUSIC_RATE
     n = int(round(bar * BARS * rate))
     keys = np.zeros(n, np.float32)
     low = np.zeros(n, np.float32)
     drums = np.zeros(n, np.float32)
-    swing = beat * 0.16  # the off-beats sit late
-    # two bars each: Fmaj7, Em7, Dm9, Cmaj7 (as note numbers), the roots an octave or two under
-    chords = (((53, 57, 60, 64), 41), ((52, 55, 59, 62), 40), ((50, 53, 57, 64), 38), ((48, 52, 55, 59), 36))
-    tune = {0: (72, 0.0), 1: (69, 2.5), 2: (67, 0.0), 3: (64, 3.0), 4: (65, 0.5), 5: (69, 2.0), 6: (67, 1.0), 7: (64, 2.5)}
+    swing = beat * late  # the off-beats sit late
     for b in range(BARS):
         notes, root = chords[b // 2]
         start = b * bar
@@ -196,11 +205,11 @@ def make_music() -> np.ndarray:
 
     spectrum = np.fft.rfft(mix)  # the muffled, warm top end (a filter over the whole loop wraps round)
     freqs = np.fft.rfftfreq(n, 1 / rate)
-    spectrum *= 1.0 / np.sqrt(1.0 + (freqs / 3400.0) ** 6)
+    spectrum *= 1.0 / np.sqrt(1.0 + (freqs / bright) ** 6)
     spectrum[freqs < 28] = 0
     mix = np.fft.irfft(spectrum, n).astype(np.float32)
 
-    rng = np.random.default_rng(7)  # the record: a faint hiss and a crackle now and then
+    rng = np.random.default_rng(7 + track)  # the record: a faint hiss and a crackle now and then
     mix += _hiss(n, 2500, 9000, 3, rate) * 0.006
     for at in rng.integers(0, n - 40, 70):
         size = int(rng.integers(3, 14))
@@ -210,15 +219,15 @@ def make_music() -> np.ndarray:
     return (mix * 32767).astype(np.int16)
 
 
-def music() -> np.ndarray | None:
-    """The loop (mono int16 at MUSIC_RATE), or None while it isn't made yet."""
-    return _MUSIC[0] if _MUSIC else None
+def music(track: int = 0) -> np.ndarray | None:
+    """A track's loop (mono int16 at MUSIC_RATE), or None while it isn't made yet."""
+    return _MUSIC.get(track % len(TRACKS))
 
 
-def music_block(at: int, count: int) -> tuple[np.ndarray | None, int]:
-    """`count` stereo float32 frames of the loop at the mix rate from place `at` (in loop samples), and the place
-    after them. None while the loop isn't made."""
-    loop = music()
+def music_block(at: int, count: int, track: int = 0) -> tuple[np.ndarray | None, int]:
+    """`count` stereo float32 frames of a track's loop at the mix rate from place `at` (in loop samples), and the
+    place after them (less than `at` when it went round). None while the loop isn't made."""
+    loop = music(track)
     if loop is None:
         return None, at
     half = (count + 1) // 2
@@ -239,14 +248,15 @@ def warm(with_music: bool = True) -> None:
                     _SFX[name] = _make(name)
                 except Exception:  # noqa: BLE001
                     log.debug("word bloom: sound %s not made", name, exc_info=True)
-        if with_music and not _MUSIC:
-            try:
-                _MUSIC.append(make_music())
-            except Exception:  # noqa: BLE001
-                log.debug("word bloom: music not made", exc_info=True)
+        for track in range(len(TRACKS) if with_music else 0):
+            if track not in _MUSIC:
+                try:
+                    _MUSIC[track] = make_music(track)
+                except Exception:  # noqa: BLE001
+                    log.debug("word bloom: music not made", exc_info=True)
 
     with _LOCK:
-        if any(t.is_alive() for t in _warming) or (len(_SFX) == len(NAMES) and (_MUSIC or not with_music)):
+        if any(t.is_alive() for t in _warming) or (len(_SFX) == len(NAMES) and (len(_MUSIC) == len(TRACKS) or not with_music)):
             return
         thread = threading.Thread(target=make, name="word-bloom-sounds", daemon=True)
         _warming[:] = [thread]

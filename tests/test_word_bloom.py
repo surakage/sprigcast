@@ -10,7 +10,7 @@ import pytest
 
 from sprigcast import word_bloom as wb
 
-SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True}
+SETTINGS = {"level_s": 180, "find_wait_s": 5, "auto_restart": True, "next_s": 12, "stars_skip": True, "idle_pause": False}
 
 
 def test_the_word_list_ships_and_has_no_rude_words():
@@ -518,3 +518,80 @@ def test_the_game_cues_a_sound_for_each_moment():
     for i in range(60):
         game.cue("tick")
     assert len(game.cues) == wb.CUES_KEPT and game.cues[-1][0] == len(names) + 60
+
+
+def test_the_clock_waits_while_chat_is_quiet_and_runs_on_a_guess():
+    game = wb.Game(random.Random(1))
+    quick = {**SETTINGS, "level_s": 300, "idle_s": 60, "idle_pause": True}
+    level = game.start(0.0, quick, 7)
+    for now in range(1, 60):
+        game.tick(float(now), quick)
+    assert not game.idle and wb.seconds_left(level, 59.0) == 241
+    for now in range(60, 200):
+        game.tick(float(now), quick)
+    assert game.idle and wb.seconds_left(level, 199.0) == 241 and len(level.hiddens) == 1  # nothing moved on
+    game.guess("zzzzz", "twitch:1", "Fern", "twitch", 199.5, quick)  # any guess wakes it
+    assert not game.idle
+    game.tick(200.0, quick)
+    game.tick(210.0, quick)
+    assert wb.seconds_left(level, 210.0) == 230
+    off = wb.Game(random.Random(1))
+    still = off.start(0.0, {**quick, "idle_pause": False}, 7)
+    for now in range(1, 200):
+        off.tick(float(now), {**quick, "idle_pause": False})
+    assert not off.idle and wb.seconds_left(still, 199.0) == 101
+    endless = wb.Game(random.Random(1))
+    endless.start(0.0, {**quick, "level_s": 0}, 7)
+    endless.tick(500.0, {**quick, "level_s": 0})
+    assert not endless.idle  # no clock, nothing to pause
+
+
+def test_the_board_tells_of_word_counts_reached_and_new_best_rounds():
+    book = wb.Book()
+    assert book.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 40, "words": 24}], 3, 1.0) == []
+    marks = book.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 12, "words": 3},
+                            {"key": "kick:2", "name": "Moss", "leaves": 5, "words": 1}], 4, 2.0)
+    assert marks == [{"key": "twitch:1", "name": "Fern", "kind": "words", "value": 25}]
+    assert book.best["twitch:1"]["words"] == 27 and book.best["twitch:1"]["best"] == 40
+    marks = book.add_round([{"key": "twitch:1", "name": "Fern", "leaves": 55, "words": 30},
+                            {"key": "kick:2", "name": "Moss", "leaves": 7, "words": 2}], 5, 3.0)
+    assert {"key": "twitch:1", "name": "Fern", "kind": "best", "value": 55} in marks
+    assert {"key": "twitch:1", "name": "Fern", "kind": "words", "value": 50} in marks
+    assert all(m["key"] != "kick:2" for m in marks)  # a small new best isn't news
+    assert book.best["twitch:1"]["words"] == 57
+
+
+def test_a_newcomers_chat_shows_how_to_play_once(plugin, monkeypatch):
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin._STATE.update(tip_at=-999.0, greeted=set())
+    plugin.tick(settings, 0.0)
+    feed = SimpleNamespace(version=1, snapshot=lambda: (1, []))
+    monkeypatch.setattr(plugin, "FEED", feed)
+    plugin.read_chat(settings, 1.0)
+    feed.version, feed.snapshot = 2, lambda: (2, [_line("hi everyone", at=2.0)])
+    plugin.read_chat(settings, 2.0)
+    assert plugin.view(3.0)["tip"] == "" and plugin.view(2.0 + plugin.TIP_S + 1)["tip"] is None
+    feed.version, feed.snapshot = 3, lambda: (3, [_line("what is this", "kick", "Ivy", "2", at=20.0)])
+    plugin.read_chat(settings, 20.0)
+    assert plugin._STATE["tip_at"] == 2.0  # not again so soon
+    word = plugin.GAME.level.rows[0]
+    feed.version, feed.snapshot = 4, lambda: (4, [_line(word, at=200.0), _line("nice one", at=201.0)])
+    plugin.read_chat(settings, 201.0)
+    assert plugin._STATE["tip_at"] == 2.0  # someone who has played isn't a newcomer
+
+
+def test_milestones_are_one_chat_line(plugin):
+    line = plugin.milestone_words([{"key": "a", "name": "Fern", "kind": "best", "value": 31},
+                                   {"key": "b", "name": "Moss", "kind": "words", "value": 1000}])
+    assert line == "Word Bloom: Moss has found 1,000 words · Fern set a new best round (31 Leaves)!"
+
+
+def test_a_ready_made_look_paints_its_own_colours(plugin):
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    settings = dict(plugin.WordBloomSource.defaults)
+    own = plugin.paint(plugin.sample_view(), settings, 0.5)
+    night = plugin.paint(plugin.sample_view(), {**settings, "theme": "night"}, 0.5)
+    assert own.size() == night.size() and own != night
+    assert set(plugin.THEMES) == {k for k, _ in plugin.WordBloomSource.choices["theme"]} - {"own"}

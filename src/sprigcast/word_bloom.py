@@ -49,6 +49,9 @@ BOSS_TIME = 1.5  # a boss level's clock, times the usual
 BOSS_TIMES = 2  # everyone's Leaves when chat passes it
 WOBBLE_EVERY_S = 1.5  # the flower wobbles for a near miss no more often than this
 CUES_KEPT = 24
+IDLE_S_DEFAULT = 120  # no guess for this long: a timed level's clock waits until someone guesses
+WORD_MARKS = (25, 50, 100, 250, 500, 1000, 2500, 5000, 10000)  # words found ever: each is said once
+BEST_WORTH_SAYING = 10  # a new best round is said from this many Leaves
 LATE_SHARE = 0.75  # the second hidden petal opens this far in (time, or words found)
 
 _LOCK = threading.Lock()
@@ -288,6 +291,9 @@ class Game:
         self.cues: list[tuple[int, str]] = []  # (count, moment) for the sounds: each leaf plays a new one once
         self.wobble_at = -99.0  # when a near miss last shook the flower
         self.ended_at = -99.0  # when the last level ended (the result's moment)
+        self.active_at = 0.0  # the last guess (or the level's start)
+        self.idle = False  # chat is quiet: the clock waits
+        self._ticked = 0.0
 
     def cue(self, name: str) -> None:
         count = self.cues[-1][0] + 1 if self.cues else 1
@@ -316,6 +322,7 @@ class Game:
         if settings.get("golden_word", True):
             level.pick_golden(self.rng)
         self.level, self.state, self.next_at, self.waits = level, "playing", None, {}
+        self.active_at, self.idle, self._ticked = now, False, now
         self.lines = []
         self.note("level", f"{'Boss level' if boss else 'Level'} {level.number}: {len(level.rows)} words to find")
         self.cue("boss" if boss else "level")
@@ -332,6 +339,10 @@ class Game:
         level = self.level
         if self.state != "playing" or level is None or not word:
             return None
+        self.active_at = now
+        if self.idle:  # someone guessed: the clock runs again
+            self.idle = False
+            self.changed()
         if self.waits.get(key, 0.0) > now:
             return None
         if word not in level.rows:
@@ -431,7 +442,17 @@ class Game:
         """Once a second: the hidden petal opens halfway, a level ends (all found, or time up), the next starts.
         The ended level's result when one ends now."""
         level = self.level
+        passed, self._ticked = max(0.0, now - self._ticked), now
         if self.state == "playing" and level is not None:
+            quiet = float(settings.get("idle_s", IDLE_S_DEFAULT) or 0) if settings.get("idle_pause", True) else 0.0
+            idle = quiet > 0 and level.ends is not None and now - self.active_at >= quiet
+            if idle != self.idle:
+                self.idle = idle
+                self.changed()
+            if idle:  # the clock waits: the level's start and end move along with the time
+                level.started += passed
+                level.ends += passed
+                return None
             if level.bud_due(now):
                 level.open_hidden()
                 self.note("open", "A hidden petal opened" if level.two_buds else "The hidden petal opened")
@@ -515,17 +536,27 @@ class Book:
         self.save()
         return winner
 
-    def add_round(self, scores: list[dict], number: int, now: float) -> None:
-        """A level's scores into this month's board and each viewer's best round."""
+    def add_round(self, scores: list[dict], number: int, now: float) -> list[dict]:
+        """A level's scores into this month's board and each viewer's best round. The milestones it made:
+        {"key", "name", "kind": "words" | "best", "value"} (a count of words found ever reached, a new best round)."""
+        marks: list[dict] = []
         for score in scores:
             key, name, leaves = score["key"], score["name"], int(score["leaves"])
             row = self.rows.setdefault(key, {"name": name, "leaves": 0, "words": 0, "first": now})
             row.update(name=name, leaves=row["leaves"] + leaves, words=row["words"] + int(score["words"]))
             best = self.best.get(key)
+            had = int((best or {}).get("words", 0))
             if best is None or leaves > int(best.get("best", 0)):
-                self.best[key] = {"name": name, "best": leaves, "level": number, "at": now}
+                if best is not None and leaves >= BEST_WORTH_SAYING:
+                    marks.append({"key": key, "name": name, "kind": "best", "value": leaves})
+                best = self.best[key] = {"name": name, "best": leaves, "level": number, "at": now}
             elif best.get("name") != name:
                 best["name"] = name
+            best["words"] = had + int(score["words"])  # found ever (counted from when this was added)
+            mark = max((m for m in WORD_MARKS if had < m <= best["words"]), default=0)
+            if mark:
+                marks.append({"key": key, "name": name, "kind": "words", "value": mark})
+        return marks
 
     def ranked(self) -> list[tuple[str, dict]]:
         return sorted(self.rows.items(), key=lambda kv: (-kv[1].get("leaves", 0), kv[1].get("first", 0)))
