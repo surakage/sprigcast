@@ -125,13 +125,16 @@ def test_only_on_a_computer_that_can_run_a_model():
     small = chat_ai.judge(4, 4, "Intel(R) Core(TM) i5-4590", ("Intel(R) HD Graphics 4600",), False)
     assert not small["ok"] and "8 GB of memory" in small["why"] and "4 GB" in small["why"]
     weak = chat_ai.judge(8, 4, "Intel(R) Core(TM) i5-7200U", ("Intel(R) HD Graphics 620",), False)
-    assert not weak["ok"] and "graphics card" in weak["why"]
+    from sprigcast.core.lang import machine_words
+
+    card_word = machine_words("graphics card")  # each system's own word ("GPU" off Windows)
+    assert not weak["ok"] and card_word in weak["why"]
     # An Intel Mac's Radeon isn't used by the free runners: the processor has to do it
     mac = chat_ai.judge(16, 12, "Intel(R) Core(TM) i7-8850H", ("AMD Radeon Pro 555X",), False, intel_mac=True)
     assert mac["ok"] and mac["how"] == "processor"
     chat_ai.SPEC.update(weak)
     assert not chat_ai.allowed()
-    with pytest.raises(ValueError, match="graphics card"):
+    with pytest.raises(ValueError, match=card_word):
         chat_ai.save({"enabled": True})
     assert not chat_ai.load()["enabled"] and chat_ai.save({"enabled": False})["enabled"] is False
 
