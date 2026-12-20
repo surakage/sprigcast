@@ -2312,8 +2312,9 @@ class NativeApi:
                            reason="owner")
         hub = to_apps.HUB
         channel = hub.names().get(platform) if hub is not None else ""
-        if platform == "youtube":  # YouTube works on the live video's chat, not the channel name
-            channel = getattr(getattr(hub, "readers", {}).get("youtube"), "video", "") or ""
+        if platform == "youtube":  # YouTube works on the live video's chat (the one the line came from)
+            channel = (getattr(message, "room", "") if message is not None else "") or \
+                getattr(getattr(hub, "readers", {}).get("youtube"), "video", "") or ""
         if not channel:
             raise ApiError("not_allowed", f"SprigCast isn't reading {platform.title()} chat right now.",
                            reason="not_reading")

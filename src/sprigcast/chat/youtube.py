@@ -32,6 +32,11 @@ NOT_LIVE_RETRY = 60  # seconds between "is it live yet?" checks (each reads a ~1
 NOT_LIVE_SLOW = 180  # after half an hour of not live, check less often
 POLL_MIN, POLL_MAX = 1.5, 10.0  # seconds between chat polls, whatever YouTube suggests
 BACKOFF = (5, 10, 20, 40, 60)
+# (Maple 2026-12-20, the 24/7 stream) one channel live twice (horizontal and vertical, each its own broadcast): every
+# live stream's chat is read. While one is live, the channel's Live tab is looked at this often for the others.
+STREAMS_EVERY = 120  # seconds (each look reads a ~1 MB page, as a "live yet?" check does)
+STREAMS_FIRST = 5  # the first look, this soon after chat opens
+MOST_ROOMS = 4  # live streams read at once on one channel
 
 _VIDEO_ID = r"[A-Za-z0-9_-]{11}"
 
@@ -75,6 +80,35 @@ def video_from_live_page(page: str) -> str | None:
             return m.group(1)
     m = re.search(r'"liveStreamabilityRenderer":\{"videoId":"(' + _VIDEO_ID + ')"', page)
     return m.group(1) if m else None
+
+
+def live_videos_from_streams_page(page: str) -> list[str] | None:
+    """The live videos on a channel's /streams page (newest first), or None when the page can't be read."""
+    data = _initial_data(page)
+    if not data:
+        return None
+    found: list[str] = []
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            for key in ("lockupViewModel", "videoRenderer", "gridVideoRenderer"):
+                item = node.get(key)
+                if isinstance(item, dict):
+                    video = str(item.get("contentId") or item.get("videoId") or "")
+                    words = json.dumps(item)
+                    live = ("THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE" in words or "BADGE_STYLE_TYPE_LIVE_NOW" in words
+                            or '"style": "LIVE"' in words)
+                    if live and re.fullmatch(_VIDEO_ID, video) and video not in found:
+                        found.append(video)
+                    return
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(data)
+    return found
 
 
 def _initial_data(page: str) -> dict:
@@ -285,12 +319,17 @@ class YouTubeChat(QObject):
         self._reply = None
         self._wanted = False
         self._tries = 0
-        self._seen: list[str] = []
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._step)
         self._stage = "find"
         self._checks = 0  # "not live yet" checks in a row
+        self._seen_ids: list[str] = []  # shared with the other streams' readers (a line is shown once)
+        self.rooms: dict[str, YouTubeChat] = {}  # video id -> the reader of another live stream on this channel
+        self._streams_reply = None
+        self._streams_timer = QTimer(self)
+        self._streams_timer.setSingleShot(True)
+        self._streams_timer.timeout.connect(self._look_for_streams)
 
     @property
     def room(self) -> str:
@@ -311,9 +350,23 @@ class YouTubeChat(QObject):
             self._checks = 0
             self._timer.start(0)
 
+    @property
+    def videos(self) -> list[str]:
+        """Every live stream whose chat is read now: this one first, then the channel's others."""
+        out = [self.video] if self.video and self._stage == "poll" else []
+        return out + [v for v, r in self.rooms.items() if r._stage == "poll" and v not in out]
+
     def stop(self) -> None:
         self._wanted = False
         self._timer.stop()
+        self._streams_timer.stop()
+        if self._streams_reply is not None:
+            reply, self._streams_reply = self._streams_reply, None
+            reply.finished.disconnect()
+            reply.abort()
+            reply.deleteLater()
+        for video in list(self.rooms):
+            self._drop_room(video)
         if self._reply is not None:
             reply, self._reply = self._reply, None
             reply.finished.disconnect()
@@ -349,6 +402,7 @@ class YouTubeChat(QObject):
             self._wait("not live yet", NOT_LIVE_RETRY if self._checks < 30 else NOT_LIVE_SLOW)
             return
         self._checks = 0
+        self._drop_room(video)  # read here from now on (its own stream ended, or this is the one /live shows)
         self.video, self._stage = video, "open"
         self._step()
 
@@ -362,6 +416,8 @@ class YouTubeChat(QObject):
         self.status.emit("live")
         self._handle(actions, fresh=False)  # what chat already held: shown, but no alert for an old Super Chat
         self._timer.start(int(POLL_MIN * 1000))
+        if not self.channel.startswith("v:") and not self._streams_timer.isActive():
+            self._streams_timer.start(STREAMS_FIRST * 1000)
 
     def _polled(self, page: str) -> None:
         try:
@@ -384,8 +440,10 @@ class YouTubeChat(QObject):
             if "addChatItemAction" in action:
                 item = action["addChatItemAction"].get("item", {})
                 message = message_from_item(item)
-                if message is not None and message.id not in self._seen:
-                    self._seen = (self._seen + [message.id])[-500:]
+                if message is not None and message.id not in self._seen_ids:
+                    self._seen_ids.append(message.id)
+                    del self._seen_ids[:-1000]
+                    message.room = message.room or self.video
                     self.message.emit(message)
                     if message.notice and fresh:  # members, milestones, gifts and Super Chats are stream events too
                         _push(event_from_item(item))
@@ -408,6 +466,59 @@ class YouTubeChat(QObject):
             self._stage = "open"  # the token may have gone stale: start chat over
         self.status.emit(f"offline: {why}")
         self._timer.start(wait * 1000)
+
+    # The channel's other live streams -------------------------------------------------------------
+
+    def _look_for_streams(self) -> None:
+        if not self._wanted or self._streams_reply is not None or self.channel.startswith("v:"):
+            return
+        if self._stage != "poll":  # this one isn't live: /live finds the next; look again later
+            self._streams_timer.start(STREAMS_EVERY * 1000)
+            return
+        reply = self._streams_reply = self._manager().get(self._request(f"{BASE}/{self.channel}/streams"))
+
+        def finished():
+            if self._streams_reply is not reply:
+                return
+            self._streams_reply = None
+            reply.deleteLater()
+            from PySide6.QtNetwork import QNetworkReply
+
+            if reply.error() == QNetworkReply.NetworkError.NoError:
+                self._streams_found(live_videos_from_streams_page(
+                    bytes(reply.readAll().data()).decode("utf-8", "replace")))
+            if self._wanted:
+                self._streams_timer.start(STREAMS_EVERY * 1000)
+
+        reply.finished.connect(finished)
+
+    def _streams_found(self, live: list[str] | None) -> None:
+        """Start reading the live streams found beside this one; stop those no longer live."""
+        if not live:  # unread, or nothing marked live (the page lags behind /live): keep what's read
+            return
+        others = [v for v in live if v != self.video][:MOST_ROOMS - 1]
+        for video in [v for v in self.rooms if v not in others]:
+            self._drop_room(video)
+        for video in others:
+            if video not in self.rooms:
+                self._add_room(video)
+
+    def _add_room(self, video: str) -> None:
+        room = YouTubeChat(self)
+        room._seen_ids = self._seen_ids
+        room._net = self._manager()
+        room.message.connect(self.message)
+        room.deleted.connect(self.deleted)
+        room.cleared.connect(self.cleared)
+        self.rooms[video] = room
+        log.info("youtube chat: reading another live stream on this channel too (%d now)", len(self.rooms) + 1)
+        room.start("v:" + video)
+
+    def _drop_room(self, video: str) -> None:
+        room = self.rooms.pop(video, None)
+        if room is not None:
+            room.stop()
+            room.deleteLater()
 
     # Network --------------------------------------------------------------------------------
 
