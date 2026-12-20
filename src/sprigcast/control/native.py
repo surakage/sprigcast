@@ -131,6 +131,7 @@ FEATURES = (
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
     "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
+    "phone.away",          # phone.away {code, on}: Camera From Anywhere through the guest link; phone.cameras away
     "stream.marker",       # stream.marker {label}: Twitch stream marker and/or recording chapter; answers where
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
     "actions.chat",        # chat.send: say something on Twitch, YouTube, Kick or all, as you or the Chat bot
@@ -509,6 +510,16 @@ def unregister_actions(module: str) -> list[str]:
     for name in gone:
         del _PLUGIN_ACTIONS[name]
     return gone
+
+
+def _away_state(code: str) -> dict[str, Any]:
+    """phone.cameras away: Camera From Anywhere's switch, room and state (off when the module isn't loaded)."""
+    import sys
+
+    module = sys.modules.get("sprigcast.app.phone_away")
+    if module is None or module._away is None:
+        return {"on": False, "room": "", "state": "off"}
+    return module._away.state(code)
 
 
 def _battery(session) -> dict | None:
@@ -2104,6 +2115,8 @@ class NativeApi:
                         "battery": _battery(session), "onAir": code in on_air})
             if source.id in blooms:  # the bloom on air showing it, else the first holding it (none: left out)
                 out[-1]["bloom"] = blooms[source.id]
+            if kind == "camera":
+                out[-1]["away"] = _away_state(code)
         from sprigcast.app import phone_usb
 
         return {"cameras": out, "pcId": (srv or phone_camera.server()).pc_id(),  # (mDNS id=: the app keeps it)
@@ -2147,6 +2160,30 @@ class NativeApi:
             key = srv.new_key(code)
         log.info("control: an app took a phone camera key")
         return {"url": srv.phone_url(code), "key": key, "fingerprint": srv.fingerprint(), "pcId": srv.pc_id()}
+
+    @action("phone.away", "Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the "
+            "guest link when it's away from home. Answered only on this PC and the home network. on true answers the "
+            "secret both sides make the room's names from (the same one while the switch stays on); on false forgets "
+            "it and ends the room.", code="the leaf's code (phone.cameras)", on="true to switch it on, false to switch it off")
+    def phone_away(self, data):
+        from sprigcast.app import phone_away
+        from sprigcast.control.who import asker_home
+
+        code = _get(data, "code", str)
+        on = _get(data, "on", bool)
+        source = next((s for s in self._phone_cameras() if s.settings.get("phone") == code), None)
+        if source is None:
+            raise _bad("No Phone leaf has that code.", field="code")
+        if source.settings.get("phone_kind") == "screen":
+            raise _bad(f"{source.name!r} is a Phone Screen leaf: only Phone Camera leaves work from anywhere.",
+                       field="code")
+        if not asker_home():
+            raise ApiError("not_allowed", "Switch Camera From Anywhere on or off from your home network.")
+        away = phone_away.away()
+        if on:
+            return away.turn_on(code)
+        away.turn_off(code)
+        return {"on": False}
 
     @action("phone.update", "The companion app says how its phone is doing, when it changes (at most every 30 s): "
             "its battery, shown on the Phone leaf's pop-up.", code="the leaf's code (phone.cameras)",
