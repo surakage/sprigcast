@@ -42,6 +42,7 @@ from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 360  # Chat: the whole right side of Live
+SHORT_STAGE = 620  # (Dew, build 22) under this, the bottom row gives Chat the height its lines ask for
 BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
@@ -2209,7 +2210,30 @@ class LiveStage(QWidget):
             need = max(need, inside + margins.top() + margins.bottom() + 4)  # (+ its 1 px border, twice, and air)
         if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
             need = max(need, int(self.height() * 0.37))
-        return max(220, min(BOTTOM_HEIGHT, need))
+        height = max(220, min(BOTTOM_HEIGHT, need))
+        # (Dew, build 22: 1083 x 644 inside, a garden of 8 blooms) a short window: the row asked 300 for Blooms'
+        # whole list, the canvases and Chat (with its two Mod lines) couldn't shrink that far, and all three cards
+        # ran past the window's bottom edge. The row gives the top what it needs, down to what Sound needs (Blooms'
+        # and Destinations' lists scroll)
+        margins = self.root_box.contentsMargins()
+        room = (self.height() - margins.top() - margins.bottom() - self.root_box.spacing() - self._top_least())
+        if self.height() > 0 and room < height:
+            sound = self.side.sound_card.layout().contentsMargins()
+            own = self.side.sound.sizeHint().height() + sound.top() + sound.bottom() + 4
+            height = max(min(own, height), room)
+        return height
+
+    def _top_least(self) -> int:
+        """The least height of the canvases' card and of Chat (or whichever Live panel shows) beside it: the height
+        they can't go under, and on a short stage (under SHORT_STAGE) what Chat asks for its lines whole too."""
+        least = self.card.minimumSizeHint().height()
+        slot = self.side.panel_slot
+        for i in range(slot.count()):
+            widget = slot.itemAt(i).widget()
+            if widget is not None and widget.isVisibleTo(self.side):
+                asks = widget.minimumSizeHint().height() if self.height() < SHORT_STAGE else 0
+                least = max(least, widget.minimumHeight(), asks)
+        return least
 
     def _set_least(self) -> None:
         """Each bottom card's least width, for the layout in use."""

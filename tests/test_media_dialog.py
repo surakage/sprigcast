@@ -107,3 +107,28 @@ def test_a_sound_files_settings_play_pause_and_stop_it(app):
     assert none.now.text() == "Save first, then play it from here." and not none.media_buttons["toggle"].isEnabled()
     none._media_timer.stop()
     assert MediaDialog("Clip", {"path": "C:/v/a.mp4"}, on_media=on_media).now is None  # a video: its own controls
+
+
+def test_now_playing_stops_asking_once_its_window_is_gone(app):
+    """(Dew, build 22) a sound file's parts sit in its sound settings window: closing that window deleted the
+    buttons, and the 500 ms timer kept asking ("QPushButton already deleted") until SprigCast closed."""
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.app.media_dialog import MediaDialog
+
+    asked = []
+    parts = MediaDialog("Music", {"path": "C:/s/lofi.mp3"}, only="sound",
+                        on_media=lambda what: asked.append(what) or {"state": "playing", "position": 1.0})
+    holder = QWidget()
+    parts.now_section.setParent(holder)  # moved into the other window, as main_window does
+    holder.show()
+    parts._media_tick()
+    assert asked[-1] == "info"
+    holder.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    assert not parts._media_timer.isActive()
+    asked.clear()
+    parts._media_tick()
+    parts.show_media({"state": "playing"})  # no RuntimeError
+    assert asked == []
