@@ -42,3 +42,20 @@ def test_the_update_window_leaves_out_install_steps():
     assert "Setup.exe" not in out and "Windows protected" not in out
     assert "Thanks." in out and "## 2. First setup" in out and "Answer the questions." in out
     assert without_install_steps("## What's new\n\n- Faster.\n") == "## What's new\n\n- Faster.\n"
+
+
+def test_the_update_window_leaves_out_lines_only_about_another_system():
+    """(Lichen, build 22 on Ubuntu) "To uninstall, use Windows Settings → Apps" still showed."""
+    from sprigcast.app.updates import without_install_steps
+
+    notes = ("## 7. If something goes really wrong\n\n"
+             "- If SprigCast closes unexpectedly, it offers **safe mode** on the next start.\n"
+             "- To uninstall, use **Windows Settings → Apps**. Your stream keys and sign-ins are always removed. Tick "
+             "**Also\n  delete my SprigCast data** to remove your settings too.\n\n"
+             "Your stream keys stay in your system's own key store (Windows Credential Manager, the Mac Keychain or "
+             "the Linux key store).\n\nThank you for helping!\n")
+    linux = without_install_steps(notes, "linux")
+    assert "Windows Settings" not in linux and "delete my SprigCast data" not in linux
+    assert "safe mode" in linux and "Thank you" in linux and "Mac Keychain" in linux  # a line for every system stays
+    assert "Windows Settings" in without_install_steps(notes, "windows")
+    assert "Windows Settings" not in without_install_steps(notes, "mac")
