@@ -331,7 +331,11 @@ def test_the_settings_card_holds_the_crossfade():
     d.show()
     assert d.crossfade_row.isVisible() and d.crossfade.value() == 4.0
     d.crossfade.setValue(6.5)
-    assert d.values()["crossfade_s"] == 6.5
+    assert d.values()["crossfade_s"] == 6.5 and d.crossfade.slider.value() == 65  # its slider follows the box
+    d.crossfade.slider.setValue(30)
+    assert d.values()["crossfade_s"] == 3.0  # and the box follows the slider
+    d.fade_in.slider.setValue(15)
+    assert d.values()["fade_in_s"] == 1.5 and d.fade_out.slider.maximum() == round(d.fade_out.maximum() * 10)
     one = MediaDialog("Lofi", {"path": FILES[0]}, only="sound")
     one.show()
     assert not one.crossfade_row.isVisible()
