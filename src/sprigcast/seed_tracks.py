@@ -22,7 +22,7 @@ STEPS_PER_FRAME = 2  # the rolling is worked out 48 times a second
 PUSH, PULL, DRAG = 2.4, 26.0, 0.5  # a steady push, how hard the slope pulls, how the air holds back
 BANK, SWING = 0.9, 0.55  # the track's dish brings seeds back to the middle; bends throw them outward
 BOUNCE = 0.7
-MOST_S = 80.0
+MOST_S = 150.0
 RUN_UP, RUN_OFF = 14.0, 16.0  # level track behind the start line and past the finish
 KNOCKOUT_GATES = (0.3, 0.52, 0.74)
 KNOCKOUT_SHARE = 0.2
@@ -70,7 +70,49 @@ MAPS: tuple[dict[str, Any], ...] = (
             (0.36, 0.0, "boost"), (0.5, 0.4, "mud"), (0.5, -0.4, "mud"), (0.62, 0.0, "bumper"), (0.76, -0.4, "boost"),
             (0.88, 1.0, "peg"), (0.88, -1.0, "peg"))},
 )
+
+
+def _whirl() -> dict[str, Any]:
+    """Whirl Hollow: in from the rim, two and a quarter turns down a bowl, into a burrow at the bottom, out of the
+    hillside below and a last dash to the line."""
+    line: list[tuple[float, float]] = [(-44.0, 50.0), (-30.0, 52.0)]
+    turns, steps = 2.25, 30
+    for k in range(steps + 1):
+        angle = math.radians(115) - 2 * math.pi * turns * k / steps
+        reach = 39.0 - 32.0 * k / steps
+        line.append((round(reach * math.cos(angle), 2), round(12.0 + 0.78 * reach * math.sin(angle), 2)))
+    burrow = len(line) - 1
+    line += [(14.0, -20.0), (26.0, -34.0), (14.0, -44.0), (-8.0, -42.0), (-22.0, -50.0), (-12.0, -58.0)]
+    return {"id": "whirl", "name": "Whirl Hollow", "theme": "canyon", "wide": 8.5, "drop": 26.0, "line": tuple(line),
+            "high": ((0.0, 26), (0.06, 24.5), (0.72, 9.0), (0.8, 6.0), (0.9, 3.5), (1.0, 0.0)),
+            "burrow": (burrow, burrow + 1),  # between these points of the line the seeds are underground
+            "view": (0.0, 0.62, -0.8),
+            "on": ((0.04, 0.0, "boost"), (0.14, 1.0, "peg"), (0.2, -1.0, "peg"), (0.27, 0.0, "slider"),
+                   (0.36, 1.0, "bumper"), (0.44, 0.0, "boost"), (0.52, -1.0, "peg"), (0.58, 1.0, "peg"),
+                   (0.64, 0.0, "slider"), (0.86, 0.0, "ramp"), (0.91, 1.0, "peg"), (0.91, -1.0, "peg"),
+                   (0.95, 0.0, "slider"))}
+
+
+MAPS = (MAPS[0], _whirl()) + MAPS[1:]
 MAP_BY_ID = {m["id"]: m for m in MAPS}
+# A theme's colours: sky top and bottom, ground low and high, the track and its edge, the far haze, tree kinds.
+THEMES: dict[str, dict[str, Any]] = {
+    "meadow": {"sky": ("#7cc4e8", "#e6f4dc"), "ground": ((96, 168, 84), (126, 190, 94)), "track": (158, 122, 84),
+               "edge": (94, 70, 48), "bank": (126, 112, 96), "haze": (214, 236, 222), "far": (110, 170, 112),
+               "trees": ("fir", "fir", "round", "rock", "flowers"), "leaf": (64, 146, 84)},
+    "canyon": {"sky": ("#f2b56b", "#fbe6c2"), "ground": ((206, 150, 96), (226, 178, 118)), "track": (150, 96, 70),
+               "edge": (104, 60, 44), "bank": (170, 104, 72), "haze": (246, 222, 190), "far": (196, 124, 84),
+               "trees": ("cactus", "rock", "cactus", "mesa", "rock"), "leaf": (88, 150, 96)},
+    "snow": {"sky": ("#9fc8ee", "#f2f8ff"), "ground": ((226, 236, 246), (250, 252, 255)), "track": (150, 196, 226),
+             "edge": (96, 140, 180), "bank": (176, 196, 216), "haze": (236, 244, 252), "far": (206, 222, 240),
+             "trees": ("fir", "fir", "rock", "fir", "snowman"), "leaf": (58, 118, 96)},
+    "night": {"sky": ("#161a3a", "#3a3466"), "ground": ((40, 72, 78), (58, 98, 92)), "track": (104, 88, 140),
+              "edge": (60, 48, 96), "bank": (70, 64, 100), "haze": (52, 50, 96), "far": (48, 70, 96),
+              "trees": ("mushroom", "fir", "mushroom", "lantern", "rock"), "leaf": (44, 104, 96)},
+    "beach": {"sky": ("#5fc2ee", "#dff4f6"), "ground": ((232, 212, 160), (244, 228, 184)), "track": (176, 136, 92),
+              "edge": (120, 86, 54), "bank": (196, 170, 124), "haze": (222, 240, 240), "far": (96, 190, 206),
+              "trees": ("palm", "rock", "palm", "umbrella", "palm"), "leaf": (72, 160, 96)},
+}
 PEG_R = {"peg": 0.7, "bumper": 1.0, "slider": 1.0, "post": 0.45}
 RAMP_LONG, WALL_LONG = 5.0, 16.0  # a jump ramp, and the wall that splits the track in two for a stretch
 SLIDER_S = 2.6  # a moving bumper crosses the track and comes back in this long
@@ -102,8 +144,11 @@ class Track:
         self.wide = float(spec["wide"])
         flat = _smooth([(x, z * 0.88 + 4.0) for x, z in spec["line"]])  # room below the line for the run-off
         step = np.linalg.norm(np.diff(flat, axis=0), axis=1)
-        self.cum = np.concatenate(((0.0,), np.cumsum(step)))
-        self.long = float(self.cum[-1])
+        rough = np.concatenate(((0.0,), np.cumsum(step)))
+        self.long = float(rough[-1])
+        self._marks = rough[::36] / self.long  # how far down (0-1) each of the map's own points is
+        self.cum = np.linspace(0.0, self.long, len(flat))  # evenly spaced, so a step along is the same everywhere
+        flat = np.column_stack((np.interp(self.cum, rough, flat[:, 0]), np.interp(self.cum, rough, flat[:, 1])))
         part = self.cum / self.long
         height = float(spec["drop"]) * (1.0 - part) ** 1.15  # steeper at the top, easing out at the bottom
         if spec.get("high"):  # the map's own ups and downs, rounded off so nothing is a sharp corner
@@ -130,12 +175,21 @@ class Track:
         for d, _side, kind in spec["on"]:  # a wall down the middle is a row of posts to the rolling
             if kind == "wall":
                 self.pegs += [(d * self.long + k, 0.0, "post") for k in np.arange(0.0, WALL_LONG + 0.1, 0.8)]
+        self.view = spec.get("view")
+        self.burrows = []
+        if spec.get("burrow"):  # how far down (0-1) the seeds go underground and come out again
+            lo, hi = spec["burrow"]
+            self.burrows.append((float(self._marks[lo]), float(self._marks[hi])))
         self.walls = [d * self.long for d, _side, kind in spec["on"] if kind == "wall"]
         self.pads = [(d * self.long, side * (self.half_at(d) - PAD_WIDE / 2 - 0.3), kind) for d, side, kind in spec["on"]
                      if kind in ("boost", "mud")]
         self.ramps = [d * self.long for d, _side, kind in spec["on"] if kind == "ramp"]
         self.sliders = [(d * self.long, self.half_at(d) - PEG_R["slider"] - 0.2, k * 1.7)
                         for k, (d, _side, kind) in enumerate(spec["on"]) if kind == "slider"]
+
+    def hidden(self, d: float) -> bool:
+        """Is a seed at d underground (in a burrow)?"""
+        return any(lo < d < hi for lo, hi in self.burrows)
 
     def half_at(self, d: float) -> float:
         lo, part = self._at(d)
@@ -195,12 +249,12 @@ def next_map(setting: str, last: str | None, rng: random.Random) -> str:
     return ids[(ids.index(last) + 1) % len(ids)] if last in ids else ids[0]
 
 
-def run(course: Track, count: int, rng: random.Random, mode: str = "race") -> dict[str, Any]:
+def run(course: Track, count: int, rng: random.Random, mode: str = "race", length: float = 1.0) -> dict[str, Any]:
     """Roll `count` seeds down the track. Gives {"frames": (F, count, 2) of (how far 0-1, side) 24 times a second,
     "order": seed numbers best first, "out": {seed: the frame it was knocked out at}, "home": {seed: seconds}}."""
     n = count
     dt = 1.0 / (FPS * STEPS_PER_FRAME)
-    pace = max(1.0, course.long / 150.0)  # a longer map rolls faster, so every race takes about half a minute
+    pace = max(0.5, course.long / 150.0) / (1.5 * max(0.4, length))  # length 1 = about a minute on any map
     lanes = max(1, min(5, int((course.wide - 2 * SEED_R) // (SEED_R * 2.1)) + 1))
     spread = (course.wide - 2 * SEED_R - 0.6) / max(1, lanes - 1) if lanes > 1 else 0.0
     slots = list(range(n))

@@ -208,14 +208,47 @@ def test_every_fish_is_drawn_and_catches_are_fair():
 
 # Seed Race --------------------------------------------------------------------------------------------------
 
-def test_a_race_always_finishes_with_a_winner():
+@pytest.mark.parametrize("map_id", [m["id"] for m in __import__("sprigcast.seed_tracks", fromlist=["MAPS"]).MAPS])
+def test_every_map_gets_every_seed_home(map_id):
+    from sprigcast import seed_tracks as st
+
+    course = st.track(map_id)
+    for count in (2, 30):
+        race = st.run(course, count, random.Random(5))
+        assert sorted(race["order"]) == list(range(count)) and len(race["home"]) == count
+        assert race["order"][0] == min(race["home"], key=race["home"].get)
+        assert race["frames"].shape[1:] == (count, 3) and float(race["frames"][-1, :, 0].min()) >= 1.0
+
+
+def test_knockout_drops_the_last_seeds_and_still_has_a_winner():
+    from sprigcast import seed_tracks as st
+
+    race = st.run(st.track("tumble"), 12, random.Random(3), "knockout")
+    assert race["out"] and len(race["home"]) + len(race["out"]) == 12
+    assert race["order"][0] in race["home"] and race["order"][-1] in race["out"]
+
+
+def test_a_longer_race_takes_longer_and_maps_take_turns():
+    from sprigcast import seed_tracks as st
+
+    short = st.run(st.track("clover"), 6, random.Random(2), "race", 0.6)
+    long = st.run(st.track("clover"), 6, random.Random(2), "race", 2.0)
+    assert len(long["frames"]) > len(short["frames"]) * 1.5
+    ids = [m["id"] for m in st.MAPS]
+    assert st.next_map("rotate", ids[0], random.Random(1)) == ids[1] and st.next_map("frost", None, random.Random(1)) == "frost"
+    assert st.next_map("random", ids[0], random.Random(1)) != ids[0]
+
+
+def test_the_view_cuts_between_seeds_and_ends_on_the_finish():
+    from sprigcast import seed_tracks as st
     from sprigcast.store import seed_race as sr
 
-    paths = sr.plan_race(12, random.Random(5))
-    order = sr.finish_order(paths)
-    assert sorted(order) == list(range(12)) and all(p[-1] == 1.0 for p in paths)
-    assert sr.at_time(paths[0], 0.0) == 0.0 and sr.at_time(paths[0], 999.0) == 1.0
-    assert sr.track_point(0.0)[0] < sr.track_point(0.3)[0]
+    course = st.track("whirl")
+    race = st.run(course, 8, random.Random(4))
+    assert sr.direct(race, 0.5, course)[0] == 0  # opens on the whole map
+    seen = {sr.direct(race, t, course) for t in range(3, int(len(race["frames"]) / st.FPS))}
+    assert len({cam for cam, _seed in seen}) >= 3 and len({seed for _cam, seed in seen}) >= 3
+    assert len(sr.cameras(course)) == sr.CLOSE_CAMS + 1 and course.hidden(sum(course.burrows[0]) / 2)
 
 
 def test_seed_race_round(monkeypatch, quiet):
@@ -223,8 +256,8 @@ def test_seed_race_round(monkeypatch, quiet):
 
     feed = Feed()
     _fresh(sr, monkeypatch, feed)
-    monkeypatch.setattr(sr, "RACE", sr.Race(random.Random(6)))
-    settings = {**sr.SeedRaceSource.defaults, "join_s": 10, "prize": 100}
+    monkeypatch.setattr(sr, "RACE", sr.Race(random.Random(6), wait=True))
+    settings = {**sr.SeedRaceSource.defaults, "join_s": 10, "prize": 100, "map": "clover", "race_length": 0.5}
     sr.tick(settings, 0.0)
     assert sr.RACE.state == "joining"
     feed.say(_message("!join"), _message("!join", "kick", "Ivy", "2"), _message("!join", "youtube", "Moss", "3"),
@@ -233,7 +266,7 @@ def test_seed_race_round(monkeypatch, quiet):
     assert len(sr.RACE.racers) == 3
     sr.tick(settings, 11.0)
     assert sr.RACE.state == "racing"
-    for second in range(12, 60):
+    for second in range(12, 120):
         sr.tick(settings, float(second))
     assert sr.RACE.state == "finished" and sorted(a for _k, a in quiet.given) == [10, 25, 100]
 

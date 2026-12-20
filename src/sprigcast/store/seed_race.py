@@ -80,6 +80,7 @@ class Race:
         self.started = 0.0
         self.map_id: str | None = None
         self.mode = "race"
+        self.long = 1.0
         self.sim: dict[str, Any] | None = None  # the race, rolled ahead (seed_tracks.run)
         self._job: threading.Thread | None = None
         self.order: list[int] = []
@@ -91,6 +92,7 @@ class Race:
         self.state, self.racers, self.sim, self.order, self.note = "joining", [], None, [], ""
         self.map_id = st.next_map(str(settings.get("map") or "rotate"), self.map_id, self.rng)
         self.mode = str(settings.get("mode") or "race")
+        self.long = float(settings.get("race_length", 1.0) or 1.0)
         self.ends = now + max(10, int(settings.get("join_s", 30) or 30))
         self.next_at = None
         self.version += 1
@@ -119,11 +121,11 @@ class Race:
             self.next_at = now + 8
             self.version += 1
             return False
-        course, count, mode = st.track(self.map_id or st.MAPS[0]["id"]), len(self.racers), self.mode
+        course, count, mode, long = st.track(self.map_id or st.MAPS[0]["id"]), len(self.racers), self.mode, self.long
         seed = self.rng.getrandbits(32)
 
         def roll() -> None:  # a quarter of a second of sums: off the window's thread, during the countdown
-            sim = st.run(course, count, random.Random(seed), "knockout" if mode == "knockout" else "race")
+            sim = st.run(course, count, random.Random(seed), "knockout" if mode == "knockout" else "race", long)
             self.order, self.sim = sim["order"], sim
 
         self.sim = None
@@ -307,10 +309,12 @@ def view(now: float) -> dict[str, Any]:
             frame = min(len(sim["frames"]) - 1, max(0, int(t * FPS)))
             out["at"] = [(round(float(d), 4), round(float(u), 2), round(float(up), 2)) for d, u, up in sim["frames"][frame]]
             out["t"] = round(frame / FPS, 3)
+            out["cam"], out["star"] = direct(sim, t, course) if t >= 0 else (1, None)
             out["out"] = sorted(i for i, gone in sim["out"].items() if gone <= frame)
             out["home"] = sorted((i for i, at in sim["home"].items() if at <= t), key=lambda i: sim["home"][i])
     elif RACE.state in ("finished", "waiting") and RACE.order and sim is not None:
         out["at"] = [(round(float(d), 4), round(float(u), 2), 0.0) for d, u, _up in sim["frames"][-1]]
+        out["cam"] = CLOSE_CAMS
         out["out"] = sorted(sim["out"])
         out["podium"] = [RACE.racers[i]["name"] for i in RACE.order[:3]]
         if RACE.next_at is not None:
@@ -320,24 +324,142 @@ def view(now: float) -> dict[str, Any]:
     return out
 
 
-_SCENES: dict[tuple, Any] = {}  # (map, detail) -> the hill's picture (drawn once: it never changes)
+_SCENES: dict[tuple, Any] = {}  # (map, camera, detail) -> the hill's picture from there (drawn once, a few kept)
 PAD_COLORS = {"boost": ((255, 214, 92), (242, 150, 60)), "mud": ((84, 60, 44), (66, 46, 34))}
 
 
-def _camera():
+CLOSE_CAMS = 5  # close cameras along a map, besides the one that sees all of it
+CUT_S = 5.0  # the view stays on one seed this long, then cuts to another
+VIEW = (0.0, 0.42, -0.9)  # every camera looks the same way, so the hill reads the same from each
+
+
+def cameras(course: st.Track) -> list[tuple[tuple, tuple, float]]:
+    """A map's cameras as (eye, look at, angle): number 0 sees the whole map, the rest each watch a stretch of the
+    track from close by, top to bottom."""
+    view = course.view or VIEW
+    back = np.array(view) / np.linalg.norm(view)
+    whole = (course.xyz.min(axis=0) + course.xyz.max(axis=0)) / 2
+    out = [(tuple(whole + back * 132.0), tuple(whole + np.array((0.0, 2.0, 1.0))), FOV) if course.view
+           else (EYE, LOOK_AT, FOV)]
+    for k in range(CLOSE_CAMS):
+        lo = int(course.count * k / CLOSE_CAMS)
+        hi = max(lo + 2, int(course.count * (k + 1) / CLOSE_CAMS))
+        part = course.xyz[lo:hi]
+        centre = (part.min(axis=0) + part.max(axis=0)) / 2
+        wide, deep = np.ptp(part[:, 0]) + 2 * course.widest, np.ptp(part[:, 2]) + 2 * course.widest
+        far = max(34.0, wide * 1.05, deep * 1.9)
+        out.append((tuple(centre + back * far), tuple(centre), 36.0))
+    return out
+
+
+def camera_for(course: st.Track, d: float) -> int:
+    """The close camera watching the stretch a seed at d (0 to 1) is on."""
+    return 1 + min(CLOSE_CAMS - 1, max(0, int(d * CLOSE_CAMS)))
+
+
+def direct(sim: dict[str, Any], t: float, course: st.Track) -> tuple[int, int]:
+    """Which camera shows the race at time t and whose seed it follows: (camera, seed). The view opens on the
+    whole map, then every few seconds cuts to another seed (the leader every other time), and ends on the finish."""
+    frames = sim["frames"]
+    frame = min(len(frames) - 1, max(0, int(t * FPS)))
+    cut = int(max(0.0, t) / CUT_S)
+    at_cut = frames[min(len(frames) - 1, int(cut * CUT_S * FPS))]
+    rolling = [i for i in range(frames.shape[1]) if sim["out"].get(i, 10 ** 9) > frame and at_cut[i, 0] < 1.0]
+    if not rolling:
+        return CLOSE_CAMS, sim["order"][0]
+    by_place = sorted(rolling, key=lambda i: -at_cut[i, 0])
+    star = by_place[0] if cut % 2 == 0 else by_place[(cut // 2 * 3 + 1) % len(by_place)]
+    if t < 2.0 or cut % 5 == 4:
+        return 0, star  # the whole map now and then, so chat sees where everyone is
+    return camera_for(course, float(frames[frame, star, 0])), star
+
+
+def _camera(map_id: str = "", cam: int = 0):
     from sprigcast.core import lowpoly
 
-    return lowpoly.Camera(EYE, LOOK_AT, FOV, SCENE)
+    eye, look, angle = cameras(st.track(map_id or st.MAPS[0]["id"]))[cam]
+    return lowpoly.Camera(eye, look, angle, SCENE)
 
 
-def hill_picture(detail: float, map_id: str):
+def _prop(scene, kind: str, x: float, y: float, z: float, rng, look: dict[str, Any], ground) -> None:
+    """One thing standing on a map's ground, by its theme: a tree, a rock, a cactus, a palm, a mushroom..."""
+    from PySide6.QtGui import QColor
+
+    from sprigcast.core import lowpoly as lp
+
+    leaf = tuple(min(255, c + rng.randint(-8, 14)) for c in look["leaf"])
+    if kind == "fir":
+        lp.tree(scene, x, y, z, rng.uniform(8, 13), leaf=leaf)
+        if look is st.THEMES["snow"]:  # snow on the top
+            scene.add(*lp.prism((x, y + 9.5, z), 1.6, 0.0, 2.6, 7), color=(248, 250, 255))
+    elif kind == "round":
+        lp.round_tree(scene, x, y, z, rng.uniform(7, 10), leaf=(leaf[0] + 46, leaf[1] + 30, leaf[2]))
+    elif kind == "rock":
+        lp.rock(scene, x, y, z, rng.uniform(1.2, 2.8), color=tuple(int(c * 0.82) for c in look["bank"]))
+    elif kind == "cactus":
+        tall = rng.uniform(5, 8)
+        scene.add(*lp.prism((x, y, z), 0.9, 0.75, tall, 7), color=leaf, vary=0.06)
+        scene.add(*lp.ball((x, y + tall, z), 0.78, 7, 3), color=leaf)
+        for side in (-1, 1):
+            arm = tall * rng.uniform(0.35, 0.55)
+            scene.add(*lp.box((x + side * 1.3, y + arm, z), (1.6, 0.8, 0.8)), color=leaf, vary=0.05)
+            scene.add(*lp.prism((x + side * 1.9, y + arm, z), 0.5, 0.42, tall * 0.3, 6), color=leaf, vary=0.05)
+    elif kind == "mesa":
+        wide, tall = rng.uniform(5, 9), rng.uniform(6, 12)
+        scene.add(*lp.prism((x, y - 1, z), wide, wide * 0.78, tall, 7), color=look["bank"], vary=0.08)
+        scene.add(*lp.prism((x, y - 1 + tall, z), wide * 0.74, wide * 0.6, tall * 0.3, 7), color=look["far"], vary=0.08)
+    elif kind == "snowman":
+        for k, r in enumerate((1.6, 1.15, 0.8)):
+            scene.add(*lp.ball((x, y + (1.3, 3.4, 4.9)[k], z), r, 8, 5), color=(250, 252, 255), vary=0.03)
+        scene.add(*lp.prism((x, y + 5.5, z), 0.6, 0.5, 1.0, 6), color=(40, 40, 46))
+        scene.add(*lp.prism((x, y + 4.9, z - 0.7), 0.16, 0.0, 0.9, 4), color=(255, 140, 60))
+    elif kind == "mushroom":
+        tall = rng.uniform(3, 6)
+        c = QColor(SEED_COLORS[rng.randrange(len(SEED_COLORS))])
+        scene.add(*lp.prism((x, y, z), 0.55, 0.4, tall, 6), color=(226, 220, 236), vary=0.04)
+        scene.add(*lp.ball((x, y + tall, z), (tall * 0.55, tall * 0.3, tall * 0.55), 8, 3),
+                  color=(min(255, c.red() + 40), min(255, c.green() + 40), min(255, c.blue() + 40)))
+    elif kind == "lantern":
+        scene.add(*lp.prism((x, y, z), 0.3, 0.25, 6.5, 5), color=(60, 52, 70))
+        scene.add(*lp.box((x, y + 7.1, z), (1.3, 1.5, 1.3)), color=(255, 226, 140))
+        scene.add(*lp.prism((x, y + 7.85, z), 1.1, 0.0, 0.8, 4), color=(60, 52, 70))
+    elif kind == "palm":
+        tall = rng.uniform(8, 12)
+        lean = rng.uniform(-1.6, 1.6)
+        for k in range(5):
+            scene.add(*lp.prism((x + lean * (k / 5) ** 2, y + tall * k / 5, z), 0.55 - k * 0.05, 0.5 - k * 0.05, tall / 5 + 0.1, 6),
+                      color=(150, 112, 74), vary=0.06)
+        for k in range(7):
+            angle = k * 2 * math.pi / 7
+            tip = (x + lean + 4.6 * math.cos(angle), y + tall - 1.4, z + 4.6 * math.sin(angle))
+            mid_l = (x + lean + 2.4 * math.cos(angle - 0.3), y + tall + 0.7, z + 2.4 * math.sin(angle - 0.3))
+            mid_r = (x + lean + 2.4 * math.cos(angle + 0.3), y + tall + 0.7, z + 2.4 * math.sin(angle + 0.3))
+            scene.add(np.array(((x + lean, y + tall, z), mid_l, tip, mid_r)), np.array(((0, 1, 2, 3),)), color=leaf, vary=0.1)
+    elif kind == "umbrella":
+        c = QColor(SEED_COLORS[rng.randrange(len(SEED_COLORS))])
+        scene.add(*lp.prism((x, y, z), 0.14, 0.14, 4.6, 4), color=(240, 236, 226))
+        for k in range(8):
+            a, b = k * math.pi / 4, (k + 1) * math.pi / 4
+            scene.add(np.array(((x, y + 5.6, z), (x + 3.4 * math.cos(a), y + 4.3, z + 3.4 * math.sin(a)),
+                                (x + 3.4 * math.cos(b), y + 4.3, z + 3.4 * math.sin(b)))), np.array(((0, 1, 2, 2),)),
+                      color=(c.red(), c.green(), c.blue()) if k % 2 == 0 else (250, 250, 250))
+    else:  # flowers
+        for _ in range(5):
+            fx, fz = x + rng.uniform(-3, 3), z + rng.uniform(-3, 3)
+            c = QColor(SEED_COLORS[rng.randrange(len(SEED_COLORS))])
+            fy = ground(fx, fz)
+            scene.add(*lp.prism((fx, fy, fz), 0.08, 0.08, 1.0, 3), color=(70, 140, 70))
+            scene.add(*lp.ball((fx, fy + 1.2, fz), 0.55, 6, 3), color=(c.red(), c.green(), c.blue()))
+
+
+def hill_picture(detail: float, map_id: str, cam: int = 0):
     """A map's hill, track, obstacles, trees and gates as one picture (a QImage of the scene's box), drawn once."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QRadialGradient
 
     from sprigcast.core import lowpoly as lp
 
-    kept = _SCENES.get((map_id, detail))
+    kept = _SCENES.get((map_id, cam, detail))
     if kept is not None:
         return kept
     course = st.track(map_id)
@@ -350,8 +472,10 @@ def hill_picture(detail: float, map_id: str):
     p.scale(detail, detail)
     p.translate(-x0, -y0)
     sky = QLinearGradient(QPointF(0, y0), QPointF(0, y0 + h * 0.6))
-    sky.setColorAt(0.0, QColor("#7cc4e8"))
-    sky.setColorAt(1.0, QColor("#e6f4dc"))
+    look = st.THEMES.get(course.theme, st.THEMES["meadow"])
+    night = course.theme == "night"
+    sky.setColorAt(0.0, QColor(look["sky"][0]))
+    sky.setColorAt(1.0, QColor(look["sky"][1]))
     p.fillRect(QRectF(x0, y0, w, h), sky)
     sun = QRadialGradient(QPointF(x0 + w * 0.8, y0 + h * 0.12), 150)
     sun.setColorAt(0.0, QColor(255, 244, 200, 230))
@@ -359,14 +483,14 @@ def hill_picture(detail: float, map_id: str):
     sun.setColorAt(1.0, QColor(255, 240, 190, 0))
     p.fillRect(QRectF(x0, y0, w, h), sun)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255, 150))
+    p.setBrush(QColor(255, 255, 255, 40 if night else 150))
     for cx, cy, r in ((0.16, 0.1, 44), (0.2, 0.12, 30), (0.52, 0.06, 36), (0.56, 0.08, 24)):
         p.drawEllipse(QPointF(x0 + w * cx, y0 + h * cy), r * 1.8, r * 0.5)
-    fog = ((214, 236, 222), 150.0, 330.0)
+    fog = (look["haze"], 150.0, 330.0)
     scene = lp.Scene(sun=(-0.35, 0.86, -0.36), ambient=0.6, fog=fog, seed=11)
     rng = scene.rng
     for x, z, r, tall in ((-95, 150, 60, 34), (-10, 175, 80, 42), (90, 155, 66, 30)):  # far hills
-        scene.add(*lp.ball((x, -4, z), (r, tall, 30), 9, 4), color=(110, 170, 112), vary=0.06)
+        scene.add(*lp.ball((x, -4, z), (r, tall, 30), 9, 4), color=look["far"], vary=0.06)
     xs = [-90 + i * 4.5 for i in range(41)]
     zs = [-90 + i * 4.5 for i in range(42)]
     verts, faces = lp.ground(xs, zs, lambda x, z: 0.0)
@@ -377,9 +501,10 @@ def hill_picture(detail: float, map_id: str):
     greens = []
     for face in faces:  # lighter up the hill
         k = min(1.0, max(0.0, float(verts[face, 1].mean()) / 20.0))
-        greens.append((96 + 30 * k, 168 + 22 * k, 84 + 10 * k))
+        low_c, high_c = look["ground"]
+        greens.append(tuple(low_c[c] + (high_c[c] - low_c[c]) * k for c in range(3)))
     scene.add(verts, faces, color=greens, vary=0.035)
-    camera = _camera()
+    camera = _camera(map_id, cam)
     scene.draw(p, camera)  # the grass first, then the track laid over it, then what stands on them
     steps = max(90, int(course.long / 2.2))
     back, past = -st.RUN_UP / course.long, st.RUN_OFF / course.long  # the run-up and the run-off
@@ -389,23 +514,42 @@ def hill_picture(detail: float, map_id: str):
         return x, y + lift, z
 
     spots = [back + (1.0 + past - back) * i / steps for i in range(steps + 1)]
+    runs: list[list[float]] = [[]]  # the track above ground, stretch by stretch (a burrow breaks it)
+    for d in spots:
+        if course.hidden(d):
+            if runs[-1]:
+                runs.append([])
+        else:
+            runs[-1].append(d)
+    runs = [run for run in runs if len(run) > 1]
     banks = lp.Scene(sun=scene.sun, ambient=0.55, fog=fog, seed=3)  # where the track stands over the ground
     for side in (-1, 1):
-        rim = [edge(d, side * (half_at(d) + 1.1), 0.12) for d in spots]
-        foot = [(x + 0, min(y, hill(course, x, z) - 0.2), z) for x, y, z in rim]
-        banks.add(*lp.ribbon(rim, foot), color=(126, 112, 96), vary=0.05)
+        for run in runs:
+            rim = [edge(d, side * (half_at(d) + 1.1), 0.12) for d in run]
+            foot = [(x + 0, min(y, hill(course, x, z) - 0.2), z) for x, y, z in rim]
+            banks.add(*lp.ribbon(rim, foot), color=look["bank"], vary=0.05)
     for i in range(0, len(spots), 5):
+        if course.hidden(spots[i]):
+            continue
         for side in (-1, 1):
             x, y, z = edge(spots[i], side * (half_at(spots[i]) + 0.6), 0.0)
             ground = hill(course, x, z)
             if y - ground > 1.5:
                 banks.add(*lp.prism((x, ground - 0.3, z), 0.7, 0.55, y - ground + 0.3, 6), color=(150, 138, 120), vary=0.05)
     banks.draw(p, camera)
-    for more, lift, color in ((1.1, 0.12, (94, 70, 48)), (0.0, 0.22, (158, 122, 84))):
+    for more, lift, color in ((1.1, 0.12, look["edge"]), (0.0, 0.22, look["track"])):
         road = lp.Scene(sun=scene.sun, ambient=0.6, fog=fog, seed=3)
-        road.add(*lp.ribbon([edge(d, -half_at(d) - more, lift) for d in spots],
-                            [edge(d, half_at(d) + more, lift) for d in spots]), color=color, vary=0.04)
+        for run in runs:
+            road.add(*lp.ribbon([edge(d, -half_at(d) - more, lift) for d in run],
+                                [edge(d, half_at(d) + more, lift) for d in run]), color=color, vary=0.04)
         road.draw(p, camera)
+    holes = lp.Scene(sun=scene.sun, ambient=0.9, fog=fog, seed=3)
+    for lo, hi in course.burrows:  # a burrow's two mouths: dark rounds at the ends of the track
+        for d in (lo, hi):
+            x, y, z = course.point(d)
+            holes.add(*lp.disc((x, y + 0.32, z), half_at(d) + 0.6, 14), color=(34, 26, 22))
+            holes.add(*lp.disc((x, y + 0.34, z), half_at(d) - 0.8, 14), color=(14, 10, 8))
+    holes.draw(p, camera)
     marks = lp.Scene(sun=scene.sun, ambient=0.75, fog=fog, seed=3)
     for where, across, kind in course.pads:  # boost pads (arrows) and mud, painted on the track
         light, dark = PAD_COLORS[kind]
@@ -439,6 +583,8 @@ def hill_picture(detail: float, map_id: str):
     for side in (-1, 1):  # a low rail along both edges: the walls the seeds bounce off
         for i in range(posts):
             d, d2 = i / posts * (1 + past), (i + 1) / posts * (1 + past)
+            if course.hidden(d) or course.hidden(d2):
+                continue
             x, y, z = course.point(d, side * (half_at(d) + 0.7))
             nx, ny, nz = course.point(d2, side * (half_at(d2) + 0.7))
             if i % 3 == 0:
@@ -490,26 +636,13 @@ def hill_picture(detail: float, map_id: str):
         if away < course.widest + 6 or (z < -34 and abs(x) < 46):
             continue
         y = hill(course, x, z)
-        kind = placed % 5
-        if kind in (0, 1):
-            lp.tree(scene, x, y, z, rng.uniform(8, 13), leaf=(60 + rng.randint(0, 20), 138 + rng.randint(0, 22), 84))
-        elif kind == 2:
-            lp.round_tree(scene, x, y, z, rng.uniform(7, 10), leaf=(110 + rng.randint(0, 30), 176, 84))
-        elif kind == 3:
-            lp.rock(scene, x, y, z, rng.uniform(1.2, 2.6))
-        else:
-            for _ in range(5):
-                fx, fz = x + rng.uniform(-3, 3), z + rng.uniform(-3, 3)
-                c = QColor(SEED_COLORS[rng.randrange(len(SEED_COLORS))])
-                fy = hill(course, fx, fz)
-                scene.add(*lp.prism((fx, fy, fz), 0.08, 0.08, 1.0, 3), color=(70, 140, 70))
-                scene.add(*lp.ball((fx, fy + 1.2, fz), 0.55, 6, 3), color=(c.red(), c.green(), c.blue()))
+        _prop(scene, look["trees"][placed % 5], x, y, z, rng, look, lambda fx, fz: hill(course, fx, fz))
         placed += 1
     scene.draw(p, camera)
     p.end()
-    if len(_SCENES) > 2:
-        _SCENES.clear()
-    _SCENES[(map_id, detail)] = image
+    while len(_SCENES) >= 4:  # a few views kept: each is a full picture
+        _SCENES.pop(next(iter(_SCENES)))
+    _SCENES[(map_id, cam, detail)] = image
     return image
 
 
@@ -532,8 +665,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     p.save()
     p.setClipPath(window)
     course = st.track(str(v.get("map") or st.MAPS[0]["id"]))
-    p.drawImage(box, hill_picture(detail, course.id))
-    camera = _camera()
+    cam = int(v.get("cam") or 0)
+    star = v.get("star")
+    p.drawImage(box, hill_picture(detail, course.id, cam))
+    camera = _camera(course.id, cam)
     names = v.get("names") or []
     at = v.get("at")
     if at is None and state == "joining":  # seeds wait behind the start line as viewers join
@@ -549,7 +684,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             lead = home[0]
         spots = []
         for i, (d, lane, up) in enumerate(at):
-            if i in gone:
+            if i in gone or course.hidden(d):
                 continue
             x, y, z = course.point(d, lane)
             sx, sy, k = camera.point(x, y + SEED_R * 0.85 + up * 1.6, z)
@@ -569,17 +704,17 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                 continue
             color = SEED_COLORS[i % len(SEED_COLORS)]
             lp.orb(p, sx, sy, SEED_R * 0.85 * k, color, roll=d * course.long * 1.35 / SEED_R + i, stripe="#fff6d8")
-            if state == "racing" and (i == lead or len(spots) <= 8):
+            if state == "racing" and (i in (lead, star) or len(spots) <= 8 or (cam and box.contains(QPointF(sx, sy)))):
                 labels.append((sx, sy - SEED_R * k, i))
         for sx, top, i in labels:  # names over every seed so none hides behind another seed
             words = names[i][0] if i < len(names) else ""
-            size = 20 if i == lead else 17
+            size = 22 if i == star else 20 if i == lead else 17
             wide = pen.width(words, size) + 18
             tag = QRectF(sx - wide / 2, top - 32, wide, 26)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(16, 22, 19, 200))
             p.drawRoundedRect(tag, 13, 13)
-            pen.text(tag, words, size, pen.gold if i == lead else pen.text_color, Qt.AlignmentFlag.AlignCenter)
+            pen.text(tag, words, size, pen.gold if i in (lead, star) else pen.text_color, Qt.AlignmentFlag.AlignCenter)
     if v.get("count"):  # ready, set, go
         pen.text(QRectF(box.x(), box.y() + 40, box.width(), 150), str(v["count"]), 130, pen.gold,
                  Qt.AlignmentFlag.AlignCenter)
@@ -624,16 +759,19 @@ def sample_view() -> dict[str, Any]:
 class SeedRaceSource(Source):
     label = "Seed Race"
     defaults = {"command": "join", "join_s": 30, "entry_cost": 0, "prize": 100, "auto_restart": True, "next_s": 120,
-                "only_live": True, **sg.PLACE_DEFAULTS, "give_leaves": True, "say_races": True,
+                "only_live": True, "map": "rotate", "mode": "race", "race_length": 1.0, **sg.PLACE_DEFAULTS, "give_leaves": True, "say_races": True,
                 "monthly_reset": True, "say_winner": True, "title": "Seed Race", **sg.LOOK_DEFAULTS}
-    ranges = {"join_s": (10, 600, 5, "s"), "entry_cost": (0, 1_000_000, 10, ""), "prize": (0, 1_000_000, 10, ""),
+    choices = {"map": (("rotate", "Each Map in Turn"), ("random", "A Random Map"),
+                       *((m["id"], m["name"]) for m in st.MAPS)),
+               "mode": (("race", "Race: First Home Wins"), ("knockout", "Knockout: The Last Seeds Drop Out"))}
+    ranges = {"race_length": (0.5, 3.0, 0.25, "min"), "join_s": (10, 600, 5, "s"), "entry_cost": (0, 1_000_000, 10, ""), "prize": (0, 1_000_000, 10, ""),
               "next_s": (10, 3600, 10, "s")}
-    labels = {"command": "Chat Command", "join_s": "Join Time", "entry_cost": "Entry Cost", "prize": "Prize",
+    labels = {"map": "Map", "mode": "Kind of Race", "race_length": "Race Length (About)", "command": "Chat Command", "join_s": "Join Time", "entry_cost": "Entry Cost", "prize": "Prize",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Races", "only_live": "Only While Live",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves (Chat Bot Points)", "say_races": "Say Each Race",
               "monthly_reset": "Reset Board Each Month", "say_winner": "Say the Month's Winner", "title": "Title"}
     shows_when = {"next_s": ("auto_restart", (True,))}
-    cards = (("Game", ("command", "join_s", "entry_cost", "prize", "auto_restart", "next_s", "only_live")),
+    cards = (("Race", ("map", "mode", "race_length")), ("Game", ("command", "join_s", "entry_cost", "prize", "auto_restart", "next_s", "only_live")),
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "give_leaves", "say_races")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("title", "accent_color", "text_color", "card_color", "font")))
