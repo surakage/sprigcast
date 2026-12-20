@@ -596,19 +596,23 @@ LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_col
 PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (All Alerts had one each before)
 # (user 2026-12-20) an alert's stage: its layout, scene, words' style and motion
 STAGE_PARTS = ("layout", "picture_x", "picture_y", "text_x", "text_y", "scene", "comes", "text_style", "text_font",
-               "text_fill_color", "text_edge_color", "text_edge_size", "text_size", "text_anim", "text_delay")
+               "text_fill_color", "text_edge_color", "text_edge_size", "text_shadow_color", "text_shadow_size",
+               "text_shadow_soft", "text_size", "text_anim", "text_delay")
 STAGE_DEFAULTS = {"layout": "over", "picture_x": 50, "picture_y": 50, "text_x": 50, "text_y": 50, "scene": "",
                   "comes": "fade", "text_style": "", "text_font": "", "text_fill_color": "", "text_edge_color": "",
-                  "text_edge_size": 100, "text_size": 100, "text_anim": "pop", "text_delay": 0.0}
+                  "text_edge_size": 100, "text_shadow_color": "", "text_shadow_size": 0, "text_shadow_soft": 4,
+                  "text_size": 100, "text_anim": "pop", "text_delay": 0.0}
 STAGE_LABELS = {"layout": "Layout", "picture_x": "Picture X", "picture_y": "Picture Y", "text_x": "Text X",
                 "text_y": "Text Y", "scene": "Moving Scene", "comes": "Comes In", "text_style": "Text Style",
                 "text_font": "Font", "text_fill_color": "Text Color", "text_edge_color": "Outline Color",
-                "text_edge_size": "Outline Size",
+                "text_edge_size": "Outline Size", "text_shadow_color": "Shadow Color",
+                "text_shadow_size": "Shadow Distance", "text_shadow_soft": "Shadow Softness",
                 "text_size": "Text Size",
                 "text_anim": "Text Animation", "text_delay": "Text Delay"}
 # (X and Y: small boxes, 0-100). Outline Size: % of the Text Style's own outline, 0 = none
 STAGE_RANGES = {"text_size": (50, 200, 10, "%"), "text_edge_size": (0, alert_stage.EDGE_MOST, 10, "%"),
-                "text_delay": (0, 5, 0.5, "s")}
+                "text_shadow_size": (0, alert_stage.SHADOW_MOST, 1, "px"),
+                "text_shadow_soft": (0, alert_stage.SOFT_MOST, 1, "px"), "text_delay": (0, 5, 0.5, "s")}
 STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "scene": alert_stage.SCENE_NAMES, "comes": alert_stage.COMES,
                  "text_style": alert_stage.TEXT_STYLE_NAMES, "text_font": alert_stage.FONTS,
                  "text_anim": alert_stage.TEXT_ANIMS}
@@ -630,12 +634,16 @@ CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "
                                          ("text_style", "text_font", "text_fill_color", "text_edge_color",
                                           "text_edge_size", "text_size")))
            for p, k in _ALL),
+         *((f"{_card(p, k)} Shadow", tuple(place_key(p, k, part) for part in
+                                           ("text_shadow_color", "text_shadow_size", "text_shadow_soft")))
+           for p, k in _ALL),
          *((f"Exact Bits {n}", tuple(exact_key(n, part) for part in EXACT_PARTS)) for n in range(1, EXACT_SLOTS + 1)),
          *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
          *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
          ("Sound", ("sound_level",)), ("Queue", community.WAIT_KEYS))
 def _alert_tabs(p: str, k: str) -> tuple:
-    parts = tuple(f"{_card(p, k)}{part}" for part in ("", " Media", " Motion", " Text", " Sound", " Style"))
+    parts = tuple(f"{_card(p, k)}{part}" for part in ("", " Media", " Motion", " Text", " Shadow", " Sound",
+                                                             " Style"))
     if p == "twitch" and k == "cheer":  # Exact Bits: a pill of its own, its slots as pills under it
         parts += (("Exact Bits", tuple(f"Exact Bits {n}" for n in range(1, EXACT_SLOTS + 1))),)
     return parts
@@ -646,7 +654,7 @@ TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], _alert_tabs(p, k)) for k in
         ("All Alerts", ("Sound", "Queue", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
 TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
              for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Text"),
-                                (" Sound", "Sound"),
+                                (" Shadow", "Shadow"), (" Sound", "Sound"),
                                 (" Style", "Style"))}
 TAB_NAMES.update({f"Exact Bits {n}": f"Amount {n}" for n in range(1, EXACT_SLOTS + 1)})
 CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
@@ -744,7 +752,10 @@ def stage_setup(settings: dict[str, Any]) -> alert_stage.Setup:
         text_font=pick("text_font", alert_stage.FONTS, ""),
         text_fill=str(settings.get("text_fill_color") or ""), text_edge=str(settings.get("text_edge_color") or ""),
         text_size=_n(settings, "text_size", 100, 50, 200),
-        text_edge_size=_n(settings, "text_edge_size", 100, 0, alert_stage.EDGE_MOST), text_anim=pick("text_anim", alert_stage.TEXT_ANIMS, "pop"),
+        text_edge_size=_n(settings, "text_edge_size", 100, 0, alert_stage.EDGE_MOST),
+        text_shadow=str(settings.get("text_shadow_color") or ""),
+        text_shadow_size=_n(settings, "text_shadow_size", 0, 0, alert_stage.SHADOW_MOST),
+        text_shadow_soft=_n(settings, "text_shadow_soft", 4, 0, alert_stage.SOFT_MOST), text_anim=pick("text_anim", alert_stage.TEXT_ANIMS, "pop"),
         comes=pick("comes", alert_stage.COMES, "fade"), text_delay=_n(settings, "text_delay", 0, 0, 5),
         picture_x=_n(settings, "picture_x", 50, 0, 100), picture_y=_n(settings, "picture_y", 50, 0, 100),
         text_x=_n(settings, "text_x", 50, 0, 100), text_y=_n(settings, "text_y", 50, 0, 100))
@@ -817,6 +828,7 @@ class AlertsSource(Source):
     # left empty, the Text Style's own colour is used
     placeholders = {**{place_key(p, k, part): "Style's Color" for p, k in _ALL
                        for part in ("text_fill_color", "text_edge_color")},
+                    **{place_key(p, k, "text_shadow_color"): "Soft Black" for p, k in _ALL},
                     **{exact_key(n, "text"): "Empty: the Bits alert's words" for n in range(1, EXACT_SLOTS + 1)},
                     **{exact_key(n, part): "Empty: the Bits alert's" for n in range(1, EXACT_SLOTS + 1)
                        for part in ("media", "sound")}}

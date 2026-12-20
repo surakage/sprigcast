@@ -154,6 +154,24 @@ def test_outline_size_thins_thickens_or_drops_the_stroke(st):
     assert words.w <= st.STAGE_W
 
 
+def test_text_shadow_falls_down_right_and_stays_in_the_box(st):
+    """(user 2026-12-20 "what about shadows for text") off by default; a colour, distance and softness."""
+    assert st.Setup().shadow() is None
+    plain = st.Setup(text_fill="#ff0000", text_edge="#ff0000", text_anim="none", comes="none")
+    shadowed = st.Setup(text_fill="#ff0000", text_edge="#ff0000", text_shadow="#00ff00", text_shadow_size=8,
+                        text_anim="none", comes="none")
+
+    def greens(setup):
+        a = _pixels(st.paint(setup, st.plan(setup, None, "WWWW", ""), None, "WWWW", "", "", 1.0, 8))
+        return ((a[..., 1] > 200) & (a[..., 2] < 60)).sum()
+
+    assert greens(plain) < 20 < greens(shadowed)
+    assert st.Setup(text_shadow_size=99, text_shadow_soft=99).shadow().distance == st.SHADOW_MOST
+    big = st.Setup(text_shadow_size=st.SHADOW_MOST, text_shadow_soft=st.SOFT_MOST, text_anim="none", comes="none")
+    _plan, words = st.plan(big, None, "A rather long follower name", "")
+    assert words.w + big.shadow_room() <= st.STAGE_W
+
+
 def test_exact_bits_get_their_own_alert(al):
     s = {**al.AlertsSource.defaults, "min_bits": 100, "bits1_amount": 69, "bits1_text": "Nice, {name}!",
          "bits1_media": "/x/nice.gif", "bits2_amount": 67}
