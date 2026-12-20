@@ -411,10 +411,27 @@ def test_the_warning_cards_show_for_ten_seconds_at_each_quarter(bg):
     assert kinds(g.tick(s, 0.0, 45 * M)) == ["end_soon"]
     shown = [t for t in range(45 * 60, 60 * 60) if g.card(s, float(t)) is not None]
     starts = [t for t in shown if t - 1 not in shown]
-    assert [60 * 60 - t for t in starts] == [15 * 60, 675, 450, 225]  # seconds left when each one starts
-    assert len(shown) == 4 * 10
+    # seconds left when each one starts: the quarters, then the last 30 s before the Goodbye bloom (3 min) and the end
+    assert [60 * 60 - t for t in starts] == [15 * 60, 675, 450, 225, 210, 30]
+    assert len(shown) == 4 * 10 + 31 + 30
     assert g.card({**s, "card_times": "always"}, 50 * M) == ("end", 10 * M)
     assert g.card({**s, "show_end_in": False}, 45 * M) is None  # its own switch, apart from the break card's
+
+
+def test_the_card_stays_up_for_the_last_30_seconds_before_each_switch(bg):
+    """(user 2026-12-20 "show the timer fully when 30 seconds remain ... it switch on me without warning") a break,
+    the Goodbye bloom and the end each get the whole last 30 s on the card."""
+    g, s = bg.GUARD, {"every": 60, "warn": 5, "limit": 240, "end_warn": 15, "goodbye_minutes": 3}
+    g.tick(s, 0.0, 1)
+    g.tick(s, 0.0, 55 * M)  # the break's warning
+    assert all(g.card(s, 60 * M - left) == ("soon", left) for left in range(1, 31))
+    assert g.card(s, 60 * M - 40) is None  # between the quarters, more than 30 s out
+    g2, s2 = bg.Guard(), {"every": 0, "limit": 60, "end_warn": 15, "goodbye_minutes": 3}
+    g2.tick(s2, 0.0, 1)
+    g2.tick(s2, 0.0, 45 * M)
+    assert all(g2.card(s2, 57 * M - left)[0] == "end" for left in range(0, 31))  # before the Goodbye bloom
+    assert all(g2.card(s2, 60 * M - left)[0] == "end" for left in range(1, 31))  # before the end
+    assert g2.card({**s2, "goodbye_minutes": 0}, 57 * M - 20) is None  # no Goodbye bloom: nothing to warn of
 
 
 def test_a_late_warning_still_shows_first(bg):

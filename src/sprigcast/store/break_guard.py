@@ -85,10 +85,11 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 21, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 22, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "A stream limit under 30 minutes is kept as set (it was quietly made 30)."}
+          "new": "The card stays up for the last 30 seconds before a break, your Goodbye bloom and the end, so a "
+                 "switch never comes without warning."}
 
 KIND = "break_guard"
 H = cards.H
@@ -107,12 +108,21 @@ def card_moments(warn: float) -> list[float]:
     return [warn, warn * 0.75, warn * 0.5, warn * 0.25]
 
 
-def flashing(s: dict[str, Any], left: float, warn: float, since: float | None, now: float) -> bool:
+# (user 2026-12-20 "show the timer fully when 30 seconds remain so i can know when it is about to end, right now i
+# am talking and it switch on me without warning") the card stays up for the last LAST_S before every switch
+LAST_S = 30.0
+
+
+def flashing(s: dict[str, Any], left: float, warn: float, since: float | None, now: float,
+             switches: tuple[float, ...] = (0.0,)) -> bool:
     """Is the card on now? left: seconds to the break or the end; since: when the warning came (a late one, after
-    the limit moved, still shows first)."""
+    the limit moved, still shows first); switches: how many seconds before the end a bloom changes (0, and the
+    Goodbye bloom's minutes before the limit): the card shows the whole last LAST_S before each."""
     if s.get("card_times") == "always":
         return True
     if since is not None and now - since < FLASH_S:
+        return True
+    if any(0.0 <= left - switch <= LAST_S for switch in switches):
         return True
     return any(mark - FLASH_S < left <= mark for mark in card_moments(warn))
 
@@ -347,7 +357,8 @@ class Guard:
                 return ("soon", left) if flashing(s, left, warn_s(s), self.warned_at, now) else None
             if self.end_warned and not self.ended and self.end_at is not None and s.get("show_end_in", True):
                 left = max(0.0, self.end_at - now)
-                return ("end", left) if flashing(s, left, end_warn_s(s), self.end_warned_at, now) else None
+                switches = (0.0, goodbye_s(s)) if goodbye_s(s) and not self.goodbye_said else (0.0,)
+                return ("end", left) if flashing(s, left, end_warn_s(s), self.end_warned_at, now, switches) else None
             return None
 
     def answer(self, now: float) -> dict[str, Any]:
