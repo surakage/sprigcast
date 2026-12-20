@@ -39,6 +39,9 @@ ROYALE_OPEN = "Battle Royale! Type !join in the next {secs} seconds to get in{en
 ROYALE_FEW = "Not enough walkers joined the Battle Royale. Next time!"
 ROYALE_START = "{count} walkers enter the Battle Royale. Bump!"
 ROYALE_WON = "{winner} is the last walker standing and wins the Battle Royale{took}!"
+HOUSE = "house:"  # a house walker's key (the garden's own, not a viewer): never given or charged points
+HOUSE_ALONE = "Nobody joined, so the house walkers battle it out!"
+HOUSE_TOO = "The house walkers join in. {count} walkers enter the Battle Royale. Bump!"
 SHORT = "{name}, you need {stake} {points} for that."
 
 
@@ -106,6 +109,7 @@ class Arena:
     ends_at: float = 0.0  # when this phase ends
     changes: list[tuple[str, int, float]] = field(default_factory=list)  # (key, +/-points, when): the floaters
     last_challenge: dict[str, float] = field(default_factory=dict)  # key -> when they last challenged
+    house: bool = False  # a royale the garden opened itself: its house walkers join when the join time is up
 
     def busy(self) -> bool:
         return bool(self.mode)
@@ -169,10 +173,12 @@ def accept(arena: Arena, key: str, now: float, say) -> str:
     return "fight"
 
 
-def open_royale(arena: Arena, entry: int, now: float, settings: dict[str, Any], say) -> str:
-    """!royale [entry], from you or a mod."""
+def open_royale(arena: Arena, entry: int, now: float, settings: dict[str, Any], say, house: bool = False) -> str:
+    """!royale [entry], from you or a mod. `house`: opened by the garden itself (on its timer, or from an app):
+    house walkers join when the join time is up, so it runs even when no viewer joins."""
     if arena.busy():
         return "busy"
+    arena.house = bool(house)
     bank = _bank()
     most = max(0, int(settings.get("duel_max_stake", STAKE_DEFAULT) or 0))
     arena.mode, arena.stake = "royale", max(0, min(int(entry), most)) if bank is not None else 0
@@ -196,7 +202,21 @@ def join(arena: Arena, key: str, name: str, say) -> str:
     return "joined"
 
 
-def tick(arena: Arena, now: float, say, rnd=random) -> None:
+def house_join(arena: Arena, house: list[tuple[str, str]], now: float) -> int:
+    """The join time of a royale the garden opened is up: its house walkers ((key, name)) step in. How many
+    viewers had joined (the caller says who's in)."""
+    if arena.mode != "royale" or arena.phase != "join" or not arena.house or now < arena.ends_at:
+        return -1
+    viewers = len(arena.fighters)
+    for key, name in house:
+        if key not in arena.names and len(arena.fighters) < MOST_FIGHTERS:
+            arena.names[key] = name
+            arena.fighters.append(key)
+    arena.house = False  # joined once
+    return viewers
+
+
+def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -> None:
     """Move it on when a phase's time is up (each frame the walkers are drawn)."""
     if not arena.busy() or now < arena.ends_at:
         return
@@ -226,7 +246,8 @@ def tick(arena: Arena, now: float, say, rnd=random) -> None:
             say(ROYALE_FEW)
             arena.reset()
             return
-        say(ROYALE_START.format(count=len(arena.fighters)))
+        if not quiet_start:
+            say(ROYALE_START.format(count=len(arena.fighters)))
         _next_round(arena, now, rnd)
     else:  # a royale round is over: one of each pair is out
         for a, b in arena.pairs:
@@ -241,7 +262,7 @@ def tick(arena: Arena, now: float, say, rnd=random) -> None:
             _next_round(arena, now, rnd)
             return
         winner = arena.fighters[0]
-        won = arena.pot + arena.bonus if bank is not None else 0
+        won = arena.pot + arena.bonus if bank is not None and not winner.startswith(HOUSE) else 0
         if won:
             bank.add_points(winner, won, arena.names[winner])
             arena.changes.append((winner, won, now))
