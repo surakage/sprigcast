@@ -17,11 +17,15 @@ def page(monkeypatch):
 
     QApplication.instance() or QApplication([])
     monkeypatch.setitem(automod._ONE, "it", automod.AutoMod(path=None))
+    from sprigcast.chat import follow_flood
+
+    monkeypatch.setitem(follow_flood._ONE, "it", follow_flood.FollowFlood(path=None))
     from sprigcast.app.automod_page import AutoModPage
 
     p = AutoModPage()
     yield p
     p._keep_later.stop()
+    p._flood_later.stop()
     p.deleteLater()
 
 
@@ -146,3 +150,34 @@ def test_edit_list_pop_up_adds_finds_takes_away_and_puts_back_defaults(page, mon
     from sprigcast.chat import automod
 
     assert automod.one().get()["bot_phrases"] == d.words()
+
+
+def test_follow_floods_card_shows_and_keeps_its_settings(page, monkeypatch):
+    """(user 2026-12-19 "auto mod ... spam bots and mass follows") Fir's chat/follow_flood.py in its own card:
+    on with 15 follows in 30 s, held, the two Twitch steps off; Remove is asked first; the last flood is named."""
+    from sprigcast.app import message
+    from sprigcast.chat import follow_flood
+
+    sw, nums = page.flood_switches, page.flood_numbers
+    assert sw["enabled"].isChecked() and sw["hold"].isChecked()
+    assert not sw["shield"].isChecked() and not sw["remove"].isChecked()
+    assert nums["count"].value() == 15 and nums["window_s"].value() == 30 and nums["quiet_s"].value() == 300
+    assert not page.flood_new_row.isEnabled()  # its switch is off
+    assert "No follow floods" in page.flood_last.text()
+    answers = [False]
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: answers[0])
+    sw["remove"].setChecked(True)
+    assert not sw["remove"].isChecked()  # Not Now
+    answers[0] = True
+    sw["remove"].setChecked(True)
+    nums["count"].setValue(25)
+    sw["shield"].setChecked(True)
+    assert page.flood_new_row.isEnabled() and page._flood_later.isActive()
+    page.keep_floods()
+    kept = follow_flood.one().get()
+    assert kept["remove"] and kept["shield"] and kept["count"] == 25
+    sw["enabled"].setChecked(False)
+    assert not sw["hold"].isEnabled() and not page.flood_row.isEnabled()
+    follow_flood.one().last = {"platform": "twitch", "follows": 42, "started": 0, "ended": 1}
+    page.fill_floods()
+    assert "42 follows on Twitch" in page.flood_last.text()

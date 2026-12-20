@@ -70,6 +70,15 @@ def _mod():
     return automod
 
 
+def _floods():
+    """Fir's follow flood watch, or None in a build without it."""
+    try:
+        from sprigcast.chat import follow_flood
+    except ImportError:
+        return None
+    return follow_flood
+
+
 def _words_box(height: int = 52) -> QPlainTextEdit:
     box = QPlainTextEdit()
     box.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
@@ -262,6 +271,9 @@ class AutoModPage(QWidget):
         box.addWidget(self.offender_row)
         side.addWidget(frame)
 
+        if _floods() is not None:
+            side.addWidget(self._flood_card())
+
         frame, box = section(tt("Try It"), 10)
         self.try_line = QPlainTextEdit()
         self.try_line.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
@@ -286,6 +298,150 @@ class AutoModPage(QWidget):
         side.addWidget(frame)
         row.addWidget(_scroll(right), 5)
         self.fill()
+
+    # Follow Floods (Fir's chat/follow_flood.py; user 2026-12-19 "auto mod ... spam bots and mass follows") ------
+
+    def _flood_card(self) -> QWidget:
+        """Follow Floods: its own card and its own file. Watch, how many follows how fast, hold their alerts, when a
+        flood ends, then the two Twitch-only steps (off by default), and the last flood seen."""
+        ff = _floods()
+        limits = ff.LIMITS
+        self.flood_numbers: dict[str, Any] = {}
+        self.flood_switches: dict[str, Any] = {}
+        self._flood_later = QTimer(self)
+        self._flood_later.setSingleShot(True)
+        self._flood_later.setInterval(500)
+        self._flood_later.timeout.connect(self.keep_floods)
+
+        def spin(key: str) -> Any:
+            box = _number(ff.DEFAULTS[key], *limits[key])
+            box.valueChanged.connect(self.flood_changed)
+            self.flood_numbers[key] = box
+            return box
+
+        def switch(key: str, name: str, tip: str) -> Any:
+            sw = _switch_row(box, name, tip)
+            sw.toggled.connect(self.flood_changed)
+            self.flood_switches[key] = sw
+            return sw
+
+        frame, box = section(tt("Follow Floods"), 10)
+        switch("enabled", "Watch for Follow Floods", "Many follows from one place in a few seconds are follow bots")
+        box.addWidget(_tip("Lots of follows at once from bot accounts. Raids never count."))
+        self.flood_row = QWidget()
+        line = QHBoxLayout(self.flood_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        line.addWidget(spin("count"))
+        line.addWidget(_unit("follows within"))
+        line.addWidget(spin("window_s"))
+        line.addWidget(_unit("s"))
+        line.addStretch(1)
+        box.addWidget(self.flood_row)
+        box.addSpacing(RULE_GAP - 10)
+        switch("hold", "Hold Their Alerts", "A flood's follows get no alert, no goal count and no thank-you")
+        box.addWidget(_tip("No alerts, goal counts or thank-yous for a flood's follows."))
+        self.flood_quiet_row = QWidget()
+        line = QHBoxLayout(self.flood_quiet_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        line.addWidget(_unit("Over after"))
+        line.addWidget(spin("quiet_s"))
+        line.addWidget(_unit("s with no more"))
+        line.addStretch(1)
+        box.addWidget(self.flood_quiet_row)
+        box.addSpacing(RULE_GAP - 10)
+        switch("shield", "Shield Mode While It Lasts", "Twitch only: Shield Mode turns on when a flood starts and "
+                                                       "off again when it's over (only if SprigCast turned it on)")
+        box.addWidget(_tip("Twitch only. Turned off again when the flood is over."))
+        box.addSpacing(RULE_GAP - 10)
+        switch("remove", "Remove New Accounts", "Twitch only: blocks the flood's accounts made in the last few "
+                                                "days, which takes them off your followers. Older accounts are "
+                                                "left alone")
+        self.flood_switches["remove"].toggled.disconnect(self.flood_changed)
+        self.flood_switches["remove"].toggled.connect(self._remove_turned)
+        box.addWidget(_tip("Twitch only. Blocks them, which takes them off your followers."))
+        self.flood_new_row = QWidget()
+        line = QHBoxLayout(self.flood_new_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        line.addWidget(_unit("Made in the last"))
+        line.addWidget(spin("new_days"))
+        line.addWidget(_unit("days"))
+        line.addStretch(1)
+        box.addWidget(self.flood_new_row)
+        self.flood_last = QLabel()
+        self.flood_last.setWordWrap(True)
+        self.flood_last.setStyleSheet(QUIET)
+        box.addWidget(self.flood_last)
+        self.fill_floods()
+        return frame
+
+    def fill_floods(self) -> None:
+        s = _floods().one().get()
+        self._filling = True
+        try:
+            for key, sw in self.flood_switches.items():
+                sw.setChecked(bool(s[key]))
+            for key, box in self.flood_numbers.items():
+                box.setValue(int(s[key]))
+        finally:
+            self._filling = False
+        self._show_floods()
+
+    def wanted_floods(self) -> dict[str, Any]:
+        return {**{k: sw.isChecked() for k, sw in self.flood_switches.items()},
+                **{k: box.value() for k, box in self.flood_numbers.items()}}
+
+    def flood_changed(self, *_args) -> None:
+        if self._filling:
+            return
+        self._show_floods()
+        self._flood_later.start()
+
+    def keep_floods(self) -> None:
+        self._flood_later.stop()
+        _floods().one().apply(self.wanted_floods())
+
+    def _show_floods(self) -> None:
+        on = self.flood_switches["enabled"].isChecked()
+        for key, sw in self.flood_switches.items():
+            if key != "enabled":
+                sw.setEnabled(on)
+        self.flood_row.setEnabled(on)
+        self.flood_quiet_row.setEnabled(on)
+        self.flood_new_row.setEnabled(on and self.flood_switches["remove"].isChecked())
+        last = {}
+        try:
+            last = _floods().one().status().get("last") or {}
+        except Exception:
+            pass
+        if last.get("follows"):
+            from sprigcast.chat_bot import PLACE_NAMES
+
+            place = last.get("platform", "")
+            self.flood_last.setText(tr("Last flood: {count} follows on {place}", count=last["follows"],
+                                       place=PLACE_NAMES.get(place, place.title())))
+        else:
+            self.flood_last.setText(tr("No follow floods seen yet."))
+
+    def _remove_turned(self, on: bool) -> None:
+        """Removing blocks real accounts: asked first, like Act on the Platform."""
+        if self._filling:
+            return
+        if on:
+            from sprigcast.app.message import confirm
+
+            if not confirm(self, "Remove new accounts?",
+                           "When a follow flood starts on Twitch, SprigCast blocks its accounts made in the last "
+                           "few days. That takes them off your followers. Older accounts are left alone.",
+                           "Turn It On", "Not Now", danger=True, log_as="follow floods: remove new accounts"):
+                sw = self.flood_switches["remove"]
+                sw.blockSignals(True)
+                sw.setChecked(False)
+                sw.blockSignals(False)
+                return
+        self.flood_changed()
 
     def _rule(self, box: QVBoxLayout, rule: str, name: str, tip: str, extra) -> None:
         """One rule: its name and switch, what it catches, then its numbers or Edit List buttons."""
