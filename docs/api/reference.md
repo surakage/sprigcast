@@ -48,7 +48,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
-  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.test`](#walkerstest)
+  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.test`](#walkerstest)
   - **[Chat word counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
@@ -2659,6 +2659,30 @@ Who's walking now, and as which critter. *(looks only)*
 
 ```json
 {"id": "1", "do": "walkers.get"}
+```
+
+#### `walkers.house`
+
+Keep this many house walkers on the hill (the garden's own, marked "(house)"; 0 for none), until SprigCast closes. The House Walkers setting is the saved one.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `count` | yes | integer, 0 to 30 | how many (0 to 30) |
+
+```json
+{"id": "1", "do": "walkers.house", "count": 1}
+```
+
+#### `walkers.royale`
+
+Open a Battle Royale now. House walkers join when the join time is up, so it runs even if no viewer joins.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | no | string | points to get in (default 0) (request id (from vr.list)) |
+
+```json
+{"id": "1", "do": "walkers.royale"}
 ```
 
 #### `walkers.test`
