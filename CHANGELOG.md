@@ -5,12 +5,12 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 "Tested" means tried on a real Windows PC. Everything else passed the automated tests but still needs a try.
 
-## Beta 0.6 (not released yet)
+## Beta 0.6 (2026-12-20)
 
 The Version 1 look on every window, your phone as a full companion (camera, screen, chat, a Stream Deck and its
 own Go Live), a native engine on Mac and Linux, web pages on a newer Chromium, a Chat Bot with Auto Mod, and a long
 list of fixes from testers' streams. Everything here was merged after Beta 0.5 and went to testers as 0.6 test
-builds 1 to 19 from 2026-12-06 on.
+builds 1 to 22 from 2026-12-06 on.
 
 ### Added
 
@@ -65,6 +65,19 @@ builds 1 to 19 from 2026-12-06 on.
 - You're Muted: a muted mic that hears you talking on air says so (#1502).
 - Linux as one AppImage file too, and global hotkeys on Wayland (#1513, #1533).
 - Break & End Guard: Goodbyes, a Just Chatting bloom a few minutes before the ending (#2003).
+- Word Bloom: a word game chat plays together on Twitch, YouTube and Kick, with a global board, start and end,
+  sounds and optional lofi music, looks, golden words, boss levels and an idle mode (#2109, #2112, #2113, #2114,
+  #2123).
+- Chat Bot points games: roulette, slots, coin flip, duels and pots, and plugins that give points (#2027, #2064).
+- Chat Bot Says phrases, First-Time Hello and Thank-Yous, Also Does actions that go back after N seconds, and a
+  Turn On a Filter action (#2091, #2092, #2098, #2099).
+- Sound files: playlists with Shuffle, Next and Previous, auto-play on picked blooms, Back On Air, one settings
+  window in Sound, Play and Pause hotkeys, and play and pause from the phone's Deck (#2066, #2067, #2076, #2077,
+  #2083, #2084).
+- Twitch Enhanced Broadcasting on Apple-chip Macs (#2090).
+- Phone app in Spanish and French, your own pictures on the Stand By card, and Send Logs straight to the report
+  inbox (#2039, #2040, #2074, #2075, #2116).
+- Chat panel slash commands run through each site's own API (#2072).
 - Control API: chat, rewards, stream details, phone, Audio Split, Leaf Record, Chat Bot and Build calls (#1407,
   #1654, #1705, #1892, #1930, #1935).
 
@@ -81,8 +94,14 @@ builds 1 to 19 from 2026-12-06 on.
 - Optimize uses the engine's own drawing speed test, and a weak PC at 60 fps is asked about it before going live
   (#1633, #1664, #1826).
 - Clearer words: Stream doctor, Garden check, the last-stream rating and the status word say only what really
-  happened (#1516, #1759, #1799, #2008).
-- Spanish and French are complete again (#1398).
+  happened (#1516, #1759, #1799, #2008, #2043, #2044, #2047, #2058, #2069, #2082, #2095, #2097, #2119).
+- Spanish and French are complete again (#1398, #2038).
+- Each system in its own words: Mac, Linux and Windows names, ⌘ and ⌥ marks on a Mac, and bloom, not scene
+  (#2030, #2031, #2033, #2034, #2085, #2086, #2089, #2105).
+- Chat Bot lines go out as the bot while it's signed in and as your own account otherwise, never as an error
+  (#2059, #2062, #2100).
+- Lighter on a weak PC: shorter holds opening pop-ups, Settings, Chat Bot, menus and Go Live (#2023, #2042, #2052,
+  #2071, #2078, #2079, #2096, #2117, #2125).
 
 ### Fixed
 
@@ -99,7 +118,21 @@ builds 1 to 19 from 2026-12-06 on.
 - Mikedog151's and Zoosie's reports: memory map crash, soft capture card picture, frozen-PC bitrate, mic hints
   (#1777, #1970, #1972, #1974, #1978).
 - Raid clips play on https pages, and a page closed while it opens no longer crashes the helper (#1997, #2001, #2010).
-- Twitch sign-ins that can't be renewed say why (#1998).
+- Twitch sign-ins that can't be renewed say why, and an expired one waits instead of reconnecting all night
+  (#1998, #2061).
+- One camera, one reader: two sources of the same camera share it, and its picture stays with its sound (#2046,
+  #2049, #2080, #2094).
+- Streams: sound no longer drifts ahead of the picture, a link that caught up asks for a keyframe, and
+  one-connection streams get a bigger send buffer (#2022, #2050, #2053).
+- Mac: no freeze when macOS asks for iCloud Drive access, and auto-pilot really changes the VideoToolbox
+  bitrate (#2087, #2120, #2124).
+- Linux: no cut-off text in Paste a Link and short windows, with Sound beside the Vertical canvas (#2025, #2108,
+  #2111).
+- Auto Mod stops the Kick AI bot wave, and Kick timed messages go out without links (#2041, #2045).
+- Critter Catch and Punishments: no idle memory pile-up and no window freeze from stage sounds (#2118, #2121).
+- Go Live On Phone: dead zones, weak uploads, a steady frame rate and louder Read Chat Aloud (#2016 to #2021,
+  #2024, #2026, #2035, #2037, #2115).
+- Installer: a fresh uninstall log each install (#2060).
 
 ### Removed
 
