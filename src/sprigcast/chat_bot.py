@@ -931,6 +931,75 @@ def _refused(what: str, platform: str, why: str) -> None:
             _REFUSED[what].pop(platform, None)
 
 
+# YouTube's chat costs quota (Maple 2026-12-20, the 24/7 stream): each line sent is liveChatMessages.insert, about 50
+# units of the daily quota that every SprigCast user shares (10,000 a day unless Google raised it). Twitch and Kick
+# have no such limit. So the bot's YouTube lines are budgeted per YouTube day (quota resets at midnight Pacific):
+# YOUTUBE_LINES_A_DAY in all (~5,000 units, half), of which game lines (a level, a find: GAME_LINES) take at most
+# YOUTUBE_GAME_LINES_A_DAY and one per YOUTUBE_GAME_GAP_S, so replies to viewers still go out. Once YouTube says the
+# quota is used up, no more YouTube lines until its next day. Your own lines typed in the chat panel aren't counted.
+YOUTUBE_LINES_A_DAY = 100
+YOUTUBE_GAME_LINES_A_DAY = 30
+YOUTUBE_GAME_GAP_S = 300.0
+GAME_LINES = ("word bloom",)  # what= of lines a game says on its own (no viewer asked)
+QUOTA_GONE = "daily limit for SprigCast is used up"  # stream_details._worded's quotaExceeded words
+_YT_BUDGET: dict[str, Any] = {"day": "", "all": 0, "games": 0, "game_at": -1e9, "gone": False, "told": False}
+_YT_LOCK = threading.Lock()
+
+
+def _youtube_day() -> str:
+    """YouTube's quota day: the date in Pacific time, when the quota resets."""
+    import datetime
+
+    try:
+        from zoneinfo import ZoneInfo
+
+        return datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:  # noqa: BLE001 (no time zone data): UTC-8, close enough for a daily count
+        return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=8)).date().isoformat()
+
+
+def _youtube_may_send(what: str, parts: int = 1, now: float | None = None) -> str:
+    """"" when this bot line (in `parts` messages) may go to YouTube now, and it's counted; else why not, worded for
+    the streamer ("game": a game's own line skipped there quietly)."""
+    now = time.monotonic() if now is None else now
+    game = what in GAME_LINES
+    with _YT_LOCK:
+        b = _YT_BUDGET
+        day = _youtube_day()
+        if b["day"] != day:
+            b.update(day=day, all=0, games=0, game_at=-1e9, gone=False, told=False)
+        if b["gone"]:
+            why = "YouTube's daily limit for SprigCast is used up, so YouTube gets no bot lines until tomorrow."
+        elif b["all"] + parts > YOUTUBE_LINES_A_DAY:
+            why = (f"the bot sent its {YOUTUBE_LINES_A_DAY} YouTube lines for today (each costs YouTube quota), "
+                   "so this went to the other places only.")
+        elif game and (b["games"] >= YOUTUBE_GAME_LINES_A_DAY or now - b["game_at"] < YOUTUBE_GAME_GAP_S):
+            return "game"  # a game's own line: quietly Twitch/Kick only this time (YouTube sees the board on stream)
+        else:
+            b["all"] += parts
+            if game:
+                b["games"], b["game_at"] = b["games"] + 1, now
+            return ""
+        if not b["told"]:
+            b["told"] = True
+            log.info("chat bot: YouTube lines held back for today (%d sent; YouTube quota)", b["all"])
+        return why
+
+
+def _youtube_said_no(why: str) -> None:
+    if QUOTA_GONE in why:
+        with _YT_LOCK:
+            _YT_BUDGET["gone"] = True
+
+
+def youtube_budget() -> dict[str, Any]:
+    """Today's YouTube bot lines: {"day", "sent", "games", "limit", "gameLimit", "quotaGone"} (chatbot.list)."""
+    with _YT_LOCK:
+        b = dict(_YT_BUDGET)
+    return {"day": b["day"], "sent": b["all"], "games": b["games"], "limit": YOUTUBE_LINES_A_DAY,
+            "gameLimit": YOUTUBE_GAME_LINES_A_DAY, "quotaGone": b["gone"]}
+
+
 def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
     """Send on each place (a helper thread). what ("timer:<id>", "command:<name>"): whose line, so a refusal shows on
     its row."""
@@ -940,8 +1009,13 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
         channel = _channel(platform)
         if not channel:
             continue
+        parts = parts_for(text, platform)
+        if platform == "youtube" and (held := _youtube_may_send(what, len(parts))):
+            if held != "game":
+                _refused(what, platform, held)
+            continue
         went = True
-        for n, part in enumerate(parts_for(text, platform)):
+        for n, part in enumerate(parts):
             if n:
                 time.sleep(PART_GAP_S)  # (a helper thread)
             try:
@@ -949,6 +1023,8 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
                     moderation.say(platform, channel, part)
             except Exception as exc:  # worded for the streamer; never stops the other places
                 log.info("chat bot: a %s line didn't go out (%s)", platform, exc)
+                if platform == "youtube":
+                    _youtube_said_no(str(exc))
                 _refused(what, platform, str(exc) or type(exc).__name__)
                 went = False
                 break
@@ -2345,7 +2421,7 @@ _ASKS_USER = re.compile(r"\{(?:target|touser)\}", re.IGNORECASE)
 
 def phone_list() -> dict[str, Any]:
     """chatbot.list: {commands: [{name "!x", about?, level everyone|subs|mods, alsoDoes?, on, places, group?, asks?}],
-    timers: [{id, name, everyMin, on, places}], timersPaused, automod: {on}}. places: where it's said (twitch,
+    timers: [{id, name, everyMin, on, places}], timersPaused, youtubeLines (youtube_budget), automod: {on}}. places: where it's said (twitch,
     youtube, kick, tiktok). asks: "user" when the reply names someone
     ({target}), "words" when it uses what's typed after ({args}, {1}..), so the phone can ask first."""
     data = load()
@@ -2382,6 +2458,7 @@ def phone_list() -> dict[str, Any]:
     except Exception:  # noqa: BLE001 (Auto Mod not made yet)
         mod_on = False
     return {"commands": commands, "timers": timers, "timersPaused": not data["timed"]["enabled"],
+            "youtubeLines": youtube_budget(),
             "automod": {"on": mod_on}}
 
 
