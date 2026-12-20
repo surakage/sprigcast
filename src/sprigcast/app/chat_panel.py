@@ -203,7 +203,9 @@ class _EmptyChatPage(QWidget):
             return
         self.compact = on
         for button in self.row._shown():
-            button.setStyleSheet(button.property("look") + (ICON_PAD if self.icons_on else COMPACT_PAD if on else ""))
+            if self.icons_on:
+                continue  # its tile alone: nothing to make smaller
+            button.setStyleSheet(button.property("look") + (COMPACT_PAD if on else ""))
             button.setMinimumWidth(0)
             button.ensurePolished()
             button.setMinimumWidth(button.sizeHint().width())  # never cut a word off
@@ -221,16 +223,16 @@ class _EmptyChatPage(QWidget):
         from sprigcast.app import icons
 
         for button in self.row._shown():
-            words, name, ink = button.property("words"), button.property("icon_name"), button.property("ink")
+            words, name, kind = button.property("words"), button.property("icon_name"), button.property("ink")
             button.setText("" if on else words)
-            button.setIcon(icons.icon(name, ink, 18) if on else QIcon())
-            button.setIconSize(QSize(18, 18))
+            button.setIcon(icons.tile_icon(name, kind, TILE_PX) if on else QIcon())
+            button.setIconSize(QSize(TILE_PX, TILE_PX))
             button.setToolTip(words if on else "")
             button.setAccessibleName(words)
-            button.setStyleSheet(button.property("look") + (ICON_PAD if on else COMPACT_PAD if self.compact else ""))
-            button.setMinimumWidth(0)
-            button.ensurePolished()
-            button.setMinimumWidth(button.sizeHint().width())
+            _icon_only(button, on, button.property("look") + (COMPACT_PAD if self.compact else ""))
+            if not on:
+                button.ensurePolished()
+                button.setMinimumWidth(button.sizeHint().width())
         title, hint = self.words
         title.setStyleSheet(f"color: {theme.TEXT}; font-size: {13 if on else 15}px; font-weight: 600")
         hint.setStyleSheet(f"color: {theme.MUTED};" + (" font-size: 12px;" if on else ""))
@@ -250,9 +252,21 @@ class _EmptyChatPage(QWidget):
         self.sloth.setVisible(room >= self.sloth.height())
 
 
-ICON_CHIP = "QPushButton { padding: 4px 6px; min-width: 0px; }"  # an icon-only Mod chip (ChatPanel.set_icons)
-COMPACT_PAD = "QPushButton { padding: 4px 9px; font-size: 13px; border-radius: 13px; }"
-ICON_PAD = "QPushButton { padding: 5px 12px; }"  # the empty card's buttons as icons (set_icons)  # a short chat card's two buttons (set_compact)
+TILE_PX = 24  # an icon-only button's tile (ChatPanel.set_icons, the empty card's buttons)
+TILE_BOX = TILE_PX + 6
+
+
+def _icon_only(button: QPushButton, on: bool, words_look: str) -> None:
+    """A button as its tile alone (the app's Edit/Add tiles: no pill behind), or back to its words' look."""
+    if on:
+        button.setStyleSheet(theme.BARE_ICON_STYLE + f"QPushButton {{ min-width: {TILE_BOX}px; max-width: {TILE_BOX}px;"
+                             f" min-height: {TILE_BOX}px; max-height: {TILE_BOX}px; }}")
+        button.setFixedSize(TILE_BOX, TILE_BOX)
+    else:
+        button.setMinimumSize(0, 0)
+        button.setMaximumSize(16777215, 16777215)
+        button.setStyleSheet(words_look)
+COMPACT_PAD = "QPushButton { padding: 4px 9px; font-size: 13px; border-radius: 13px; }"  # a short chat card's two buttons (set_compact)
 GO_STYLE = (
     f"QPushButton {{ background: {theme.GO_FILL}; color: {theme.ACCENT_TEXT}; border: 1px solid {theme.GO_RIM};"
     f" border-radius: 15px; padding: 6px 15px; font-weight: 700; }}"
@@ -1313,13 +1327,14 @@ class ChatPanel(QWidget):
 
         from sprigcast.app import icons
 
+        # (user 2026-12-20 "color them on brand ... the brand style and color for buttons") the app's own tiles: a
+        # mode's tile green while it's on (green = on), grey while off; Clear's red (red = remove)
         for (mode, label, _tip), button in zip(MOD_MODES, self.mode_buttons.values()):
             button.setText("" if on else tt(label))
-            button.setIcon(icons.icon(f"pack:{MODE_ICONS[mode]}", theme.TEXT, 16) if on else QIcon())
-            button.setIconSize(QSize(16, 16))
+            button.setIcon(icons.toggle_tile_icon(MODE_ICONS[mode], "green", TILE_PX) if on else QIcon())
+            button.setIconSize(QSize(TILE_PX, TILE_PX))
             button.setAccessibleName(tt(label))
-            button.setStyleSheet(self._mod_chip + (ICON_CHIP if on else ""))
-        self.clear_button.setStyleSheet(self._mod_chip + (ICON_CHIP if on else ""))
+            _icon_only(button, on, self._mod_chip)
         self.clear_button.setAccessibleName(tt("Clear"))
         self._clear_face(self._clear_sure.isActive())
         empty = getattr(self, "empty", None)
@@ -1333,10 +1348,12 @@ class ChatPanel(QWidget):
 
         from sprigcast.app import icons
 
-        if self.icons_on and not sure:
+        icon_only = self.icons_on and not sure
+        _icon_only(self.clear_button, icon_only, self._mod_chip)
+        if icon_only:
             self.clear_button.setText("")
-            self.clear_button.setIcon(icons.icon("pack:trash", theme.TEXT, 16))
-            self.clear_button.setIconSize(QSize(16, 16))
+            self.clear_button.setIcon(icons.tile_icon("trash", "red", TILE_PX))
+            self.clear_button.setIconSize(QSize(TILE_PX, TILE_PX))
         else:
             self.clear_button.setIcon(QIcon())
             self.clear_button.setText(tr("Sure?") if sure else tt("Clear"))
@@ -1816,8 +1833,8 @@ class ChatPanel(QWidget):
         row = WrapRow(8)
         row.box.addStretch(1)
         for text, style, slot, icon_name, ink in (
-                ("Add channels", GO_STYLE, self.ask_names, "pack:add", theme.ACCENT_TEXT),
-                ("Paste a link", CHIP_STYLE, self.ask_link, "pack:link", theme.TEXT)):
+                ("Add channels", GO_STYLE, self.ask_names, "add", "green"),  # green = add
+                ("Paste a link", CHIP_STYLE, self.ask_link, "link", "lime")):  # lime = Chat's own (the colour sheet)
             button = QPushButton(tt(text))
             button.setStyleSheet(style)
             button.setProperty("look", style)

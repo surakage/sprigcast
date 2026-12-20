@@ -117,6 +117,8 @@ TILE = {
     # (user 2026-12-04) Clip and Screenshot each their own: magenta and cocoa
     "magenta": ("#f39ad8", "#c2369b", "#5e0f48"),
     "cocoa": ("#d8a985", "#8f5e3c", "#45291a"),
+    # (user 2026-12-20) a switch that's off, as the place tiles' grey off (platform_logos.off): never a job's colour
+    "off": ("#b9bfbc", "#6f7774", "#2f3533"),
 }
 
 # (user 2026-12-04 "the icons need a make over ... the actual icons for each leaf") Leaf kinds in the pack's own
