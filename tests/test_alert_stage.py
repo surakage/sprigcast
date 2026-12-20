@@ -136,6 +136,24 @@ def test_text_styles_are_a_starting_point(st):
     assert reds > 100 and greens > 100  # their own colour and outline over the style's
 
 
+def test_outline_size_thins_thickens_or_drops_the_stroke(st):
+    """(user 2026-12-20 "ability to adjust the outline size like the stroke") a % of the style's own outline."""
+    def greens(size):
+        setup = st.Setup(text_fill="#ff0000", text_edge="#00ff00", text_edge_size=size, text_anim="none",
+                         comes="none")
+        a = _pixels(st.paint(setup, st.plan(setup, None, "WWWW", ""), None, "WWWW", "", "", 1.0, 8))
+        return ((a[..., 1] > 200) & (a[..., 2] < 60)).sum()
+
+    none, thin, usual, thick = greens(0), greens(50), greens(100), greens(st.EDGE_MOST)
+    assert none < 20 < thin < usual < thick
+    assert st.Setup(text_edge_size=100).style() is st.TEXT_STYLES["Sunny"]
+    assert st.Setup(text_edge_size=999).style().edge_w == st.TEXT_STYLES["Sunny"].edge_w * st.EDGE_MOST / 100
+    # the thickest stroke still fits: fit_words leaves room for it
+    big = st.Setup(text_edge_size=st.EDGE_MOST, text_anim="none", comes="none")
+    plan, words = st.plan(big, None, "A rather long follower name", "")
+    assert words.w <= st.STAGE_W
+
+
 def test_exact_bits_get_their_own_alert(al):
     s = {**al.AlertsSource.defaults, "min_bits": 100, "bits1_amount": 69, "bits1_text": "Nice, {name}!",
          "bits1_media": "/x/nice.gif", "bits2_amount": 67}

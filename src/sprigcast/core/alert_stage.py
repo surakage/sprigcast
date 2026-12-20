@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 STAGE_W = 900  # every stage is this wide (units), as the alert card's box
@@ -44,6 +44,7 @@ class TextStyle:
     edge: str
     font: str = "Nunito"
     edge_w: float = 0.2  # the outline, a share of the words' size
+    small_edge_w: float = 0.24  # the message line's outline, a share of its size
     small: str = "#ffffff"
     title: str = "#fff4c2"
     title_edge: str = "#7a1020"
@@ -156,14 +157,15 @@ def fit_words(big: str, small: str, style: TextStyle, font: str, scale: float, r
     name = font or style.font
     room = max(40.0, room * ANIM_ROOM)
     lines, px = _fit(big, name, BIG_PX * scale, LEAST_BIG, room, 2, 900, style.edge_w)
-    small_lines, spx = _fit(small, "Nunito", SMALL_PX * min(scale, 1.4), LEAST_SMALL, room, 2, 800, 0.24)
+    small_lines, spx = _fit(small, "Nunito", SMALL_PX * min(scale, 1.4), LEAST_SMALL, room, 2, 800,
+                            style.small_edge_w)
     w = 0.0
     m = QFontMetricsF(_font(name, px))
     for line in lines:
         w = max(w, m.horizontalAdvance(line) + px * style.edge_w * 2)
     sm = QFontMetricsF(_font("Nunito", spx, 800))
     for line in small_lines:
-        w = max(w, sm.horizontalAdvance(line) + spx * 0.48)
+        w = max(w, sm.horizontalAdvance(line) + spx * style.small_edge_w * 2)
     h = len(lines) * px * 1.12 + (len(small_lines) * spx * 1.3 + 6 if small_lines else 0)
     return Words(lines, px, small_lines, spx, min(w, room / ANIM_ROOM), h)
 
@@ -217,7 +219,7 @@ def draw_words(p, words: Words, style: TextStyle, font: str, fill: str, edge: st
             y += words.small_px * 1.3
             # (its outline in the style's, so it reads on snow and sand alike)
             _outlined(p, line, sf, cx, y - words.small_px * 0.28, _colour("", style.small),
-                      _colour(edge, style.edge), words.small_px * 0.24)
+                      _colour(edge, style.edge), words.small_px * style.small_edge_w)
 
 
 def text_motion(anim: str, t: float) -> tuple[float, float, float]:
@@ -557,6 +559,9 @@ class Plan:
     title: tuple[float, float] | None = None  # centre x, baseline
 
 
+EDGE_MOST = 250  # Outline Size's top, % of the style's own outline (0 = none)
+
+
 @dataclass
 class Setup:
     """One alert's stage settings (alerts.stage_setup reads them from the plugin's settings)."""
@@ -567,6 +572,7 @@ class Setup:
     text_fill: str = ""
     text_edge: str = ""
     text_size: float = 100.0
+    text_edge_size: float = 100.0  # (user 2026-12-20 "adjust the outline size like the stroke") % of the style's
     text_anim: str = "pop"
     comes: str = "fade"
     text_delay: float = 0.0
@@ -578,7 +584,11 @@ class Setup:
 
     def style(self) -> TextStyle:
         name = self.text_style or (SCENES[self.scene].text if self.scene in SCENES else "Sunny")
-        return TEXT_STYLES.get(name, TEXT_STYLES["Sunny"])
+        style = TEXT_STYLES.get(name, TEXT_STYLES["Sunny"])
+        k = max(0.0, min(EDGE_MOST, float(self.text_edge_size))) / 100.0
+        if k == 1.0:
+            return style
+        return replace(style, edge_w=style.edge_w * k, small_edge_w=style.small_edge_w * k)
 
 
 def _fit_picture(pw: float, ph: float, most_w: float, most_h: float) -> tuple[float, float]:
