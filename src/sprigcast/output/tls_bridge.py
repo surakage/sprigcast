@@ -30,6 +30,7 @@ CONNECT_S = 10.0  # the TCP connection and TLS handshake to the real server
 SEND_ROOM = 256 * 1024  # bytes the bridge holds for the server, at most (then it stops reading from FFmpeg)
 CHUNK = 64 * 1024
 TICK_S = 0.5
+FLUSH_S = 2.0  # FFmpeg closed: its last bytes go and the server's goodbye is read, this long at most
 
 
 def needed(url: str, platform: str | None = None) -> bool:
@@ -124,7 +125,7 @@ def _pump(local: socket.socket, server: ssl.SSLSocket) -> str:
             except BlockingIOError:
                 data = None
             if data == b"":
-                _flush(server, up)
+                _flush(server, up, local, down)
                 return "the stream closed"
             if data:
                 up += data
@@ -159,11 +160,30 @@ def _pump(local: socket.socket, server: ssl.SSLSocket) -> str:
                 pass
 
 
-def _flush(server: ssl.SSLSocket, up: bytearray) -> None:
-    """What FFmpeg sent before closing still goes (its goodbye), for a moment at most."""
+def _flush(server: ssl.SSLSocket, up: bytearray, local: socket.socket, down: bytearray) -> None:
+    """What FFmpeg sent before closing still goes (its goodbye), for a moment at most. Then the bridge says it's
+    done sending and hands on what the server still sends until it closes too: closing with the server's words
+    unread resets the connection, and the server could lose the last bytes sent (seen in a test on one core).
+    FFmpeg may have stopped sending only, so its answer still reaches it if it's listening."""
+    import time
+
     try:
-        server.settimeout(2.0)
+        server.settimeout(FLUSH_S)
         if up:
             server.sendall(bytes(up))
+        socket.socket.shutdown(server, socket.SHUT_WR)  # TCP only: the TLS layer stays, to read its words
+        local.settimeout(FLUSH_S)
+        until = time.monotonic() + FLUSH_S
+        while time.monotonic() < until:
+            if down:
+                try:
+                    local.sendall(bytes(down))
+                except OSError:
+                    pass  # FFmpeg has gone: what's left is only read, so the server isn't reset
+                down.clear()
+            data = server.recv(CHUNK)
+            if not data:
+                break
+            down += data
     except (OSError, ssl.SSLError):
         pass

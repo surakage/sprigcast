@@ -156,9 +156,29 @@ def live_places() -> set[str] | None:
         if col is None or running is None:
             return None
         sending = running() or {}
-        return {str(o.service) for o in col.outputs if o.type == "stream" and o.id in sending and not test_only(o)}
+        return {place_of(o) for o in col.outputs if o.type == "stream" and o.id in sending and not test_only(o)}
     except Exception:  # noqa: BLE001 (a window still starting: unknown)
         return None
+
+
+# A custom place sent to a chat place's own server is that place (Maple, Mac 24/7: YouTube as Custom RTMP to
+# rtmp://a.rtmp.youtube.com/live2, and timed messages skipped YouTube). Kick's server (live-video.net) is shared
+# with other Amazon IVS services, so only hosts that name the place count.
+_SERVER_PLACES = (("youtube.com", "youtube"), ("twitch.tv", "twitch"), ("kick.com", "kick"))
+
+
+def place_of(output) -> str:
+    """The chat place an output streams to: its service, or a custom place's server host when it names one."""
+    service = str(getattr(output, "service", "") or "")
+    if service not in ("", "custom"):
+        return service
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(str(getattr(output, "server", "") or "")).hostname or "").lower()
+    for domain, place in _SERVER_PLACES:
+        if host == domain or host.endswith("." + domain):
+            return place
+    return service
 
 
 def test_only(output) -> bool:
