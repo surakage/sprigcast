@@ -48,6 +48,10 @@ THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gif
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
          ("points", "Points"), ("games", "Games"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
+# (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
+TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
+            ("points", "games", "levels", "leaders", "unfollows"))
+TAB_OFFSET = 28
 PLACES = (("twitch", "Twitch"), ("kick", "Kick"), ("youtube", "YouTube"))
 BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  # A-Z after Twitch, as Settings
 # The Ignore List's place pick: All first (a name for every place), then the places as the other tabs list them
@@ -851,27 +855,53 @@ class ChatBotWindow(CardDialog):
         self._filling = False
 
         self.tabs = Choice(PAGES, "commands", pill=True, stretch=False)
-        # (2026-12-17: ten tabs with Games) a narrow screen's tabs sit closer, so the window still fits 1024 wide
-        tab_pad = "5px 7px" if self.list_w == SNUG_W else "5px 14px"
-        self.tabs.setStyleSheet(
-            f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
-            f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: {tab_pad};"
-            f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
-            f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}" + theme.pick_checked("#segmented QPushButton"))
-        self.tabs.layout().setContentsMargins(4, 4, 4, 4)
-        for chip in self.tabs.group.buttons():
-            chip.setMinimumHeight(30)
-            if self.list_w == SNUG_W:  # room for its bold text at the closer padding, not segmented's wider one
-                from PySide6.QtGui import QFont, QFontMetrics
+        # (user 2026-12-20 "have this in two lines offset so it does not clip or get too long") the tabs sit on two
+        # rows by what they're for: the bot itself on top, the viewers' side under it, set in a little. One button
+        # group across both rows (show_page/idClicked by PAGES index); each row measured at the lit tab's bolder
+        # weight so it never runs past the window on any screen
+        from PySide6.QtGui import QFont, QFontMetrics
 
-                from sprigcast.app.segmented import LIT_WEIGHT
+        from sprigcast.app.segmented import LIT_WEIGHT
 
-                font = QFont(chip.font())
-                font.setWeight(LIT_WEIGHT)
-                chip.setMinimumWidth(QFontMetrics(font).horizontalAdvance(chip.text()) + 2 * 7 + 4)
-        # (2026-12-17: ten tabs with Games) the tabs get their own line under the title on every screen: beside the
-        # title they made the window wider than its cards
-        self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
+        font = QFont(self.tabs.group.buttons()[0].font())
+        font.setWeight(LIT_WEIGHT)
+        sizes = QFontMetrics(font)
+        keys = [key for key, _words in PAGES]
+        rows = [[keys.index(key) for key in group if key in keys] for group in TAB_ROWS]
+        texts = {i: sizes.horizontalAdvance(chip.text()) + 4 for i, chip in enumerate(self.tabs.group.buttons())}
+        room = self.list_w + self.edit_w + 16 - TAB_OFFSET - 2 * 4 - 2  # the offset, the row's margins and edge
+        side = max(4, min(14, min((room - sum(texts[i] for i in row)) // (2 * len(row)) - 1 for row in rows)))
+        look = (f"#segmented {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE}; border-radius: 18px; }}"
+                f"#segmented QPushButton {{ border: 1px solid transparent; border-radius: 14px; padding: 5px {side}px;"
+                f" color: {theme.SEG_TEXT}; background: transparent; font-weight: 700; }}"
+                f"#segmented QPushButton:hover {{ color: {theme.TEXT}; }}"
+                + theme.pick_checked("#segmented QPushButton"))
+        self.tab_rows = QWidget()
+        self.tab_rows.setStyleSheet("background: transparent;")
+        stack = QVBoxLayout(self.tab_rows)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(6)
+        for n, row in enumerate(rows):
+            strip = QWidget()
+            strip.setObjectName("segmented")
+            strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            strip.setStyleSheet(look)
+            line = QHBoxLayout(strip)
+            line.setContentsMargins(4, 4, 4, 4)
+            line.setSpacing(0)
+            for i in row:
+                chip = self.tabs.group.button(i)
+                chip.setMinimumHeight(30)
+                chip.setMinimumWidth(texts[i] + 2 * side + 2)  # room for its bold text at this padding
+                line.addWidget(chip)
+            holder = QHBoxLayout()
+            holder.setContentsMargins(TAB_OFFSET * n, 0, 0, 0)
+            holder.addWidget(strip, 0)
+            holder.addStretch(1)
+            stack.addLayout(holder)
+        self.tabs.setParent(self.tab_rows)
+        self.tabs.hide()  # its buttons live in the two rows now; it keeps the group
+        self.body.insertWidget(1, self.tab_rows, 0)
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
@@ -1436,7 +1466,7 @@ class ChatBotWindow(CardDialog):
         four.addLayout(_column("Everyone Waits", self.wait_all, unit="sec"))
         self.wait_one = _number(5, 0, 3600)
         self.wait_one.setToolTip(tr("Seconds before the same viewer can use it again"))
-        four.addLayout(_column("Each Viewer Waits", self.wait_one, unit="sec"))
+        four.addLayout(_column("Viewer Waits", self.wait_one, unit="sec"))
         box.addLayout(four)
         # (user 2026-12-13) what it does besides its reply: the platform's shout-out, a clip, a marker, one
         # timeout or ban on every place
@@ -1460,7 +1490,7 @@ class ChatBotWindow(CardDialog):
         five.addLayout(_column("Works In", self.works_in, fill=True), 3)
         self.action_wait = _number(0, 0, 3600)
         self.action_wait.setToolTip(tr("Seconds before Also Does can happen again (the reply still answers)"))
-        five.addLayout(_column("Its Action Waits", self.action_wait, unit="sec"))
+        five.addLayout(_column("Action Waits", self.action_wait, unit="sec"))
         self.action_for = combo(7)
         for value, words in WHO:
             self.action_for.addItem(tr(words), value)
