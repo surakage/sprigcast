@@ -8583,6 +8583,8 @@ class MainWindow(QMainWindow):
         if msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
             return
         self.collection.scenes = [s for s in self.collection.scenes if s.id != scene.id]
+        if "sprigcast.key_lights" in sys.modules:  # its Lights rule goes with it (a new bloom may get its id)
+            sys.modules["sprigcast.key_lights"].forget_bloom(scene.id)
         for other in self.collection.scenes:
             if other.linked_to == scene.id:
                 other.linked_to = None

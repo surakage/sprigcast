@@ -322,3 +322,48 @@ def test_menus_in_the_lights_window_have_their_own_background(fresh):
     assert colors and colors[0] == 255
     win.close()
     win.deleteLater()
+
+
+def _in_garden(monkeypatch, garden: str) -> None:
+    shelf = SimpleNamespace(garden=lambda: SimpleNamespace(id=garden))
+    monkeypatch.setattr(kl, "_API", [SimpleNamespace(gardens=SimpleNamespace(shelf=shelf))])
+
+
+def test_a_blooms_rule_stays_in_its_own_garden(fresh, monkeypatch):
+    """(Dew, 0.7 build 2) bloom ids repeat from garden to garden: Main's rule fired in Test Garden."""
+    kl.add_light(kl.Light("A1", "L", "10.0.0.5"))
+    _in_garden(monkeypatch, "main")
+    kl.set_rule(kl.bloom_key("scene-10"), kl.OFF)
+    assert kl.bloom_key("scene-10") == "main/scene-10" and kl.rule("main/scene-10") == kl.OFF
+    col = _Col()
+    col.on = "scene-10"
+    assert kl.on_air_bloom(col) == "main/scene-10"
+    _in_garden(monkeypatch, "test")
+    assert kl.on_air_bloom(col) is None  # the same id in another garden: lights left alone
+    kl.forget_bloom("scene-10")  # removed in Test Garden: Main's rule stays
+    assert kl.rule("main/scene-10") == kl.OFF
+
+
+def test_rules_from_before_move_to_the_open_garden_once(fresh, monkeypatch):
+    kl.add_light(kl.Light("A1", "L", "10.0.0.5"))
+    kl.set_rule("scene-10", kl.OFF)  # saved by 0.7 builds 1-2: no garden
+    kl.set_rule(kl.LIVE, kl.ON)
+    kl._adopt_old_rules("main")
+    assert kl.rule("main/scene-10") == kl.OFF and kl.rule("scene-10") is None
+    assert kl.rule(kl.LIVE) == kl.ON  # going live and stream end belong to every garden
+    kl._adopt_old_rules("test")
+    assert kl.rule("test/scene-10") is None
+
+
+def test_bloom_menu_sets_this_gardens_rule(fresh, monkeypatch):
+    _app()
+    from PySide6.QtWidgets import QMenu, QWidget
+
+    from sprigcast.app.lights_window import fill_bloom_menu
+
+    kl.add_light(kl.Light("A1", "L", "10.0.0.5"))
+    _in_garden(monkeypatch, "main")
+    menu = QMenu()
+    fill_bloom_menu(menu, "b1", QWidget())
+    menu.actions()[2].trigger()
+    assert kl.rule("main/b1") == kl.OFF and kl.rule("b1") is None
