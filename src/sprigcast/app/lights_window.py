@@ -44,7 +44,7 @@ SWATCHES = (("", "White"), ("#ff0000", "Red"), ("#ff8000", "Orange"), ("#ffff00"
             ("#00ffff", "Cyan"), ("#0000ff", "Blue"), ("#8000ff", "Purple"), ("#ff6eb4", "Pink"))
 WHO_NAMES = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
 LABEL_W = 96
-RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.OFF, "Turn Off"))
+RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.ON, "Turn On"), (key_lights.OFF, "Turn Off"))
 COOL_EDGE, WARM_EDGE = "#a9d4f5", "#f7b267"  # Control Center's temperature track, cool to warm
 DIM_EDGE, BRIGHT_EDGE = "#4a535a", "#eef2f4"  # dim end still shows on a dark card
 
@@ -245,7 +245,9 @@ class LightRow(QWidget):
             key_lights.change(self.light_id, brightness=value)
 
     def _more(self, button: QPushButton) -> None:
-        menu = QMenu(self)
+        # (user 2026-12-21: the menu's background was see-through) owned by the window, not the row: the row's card
+        # clears backgrounds for what's inside it, and a menu inside it took that too
+        menu = QMenu(self.lights_window)
         theme.rounded_menus(menu)
         menu.addAction(tt("Rename…")).triggered.connect(lambda: QTimer.singleShot(0, self, self._rename))
         # after the menu has closed: the row (the menu's owner) goes with the light
@@ -759,7 +761,8 @@ def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
     """A bloom's right-click > Lights (only shown when a light is added): what its lights do when it goes on air."""
     now = key_lights.rule(bloom_id)
     group = []
-    for value, label in ((key_lights.USE, "Use Lights As They Are Now"), (key_lights.OFF, "Turn Lights Off"),
+    for value, label in ((key_lights.USE, "Use Lights As They Are Now"), (key_lights.ON, "Turn Lights On"),
+                         (key_lights.OFF, "Turn Lights Off"),
                          (None, "Leave Lights Alone")):
         action = menu.addAction(tt(label))
         action.setCheckable(True)

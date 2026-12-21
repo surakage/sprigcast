@@ -37,8 +37,8 @@ Your computer and the lights must be on the same network. Lights that need an on
 
 ## Change them by themselves
 
-- **A bloom**: right-click it, then **Lights**. **Use Lights As They Are Now** keeps how every light is set right now, and puts them back that way each time that bloom goes on air. **Turn Lights Off** turns them all off. **Leave Lights Alone** does nothing.
-- **Going Live** and **Stream Ends**: the same three choices, in Tools → Lights.
+- **A bloom**: right-click it, then **Lights**. **Use Lights As They Are Now** keeps how every light is set right now, and puts them back that way each time that bloom goes on air. **Turn Lights On** turns them all on, at the temperature and brightness each had last. **Turn Lights Off** turns them all off. **Leave Lights Alone** does nothing.
+- **Going Live** and **Stream Ends**: the same four choices, in Tools → Lights.
 - **Hotkeys**: Tools → Hotkeys has a **Lights** group: on, off, on / off, brighter, dimmer, warmer, cooler for each light, and for all lights at once.
 - **Stream Deck**: the **Light** key turns a light (or all of them) on or off, brighter, dimmer, warmer, cooler, or to a color, and lights up while the light is on.
 - **The phone's Deck**: **+**, then **Lights**: the same jobs as the Stream Deck key.

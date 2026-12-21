@@ -35,7 +35,7 @@ from sprigcast.light_kinds.base import Light, NotReady, Pairable, State
 log = logging.getLogger(__name__)
 
 LIVE, END = "live", "end"  # the two rule slots beside the blooms'
-USE, OFF = "use", "off"  # what a rule does
+USE, OFF, ON = "use", "off", "on"  # what a rule does (ON: on as each was last set; user 2026-12-21)
 HOTKEY_PREFIX = "light:"  # "light:<light id or *>:<on|off|toggle|brighter|dimmer|warmer|cooler>"
 HOTKEY_JOBS = (("toggle", "on / off"), ("on", "on"), ("off", "off"), ("brighter", "brighter"),
                ("dimmer", "dimmer"), ("warmer", "warmer"), ("cooler", "cooler"))
@@ -56,7 +56,7 @@ def fit(x: Light, state: State) -> State:
 @dataclass
 class Store:
     lights: list[Light] = field(default_factory=list)
-    rules: dict[str, dict] = field(default_factory=dict)  # bloom id / LIVE / END -> {"do": USE|OFF, "looks": {...}}
+    rules: dict[str, dict] = field(default_factory=dict)  # bloom id / LIVE / END -> {"do": USE|OFF|ON, "looks": {...}}
     viewers: dict = field(default_factory=dict)  # chat and reward color changes (light_viewers.DEFAULTS)
 
 
@@ -93,7 +93,7 @@ def from_json(data: dict) -> Store:
             continue
     rules = {}
     for key, rule in (data.get("rules") or {}).items():
-        if isinstance(rule, dict) and rule.get("do") in (USE, OFF):
+        if isinstance(rule, dict) and rule.get("do") in (USE, OFF, ON):
             looks = {str(k): State(bool(v.get("on")), base.clamp(v.get("brightness", 20), 1, 100),
                                    int(v.get("kelvin", 4800)), _color(v.get("color")))
                      for k, v in (rule.get("looks") or {}).items() if isinstance(v, dict)}
@@ -174,7 +174,7 @@ def remove_light(light_id: str) -> None:
     s.lights = [x for x in s.lights if x.id != light_id]
     for rule in s.rules.values():
         rule["looks"].pop(light_id, None)
-    s.rules = {k: r for k, r in s.rules.items() if r["do"] == OFF or r["looks"]}
+    s.rules = {k: r for k, r in s.rules.items() if r["do"] in (OFF, ON) or r["looks"]}
     if not s.lights:
         s.rules = {}  # no lights: nothing left to follow
     _KNOWN.pop(light_id, None)
@@ -184,7 +184,7 @@ def remove_light(light_id: str) -> None:
 # Rules -----------------------------------------------------------------------------------------------------------
 
 def rule(key: str) -> str | None:
-    """USE, OFF, or None (leave the lights alone) for a bloom id, LIVE or END."""
+    """USE, OFF, ON, or None (leave the lights alone) for a bloom id, LIVE or END."""
     found = store().rules.get(key)
     return found["do"] if found else None
 
@@ -193,8 +193,8 @@ def set_rule(key: str, do: str | None, looks: dict[str, State] | None = None) ->
     s = store()
     if do is None:
         s.rules.pop(key, None)
-    elif do == OFF:
-        s.rules[key] = {"do": OFF, "looks": {}}
+    elif do in (OFF, ON):
+        s.rules[key] = {"do": do, "looks": {}}
     else:
         now = looks if looks is not None else {lid: State(**asdict(st)) for lid, st in _KNOWN.items()
                                                if light(lid) is not None}
@@ -216,9 +216,9 @@ def apply_rule(key: str) -> bool:
     found = store().rules.get(key)
     if not found:
         return False
-    if found["do"] == OFF:
+    if found["do"] in (OFF, ON):
         for x in lights():
-            change(x.id, on=False)
+            change(x.id, on=found["do"] == ON)
     else:
         for lid, st in found["looks"].items():
             if light(lid) is not None:

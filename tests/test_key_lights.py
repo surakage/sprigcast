@@ -248,7 +248,7 @@ def test_window_shows_rules_only_once_a_light_is_added(fresh):
     row.brightness.setValue(80)
     _settle()
     assert fresh.state["brightness"] == 80
-    win.rule_boxes[kl.LIVE].setCurrentIndex(2)
+    win.rule_boxes[kl.LIVE].setCurrentIndex(win.rule_boxes[kl.LIVE].findData(kl.OFF))
     win._rule_picked(kl.LIVE, win.rule_boxes[kl.LIVE])
     assert kl.rule(kl.LIVE) == kl.OFF
     win.close()
@@ -265,8 +265,60 @@ def test_bloom_menu(fresh):
     menu = QMenu()
     fill_bloom_menu(menu, "b1", QWidget())
     texts = [a.text() for a in menu.actions() if a.text()]
-    assert texts[:3] == ["Use Lights As They Are Now", "Turn Lights Off", "Leave Lights Alone"]
+    assert texts[:4] == ["Use Lights As They Are Now", "Turn Lights On", "Turn Lights Off", "Leave Lights Alone"]
     assert not menu.actions()[0].isEnabled()  # no light has answered yet
-    assert menu.actions()[2].isChecked()
-    menu.actions()[1].trigger()
+    assert menu.actions()[3].isChecked()
+    menu.actions()[2].trigger()
     assert kl.rule("b1") == kl.OFF
+    menu.actions()[1].trigger()  # (user 2026-12-21) "option to turn lights off but not for on"
+    assert kl.rule("b1") == kl.ON
+
+
+def test_on_rule_turns_every_light_on_as_it_was_set(fresh):
+    kl.add_light(kl.Light("A1", "L", "10.0.0.5"))
+    assert kl.set_rule("b2", kl.ON)
+    seen = []
+    kl.change, real = (lambda lid, **f: seen.append((lid, f))), kl.change
+    try:
+        assert kl.apply_rule("b2")
+    finally:
+        kl.change = real
+    assert seen == [("A1", {"on": True})]
+    kl.remove_light("A1")
+
+
+def test_menus_in_the_lights_window_have_their_own_background(fresh):
+    """(user 2026-12-21) the ... menu beside a light was see-through."""
+    app = _app()
+    from sprigcast.app import theme
+    from sprigcast.app.lights_window import LightsWindow
+
+    theme.apply_theme(app)
+    kl.add_light(kl.Light("A1", "L", "10.0.0.5"))
+    win = LightsWindow()
+    win.show()
+    _pump(app, 0.1)
+    row = win.rows["A1"]
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMenu
+
+    colors = []
+
+    def look():
+        menu = next(m for m in QApplication_menus() if m.isVisible())
+        img = menu.grab().toImage()
+        colors.append(img.pixelColor(img.width() // 2, img.height() // 2).alpha())
+        menu.close()
+
+    def QApplication_menus():
+        from PySide6.QtWidgets import QApplication
+
+        return [w for w in QApplication.topLevelWidgets() if isinstance(w, QMenu)]
+
+    QTimer.singleShot(150, look)
+    from PySide6.QtWidgets import QPushButton
+
+    row._more(next(b for b in row.findChildren(QPushButton) if b.text() == "⋯"))
+    assert colors and colors[0] == 255
+    win.close()
+    win.deleteLater()
