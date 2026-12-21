@@ -1660,6 +1660,7 @@
     "build.quick",
     "chatbot.saps",
     "chatbot.extras",
+    "chatbot.quotes",
     "chatbot.unfollows",
     "bloom.rename",
     "details.edit",
@@ -3004,6 +3005,96 @@
           "name": "automod",
           "type": "object",
           "about": "{on}"
+        }
+      ]
+    },
+    {
+      "name": "chatbot.quotes",
+      "group": "chatbot",
+      "about": "The quote book (!quote, !addquote): a page of quotes newest first, or those with search's words (#n: that one). add saves a new one; number with text or game changes that quote; number with delete true deletes it. Numbers never shift after a delete.",
+      "fields": [
+        {
+          "name": "search",
+          "required": false,
+          "about": "words, or #n",
+          "type": "string",
+          "accepts": "words, or #n for one quote"
+        },
+        {
+          "name": "offset",
+          "required": false,
+          "about": "skip this many",
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "about": "at most this many (50; up to 200)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        },
+        {
+          "name": "add",
+          "required": false,
+          "about": "a new quote's words",
+          "type": "string",
+          "accepts": "a new quote's words"
+        },
+        {
+          "name": "number",
+          "required": false,
+          "about": "the quote to change or delete",
+          "type": "integer",
+          "accepts": "the quote to change or delete"
+        },
+        {
+          "name": "text",
+          "required": false,
+          "about": "its new words",
+          "type": "string",
+          "accepts": "its new words"
+        },
+        {
+          "name": "game",
+          "required": false,
+          "about": "its game",
+          "type": "string"
+        },
+        {
+          "name": "delete",
+          "required": false,
+          "about": "true to delete number",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "quotes",
+          "type": "array",
+          "about": "{id, text, addedBy, platform, game, at} newest first (id = the quote's number, kept for good)"
+        },
+        {
+          "name": "total",
+          "type": "integer",
+          "about": "quotes matching search"
+        },
+        {
+          "name": "all",
+          "type": "integer",
+          "about": "quotes in the book"
+        },
+        {
+          "name": "changed",
+          "type": [
+            "object",
+            "null"
+          ],
+          "about": "the quote added or changed; null when none"
         }
       ]
     },

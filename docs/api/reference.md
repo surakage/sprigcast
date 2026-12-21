@@ -18,7 +18,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
   - **chat**: [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
-  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
+  - **chatbot**: [`chatbot.list`](#chatbotlist), [`chatbot.quotes`](#chatbotquotes), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
   - **edit**: [`edit.redo`](#editredo), [`edit.undo`](#editundo)
@@ -726,6 +726,32 @@ The Chat Bot's commands (name with "!", about, level everyone/subs/mods, alsoDoe
 
 ```json
 {"id": "1", "do": "chatbot.list"}
+```
+
+#### `chatbot.quotes`
+
+The quote book (!quote, !addquote): a page of quotes newest first, or those with search's words (#n: that one). add saves a new one; number with text or game changes that quote; number with delete true deletes it. Numbers never shift after a delete.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `search` | no | string | words, or #n (words, or #n for one quote) |
+| `offset` | no | integer | skip this many |
+| `limit` | no | integer, default `50` | at most this many (50; up to 200) |
+| `add` | no | string | a new quote's words |
+| `number` | no | integer | the quote to change or delete |
+| `text` | no | string | its new words |
+| `game` | no | string | its game |
+| `delete` | no | boolean | true to delete number |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `quotes` | array | {id, text, addedBy, platform, game, at} newest first (id = the quote's number, kept for good) |
+| `total` | integer | quotes matching search |
+| `all` | integer | quotes in the book |
+| `changed` | ['object', 'null'] | the quote added or changed; null when none |
+
+```json
+{"id": "1", "do": "chatbot.quotes"}
 ```
 
 #### `chatbot.raffle`
