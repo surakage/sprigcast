@@ -239,6 +239,8 @@ def test_window_shows_rules_only_once_a_light_is_added(fresh):
     assert list(win.rows) == ["elgato:CW99K1A05837"]
     assert win.tabs.isVisible() and win.lights_frame.isVisible() and not win.add_frame.isVisible()
     assert not win.empty.isVisible()
+    # (user 2026-12-21 on the PC: tabs, Kelvin numbers and Done cut off) the card is as wide as its widest line
+    assert win._card.width() >= win._scroll.widget().minimumSizeHint().width()
     win.show_page("rules")
     assert win.rules_frame.isVisible() and not win.lights_frame.isVisible()
     row = win.rows["elgato:CW99K1A05837"]

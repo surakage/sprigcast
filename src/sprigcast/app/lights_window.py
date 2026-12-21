@@ -21,6 +21,7 @@ import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -267,6 +268,7 @@ class LightRow(QWidget):
 class LightsWindow(CardDialog):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(tt("Lights"), parent, width=560)
+        self._base_w = 560 - 40  # the card's own width; it grows when what's in it needs more (_fit_width)
         self.add_close("pack:bulb", theme.ACCENT)
         self.ears = _Ears()
         self.ears.heard.connect(self._heard)
@@ -410,6 +412,23 @@ class LightsWindow(CardDialog):
         for name, frame in frames.items():
             frame.setVisible(name == page)
         self.tabs.group.button([p for p, _ in PAGES].index(page)).setChecked(True)
+        self._fit_width()
+
+    def _fit_width(self) -> None:
+        """(user 2026-12-21 on the PC: tabs, Kelvin numbers and Done cut off at the right) the card is as wide as its
+        widest line needs, measured with this computer's own fonts and text size, up to what the screen has."""
+        inner = self._scroll.widget()
+        if inner is None:
+            return
+        inner.layout().activate()
+        chrome = self._card.width() - self._scroll.viewport().width() if self._card.width() > 0 else 4
+        need = max(self._base_w, inner.minimumSizeHint().width() + max(4, chrome))
+        screen = (self.screen() or QApplication.primaryScreen())
+        if screen is not None:
+            need = min(need, screen.availableGeometry().width() - 60)
+        if need > self._card.width() or self._card.width() > self._base_w and need < self._card.width() - 200:
+            self._card.setFixedWidth(need)  # grows for a wider tab and stays, so the tabs don't jump about
+
 
     def _rule_picked(self, key: str, box) -> None:
         do = box.currentData() or None
@@ -527,6 +546,7 @@ class LightsWindow(CardDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         key_lights.read_all()  # what each is doing now (someone may have used Control Center)
+        self._fit_width()
 
 
 class ViewersPage:
