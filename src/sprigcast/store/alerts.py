@@ -1012,8 +1012,8 @@ class AlertsSource(Source):
             self._hidden_key = None
             frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)
-            if frame is not None:
-                self._w, self._h = self._card.width(frame), H
+            if frame is not None:  # (user 2026-12-21) a stage keeps its own height: never squashed into a card's
+                self._w, self._h = self._card.box or (self._card.width(frame), H)
             return frame
         if showing is None:
             missing = TWITCH_MISSING[0]
