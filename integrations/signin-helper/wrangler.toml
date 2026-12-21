@@ -23,8 +23,9 @@ TIKTOK_CLIENT_KEY = "sbawt54wjm8n6ozbud"  # sandbox; the production key once Tik
 DISCORD_CLIENT_ID = ""
 DISCORD_GUILD_ID = "1573863014447321240"  # the SprigCast Discord
 DISCORD_INVITE = "https://discord.gg/fgMD33XrhM"
-# Discord role id -> features ("ai", "harvest", "harvest_plus"). Filled in once the Ko-fi tier roles exist.
-MEMBER_ROLES = "{}"
+# Discord role id -> features ("ai", "harvest", "harvest_plus"), one role per Ko-fi tier.
+# SlothBloom AI, Harvest, Harvest Plus, SlothBloom AI + Harvest, SlothBloom AI + Harvest Plus
+MEMBER_ROLES = '{"1584369776090812496": ["ai"], "1584369958429790442": ["harvest"], "1584369914293264444": ["harvest_plus"], "1584370317193642074": ["ai", "harvest"], "1584370451092873226": ["ai", "harvest_plus"]}'
 
 # At most 10 sign-ins a minute from one address.
 [[ratelimits]]
