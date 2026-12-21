@@ -47,6 +47,9 @@ PERSONA = ("You are {bot}, the friendly chat bot on {channel}'s live stream. Ans
            "If you don't know, say so. Never give links, never pretend to be the streamer.")
 TIMEOUT_S = (3, 30)  # the shortest and longest wait you can set
 MAX_WORDS = (5, 60)
+LOAD_S = 120.0  # a model that isn't loaded yet: the first call may take this long (reading it into memory)
+WARM_FOR_S = 240.0  # after an answer, the runner still has the model loaded for about this long (Ollama: 5 min)
+WARM_KEEP = "30m"  # Ollama: keep a model we loaded in memory this long after its last use
 COOLDOWN_S = 30  # each viewer, at most one AI reply this often
 GAP_S = 5.0  # and the bot as a whole, at most one this often
 _LINK = re.compile(r"(?:https?://)?(?:www\.)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?", re.IGNORECASE)
@@ -412,24 +415,80 @@ def _refused(exc: urllib.error.HTTPError, setting: dict) -> AIError:
     return AIError(f"{name} said no ({exc.code}).")
 
 
+# A free runner reads the model into memory on its first call, and drops it after a few idle minutes (user
+# 2026-12-21: Test said "took longer than 12 s" on a fresh Ollama). So a model not used lately gets loaded first,
+# with LOAD_S to do it, and the Time Limit only counts the answer itself.
+_WARM: dict[tuple[str, str], float] = {}  # (runner address, model) -> when it last answered
+_WARM_LOCK = threading.Lock()
+
+
+def _timed_out(exc: BaseException) -> bool:
+    return isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+
+
+def _is_warm(where: tuple[str, str]) -> bool:
+    with _WARM_LOCK:
+        return time.monotonic() - _WARM.get(where, -1e9) < WARM_FOR_S
+
+
+def _mark_warm(where: tuple[str, str]) -> None:
+    with _WARM_LOCK:
+        _WARM[where] = time.monotonic()
+
+
+def warm(setting: dict) -> bool:
+    """Load the free runner's model now (a helper thread only), so the first reply doesn't wait for it. True when
+    the runner said the model is loaded (Ollama's own /api/generate with no prompt, kept WARM_KEEP). Other runners
+    load on the first real question instead; ask() gives that one LOAD_S. Raises AIError only when loading ran out
+    of time; anything else (no runner, no such model) is left for the real question to word."""
+    if hosted(setting):
+        return True
+    url = f"{setting['url'].rstrip('/')}/api/generate"
+    if not local(url):
+        return False
+    where = (setting["url"].rstrip("/"), model_of(setting))
+    if _is_warm(where):
+        return True
+    try:
+        _post(url, {"model": where[1], "prompt": "", "stream": False, "keep_alive": WARM_KEEP}, LOAD_S)
+    except (urllib.error.URLError, ConnectionError, OSError, ValueError) as exc:
+        if _timed_out(exc):
+            raise AIError(f"{where[1]} is still loading after {int(LOAD_S)} seconds. This computer may be too slow "
+                          "for it: try a smaller model.") from exc
+        return False  # not Ollama, or no such model: the question itself says why
+    _mark_warm(where)
+    return True
+
+
 def ask(setting: dict, system: str, user_line: str, most: int = 400) -> str:
     """One answer from the model (a helper thread only). Raises AIError worded for you."""
     url, provider = _checked(setting, "/chat/completions")
     body = {"model": model_of(setting), "stream": False, "temperature": 0.7,
             "max_tokens": max(16, setting["max_words"] * 2),
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_line[-most:]}]}
+    wait = float(setting["timeout_s"])
+    where = (str(setting.get("url", "")).rstrip("/"), model_of(setting))
+    loading = provider == LOCAL and not _is_warm(where) and not warm(setting)
+    if loading:
+        wait = max(wait, LOAD_S)  # this runner loads the model on this question
     try:
-        found = _post(url, body, float(setting["timeout_s"]), provider)
+        found = _post(url, body, wait, provider)
     except urllib.error.HTTPError as exc:
         raise _refused(exc, setting) from exc
     except (urllib.error.URLError, ConnectionError, OSError) as exc:
-        if isinstance(getattr(exc, "reason", exc), TimeoutError) or isinstance(exc, TimeoutError):
-            raise AIError(f"The model took longer than {setting['timeout_s']} s.") from exc
+        if _timed_out(exc):
+            if loading:
+                raise AIError(f"{where[1]} is still loading after {int(LOAD_S)} seconds. This computer may be too "
+                              "slow for it: try a smaller model.") from exc
+            raise AIError(f"The model took longer than {setting['timeout_s']} seconds to answer. Raise the Time "
+                          "Limit, or try a smaller model.") from exc
         if provider != LOCAL:
             raise AIError(f"{PROVIDERS[provider]['name']} couldn't be reached. Is the internet on?") from exc
         raise AIError("No AI runner answered there. Is Ollama (or your runner) open?") from exc
     except ValueError as exc:
         raise AIError("The AI runner's answer couldn't be read.") from exc
+    if provider == LOCAL:
+        _mark_warm(where)
     choices = found.get("choices") or [{}]
     return str(((choices[0] or {}).get("message") or {}).get("content") or "")
 

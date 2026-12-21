@@ -31,6 +31,7 @@ SprigCast checks when it opens. If this computer can't run a model next to your 
 - Never for bots, accounts on your Ignore List or your own lines.
 - Replies are one short line, with links removed. They never start with "!" or "/", so the bot can't run a command or a mod action by accident.
 - A reply that takes longer than the time limit (12 seconds unless you change it) is dropped quietly.
+- The first question after the model has been idle for a few minutes loads it into memory first, which can take up to 2 minutes on a slower computer. That load doesn't count against the time limit. With Ollama, SprigCast asks it to keep the model loaded for 30 minutes after that.
 
 Chat Bot commands, Says phrases and points games still answer first. The AI only answers a line nothing else did. It works even with the Chat Bot turned off.
 

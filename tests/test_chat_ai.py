@@ -21,7 +21,7 @@ class _Runner(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        _Runner.asked.append(body)
+        _Runner.asked.append({**body, "path": self.path})
         if body["model"] == "missing":
             self.send_response(404)
             self.end_headers()
@@ -45,6 +45,7 @@ def runner():
     server = HTTPServer(("127.0.0.1", 0), _Runner)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     _Runner.asked = []
+    chat_ai._WARM.clear()
     yield f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
 
@@ -77,6 +78,8 @@ def test_asking_a_local_runner_and_its_models(runner):
     out = chat_ai.test(setting, "Sprout", "suraruisuh")
     assert out["ok"] and "example.com" not in out["reply"] and out["reply"].endswith("…")
     assert "Sprout" in _Runner.asked[-1]["messages"][0]["content"]
+    loads = [a for a in _Runner.asked if a["path"] == "/api/generate"]
+    assert len(loads) == 1 and loads[0]["keep_alive"] == chat_ai.WARM_KEEP  # loaded once, first
     missing = chat_ai.test({**setting, "model": "missing"})
     assert not missing["ok"] and "ollama pull missing" in missing["why"]
     closed = chat_ai.test({**setting, "url": "http://127.0.0.1:9"})
@@ -301,3 +304,31 @@ def test_save_keeps_no_key_and_allows_hosted_on_any_computer(monkeypatch, tmp_pa
     saved = chat_ai.save({"enabled": True, "provider": "groq", "key": "gsk-secret"})
     assert saved["provider"] == "groq" and saved["enabled"]
     assert "gsk-secret" not in path.read_text() and community.load_json(path)["provider"] == "groq"
+
+
+def test_a_model_still_loading_gets_time_and_plain_words(runner, monkeypatch):
+    """User 2026-12-21: a fresh Ollama said "took longer than 12 s" on Test. Loading gets LOAD_S; only the answer
+    itself counts against the Time Limit; a model already loaded isn't loaded again."""
+    import urllib.error
+
+    setting = chat_ai.clean({"url": runner, "timeout_s": 12}, ("twitch",), ("everyone",))
+    waits = []
+    real = chat_ai._post
+
+    def timed(url, body, timeout, provider=chat_ai.LOCAL):
+        waits.append((url.rsplit("/", 1)[-1], timeout))
+        return real(url, body, timeout, provider)
+
+    monkeypatch.setattr(chat_ai, "_post", timed)
+    assert chat_ai.test(setting)["ok"]
+    assert waits == [("generate", chat_ai.LOAD_S), ("completions", 12.0)]
+    waits.clear()
+    assert chat_ai.test(setting)["ok"] and waits == [("completions", 12.0)]  # still loaded: no second load
+
+    def slow(url, body, timeout, provider=chat_ai.LOCAL):
+        raise urllib.error.URLError(TimeoutError("timed out"))
+
+    monkeypatch.setattr(chat_ai, "_post", slow)
+    assert "Raise the Time Limit" in chat_ai.test(setting)["why"]  # loaded, just slow to answer
+    chat_ai._WARM.clear()
+    assert "still loading after 120 seconds" in chat_ai.test(setting)["why"]
