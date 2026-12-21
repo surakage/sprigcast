@@ -1498,11 +1498,17 @@ class SettingsDialog(CardDialog):
         queue = getattr(self, "_steady_queue", [])
         if self.tabs is None or not queue or not self.isVisible():
             return
-        page = self.tabs.widget(queue.pop(0))
-        self._fill_page(page)
-        for inner in page.findChildren(_FitTabs):  # sub-tabs (Alerts' places) get theirs too
-            for j in range(inner.count()):
-                self._fill_page(inner.widget(j))
+        item = queue.pop(0)
+        if isinstance(item, QWidget):  # a sub-tab's page: only its own cards, as before
+            self._fill_page(item)
+        else:
+            page = self.tabs.widget(item)
+            self._fill_page(page)
+            # sub-tabs (Alerts' places) get theirs too, each on a turn of its own (Dew, 0.7 build 1: Alerts held
+            # 0.45 s while opening when all its places were made in one go)
+            waiting = getattr(self, "_waiting_pages", {})
+            queue[:0] = [inner.widget(j) for inner in page.findChildren(_FitTabs) for j in range(inner.count())
+                         if id(inner.widget(j)) in waiting]
         if queue:
             QTimer.singleShot(0, self, self._steady_step)
         else:
