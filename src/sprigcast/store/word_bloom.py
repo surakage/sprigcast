@@ -51,7 +51,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 14, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 15, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
@@ -783,7 +783,11 @@ def _state_word() -> str:
 
 def _answer() -> dict[str, Any]:
     level = GAME.level
+    quiet = GAME.state == "playing" and GAME.idle and not _STATE["held"]
     out: dict[str, Any] = {"state": _state_word(), "level": GAME.number,
+                           # chat is quiet and Pause the Clock While Chat Is Quiet is on: the level waits for a guess
+                           # and won't end by itself (the 24/7 keeper can move on: Maple 2026-12-21)
+                           "idlePaused": quiet,
                            "month": [{"name": r["name"], "leaves": r["leaves"]} for _k, r in BOOK.ranked()[:10]],
                            "best": [{"name": r["name"], "best": r["best"]} for _k, r in BOOK.best_ranked()[:10]]}
     if level is not None and GAME.state == "playing":
