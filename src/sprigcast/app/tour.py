@@ -584,7 +584,9 @@ def _stops() -> list[Stop]:
              "straight in.") + " " + tr(
              # (tour 0.6.x) pick many, PR 1976
              "Shift-click or {key}-click picks several to move or remove together.", key="⌘" if _on_mac() else "Ctrl"), _tabs_and_add, mode="build",
-             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",)),
+             # (Lichen, 0.7 build 1) Pip's card kept off the Sprigs list it talks about
+             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",),
+             work=_attr("library")),
         # (user 2026-12-20 "walk them into adding single sprigs, add leaves to them and add them to the nested scenes")
         Stop(tr("Build"), tr("Make a sprig"), tr("Try it: press the green + beside Sprigs, then New Sprig, and call it "
              "something like My Camera. A sprig of its own is for things you'll use in many blooms. Next lights up once "

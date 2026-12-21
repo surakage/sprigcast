@@ -291,6 +291,8 @@ class AIWindow(CardDialog):
         own = self._own()
         self.own_box.setVisible(own)
         self.local_box.setVisible(not own)
+        if hasattr(self, "test_button"):
+            self._show_blocked()
         name = _ai().PROVIDERS[self._provider()]["name"]
         if own:
             self.where_note.setText("🔑  " + tr("Uses your {service} account.", service=name))
@@ -561,12 +563,35 @@ class AIWindow(CardDialog):
             self.spec_note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
             self.spec_note.show()
             self.local_box.setEnabled(False)  # My Own Account still works here
+            self._show_blocked()
             return
         self.local_box.setEnabled(True)
+        self._show_blocked()
         self.spec_note.hide()
         notes = [str(n) for n in spec.get("notes") or [] if str(n).strip()]
         self.spec_notes.setText("\n".join(notes))
         self.spec_notes.setVisible(bool(notes))
+
+    def _blocked(self) -> bool:
+        """The free part is picked on a computer that can't run a model: nothing there can be tried."""
+        return not self._own() and bool(self.spec) and self.spec.get("ok") is False
+
+    def _show_blocked(self) -> None:
+        """(Lichen, 0.7 build 1: the steps kept their colours and Test stayed lit) a free part that can't run is
+        faded as a whole, and Test waits for My Own Account."""
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+        if not self.local_box.isEnabled():
+            if not isinstance(self.local_box.graphicsEffect(), QGraphicsOpacityEffect):
+                fade = QGraphicsOpacityEffect(self.local_box)
+                fade.setOpacity(0.45)
+                self.local_box.setGraphicsEffect(fade)
+        elif self.local_box.graphicsEffect() is not None:
+            self.local_box.setGraphicsEffect(None)
+        blocked = self._blocked()
+        self.test_button.setEnabled(not blocked)
+        self.test_button.setToolTip(tr("This computer can't run a free model. Pick My Own Account to test one.")
+                                    if blocked else tr("The bot asks the model to say hi. Nothing goes to chat."))
 
     # Runner, model and Test ---------------------------------------------------------------------------------
 
@@ -615,7 +640,7 @@ class AIWindow(CardDialog):
         self.test_words.setText(tr("Asking the model…"))
 
         def back(found, error) -> None:
-            self.test_button.setEnabled(True)
+            self.test_button.setEnabled(not self._blocked())
             found = found if isinstance(found, dict) else {"ok": False, "why": str(error or "")}
             if found.get("ok"):
                 self.test_words.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
