@@ -319,6 +319,37 @@ def test_the_ready_made_pop_up_marks_what_you_have():
     pop.deleteLater()
 
 
+def test_ready_made_samples_change_nothing_and_the_raffle_says_how_to_start(monkeypatch):
+    """(Dew, 0.7 build 1: opening Ready-Made really ran !addquote and saved a quote; an open raffle would have been
+    drawn) the samples are only words, and !join / !raffle say a mod opens the raffle first."""
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from sprigcast import chat_extras
+    from sprigcast.app.chat_bot_window import PresetsDialog
+
+    QApplication.instance() or QApplication([])
+    ran = []
+    for fn in ("add_quote", "join", "draw"):
+        monkeypatch.setattr(chat_extras, fn, lambda *a, _fn=fn, **k: ran.append(_fn) or "")
+    pop = PresetsDialog(None, set())
+    try:
+        assert ran == [] and not chat_bot._TRYING.on
+        words = [label.text() for label in pop.findChildren(QLabel)]
+        assert any("!raffle open" in w for w in words)
+    finally:
+        pop.deleteLater()
+
+
+def test_the_levels_curve_shows_the_total_to_reach_each_level(window):
+    """(Dew, 0.7 build 1: level 10 said 600 XP, really 3,250) every step up to the level, added up."""
+    window.show_page(_page("levels"))
+    window.level_base.setValue(100)
+    window.level_growth.setValue(50)
+    window._show_curve()
+    text = window.level_curve.text()
+    assert "level 2: 250 XP" in text and "level 5: 1,000 XP" in text and "level 10: 3,250 XP" in text
+
+
 def test_apply_remakes_only_the_saved_row(window):
     """(Dew, build 15: Apply froze 0.8 s rebuilding every row) the same name and group: only its row is made again."""
     window.pick("")

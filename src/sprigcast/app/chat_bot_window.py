@@ -225,7 +225,13 @@ def sample_fill(template: str, place: str, name: str = "command", count: int = 1
     for key, sample in TEST_SAMPLES.items():  # asked of the web as it goes out, or not read yet (not live)
         if key in ("targetgame", "followage") or not bot._info(place, key):
             template = re.sub(r"\{" + key + r"\}", tr(sample), template, flags=re.IGNORECASE)
-    return bot.fill(template, ChatMessage(platform=place, user="Moplet", text=f"!{name} Fern"), ["Fern"], count)
+    # (Dew 0.7 build 1) a sample is only words: like Test Chat, it never adds a quote, joins or draws the raffle
+    trying, was = bot._TRYING, getattr(bot._TRYING, "on", False)
+    trying.on = True
+    try:
+        return bot.fill(template, ChatMessage(platform=place, user="Moplet", text=f"!{name} Fern"), ["Fern"], count)
+    finally:
+        trying.on = was
 
 
 class RepliesDialog(CardDialog):
@@ -475,6 +481,11 @@ def _group_box(groups):
     return box
 
 
+# (Dew 0.7 build 1) a ready-made command that needs a step first says so under its sample
+PRESET_NOTES = {"join": "Works once a mod types !raffle open.",
+                "raffle": "A mod types !raffle open to start one, then !raffle to draw the winner."}
+
+
 class PresetsDialog(CardDialog):
     """(user 2026-12-13 "add preset commands like 8ball, hug, love etc... that is universal") the ready-made
     commands in their groups: tick the ones you want, Add puts them in your list (yours to change after)."""
@@ -532,6 +543,11 @@ class PresetsDialog(CardDialog):
                 words.setTextFormat(Qt.TextFormat.PlainText)
                 words.setStyleSheet(QUIET.replace("font-size: 12px", "font-size: 13px") + "padding-left: 28px;")
                 box.addWidget(words)
+                if name in PRESET_NOTES:
+                    note = QLabel(tr(PRESET_NOTES[name]))
+                    note.setWordWrap(True)
+                    note.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};" + "padding-left: 28px;")
+                    box.addWidget(note)
                 self.ticks[name] = tick
         self.add_button = self.add_buttons("Add")
         for tick in self.ticks.values():
@@ -2202,7 +2218,9 @@ class ChatBotWindow(CardDialog):
         from sprigcast import chat_levels
 
         setting = {"base": self.level_base.value(), "growth": self.level_growth.value()}
-        steps = ", ".join(tr("level {n}: {xp} XP", n=n, xp=f"{chat_levels.need(n, setting):,}") for n in (2, 5, 10))
+        # (Dew 0.7 build 1) the total: every step up to that level, not the one step after it
+        steps = ", ".join(tr("level {n}: {xp} XP", n=n, xp=f"{sum(chat_levels.need(k, setting) for k in range(n)):,}")
+                          for n in (2, 5, 10))
         self.level_curve.setText(tr("Total to reach {steps}.", steps=steps))
 
     def _levels_values(self) -> dict:
