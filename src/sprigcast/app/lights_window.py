@@ -423,9 +423,6 @@ class LightsWindow(CardDialog):
         if need > self._card.width() or self._card.width() > self._base_w and need < self._card.width() - 200:
             self._card.setFixedWidth(need)  # grows for a wider tab and stays, so the tabs don't jump about
 
-    def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        super().showEvent(event)
-        self._fit_width()
 
     def _rule_picked(self, key: str, box) -> None:
         do = box.currentData() or None
@@ -543,6 +540,7 @@ class LightsWindow(CardDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         key_lights.read_all()  # what each is doing now (someone may have used Control Center)
+        self._fit_width()
 
 
 class ViewersPage:
