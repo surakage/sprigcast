@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183).
 
 ### Added
 
@@ -33,18 +33,29 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
 - Pip tour: new stops for audio files, Chat Bot and other 0.6 features, and hands-on steps for sprigs, nested
   blooms, rewards, commands, timed messages and Audio Split (#2158, #2160).
 - Control API: media.set, chat rooms for chat.send, and every plugin action in the guide (#2159).
+- Chat Bot: a quote book behind !quote, !quote #, !addquote and !subquote #, with a Quotes tab and the Control API
+  action chatbot.quotes (#2180, #2181).
 
 ### Changed
 
 - Break & End Guard v22 and v23: the card stays up for the last 30 seconds before a break, the Goodbye bloom and
   the end; the raid is timed inside the end ad, and the raid card shows the whole name and game (#2151, #2153).
 - Word Bloom v14 writes a logbook line as each level starts and ends (#2144).
+- Chat Walkers v25: house walkers mostly rest, and a still hill isn't drawn again, which is lighter on older Mac
+  graphics (#2179).
+- Alerts settings open without a ~0.45 s hold: sub-tab pages are made one at a time after opening (#2178).
+- Find Lights asks on every network adapter and falls back to checking Elgato's port on the local network (#2182).
 
 ### Fixed
 
 - Chat Bot: the raffle's !join only works while a raffle is open, and situational commands are left out of the
   command lists (#2156).
 - Update notes leave out plain "Mac:", "Windows:" and "Linux:" lines on the other systems (#2152).
+- Chat Bot: Ready-Made samples change nothing (no saved quotes, no raffle), Levels shows the right XP totals, and
+  the raffle presets say to type !raffle open first (#2177).
+- The Lights window no longer cuts off on the right (#2182).
+- Linux: the Alerts Text tab shows whole, the free part of Tools > AI fades when Test is off, the TikTok tab shows
+  only on Windows, the Lights window uses Linux words, and Pip is off the Sprigs list (#2183).
 
 ## Beta 0.6.1 (2026-12-20)
 
