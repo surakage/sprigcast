@@ -5,7 +5,7 @@
 
 import { LOGO } from "./logo.js";
 
-export const UPDATED = "November 27, 2026";
+export const UPDATED = "December 21, 2026";
 // People are always sent to the website, never to GitHub (user, 2026-11-25). /source links to the code (GPL).
 const SITE = "https://sprigcast.slothbloom.com";
 const SOURCE = `${SITE}/source`;
@@ -395,6 +395,15 @@ for the features you sign in for, such as your stream key and stream details, an
 and banning an account there when you choose to. Chat from YouTube and Twitch is read with only your channel
 name, with no sign-in. Kick chat comes through Kick's official API by way of SprigCast's chat relay
 (kickchat.slothbloom.com): it passes a channel's public chat on as it arrives and keeps none of it.</p>
+
+<h2>Signing in with Discord (paid extras)</h2>
+<p>SprigCast is free. A few optional extras cost us money to run (SlothBloom AI and Harvest), so they come with a
+monthly SlothBloom membership on Ko-fi. To unlock them, you sign in with Discord in SprigCast. SprigCast asks Discord
+for two permissions: who you are (your Discord user ID) and your roles in the SprigCast Discord server, where Ko-fi
+gives each membership tier its role. The sign-in helper checks those roles and hands SprigCast a signed pass naming
+the extras you have, good for one day. The pass holds only your Discord user ID, the extras and when it runs out:
+no name, email or payment details. We don't store your roles or the pass, and payments stay with Ko-fi. The Discord
+sign-in stays on your PC like the others, and <strong>Sign out</strong> deletes it.</p>
 
 <h2>Other things SprigCast sends</h2>
 <ul>

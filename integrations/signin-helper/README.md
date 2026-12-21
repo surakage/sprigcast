@@ -53,3 +53,31 @@ Check it: https://signin.slothbloom.com/v1/health shows `{"ok":true}`.
 (after rotating it in Google Cloud or Kick), run its `secret put` again. The Client IDs are public and sit in
 `wrangler.toml` and in `src/sprigcast/output/service_signin.py`. SprigCast sends to `HELPER_URL` there
 (`SPRIGCAST_SIGNIN_URL` overrides it for testing).
+
+## SlothBloom membership (paid extras)
+
+SprigCast stays free. The extras that cost SlothBloom money to run (SlothBloom AI, Harvest) are monthly Ko-fi
+tiers. Each tier gives a role in the SprigCast Discord (Ko-fi's own bot adds it, and takes it back when the
+membership ends or a payment fails). SprigCast signs in with Discord, then asks this Worker what the roles unlock:
+
+- `POST /v1/token` with `service=discord` swaps the Discord sign-in code like the others (only
+  `http://127.0.0.1:51588/callback`, the address registered in the Discord app). `keep=1` keeps the refresh token.
+- `POST /v1/membership` with `access_token=<Discord token>` reads the member's roles in the SprigCast Discord
+  (`DISCORD_GUILD_ID`), maps them with `MEMBER_ROLES` to features (`ai`, `harvest`, `harvest_plus`; Plus includes
+  Harvest) and answers `{member, features, pass, expires_in}`. Not in the server: `{member: false, join: <invite>}`.
+- The `pass` (see `pass.js`) is signed with `PASS_SECRET` and lasts a day, so a lapsed tier stops within a day. The
+  SlothBloom AI and Harvest Workers check it with `readPass` and the same secret; they never call Discord.
+
+Nothing is stored: Ko-fi and Discord stay the only record of who pays.
+
+Set up (once, after the "SprigCast" Discord app exists with redirect `http://127.0.0.1:51588/callback` and scopes
+`identify guilds.members.read`):
+
+```
+npx wrangler secret put DISCORD_CLIENT_SECRET
+npx wrangler secret put PASS_SECRET
+```
+
+Then put the app's Client ID in `DISCORD_CLIENT_ID` and the tier role ids in `MEMBER_ROLES` in `wrangler.toml`, for
+example `MEMBER_ROLES = '{"1234": ["ai"], "5678": ["harvest"], "9012": ["harvest_plus"]}'`, and deploy. Until then
+both endpoints answer `not_set_up`.
