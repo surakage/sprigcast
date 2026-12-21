@@ -59,7 +59,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 24, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 25, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -221,8 +221,19 @@ class Walker:
 
 
 def _settled(w: Walker, now: float, rnd=random) -> None:
-    """The walker's next plain state once an emote, a walk or a rest is over."""
-    if w.state in ("walk", "idle") and now < w.until:
+    """The walker's next plain state once an emote, a walk or a rest is over. A house walker mostly rests (sits,
+    naps, now and then a short stroll), so a hill of them costs little to draw (Maple, Intel Mac 2026-12-21)."""
+    if w.state in ("walk", "idle", "sleep") and now < w.until:
+        return
+    if w.key.startswith(HOUSE):
+        if w.state == "walk":
+            nap = rnd.random() < 0.3
+            w.state, w.until = ("sleep", now + rnd.uniform(25.0, 60.0)) if nap else ("idle", now + rnd.uniform(12.0, 35.0))
+        else:
+            w.state, w.until = "walk", now + rnd.uniform(1.5, 4.0)
+            if rnd.random() < 0.5:
+                w.heading = -w.heading
+        w.started = now
         return
     if w.state == "walk" and rnd.random() < 0.4:
         w.state, w.until = "idle", now + rnd.uniform(1.5, 5.0)
@@ -235,7 +246,7 @@ def _settled(w: Walker, now: float, rnd=random) -> None:
 
 def step(w: Walker, now: float, dt: float, width: float, rnd=random) -> None:
     """Moves one walker on by dt seconds: walking turns at the edges."""
-    if w.state in EMOTES:
+    if w.state in EMOTES and not (w.state == "sleep" and w.key.startswith(HOUSE)):
         if now < w.until:
             return  # an emote stays put
         w.state, w.until = "walk", 0.0
@@ -767,6 +778,7 @@ class ChatWalkersSource(Source):
         super().__init__(source_id, settings)
         self.crowd = Crowd()
         self._empty_sent = False
+        self._still = None  # what a hill where nothing moves looked like when last drawn
         self._drew_at = 0.0
         self.status = "waiting for chat (while you're live)"
         if not self.follows:
@@ -859,6 +871,10 @@ class ChatWalkersSource(Source):
         for w in walkers:
             if w.key not in held:  # a duel's or round's fighters stand and face each other
                 step(w, now, dt, W)
+        still = _still_key(walkers, fight, now)
+        if still is not None and still == self._still:
+            return None  # nothing on the hill moved: the last picture stays (no drawing, no upload)
+        self._still = still
         return paint_walkers(walkers, settings, now, width, height, squeeze, fight)
 
     def _follow(self, now: float):
@@ -879,7 +895,24 @@ class ChatWalkersSource(Source):
             self._empty_sent = True
             return painted.clear_frame(TALL_W, TALL_H)
         self._empty_sent = False
-        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W, arena(now))
+        fight = arena(now)
+        still = _still_key(walkers, fight, now)
+        if still is not None and still == self._still:
+            return None  # the leader's hill didn't move: the last picture stays
+        self._still = still
+        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W, fight)
+
+
+STILL_STATES = ("idle", "sleep")
+
+
+def _still_key(walkers: list, fight: dict, now: float) -> tuple | None:
+    """When nothing on the hill moves (every walker sitting or asleep, no bubble, no duel or royale): what it looks
+    like, so an unchanged hill isn't drawn again. None while anything moves."""
+    if fight.get("mode") or any(w.state not in STILL_STATES or (w.bubble and now < w.bubble_until) for w in walkers):
+        return None
+    return tuple((w.key, w.name, w.num, w.glimmer, round(w.x), w.heading > 0, w.state) for w in walkers) + \
+        (crown_holder(now),)
 
 
 _CROWN_HOLDER: list = [0.0, -1.0, ""]  # [next look (time.monotonic()), file time, holder key or name]

@@ -459,3 +459,30 @@ def test_a_viewer_who_joins_a_garden_royale_fights_the_house_and_can_win_the_bon
             return
         assert bank.points["twitch:1"] == 10  # lost to the house: nothing taken
     raise AssertionError("the viewer never won")
+
+
+def test_house_walkers_mostly_rest_and_a_still_hill_is_not_drawn_again(cw):
+    crowd = cw.Crowd()
+    on = settings(cw, house_walkers=6)
+    rnd = random.Random(4)
+    crowd.keep_house(6, 0.0, on, rnd)
+    walking = 0
+    now = 0.0
+    for _ in range(3000):  # ten minutes at 5 steps a second
+        now += 0.2
+        for w in crowd.walkers.values():
+            cw.step(w, now, 0.2, cw.W, rnd)
+            walking += w.state == "walk"
+    assert walking / (3000 * 6) < 0.25  # resting most of the time
+    for w in crowd.walkers.values():
+        w.state, w.until, w.bubble = "sleep", now + 60, ""
+    walkers = list(crowd.walkers.values())
+    key = cw._still_key(walkers, {"mode": ""}, now)
+    assert key is not None and key == cw._still_key(walkers, {"mode": ""}, now + 1)
+    walkers[0].state = "walk"
+    assert cw._still_key(walkers, {"mode": ""}, now) is None
+    viewer = cw.Walker("twitch:1", "Fern", 1, False, x=300, heading=1.0, seen=now)
+    for _ in range(50):
+        now += 0.2
+        cw.step(viewer, now, 0.2, cw.W, rnd)
+    assert viewer.state in ("walk", "idle")  # a viewer's walker still roams as before

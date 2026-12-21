@@ -1067,3 +1067,11 @@ def test_the_logbook_has_a_line_for_each_level_start_and_end_without_names(plugi
     assert "starts" in said[0] and f"{len(level.rows)} words" in said[0]
     assert "over after 50 s" in said[-1] and "players youtube 1" in said[-1] and "most words by one player 2" in said[-1]
     assert not any("Fernbeetle" in line or word in line for line in said)
+
+
+def test_wordbloom_get_says_when_the_clock_waits_for_a_quiet_chat(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "idle_pause": True, "idle_s": 30}
+    plugin.tick(settings, 0.0)
+    assert plugin._answer()["idlePaused"] is False and plugin._answer()["state"] == "playing"
+    plugin.GAME.tick(40.0, settings)
+    assert plugin.GAME.idle and plugin._answer()["idlePaused"] is True
