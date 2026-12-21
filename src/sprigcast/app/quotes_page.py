@@ -20,7 +20,7 @@ PAGE = 50  # quotes read at a time (Show More reads the next)
 SEARCH_WAIT_MS = 250  # after the last key typed in Search
 COMMANDS = (("!quote", "A random quote"), ("!quote 12", "Quote #12"), ("!quote cake", "A random quote with \"cake\""),
             ("!addquote words", "Mods: saves a quote"),
-            ("!subquote 12", "Mods: deletes it"))
+            ("!editquote 12 words", "Mods: changes it"), ("!subquote 12", "Mods: deletes it"))
 
 
 def _book():
@@ -153,7 +153,7 @@ class QuotesPage(QWidget):
             what.setStyleSheet(QUIET)
             line.addWidget(what, 1)
             box.addLayout(line)
-        note = QLabel(tr("Add !quote, !addquote and !subquote from Ready-Made on the Commands tab."))
+        note = QLabel(tr("Add these from Ready-Made on the Commands tab."))
         note.setWordWrap(True)
         note.setStyleSheet(QUIET)
         box.addWidget(note)

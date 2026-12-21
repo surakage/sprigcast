@@ -190,6 +190,7 @@ PRESETS = (
     ("raffle", "And the winner is... {raffle}! 🎉", "moderators", "Fun", None, ""),
     ("quote", "{quote}", "everyone", "Fun", None, ""),
     ("addquote", "{addquote}", "moderators", "Fun", None, ""),
+    ("editquote", "{editquote}", "moderators", "Fun", None, ""),
     ("subquote", "{subquote}", "moderators", "Fun", None, ""),
     ("lurk", "{user} is lurking now. Enjoy the stream! 👀", "everyone", "Chat Basics", None, ""),
     ("unlurk", "{user} is back from lurking. Welcome back! 👋", "everyone", "Chat Basics", None, ""),
@@ -216,6 +217,7 @@ PRESET_NOTES = {
     "raffle": "Moderators type !raffle open to start one, then !raffle to draw a winner (that closes it).",
     "addquote": "Moderators type !addquote and the words to save a quote; !quote shows one.",
     "quote": "!quote shows a random quote, !quote 12 shows #12, !quote and a word finds one with it.",
+    "editquote": "Moderators type !editquote, the number, then the new words, like !editquote 12 Cake is great.",
     "subquote": "Moderators type !subquote and the number to delete it (numbers never shift). Change or read "
                 "every quote in Chat Bot > Quotes.",
 }
@@ -1797,7 +1799,9 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             from sprigcast import chat_quotes
 
             if _TRYING.on or message is None:
-                return f"Quote #{(args or ['1'])[0].lstrip('#')} {'changed' if key == 'editquote' else 'deleted'}."
+                number = (args or [""])[0].lstrip("#")
+                number = number if number.isdigit() else "12"  # a preview sample may hold a name, not a number
+                return f"Quote #{number} {'changed' if key == 'editquote' else 'deleted'}."
             return chat_quotes.chat_edit(list(args)) if key == "editquote" else chat_quotes.chat_delete(list(args))
         if key == "join":
             if _TRYING.on:

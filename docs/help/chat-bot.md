@@ -63,12 +63,13 @@ Add the ready-made **!join** and **!raffle** commands. A moderator types `!raffl
 
 ## Quotes
 
-Add the ready-made **!quote**, **!addquote** and **!subquote** commands. Quotes are kept in a quote book on your computer.
+Add the ready-made **!quote**, **!addquote**, **!editquote** and **!subquote** commands. Quotes are kept in a quote book on your computer.
 
 - `!quote` shows a random quote.
 - `!quote 12` shows quote #12.
 - `!quote cake` shows a random quote with "cake" in it.
 - `!addquote` followed by the words saves a new quote (moderators). It keeps who added it, the game you were playing and the day.
+- `!editquote 12` followed by the new words changes quote #12 (moderators).
 - `!subquote 12` deletes quote #12 (moderators). The other quotes keep their numbers: #13 stays #13.
 
 To read, search, change or delete any quote, open **Chat Bot > Quotes**. Back Up there saves a copy of the whole book. The book holds up to 50,000 quotes. Quotes saved before this update move into the book by themselves.

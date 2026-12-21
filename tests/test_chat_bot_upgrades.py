@@ -383,3 +383,6 @@ def test_ready_made_samples_change_nothing(monkeypatch):
         chat_bot.dry_fill(reply, message, ["Fern"], 1, name)
     assert set(chat_bot.PRESET_NOTES) <= {p[0] for p in chat_bot.PRESETS}
     assert "!raffle open" in chat_bot.PRESET_NOTES["join"]
+    # Dew, 0.7 build 2: the sample's "Fern" isn't a quote number
+    assert chat_bot.dry_fill("{subquote}", message, ["Fern"], 1, "subquote") == "Quote #12 deleted."
+    assert chat_bot.dry_fill("{editquote}", message, ["#7", "new"], 1, "editquote") == "Quote #7 changed."
