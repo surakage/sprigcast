@@ -129,3 +129,35 @@ def test_memory_is_locked_and_can_only_be_backed_up_or_cleared(window, monkeypat
     monkeypatch.setattr("sprigcast.app.message.confirm", lambda *a, **k: True)
     window._clear_memory()
     assert chat_ai.memory() == [] and "Cleared 2 notes" in window.note.text()
+
+
+def test_read_the_setup_guide_opens_over_the_ai_window(window):
+    """(user 2026-12-21, 0.7 build 1 "pressing read setup guide does nothing it blinks") the AI window is modal: the
+    guide belongs to it, so it opens on top and takes clicks, on the AI page, without a Go There back to itself."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QMainWindow
+
+    from sprigcast.app.ai_window import AIWindow
+
+    main = QMainWindow()
+    main.show()
+    card = AIWindow(main, run=lambda job, back: back(job(), None))
+    seen = {}
+
+    def press():
+        card._open_guide()
+        QApplication.processEvents()
+        guide = card._help_window
+        page = guide.page()
+        seen.update(parent=guide.parent(), shown=guide.isVisible(), title=page.title if page else "",
+                    go=guide.go.isVisible())
+        guide.close()
+        card.reject()
+
+    QTimer.singleShot(0, press)
+    card.exec()
+    assert seen["parent"] is card and seen["shown"]
+    assert seen["title"] == "AI for your chat" and not seen["go"]
+    assert getattr(main, "_help_window", None) is None
+    card._keep_later.stop()
+    main.close()

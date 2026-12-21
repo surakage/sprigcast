@@ -28,6 +28,8 @@ def _go_words(opens: str) -> str:
 
 
 class HelpWindow(CardDialog):
+    over_popup = False  # opened from a modal pop-up (open_help): no Go There
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(tt("Search Help"), parent, width=860)
         self.add_close()
@@ -106,7 +108,7 @@ class HelpWindow(CardDialog):
         page = self.page()
         body = IMAGE.sub("", page.body) if page is not None else ""  # pictures live on the website only
         self.reader.setMarkdown(f"# {page.title}\n\n{body}" if page is not None else "")
-        self.go.setVisible(page is not None and bool(page.opens))
+        self.go.setVisible(page is not None and bool(page.opens) and not getattr(self, "over_popup", False))
         if page is not None and page.opens:
             self.go.setText(_go_words(page.opens))
         self.online.setVisible(page is not None)
@@ -133,13 +135,31 @@ class HelpWindow(CardDialog):
             QDesktopServices.openUrl(QUrl(page.url))
 
 
-def open_help(window, words: str = "") -> HelpWindow:
-    """Help → Search Help: one window, left open beside the app (not modal)."""
-    card = getattr(window, "_help_window", None)
+def open_help(window, words: str = "", slug: str = "") -> HelpWindow:
+    """Help → Search Help: one window, left open beside the app (not modal).
+
+    (user 2026-12-21, 0.7 build 1 "pressing read setup guide does nothing it blinks") opened from inside a modal
+    pop-up (Tools > AI), a help window owned by the main window is blocked behind it: the pop-up only blinks.
+    Then the help window belongs to that pop-up, so it opens on top and takes clicks; Go There hides there
+    (the pop-up being read about is already open)."""
+    from PySide6.QtWidgets import QApplication
+
+    over = QApplication.activeModalWidget()
+    owner = over if over is not None and over is not window and not isinstance(over, HelpWindow) else window
+    card = getattr(owner, "_help_window", None)
     if card is None:
-        card = window._help_window = HelpWindow(window)
+        card = owner._help_window = HelpWindow(owner)
+        card.over_popup = owner is not window
+        card._show()
     if words:
         card.search.setText(words)
+    if slug:  # that page picked (a search word alone can rank another page first)
+        card._typed.stop()
+        card._find()
+        for row in range(card.results.count()):
+            if card.results.item(row).data(Qt.ItemDataRole.UserRole) == slug:
+                card.results.setCurrentRow(row)
+                break
     card.show()
     card.raise_()
     card.activateWindow()
