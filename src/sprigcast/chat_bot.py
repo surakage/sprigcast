@@ -207,6 +207,12 @@ PRESETS = (
     ("raidwelcome", "Welcome raiders from {target}'s channel! Thanks for the raid, {target} 🎉", "moderators",
      "Mod Tools", None, ""),
 )
+# A line the Ready-Made list shows under a preset that needs more than the command itself.
+PRESET_NOTES = {
+    "join": "Works only while a raffle is open: a moderator types !raffle open first.",
+    "raffle": "Moderators type !raffle open to start one, then !raffle to draw a winner (that closes it).",
+    "addquote": "Moderators type !addquote and the words to save a quote; !quote shows one.",
+}
 
 
 def preset(name: str) -> dict:
@@ -1840,6 +1846,18 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
 
 def fill(reply: str, message, args: list[str], count: int, command: str = "") -> str:
     return fill_words(reply, message.platform, message, args, count, command=command)
+
+
+def dry_fill(reply: str, message, args: list[str], count: int, command: str = "") -> str:
+    """fill() for a preview (Ready-Made samples, the replies editor): like Test Chat, nothing changes. No quote is
+    saved, nobody joins, no raffle is drawn or closed, no points or XP (Dew, 0.7 test build 1: opening Ready-Made
+    saved a real quote from the !addquote sample)."""
+    before = getattr(_TRYING, "on", False)
+    _TRYING.on = True
+    try:
+        return fill(reply, message, args, count, command)
+    finally:
+        _TRYING.on = before
 
 
 def _find(word: str, data: dict) -> dict | None:

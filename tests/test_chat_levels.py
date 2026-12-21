@@ -129,3 +129,11 @@ def test_each_place_has_its_own_tab_and_vip_is_twitch_only():
     assert "vip_level" not in s["platforms"]["kick"] and "vip_level" not in s["platforms"]["youtube"]
     assert s["platforms"]["twitch"]["vip_level"] == 25
     assert chat_levels.clean({})["platforms"]["twitch"]["vip_level"] == 0  # VIP only once you pick a level
+
+
+def test_total_is_every_step_added_up():
+    """Dew, 0.7 test build 1: the window put one step (need) under "Total to reach"."""
+    setting = chat_levels.defaults()
+    assert [chat_levels.total(n, setting) for n in (2, 5, 10)] == [250, 1000, 3250]
+    assert all(chat_levels.level_of(chat_levels.total(n, setting), setting) == n for n in (1, 2, 5, 10, 30))
+    assert chat_levels.total(0, setting) == 0

@@ -109,6 +109,12 @@ def need(level: int, setting: dict[str, Any]) -> int:
     return setting["base"] + setting["growth"] * max(0, level)
 
 
+def total(level: int, setting: dict[str, Any]) -> int:
+    """XP in all to reach `level` from nothing (need() is one step; Dew, 0.7 test build 1: the window showed a
+    step as the total)."""
+    return sum(need(n, setting) for n in range(max(0, min(int(level), MAX_LEVEL))))
+
+
 def level_of(xp: int, setting: dict[str, Any]) -> int:
     """The level `xp` in all has reached (0 until the first)."""
     level, left = 0, max(0, int(xp))

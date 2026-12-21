@@ -225,7 +225,8 @@ def sample_fill(template: str, place: str, name: str = "command", count: int = 1
     for key, sample in TEST_SAMPLES.items():  # asked of the web as it goes out, or not read yet (not live)
         if key in ("targetgame", "followage") or not bot._info(place, key):
             template = re.sub(r"\{" + key + r"\}", tr(sample), template, flags=re.IGNORECASE)
-    return bot.fill(template, ChatMessage(platform=place, user="Moplet", text=f"!{name} Fern"), ["Fern"], count)
+    # a preview: nothing is saved, joined or drawn ({addquote}, {join}, {raffle} run for real in fill())
+    return bot.dry_fill(template, ChatMessage(platform=place, user="Moplet", text=f"!{name} Fern"), ["Fern"], count)
 
 
 class RepliesDialog(CardDialog):
@@ -532,6 +533,12 @@ class PresetsDialog(CardDialog):
                 words.setTextFormat(Qt.TextFormat.PlainText)
                 words.setStyleSheet(QUIET.replace("font-size: 12px", "font-size: 13px") + "padding-left: 28px;")
                 box.addWidget(words)
+                note = getattr(bot, "PRESET_NOTES", {}).get(name)
+                if note:
+                    how = QLabel(tr(note))
+                    how.setWordWrap(True)
+                    how.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL}; padding-left: 28px;")
+                    box.addWidget(how)
                 self.ticks[name] = tick
         self.add_button = self.add_buttons("Add")
         for tick in self.ticks.values():
@@ -2202,7 +2209,7 @@ class ChatBotWindow(CardDialog):
         from sprigcast import chat_levels
 
         setting = {"base": self.level_base.value(), "growth": self.level_growth.value()}
-        steps = ", ".join(tr("level {n}: {xp} XP", n=n, xp=f"{chat_levels.need(n, setting):,}") for n in (2, 5, 10))
+        steps = ", ".join(tr("level {n}: {xp} XP", n=n, xp=f"{chat_levels.total(n, setting):,}") for n in (2, 5, 10))
         self.level_curve.setText(tr("Total to reach {steps}.", steps=steps))
 
     def _levels_values(self) -> dict:
