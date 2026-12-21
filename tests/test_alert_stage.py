@@ -228,3 +228,45 @@ def test_the_preview_shows_the_stage(al, st, tmp_path):
     reach = alert_stage.SCENES["Confetti Party"].reach  # (user 2026-12-21) cut to the banner, its title above
     assert scene.height() == alert_stage.TITLE_ROOM + alert_stage.BANNER[3] + reach[3]
     assert scene.width() == alert_stage.BANNER[2] + reach[0] + reach[2]
+
+
+def test_words_at_top_middle_or_bottom_of_the_picture(st):
+    """(user 2026-12-21 "cant find the area to fix the location of the text") Text Over Picture's Words At."""
+    tops = {}
+    for place in ("top", "middle", "bottom"):
+        made, words = st.plan(st.Setup(layout="over", text_place=place), (400, 400), "Fern subscribed!", "")
+        tops[place] = made.words[1]
+        x, y, w, h = made.picture
+        assert y - 1 <= made.words[1] and made.words[1] + words.h <= y + h + 1  # on the picture
+    assert tops["top"] < tops["middle"] < tops["bottom"]
+
+
+def test_a_picked_picture_shows_its_layout_at_once(al):
+    """(user 2026-12-21 "i had to close and reopen and tab through for it to finally show") typing or browsing a
+    GIF shows Layout and Picture Size without reopening the pop-up."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = al.AlertsSource
+    d = SettingsDialog("Alerts", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    try:
+        d.show()
+        d._build_card_of("sub_media")
+        for _ in range(300):  # every page made (each one made shows its rows again): only the box is left to do it
+            QApplication.processEvents()
+            if not getattr(d, "_steady_queue", None) and not getattr(d, "_waiting_pages", None):
+                break
+            time.sleep(0.01)
+        d._follow()
+        layout = d.rows.get("sub_layout")
+        assert layout is not None and layout.isHidden()
+        d.fields["sub_media"].setText("C:/clips/hello.gif")
+        for _ in range(20):
+            QApplication.processEvents()
+            time.sleep(0.02)
+        assert not d.rows["sub_layout"].isHidden() and not d.rows["sub_text_place"].isHidden()
+    finally:
+        d.deleteLater()

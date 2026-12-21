@@ -631,6 +631,7 @@ class Setup:
     picture_y: float = 50.0
     text_x: float = 50.0
     text_y: float = 50.0
+    text_place: str = "middle"  # (user 2026-12-21 "cant find the area to fix the location of the text") Text Over Picture: top/middle/bottom
     extra: dict = field(default_factory=dict)
 
     def shadow_room(self) -> float:
@@ -702,7 +703,16 @@ def plan(setup: Setup, picture: tuple[float, float] | None, big: str, small: str
         return Plan(STAGE_W, h, (px, py, pw, ph) if ph else None, (tx, ty, room)), words
     h = max(ph, words.h) + 2 * PAD
     return Plan(STAGE_W, h, ((STAGE_W - pw) / 2, (h - ph) / 2, pw, ph) if ph else None,
-                (STAGE_W / 2, (h - words.h) / 2, room)), words
+                (STAGE_W / 2, _placed(setup, PAD, h - 2 * PAD, words.h), room)), words
+
+
+def _placed(setup: Setup, top: float, room: float, tall: float) -> float:
+    """The words' top in `room` from `top`: Text Over Picture's Words At (top, middle or bottom)."""
+    if setup.text_place == "top":
+        return top
+    if setup.text_place == "bottom":
+        return top + room - tall
+    return top + (room - tall) / 2
 
 
 TITLE_ROOM = 48  # above a scene's banner for its title (Pacifico's tall letters)
@@ -756,7 +766,8 @@ def _inside(setup, inner, pic, big, small, style, scale, w, h, banner, title) ->
     if ph:
         pw, ph = _fit_picture(pw, ph, iw, ih)
     return Plan(w, h, (ix + (iw - pw) / 2, iy + (ih - ph) / 2, pw, ph) if ph else None,
-                (ix + iw / 2, iy + (ih - words.h) / 2, iw), banner, title), words
+                (ix + iw / 2, _placed(setup, iy, ih, words.h) if ph else iy + (ih - words.h) / 2, iw), banner,
+                title), words
 
 
 # Drawing ---------------------------------------------------------------------------------------------------
