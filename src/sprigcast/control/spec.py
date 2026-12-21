@@ -169,6 +169,14 @@ def _snake(name: str) -> str:
 
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
+    ("chatbot.quotes", "search"): {"type": "string", "accepts": "words, or #n for one quote"},
+    ("chatbot.quotes", "offset"): {"type": "integer", "minimum": 0},
+    ("chatbot.quotes", "limit"): {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+    ("chatbot.quotes", "add"): {"type": "string", "accepts": "a new quote's words"},
+    ("chatbot.quotes", "number"): {"type": "integer", "accepts": "the quote to change or delete"},
+    ("chatbot.quotes", "text"): {"type": "string", "accepts": "its new words"},
+    ("chatbot.quotes", "game"): {"type": "string"},
+    ("chatbot.quotes", "delete"): {"type": "boolean"},
     ("app.broadcast", "data"): {"type": "object"},
     **{(name, "id"): {"type": "string", "accepts": "chat line id (chat.received)"} for name in ("chat.delete", "chat.pin")},
     ("sound.monitor", "mode"): {"type": "string", "values": ["off", "on", "only"]},
@@ -529,6 +537,10 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                       ("never", "array", "turned-on commands nobody used"), ("last", "object", "the stream before's")],
     "chatbot.try": [("reply", "string", "what the bot would say (empty: nothing)"),
                     ("does", "array", "what Also Does would do"), ("why", "string", "why there's no reply")],
+    "chatbot.quotes": [("quotes", "array", ("{id, text, addedBy, platform, game, at} newest first (id = the "
+                                            "quote's number, kept for good)")),
+                       ("total", "integer", "quotes matching search"), ("all", "integer", "quotes in the book"),
+                       ("changed", ["object", "null"], "the quote added or changed; null when none")],
     "chatbot.raffle": [("entries", "integer", "how many joined"),
                        ("winner", ["object", "null"], "{user, platform} with draw true; null when nobody joined")],
     "chatbot.unfollows": [("on", "boolean", "tracking unfollows"), ("login", "string", "the Twitch account"),

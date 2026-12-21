@@ -98,8 +98,10 @@ FILLS = (
     ("{bloom}", "The bloom on air"),
     ("{recording}", "Whether you're recording: yes or no"),
     ("{streak}", "How many streams in a row the viewer has chatted on"),
-    ("{quote}", "A random quote (or #n with a number after the command)"),
+    ("{quote}", "A random quote (#n for that one, or words to find one with them)"),
     ("{addquote}", "Adds the words after the command as a quote"),
+    ("{editquote}", "Changes a quote: its number, then the new words"),
+    ("{subquote}", "Deletes the quote with the number after the command"),
     ("{join}", "Puts the viewer in the raffle (says how many are in)"),
     ("{raffle}", "Draws the raffle's winner from every place"),
     ("{time}", "Your local time"),
@@ -188,6 +190,7 @@ PRESETS = (
     ("raffle", "And the winner is... {raffle}! 🎉", "moderators", "Fun", None, ""),
     ("quote", "{quote}", "everyone", "Fun", None, ""),
     ("addquote", "{addquote}", "moderators", "Fun", None, ""),
+    ("subquote", "{subquote}", "moderators", "Fun", None, ""),
     ("lurk", "{user} is lurking now. Enjoy the stream! 👀", "everyone", "Chat Basics", None, ""),
     ("unlurk", "{user} is back from lurking. Welcome back! 👋", "everyone", "Chat Basics", None, ""),
     ("hydrate", "Water break! {user} says grab a drink 💧", "everyone", "Chat Basics", None, ""),
@@ -212,6 +215,9 @@ PRESET_NOTES = {
     "join": "Works only while a raffle is open: a moderator types !raffle open first.",
     "raffle": "Moderators type !raffle open to start one, then !raffle to draw a winner (that closes it).",
     "addquote": "Moderators type !addquote and the words to save a quote; !quote shows one.",
+    "quote": "!quote shows a random quote, !quote 12 shows #12, !quote and a word finds one with it.",
+    "subquote": "Moderators type !subquote and the number to delete it (numbers never shift). Change or read "
+                "every quote in Chat Bot > Quotes.",
 }
 
 
@@ -1786,7 +1792,13 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         if key == "addquote":
             if _TRYING.on:  # Test Chat changes nothing
                 return "Quote added."
-            return chat_extras.add_quote(args, user) if message is not None else ""
+            return chat_extras.add_quote(args, user, platform, _info(platform, "game")) if message is not None else ""
+        if key in ("editquote", "subquote", "delquote"):
+            from sprigcast import chat_quotes
+
+            if _TRYING.on or message is None:
+                return f"Quote #{(args or ['1'])[0].lstrip('#')} {'changed' if key == 'editquote' else 'deleted'}."
+            return chat_quotes.chat_edit(list(args)) if key == "editquote" else chat_quotes.chat_delete(list(args))
         if key == "join":
             if _TRYING.on:
                 return str(len(chat_extras.STREAM.entries) + 1)

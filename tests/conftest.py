@@ -402,3 +402,13 @@ def _no_ui_burst_left_over():
     if theme is not None and getattr(theme, "_usual_switch", None) is not None:
         sys.setswitchinterval(theme._usual_switch)
         theme._usual_switch = None
+
+
+@pytest.fixture(autouse=True)
+def _a_fresh_quote_book():
+    """The Chat Bot's quote book (chat_quotes.py) is a SQLite file: each test gets an empty one in memory."""
+    from sprigcast import chat_quotes
+
+    chat_quotes.use(":memory:")
+    yield
+    chat_quotes.close()

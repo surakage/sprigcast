@@ -117,6 +117,7 @@ FEATURES = (
     "build.quick",         # bloom.quickLayout, bloom.startFromCanvas, sprig.addToBlooms, sprig.copyForBloom, item.swap
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
+    "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
     "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
@@ -2462,6 +2463,33 @@ class NativeApi:
         if forget:
             chat_unfollows.forget(None if forget == "all" else forget)
         return chat_unfollows.unfollows()
+
+    @action("chatbot.quotes", "The quote book (!quote, !addquote): a page of quotes newest first, or those with "
+            "search's words (#n: that one). add saves a new one; number with text or game changes that quote; "
+            "number with delete true deletes it. Numbers never shift after a delete.",
+            search="?words, or #n", offset="?skip this many", limit="?at most this many (50; up to 200)",
+            add="?a new quote's words", number="?the quote to change or delete", text="?its new words",
+            game="?its game", delete="?true to delete number")
+    def chatbot_quotes(self, data):
+        from sprigcast import chat_quotes
+
+        changed = None
+        try:
+            words = _get(data, "add", str, optional=True)
+            number = _get(data, "number", int, optional=True)
+            if words:
+                changed = chat_quotes.add(words, "you", "", _get(data, "game", str, optional=True, default=""))
+            elif number is not None and _get(data, "delete", bool, optional=True):
+                if not chat_quotes.delete(number):
+                    raise _bad(f"There's no quote #{number}.", field="number")
+            elif number is not None:
+                changed = chat_quotes.edit(number, _get(data, "text", str, optional=True),
+                                           _get(data, "game", str, optional=True))
+        except ValueError as exc:
+            raise _bad(str(exc), field="add" if data.get("add") else "number") from exc
+        out = chat_quotes.listing(_get(data, "search", str, True, ""), _get(data, "offset", int, True, 0),
+                                  _get(data, "limit", int, True, 50))
+        return {**out, "changed": changed}
 
     @action("chatbot.stats", "Command Stats for this stream (or the last one, until you go live again): commands "
             "{name: {used, top}}, timers {id: times sent}, never (turned-on commands nobody used) and last (the "
