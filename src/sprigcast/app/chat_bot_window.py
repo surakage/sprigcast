@@ -46,7 +46,7 @@ THANKS_NAMES = {"follow": "Follow", "sub": "Sub", "resub": "Resub", "gift": "Gif
                 "cheer": "Cheer"}
 
 PAGES = (("account", "Bot Account"), ("commands", "Commands"), ("timed", "Timed Actions"), ("sap", "Sap"),
-         ("points", "Points"), ("games", "Games"), ("levels", "Levels"), ("walkons", "Walk-Ons"),
+         ("points", "Points"), ("games", "Games"), ("quotes", "Quotes"), ("levels", "Levels"), ("walkons", "Walk-Ons"),
          ("leaders", "Leaderboards"), ("ignore", "Ignore List"), ("unfollows", "Unfollows"), ("automod", "Auto Mod"))
 # (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
 TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
@@ -58,7 +58,7 @@ BOT_PLACES = (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick"))  #
 IGNORE_PLACES = (("", "All"), *PLACES)
 # (user 2026-12-20) the tabs' two rows: the bot itself, then the viewers' side, the second set in by TAB_OFFSET
 TAB_ROWS = (("account", "commands", "timed", "sap", "automod", "ignore"),
-            ("points", "games", "levels", "walkons", "leaders", "unfollows"))
+            ("points", "games", "quotes", "levels", "walkons", "leaders", "unfollows"))
 TAB_OFFSET = 28
 BOX_ROW_H = 34  # a number box's row (the Titles list)
 WALK_NAME_W, WALK_PLACE_W = 150, 128  # a walk-on row: "suraruisuh" whole, "Any Place" with its logo room
@@ -1102,6 +1102,11 @@ class ChatBotWindow(CardDialog):
             from sprigcast.app.unfollows_page import UnfollowsPage
 
             return UnfollowsPage()  # (user 2026-12-17) Twitch only, private, never on stream
+        if key == "quotes":
+            from sprigcast.app.quotes_page import QuotesPage
+
+            # (user 2026-12-21 "a quote database to store quotes and read quotes") Fir's chat_quotes book
+            return QuotesPage(say=lambda text, warn=False: self._say(text, warn=warn), run=self.run)
         if key == "automod":
             from sprigcast.app.automod_page import AutoModPage
 
@@ -1117,6 +1122,10 @@ class ChatBotWindow(CardDialog):
     @property
     def unfollows_page(self):
         return self._page("unfollows")
+
+    @property
+    def quotes_page(self):
+        return self._page("quotes")
 
     @property
     def automod(self):
