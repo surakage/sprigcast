@@ -1437,6 +1437,10 @@ class SettingsDialog(CardDialog):
         except Exception:  # noqa: BLE001
             mine = set()
         self.unregistered = set(places) - mine if mine else set()
+        from sprigcast.chat import tikfinity
+
+        if not tikfinity.SUPPORTED:  # (Lichen, 0.7 build 1) TikTok comes through TikFinity's Windows app only
+            self.unregistered |= {n for n in names if n.lower() == "tiktok"}
 
     def _pick_tab(self, index: int) -> None:
         if self.tabs is None or not 0 <= index < self.tabs.count():
@@ -1455,6 +1459,7 @@ class SettingsDialog(CardDialog):
         pages.updateGeometry()
         if self.isVisible():
             QTimer.singleShot(0, self, self._fit_in_place)
+            QTimer.singleShot(40, self, self._no_squeeze)  # once the pick's layout pass is done
         self._focus_preview()
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -1549,6 +1554,7 @@ class SettingsDialog(CardDialog):
                 tabs.setMinimumSize(self._steady)
                 self.adjustSize()
             _STEADY_SIZES[self._steady_key()] = self._steady
+            self._no_squeeze()
             if room is not None and self.frameGeometry().bottom() > room.bottom():  # moved up once, now, if need be
                 top_left.setY(max(room.top(), top_left.y() - (self.frameGeometry().bottom() - room.bottom())))
             self.move(top_left)
@@ -1580,6 +1586,7 @@ class SettingsDialog(CardDialog):
         """As tall as the tab now shown, its top where it was: the tabs stay under the pointer (Lichen, Ubuntu:
         Live Captions' pop-up moved with each tab, so the tabs slid away from the mouse)."""
         top_left = self.pos()
+        self._no_squeeze()
         self.adjustSize()
         self.move(top_left)
         from sprigcast.app.card import keep_on_screen
@@ -1592,6 +1599,25 @@ class SettingsDialog(CardDialog):
             self._steady = self._steady.boundedTo(self.tabs.maximumSize())
             self.tabs.setMinimumSize(self._steady)
             _STEADY_SIZES[self._steady_key()] = self._steady
+            self._no_squeeze()
+
+    def _no_squeeze(self) -> None:
+        """(Lichen, 0.7 build 1 at 1280x800: Alerts' Text tab had its boxes' bottoms cut off) the tabs are never
+        held below what the tab shown needs: on a short screen the pop-up's body scrolls instead of squeezing it."""
+        page = self.tabs.currentWidget() if self.tabs is not None else None
+        if page is None:
+            return
+        # the open sub-tabs' pages, deepest first, measured as they are now (a pick's layout pass may still wait)
+        for pages in reversed([page] + page.findChildren(_FitTabs)):
+            shown = pages.currentWidget() if isinstance(pages, QTabWidget) else pages
+            if shown is not None and shown.isVisible() and shown.layout() is not None:
+                shown.layout().invalidate()
+                shown.layout().activate()
+        need = page.minimumSizeHint().height()
+        if self.tabs.minimumHeight() < need:
+            self.tabs.setMinimumHeight(need)
+            if self.layout() is not None:
+                self.layout().activate()
 
     def _steady_key(self) -> str:
         return f"{getattr(self._cls, '__name__', '')}:{self.windowTitle()}"

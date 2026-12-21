@@ -53,6 +53,12 @@ def test_a_computer_that_cant_run_a_model_greys_only_the_free_part(window):
     window._spec_known({"ok": False, "why": "AI replies need at least 8 GB of memory.", "notes": []}, None)
     assert "8 GB" in window.spec_note.text() and not window.spec_note.isHidden()
     assert not window.local_box.isEnabled() and window.own_box.isEnabled() and window.pages.isEnabled()
+    # (Lichen, 0.7 build 1) the free part looks faded and Test waits, until My Own Account is picked
+    assert window.local_box.graphicsEffect() is not None and not window.test_button.isEnabled()
+    window.use.group.button(1).click()
+    assert window.test_button.isEnabled()
+    window.use.group.button(0).click()
+    assert not window.test_button.isEnabled()
 
 
 def test_my_own_account_keeps_the_service_model_and_key(window, monkeypatch):

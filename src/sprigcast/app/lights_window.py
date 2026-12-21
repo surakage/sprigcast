@@ -16,6 +16,7 @@ their newest value only (key_lights.change), and the window hears answers throug
 
 from __future__ import annotations
 
+import sys
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -287,12 +288,17 @@ class LightsWindow(CardDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         self.find_button = pop_look.button("Find Lights")
-        self.find_button.setToolTip(tr("Look on your Wi-Fi for lights, as Control Center does"))
+        # (Lichen, 0.7 build 1) Elgato's Control Center is Windows and Mac only: Linux gets plain words
+        control_center = sys.platform in ("win32", "darwin")
+        self.find_button.setToolTip(tr("Look on your Wi-Fi for lights, as Control Center does") if control_center
+                                    else tr("Look on your Wi-Fi for lights"))
         self.find_button.setAutoDefault(False)
         self.find_button.clicked.connect(self._find)
         row.addWidget(self.find_button)
         self.address = self.line_edit("Or type its address")
-        self.address.setToolTip(tr("Like 192.168.1.40. Control Center shows it in the light's settings"))
+        self.address.setToolTip(tr("Like 192.168.1.40. Control Center shows it in the light's settings")
+                                if control_center else
+                                tr("Like 192.168.1.40. Your router's list of devices shows it"))
         self.address.returnPressed.connect(self._add_address)
         row.addWidget(self.address, 1)
         self.add_button = pop_look.button("Add", pop_look.GO_PILL)
