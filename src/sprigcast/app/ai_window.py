@@ -600,7 +600,7 @@ class AIWindow(CardDialog):
 
         window = self.parent()
         if window is not None:
-            open_help(window, "ai")
+            open_help(window, "ai", slug="ai")
 
     def _find_models(self) -> None:
         own = self._own()
