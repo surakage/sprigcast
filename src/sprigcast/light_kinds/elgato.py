@@ -11,11 +11,14 @@ temperature is in mireds: 1,000,000 / kelvin, so 143 = 7000 K and 344 = 2900 K. 
 
 from __future__ import annotations
 
+import logging
+
 from sprigcast.light_kinds import base
 from sprigcast.light_kinds.base import Light, State
 
 KIND, LABEL = "elgato", "Elgato"
 PORT = 9123
+log = logging.getLogger(__name__)
 SERVICE = "_elg._tcp.local"
 WARM_K, COOL_K = 2900, 7000
 MIN_BRIGHTNESS = 3  # a Key Light won't go under 3 %
@@ -94,6 +97,16 @@ def find(seconds: float = 2.5):
     lights = []
     for host, port, _name in base.mdns_browse(SERVICE, PORT, seconds):
         who = info(host, port)
-        if who is not None:
+        if who is not None and all(who.id != x.id for x in lights):
             lights.append(who)
+    if not lights:
+        # (user 2026-12-21 on the PC: Find Lights heard nothing from two Key Lights that answered by address) some
+        # routers and Windows setups keep mDNS from getting through, so the last try is asking every address on
+        # this computer's networks for the light's own port, as typing each address would
+        for host in base.port_sweep(PORT, seconds):
+            who = info(host, PORT)
+            if who is not None and all(who.id != x.id for x in lights):
+                lights.append(who)
+        if lights:
+            log.info("lights: %d Elgato light(s) found by address, not by mDNS", len(lights))
     return lights, []

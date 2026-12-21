@@ -350,3 +350,40 @@ def test_hue_nanoleaf_and_elgato_strip_bodies(monkeypatch, keys):
     assert elgato.body(State(True, 50, 4000, "#ff0000"))["lights"][0] == {"on": 1, "brightness": 50, "hue": 0,
                                                                          "saturation": 100}
     assert not can_color(Light("elgato:x", "Key Light", "h"))  # a Key Light is white only
+
+
+def test_mdns_question_asks_for_both_kinds_of_answer():
+    import struct
+
+    q = base.mdns_query("_elg._tcp.local")
+    assert struct.unpack("!HHHHHH", q[:12])[2] == 2  # straight back (QU) and to the whole group (QM)
+    assert q.count(b"\x00\x0c\x80\x01") == 1 and q.count(b"\x00\x0c\x00\x01") == 1
+
+
+def test_this_computers_addresses_leave_out_loopback():
+    for ip in base.local_ipv4s():
+        assert not ip.startswith(("127.", "169.254."))
+
+
+def test_elgato_find_falls_back_to_the_lights_port(monkeypatch):
+    """(user 2026-12-21) Find Lights heard nothing while typing the address worked: mDNS blocked on the network."""
+    from sprigcast.light_kinds import elgato
+
+    monkeypatch.setattr(base, "mdns_browse", lambda *a, **k: [])
+    monkeypatch.setattr(base, "port_sweep", lambda port, seconds=3.0, adapters=None: ["10.0.0.7", "10.0.0.8"])
+    monkeypatch.setattr(elgato, "info", lambda host, port=9123: base.Light(f"elgato:{host}", "Key Light", host, port))
+    found, pair = elgato.find(0.1)
+    assert [x.host for x in found] == ["10.0.0.7", "10.0.0.8"] and pair == []
+
+
+def test_port_sweep_finds_an_open_port_on_this_network():
+    import socket
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(4)
+    try:
+        port = server.getsockname()[1]
+        assert "127.0.0.1" in base.port_sweep(port, 1.0, adapters=["127.0.0.250"])
+    finally:
+        server.close()

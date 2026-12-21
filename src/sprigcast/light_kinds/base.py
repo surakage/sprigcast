@@ -117,35 +117,146 @@ def udp_socket(port: int = 0, broadcast: bool = False) -> socket.socket:
     return sock
 
 
-def udp_collect(message: bytes, where: tuple[str, int], seconds: float, bind_port: int = 0,
-                broadcast: bool = False, again: int = 2) -> list[tuple[bytes, str]]:
-    """Send a question (twice, a second apart) and keep every answer for a few seconds: [(answer, sender)]."""
-    out: list[tuple[bytes, str]] = []
+def local_ipv4s() -> list[str]:
+    """This computer's own home-network addresses, one per adapter (Wi-Fi, cable, a VM's adapter...). Windows sends
+    a multicast or broadcast question out of one adapter only, often not the Wi-Fi one, so the questions go out of
+    each of these."""
+    found: list[str] = []
+
+    def keep(ip) -> None:
+        ip = str(ip)
+        if ip and not ip.startswith(("127.", "169.254.", "0.")) and ip not in found:
+            found.append(ip)
+
+    try:  # the adapter the computer would use to reach the internet first
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("192.0.2.1", 9))  # nothing is sent: this only picks a route
+            keep(probe.getsockname()[0])
+        finally:
+            probe.close()
+    except OSError:
+        pass
     try:
-        sock = udp_socket(bind_port, broadcast)
+        for *_rest, where in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_DGRAM):
+            keep(where[0])
+    except OSError:
+        pass
+    return found
+
+
+def _adapter_socket(ip: str, bind_port: int, broadcast: bool, multicast: bool) -> socket.socket:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if broadcast:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        if multicast:
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+        sock.bind((ip, bind_port))
+        sock.setblocking(False)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def _group_listener(group: str, port: int, adapters: list[str]) -> socket.socket | None:
+    """A socket that hears answers sent to the whole group (an Elgato light answers an mDNS question that way,
+    not back to the one who asked). None when the port can't be shared on this computer."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    except OSError:
+        return None
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            except OSError:
+                pass
+        sock.bind(("", port))
+        joined = 0
+        for ip in adapters or ["0.0.0.0"]:
+            try:
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(group) + socket.inet_aton(ip))
+                joined += 1
+            except OSError:
+                continue
+        if not joined:
+            sock.close()
+            return None
+        sock.setblocking(False)
+        return sock
+    except OSError as exc:
+        log.info("lights: can't listen on %s:%s (%s)", group, port, exc)
+        sock.close()
+        return None
+
+
+def udp_collect(message: bytes, where: tuple[str, int], seconds: float, bind_port: int = 0,
+                broadcast: bool = False, again: int = 2, listen_group: bool = False) -> list[tuple[bytes, str]]:
+    """Send a question (twice, a second apart) out of every adapter and keep every answer for a few seconds:
+    [(answer, sender)]. listen_group also hears answers sent to the multicast group itself (mDNS)."""
+    import selectors
+
+    out: list[tuple[bytes, str]] = []
+    multicast = where[0].split(".")[0].isdigit() and 224 <= int(where[0].split(".")[0]) <= 239
+    wide = multicast or broadcast or where[0] == "255.255.255.255"
+    adapters = local_ipv4s() if wide else []
+    senders: list[socket.socket] = []
+    try:
+        main = udp_socket(bind_port, broadcast)
+        main.setblocking(False)
+        senders.append(main)
     except OSError as exc:
         log.info("lights: can't ask the network on port %s (%s)", bind_port or "any", exc)
+    for ip in adapters:  # and once out of each adapter, answered back to that socket
+        try:
+            senders.append(_adapter_socket(ip, 0, broadcast or where[0] == "255.255.255.255", multicast))
+        except OSError as exc:
+            log.debug("lights: adapter %s can't ask (%s)", ip, exc)
+    if not senders:
         return out
+    listener = _group_listener(where[0], where[1], adapters) if (listen_group and multicast) else None
+    everyone = senders + ([listener] if listener else [])
+    picker = selectors.DefaultSelector()
+    for sock in everyone:
+        picker.register(sock, selectors.EVENT_READ)
+    seen: set[tuple[bytes, str]] = set()
     try:
         start = time.monotonic()
         sent = 0
-        while time.monotonic() - start < seconds:
+        while (left := seconds - (time.monotonic() - start)) > 0:
             if sent < again and time.monotonic() - start >= sent * 1.0:
-                try:
-                    sock.sendto(message, where)
-                except OSError as exc:
-                    log.info("lights: a question couldn't be sent (%s)", exc)
+                went = 0
+                for sock in senders:
+                    try:
+                        sock.sendto(message, where)
+                        went += 1
+                    except OSError as exc:
+                        log.debug("lights: a question couldn't be sent (%s)", exc)
+                if not went:
+                    log.info("lights: no adapter could send the question to %s", where[0])
                     break
                 sent += 1
-            try:
-                data, (sender, _port) = sock.recvfrom(9000)
-            except TimeoutError:
-                continue
-            except OSError:
-                break
-            out.append((data, sender))
+            for key, _events in picker.select(min(0.25, max(0.0, left))):
+                try:
+                    data, (sender, _port) = key.fileobj.recvfrom(9000)
+                except (BlockingIOError, InterruptedError):
+                    continue
+                except OSError:
+                    continue
+                if data == message or sender in adapters:
+                    continue  # our own question, heard back
+                if (data, sender) not in seen:
+                    seen.add((data, sender))
+                    out.append((data, sender))
     finally:
-        sock.close()
+        picker.close()
+        for sock in everyone:
+            sock.close()
     return out
 
 
@@ -212,8 +323,11 @@ def read_name(data: bytes, at: int) -> tuple[str, int]:
 
 
 def mdns_query(service: str) -> bytes:
-    """Who offers this service (PTR), asking for unicast answers."""
-    return struct.pack("!HHHHHH", 0, 0, 1, 0, 0, 0) + name_bytes(service) + struct.pack("!HH", PTR, 0x8001)
+    """Who offers this service (PTR). Asked twice in one question: once for an answer straight back and once for
+    one to the whole group, since some lights (Elgato) only answer the group."""
+    one = name_bytes(service)
+    return (struct.pack("!HHHHHH", 0, 0, 2, 0, 0, 0) + one + struct.pack("!HH", PTR, 0x8001)
+            + one + struct.pack("!HH", PTR, 0x0001))
 
 
 def mdns_records(data: bytes) -> list[tuple[str, int, bytes, int]]:
@@ -270,4 +384,31 @@ def mdns_found(service: str, messages: list[tuple[bytes, str]], default_port: in
 
 
 def mdns_browse(service: str, default_port: int, seconds: float = 2.5) -> list[tuple[str, int, str]]:
-    return mdns_found(service, udp_collect(mdns_query(service), ("224.0.0.251", 5353), seconds), default_port)
+    heard = udp_collect(mdns_query(service), ("224.0.0.251", 5353), seconds, listen_group=True)
+    return mdns_found(service, heard, default_port)
+
+
+def port_sweep(port: int, seconds: float = 3.0, adapters: list[str] | None = None) -> list[str]:
+    """Every address on this computer's home networks (each adapter's x.x.x.1-254) with this TCP port open. The
+    last way to find a light when the network blocks mDNS (some routers and Windows setups do). Only on Find
+    Lights, never on its own; a few seconds."""
+    import concurrent.futures
+
+    own = local_ipv4s() if adapters is None else adapters
+    nets = []
+    for ip in own:
+        net = ip.rsplit(".", 1)[0]
+        if net not in nets:
+            nets.append(net)
+    hosts = [f"{net}.{n}" for net in nets[:4] for n in range(1, 255) if f"{net}.{n}" not in own]
+    wait = max(0.3, min(0.8, seconds / 4))
+
+    def open_(host: str) -> str | None:
+        try:
+            with socket.create_connection((host, port), timeout=wait):
+                return host
+        except OSError:
+            return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=96, thread_name_prefix="lights-sweep") as pool:
+        return [h for h in pool.map(open_, hosts) if h]
