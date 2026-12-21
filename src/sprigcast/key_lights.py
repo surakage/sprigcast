@@ -56,7 +56,8 @@ def fit(x: Light, state: State) -> State:
 @dataclass
 class Store:
     lights: list[Light] = field(default_factory=list)
-    rules: dict[str, dict] = field(default_factory=dict)  # bloom id / LIVE / END -> {"do": USE|OFF|ON, "looks": {...}}
+    # "<garden id>/<bloom id>" (bloom_key) / LIVE / END -> {"do": USE|OFF|ON, "looks": {...}}
+    rules: dict[str, dict] = field(default_factory=dict)
     viewers: dict = field(default_factory=dict)  # chat and reward color changes (light_viewers.DEFAULTS)
 
 
@@ -184,7 +185,7 @@ def remove_light(light_id: str) -> None:
 # Rules -----------------------------------------------------------------------------------------------------------
 
 def rule(key: str) -> str | None:
-    """USE, OFF, ON, or None (leave the lights alone) for a bloom id, LIVE or END."""
+    """USE, OFF, ON, or None (leave the lights alone) for a bloom's key (bloom_key), LIVE or END."""
     found = store().rules.get(key)
     return found["do"] if found else None
 
@@ -206,9 +207,40 @@ def set_rule(key: str, do: str | None, looks: dict[str, State] | None = None) ->
     return True
 
 
+def garden_id() -> str:
+    """The garden open now ("" before the main window is there)."""
+    try:
+        return str(_API[0].gardens.shelf.garden().id)
+    except Exception:  # noqa: BLE001 (no window yet, or a test's stand-in)
+        return ""
+
+
+def bloom_key(bloom_id: str, garden: str | None = None) -> str:
+    """A bloom's rule key: its garden and its id. Bloom ids repeat from garden to garden (Dew, 0.7 build 2: Main's
+    "Ending Soon (Vertical)" and Test Garden's "T Sound" are both scene-10), so the id alone fired one garden's rule
+    in another."""
+    garden = garden_id() if garden is None else garden
+    return f"{garden}/{bloom_id}" if garden else bloom_id
+
+
+def _adopt_old_rules(garden: str) -> None:
+    """Rules saved before they carried their garden (0.7 builds 1-2): taken as the open garden's, once."""
+    s = store()
+    old = [k for k in s.rules if k not in (LIVE, END) and "/" not in k]
+    if not garden or not old:
+        return
+    for key in old:
+        s.rules.setdefault(f"{garden}/{key}", s.rules[key])
+        del s.rules[key]
+    log.info("key lights: %d bloom rule(s) from before now belong to the garden open", len(old))
+    save()
+
+
 def forget_bloom(bloom_id: str) -> None:
-    if bloom_id in store().rules:
-        set_rule(bloom_id, None)
+    """The bloom was removed: its rule goes too."""
+    key = bloom_key(bloom_id)
+    if key in store().rules:
+        set_rule(key, None)
 
 
 def apply_rule(key: str) -> bool:
@@ -421,12 +453,13 @@ _API: list = [None]  # the main window (its .collection is the garden on now)
 
 
 def on_air_bloom(col) -> str | None:
-    """The first bloom on air with a rule, canvas by canvas (horizontal first); None when none has one."""
+    """The rule key of the first bloom on air with a rule, canvas by canvas (horizontal first), in the garden open
+    now; None when none has one."""
     for canvas in getattr(col, "canvases", ()):
         if getattr(canvas, "enabled", True):
             bloom = col.active_scene(canvas.id)
-            if bloom is not None and bloom.id in store().rules:
-                return bloom.id
+            if bloom is not None and bloom_key(bloom.id) in store().rules:
+                return bloom_key(bloom.id)
     return None
 
 
@@ -488,6 +521,7 @@ def start(window) -> None:
     _API[0] = window
     if not has_lights():
         return
+    _adopt_old_rules(garden_id())
     _sync()
     read_all()  # one quick question each, so a bloom's "As They Are Now" knows them
     _restart_follow()

@@ -759,7 +759,8 @@ def open_lights(window) -> LightsWindow:
 
 def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
     """A bloom's right-click > Lights (only shown when a light is added): what its lights do when it goes on air."""
-    now = key_lights.rule(bloom_id)
+    key = key_lights.bloom_key(bloom_id)  # (this garden's bloom: ids repeat from garden to garden)
+    now = key_lights.rule(key)
     group = []
     for value, label in ((key_lights.USE, "Use Lights As They Are Now"), (key_lights.ON, "Turn Lights On"),
                          (key_lights.OFF, "Turn Lights Off"),
@@ -772,7 +773,7 @@ def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
             if not any(key_lights.known(x.id) for x in key_lights.lights()):
                 action.setEnabled(False)
                 action.setToolTip(tr("No light has answered yet: check they're on, in Tools > Lights"))
-        action.triggered.connect(lambda _=False, v=value: key_lights.set_rule(bloom_id, v))
+        action.triggered.connect(lambda _=False, v=value: key_lights.set_rule(key, v))
         group.append(action)
     menu.setToolTipsVisible(True)
     menu.addSeparator()
