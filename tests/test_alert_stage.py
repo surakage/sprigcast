@@ -82,7 +82,9 @@ def test_nothing_is_drawn_outside_the_box(st, scene):
                                      text_size=200 if small else 100)
                     size = (picture.shape[1], picture.shape[0]) if picture is not None else None
                     plan = st.plan(setup, size, big, small, "New Follower")
-                    assert plan[0].w == st.STAGE_W
+                    reach = st.SCENES[scene].reach if scene in st.SCENES else None
+                    # (user 2026-12-21) a scene's stage is cut to its banner and what it draws past it
+                    assert plan[0].w == (st.BANNER[2] + reach[0] + reach[2] if reach else st.STAGE_W)
                     for gone in (0.3, 1.1, 2.6):
                         image = st.paint(setup, plan, picture, big, small, "New Follower", gone, 8.0)
                         assert _touches_edge(image) == 0, (scene, layout, anim, big[:5], xy, gone)
@@ -196,7 +198,7 @@ def test_a_staged_alert_shows_then_rests_then_hides(al, monkeypatch):
     first = source.video_frame()
     from sprigcast.core import alert_stage
 
-    assert first is not None and source.size == (alert_stage.STAGE_W, alert_stage.SCENE_H)
+    assert first is not None and source.size == (first.shape[1], first.shape[0])
     clock[0] += 0.01
     assert source.video_frame() is None  # the same step: nothing new
     clock[0] += 0.1
@@ -214,7 +216,8 @@ def test_bad_saved_values_fall_back(al):
                                                                                                100, 100)
 
 
-def test_the_preview_shows_the_stage(al, tmp_path):
+def test_the_preview_shows_the_stage(al, st, tmp_path):
+    alert_stage = st
     from PIL import Image
 
     path = tmp_path / "pic.png"
@@ -222,4 +225,48 @@ def test_the_preview_shows_the_stage(al, tmp_path):
     shown = al.AlertsSource.sample({"resub_media": str(path), "resub_media_size": 300})
     assert shown.width() == 900 and shown.height() == 300 + 2 * 18
     scene = al.AlertsSource.sample({"resub_scene": "Confetti Party"})
-    assert scene.height() == 430
+    reach = alert_stage.SCENES["Confetti Party"].reach  # (user 2026-12-21) cut to the banner, its title above
+    assert scene.height() == alert_stage.TITLE_ROOM + alert_stage.BANNER[3] + reach[3]
+    assert scene.width() == alert_stage.BANNER[2] + reach[0] + reach[2]
+
+
+def test_words_at_top_middle_or_bottom_of_the_picture(st):
+    """(user 2026-12-21 "cant find the area to fix the location of the text") Text Over Picture's Words At."""
+    tops = {}
+    for place in ("top", "middle", "bottom"):
+        made, words = st.plan(st.Setup(layout="over", text_place=place), (400, 400), "Fern subscribed!", "")
+        tops[place] = made.words[1]
+        x, y, w, h = made.picture
+        assert y - 1 <= made.words[1] and made.words[1] + words.h <= y + h + 1  # on the picture
+    assert tops["top"] < tops["middle"] < tops["bottom"]
+
+
+def test_a_picked_picture_shows_its_layout_at_once(al):
+    """(user 2026-12-21 "i had to close and reopen and tab through for it to finally show") typing or browsing a
+    GIF shows Layout and Picture Size without reopening the pop-up."""
+    import time
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = al.AlertsSource
+    d = SettingsDialog("Alerts", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    try:
+        d.show()
+        d._build_card_of("sub_media")
+        for _ in range(300):  # every page made (each one made shows its rows again): only the box is left to do it
+            QApplication.processEvents()
+            if not getattr(d, "_steady_queue", None) and not getattr(d, "_waiting_pages", None):
+                break
+            time.sleep(0.01)
+        d._follow()
+        layout = d.rows.get("sub_layout")
+        assert layout is not None and layout.isHidden()
+        d.fields["sub_media"].setText("C:/clips/hello.gif")
+        for _ in range(20):
+            QApplication.processEvents()
+            time.sleep(0.02)
+        assert not d.rows["sub_layout"].isHidden() and not d.rows["sub_text_place"].isHidden()
+    finally:
+        d.deleteLater()

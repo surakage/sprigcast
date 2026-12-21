@@ -1856,6 +1856,11 @@ class SettingsDialog(CardDialog):
                     widget.editTextChanged.connect(lambda _="": self._follow())
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(lambda _=False: self._follow())
+            elif isinstance(widget, QLineEdit):  # (user 2026-12-21, Alerts) a picked GIF shows Layout and Size at once
+                if getattr(self, "_typed_follow", None) is None:  # (it showed them only on reopening)
+                    self._typed_follow = QTimer(self, singleShot=True, interval=150)
+                    self._typed_follow.timeout.connect(self._follow)
+                widget.textChanged.connect(lambda _="": self._typed_follow.start())
 
     def _build_card_of(self, key: str) -> bool:
         """A box asked for before its card was made: the card is made now. True when the key then has one."""

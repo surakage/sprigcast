@@ -56,13 +56,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 16, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 17, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "GIF, picture and video alerts laid out your way (text over, above, beside or by X and Y), moving "
-                 "scenes, text styles with animations, and Exact Bits alerts for amounts like 69."}
+          "new": "Moving scenes fit their box on the canvas, and Text Over Picture can put the words at the top, middle "
+                 "or bottom."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -595,14 +595,14 @@ OWN_LOOK = ("text_color", "card_color", "accent_color")
 LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff"}
 PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (All Alerts had one each before)
 # (user 2026-12-20) an alert's stage: its layout, scene, words' style and motion
-STAGE_PARTS = ("layout", "picture_x", "picture_y", "text_x", "text_y", "scene", "comes", "text_style", "text_font",
+STAGE_PARTS = ("layout", "text_place", "picture_x", "picture_y", "text_x", "text_y", "scene", "comes", "text_style", "text_font",
                "text_fill_color", "text_edge_color", "text_edge_size", "text_shadow_color", "text_shadow_size",
                "text_shadow_soft", "text_size", "text_anim", "text_delay")
-STAGE_DEFAULTS = {"layout": "over", "picture_x": 50, "picture_y": 50, "text_x": 50, "text_y": 50, "scene": "",
+STAGE_DEFAULTS = {"layout": "over", "text_place": "middle", "picture_x": 50, "picture_y": 50, "text_x": 50, "text_y": 50, "scene": "",
                   "comes": "fade", "text_style": "", "text_font": "", "text_fill_color": "", "text_edge_color": "",
                   "text_edge_size": 100, "text_shadow_color": "", "text_shadow_size": 0, "text_shadow_soft": 4,
                   "text_size": 100, "text_anim": "pop", "text_delay": 0.0}
-STAGE_LABELS = {"layout": "Layout", "picture_x": "Picture X", "picture_y": "Picture Y", "text_x": "Text X",
+STAGE_LABELS = {"layout": "Layout", "text_place": "Words At", "picture_x": "Picture X", "picture_y": "Picture Y", "text_x": "Text X",
                 "text_y": "Text Y", "scene": "Moving Scene", "comes": "Comes In", "text_style": "Text Style",
                 "text_font": "Font", "text_fill_color": "Text Color", "text_edge_color": "Outline Color",
                 "text_edge_size": "Outline Size", "text_shadow_color": "Shadow Color",
@@ -613,7 +613,7 @@ STAGE_LABELS = {"layout": "Layout", "picture_x": "Picture X", "picture_y": "Pict
 STAGE_RANGES = {"text_size": (50, 200, 10, "%"), "text_edge_size": (0, alert_stage.EDGE_MOST, 10, "%"),
                 "text_shadow_size": (0, alert_stage.SHADOW_MOST, 1, "px"),
                 "text_shadow_soft": (0, alert_stage.SOFT_MOST, 1, "px"), "text_delay": (0, 5, 0.5, "s")}
-STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "scene": alert_stage.SCENE_NAMES, "comes": alert_stage.COMES,
+STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "text_place": TEXT_AT, "scene": alert_stage.SCENE_NAMES, "comes": alert_stage.COMES,
                  "text_style": alert_stage.TEXT_STYLE_NAMES, "text_font": alert_stage.FONTS,
                  "text_anim": alert_stage.TEXT_ANIMS}
 PER_ALERT = PER_ALERT + STAGE_PARTS
@@ -624,7 +624,8 @@ def _card(p: str, k: str) -> str:
 
 
 CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
-         *((f"{_card(p, k)} Media", (place_key(p, k, "media"), place_key(p, k, "layout"), place_key(p, k, "text_at"),
+         *((f"{_card(p, k)} Media", (place_key(p, k, "media"), place_key(p, k, "layout"), place_key(p, k, "text_place"),
+                                     place_key(p, k, "text_at"),
                                      place_key(p, k, "media_size"), place_key(p, k, "picture_x"),
                                      place_key(p, k, "picture_y"), place_key(p, k, "text_x"),
                                      place_key(p, k, "text_y"))) for p, k in _ALL),
@@ -678,6 +679,7 @@ SHOWS_WHEN = {**{place_key(p, k, "text"): (place_key(p, k, "on"), (True,)) for p
               **{place_key(p, k, part): (place_key(p, k, "media"), None) for p, k in _ALL
                  for part in ("media_size", "layout")},
               **{place_key(p, k, "text_at"): (place_key(p, k, "layout"), ("card",)) for p, k in _ALL},
+              **{place_key(p, k, "text_place"): (place_key(p, k, "layout"), ("over",)) for p, k in _ALL},
               **{place_key(p, k, part): (place_key(p, k, "layout"), ("manual",)) for p, k in _ALL
                  for part in ("picture_x", "picture_y", "text_x", "text_y")},
               **{exact_key(n, part): (exact_key(n, "amount"), None) for n in range(1, EXACT_SLOTS + 1)
@@ -760,7 +762,8 @@ def stage_setup(settings: dict[str, Any]) -> alert_stage.Setup:
         text_shadow_soft=_n(settings, "text_shadow_soft", 4, 0, alert_stage.SOFT_MOST), text_anim=pick("text_anim", alert_stage.TEXT_ANIMS, "pop"),
         comes=pick("comes", alert_stage.COMES, "fade"), text_delay=_n(settings, "text_delay", 0, 0, 5),
         picture_x=_n(settings, "picture_x", 50, 0, 100), picture_y=_n(settings, "picture_y", 50, 0, 100),
-        text_x=_n(settings, "text_x", 50, 0, 100), text_y=_n(settings, "text_y", 50, 0, 100))
+        text_x=_n(settings, "text_x", 50, 0, 100), text_y=_n(settings, "text_y", 50, 0, 100),
+        text_place=pick("text_place", TEXT_AT, "middle"))
 
 
 def sample_stage(event: StreamEvent, settings: dict[str, Any], media: str, detail: float = 1.0):
@@ -1012,8 +1015,8 @@ class AlertsSource(Source):
             self._hidden_key = None
             frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)
-            if frame is not None:
-                self._w, self._h = self._card.width(frame), H
+            if frame is not None:  # (user 2026-12-21) a stage keeps its own height: never squashed into a card's
+                self._w, self._h = self._card.box or (self._card.width(frame), H)
             return frame
         if showing is None:
             missing = TWITCH_MISSING[0]

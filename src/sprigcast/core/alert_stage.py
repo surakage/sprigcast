@@ -576,12 +576,15 @@ class Scene:
     edge: Any = None  # drawn over the banner's rim (palms, vines, a snow cap)
     rim: str = "#ffffff"
     text: str = "Sunny"  # its own text style
+    # (user 2026-12-21 "motion alerts are not sized properly") how far it draws past its banner (left, top, right,
+    # bottom): the stage is cut to that, so the leaf's box hugs what shows
+    reach: tuple[float, float, float, float] = (6, 6, 6, 6)
 
 
 SCENES: dict[str, Scene] = {
-    "Sunny Beach": Scene(_beach, _beach_edge, "#fff4c2", "Sunny"),
-    "Snowy Pines": Scene(_snow, _snow_edge, "#e3f2fd", "Snow"),
-    "Firefly Canopy": Scene(_canopy, _canopy_edge, "#d8b24c", "Canopy"),
+    "Sunny Beach": Scene(_beach, _beach_edge, "#fff4c2", "Sunny", (70, 52, 70, 30)),
+    "Snowy Pines": Scene(_snow, _snow_edge, "#e3f2fd", "Snow", (6, 12, 6, 6)),
+    "Firefly Canopy": Scene(_canopy, _canopy_edge, "#d8b24c", "Canopy", (18, 38, 58, 42)),
     "Falling Leaves": Scene(_leaves, None, "#fff3e0", "Ember"),
     "Confetti Party": Scene(_party, None, "#ffe066", "Party"),
     "Starry Night": Scene(_stars, None, "#b9b4ff", "Neon"),
@@ -628,6 +631,7 @@ class Setup:
     picture_y: float = 50.0
     text_x: float = 50.0
     text_y: float = 50.0
+    text_place: str = "middle"  # (user 2026-12-21 "cant find the area to fix the location of the text") Text Over Picture: top/middle/bottom
     extra: dict = field(default_factory=dict)
 
     def shadow_room(self) -> float:
@@ -667,8 +671,11 @@ def plan(setup: Setup, picture: tuple[float, float] | None, big: str, small: str
     if scene:
         bx, by, bw, bh = BANNER
         inner = (bx + 26, by + 34, bw - 52, bh - 52)
-        return _inside(setup, inner, (pw, ph), big, small, style, scale, STAGE_W, SCENE_H, BANNER,
-                       (bx + bw / 2, by + 8) if title else None)
+        made, words = _inside(setup, inner, (pw, ph), big, small, style, scale, STAGE_W, SCENE_H, BANNER,
+                              (bx + bw / 2, by + 8) if title else None)
+        left, top, right, bottom = SCENES[setup.scene].reach
+        top = max(top, TITLE_ROOM if title else 0)
+        return _moved(made, top_left=(bx - left, by - top), w=bw + left + right, h=top + bh + bottom), words
     room = STAGE_W - 2 * PAD
     layout = setup.layout if picture else "over"
     if layout == "left" and picture:
@@ -696,7 +703,29 @@ def plan(setup: Setup, picture: tuple[float, float] | None, big: str, small: str
         return Plan(STAGE_W, h, (px, py, pw, ph) if ph else None, (tx, ty, room)), words
     h = max(ph, words.h) + 2 * PAD
     return Plan(STAGE_W, h, ((STAGE_W - pw) / 2, (h - ph) / 2, pw, ph) if ph else None,
-                (STAGE_W / 2, (h - words.h) / 2, room)), words
+                (STAGE_W / 2, _placed(setup, PAD, h - 2 * PAD, words.h), room)), words
+
+
+def _placed(setup: Setup, top: float, room: float, tall: float) -> float:
+    """The words' top in `room` from `top`: Text Over Picture's Words At (top, middle or bottom)."""
+    if setup.text_place == "top":
+        return top
+    if setup.text_place == "bottom":
+        return top + room - tall
+    return top + (room - tall) / 2
+
+
+TITLE_ROOM = 48  # above a scene's banner for its title (Pacifico's tall letters)
+
+
+def _moved(made: Plan, top_left: tuple[float, float], w: float, h: float) -> Plan:
+    """The plan cut to the box (w x h) whose corner is `top_left`: every part moved with it."""
+    dx, dy = top_left
+    pic = made.picture
+    return Plan(w, h, (pic[0] - dx, pic[1] - dy, pic[2], pic[3]) if pic else None,
+                (made.words[0] - dx, made.words[1] - dy, made.words[2]),
+                (made.banner[0] - dx, made.banner[1] - dy, made.banner[2], made.banner[3]) if made.banner else None,
+                (made.title[0] - dx, made.title[1] - dy) if made.title else None)
 
 
 def _inside(setup, inner, pic, big, small, style, scale, w, h, banner, title) -> tuple[Plan, Words]:
@@ -737,7 +766,8 @@ def _inside(setup, inner, pic, big, small, style, scale, w, h, banner, title) ->
     if ph:
         pw, ph = _fit_picture(pw, ph, iw, ih)
     return Plan(w, h, (ix + (iw - pw) / 2, iy + (ih - ph) / 2, pw, ph) if ph else None,
-                (ix + iw / 2, iy + (ih - words.h) / 2, iw), banner, title), words
+                (ix + iw / 2, _placed(setup, iy, ih, words.h) if ph else iy + (ih - words.h) / 2, iw), banner,
+                title), words
 
 
 # Drawing ---------------------------------------------------------------------------------------------------

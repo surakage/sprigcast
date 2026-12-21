@@ -741,7 +741,7 @@ def _hugged_edge(at: float, scale: float, canvas_len: int, sprig_len: int, lo0: 
     sat in its sprig: Chat Word Counter sits in the top right of its own sprig, so when T Plugins first drew it 56 px
     wider, a card the user had put on the left moved from x 320 to 198 (Maple, builds 16 and 18)."""
     old_len, new_len = sprig_len - lo0 - hi0, sprig_len - lo1 - hi1
-    if old_len == new_len or canvas_len <= 0:
+    if abs(old_len - new_len) <= 1 or canvas_len <= 0:  # (a move rounds the hug's edges: 1 px either way)
         return at + (lo1 - lo0) * scale
     grow = (new_len - old_len) * scale
     middle = at + old_len * scale / 2
