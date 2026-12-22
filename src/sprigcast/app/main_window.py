@@ -5110,7 +5110,8 @@ class MainWindow(QMainWindow):
                     dpr *= min(1.0, HYBRID_PREVIEW[0] / max(1.0, r.width() * dpr),
                                HYBRID_PREVIEW[1] / max(1.0, r.height() * dpr))
                 dpr *= sharp_screen_cap(r.width(), r.height(), dpr)
-                sizes[key] = (min(int(r.width() * dpr), int(aw)), min(int(r.height() * dpr), int(ah)))
+                # (round: a rect on whole pixels times the screen's scale lands a hair under the whole number)
+                sizes[key] = (min(round(r.width() * dpr), int(aw)), min(round(r.height() * dpr), int(ah)))
         for projector in [p for p in self.projectors if p.view is None]:  # a screen's worth of pixels
             pw, ph = projector.pixel_size()
             old = sizes.get(projector.canvas_id, (0, 0))
@@ -5270,6 +5271,7 @@ class MainWindow(QMainWindow):
                     preview.sprig_insides = self._sprig_insides(
                         edited.canvas if edited is not None else preview.canvas_id, samples)
                     preview.shown_area = self._snap_area(edited)
+                self._follow_inks(shown_sizes, samples)
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -5334,6 +5336,73 @@ class MainWindow(QMainWindow):
         hear_plugins(self.collection)
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
         self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
+
+    def _follow_inks(self, sizes: dict[str, tuple], samples: dict[str, tuple]) -> None:
+        """What the picked leaf's border goes round (app/leaf_border.py): the solid part of each text and plugin card in
+        the open bloom or sprig. Read once per size and settings, one picture a report, and only in Build."""
+        from sprigcast.app import leaf_border
+        from sprigcast.app.settings_dialog import _store_plugin
+        from sprigcast.core.source import source_class
+
+        scene = self._scene() if self.mode == "build" else None
+        known = self.__dict__.setdefault("_inks", {})  # source id -> (what it was read for, its ink)
+        if scene is None:
+            known.clear()
+            return
+        configs = {c.id: c for c in self.collection.sources}
+        out: dict[str, tuple] = {}
+        asked = False
+        for item in scene.items:
+            config, placed = configs.get(item.source), None
+            part = self.collection.part_of(config) if config is not None else None
+            if part is not None:  # a plugin's own sprig: its one card, where it sits in the sprig
+                shown = [i for i in self.collection.shape_for(part, scene.canvas).items if i.visible]
+                placed = shown[0] if len(shown) == 1 else None
+                config = configs.get(placed.source) if placed is not None else None
+            size = sizes.get(config.id) if config is not None else None
+            if not size or min(size) <= 0 or not item.visible:
+                continue
+            if config.kind != "text" and not _store_plugin(source_class(config.kind)):
+                continue
+            sample = samples.get(config.id, (None, ""))[0]
+            key = (tuple(size), id(config.settings), id(sample) if sample is not None else 0)
+            have = known.get(config.id)
+            if have is None or have[0] != key:
+                if sample is not None and hasattr(sample, "isNull"):
+                    ink = leaf_border.ink_of_image(sample)
+                    known[config.id] = (key, leaf_border.scaled(ink, (sample.width(), sample.height()), size))
+                elif not asked:
+                    asked = True
+                    self._read_ink(config.id, key, size)
+            ink = known.get(config.id, (None, None))
+            if ink[1] is None or ink[0][0] != tuple(size):
+                continue
+            if placed is None:
+                out[item.source] = ink[1]
+            elif not placed.rotation and not placed.bounded:
+                left, top, right, bottom = ink[1]
+                cl, ct, cr, cb = placed.crop
+                out[item.source] = (placed.x + (max(left, cl) - cl) * placed.scale,
+                                    placed.y + (max(top, ct) - ct) * placed.sy,
+                                    placed.x + (min(right, size[0] - cr) - cl) * placed.scale,
+                                    placed.y + (min(bottom, size[1] - cb) - ct) * placed.sy)
+        for preview in (*self.previews.values(), self.part_preview):
+            if preview.scene is scene and preview.inks != out:
+                preview.inks = dict(out)
+                preview.update()
+
+    def _read_ink(self, source_id: str, key: tuple, size: tuple) -> None:
+        """One leaf's own picture from the engine, for _follow_inks. Its answer comes on another thread."""
+        from sprigcast.app import leaf_border
+
+        known = self._inks
+
+        def got(pixels) -> None:
+            ink = leaf_border.ink_of(pixels) if pixels is not None else None
+            known[source_id] = (key, leaf_border.scaled(ink, (pixels.shape[1], pixels.shape[0]), size)
+                                if ink is not None else None)
+
+        self.engine.grab_source(source_id, got)
 
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
