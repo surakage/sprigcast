@@ -16,7 +16,7 @@ import moderngl
 import numpy as np
 
 from sprigcast.core import looks, shader_files
-from sprigcast.core.filters import VideoEffects, leans, tilted
+from sprigcast.core.filters import VideoEffects, flash_share, leans, shaken, tilted, veil
 from sprigcast.core.looks import SHAPE_IDS
 from sprigcast.core.scene import Canvas, Scene, Transition, item_key
 
@@ -98,6 +98,7 @@ uniform vec4 sil_color;     // rgb, alpha
 uniform float sil_boost;
 uniform float sil_px;       // the halo's size in canvas pixels
 uniform float blackout;     // 0 .. 1 toward black, keeping the outline
+uniform float veil_level;   // what blackout covers it with: 0 black (Hide It) .. 1 white (a flash)
 in vec2 uv;
 in vec2 local;
 out vec4 color;
@@ -460,7 +461,7 @@ void main() {
         }
         c.a *= 1.0 - smoothstep(-feather - aa, aa, d);
     }
-    c.rgb = mix(c.rgb, vec3(0.0), blackout);
+    c.rgb = mix(c.rgb, vec3(veil_level), blackout);
     color = c * vec4(1.0, 1.0, 1.0, opacity * fx_opacity);
 }
 """
@@ -1003,6 +1004,7 @@ class Compositor:
         self.effects: dict[str, VideoEffects] = {}  # source id -> its video filters, set by the engine
         self.split_sources: frozenset[str] = frozenset()  # sources with a canvas's own filters (item keyed)
         self._spins: dict[tuple[str, int], float] = {}  # (source id, run) -> when its barrel roll started
+        self._looks_began: dict[tuple[str, str, int], float] = {}  # (flash or shake, source id, run) -> its start
         self.downscale: dict[str, str] = {}  # canvas id -> how outputs smaller than it are scaled (Canvas.downscale)
         self.time = 0.0  # seconds, drives the Scroll filter
         self._applied: VideoEffects | None = None
@@ -1406,6 +1408,12 @@ class Compositor:
                 quad = self._spun(fx_key, quad, fx.spin)
             if fx.move[4]:
                 quad = self._moving(fx_key, quad, fx.move)
+            if fx.shake[1]:
+                quad = shaken(quad, fx.shake, self.time - self._began("shake", fx_key, fx.shake[2]))
+            if fx.flash[2]:  # the flash on top of any blackout, as one veil (a new fx each frame: see _apply_effects)
+                share = flash_share(fx.flash, self.time - self._began("flash", fx_key, fx.flash[4]))
+                level, amount = veil(share, fx.flash[0], fx.blackout)
+                fx = dataclasses.replace(fx, blackout=amount, veil_level=level)
             lean = None
             if leans(fx.tilt):  # in depth, about the quad's middle: its halos lean with it (see _corners)
                 lean = (sum(p[0] for p in quad) / 4, sum(p[1] for p in quad) / 4,
@@ -1677,6 +1685,13 @@ class Compositor:
         start = moves.setdefault((source_id, move[5]), self.time)
         return moved_quad(quad, move, self.time - start)
 
+    def _began(self, what: str, source_id: str, run: int) -> float:
+        """When this source's flash or shake with this run was first drawn. Only long ended ones are let go of:
+        forgetting one that still plays would play it again."""
+        if len(self._looks_began) > 64:
+            self._looks_began = {k: t for k, t in self._looks_began.items() if self.time - t <= 900.0}
+        return self._looks_began.setdefault((what, source_id, run), self.time)
+
     def _spun(self, source_id: str, quad: list, spin: tuple[float, float, int]) -> list:
         """The quad turned around its middle: a barrel roll that eases in and out and lands where it began."""
         turns, seconds, run = spin
@@ -1754,6 +1769,7 @@ class Compositor:
         p["hue"].value = fx.hue
         p["fx_opacity"].value = fx.opacity
         p["blackout"].value = fx.blackout
+        p["veil_level"].value = fx.veil_level
         p["tint"].value = fx.tint
         look = self._look(fx.lut) if fx.lut else None
         p["use_lut"].value = look is not None

@@ -130,6 +130,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `notfound.what` | not_found errors carry what and name |
 | `page.api` | Web page sources: window.sprigcast (app, version, visible, bloom...) and its events |
 | `effects.freeze` | freeze.start / freeze.stop / freeze.toggle (Freeze plugin), effect.ended "freeze.start" |
+| `looks.timed` | look.flash, look.shake, look.blur, look.tint and look.stop: built in (no plugin), each off by itself after `seconds`. One flash at a time: `startsIn` says how long one waits |
 | `record.pause` | record.pause / resume / toggle_pause / chapter, record.status paused, record.paused event |
 | `place.bandwidth_test` | place.set bandwidth_test (Twitch test mode); places.list says it where there is one |
 | `place.bitrate` | place.set bitrateKbps (500-50000) for the next Go live; places.list says each place's bitrateKbps |

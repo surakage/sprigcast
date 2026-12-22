@@ -78,6 +78,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
+  - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
 - [Other names](#other-names)
 - [Events](#events)
   - [every app](#every-app-events)
@@ -4144,6 +4145,88 @@ The song Now playing shows (while its card is on screen). *(looks only)*
 
 ```json
 {"id": "1", "do": "nowplaying.get"}
+```
+
+### quick_looks
+
+#### `look.blur`
+
+Blur something for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (10) |
+| `size` | no | integer, 1 to 64 | 1 to 64 pixels (16) |
+
+```json
+{"id": "1", "do": "look.blur"}
+```
+
+#### `look.flash`
+
+Brighten something to white for a moment, then fade back. One at a time over everything: one asked for too soon waits (startsIn).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 10.0 | 0.5 to 10 (3) |
+| `soft` | no | boolean, default `true` | true (default): slower fades, 80% white at most |
+
+```json
+{"id": "1", "do": "look.flash"}
+```
+
+#### `look.shake`
+
+Shake something for a moment.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (1) |
+| `strength` | no | `light` \| `medium` \| `strong`, default `"medium"` | light, medium (default) or strong |
+
+```json
+{"id": "1", "do": "look.shake"}
+```
+
+#### `look.stop`
+
+Take these looks off early.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `look` | no | `flash` \| `shake` \| `blur` \| `tint` | flash, shake, blur or tint (without it: all four) |
+
+```json
+{"id": "1", "do": "look.stop"}
+```
+
+#### `look.tint`
+
+Color something for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (10) |
+| `color` | no | string | like #ff4040 |
+| `strength` | no | integer, 0 to 100, default `100` | 0 to 100 (100) |
+
+```json
+{"id": "1", "do": "look.tint"}
 ```
 
 ## Other names
