@@ -150,9 +150,9 @@ class PathBar(QWidget):
             button.setFixedWidth(width)
 
 
-def crumbs_for(collection, scene, item, bloom) -> list[Crumb]:
+def crumbs_for(collection, scene, item, bloom, look=lambda source: source.kind) -> list[Crumb]:
     """The path to what's open in Build: `scene` (a bloom or a sprig) and its picked leaf `item`; `bloom`: the one an
-    open sprig goes back to."""
+    open sprig goes back to; `look`: the kind a leaf's tile shows, as in Leaves (a capture card isn't a camera)."""
     from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE, kind_tile
 
     if scene is None:
@@ -174,7 +174,7 @@ def crumbs_for(collection, scene, item, bloom) -> list[Crumb]:
         out.append(Crumb("sprig", source.name, part.id, layers))
         opens = part.id
     elif source is not None:
-        out.append(Crumb("leaf", source.name, source.id, kind_tile(source.kind) or PLUGIN_TILE))
+        out.append(Crumb("leaf", source.name, source.id, kind_tile(look(source)) or PLUGIN_TILE))
     last = out[-1]
     out[-1] = Crumb(last.kind, last.name, last.id, last.tile, True)
     if last.kind != "leaf":

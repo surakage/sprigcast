@@ -5869,8 +5869,8 @@ class MainWindow(QMainWindow):
             preview.part_names = part_names
             scene = self._shown_scene(canvas_id)
             if in_place is not None and in_place[0] == canvas_id:
-                show, placement, layout, size = in_place[1:]
-                preview.subtitle = f"{show.name}  ›  {layout.name}   ·   Esc to finish"
+                _show, placement, layout, size = in_place[1:]
+                preview.subtitle = tr("Esc to finish")  # the path bar over the canvas says which sprig
                 preview.show_title = True
                 preview.set_inner(placement, size)
                 preview.set_scene(layout, self._item_index() if layout.id == self.selected_scene_id else None)
@@ -6030,7 +6030,8 @@ class MainWindow(QMainWindow):
         if scene is not None and scene.kind == "part":
             shown = self.in_place[1] if self.in_place is not None else None
             bloom = next((s for s in self.collection.scenes if s.id == shown), None) or self._back_bloom()
-        self.build_stage.path_bar.show_path(build_path.crumbs_for(self.collection, scene, self._item(), bloom))
+        self.build_stage.path_bar.show_path(build_path.crumbs_for(self.collection, scene, self._item(), bloom,
+                                                                          self._look_kind))
 
     def _go_to_level(self, kind: str, target: str) -> None:
         """A level of the path clicked: that bloom or sprig, with nothing in it picked."""
@@ -8421,10 +8422,6 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._refresh_previews()
         self.previews[canvas_id].setFocus()
-        uses = len(self.collection.part_uses(part.id))
-        others = f" (also used in {uses - 1} other place{'s' if uses != 2 else ''})" if uses > 1 else ""
-        self._in_place_note = tr("Editing {name} in place{others}. Esc to finish.", name=repr(part.name), others=others)
-        self.statusBar().showMessage(self._in_place_note, 8000)
 
     def _exit_in_place(self) -> None:
         """Finish editing in place: back to the show, with the part's placement selected."""
@@ -8432,8 +8429,6 @@ class MainWindow(QMainWindow):
             return
         canvas_id, show_id, placement_id, _layout = self.in_place
         self.in_place = None
-        if self.statusBar().currentMessage() == getattr(self, "_in_place_note", None):
-            self.statusBar().clearMessage()  # (it stayed up to 8 s after Esc, over the next canvas: Lichen, 0.6-5)
         self.engine.editing_part = None
         show = next((s for s in self.collection.scenes if s.id == show_id), None)
         row = None

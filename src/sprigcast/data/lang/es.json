@@ -742,7 +742,6 @@
  "Edit the canvas in its own window": "Editar el lienzo en su propia ventana",
  "Edit what's inside this {PART} (or double-click it)": "Editar lo que hay dentro de este {PART} (o doble clic)",
  "Edit {type_shown}…": "Editar {type_shown}…",
- "Editing {name} in place{others}. Esc to finish.": "Editando {name} en el sitio{others}. Esc para terminar.",
  "Effect": "Efecto",
  "Elastic": "Elástico",
  "Elgato Wave Link is here: its channels (Game, Music, System…) are at the top of each list. A game or window capture can take its own sound too: right-click it → Sound. If you use a Wave Link mix that holds your mic, turn the separate Mic off.": "Elgato Wave Link está aquí: sus canales (Game, Music, System…) están arriba en cada lista. Una captura de juego o ventana también puede tomar su propio sonido: clic derecho → Sonido. Si usas una mezcla de Wave Link que incluye tu micro, desactiva el Micro aparte.",
@@ -5544,5 +5543,6 @@
  "Pick a Leaf": "Elige una Leaf",
  "Pick one in Leaves or on the canvas": "Elige una en Leaves o en el lienzo",
  "Open {name}": "Abrir {name}",
- "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up.": "La ruta de encima, Bloom › Sprig › Leaf, muestra el nivel en el que estás. Haz clic en uno para volver a subir."
+ "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up.": "La ruta de encima, Bloom › Sprig › Leaf, muestra el nivel en el que estás. Haz clic en uno para volver a subir.",
+ "Esc to finish": "Esc para terminar"
 }

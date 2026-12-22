@@ -106,3 +106,16 @@ def test_the_path_follows_the_pick_and_goes_back_up(tmp_path, monkeypatch):
         assert w._scene().id == "b1"
     finally:
         w.close()
+
+
+def test_a_leafs_tile_is_the_one_leaves_shows():
+    from sprigcast.app.build_path import crumbs_for
+    from sprigcast.app.build_stage import KIND_TILES
+    from sprigcast.app.main_window import MainWindow
+
+    bloom = Scene(id="b", name="Console", canvas="horizontal", items=[SceneItem(source="cap"), SceneItem(source="cam")])
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)], scenes=[bloom],
+                          sources=[SourceConfig(id="cap", kind="camera", name="Elgato HD60 X"),
+                                   SourceConfig(id="cam", kind="camera", name="Logitech C920")])
+    tiles = [crumbs_for(col, bloom, item, None, MainWindow._look_kind)[-1].tile for item in bloom.items]
+    assert tiles == [KIND_TILES["capture_card"], KIND_TILES["camera"]]
