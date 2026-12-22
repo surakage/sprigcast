@@ -136,9 +136,7 @@ class BloomTile(QPushButton):
         self.colour = colour
         self.thumb: QImage | None = None
         self.key = ""  # its hotkey (or 1-9 while SprigCast has focus), shown in a little chip on the right
-        self.badge_kind = ""  # "horizontal", "vertical" or "both": the little shape drawn when the word won't fit
         self.editing = False  # Blooms' pencil is on: a grip and a dashed edge say it can be dragged (Dew's sweep 27)
-        self.badge = ""  # where it is showing (Horizontal, Vertical, Both): a green tag on the right while it shows
         self.on_hover: Callable[[bool], None] | None = None  # pointed at (True) or left (False): its pages open ahead
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -242,36 +240,9 @@ class BloomTile(QPushButton):
         """Room for the name. A narrow wrapping tile (two shapes side by side on a 1024 x 768 screen) keeps less
         air at its ends: "Gameplay" behind an emoji was cut to "Gamepl…" there (sim PC row 69, 2026-11-28)."""
         if self._roomy():
-            return self.width() - self._text_left() - 14 - self._badge_width() - (16 if self.editing else 0)
+            return self.width() - self._text_left() - 14 - (16 if self.editing else 0)
         edges = 36 if self.wrap and self.width() < self.NARROW else 46
         return self.width() - edges - self._key_width()
-
-    def _badge_width(self) -> int:
-        if not (self.badge and self.isChecked() and self._roomy()) or self.editing:
-            return 0
-        if self._badge_small():
-            return self.SMALL_BADGE + 8
-        return self._full_badge_width()
-
-    SMALL_BADGE = 30  # the tag as a little canvas shape, when its word would push the name onto two lines
-
-    def _full_badge_width(self) -> int:
-        heavy = QFont(self._small_font())
-        heavy.setWeight(QFont.Weight.ExtraBold)  # measured as it is drawn: "Horizontal" was cut (Dew's V1 check)
-        return QFontMetrics(heavy).horizontalAdvance(self.badge) + 16 + 8
-
-    def _badge_small(self) -> bool:
-        """On a small screen the tag shows the canvas's shape, not its word, so the name stays on one line
-        (user 2026-12-04: "so it does not wrap, warp or clip"). The ring still marks it on air."""
-        if not self.badge_kind:
-            return False
-        room = self.width() - self._text_left() - 14 - self._full_badge_width()
-        return QFontMetrics(self.font()).horizontalAdvance(self.text()) > room
-
-    def set_badge(self, badge: str, kind: str = "") -> None:
-        if badge != self.badge or kind != self.badge_kind:
-            self.badge, self.badge_kind = badge, kind
-            self.update()
 
     def _tall_height(self, width: float) -> int:
         """A two-line tile's height: TALL, or more when the name's two lines need it. An emoji makes its line
@@ -398,7 +369,7 @@ class BloomTile(QPushButton):
         enabled = self.isEnabled()
         hover = enabled and self.underMouse()
         pic = self.thumb.cacheKey() if self._roomy() and self.thumb is not None else 0
-        look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key, self.badge,
+        look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key,
                 self.colour, self.wrap, theme.looks_applied, pic, self.editing)
         if getattr(self, "_look", None) != look:
             picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
@@ -483,30 +454,6 @@ class BloomTile(QPushButton):
         p.setFont(self._name_font(text_rect.width()))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._shown_text(text_rect.width()))
-        badge_w = self._badge_width()
-        if badge_w:  # (V1 mockup: a small tag in the ring's color saying which canvas it is showing on)
-            tag = QRectF(outer.right() - 8 - (badge_w - 8), outer.center().y() - 10, badge_w - 8, 20)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(ring))
-            p.drawRoundedRect(tag, 6, 6)
-            if BloomTile.streaming:
-                ink = "#ffffff"
-            else:  # (user 2026-12-03 gray picks) whichever ink reads best on the gray tag
-                ink = max(("#ffffff", theme.ACCENT_TEXT, theme.TEXT_BRIGHT), key=lambda c: theme.contrast(c, ring))
-            p.setPen(QColor(ink))
-            if self._badge_small():  # the canvas's shape: wide, tall, or both side by side
-                p.setPen(QPen(QColor(ink), 1.6))
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                c = tag.center()
-                shapes = {"horizontal": [(-7, -4.5, 14, 9)], "vertical": [(-4.5, -7, 9, 14)],
-                          "both": [(-9, -3.5, 10, 7), (3, -5.5, 6, 11)]}.get(self.badge_kind, [])
-                for x, y, w, h in shapes:
-                    p.drawRoundedRect(QRectF(c.x() + x, c.y() + y, w, h), 2, 2)
-            else:
-                small = QFont(self._small_font())
-                small.setWeight(QFont.Weight.ExtraBold)
-                p.setFont(small)
-                p.drawText(tag, Qt.AlignmentFlag.AlignCenter, self.badge)
         if on_air:
             p.setPen(QPen(QColor(ring), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -711,11 +658,6 @@ class LivePanel(QWidget):
                 button.blockSignals(True)
                 button.setChecked(scene.id == active)
                 button.blockSignals(False)
-                if isinstance(button, BloomTile):
-                    twins = getattr(self, "_twins", {}).get(scene.id, ())
-                    both = any(collection.active_scenes.get(t.canvas) == t.id for t in collection.scenes if t.id in twins)
-                    button.set_badge(tr("Both") if both else tr(canvas.id.capitalize()),
-                                     "both" if both else canvas.id)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -747,8 +689,8 @@ class LivePanel(QWidget):
             groups = [(f, shows) for f, shows in collection.live_scenes(canvas.id) if shows]
             if groups:
                 sections.append((canvas, groups))
-        # Version 1 (cleared 2026-12-01): one list for both canvases. Each bloom has one row; a tag on the showing
-        # row says where it shows (Horizontal, Vertical, or Both for a linked pair). A linked twin has no row of its
+        # Version 1 (cleared 2026-12-01): one list for both canvases. Each bloom has one row, with no
+        # tag for where it shows (user 2026-12-22: Both | Horizontal | Vertical under the stage says it). A linked twin has no row of its
         # own here: it switches with its partner, as ever. With one canvas picked under the stage, that canvas's
         # blooms are listed, twins too.
         columns_box = QWidget()

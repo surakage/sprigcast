@@ -64,7 +64,7 @@ def test_live_panel_scene_buttons(app):
     assert panel._twins == {"h1": ["v1"]}
     col.active_scenes.update(horizontal="h1", vertical="v1")
     panel.show_scenes(col)
-    assert panel.buttons["h1"].badge == "Both" and panel.buttons["h1"].isChecked()  # the tag says where it shows
+    assert panel.buttons["h1"].isChecked()
     panel.set_view("horizontal")
     assert set(panel.buttons) == {"h1", "h2"}  # only the canvas on the stage
     panel.set_view("both")
