@@ -883,10 +883,21 @@ class SettingsDialog(CardDialog):
                 from sprigcast.app.card_style import StyleExtras
 
                 self.extras = StyleExtras(self, settings)
+            # the same row rules as the cards (shows_when, follows, greys_when, notes); `unshown` stays saved, unseen
+            follows = getattr(cls, "follows", None)
+            self.follows = dict(follows) if isinstance(follows, dict) else {}
+            self.shows_when = dict(getattr(cls, "shows_when", None) or {})
+            self.greys_when = dict(getattr(cls, "greys_when", None) or {})
+            self.notes = dict(getattr(cls, "notes", None) or {})
+            self.note_labels, self.linked_cards, self.card_link_fields = {}, {}, {}
+            self._watched, self._planned = set(), {}
+            for key in self.follows:
+                self.choices.setdefault(key, ())
+            hidden = set(off_form) | set(getattr(cls, "unshown", None) or ())
             made: dict[str, QWidget] = {}
             for key, default in defaults.items():
                 widget = self._field(key, default, settings.get(key, default))
-                if key in off_form:  # set by the look tiles, kept and saved, never a row of its own
+                if key in hidden:  # set by the look tiles (or kept from an older page), saved, never a row
                     widget.setParent(self)
                     widget.hide()
                     continue
@@ -894,6 +905,9 @@ class SettingsDialog(CardDialog):
                     (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
                 made[key] = widget
             plugin_steps.build(self, cls, made, off_form)
+            self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
+            self._watch_drivers()
+            self._show_rows()
         elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)

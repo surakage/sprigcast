@@ -90,10 +90,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 24, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 70, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: Breaks, Ending, Twitch Ads and Raids, then Pick a Look."}
 
 KIND = "break_guard"
 H = cards.H
@@ -471,6 +471,15 @@ class BreakGuardSource(Source):
                        "raid_pick_cost")),
              ("Chat Messages", ("end_chat", "end_message", "raid_message")),
              ("Card Words", ("label", "text", "card_times")))
+    # (user 2026-12-22, Petal's step pages) the same settings as the cards, as numbered steps
+    steps = (("Breaks", ("every", "warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway",
+                         "show_break_in")),
+             ("Ending", ("limit", "end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end",
+                         "show_end_in", "go_offline", "stop_recording", "end_chat", "end_message")),
+             ("Twitch Ads and Raids", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait", "raid_to", "raid_followed",
+                                       "raid_category", "raid_clip", "raid_message", "viewer_raid_picks",
+                                       "raid_pick_cost")),
+             ("Pick a Look", ("label", "text", "card_times")))
     # (user 2026-12-10 "remove tiktok from the list") no TikTok tab; its settings keep what was saved
     unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")
     shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,)),

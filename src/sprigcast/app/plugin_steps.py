@@ -189,10 +189,13 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         widget = holder
     elif isinstance(widget, (QLineEdit, QPlainTextEdit)):  # words get the row's whole width, under the name
         widget = _Wide(widget)
-    elif isinstance(widget, QComboBox) and widget.count() and not widget.isEditable():
-        # (Petal) a pick shows whole ("Everything on Stream"), up to a sensible width
-        longest = max(len(widget.itemText(i)) for i in range(widget.count()))
-        widget.setMinimumContentsLength(min(24, max(widget.minimumContentsLength(), longest)))
+    elif isinstance(widget, QComboBox):
+        # (Petal) a pick shows whole ("Everything on Stream", "Finds a Break or BRB bloom"), up to a sensible width
+        words = [widget.itemText(i) for i in range(widget.count())]
+        if widget.isEditable() and widget.lineEdit() is not None:
+            words.append(widget.lineEdit().placeholderText())
+        longest = max((len(w) for w in words), default=0)
+        widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
     row = settings_parts.SetRow(dialog._name(key), widget)  # the plugin's own name for it (labels), Title Case
     dialog.rows[key] = row
     return row
@@ -313,6 +316,8 @@ def _stick(dialog, holder, left) -> None:
     def follow(value: int) -> None:
         first = left.itemAt(0).widget() if left.count() else None
         if first is None:
+            return
+        if not scroll.widget().isAncestorOf(holder):
             return
         top = holder.mapTo(scroll.widget(), holder.rect().topLeft()).y() - left.contentsMargins().top()
         room = max(0, page.height() - first.height())
