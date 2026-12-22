@@ -18,7 +18,9 @@ import 'phone_details.dart';
 import 'phone_live.dart';
 import 'read_aloud.dart';
 import 'sign_in.dart';
+import 'card_picks.dart';
 import 'my_pictures.dart';
+import 'privacy_card.dart';
 import 'stand_by.dart';
 import '../i18n.dart';
 
@@ -395,13 +397,11 @@ class GoLiveSetup extends StatelessWidget {
           ),
           SizedBox(height: 12),
           Section(title: t('Sharpness'), child: _sharpness()),
-          if (GoSetup.camerasOnly(setup.source)) ...[
-            SizedBox(height: 12),
-            Section(
-              title: t('Stand By Card'),
-              child: StandByPicker(setup: setup),
-            ),
-          ],
+          SizedBox(height: 12),
+          Section(
+            title: t('Your Cards'),
+            child: CardsPicker(setup: setup),
+          ),
           SizedBox(height: 14),
           CanopyButton.job(Canopy.save, label: t('Done'), onTap: () => Navigator.pop(context)),
         ],
@@ -727,7 +727,7 @@ class _QualityLineState extends State<_QualityLine> {
               key: const Key('goQuality'),
               color: Canopy.menu,
               icon: Icons.tune_rounded,
-              tip: t('Quality And Stand By Card'),
+              tip: t('Quality And Cards'),
               onTap: widget.onQuality,
             ),
           ],
@@ -1355,19 +1355,63 @@ InputDecoration goBox({Widget? suffix, String? hint}) => InputDecoration(
   ),
 );
 
-/// The Stand By card a camera pause shows on stream (stand_by.dart): the style (or Surprise Me) and the bottom
-/// line (a new joke each time, the streamer's own, or none). User 2026-12-11: "these options should be available
-/// in the mobile going live part".
-class StandByPicker extends StatefulWidget {
-  const StandByPicker({super.key, required this.setup});
+/// The cards viewers see instead of the camera, picked one at a time (user 2026-12-22): Stand By (camera streams), Privacy
+/// (the lock, and leaving the app) and Dead Zone (Android: the iPhone has no dead zone card yet).
+class CardsPicker extends StatefulWidget {
+  const CardsPicker({super.key, required this.setup});
   final GoSetup setup;
 
   @override
-  State<StandByPicker> createState() => _StandByPickerState();
+  State<CardsPicker> createState() => _CardsPickerState();
 }
 
-class _StandByPickerState extends State<StandByPicker> {
-  late final _own = TextEditingController(text: widget.setup.standByOwn);
+class _CardsPickerState extends State<CardsPicker> {
+  String? _shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final setup = widget.setup;
+    final cards = [
+      if (GoSetup.camerasOnly(setup.source)) (setup.standBy, Icons.pause_rounded, t('Stand By')),
+      (setup.privacyCard, Icons.lock_rounded, t('Privacy')),
+      if (!GoSetup.iPhone) (setup.deadCard, Icons.signal_cellular_connected_no_internet_0_bar_rounded, t('Dead Zone')),
+    ];
+    final at = cards.any((c) => c.$1.id == _shown) ? _shown! : cards.first.$1.id;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (cards.length > 1) ...[
+          IconPick<String>(
+            key: const Key('cardsPick'),
+            items: [for (final (picks, icon, name) in cards) (picks.id, icon, name)],
+            value: at,
+            onPick: (id) {
+              HapticFeedback.selectionClick();
+              setState(() => _shown = id);
+            },
+          ),
+          SizedBox(height: 12),
+        ],
+        CardPicker(key: ValueKey('card-$at'), setup: setup, picks: cards.firstWhere((c) => c.$1.id == at).$1),
+      ],
+    );
+  }
+}
+
+/// One card's picks: the streamer's own pictures, Surprise Me or a drawn look, and its bottom line (a new joke each
+/// time, their own, or none). User 2026-12-11: "these options should be available in the mobile going live part".
+class CardPicker extends StatefulWidget {
+  const CardPicker({super.key, required this.setup, required this.picks});
+  final GoSetup setup;
+  final CardPicks picks;
+
+  @override
+  State<CardPicker> createState() => _CardPickerState();
+}
+
+class _CardPickerState extends State<CardPicker> {
+  CardPicks get picks => widget.picks;
+  late final _own = TextEditingController(text: picks.own);
 
   /// Where the streamer's own pictures live (read once; the thumbnails show the copies).
   String? _folder;
@@ -1385,10 +1429,10 @@ class _StandByPickerState extends State<StandByPicker> {
     if (_picking) return;
     setState(() => _picking = true);
     try {
-      final names = await pickMyPictures(myPicturesMost - widget.setup.myPictures.length);
-      widget.setup.addMyPictures(names);
+      final names = await pickMyPictures(myPicturesMost - picks.pictures.length);
+      picks.addPictures(names);
     } catch (e) {
-      PhoneLog.add('stand by: photo picker failed (${e.runtimeType})');
+      PhoneLog.add('cards: photo picker failed (${e.runtimeType})');
     }
     if (mounted) setState(() => _picking = false);
   }
@@ -1416,15 +1460,15 @@ class _StandByPickerState extends State<StandByPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final setup = widget.setup;
     final lines = [('joke', t('Joke')), ('own', t('My Own')), ('none', t('None'))];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          t('Pause the camera and viewers see this. Your mic stays on, so you can keep talking.'),
-          style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w600),
-        ),
+        Text(switch (picks.id) {
+          'privacy' => t('Viewers see this during Privacy Lock and when you leave the app.'),
+          'deadzone' => t('Viewers see this when your signal drops, until it comes back.'),
+          _ => t('Pause the camera and viewers see this. Your mic stays on, so you can keep talking.'),
+        }, style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
         SizedBox(height: 10),
         SizedBox(
           height: 96,
@@ -1434,33 +1478,33 @@ class _StandByPickerState extends State<StandByPicker> {
             children: [
               _MyPicturesThumb(
                 key: const Key('standBy-$myPicturesStyle'),
-                first: setup.myPictures.isEmpty ? null : _file(setup.myPictures.first),
-                on: setup.standByStyle == myPicturesStyle,
+                first: picks.pictures.isEmpty ? null : _file(picks.pictures.first),
+                on: picks.style == myPicturesStyle,
                 busy: _picking,
-                onTap: () => setup.myPictures.isEmpty ? _add() : setup.setStandBy(style: myPicturesStyle),
+                onTap: () => picks.pictures.isEmpty ? _add() : picks.set(style: myPicturesStyle),
               ),
-              for (final id in [surprise, ...standByStyles]) ...[
+              for (final id in [surprise, ...picks.styles]) ...[
                 SizedBox(width: 8),
                 _StandByThumb(
                   key: Key('standBy-$id'),
                   style: id,
-                  on: setup.standByStyle == id,
-                  onTap: () => setup.setStandBy(style: id),
+                  on: picks.style == id,
+                  onTap: () => picks.set(style: id),
                 ),
               ],
             ],
           ),
         ),
-        if (setup.standByStyle == myPicturesStyle && setup.myPictures.isNotEmpty) ...[
+        if (picks.mine) ...[
           SizedBox(height: 10),
           _MyPicturesRow(
-            names: setup.myPictures,
+            names: picks.pictures,
             file: _file,
             busy: _picking,
-            onAdd: setup.myPictures.length < myPicturesMost ? _add : null,
-            onRemove: setup.removeMyPicture,
+            onAdd: picks.pictures.length < myPicturesMost ? _add : null,
+            onRemove: picks.removePicture,
           ),
-          if (setup.myPictures.length > 1) ...[
+          if (picks.pictures.length > 1 && picks.id == 'standby') ...[
             SizedBox(height: 8),
             Text(
               t('Change Picture'),
@@ -1476,15 +1520,15 @@ class _StandByPickerState extends State<StandByPicker> {
                     flex: id == 'pause' ? 5 : 3,
                     child: _Tile(
                       key: Key('standByEvery-$id'),
-                      on: setup.myPictureEvery == id,
-                      onTap: () => setup.setMyPictureEvery(id),
+                      on: picks.every == id,
+                      onTap: () => picks.setEvery(id),
                       child: Center(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
                             id == 'pause' ? t('Each Pause') : t('{0} s', [id]),
                             maxLines: 1,
-                            style: GoLiveSetup._tileWords(setup.myPictureEvery == id),
+                            style: GoLiveSetup._tileWords(picks.every == id),
                           ),
                         ),
                       ),
@@ -1503,12 +1547,12 @@ class _StandByPickerState extends State<StandByPicker> {
               Expanded(
                 child: _Tile(
                   key: Key('standByLine-$id'),
-                  on: setup.standByLine == id,
-                  onTap: () => setup.setStandBy(line: id),
+                  on: picks.line == id,
+                  onTap: () => picks.set(line: id),
                   child: Center(
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(label, maxLines: 1, style: GoLiveSetup._tileWords(setup.standByLine == id)),
+                      child: Text(label, maxLines: 1, style: GoLiveSetup._tileWords(picks.line == id)),
                     ),
                   ),
                 ),
@@ -1516,7 +1560,7 @@ class _StandByPickerState extends State<StandByPicker> {
             ],
           ],
         ),
-        if (setup.standByLine == 'own') ...[
+        if (picks.line == 'own') ...[
           SizedBox(height: 10),
           TextField(
             key: const Key('standByOwn'),
@@ -1524,15 +1568,24 @@ class _StandByPickerState extends State<StandByPicker> {
             maxLength: standByLineMost,
             textCapitalization: TextCapitalization.sentences,
             decoration: goBox(hint: t('Your line, like "Be right back, hiding the mess"')),
-            onChanged: (t) => setup.setStandBy(own: t),
+            onChanged: (t) => picks.set(own: t),
           ),
-        ] else if (setup.standByLine == 'joke')
+        ] else if (picks.bare && picks.mine && picks.id != 'standby')
           Padding(
             padding: EdgeInsets.only(top: 6),
             child: Text(
-              t('A different joke each pause, like "{0}".', [standByJokes[1]]),
+              t("Only your picture shows, with no words. Joke or My Own also tells viewers why it's up."),
               style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
             ),
+          )
+        else if (picks.line == 'joke')
+          Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(switch (picks.id) {
+              'privacy' => t('A different joke each time, like "{0}".', [privacyJokes[0]]),
+              'deadzone' => t('A different joke each time, like "{0}".', [deadZoneJokes[0]]),
+              _ => t('A different joke each pause, like "{0}".', [standByJokes[1]]),
+            }, style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600)),
           ),
       ],
     );
@@ -1550,7 +1603,7 @@ class _StandByThumb extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     selected: on,
-    label: standByNames[style],
+    label: _cardName(style),
     child: GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
@@ -1583,7 +1636,7 @@ class _StandByThumb extends StatelessWidget {
             ),
             SizedBox(height: 5),
             Text(
-              standByNames[style] ?? style,
+              _cardName(style),
               maxLines: 1,
               overflow: TextOverflow.fade,
               softWrap: false,
@@ -1682,7 +1735,7 @@ class _MyPicturesRow extends StatelessWidget {
     children: [
       Text(
         names.length == 1
-            ? t('Your picture covers the whole stream while paused.')
+            ? t('Your picture covers the whole stream.')
             : t('{0} pictures, one at a time, never the same twice in a row.', [names.length]),
         style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
       ),
@@ -1771,12 +1824,19 @@ class _MyPicturesRow extends StatelessWidget {
   );
 }
 
+/// A drawn look's name, whichever card it's for.
+String _cardName(String style) => standByNames[style] ?? privacyNames[style] ?? deadZoneNames[style] ?? style;
+
 class _StandByPainter extends CustomPainter {
   _StandByPainter(this.style);
   final String style;
 
   @override
-  void paint(Canvas canvas, Size size) => drawStandBy(canvas, style, '', size.width, size.height);
+  void paint(Canvas canvas, Size size) {
+    if (standByStyles.contains(style)) return drawStandBy(canvas, style, '', size.width, size.height);
+    final dead = deadZoneStyles.contains(style);
+    drawPrivacy(canvas, style, '', size.width, size.height, locked: !dead, micOn: false, deadZone: dead);
+  }
 
   @override
   bool shouldRepaint(_StandByPainter old) => old.style != style;

@@ -132,7 +132,7 @@ def ask(text: str, name: str, live: bool = True, now: float | None = None,
     if s["back_s"]:
         _BACK["at"] = now + s["back_s"]
         for x in lights:
-            st = key_lights.known(x.id)
+            st = key_lights.settled(x.id)
             if st is not None:
                 before.setdefault(x.id, State(**asdict(st)))
     key_lights.GOING_BACK.clear()

@@ -93,6 +93,12 @@ int main() {
     snap.effects[0].spin_turns = 1.0f;
     run("spin", 6);      // a spinning one can't be placed: no hint
     snap.effects[0].spin_turns = 0.0f;
+    snap.effects[0].shake_seconds = 1.0f;
+    run("shake", 6);     // nor a shaking one
+    snap.effects[0].shake_seconds = 0.0f;
+    snap.effects[0].flash_seconds = 1.0f;
+    run("flash", 6);     // a flash changes its own box
+    snap.effects[0].flash_seconds = 0.0f;
     snap.items[2].effects = -1;
     r.sizes.erase(10);
     run("unknown", 4);   // a new picture whose size isn't known: no hint
@@ -151,6 +157,8 @@ def test_the_encoder_is_told_only_where_the_canvas_changed(tmp_path):
     assert same(_boxes(got["both"]), [camera, clock])
     assert got["scroll"][:2] == ["1", "1"] and same(_boxes(got["scroll"]), [corner])
     assert got["spin"] == ["0", "0"]      # turning by itself: no hint
+    assert got["shake"] == ["0", "0"]
+    assert got["flash"][:2] == ["1", "1"] and same(_boxes(got["flash"]), [corner])
     assert got["unknown"] == ["0", "0"]   # size not known: no hint
     assert got["many"][0] == "0"          # more than 32 boxes: no hint (the caller lets go of what was found)
     assert got["on"] == ["1"]

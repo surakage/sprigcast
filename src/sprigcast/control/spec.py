@@ -192,6 +192,10 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("media.set", "backOnAir"): {"type": "string", "values": ["restart", "resume"]},
     **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},
     ("media.set", "loopList"): {"type": "boolean"},
+    ("look.flash", "soft"): {"type": "boolean", "default": True},
+    ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
+    ("look.tint", "strength"): {"type": "integer", "default": 100},
+    ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
 
 }
 
@@ -490,6 +494,10 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "phone.thumb": [("jpeg", "string", "the picture, JPEG as base64"), ("width", "integer", "its width"),
                     ("height", "integer", "its height")],
     "stream.marker": [("ok", "boolean", "marked"), ("where", "array", "what got it: recording, twitch")],
+    "phone.addLeaf": [("source", "string", "the new leaf's name"), ("sourceId", "string", "its id, for phone.cameraKey"),
+                      ("name", "string", "the new leaf's name"), ("kind", "string", "camera or screen"),
+                      ("code", "string", "the leaf's code"), ("bloom", "string", "the bloom it went in"),
+                      ("visible", "boolean", "false when it was added hidden, because SprigCast is live or recording")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),
                         ("fingerprint", "string", "SHA-256 of the page's certificate (DER, hex): trust only that one"),
@@ -646,8 +654,10 @@ from sprigcast.control import native
 for m in pkgutil.iter_modules(store.__path__):
     importlib.import_module("sprigcast.store." + m.name)
 importlib.import_module("sprigcast.community")
+from sprigcast import quick_looks
 from sprigcast.events import register_actions
 register_actions()
+quick_looks.register_actions()
 names = native._store_action_plugins()
 json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)

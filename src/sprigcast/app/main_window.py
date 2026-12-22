@@ -1407,9 +1407,11 @@ class MainWindow(QMainWindow):
             tikfinity.on_changed(self._tikfinity_changed)
             self._tikfinity_send()
             EVENTS.listen(self._event_to_apps)
+            from sprigcast import quick_looks
             from sprigcast.events import register_actions
 
             register_actions()
+            quick_looks.register_actions()  # look.flash, look.shake, look.blur, look.tint (Sprouts)
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it

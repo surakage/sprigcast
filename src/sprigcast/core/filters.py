@@ -84,6 +84,7 @@ class FilterKind:
     builtin: bool = True
     status: Callable[[str], str] | None = None  # a plugin's note for a source id, shown in the Filters window
     module: str = ""  # a plugin's module, for unregister_filters
+    offered: bool = True  # False: only SprigCast switches it on (quick_looks.py), so no window or app lists it to add
     # Fields that depend on the filter's own settings (the settings of the shader file picked in Prism): called
     # with the saved settings, returns the fields to show after `fields`.
     more: Callable[[dict], list[Field]] | None = None
@@ -141,7 +142,7 @@ def filter_kind(kind: str) -> FilterKind | None:
 
 
 def filter_kinds(media: str | None = None) -> list[FilterKind]:
-    return [k for k in _KINDS.values() if media is None or k.media == media]
+    return [k for k in _KINDS.values() if k.offered and (media is None or k.media == media)]
 
 
 def setting_problem(field: Field, value: Any, ranged: bool = True) -> str:
@@ -381,6 +382,11 @@ _KINDS[BACKGROUND] = FilterKind(BACKGROUND, "Backdrop", "video", [
 NATIVE_DRAWN.add(BACKGROUND)  # its After picture in the Filters window comes from the native engine
 
 
+# Looks a Sprout, a hotkey or an app puts on for a few seconds (quick_looks.py), each its own kind so the streamer's own Mist
+# or Tone on the same picture is never touched. Never offered in the Filters window.
+LOOK_KINDS = {"look_flash": "Brightness", "look_shake": "Shake", "look_blur": "Blur", "look_tint": "Color Tint"}
+for _kind, _label in LOOK_KINDS.items():
+    _KINDS[_kind] = FilterKind(_kind, _label, "video", [], offered=False)
 PLUGIN_VIDEO_KINDS = ("pixelate", "blackout", "barrel_roll", "freeze", "move", "move_sound", "shader", "tilt", "hang")  # drawn by the GPU, offered by plugins
 
 
@@ -453,6 +459,10 @@ class VideoEffects:
     # of its settings as (name, numbers). The picture goes through it first; the rest is applied to what it made.
     shader: str = ""
     shader_values: tuple[tuple[str, tuple[float, ...]], ...] = ()
+    # A flash (quick_looks.py): (the white it reaches 0..1, fade in, whole length, fade out in seconds, run). See flash_share.
+    flash: tuple[float, float, float, float, int] = (1.0, 0.0, 0.0, 0.0, 0)
+    shake: tuple[float, float, int] = (0.0, 0.0, 0)  # (how far, a share of the short side; seconds; run). See shaken.
+    veil_level: float = 0.0  # what blackout covers with, 0 black .. 1 white: set by Python's compositor (see veil)
     bg_mode: int = 0  # the Background filter: BACKGROUND_MODES, 0 off
     bg_blur: float = 0.6  # 0 .. 1
     bg_edge: float = 0.3  # 0 .. 1, how soft the person's edge is
@@ -528,6 +538,64 @@ def moved_quad(quad: list, move, elapsed: float) -> list:
             for x, y, u, v in quad]
 
 
+def flash_share(flash, t: float) -> float:
+    """How much of its white a flash shows `t` seconds in, 0..1: it fades in, holds and fades out, and is over by its
+    length whatever else is late. native/core/src/compose_math.h flash_share is the same."""
+    _level, fade_in, seconds, fade_out, _run = flash
+    if seconds <= 0 or t < 0 or t >= seconds:
+        return 0.0
+    s = min(1.0, t / fade_in if fade_in > 0 else 1.0, (seconds - t) / fade_out if fade_out > 0 else 1.0)
+    return s * s * (3.0 - 2.0 * s)
+
+
+def veil(flash: float, flash_level: float, blackout: float) -> tuple[float, float]:
+    """(level, amount) the shader lays over a picture last. The flash first, then the blackout on top, so a flash
+    never lights up what Hide It hides (compose_math.h veil)."""
+    amount = 1.0 - (1.0 - flash) * (1.0 - blackout)
+    return (flash_level * flash * (1.0 - blackout) / amount if amount > 0 else 0.0), amount
+
+
+def shaken(quad: list, shake, t: float) -> list:
+    """The quad `t` seconds into a shake: it jitters about its place, made as much bigger as it moves so its edges
+    don't show what is behind, and ends exactly where it was (compose_math.h shake_quad)."""
+    size, seconds, _run = shake
+    if seconds <= 0 or t < 0 or t >= seconds:
+        return quad
+    fade = min(1.0, t / 0.1, (seconds - t) / min(0.4, seconds * 0.5))
+    w = math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1])
+    h = math.hypot(quad[2][0] - quad[0][0], quad[2][1] - quad[0][1])
+    far, k = size * min(w, h) * fade, 1.0 + 2.0 * size * fade
+    dx = far * (0.6 * math.sin(math.tau * 7.3 * t) + 0.4 * math.sin(math.tau * 11.9 * t + 1.3))
+    dy = far * (0.6 * math.sin(math.tau * 8.7 * t + 2.1) + 0.4 * math.sin(math.tau * 13.1 * t))
+    cx = sum(p[0] for p in quad) / 4
+    cy = sum(p[1] for p in quad) / 4
+    return [(cx + dx + k * (x - cx), cy + dy + k * (y - cy), u, v) for x, y, u, v in quad]
+
+
+def _look(fx: VideoEffects, kind: str, s: dict[str, Any]) -> bool:
+    """One of LOOK_KINDS onto `fx`. False when its time is long up: SprigCast closed, or an undo, while it was on."""
+    if time.time() >= float(s.get("until", 0) or 0):
+        return False
+    run = int(s.get("run", 0) or 0)
+    if kind == "look_flash":
+        fx.flash = (_unit(s.get("level", 0.8)), max(0.0, float(s.get("fade_in", 0.3))),
+                    max(0.0, float(s.get("seconds", 3.0))), max(0.0, float(s.get("fade_out", 1.0))), run)
+    elif kind == "look_shake":
+        fx.shake = (max(0.0, min(0.2, float(s.get("size", 0.02)))), max(0.0, float(s.get("seconds", 1.0))), run)
+    elif kind == "look_blur":  # the whole picture, over any Mist on part of it
+        fx.blur = max(fx.blur, 0.5, min(64.0, float(s.get("size", 16.0))))
+        fx.blur_kind, fx.blur_area = 0, VideoEffects.blur_area
+    else:
+        share = _unit(s.get("strength", 1.0))
+        fx.tint = tuple(was * (1.0 - share + share * c) for was, c in
+                        zip(fx.tint, parse_color(str(s.get("color", "#ffffff"))), strict=True))
+    return True
+
+
+def _unit(value) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
 def leans(tilt) -> bool:
     """True when a Tilt changes anything: some lean, turn or roll, or it keeps turning."""
     return bool(tilt[0] or tilt[1] or tilt[2] or tilt[4])
@@ -569,7 +637,13 @@ def with_item(base: VideoEffects, item: VideoEffects) -> VideoEffects:
     """A source's effects with an item's own on top (Pixelate, Blackout, Barrel roll on that item only)."""
     import dataclasses
 
+    if item.blur:  # a Blur look on the item: over the whole picture, whatever the source's own Mist does
+        base = dataclasses.replace(base, blur=max(base.blur, item.blur), blur_kind=item.blur_kind,
+                                   blur_area=item.blur_area)
     return dataclasses.replace(base, pixelate=item.pixelate or base.pixelate,
+                               flash=item.flash if item.flash[2] else base.flash,
+                               shake=item.shake if item.shake[1] else base.shake,
+                               tint=tuple(a * b for a, b in zip(base.tint, item.tint, strict=True)),
                                blackout=max(item.blackout, base.blackout),
                                spin=item.spin if item.spin[0] else base.spin,
                                move=item.move if item.move[4] else base.move,
@@ -636,10 +710,14 @@ def _video_effects(filters) -> VideoEffects:
     fx = VideoEffects()
     hung = ""  # the Hang plugin: "sideways", "upside_down" or "both"
     halos: dict[str, Halo] = {}
+    looks = []
     for flt in filters:
         if not flt.enabled:
             if flt.kind == "hang":
                 _hand_hung.pop(id(flt), None)  # switched off: switched on again, its time starts again
+            continue
+        if flt.kind in LOOK_KINDS:  # on top of the streamer's own Tone and Mist, wherever they are in the list
+            looks.append(flt)
             continue
         s = settings_for(flt.kind, flt.settings)
         if flt.kind == "color_correction":
@@ -757,6 +835,8 @@ def _video_effects(filters) -> VideoEffects:
         else:
             continue
         fx.active = True
+    for flt in looks:
+        fx.active = _look(fx, flt.kind, flt.settings) or fx.active
     fx.halos = tuple(halos[k] for k in ("shadow", "glow", "stroke") if k in halos)
     if hung in HANG_WAYS:
         fx.tilt = _hung(fx.tilt, hung)

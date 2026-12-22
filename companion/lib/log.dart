@@ -3,7 +3,7 @@
 // companion.1.log), so it never grows past about 1 MB.
 //
 // Pull it over USB: on Android it is in /sdcard/Android/data/com.slothbloom.sprigcast_companion/files/logs (adb pull),
-// on iPhone in the app's Documents/logs. With "Send Logs to My PC" on (off until the streamer turns it on), new lines
+// on iPhone in the app's Documents/logs. With "Save Logs On My PC Too" on (off until the streamer turns it on), new lines
 // go to SprigCast every 30 s while connected, where they join the PC's own logs and reports. "Send Logs Now" sends the
 // last lines once, plus the iPhone screen share's own log.
 import 'dart:async';
