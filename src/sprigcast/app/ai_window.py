@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.card import FIELD_STYLE, CardDialog, combo, section
+from sprigcast.app.card import CardDialog, combo, section
 from sprigcast.app.chat_bot_window import (
     NOTE_CSS,
     QUIET,
@@ -49,7 +49,7 @@ from sprigcast.app.chat_bot_window import (
 )
 from sprigcast.app.leaf_pops import _number, field_label
 from sprigcast.app.media_dialog import Choice
-from sprigcast.app.rewards_window import _Runner, _switch_row
+from sprigcast.app.rewards_window import TEXT_BOX, _Runner, _switch_row
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -201,15 +201,16 @@ class AIWindow(CardDialog):
         box.addStretch(1)
         row.addWidget(frame, 1)
 
-        frame, box = section(tt("How It Answers"), 10)
+        frame, box = section(tt("How It Answers"), 8)
         self.ai_on = _switch_row(box, "AI Replies", "Answers lines that talk to your bot, like "
                                  "\"@yourbot what game is this?\"")
         self.ai_on.toggled.connect(self._changed)
         self.state_words = _words_label()
         box.addWidget(self.state_words)
         self.persona = QPlainTextEdit()
-        self.persona.setStyleSheet(FIELD_STYLE)
-        self.persona.setFixedHeight(76)
+        self.persona.setStyleSheet(TEXT_BOX + theme.SCROLL_BARS)
+        self.persona.setFixedHeight(96)  # the four lines it starts with, none cut
+        self.persona.setTabChangesFocus(True)
         self.persona.setToolTip(tr("{bot} is the bot's name, {channel} yours. Keep it short and ask for one "
                                    "sentence."))
         self.persona.textChanged.connect(self._changed)
@@ -382,7 +383,7 @@ class AIWindow(CardDialog):
         pick.setSpacing(10)
         self.minutes = Choice(SUMMARY_MINUTES, 30, pill=True, stretch=False)
         pick.addWidget(self.minutes)
-        self.sum_up = _pill("Sum Up Chat", theme.APPLY_COLORS)
+        self.sum_up = _pill("Sum Up Chat", theme.APPLY_COLORS, small=True)
         self.sum_up.clicked.connect(self._sum_up)
         pick.addWidget(self.sum_up)
         pick.addStretch(1)
@@ -402,7 +403,7 @@ class AIWindow(CardDialog):
         box.addWidget(self.summary_count)
         self.auto_on = _switch_row(box, "Automatic Summary", "Sums up chat every so often while AI Replies is on. "
                                    "Only you see it, here.")
-        self.auto_minutes = combo(17)
+        self.auto_minutes = combo(14)
         for value in _ai().AUTO_MINUTES:
             self.auto_minutes.addItem(tr("Every {minutes} minutes", minutes=value), value)
         self.auto_minutes.currentIndexChanged.connect(self._changed)
