@@ -66,6 +66,7 @@ enum LiveCardChannel {
 @available(iOS 16.2, *)
 private enum LiveCard {
   private static var last: Task<Void, Never>?  // one after another, or an older state could land last
+  private static var going: Set<String> = []  // cards being taken down: they still read as active for a moment
 
   static func show(_ args: [String: Any], _ result: FlutterResult) {
     func word(_ key: String) -> String { args[key] as? String ?? "" }
@@ -75,15 +76,18 @@ private enum LiveCard {
       standByWord: word("standByWord"))
     let staleAfter = (args["staleAfter"] as? NSNumber)?.doubleValue ?? 90
     let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(max(15, staleAfter)))
-    if let card = Activity<LiveCardAttributes>.activities.first(where: {
-      $0.activityState == .active || $0.activityState == .stale
-    }) {
-      then { await card.update(content) }
+    let started = (args["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+    let up = Activity<LiveCardAttributes>.activities.first {
+      ($0.activityState == .active || $0.activityState == .stale) && !going.contains($0.id)
+    }
+    // a card can't change its start time: one from an earlier stream (the app was closed meanwhile) is replaced
+    if let up, abs(up.attributes.startedAt.timeIntervalSince(started ?? up.attributes.startedAt)) < 60 {
+      then { await up.update(content) }
       return result(true)
     }
-    let started = (args["startedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
+    end()
     do {
-      _ = try Activity.request(attributes: LiveCardAttributes(startedAt: started), content: content, pushType: nil)
+      _ = try Activity.request(attributes: LiveCardAttributes(startedAt: started ?? Date()), content: content, pushType: nil)
       PhoneLog.write("live card on the lock screen")
       result(true)
     } catch {
@@ -93,9 +97,9 @@ private enum LiveCard {
   }
 
   static func end() {
-    then {
-      for card in Activity<LiveCardAttributes>.activities { await card.end(nil, dismissalPolicy: .immediate) }
-    }
+    let cards = Activity<LiveCardAttributes>.activities
+    going.formUnion(cards.map(\.id))
+    then { for card in cards { await card.end(nil, dismissalPolicy: .immediate) } }
   }
 
   private static func then(_ work: @escaping () async -> Void) {
