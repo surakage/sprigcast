@@ -417,7 +417,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
     w = MainWindow(col, tmp_path / "scenes.json")
     opened = []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
-    monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
+    monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
     try:
         w._set_mode("live")
         side = w.live_side
@@ -450,7 +450,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         # but switched off; saved with its server and key, it stays on.
         answers = iter([False, True, True])
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: next(answers))
-        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
+        monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
         monkeypatch.setattr(w, "_has_key", lambda ref: False)
         w._edit_destination("new:facebook")
         assert len(col.outputs) == 4 and "facebook" not in [o.service for o in col.outputs]
@@ -468,7 +468,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         monkeypatch.setattr(w, "_new_destination", real_new)
         monkeypatch.setattr(w, "_has_key", real_has_key)
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
-        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
+        monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
         w._live_destinations()
         # The menu: the five everyday places A-Z (Dew's sweep 50), Custom RTMP, then Show all… with every other
         # place behind it.
