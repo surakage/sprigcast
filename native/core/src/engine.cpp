@@ -74,16 +74,7 @@ int64_t qpf() {
     return f;
 }
 
-// The device is gone or broken: the frame stops here and the engine rebuilds.
-struct Gone : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
-
-struct Pic {
-    std::vector<uint8_t> data;
-    sc_upload how{};
-    bool keep = false;
-};
+#include "engine_parts.h"
 
 // A capture Python asked for (sc_engine_source_capture): a new serial each time it starts over.
 struct CaptureWant {
@@ -116,24 +107,6 @@ struct CaptureRun {
 
 bool same_ask(const sc::CaptureAsk &a, const sc::CaptureAsk &b) {
     return a.window == b.window && a.monitor == b.monitor && a.flags == b.flags && a.interval_ms == b.interval_ms;
-}
-
-struct DrawList {  // sc_engine_source_draws: count < 0 drops it
-    int width = 0, height = 0, count = -1;
-    std::vector<sc_item> items;
-    bool moving = false;      // sc_engine_source_marquee: the frame thread slides part of it (marquee.h)
-    sc::Marquee marquee;
-    double shift_drawn = std::nan("");  // how far it had slid when last drawn (not a number before that)
-};
-
-// A list as it is drawn at `clock` (Python's perf_counter() seconds): a marquee's moving part slid there.
-int draw_list_now(sc_device *dev, uint64_t id, DrawList &d, double clock) {
-    if (!d.moving || d.count < 0) return sc_source_draws(dev, id, d.width, d.height, d.items.data(), d.count);
-    const double shift = sc::marquee_shift(d.marquee, clock);
-    std::vector<sc_item> drawn;
-    sc::marquee_items(d.items, d.marquee, shift, drawn);
-    d.shift_drawn = shift;
-    return sc_source_draws(dev, id, d.width, d.height, drawn.data(), static_cast<int>(drawn.size()));
 }
 
 // A browser page's pictures in the browser helper's shared memory (sc_engine_source_shared; the writer is
@@ -228,36 +201,9 @@ struct SharedPictures {
     }
 };
 
-struct LookData {
-    std::vector<float> table;
-    int n = 0;
-};
-
-struct MaskData {
-    std::vector<uint8_t> rgba;
-    int width = 0, height = 0;
-    bool luma = false;
-};
-
 // An item's own shader (sc_engine_shader_set), compiled: no code = forget it.
 struct ShaderData {
     std::vector<uint8_t> code;
-};
-
-struct SnapData {
-    std::vector<sc_scene> scenes;
-    std::vector<sc_item> items;
-    std::vector<sc_effects> effects;
-};
-
-struct CanvasCfg {
-    int width = 0, height = 0;
-    uint64_t scene = 0;
-};
-
-struct HoldWant {  // shared: a still copy of a source's or a sprig's picture, for one frozen item
-    uint64_t source = 0, scene = 0;
-    uint64_t serial = 0;
 };
 
 struct PreviewCfg {
@@ -268,30 +214,6 @@ struct PreviewCfg {
     float background[4] = {0, 0, 0, 1};
 };
 
-struct TransitionCfg {  // shared: the transition Python started last on a canvas
-    uint64_t from = 0;
-    sc_transition how{};
-    std::shared_ptr<const sc::MovePlan> move;  // a Move's pieces (how.mode SC_TRANSITION_MOVE)
-    uint64_t serial = 0;
-};
-
-struct RunningTransition {  // the frame thread's
-    uint64_t from = 0;
-    sc_transition how{};
-    std::shared_ptr<const sc::MovePlan> move;
-    double start = 0;
-    uint64_t serial = 0;
-    bool on = false;
-};
-
-struct Watch {  // shared: what Python asked for and the newest picture
-    int width = 0, height = 0, max_fps = 0;
-    std::vector<uint8_t> latest;
-    int latest_w = 0, latest_h = 0;
-    double drawn = 0;
-    uint64_t seq = 0;
-};
-
 struct Reader {  // the frame thread's: a small picture and three copies on their way back
     sc::Target target;
     ComPtr<ID3D11Texture2D> staging[3];
@@ -300,12 +222,6 @@ struct Reader {  // the frame thread's: a small picture and three copies on thei
     double drawn[3] = {0, 0, 0};
     int next = 0;
     int64_t last = 0;
-};
-
-struct OutFrame {
-    std::vector<uint8_t> data;
-    double drawn = 0;
-    std::vector<float> moved;  // where it changed since the output's last frame (sc::writer_regions; empty: no hint)
 };
 
 struct SharedFrame {  // a frame kept on the card: one of its pool's textures, with a reference held
@@ -407,27 +323,6 @@ void clear_shared(Output &o) {
     o.shared.clear();
     std::fill(std::begin(o.busy), std::end(o.busy), false);
     o.pool = 0;
-}
-
-// Hands a finished frame to a linked writer, numbered as Python's recorder numbers its frames (output/recorder.py
-// _assign_pts): a draw a little late still gets the next number, a spare draw (a 60 fps canvas, a 30 fps file) is
-// skipped, a draw really late leaves a gap, and a gap up to `fill` seconds is filled with this picture. Returns
-// whether the frame should also be queued for Python (keep). Never throws: a link that fails just ends.
-// The frame numbers a draw at `drawn` fills (first .. pts), or false for a spare draw. `use` must be held.
-bool frame_numbers(double start, int fps_num, int fps_den, int64_t last, double fill, double drawn, int64_t &first,
-                   int64_t &pts) {
-    const double fps = static_cast<double>(fps_num) / fps_den;
-    const double x = (drawn - start) * fps;
-    const int64_t expected = last + 1;
-    if (x < static_cast<double>(expected) - 0.4) return false;
-    if (last < 0) {
-        pts = std::max<int64_t>(0, static_cast<int64_t>(std::floor(x + 0.3)));
-    } else {
-        pts = x < static_cast<double>(expected) + 0.9 ? expected : std::llround(x);
-    }
-    first = pts;
-    if (last >= 0 && pts - last > 1 && static_cast<double>(pts - last - 1) <= fill * fps) first = last + 1;
-    return true;
 }
 
 bool link_number(const Link &l, double drawn, int64_t &first, int64_t &pts) {
@@ -678,17 +573,6 @@ int render_move_on(sc_canvas *c, uint64_t from, uint64_t to, const sc::MovePlan 
     });
 }
 
-sc_snapshot view_of(const SnapData &s) {
-    sc_snapshot v{};
-    v.scenes = s.scenes.data();
-    v.scene_count = static_cast<int>(s.scenes.size());
-    v.items = s.items.data();
-    v.item_count = static_cast<int>(s.items.size());
-    v.effects = s.effects.data();
-    v.effects_count = static_cast<int>(s.effects.size());
-    return v;
-}
-
 // An engine call's answer, from the frame thread: a bad value was already logged and the frame goes on; a
 // faulted or lost device ends the frame and the engine rebuilds.
 double qpc_ms(int64_t ticks) { return static_cast<double>(ticks) * 1000.0 / static_cast<double>(qpf()); }
@@ -771,39 +655,7 @@ void drop_gpu(sc_engine &e) {
     }
 }
 
-void give_up(sc_engine &e, const std::string &why) {
-    drop_gpu(e);
-    e.kept_sources.clear();
-    e.kept_draws.clear();
-    e.kept_looks.clear();
-    e.kept_masks.clear();
-    e.kept_shaders.clear();
-    e.kept_snapshot.reset();
-    e.dead.store(true);
-    {
-        std::lock_guard<std::mutex> lock(e.state);
-        e.stats.faulted = 1;
-        e.uploads.clear();
-        e.spare.clear();
-        e.looks.clear();
-        e.masks.clear();
-        e.shaders.clear();
-    }
-    log_line(SC_LOG_ERROR, "engine: " + why + "; the engine has stopped (SprigCast's own engine takes over)");
-    e.changed.notify_all();
-}
-
-// After a fault or a lost card: let go of the device. The next frame builds a new one.
-void teardown(sc_engine &e, const std::string &why) {
-    log_line(SC_LOG_ERROR, "engine: " + why + "; rebuilding the device");
-    drop_gpu(e);
-    e.lost = true;
-    const int64_t now = qpc();
-    e.rebuild_times.push_back(now);
-    while (!e.rebuild_times.empty() && now - e.rebuild_times.front() > 60 * qpf()) e.rebuild_times.pop_front();
-    if (static_cast<int>(e.rebuild_times.size()) > REBUILDS_PER_MINUTE)
-        give_up(e, "more than " + std::to_string(REBUILDS_PER_MINUTE) + " rebuilds in a minute");
-}
+#include "engine_health.h"
 
 // Makes the device (again). After a loss, gives it back everything the engine kept.
 bool build(sc_engine &e) {
@@ -891,12 +743,6 @@ HRESULT make_chain(sc_device &dev, HWND hwnd, ComPtr<IDXGISwapChain1> &out) {
 
 bool is_lost(HRESULT hr) {
     return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG;
-}
-
-// Whether a preview limited to max_fps pictures a second, last given one at `last`, takes one now. The one rule
-// for read_back, show_preview and canvas_taken, so a canvas is drawn on exactly the frames its picture is taken.
-bool picture_due(int max_fps, int64_t last, int64_t now) {
-    return !(max_fps > 0 && last && (now - last) < qpf() * 9 / (10 * max_fps));
 }
 
 // One preview window: fit the canvas inside it and show it, never waiting on the window.
@@ -2216,17 +2062,6 @@ bool idle(sc_engine &e) {
            !e.snapshot_new && !e.fault && e.detach_done == e.detach_asked && e.capture_wants.empty();
 }
 
-// Frame n's time from the start, in performance-counter ticks, without overflowing for months.
-int64_t frame_due(int64_t start, int64_t n, int num, int den) {
-    const int64_t f = qpf();
-    return start + (n / num) * den * f + ((n % num) * den * f) / num;
-}
-
-int64_t frame_at(int64_t start, int64_t now, int num, int den) {
-    const int64_t span = static_cast<int64_t>(den) * qpf(), elapsed = now - start;
-    return (elapsed / span) * num + ((elapsed % span) * num) / span;
-}
-
 DWORD WINAPI frame_main(void *arg) {
     sc_engine &e = *static_cast<sc_engine *>(arg);
     try {
@@ -2355,13 +2190,6 @@ DWORD WINAPI watchdog_main(void *arg) {
     return 0;
 }
 
-template <typename F>
-int engine_call(sc_engine *e, const char *name, F &&body) {
-    if (!e) return fail(SC_ERR_ARGUMENT, std::string(name) + ": no engine");
-    if (e->dead.load()) return fail(SC_ERR_FAULTED, std::string(name) + ": the engine stopped after repeated faults");
-    return guarded(name, body);
-}
-
 void wake(sc_engine *e) { SetEvent(e->wake); }
 
 }  // namespace
@@ -2438,46 +2266,7 @@ SC_API void sc_engine_destroy(sc_engine *engine) {
     }
 }
 
-SC_API int sc_engine_set_rate(sc_engine *engine, int fps_num, int fps_den) {
-    return engine_call(engine, "sc_engine_set_rate", [&]() -> int {
-        if (fps_num < 1 || fps_den < 1 || fps_num > 240 * fps_den || fps_num < fps_den)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_set_rate: 1 to 240 frames a second");
-        {
-            std::lock_guard<std::mutex> lock(engine->state);
-            engine->rate_num = fps_num;
-            engine->rate_den = fps_den;
-            engine->rate_changed = true;
-        }
-        wake(engine);
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_canvas_set(sc_engine *engine, int index, int width, int height) {
-    return engine_call(engine, "sc_engine_canvas_set", [&]() -> int {
-        if (index < 0 || index >= SC_ENGINE_CANVASES) return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_set: no such slot");
-        const bool off = width == 0 && height == 0;
-        if (!off && (width < 1 || height < 1 || width > 16384 || height > 16384))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_set: size must be 1 to 16384 each way");
-        {
-            std::lock_guard<std::mutex> lock(engine->state);
-            engine->canvases[index].width = width;
-            engine->canvases[index].height = height;
-            if (off) engine->canvases[index].scene = 0;
-        }
-        wake(engine);
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_canvas_show(sc_engine *engine, int index, uint64_t scene) {
-    return engine_call(engine, "sc_engine_canvas_show", [&]() -> int {
-        if (index < 0 || index >= SC_ENGINE_CANVASES) return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_show: no such slot");
-        std::lock_guard<std::mutex> lock(engine->state);
-        engine->canvases[index].scene = scene;
-        return SC_OK;
-    });
-}
+#include "engine_calls.h"
 
 SC_API int sc_engine_source_upload(sc_engine *engine, uint64_t id, const uint8_t *data, const sc_upload *how,
                                    int flags) {
@@ -2529,17 +2318,6 @@ SC_API int sc_engine_source_forget(sc_engine *engine, uint64_t id) {
     });
 }
 
-SC_API int sc_engine_source_hold(sc_engine *engine, uint64_t id, uint64_t source, uint64_t scene) {
-    return engine_call(engine, "sc_engine_source_hold", [&]() -> int {
-        if (!id || (source != 0) == (scene != 0) || id == source)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_source_hold: no id, or not exactly one of a source and a scene");
-        std::lock_guard<std::mutex> lock(engine->state);
-        engine->holds[id] = HoldWant{source, scene, ++engine->hold_serial};
-        engine->forgets.erase(id);
-        return SC_OK;
-    });
-}
-
 SC_API int sc_engine_source_media(sc_engine *engine, uint64_t id, sc_media *media) {
     return engine_call(engine, "sc_engine_source_media", [&]() -> int {
         if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_media: no id");
@@ -2557,16 +2335,6 @@ SC_API int sc_engine_source_media(sc_engine *engine, uint64_t id, sc_media *medi
     });
 }
 
-SC_API int sc_engine_source_media_size(sc_engine *engine, uint64_t id, int width, int height) {
-    return engine_call(engine, "sc_engine_source_media_size", [&]() -> int {
-        if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_media_size: no id");
-        std::lock_guard<std::mutex> lock(engine->state);
-        if (width > 0 && height > 0) engine->media_sizes[id] = {width, height};
-        else engine->media_sizes.erase(id);
-        return SC_OK;
-    });
-}
-
 SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
                                   int count) {
     return engine_call(engine, "sc_engine_source_draws", [&]() -> int {
@@ -2578,40 +2346,6 @@ SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int
         d.height = height;
         d.count = width > 0 && height > 0 ? count : -1;
         if (d.count > 0) d.items.assign(items, items + count);
-        std::lock_guard<std::mutex> lock(engine->state);
-        engine->uploads.erase(id);  // the list is newer than a picture sent before it
-        engine->forgets.erase(id);
-        engine->draws[id] = std::move(d);
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_source_marquee(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,
-                                    const float *widths, int count, int moving_from, float px_per_s, float clip_x0,
-                                    float clip_x1, float period, double t0) {
-    return engine_call(engine, "sc_engine_source_marquee", [&]() -> int {
-        if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_marquee: no id");
-        if (count > 4096 || (count > 0 && (!items || !widths)) || width > 8192 || height > 8192)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_source_marquee: too big, or no items");
-        if (moving_from < 0 || moving_from > std::max(0, count) || !std::isfinite(px_per_s) ||
-            !std::isfinite(clip_x0) || !std::isfinite(clip_x1) || !std::isfinite(period) || period < 0.0f ||
-            !std::isfinite(t0))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_source_marquee: bad slide");
-        DrawList d;
-        d.width = width;
-        d.height = height;
-        d.count = width > 0 && height > 0 ? count : -1;
-        if (d.count > 0) {
-            d.items.assign(items, items + count);
-            d.moving = true;
-            d.marquee.moving_from = moving_from;
-            d.marquee.px_per_s = px_per_s;
-            d.marquee.clip_x0 = clip_x0;
-            d.marquee.clip_x1 = clip_x1;
-            d.marquee.period = period;
-            d.marquee.t0 = t0;
-            d.marquee.widths.assign(widths, widths + count);
-        }
         std::lock_guard<std::mutex> lock(engine->state);
         engine->uploads.erase(id);  // the list is newer than a picture sent before it
         engine->forgets.erase(id);
@@ -2812,33 +2546,6 @@ SC_API int sc_engine_capture_read(sc_engine *engine, uint64_t id, uint8_t *bgra,
     });
 }
 
-SC_API int sc_engine_look_set(sc_engine *engine, uint64_t id, const float *table, int n) {
-    return engine_call(engine, "sc_engine_look_set", [&]() -> int {
-        if (!table || !id || n < 2 || n > 256) return fail(SC_ERR_ARGUMENT, "sc_engine_look_set: bad look");
-        LookData look;
-        look.n = n;
-        look.table.assign(table, table + static_cast<size_t>(n) * n * n * 3);
-        std::lock_guard<std::mutex> lock(engine->state);
-        engine->looks[id] = std::move(look);
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_mask_set(sc_engine *engine, uint64_t id, const uint8_t *rgba, int width, int height, int luma) {
-    return engine_call(engine, "sc_engine_mask_set", [&]() -> int {
-        if (!rgba || !id || width < 1 || height < 1 || width > 4096 || height > 4096)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_mask_set: bad picture");
-        MaskData m;
-        m.width = width;
-        m.height = height;
-        m.luma = luma != 0;
-        m.rgba.assign(rgba, rgba + static_cast<size_t>(width) * height * 4);
-        std::lock_guard<std::mutex> lock(engine->state);
-        engine->masks[id] = std::move(m);
-        return SC_OK;
-    });
-}
-
 SC_API int sc_engine_shader_set(sc_engine *engine, uint64_t id, const char *hlsl, int size) {
     return engine_call(engine, "sc_engine_shader_set", [&]() -> int {
         if (!id || size > (1 << 20) || (size > 0 && !hlsl))
@@ -2853,28 +2560,6 @@ SC_API int sc_engine_shader_set(sc_engine *engine, uint64_t id, const char *hlsl
         }
         std::lock_guard<std::mutex> lock(engine->state);
         engine->shaders[id] = std::move(made);
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_snapshot_set(sc_engine *engine, const sc_snapshot *snapshot) {
-    return engine_call(engine, "sc_engine_snapshot_set", [&]() -> int {
-        if (!snapshot || snapshot->scene_count < 0 || snapshot->item_count < 0 || snapshot->effects_count < 0 ||
-            (snapshot->scene_count && !snapshot->scenes) || (snapshot->item_count && !snapshot->items) ||
-            (snapshot->effects_count && !snapshot->effects))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_snapshot_set: bad snapshot");
-        auto snap = std::make_shared<SnapData>();
-        snap->scenes.assign(snapshot->scenes, snapshot->scenes + snapshot->scene_count);
-        snap->items.assign(snapshot->items, snapshot->items + snapshot->item_count);
-        snap->effects.assign(snapshot->effects, snapshot->effects + snapshot->effects_count);
-        for (const sc_scene &scene : snap->scenes) {
-            if (scene.first_item < 0 || scene.item_count < 0 ||
-                static_cast<int64_t>(scene.first_item) + scene.item_count > snapshot->item_count)
-                return fail(SC_ERR_ARGUMENT, "sc_engine_snapshot_set: a scene's items are outside the item list");
-        }
-        std::lock_guard<std::mutex> lock(engine->state);
-        engine->snapshot = std::move(snap);
-        engine->snapshot_new = true;
         return SC_OK;
     });
 }
@@ -2925,61 +2610,6 @@ SC_API int sc_engine_preview_detach(sc_engine *engine, int id) {
     });
 }
 
-SC_API int sc_engine_stats_get(sc_engine *engine, sc_engine_stats *out) {
-    return guarded("sc_engine_stats_get", [&]() -> int {
-        if (!engine || !out) return fail(SC_ERR_ARGUMENT, "sc_engine_stats_get: no engine or output");
-        std::lock_guard<std::mutex> lock(engine->state);
-        *out = engine->stats;
-        out->time = static_cast<double>(qpc() - engine->born) / static_cast<double>(qpf());
-        out->hung = engine->hung.load() ? 1 : 0;
-        out->faulted = engine->dead.load() ? 1 : 0;
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_costs_take(sc_engine *engine, uint64_t *ids, float *ms, int max, int *count) {
-    return guarded("sc_engine_costs_take", [&]() -> int {
-        if (!engine || !count || max < 0 || (max > 0 && (!ids || !ms)))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_costs_take: no engine or room");
-        std::vector<std::pair<uint64_t, int64_t>> all;
-        {
-            std::lock_guard<std::mutex> lock(engine->state);
-            all.assign(engine->costs.begin(), engine->costs.end());
-            engine->costs.clear();
-        }
-        std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
-        const int n = std::min(max, static_cast<int>(all.size()));
-        for (int i = 0; i < n; ++i) {
-            ids[i] = all[static_cast<size_t>(i)].first;
-            ms[i] = static_cast<float>(1000.0 * static_cast<double>(all[static_cast<size_t>(i)].second) /
-                                       static_cast<double>(qpf()));
-        }
-        *count = n;
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_redraws_take(sc_engine *engine, uint64_t *ids, uint32_t *counts, int max, int *count) {
-    return guarded("sc_engine_redraws_take", [&]() -> int {
-        if (!engine || !count || max < 0 || (max > 0 && (!ids || !counts)))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_redraws_take: no engine or room");
-        std::vector<std::pair<uint64_t, uint32_t>> all;
-        {
-            std::lock_guard<std::mutex> lock(engine->state);
-            all.assign(engine->redrawn_by.begin(), engine->redrawn_by.end());
-            engine->redrawn_by.clear();
-        }
-        std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
-        const int n = std::min(max, static_cast<int>(all.size()));
-        for (int i = 0; i < n; ++i) {
-            ids[i] = all[static_cast<size_t>(i)].first;
-            counts[i] = all[static_cast<size_t>(i)].second;
-        }
-        *count = n;
-        return SC_OK;
-    });
-}
-
 SC_API int sc_engine_canvas_read(sc_engine *engine, int index, uint8_t *out, int width, int height) {
     return engine_call(engine, "sc_engine_canvas_read", [&]() -> int {
         if (!out || index < 0 || index >= SC_ENGINE_CANVASES)
@@ -3004,82 +2634,6 @@ SC_API int sc_engine_canvas_read(sc_engine *engine, int index, uint8_t *out, int
         if (!canvas || canvas->width != width || canvas->height != height)
             return fail(SC_ERR_TIMEOUT, "sc_engine_canvas_read: the canvas isn't drawn yet");
         return sc_canvas_read_bgra(canvas, out, width * 4);
-    });
-}
-
-SC_API int sc_engine_canvas_transition(sc_engine *engine, int index, uint64_t from, const sc_transition *how) {
-    return engine_call(engine, "sc_engine_canvas_transition", [&]() -> int {
-        if (index < 0 || index >= SC_ENGINE_CANVASES)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_transition: no such slot");
-        const bool stop = from == 0 || !how;
-        const bool known = (how && how->mode >= SC_TRANSITION_FADE && how->mode <= SC_TRANSITION_BLOOM) ||
-                           (how && how->mode == SC_TRANSITION_STINGER);
-        if (!stop && (!known || !(how->seconds > 0)))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_transition: unknown kind or no length");
-        std::lock_guard<std::mutex> lock(engine->state);
-        TransitionCfg &t = engine->transitions[index];
-        t.from = stop ? 0 : from;
-        t.how = stop ? sc_transition{} : *how;
-        t.move.reset();
-        ++t.serial;
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_canvas_move(sc_engine *engine, int index, uint64_t from, float seconds, const sc_move *move) {
-    return engine_call(engine, "sc_engine_canvas_move", [&]() -> int {
-        if (index < 0 || index >= SC_ENGINE_CANVASES || !from || !move || !(seconds > 0))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_move: no such slot, no scene or move, or no length");
-        auto plan = std::make_shared<sc::MovePlan>();
-        const char *why = nullptr;
-        if (!sc::move_plan(*move, *plan, why))
-            return fail(SC_ERR_ARGUMENT, std::string("sc_engine_canvas_move: ") + why);
-        std::lock_guard<std::mutex> lock(engine->state);
-        TransitionCfg &t = engine->transitions[index];
-        t.from = from;
-        t.how = sc_transition{};
-        t.how.mode = SC_TRANSITION_MOVE;
-        t.how.seconds = seconds;
-        t.move = std::move(plan);
-        ++t.serial;
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_canvas_watch(sc_engine *engine, int index, int width, int height, int max_fps) {
-    return engine_call(engine, "sc_engine_canvas_watch", [&]() -> int {
-        if (index < 0 || index >= SC_ENGINE_CANVASES || max_fps < 0)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_watch: bad slot or rate");
-        const bool off = width == 0 && height == 0;
-        if (!off && (width < 1 || height < 1 || width > 16384 || height > 16384))
-            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_watch: size must be 1 to 16384 each way");
-        std::lock_guard<std::mutex> lock(engine->state);
-        Watch &w = engine->watches[index];
-        w.width = width;
-        w.height = height;
-        w.max_fps = max_fps;
-        if (off) {
-            w.latest = std::vector<uint8_t>();
-            w.latest_w = w.latest_h = 0;
-        }
-        return SC_OK;
-    });
-}
-
-SC_API int sc_engine_canvas_take(sc_engine *engine, int index, uint8_t *out, int width, int height, uint64_t *seq,
-                                 int *fresh, double *drawn) {
-    return engine_call(engine, "sc_engine_canvas_take", [&]() -> int {
-        if (!out || !seq || !fresh || index < 0 || index >= SC_ENGINE_CANVASES)
-            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_take: bad slot or output");
-        *fresh = 0;
-        std::lock_guard<std::mutex> lock(engine->state);
-        const Watch &w = engine->watches[index];
-        if (w.seq <= *seq || w.latest_w != width || w.latest_h != height || w.latest.empty()) return SC_OK;
-        std::memcpy(out, w.latest.data(), w.latest.size());
-        *seq = w.seq;
-        *fresh = 1;
-        if (drawn) *drawn = w.drawn;
-        return SC_OK;
     });
 }
 
@@ -3301,18 +2855,6 @@ SC_API int sc_engine_output_give_back(sc_engine *engine, int index, int slot, ui
 
 SC_API void sc_com_release(void *unknown) {
     if (unknown) static_cast<IUnknown *>(unknown)->Release();
-}
-
-SC_API int sc_engine_debug_fault(sc_engine *engine, int kind) {
-    return engine_call(engine, "sc_engine_debug_fault", [&]() -> int {
-        if (kind < 1 || kind > 4) return fail(SC_ERR_ARGUMENT, "sc_engine_debug_fault: kind 1 to 4");
-        {
-            std::lock_guard<std::mutex> lock(engine->state);
-            engine->fault = kind;
-        }
-        wake(engine);
-        return SC_OK;
-    });
 }
 
 }  // extern "C"
