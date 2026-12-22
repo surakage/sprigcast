@@ -482,12 +482,45 @@ def streams_here(codec: str) -> bool:
     return True
 
 
+def second_chip_codec() -> str | None:
+    """On a laptop with two graphics chips: the built-in one's encoder, for recordings and clips (user 2026-12-22:
+    "weaker jobs for integrated while the graphics card take on harder"). The card draws and makes the stream; what is
+    only written to disk is encoded on the other chip. None on any other PC, or when that chip can't: the card does
+    it all, as before. Only two makers' chips: with two AMD ones, AMF wouldn't say which it uses.
+    SPRIGCAST_ONE_CHIP_ENCODES=1 turns it off; an encoder picked in Settings is always kept."""
+    from sprigcast import sprigcore
+
+    if sprigcore.HYBRID is None or os.environ.get("SPRIGCAST_ONE_CHIP_ENCODES") or not is_hardware(pick_codec()):
+        return None
+
+    def maker(name: str) -> str | None:
+        return next((end for end, words in _MAKERS.items() if any(w in name.lower() for w in words)), None)
+
+    card, screen = (maker(name) for name in sprigcore.HYBRID)
+    if screen not in ("_qsv", "_amf") or screen == card or draws_only():
+        return None
+    global _second_said
+    codec = "h264" + screen
+    if not encoder_works(codec):
+        return None
+    if not _second_said:
+        _second_said = True
+        log.info("two graphics chips: recordings and clips are encoded on %s (%s), streams on %s", sprigcore.HYBRID[1],
+                 codec_short(codec), sprigcore.HYBRID[0])
+    return codec
+
+
+_second_said = False
+
+
 def resolve_codec(enc=None, streaming: bool = False) -> str:
     """The encoder a stream or recording uses: the one picked in Settings if it works here, else the best one."""
     wanted = getattr(enc, "encoder", "auto") or "auto"
     if wanted == "auto" or (streaming and not (is_h264(wanted) and streams_here(wanted))):
         picked = pick_codec()
-        return picked if not streaming or streams_here(picked) else "libx264"
+        if not streaming:
+            return second_chip_codec() or picked
+        return picked if streams_here(picked) else "libx264"
     if wanted in ENCODER_NAMES and encoder_works(wanted):
         return wanted
     log.info("%s isn't available here: using %s", wanted, codec_label(pick_codec()))
