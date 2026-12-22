@@ -1,5 +1,7 @@
 // Pairing: scan the QR code SprigCast shows (or type the PC's address and the 6-digit code). The code is used
 // once; the phone gets its own key, which Remove in SprigCast's Settings → Connections cuts off at once.
+import 'dart:math' show min;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,7 +64,10 @@ class _PairScreenState extends State<PairScreen> {
   }
 
   /// The one question on screen: how you stream, then either the PC's code or the phone's own three.
-  late _Ask ask = widget.problem == null ? _Ask.how : _Ask.pc;
+  late _Ask ask = widget.problem == null && !_pcOnly ? _Ask.how : _Ask.pc;
+
+  /// Pair Another PC: nothing to ask, straight to the code.
+  bool get _pcOnly => widget.onGuest == null && widget.onGoLive == null;
 
   @override
   void initState() {
@@ -90,7 +95,7 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: ask == _Ask.how,
+    canPop: ask == _Ask.how || (_pcOnly && ask == _Ask.pc),
     onPopInvokedWithResult: (popped, _) {
       if (!popped) _back();
     },
@@ -139,7 +144,7 @@ class _PairScreenState extends State<PairScreen> {
                 key: const Key('setupBack'),
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: Icon(Icons.arrow_back_rounded, color: Canopy.bright),
-                onPressed: _back,
+                onPressed: _pcOnly ? () => Navigator.maybePop(context) : _back,
               ),
               Expanded(
                 child: step == 0
@@ -179,7 +184,7 @@ class _PairScreenState extends State<PairScreen> {
     );
   }
 
-  Widget _title(BuildContext context, String title, String under, {Widget? top}) => Column(
+  Widget _title(BuildContext context, String title, String? under, {Widget? top}) => Column(
     children: [
       if (top != null) ...[top, SizedBox(height: small(context) ? 8 : 18)],
       Text(
@@ -187,12 +192,14 @@ class _PairScreenState extends State<PairScreen> {
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: small(context) ? 22 : 27, fontWeight: FontWeight.w800, color: Canopy.bright),
       ),
-      const SizedBox(height: 4),
-      Text(
-        under,
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Canopy.muted, fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.35),
-      ),
+      if (under != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          under,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Canopy.muted, fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.35),
+        ),
+      ],
     ],
   );
 
@@ -210,49 +217,86 @@ class _PairScreenState extends State<PairScreen> {
         ),
       ],
     );
+    final canScan = widget.camera && !kIsWeb;
+    void link({required bool type}) {
+      typing = type;
+      _to(_Ask.pc);
+    }
+
+    final scan = BigButton(
+      key: const Key('withPc'),
+      icon: Icons.qr_code_scanner_rounded,
+      label: t('Scan The Code'),
+      job: Canopy.save,
+      onTap: () => link(type: false),
+    );
+    final type = BigButton(
+      key: const Key('withPcType'),
+      icon: Icons.keyboard_rounded,
+      label: t('Type The Code'),
+      onTap: () => link(type: true),
+    );
+    // everything a new phone can start with, one tap each (user 2026-12-22: "scan qr code, or type code, or go live
+    // only option")
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       children: [
         _title(
           context,
-          top: Image.asset('assets/pip/idle.png', height: tight ? 96 : 210),
-          t('How Do You Stream?'),
-          t('You can change this any time.'),
+          top: Image.asset('assets/pip/hello.png', height: tight ? 72 : 170),
+          t("Let's Get Started"),
+          tight ? null : t('Pick one. You can change it any time.'),
         ),
-        _Together([
-          way(
-            const Key('withPc'),
-            Icons.desktop_windows_rounded,
-            Canopy.apply.edge,
-            t('With SprigCast On My PC'),
-            t('This phone becomes the remote and a camera'),
-            () => _to(_Ask.pc),
+        Group(
+          keep: true,
+          label: t('With SprigCast On My PC'),
+          child: ListCard(
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(12, tight ? 10 : 14, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      t('On your PC, open Tools > Phone Companion. It shows a code.'),
+                      style: TextStyle(color: Canopy.muted, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.3),
+                    ),
+                    SizedBox(height: tight ? 8 : 12),
+                    if (canScan) ...[scan, SizedBox(height: tight ? 6 : 10)],
+                    type,
+                  ],
+                ),
+              ),
+            ],
           ),
-          if (widget.onGoLive != null)
-            way(
-              const Key('goLiveOnPhone'),
-              Icons.sensors_rounded,
-              Canopy.save.edge,
-              bigScreen() ? t('From This Tablet Only') : t('From This Phone Only'),
-              t('Its camera or screen. No PC needed'),
-              // set up already: straight to its Go Live page
-              () => goSetup.picked.isEmpty ? _to(_Ask.places) : widget.onGoLive!(),
-            ),
-          if (widget.onGuest != null)
-            way(
-              const Key('joinAsGuest'),
-              Icons.group_add_rounded,
-              Canopy.camera,
-              t("Join A Friend's Stream"),
-              t('Your camera and mic in their stream'),
-              widget.onGuest!,
-            ),
-        ]),
-        Text(
-          t('No account needed.'),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
         ),
+        if (widget.onGoLive != null || widget.onGuest != null)
+          Group(
+            keep: true,
+            label: t('Without A PC'),
+            child: _Together([
+              if (widget.onGoLive != null)
+                way(
+                  const Key('goLiveOnPhone'),
+                  Icons.sensors_rounded,
+                  Canopy.save.edge,
+                  bigScreen() ? t('Go Live From This Tablet') : t('Go Live From This Phone'),
+                  t('Its camera or its screen'),
+                  // set up already: straight to its Go Live page
+                  () => goSetup.picked.isEmpty ? _to(_Ask.places) : widget.onGoLive!(),
+                ),
+              if (widget.onGuest != null)
+                way(
+                  const Key('joinAsGuest'),
+                  Icons.group_add_rounded,
+                  Canopy.camera,
+                  t("Join A Friend's Stream"),
+                  t('Your camera and mic in their stream'),
+                  widget.onGuest!,
+                ),
+            ]),
+          ),
       ],
     );
   }
@@ -261,7 +305,8 @@ class _PairScreenState extends State<PairScreen> {
     final showCamera = widget.camera && !kIsWeb && !typing;
     final message = note ?? widget.problem;
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: widget.camera && !kIsWeb
           ? BigButton(
               key: const Key('typeInstead'),
@@ -271,7 +316,7 @@ class _PairScreenState extends State<PairScreen> {
             )
           : null,
       children: [
-        _title(context, t('Connect To SprigCast'), t('On your PC, open Tools → Phone Companion. It shows a code.')),
+        _title(context, t('Connect To SprigCast'), t('On your PC, open Tools > Phone Companion. It shows a code.')),
         if (showCamera)
           ScanFrame(onDetect: _scanned)
         else
@@ -307,7 +352,8 @@ class _PairScreenState extends State<PairScreen> {
   Widget _places(BuildContext context) {
     final tight = small(context);
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: BigButton(
         key: const Key('setupNext'),
         label: t('Next'),
@@ -315,8 +361,12 @@ class _PairScreenState extends State<PairScreen> {
         onTap: goSetup.picked.isEmpty ? null : () => _to(_Ask.shows),
       ),
       children: [
-        Center(child: KitTile(Icons.sensors_rounded, Canopy.save.edge, size: tight ? 52 : 84)),
-        _title(context, t('Where Do You Stream?'), t('Pick up to three, plus one place of your own.')),
+        _title(
+          context,
+          top: KitTile(Icons.sensors_rounded, Canopy.save.edge, size: tight ? 52 : 84),
+          t('Where Do You Stream?'),
+          t('Pick up to three, plus one place of your own.'),
+        ),
         _Together([
           for (final p in [...goPlaces, ownPlace])
             Builder(
@@ -349,11 +399,16 @@ class _PairScreenState extends State<PairScreen> {
   Widget _shows(BuildContext context) {
     final tight = small(context);
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: BigButton(key: const Key('setupNext'), label: t('Next'), job: Canopy.save, onTap: () => _to(_Ask.ready)),
       children: [
-        Center(child: KitTile(Icons.videocam_rounded, Canopy.camera, size: tight ? 52 : 84)),
-        _title(context, t('What Do Viewers See?'), t('You can switch before each stream.')),
+        _title(
+          context,
+          top: KitTile(Icons.videocam_rounded, Canopy.camera, size: tight ? 52 : 84),
+          t('What Do Viewers See?'),
+          t('You can switch before each stream.'),
+        ),
         _Together([
           for (final (id, icon, title, text) in [
             ('camera', Icons.videocam_rounded, t('Camera'), t('You, front or back camera')),
@@ -380,7 +435,8 @@ class _PairScreenState extends State<PairScreen> {
     final up = netCheck.mbps;
     final q = goQuality(goSetup.quality);
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: BigButton(key: const Key('setupDone'), label: t('Done'), job: Canopy.save, onTap: widget.onGoLive),
       children: [
         _title(
@@ -483,7 +539,9 @@ class ScanFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final side = small(context) ? 190.0 : 290.0;
+    final screen = MediaQuery.sizeOf(context);
+    // seven tenths of the screen, with the words and the button still in sight
+    final side = small(context) ? 190.0 : min(min(screen.width, 560) * 0.7, screen.height * 0.4);
     return Center(
       child: Container(
         width: side,

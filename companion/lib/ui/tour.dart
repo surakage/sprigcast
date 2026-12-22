@@ -1,4 +1,4 @@
-// Pip's tour (user 2026-12-22): a hello and eight stops over the real app, one light on each part. Shown once after the
+// Pip's tour (user 2026-12-22): a hello and up to ten stops over the real app, one light on each part. Shown once after the
 // first pairing, and again from Me > Help And Logs. Nothing behind it can be pressed while it runs.
 import 'dart:async';
 import 'dart:math' show max;
@@ -7,18 +7,23 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
+import '../golive/phone_live.dart' show GoSetup;
 import '../i18n.dart';
 import 'kit.dart';
 import 'theme.dart';
 
 /// Whether the tour was shown on this phone (or the first-run cards it replaced).
 class FirstRunSeen {
-  const FirstRunSeen();
+  const FirstRunSeen() : _key = 'firstRunSeen';
+
+  /// The phone on its own, no PC linked: its own short tour (linking a PC later still brings the full one).
+  const FirstRunSeen.phone() : _key = 'firstRunSeenPhone';
+  final String _key;
   static const _s = FlutterSecureStorage();
 
   Future<bool> unseen() async {
     try {
-      return await _s.read(key: 'firstRunSeen') != 'yes';
+      return await _s.read(key: _key) != 'yes';
     } catch (_) {
       return false;
     }
@@ -26,7 +31,7 @@ class FirstRunSeen {
 
   Future<void> seen() async {
     try {
-      await _s.write(key: 'firstRunSeen', value: 'yes');
+      await _s.write(key: _key, value: 'yes');
     } catch (_) {}
   }
 }
@@ -34,9 +39,15 @@ class FirstRunSeen {
 /// Goes up by one each time someone asks for the tour (Home shows it).
 final tourWanted = ValueNotifier<int>(0);
 
+/// Pages that can show the tour now (Home, or a phone's own page with no PC linked).
+int tourHosts = 0;
+
 /// The parts of the app the tour points at.
 final tourKeys = <String, GlobalKey>{
-  for (final k in const ['preview', 'blooms', 'mutes', 'go', 'nav', 'chat', 'deck', 'share', 'me'])
+  for (final k in const [
+    'air', 'blooms', 'mutes', 'places', 'go', 'nav', 'chat', 'deck', 'share', 'mypc', 'streaming', //
+    'source', 'check', 'menu', 'change', // the phone on its own
+  ])
     k: GlobalKey(debugLabel: 'tour-$k'),
 };
 
@@ -48,44 +59,134 @@ class TourStop {
   final String at, pip, title, text;
 }
 
-List<TourStop> get tourStops => [
-  TourStop(0, 'blooms', 'hello', t('Your Blooms'), t('Tap one to switch what viewers see. Swipe for more.')),
-  TourStop(0, 'mutes', 'live', t('Mute In One Tap'), t('Hold a button to change its volume.')),
-  TourStop(
-    0,
-    'go',
-    'with-sloth',
-    t('Hold To Go Live'),
-    t('Pick your places first. Mute and Clip also wait on your lock screen.'),
-  ),
-  TourStop(
-    1,
-    'chat',
-    'hello',
-    t('Every Chat In One Place'),
-    t('Twitch, YouTube and Kick together. Tap All to pick where you reply.'),
-  ),
-  TourStop(4, 'deck', 'idle', t('Your Deck'), t('Buttons for blooms, sounds and clips. Hold one to change it.')),
-  TourStop(
-    2,
-    'share',
-    'live',
-    t('Share Your Camera'),
-    t('Send your camera or screen to your PC. Tap Goes To to pick the bloom.'),
-  ),
-  TourStop(
-    6,
-    'me',
-    'garden-check',
-    t('Settings Live In Me'),
-    t('Your places, cards and picture. Your PC is at the top.'),
-  ),
-  TourStop(6, 'nav', 'with-sloth', t('Need Me Again?'), t('Replay the tour any time from Me, then Help And Logs.')),
+/// The stops for how this phone is used: [phone] streams by itself (its Home has a source, places and a check instead of
+/// blooms and mutes); without [tabs] there's no PC linked, so only that Home and the menu are there.
+List<TourStop> tourStops({bool live = false, bool phone = false, bool tabs = true, bool bot = false}) => [
+  if (phone) ...[
+    TourStop(
+      0,
+      'source',
+      'hello',
+      t('Pick What Viewers See'),
+      GoSetup.bothAllowed ? t('Your camera, your screen, or both at once.') : t('Your camera or your screen.'),
+    ),
+    TourStop(
+      0,
+      'places',
+      'live',
+      t('Pick Your Places'),
+      t('Tap one to add it or turn it on. The last one is for a place of your own.'),
+    ),
+    TourStop(
+      0,
+      'check',
+      'garden-check',
+      t('A Quick Check'),
+      t('Your upload, battery and heat, so nothing surprises you while live.'),
+    ),
+    TourStop(
+      0,
+      'go',
+      'with-sloth',
+      t('Hold To Go Live'),
+      t('You set your title first. While live, Mute, Stand By and Privacy are one tap away.'),
+    ),
+  ] else ...[
+    TourStop(0, 'blooms', 'hello', t('Your Blooms'), t('Tap one to switch what viewers see. Swipe for more.')),
+    TourStop(0, 'mutes', 'live', t('Mute In One Tap'), t('Hold a button to change its volume.')),
+    if (live)
+      TourStop(
+        0,
+        'air',
+        'with-sloth',
+        t("You're Live"),
+        t('Tap the time for your title, your places and Hold To End Stream.'),
+      )
+    else ...[
+      TourStop(
+        0,
+        'places',
+        'idle',
+        t('Places And Title'),
+        t('Tap here for where you go live, your title and your category.'),
+      ),
+      TourStop(
+        0,
+        'go',
+        'with-sloth',
+        t('Hold To Go Live'),
+        t('Pick your places first. Mute and Clip also wait on your lock screen.'),
+      ),
+    ],
+  ],
+  if (tabs) ...[
+    TourStop(
+      1,
+      'chat',
+      'hello',
+      t('Every Chat In One Place'),
+      bot
+          ? t('Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.')
+          : t('Twitch, YouTube and Kick together. Tap All to pick where you reply.'),
+    ),
+    TourStop(4, 'deck', 'idle', t('Your Deck'), t('Buttons for blooms, sounds and clips. Hold one to change it.')),
+    TourStop(
+      2,
+      'share',
+      'live',
+      t('Share Your Camera'),
+      t('Send your camera or screen to your PC. Tap Goes To to pick the bloom.'),
+    ),
+    TourStop(
+      6,
+      'mypc',
+      'garden-check',
+      t('Away From Home?'),
+      t('My PC has Camera From Anywhere, so your camera reaches your stream from outside too.'),
+    ),
+    TourStop(
+      6,
+      'streaming',
+      'hello',
+      t('Make It Yours'),
+      t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
+    ),
+    TourStop(6, 'nav', 'with-sloth', t('Need Me Again?'), t('Replay the tour any time from Me, then Help And Logs.')),
+  ] else ...[
+    TourStop(
+      0,
+      'menu',
+      'hello',
+      t('Everything Else Is Here'),
+      t('Your own cards, picture quality, streaming with friends, and Help And Logs to replay this tour.'),
+    ),
+    TourStop(
+      0,
+      'change',
+      'idle',
+      t('Got A PC Too?'),
+      t('Tap Change to link SprigCast. This phone becomes its remote.'),
+    ),
+  ],
 ];
 
 /// The tour over the tabs: [onTab] opens each stop's tab.
 class Tour extends StatefulWidget {
-  const Tour({super.key, required this.onTab, required this.onDone});
+  const Tour({
+    super.key,
+    this.live = false,
+    this.phone = false,
+    this.tabs = true,
+    this.bot = false,
+    required this.onTab,
+    required this.onDone,
+  });
+
+  /// The PC is live as the tour starts: there's no Go Live button to point at then.
+  final bool live;
+
+  /// How this phone is used (see [tourStops]).
+  final bool phone, tabs, bot;
   final ValueChanged<int> onTab;
   final VoidCallback onDone;
 
@@ -97,6 +198,12 @@ class TourState extends State<Tour> {
   /// -1: the hello.
   int at = -1;
   Rect? _spot;
+  late final List<TourStop> _stops = tourStops(
+    live: widget.live,
+    phone: widget.phone,
+    tabs: widget.tabs,
+    bot: widget.bot,
+  );
 
   /// Tests: where the light is.
   @visibleForTesting
@@ -119,19 +226,19 @@ class TourState extends State<Tour> {
 
   void _go(int i) {
     Buzz.selectionClick();
-    if (i >= tourStops.length) return widget.onDone();
+    if (i >= _stops.length) return widget.onDone();
     setState(() {
       at = i;
       _spot = null;
     });
-    if (i >= 0) widget.onTab(tourStops[i].tab);
+    if (i >= 0) widget.onTab(_stops[i].tab);
     WidgetsBinding.instance.addPostFrameCallback((_) => _find());
   }
 
   /// Where the part is now, in this layer's points.
   void _find() {
     if (!mounted || at < 0) return;
-    final box = tourKeys[tourStops[at].at]?.currentContext?.findRenderObject();
+    final box = tourKeys[_stops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return setState(() => _spot = null);
     final r = MatrixUtils.transformRect(box.getTransformTo(mine), Offset.zero & box.size);
@@ -161,7 +268,7 @@ class TourState extends State<Tour> {
           ),
           if (at < 0)
             Center(
-              child: _Hello(onStart: () => _go(0), onSkip: widget.onDone),
+              child: _Hello(stops: _stops.length, onStart: () => _go(0), onSkip: widget.onDone),
             )
           else
             Positioned(
@@ -177,9 +284,9 @@ class TourState extends State<Tour> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 440),
                   child: _Bubble(
-                    stop: tourStops[at],
+                    stop: _stops[at],
                     at: at,
-                    count: tourStops.length,
+                    count: _stops.length,
                     onNext: () => _go(at + 1),
                     onSkip: widget.onDone,
                   ),
@@ -194,7 +301,7 @@ class TourState extends State<Tour> {
   /// The part may still be moving into place (a new tab, a turned phone): follow it.
   void _settle() {
     if (!mounted || at < 0) return;
-    final box = tourKeys[tourStops[at].at]?.currentContext?.findRenderObject();
+    final box = tourKeys[_stops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return;
     final r = MatrixUtils.transformRect(
@@ -240,7 +347,8 @@ BoxDecoration _card() => BoxDecoration(
 );
 
 class _Hello extends StatelessWidget {
-  const _Hello({required this.onStart, required this.onSkip});
+  const _Hello({required this.stops, required this.onStart, required this.onSkip});
+  final int stops;
   final VoidCallback onStart, onSkip;
 
   @override
@@ -263,7 +371,7 @@ class _Hello extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            t('Let me show you around. Eight quick stops, about a minute.'),
+            t('Let me show you around. {0} quick stops, about a minute.', [stops]),
             textAlign: TextAlign.center,
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, height: 1.35, color: Canopy.text),
           ),

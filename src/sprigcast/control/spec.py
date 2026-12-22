@@ -513,7 +513,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.recent": [("lines", "array", "chat.received's fields for each line, oldest first"),
                     ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
     "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
-                                         "connecting, failed or off"))],
+                                         "connecting, failed or off. tiktok too while TikFinity is linked, with send: "
+                                         "true when chat.send takes tiktok"))],
     "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, "
                                            "bot_ban, bot_phrases, words, sites and the limits"),
                     ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"),

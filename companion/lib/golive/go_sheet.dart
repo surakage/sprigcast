@@ -600,20 +600,21 @@ Future<void> showSlowUpload(BuildContext context, GoSetup setup, {VoidCallback? 
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
+                      // side by side, or what's needed on its own line where both don't fit
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 2,
                         children: [
-                          Expanded(
-                            child: Text(
-                              n.running
-                                  ? t('Testing…')
-                                  : t('You have {0} Mbps', [up.toStringAsFixed(up >= 10 ? 0 : 1)]),
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
-                            ),
+                          Text(
+                            n.running ? t('Testing…') : t('You have {0} Mbps', [up.toStringAsFixed(up >= 10 ? 0 : 1)]),
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                           ),
                           Text(
                             places.length == 1
-                                ? t('1 place needs {0}', [need])
-                                : t('{0} places need {1}', [places.length, need]),
+                                ? t('1 place needs {0}', ['$need Mbps'])
+                                : t('{0} places need {1}', [places.length, '$need Mbps']),
                             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
                           ),
                         ],

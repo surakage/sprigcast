@@ -18,6 +18,7 @@ import '../ui/me_tab.dart';
 import 'go_sheet.dart';
 import '../ui/action_disc.dart' show raisedFill;
 import '../ui/theme.dart';
+import '../ui/tour.dart';
 import '../log.dart';
 import '../ui/event_look.dart';
 import '../ui/form.dart';
@@ -30,7 +31,10 @@ import '../i18n.dart';
 
 /// The bar at the top of a Go Live page: the logo, the page name and the violet menu (the Tip heart without a PC).
 class GoHeader extends StatelessWidget {
-  const GoHeader(this.title, {super.key, this.model, this.back = true, this.backBlocked});
+  const GoHeader(this.title, {super.key, this.model, this.back = true, this.backBlocked, this.menuKey});
+
+  /// Pip's tour points at the menu here.
+  final Key? menuKey;
   final String title;
 
   /// A Back chevron at the top left whenever there is a page to go back to (user 2026-12-16 iPad: "there is no
@@ -92,12 +96,15 @@ class GoHeader extends StatelessWidget {
           ),
           // the menu shows with or without a linked PC (user 2026-12-19: phone-only streamers need Updates + Send Logs);
           // the Tip heart lives inside it
-          IconButton(
-            key: const Key('goMenu'),
-            tooltip: t('Menu'),
-            padding: EdgeInsets.symmetric(horizontal: 4),
-            onPressed: () => openMe(context, model),
-            icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
+          KeyedSubtree(
+            key: menuKey,
+            child: IconButton(
+              key: const Key('goMenu'),
+              tooltip: t('Menu'),
+              padding: EdgeInsets.symmetric(horizontal: 4),
+              onPressed: () => openMe(context, model),
+              icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
+            ),
           ),
         ],
       ),
@@ -106,20 +113,69 @@ class GoHeader extends StatelessWidget {
 }
 
 /// The page for a phone that isn't linked to a PC: the same Home, on its own.
-class GoLivePage extends StatelessWidget {
+class GoLivePage extends StatefulWidget {
   const GoLivePage({super.key, this.model});
   final CompanionModel? model;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Column(
-        children: [
-          GoHeader(t('Go Live On Phone'), model: model),
-          Expanded(child: PhoneHome(model: model, guided: false)),
-        ],
+  State<GoLivePage> createState() => _GoLivePageState();
+}
+
+class _GoLivePageState extends State<GoLivePage> {
+  bool _touring = false;
+
+  /// On its own (no PC, and no Home under it), so Pip's tour is this page's to show.
+  late final bool _alone = widget.model == null && tourHosts == 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_alone) return;
+    tourWanted.addListener(_tour);
+    tourHosts++;
+    _welcome();
+  }
+
+  void _tour() {
+    if (mounted) setState(() => _touring = true);
+  }
+
+  Future<void> _welcome() async {
+    if (!await const FirstRunSeen.phone().unseen()) return;
+    const FirstRunSeen.phone().seen();
+    _tour();
+  }
+
+  @override
+  void dispose() {
+    tourWanted.removeListener(_tour);
+    if (_alone) tourHosts--;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              GoHeader(t('Go Live On Phone'), model: widget.model, menuKey: _alone ? tourKeys['menu'] : null),
+              Expanded(
+                child: PhoneHome(model: widget.model, guided: _alone),
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
+      if (_touring)
+        Positioned.fill(
+          child: Material(
+            type: MaterialType.transparency,
+            child: Tour(phone: true, tabs: false, onTab: (_) {}, onDone: () => setState(() => _touring = false)),
+          ),
+        ),
+    ],
   );
 }
 

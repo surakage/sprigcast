@@ -15,7 +15,7 @@ import '../golive/net_check.dart';
 import '../golive/phone_details.dart';
 import '../golive/phone_live.dart';
 import '../golive/places_page.dart';
-import '../golive/setup.dart' show ReadAloudSwitch, showKeySheet;
+import '../golive/setup.dart' show showKeySheet;
 import '../golive/place_sheets.dart' show showOwnSheet;
 import '../i18n.dart';
 import '../log.dart';
@@ -218,7 +218,6 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final gap = SizedBox(height: tight ? 6 : 10);
           final fits = box.maxHeight >= least;
           final view = _Preview(
-            key: tourKeys['preview'],
             picture: connected ? picture : null,
             shape: _shape,
             other: m.shapes.length > 1,
@@ -281,6 +280,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     key: const Key('homeAir'),
     onTap: () => showOnAir(context, m),
     child: _Ticking(
+      key: tourKeys['air'],
       build: () => OnAirPill(
         label: m.live
             ? clock(DateTime.now().difference(m.liveSince!))
@@ -299,6 +299,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     final bad = m.live && states.any((p) => p['state'] != 'live');
     final words = n == 1 ? t('1 Place') : t('{0} Places', [n]);
     return Semantics(
+      key: tourKeys['places'],
       button: true,
       label: words,
       child: SmallButton(
@@ -639,7 +640,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
 
 /// Builds again each second, only its own words.
 class _Ticking extends StatefulWidget {
-  const _Ticking({required this.build});
+  const _Ticking({super.key, required this.build});
   final Widget Function() build;
 
   @override
@@ -726,7 +727,6 @@ Future<void> recordTap(BuildContext context, CompanionModel m, void Function(Str
 /// What viewers see now.
 class _Preview extends StatelessWidget {
   const _Preview({
-    super.key,
     required this.picture,
     required this.shape,
     required this.other,
@@ -1432,6 +1432,9 @@ class _PhoneHomeState extends State<PhoneHome> {
     _ => (Icons.videocam_rounded, t('Camera')),
   };
 
+  /// Pip's light, on the one copy of this page he points at.
+  Key? _tour(String part) => widget.guided ? tourKeys[part] : null;
+
   Widget _dot(Color color) => Icon(Icons.circle, size: 13, color: color);
 
   @override
@@ -1445,11 +1448,12 @@ class _PhoneHomeState extends State<PhoneHome> {
       final up = netCheck.mbps;
       final st = status;
       final (icon, name) = source(s.source);
+      final roomy = MediaQuery.sizeOf(context).height >= 780;
       const good = Color(0xFF1FC469);
       final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
       return EvenPage(
         bottom: KeyedSubtree(
-          key: widget.guided ? tourKeys['go'] : null,
+          key: _tour('go'),
           child: BigButton(
             key: const Key('homeGo'),
             icon: Icons.sensors_rounded,
@@ -1463,20 +1467,22 @@ class _PhoneHomeState extends State<PhoneHome> {
             small: t('Ready To Go'),
             big: bigScreen() ? t('This Tablet') : t('This Phone'),
             children: [
-              SmallButton(
-                key: const Key('goFrom'),
-                label: t('Change'),
-                icon: Icons.expand_more_rounded,
-                iconAfter: true,
-                onTap: () => showStreamFrom(context, widget.model),
+              KeyedSubtree(
+                key: _tour('change'),
+                child: SmallButton(
+                  key: const Key('goFrom'),
+                  label: t('Change'),
+                  icon: Icons.expand_more_rounded,
+                  iconAfter: true,
+                  onTap: () => showStreamFrom(context, widget.model),
+                ),
               ),
             ],
           ),
           // (a small phone goes straight to the pick, which says the same)
           if (!tight)
             Container(
-              key: widget.guided ? tourKeys['preview'] : null,
-              height: 116,
+              height: roomy ? 156 : 116,
               decoration: BoxDecoration(
                 color: Canopy.section,
                 borderRadius: BorderRadius.circular(20),
@@ -1485,7 +1491,7 @@ class _PhoneHomeState extends State<PhoneHome> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.asset('assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png', height: 98),
+                  Image.asset('assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png', height: roomy ? 134 : 98),
                   const SizedBox(width: 16),
                   Flexible(
                     child: Column(
@@ -1508,6 +1514,7 @@ class _PhoneHomeState extends State<PhoneHome> {
               ),
             ),
           Group(
+            key: _tour('source'),
             label: t('Show Viewers'),
             child: Picks<String>(
               key: const Key('homeSource'),
@@ -1522,6 +1529,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             ),
           ),
           Group(
+            key: _tour('places'),
             label: t('Go Live On'),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1534,6 +1542,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             ),
           ),
           Group(
+            key: _tour('check'),
             label: t('Before You Go'),
             child: ListCard(
               children: [
@@ -1549,23 +1558,20 @@ class _PhoneHomeState extends State<PhoneHome> {
                   trailing: _dot(up == null ? Canopy.muted : (up >= need ? good : Canopy.warn)),
                   onTap: () => showSlowUpload(context, s),
                 ),
-                if (st != null)
+                // battery and heat only with a real reading (never "Unknown")
+                if (st != null && (st.saver || st.battery >= 0))
                   KitRow(
                     leading: Icon(Icons.battery_full_rounded, color: Canopy.text),
                     title: t('Battery'),
-                    value: st.saver
-                        ? saverName
-                        : st.battery < 0
-                        ? t('Unknown')
-                        : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
-                    trailing: _dot(st.battery < 0 ? Canopy.muted : (low ? Canopy.warn : good)),
+                    value: st.saver ? saverName : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
+                    trailing: _dot(low ? Canopy.warn : good),
                   ),
-                if (st != null && !tight)
+                if (st != null && st.heatC > 0)
                   KitRow(
                     leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
                     title: t('Phone Heat'),
                     value: st.heatWord,
-                    trailing: _dot(st.heatC <= 0 ? Canopy.muted : (st.heatC >= 40 ? Canopy.warn : good)),
+                    trailing: _dot(st.heatC >= 40 ? Canopy.warn : good),
                   ),
                 if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
                   SwitchRow(
@@ -1578,7 +1584,6 @@ class _PhoneHomeState extends State<PhoneHome> {
               ],
             ),
           ),
-          const ReadAloudSwitch(key: Key('readAloudSwitch')),
         ],
       );
     },

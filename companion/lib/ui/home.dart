@@ -32,6 +32,7 @@ import 'tour.dart';
 import 'updates_page.dart' show showWhatsNew;
 import '../whats_new.dart';
 import '../golive/phone_live.dart' show GoSetup, goSetup;
+import '../golive/places_page.dart' show pcRuns;
 import 'form.dart';
 import 'theme.dart';
 import '../i18n.dart';
@@ -75,6 +76,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     widget.model.addListener(_botSeen);
     liveCard.follow(widget.model);
     tourWanted.addListener(_tour);
+    tourHosts++;
     WidgetsBinding.instance.addObserver(this);
     _startTick();
     _welcome();
@@ -187,6 +189,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     bubble.dispose();
     widget.model.removeListener(_botSeen);
     tourWanted.removeListener(_tour);
+    tourHosts--;
     KeepAwake.want(KeepAwake.live, false);
     liveCard.follow(null);
     super.dispose();
@@ -219,10 +222,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       child: ChatTab(model: m),
     ),
     2 || 3 => KeyedSubtree(key: tourKeys['share'], child: _share(m)),
-    6 => KeyedSubtree(
-      key: tourKeys['me'],
-      child: MeTab(model: m),
-    ),
+    6 => MeTab(model: m, guided: true),
     _ => KeyedSubtree(
       key: tourKeys['deck'],
       child: DeckTab(model: m),
@@ -564,6 +564,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               child: Material(
                 type: MaterialType.transparency,
                 child: Tour(
+                  live: m.live,
+                  phone: !pcRuns(m),
+                  bot: m.chatBot != null,
                   onTab: (i) => setState(() => tab = i),
                   onDone: () => setState(() {
                     _touring = false;

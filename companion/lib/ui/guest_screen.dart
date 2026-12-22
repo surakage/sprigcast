@@ -137,6 +137,8 @@ class _GuestScreenState extends State<GuestScreen> {
     final scan = camera && scanning;
     final tight = small(context);
     return EvenPage(
+      spread: scan ? MainAxisAlignment.center : MainAxisAlignment.start, // the link box starts under the title
+      gap: 26,
       bottom: camera
           ? BigButton(
               key: const Key('guestType'),
@@ -156,7 +158,7 @@ class _GuestScreenState extends State<GuestScreen> {
             const SizedBox(height: 4),
             Text(
               scan
-                  ? t('Your friend opens Tools → Guest Link in SprigCast and shows you its code.')
+                  ? t('Your friend opens Tools > Guest Link in SprigCast and shows you its code.')
                   : t('Paste the guest link your friend sent you.'),
               textAlign: TextAlign.center,
               style: TextStyle(color: Canopy.muted, fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.35),
@@ -236,112 +238,133 @@ class _GuestScreenState extends State<GuestScreen> {
                   : () => c.join(widget.away ? (widget.leaf ?? '') : name.text),
             ),
       children: [
-        Center(
-          child: ConstrainedBox(
-            // as big as the page allows, with the words and buttons still in sight
-            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (tallCamera ? 0.42 : 0.5)),
-            child: AspectRatio(
-              aspectRatio: tallCamera ? 3 / 4 : 16 / 9,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: ColoredBox(
-                  color: Colors.black,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (rendererReady && c.stream != null)
-                        // the whole camera picture, as the streamer gets it (user 2026-12-15: "does not use the full
-                        // camera it crops it so hard to be centered"); an upright phone shows dark sides
-                        RTCVideoView(
-                          renderer,
-                          key: const Key('guestPreview'),
-                          mirror: !c.back,
-                          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                        )
-                      else
-                        const Center(child: Icon(Icons.videocam_rounded, color: Colors.white54, size: 40)),
-                      if (live)
-                        Positioned(
-                          left: 10,
-                          top: 10,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(color: Canopy.live, borderRadius: BorderRadius.circular(999)),
-                            child: Text(
-                              widget.away ? t('IN SPRIGCAST') : t('ON WITH THE STREAMER'),
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: ConstrainedBox(
+                // as big as the page allows, with the words and buttons still in sight
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (tallCamera ? 0.42 : 0.5)),
+                child: AspectRatio(
+                  aspectRatio: tallCamera ? 3 / 4 : (tight ? 16 / 9 : 4 / 3),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: ColoredBox(
+                      color: Colors.black,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (rendererReady && c.stream != null)
+                            // the whole camera picture, as the streamer gets it (user 2026-12-15: "does not use the full
+                            // camera it crops it so hard to be centered"); an upright phone shows dark sides
+                            RTCVideoView(
+                              renderer,
+                              key: const Key('guestPreview'),
+                              mirror: !c.back,
+                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                            )
+                          else
+                            const Center(child: Icon(Icons.videocam_rounded, color: Colors.white54, size: 40)),
+                          if (live)
+                            Positioned(
+                              left: 10,
+                              top: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(color: Canopy.live, borderRadius: BorderRadius.circular(999)),
+                                child: Text(
+                                  widget.away ? t('IN SPRIGCAST') : t('ON WITH THE STREAMER'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-        if (tallCamera)
-          Row(
-            key: const Key('guestTurnHint'),
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.screen_rotation_rounded, size: 18, color: Canopy.muted),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  t('Turn Your Phone Sideways For A Wide Picture'),
-                  style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
-                ),
+            if (tallCamera) ...[
+              const SizedBox(height: 8),
+              Row(
+                key: const Key('guestTurnHint'),
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.screen_rotation_rounded, size: 18, color: Canopy.muted),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      t('Turn Your Phone Sideways For A Wide Picture'),
+                      style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            ActionDisc.pearl(
-              key: const Key('guestMic'),
-              icon: c.mic ? Icons.mic_rounded : Icons.mic_off_rounded,
-              iconColor: c.mic ? Canopy.save.edge : Canopy.remove.fill,
-              label: c.mic ? t('Mic On') : t('Mic Off'),
-              size: tight ? 50 : 60,
-              onTap: c.toggleMic,
-            ),
-            ActionDisc(
-              key: const Key('guestFlip'),
-              icon: Icons.cameraswitch_rounded,
-              color: Canopy.camera,
-              label: c.back ? t('Back Camera') : t('Front Camera'),
-              size: tight ? 50 : 60,
-              onTap: c.flip,
+            SizedBox(height: tight ? 10 : 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                ActionDisc.pearl(
+                  key: const Key('guestMic'),
+                  icon: c.mic ? Icons.mic_rounded : Icons.mic_off_rounded,
+                  iconColor: c.mic ? Canopy.save.edge : Canopy.remove.fill,
+                  label: c.mic ? t('Mic On') : t('Mic Off'),
+                  size: tight ? 50 : 60,
+                  onTap: c.toggleMic,
+                ),
+                ActionDisc(
+                  key: const Key('guestFlip'),
+                  icon: Icons.cameraswitch_rounded,
+                  color: Canopy.camera,
+                  label: c.back ? t('Back Camera') : t('Front Camera'),
+                  size: tight ? 50 : 60,
+                  onTap: c.flip,
+                ),
+              ],
             ),
           ],
         ),
-        if (!joined && !widget.away)
-          TextField(
-            key: const Key('guestName'),
-            controller: name,
-            maxLength: 40,
-            textCapitalization: TextCapitalization.words,
-            style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
-            decoration: _box(t('Your Name')),
-          ),
-        Text(
-          c.note,
-          key: const Key('guestNote'),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: bad ? Canopy.bad : Canopy.bright, fontSize: 15.5, fontWeight: FontWeight.w800),
-        ),
-        if (c.tips)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final t in c.tipLines)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text('• $t', style: TextStyle(color: Canopy.muted, fontSize: 14.5)),
-                ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!joined && !widget.away) ...[
+              TextField(
+                key: const Key('guestName'),
+                controller: name,
+                maxLength: 40,
+                textCapitalization: TextCapitalization.words,
+                style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
+                decoration: _box(t('Your Name')),
+              ),
+              SizedBox(height: tight ? 8 : 14),
             ],
-          ),
+            Text(
+              c.note,
+              key: const Key('guestNote'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: bad ? Canopy.bad : Canopy.bright, fontSize: 15.5, fontWeight: FontWeight.w800),
+            ),
+            if (c.tips) ...[
+              const SizedBox(height: 6),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final t in c.tipLines)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text('• $t', style: TextStyle(color: Canopy.muted, fontSize: 14.5)),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
         Text(
           widget.away
               ? t(

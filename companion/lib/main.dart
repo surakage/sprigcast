@@ -19,6 +19,7 @@ import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/me_tab.dart' show pairAnotherPc;
 import 'ui/pair_screen.dart';
+import 'ui/splash.dart';
 import 'ui/theme.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
@@ -134,7 +135,10 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
             ),
             child: ValueListenableBuilder(
               valueListenable: KeepAwake.dims,
-              builder: (context, live, _) => DimWhenIdle(live: live, child: fitTextToScreen(context, child)),
+              builder: (context, live, _) => DimWhenIdle(
+                live: live,
+                child: Splash(child: fitTextToScreen(context, child)),
+              ),
             ),
           ),
         );
@@ -231,12 +235,17 @@ class _RootState extends State<Root> {
   bool loading = true;
   String? problem;
 
+  /// Set up to stream by itself, with no PC: the app opens on its own Go Live page, not on the first question again.
+  bool phoneOnly = false;
+
   /// The PC linked before Pair Another PC: kept until the new one answers.
   Pairing? _before;
 
   @override
   void initState() {
     super.initState();
+    phoneLive.addListener(_phoneLive);
+    _phoneLive();
     // once each time the app opens (at most once a day): a newer copy in Google Play / the App Store gets a pop-up
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkForUpdate(context);
@@ -248,7 +257,9 @@ class _RootState extends State<Root> {
       readAppVersion();
       WidgetsBinding.instance.addPostFrameCallback((_) => resumeScreenLive(appNavigator.currentState));
     }
-    widget.store.load().then((saved) {
+    Future.wait([widget.store.load(), if (GoSetup.supported) goSetup.load()]).then((r) {
+      final saved = r.first as Pairing?;
+      phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && goSetup.picked.isNotEmpty;
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
     });
@@ -256,8 +267,13 @@ class _RootState extends State<Root> {
 
   @override
   void dispose() {
+    phoneLive.removeListener(_phoneLive);
     if (pairAnotherPc == _another) pairAnotherPc = null;
     super.dispose();
+  }
+
+  void _phoneLive() {
+    if (phoneLive.live) Splash.aside.value = true;
   }
 
   /// Pair Another PC: the same scan page over everything. The PC linked now stays linked if the new one doesn't work.
@@ -315,12 +331,14 @@ class _RootState extends State<Root> {
     };
     next.addListener(_watch);
     model = next;
+    if (code != null) goSetup.setMode('pc'); // just linked: the PC runs the stream (Change says otherwise)
     code == null ? client.start() : client.connect();
   }
 
   void _watch() {
     final m = model;
     if (m == null) return;
+    if (m.live) Splash.aside.value = true; // the PC is live: no opening logos in the way
     if (m.link == Link.connected) _before = null;
     if (m.link == Link.unpaired || m.link == Link.codeExpired || m.link == Link.noAnswer) {
       problem = switch (m.link) {
@@ -355,11 +373,18 @@ class _RootState extends State<Root> {
     if (loading) return Scaffold();
     final m = model;
     if (m == null) {
+      if (phoneOnly && problem == null) return const GoLivePage();
       return PairScreen(
         problem: problem,
         onGuest: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuestScreen())),
         onGoLive: GoSetup.supported
-            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoLivePage()))
+            ? () {
+                goSetup.setMode('phone');
+                setState(() {
+                  phoneOnly = true;
+                  problem = null;
+                });
+              }
             : null,
         onPair: (host, port, code) => setState(() {
           problem = null;
@@ -390,10 +415,10 @@ String noAnswerWords(Why why) => switch (why) {
     'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.',
   ),
   Why.refused => t(
-    "Your PC is there, but SprigCast isn't answering. Open Tools → Phone Companion again and scan the new code.",
+    "Your PC is there, but SprigCast isn't answering. Open Tools > Phone Companion again and scan the new code.",
   ),
   _ => t(
-    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools → Phone Companion: it says if Windows keeps phones out.",
+    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.",
   ),
 };
 

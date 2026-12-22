@@ -22,7 +22,7 @@ import 'fit_test.dart' show loadFonts;
 void main() {
   final shots = Platform.environment['SHOTS'];
   setUpAll(() async {
-    FlutterSecureStorage.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'firstRunSeenPhone': 'yes'});
     await loadFonts();
   });
   var shared = 0;

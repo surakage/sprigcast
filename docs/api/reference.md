@@ -674,7 +674,7 @@ How reading each chat is going: connected, connecting, failed (why) or off. *(lo
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off |
+| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off. tiktok too while TikFinity is linked, with send: true when chat.send takes tiktok |
 
 ```json
 {"id": "1", "do": "chat.status"}

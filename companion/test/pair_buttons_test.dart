@@ -38,6 +38,12 @@ void main() {
   Future<void> shot(WidgetTester tester, String? shots, String name) async {
     if (shots == null) return;
     await tester.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(() async {
       final box = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
       final image = await box.toImage(pixelRatio: 3);
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -101,11 +107,18 @@ void main() {
       expect(guest, 1);
 
       // the PC way: its code, scanned or typed
+      await tester.ensureVisible(find.byKey(const Key('withPc')));
       await tester.tap(find.byKey(const Key('withPc')));
       await look('pc');
-      await tester.tap(find.byKey(const Key('typeInstead')));
+      expect(find.byType(ScanFrame), findsOneWidget);
+      await tester.tap(find.byKey(const Key('setupBack')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('withPcType'))); // straight to typing
       await look('pctype');
       expect(find.byType(TextField), findsNWidgets(2));
+      await tester.tap(find.byKey(const Key('typeInstead')));
+      await tester.pump();
+      expect(find.byType(ScanFrame), findsOneWidget);
       await tester.tap(find.byKey(const Key('setupBack')));
       await tester.pump();
 

@@ -2993,7 +2993,7 @@
         {
           "name": "places",
           "type": "array",
-          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off"
+          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off. tiktok too while TikFinity is linked, with send: true when chat.send takes tiktok"
         }
       ]
     },

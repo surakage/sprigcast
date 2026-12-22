@@ -667,6 +667,7 @@ class _YouTubePageState extends State<YouTubePage> {
         final tight = small(context);
         final latency = {'normal': t('Normal'), 'low': t('Low'), 'ultraLow': t('Ultra Low')};
         return EvenPage(
+          rows: roomyRows(context),
           children: [
             Group(
               label: t('What Viewers See'),

@@ -116,12 +116,13 @@ class _HelpPageState extends State<HelpPage> {
     return KitPage(
       title: t('Help And Logs'),
       child: EvenPage(
+        rows: roomyRows(context),
         children: [
           Group(
             label: t('Learn'),
             child: ListCard(
               children: [
-                if (widget.model != null)
+                if (tourHosts > 0)
                   KitRow(
                     key: const Key('replayTour'),
                     leading: KitTile(Icons.explore_rounded, Canopy.add, size: tile),
