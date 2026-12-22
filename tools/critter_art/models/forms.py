@@ -69,11 +69,15 @@ def glassmat(tint="#cfeaf5", edge="#3c6076", behind=None, rim=.62, shine=.10):
     return m
 
 
-def glass(par, loc, r, shape=None, det=5, **k):
+def glass(par, loc, r, shape=None, det=5, turn=0.0, **k):
+    """turn: how far round its glint sits, for something seen from its side."""
     o = ball("glass", par, loc, r, glassmat(**k), shape, det=det)
     o.visible_shadow = o.visible_diffuse = o.visible_glossy = False
     g = mat("glint", "#ffffff", emit=1.2)
-    t = tube("glint", par, [(loc[0] - r[0] * .62, loc[1] - r[1] * .66, loc[2] + r[2] * .30), (loc[0] - r[0] * .48, loc[1] - r[1] * .70, loc[2] + r[2] * .52), (loc[0] - r[0] * .24, loc[1] - r[1] * .72, loc[2] + r[2] * .68)], [.012, .028, .012], g, n=12, seg=8)
+    u, v = math.cos(turn), math.sin(turn)
+    at = [((x * u - y * v) * r[0] + loc[0], (x * v + y * u) * r[1] + loc[1], z * r[2] + loc[2])
+          for x, y, z in ((-.62, -.66, .30), (-.48, -.70, .52), (-.24, -.72, .68))]
+    t = tube("glint", par, at, [.012, .028, .012], g, n=12, seg=8)
     t.visible_shadow = False
     return o
 

@@ -118,7 +118,8 @@ class Critter:
         self.tall, self.half, self.ink = tall, half, line_colour
         self.eyes, self.arms, self.swayers, self.wavers, self.wings = [], {}, [], [], []
         self.stands, self.poses_, self.up_high = [], None, 0  # a sitting animal's standing legs, and (sitting, standing) parts
-        self.sideways = []  # legs that step round, not under
+        self.sideways = []
+        self.belly_up = 0.0  # an insect that ends on its back when knocked out: how high its back is, standing
         self.brows = None
         self.unfold = {}  # side: (wing folded, wing open)
         self.legs, self.mouths, self.closed = [], [], []
@@ -226,7 +227,11 @@ class Critter:
         that walks on its toes has a hock behind: knee forward, heel up and back."""
         k = len(self.b)
         b = self.bone(f"leg{k}", par, at)
-        if hind and long > .15 and self.kind in anatomy.HOCK:
+        if self.kind == "fin":  # a fish stands on its fins: broad blades, widest at the ground
+            wide = lambda n, p: Vector((p.x, p.y * (1 - .55 * n.z), p.z * (.72 if n.z < 0 else 1)))
+            soft(b, (0, 0, -long * .62), (.050, .125, long * .60), c, wide, det=5)
+            foot = None
+        elif hind and long > .15 and self.kind in anatomy.HOCK:
             q = min(.09, long * .24)
             limb(b, [(0, -.01, .05), (0, -q, -long * .36), (0, q, -long * .70), (0, .01, -long)], [r * 1.45, r * 1.25, r * .82, r * .84], c, n=18)
         else:

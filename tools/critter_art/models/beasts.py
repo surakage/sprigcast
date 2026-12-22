@@ -682,8 +682,8 @@ def bubblit():
         c.wavers.append((f, (0, -s, 0), 1.1, s))
     leaf(fish, (0, .02, .17), (-.7, 0, math.pi * 0), (.03, .07, .17), "#ff7a45", .5, w=.010)
     c.sway(fish, 0, 0, .08, .2)
-    glass(b, (0, 0, 0), (.56, .56, .56), edge="#bfe9ff", rim=.70, shine=.05)
-    soft(b, (.36, -.40, -.26), (.045, .03, .045), "#ffffff", det=3, w=0, emit=.5)
+    glass(b, (0, 0, 0), (.56, .56, .56), edge="#bfe9ff", rim=.70, shine=.05, turn=-.9)
+    soft(b, (-.05, -.40, -.26), (.045, .045, .045), "#ffffff", det=3, w=0, emit=.5)
     c.crown = ("hips", (0, 0, .64))
     return c
 
@@ -704,7 +704,7 @@ def bubblefin():
     soft(head, (0, .0, 0), (.27, .30, .25), lambda p: cheeks(mix(pale, col, step(-.10, .0, p.z)), p, .19, -.05, .055), det=6)
     c.eyes2(head, .140, -.245, .065, .090, yaw=.42, iris="#7a3a14", lines="#143a5c")
     c.mouth(head, -.300, -.075, .070)
-    glass(head, (0, -.02, .02), (.41, .41, .41), edge="#5fb3d9", rim=.66, shine=.08)
+    glass(head, (0, -.02, .02), (.41, .41, .41), edge="#5fb3d9", rim=.66, shine=.08, turn=-.9)
     t = c.bone("tail", b, (0, .60, .02))
     for a in (-.6, .6):
         leaf(t, (0, 0, 0), (-math.pi / 2 + a, 0, 0), (.05, .13, .36), "#ff8a45", .2)

@@ -119,12 +119,11 @@ def budling():
         a = math.atan2(p.x, -p.y)
         k = mix(pink, "#ffc0da", .55 * step(.2, .9, math.cos(a * 5)))
         k = mix(k, "#d9669a", step(.05, .02, abs(math.sin(a * 2.5 + 1.57)) * (.7 + p.z * .3)) * .8)
-        if p.y < 0:
-            k = mix(k, "#3a1028", step(E, -E, oval(p.x, p.z, 0, .02, .29, .125) * .15))
-        return k
-    soft(b, (0, 0, 0), (.50, .45, .55), col, drop, det=6, coat=.3)
+        return mix("#74b85a", k, step(-.02, .02, p.z + .30 - .13 * abs(math.sin(a * 2.5))))  # the green cup it grew from
+    soft(b, (0, 0, 0), (.50, .45, .55), col, drop, det=7, coat=.3)
+    soft(b, (0, -.355, -.005), (.30, .118, .155), "#3a1028", det=5)  # the gap it peeps out of
     for s in (-1, 1):
-        c.eye(b, (s * .115, -.440, .02), .085, s, .22, "#6a2a4a", lines="#ffd6e6")
+        c.eye(b, (s * .125, -.440, .02), .080, s, .22, "#6a2a4a", lines="#ffd6e6")
         soft(b, (s * .34, -.32, -.13), (.06, .02, .04), "#ff6f9d", det=3, w=0)
     for k in range(6):
         a = k / 6 * math.tau + .52

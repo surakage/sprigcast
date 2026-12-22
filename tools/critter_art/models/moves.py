@@ -32,6 +32,9 @@ def pose(c, action, i, run):
     P = run[i]
     if action == "sleep":  # level, whatever the drawn one did
         P = {**P, "tilt": 0, "lean": 0}
+    if action == "ko" and c.belly_up and -100 < run[-1]["tilt"] < -60:  # a beetle rolls right over, legs in the air
+        over = min(1.0, P["tilt"] / run[-1]["tilt"])
+        P = {**P, "tilt": P["tilt"] * 2.1, "lift": P["lift"] - over * (c.tall - c.belly_up) / ART}
     loops = action in ("walk", "run", "idle", "sleep", "dance", "guard", "cheer")
     before = run[i - 1] if i or loops else P
     earlier = run[i - 2] if i > 1 or loops else before
@@ -54,6 +57,12 @@ def pose(c, action, i, run):
     b["sq"].rotation_euler = (0, P["lean"] * .0095, 0)
     b["yaw"].rotation_euler = (0, 0, yaw)
     b["hips"].location.z += P["up"] * ART
+    if action == "ko" and c.belly_up:  # its horn or feelers fold down in front of it, along the ground
+        for o in rest:
+            if o.name.startswith(("fern", "antenna")):
+                o.rotation_euler.x += 1.35 * min(1.0, P["tilt"] / -170)
+            elif o.name.startswith("flame"):  # and a fire on its back burns low
+                o.scale = [1 - .85 * min(1.0, P["tilt"] / -170)] * 3
     turn = P["turn"] * (.0 if side else .30)
     if c.head:
         b[c.head].rotation_euler.z += turn

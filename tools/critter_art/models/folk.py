@@ -323,7 +323,8 @@ def inkspin():
     b = c.b["hips"]
     b.location.z = .44
     _spider(c, .92, "#3a4699", "#252e6a", -.40)
-    limb(b, [(0, .06, .30), (0, .06, .74)], [.008, .008], "#dfe6ff", n=6, seg=6, w=.004)
+    c.belly_up = .83
+    limb(c.bone("antenna_thread", b, (0, .06, .30)), [(0, 0, 0), (0, 0, .44)], [.008, .008], "#dfe6ff", n=6, seg=6, w=.004)
     c.crown = ("head", (0, 0, .46))
     return c
 

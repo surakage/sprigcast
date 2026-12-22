@@ -330,6 +330,7 @@ def _beetle(c, plant):
         antenna(c, head, s, (s * .14, -.10, .26), .16, dark, dark, .018, .55, .10, .3, .030)
         for y, dy, ph in ((-.34, -.12, 0), (.04, .02, .5), (.42, .14, 0)):
             c.bug_leg(s, b, (s * .34, y, -.14), .24, .33, dy, .046, dark, ph)
+    c.belly_up = .90
     plant(head)
     c.sway(head, .03, .03, 0, .4)
     c.crown = ("head", (0, 0, .92))
@@ -584,6 +585,7 @@ def _cricket(c, green, pale, dark, back):
         limb(q, [(s * .07, .30, .28), (s * .08, .38, -.08), (s * .08, .36, -.47)], [.048, .040, .036], dark, n=16, seg=12)
         soft(q, (s * .08, .32, -.49), (.05, .10, .035), dark, det=3, w=.011)
         c.legs.append((q, c.bone(f"tfoot{s}", q), .2 if s > 0 else .7))
+    c.belly_up = .96
     back(b)
     c.crown = ("head", (0, 0, .62))
     return b
