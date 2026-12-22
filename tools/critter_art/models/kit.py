@@ -1,11 +1,11 @@
 """Small modelling kit on Blender: soft shapes, tubes, fur, eyes, lights, a sprite camera."""
-import bpy, math, random
+import bpy, math, os, random
 import numpy as np
 from mathutils import Vector, Matrix, Euler, noise
 def reset(px=420, samples=24):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s=bpy.context.scene;s.render.engine='CYCLES';c=s.cycles;c.samples=samples;c.use_denoising=True;c.use_adaptive_sampling=True;c.adaptive_threshold=.03
-    c.max_bounces=5;c.transparent_max_bounces=4;s.render.film_transparent=True;s.render.resolution_x=s.render.resolution_y=px;s.render.use_persistent_data=True
+    c.max_bounces=5;c.transparent_max_bounces=4;s.render.film_transparent=True;s.render.resolution_x=s.render.resolution_y=px;s.render.use_persistent_data=True;c.use_denoising=False;c.use_adaptive_sampling=False
     s.view_settings.view_transform='Standard';s.view_settings.look='None';s.render.image_settings.file_format='PNG';s.render.image_settings.color_mode='RGBA'
     w=bpy.data.worlds.new("w");s.world=w;w.use_nodes=True;bg=w.node_tree.nodes.get("Background") or w.node_tree.nodes.new("ShaderNodeBackground")
     o=w.node_tree.nodes.get("World Output") or w.node_tree.nodes.new("ShaderNodeOutputWorld");w.node_tree.links.new(bg.outputs[0],o.inputs[0])
@@ -18,19 +18,50 @@ def reset(px=420, samples=24):
     return s
 def lin(h):
     h=h.lstrip('#');return tuple(((c/12.92) if c<=.04045 else ((c+.055)/1.055)**2.4) for c in (int(h[i:i+2],16)/255 for i in(0,2,4)))
-_m={}
+# Matte and a little muted (the streamer asked for no shine): only the eyes still catch the light.
+MOST=int(os.environ.get("MOST","5"))  # (a corner a pixel at 75 pixels a unit)
+WET=("eye","gl","lm")
+DULL,DIM=float(os.environ.get("DULL",".90")),float(os.environ.get("DIM",".95"))
+def soften(c):
+    top=max(c);return tuple((top+(v-top)*DULL)*DIM for v in c)
 def mat(name,col=None,rough=.55,sss=0.0,coat=0.0,sheen=0.0,attr=False,bump=0,bscale=30,emit=0):
+    if name!='gl': return cel(name,col,attr,emit)
+    wet=name in WET
+    if not wet: rough,coat,sss=1.0,0.0,0.0
     m=bpy.data.materials.new(name);m.use_nodes=True;nt=m.node_tree;b=next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED')
-    if col: b.inputs['Base Color'].default_value=(*lin(col),1)
+    if col: b.inputs['Base Color'].default_value=(*(lin(col) if wet else soften(lin(col))),1)
+    if not wet: b.inputs['Specular IOR Level'].default_value=0
     b.inputs['Roughness'].default_value=rough;b.inputs['Coat Weight'].default_value=coat;b.inputs['Coat Roughness'].default_value=.08;b.inputs['Sheen Weight'].default_value=sheen
     if sss: b.inputs['Subsurface Weight'].default_value=sss;b.inputs['Subsurface Radius'].default_value=(.12,.05,.03);b.inputs['Subsurface Scale'].default_value=.6
     if emit: b.inputs['Emission Color'].default_value=(*lin(col),1);b.inputs['Emission Strength'].default_value=emit
     if attr:
-        a=nt.nodes.new('ShaderNodeAttribute');a.attribute_name='tint';nt.links.new(a.outputs['Color'],b.inputs['Base Color'])
+        a=nt.nodes.new('ShaderNodeAttribute');a.attribute_name='tint';
+        if wet: nt.links.new(a.outputs['Color'],b.inputs['Base Color'])
+        else:
+            h=nt.nodes.new('ShaderNodeHueSaturation');h.inputs['Saturation'].default_value=DULL;h.inputs['Value'].default_value=DIM
+            nt.links.new(a.outputs['Color'],h.inputs['Color']);nt.links.new(h.outputs['Color'],b.inputs['Base Color'])
     if bump:
         n=nt.nodes.new('ShaderNodeTexNoise');n.inputs['Scale'].default_value=bscale;n.inputs['Detail'].default_value=4;u=nt.nodes.new('ShaderNodeBump');u.inputs['Strength'].default_value=bump;u.inputs['Distance'].default_value=.03
         tc=nt.nodes.new('ShaderNodeTexCoord');nt.links.new(tc.outputs['Object'],n.inputs['Vector']);nt.links.new(n.outputs[0],u.inputs['Height']);nt.links.new(u.outputs[0],b.inputs['Normal'])
     return m
+def cel(name,col=None,attr=False,lit=0.0):
+    """Flat cartoon paint, like a hand-coloured film frame: the colour, one soft-edged shadow tone, a thin lit edge."""
+    m=bpy.data.materials.new(name);m.use_nodes=True;nt=m.node_tree;nt.nodes.clear();N=nt.nodes.new;L=nt.links.new
+    out,em,geo,dot,ramp=N("ShaderNodeOutputMaterial"),N("ShaderNodeEmission"),N("ShaderNodeNewGeometry"),N("ShaderNodeVectorMath"),N("ShaderNodeMapRange")
+    dot.operation="DOT_PRODUCT";dot.inputs[1].default_value=SUN;L(geo.outputs["Normal"],dot.inputs[0])
+    ramp.inputs["From Min"].default_value,ramp.inputs["From Max"].default_value=TURN-.035,TURN+.035
+    L(dot.outputs["Value"],ramp.inputs["Value"])
+    if attr:
+        a=N("ShaderNodeAttribute");a.attribute_name="tint";src=a.outputs["Color"]
+    else:
+        a=N("ShaderNodeRGB");a.outputs[0].default_value=(*lin(col or "#ffffff"),1);src=a.outputs[0]
+    h=N("ShaderNodeHueSaturation");h.inputs["Saturation"].default_value=DULL;h.inputs["Value"].default_value=DIM;L(src,h.inputs["Color"])
+    dark=N("ShaderNodeMix");dark.data_type="RGBA";dark.blend_type="MULTIPLY";dark.inputs["Factor"].default_value=1
+    L(h.outputs["Color"],dark.inputs["A"]);dark.inputs["B"].default_value=(*SHADE,1)
+    both=N("ShaderNodeMix");both.data_type="RGBA";L(ramp.outputs["Result"],both.inputs["Factor"]);L(dark.outputs["Result"],both.inputs["A"]);L(h.outputs["Color"],both.inputs["B"])
+    if lit: both.inputs["A"].default_value=(1,1,1,1);L(h.outputs["Color"],both.inputs["A"])
+    L(both.outputs["Result"],em.inputs[0]);L(em.outputs[0],out.inputs[0]);return m
+SUN=tuple(Vector((-.42,-.55,.72)).normalized());TURN=.10;SHADE=(.50,.47,.62)
 def bone(name,parent=None,loc=(0,0,0)):
     o=bpy.data.objects.new(name,None);bpy.context.scene.collection.objects.link(o);o.parent=parent;o.location=loc;o.rotation_mode='XYZ';o["rest"]=list(loc);return o
 def mesh(name,parent,vs,fs,m,smooth=True,tint=None,sub=0):
@@ -45,7 +76,7 @@ def mesh(name,parent,vs,fs,m,smooth=True,tint=None,sub=0):
 import bmesh
 def ball(name,parent,loc,r,m,shape=None,det=5,tint=None):
     """An ellipsoid of radii r, pushed about by shape(unit direction, point) -> point."""
-    bm=bmesh.new();bmesh.ops.create_icosphere(bm,subdivisions=det,radius=1);bm.verts.ensure_lookup_table()
+    det=min(det,MOST);bm=bmesh.new();bmesh.ops.create_icosphere(bm,subdivisions=det,radius=1);bm.verts.ensure_lookup_table()
     vs=[]
     for v in bm.verts:
         n=v.co.normalized();p=Vector((n.x*r[0],n.y*r[1],n.z*r[2]))

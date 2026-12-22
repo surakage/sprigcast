@@ -561,6 +561,7 @@ def _tort(c, shell, z=.44, body=(.42, .52, .16), legs=(.20, .095), ys=(-.34, .34
     c.sway(neck, .06, 0, .05, .5)
     c.wavers.append((neck, (0, 1, 0), .28, 0))
     shell(b)
+    c.tuck, c.settle = [(neck, (0, -.16, .04)), (t, (0, .20, 0)), *((leg, None) for leg, _f, _p in c.legs)], z - .15
     return b
 
 

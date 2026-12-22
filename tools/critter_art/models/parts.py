@@ -41,7 +41,7 @@ def inked(o, w=.016):
     if w:
         o.data.materials.append(inkmat())
         d = o.modifiers.new("ink", "SOLIDIFY")
-        d.thickness, d.offset, d.use_flip_normals, d.use_rim, d.material_offset = w, 1, True, False, 1
+        d.thickness, d.offset, d.use_flip_normals, d.use_rim, d.material_offset = w * 1.4, 1, True, False, 1
     return o
 
 
@@ -59,11 +59,10 @@ def soft(par, loc, r, c, shape=None, det=5, w=.016, rough=.5, coat=.12, emit=0):
 
 
 def glow(m, amount):
+    """Lit from inside: no shadow side."""
     nt = m.node_tree
-    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
-    a = next(n for n in nt.nodes if n.type == "ATTRIBUTE")
-    nt.links.new(a.outputs["Color"], b.inputs["Emission Color"])
-    b.inputs["Emission Strength"].default_value = amount
+    r = next(n for n in nt.nodes if n.type == "MAP_RANGE")
+    r.inputs["From Min"].default_value, r.inputs["From Max"].default_value = -3, -2
 
 
 def limb(par, ps, rs, c, n=24, seg=20, w=.016, rough=.5, flat=1.0, emit=0):
@@ -117,6 +116,7 @@ class Critter:
         self.eyes, self.arms, self.swayers, self.wavers, self.wings = [], {}, [], [], []
         self.legs, self.mouths, self.closed = [], [], []
         self.head = None
+        self.tuck, self.settle = [], 0.0  # asleep: what draws into its shell (bone, where to), and how far that lets it down
         self.creeps, self.wide_eyed = None, False
         for name, parent in (("place", None), ("tilt", "place"), ("sq", "tilt"), ("yaw", "sq"), ("hips", "yaw")):
             self.bone(name, parent)

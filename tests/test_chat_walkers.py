@@ -190,6 +190,30 @@ def test_battle_royale_from_a_mod_last_walker_standing_takes_the_pot(cw, arena):
     assert "last walker standing" in cw.said[-1] and "80 Leaves" in cw.said[-1]
 
 
+def test_the_knocked_out_and_the_winner_stay_where_they_are_until_its_over(cw, arena, monkeypatch):
+    """(streamer 2026-12-22: the defeated slid across the screen once the winner was decided)"""
+    monkeypatch.setattr(drawn, "wanted", lambda: True)
+    clock = [100.0]
+    monkeypatch.setattr(cw.time, "monotonic", lambda: clock[0])
+    source = create_source("chat_walkers", "w", settings(cw, royale=True, royale_join_s=20, house_walkers=6))
+    source.video_frame()
+    say = []
+    arena[0].open_royale(arena[0].ARENA, 0, clock[0], source.settings, say.append, house=True)
+    where, seen_done = {}, False
+    for _ in range(4000):
+        clock[0] += 0.1
+        source.video_frame()
+        now = cw.arena(clock[0])
+        if not now["mode"]:
+            break
+        seen_done |= now["phase"] == "done"
+        for key in cw._lying(now):
+            x = source.crowd.walkers[key].x
+            assert where.setdefault(key, x) == x
+    assert seen_done and len(where) == 6 and not cw.arena(clock[0])["mode"]
+    assert all(source.crowd.walkers[k].state in ("idle", "walk") for k in where)
+
+
 def test_too_few_for_a_royale(cw, arena):
     walker_arena, _bank = arena
     crowd = cw.Crowd()

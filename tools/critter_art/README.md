@@ -34,9 +34,11 @@ scripts are in `tools/critter_art/models/`:
 
     python tools/critter_art/models/poses.py                          # the drawn critters' poses -> poses.json
     pip install bpy==5.3.1                                            # Blender as a Python module (Python 3.13)
-    python tools/critter_art/models/render.py pilfurr /tmp/pictures   # every picture of one critter, 2 to 3 minutes
+    python tools/critter_art/models/render.py pilfurr /tmp/pictures   # every picture of one critter, about 2 minutes
     python tools/critter_art/models/pack.py /tmp/pictures pilfurr     # -> pilfurr.webm + models.json (needs ffmpeg)
 
-Each critter is a function (`critters.py`, `wood.py`, `water.py`, `bugs.py`, `beasts.py`, `sky.py`, `things.py`) built
+Each critter is a function (`critters.py`, `wood.py`, `water.py`, `bugs.py`, `beasts.py`, `sky.py`, `things.py`, `folk.py`) built
 from the shapes in `parts.py` and `forms.py`; `moves.py` puts it into a pose. A critter only ever moves what it has:
-one without arms waves with an ear, a wing, a leaf or its eye stalks.
+one without arms waves with an ear, a wing, a leaf or its eye stalks. The paint is flat, like a hand-coloured cartoon
+frame (`kit.cel`: the colour, one shadow tone, an ink line round every shape), with no shine except in the eyes. Asleep,
+legs fold and heads sink; snails and tortoises draw into their shells (`Critter.tuck`).

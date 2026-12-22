@@ -209,7 +209,9 @@ def lichenail():
     def ft(n, p):
         z = p.z if p.z > -.10 else -.10 - .02 * (abs(p.z) - .10)
         return Vector((p.x * (1 - .55 * step(.2, 1.1, p.y)) + math.copysign(.055 * step(.02, -.10, z), n.x) * min(1, abs(n.x) * 3), p.y, z + .12))
-    soft(b, (0, .18, 0), (.37, 1.0, .27), lambda p: mix("#e39d4e", Y, step(.045, .065, p.z)), ft, det=6)
+    sole = c.bone("sole", b, (0, .18, 0))
+    soft(sole, (0, 0, 0), (.37, 1.0, .27), lambda p: mix("#e39d4e", Y, step(.045, .065, p.z)), ft, det=6)
+    c.tuck = [(neck, (0, .30, .22)), (sole, (0, .36, .06))]  # (asleep: all of it inside the shell)
     limb(neck, [(0, .30, .08), (0, .02, .12), (0, -.10, .36), (0, -.13, .64)], [.20, .27, .25, .32],
          lambda p: mix(Y, Y2, step(E, -E, math.hypot(p.x * 1.05, (p.z - .22) * .55) - .17) * (p.y < -.1)), n=60, seg=40)
     head = c.bone("head", neck, (0, -.15, .74))

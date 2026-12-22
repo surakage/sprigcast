@@ -91,7 +91,11 @@ def recoloured(pictures: np.ndarray, pairs: list[tuple[tuple, tuple]]) -> np.nda
     table = (weight[..., None] * lit).sum(1) - cube
     # what no drawn colour comes near (the model's own touches) keeps its colour
     table *= np.clip(1.6 - np.sqrt(far.min(axis=1)) / 70, 0, 1)[:, None]
-    table = table.reshape(32, 32, 32, 3).astype(np.int16)
+    table = table.reshape(32, 32, 32, 3)
+    for axis in range(3):  # neighbouring colours move alike, so no speckles where two drawn colours meet
+        edge = np.concatenate([np.take(table, [0], axis), table, np.take(table, [31], axis)], axis)
+        table = (np.take(edge, range(32), axis) + 2 * table + np.take(edge, range(2, 34), axis)) / 4
+    table = table.astype(np.int16)
     out = pictures.copy()
     colour = pictures[..., :3]
     # each picture on its own: a whole move at once would want a few hundred MB

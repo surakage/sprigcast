@@ -59,7 +59,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 28, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 29, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -521,6 +521,7 @@ def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random)
     """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out nap."""
     a = walker_arena.ARENA
     before = (a.phase, a.round)
+    lying = _lying({"mode": a.mode, "out": a.out, "winner": a.winner})
     house = [(w.key, w.name) for w in crowd.walkers.values() if w.key.startswith(HOUSE)]
     viewers = walker_arena.house_join(a, house, now)  # a royale the garden opened: its house walkers step in
     if viewers >= 0 and len(a.fighters) >= 2:
@@ -529,6 +530,9 @@ def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random)
         log.info("chat walkers: Battle Royale with %d viewers and %d house walkers", viewers,
                  len(a.fighters) - viewers)
     walker_arena.tick(a, now, lambda line: _say(settings, line), rnd, quiet_start=viewers >= 0)
+    if lying and not a.mode:  # over: they get up where they lay, and stand a moment before they stroll on
+        for w in (crowd.walkers[key] for key in lying if key in crowd.walkers):
+            w.state, w.started, w.until = "idle", now, now + rnd.uniform(0.8, 2.5)
     if (a.phase, a.round) == before or not a.mode:
         return
     for key in a.out:
@@ -886,8 +890,9 @@ class ChatWalkersSource(Source):
         self.status = f"{len(walkers)} walking"
         fight = arena(now)
         held = face_off(self.crowd, fight, settings, dt)
+        lying = _lying(fight)
         for w in walkers:
-            if w.key in held:  # a duel's or round's fighters run up and face each other
+            if w.key in held or w.key in lying:  # a duel's or round's fighters run up and face each other
                 continue
             if fight.get("phase") == "fight" and w.state not in EMOTES:
                 _watch(w, held, self.crowd, now)
@@ -1211,6 +1216,13 @@ def face_off(crowd: Crowd, fight: dict, settings: dict[str, Any], dt: float | No
     if fight.get("phase") == "ask":  # a duel waiting for !accept: the challenger stands ready
         held |= set(fight.get("fighters") or ())
     return held
+
+
+def _lying(fight: dict) -> set[str]:
+    """Who stays right where they are until the duel or royale is over: the knocked out, and the winner cheering."""
+    if not fight.get("mode"):
+        return set()
+    return set(fight.get("out") or ()) | ({fight["winner"]} if fight.get("winner") else set())
 
 
 _PLACES: dict[tuple, tuple[float, bool]] = {}  # (round, a, b): where they meet, and whether a is on the left

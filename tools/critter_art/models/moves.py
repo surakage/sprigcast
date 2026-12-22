@@ -23,14 +23,26 @@ def _tube_verts(o, ps, rs, n, seg):
     o.data.update()
 
 
-def pose(c, action, i, P):
-    """action's i-th picture; P: the Pose as a dict."""
+def _height(P):
+    return P["up"] + P["lift"] + 60 * (P["sy"] - 1)
+
+
+def pose(c, action, i, run):
+    """action's i-th picture; run: all its Poses, as dicts."""
+    P = run[i]
+    if action == "sleep":  # level, whatever the drawn one did
+        P = {**P, "tilt": 0, "lean": 0}
+    loops = action in ("walk", "run", "idle", "sleep", "dance", "guard", "cheer")
+    before = run[i - 1] if i or loops else P
+    earlier = run[i - 2] if i > 1 or loops else before
+    # what hangs loose follows a moment behind: ears and tails fly up as it drops, and flop as it rises
+    trail = max(-1.6, min(1.6, -.16 * (.6 * (_height(P) - _height(before)) + .4 * (_height(before) - _height(earlier)))))
     b, rest = c.b, c.rest
     for o, (loc, rot) in rest.items():
         o.location, o.rotation_euler, o.scale = loc, rot, (1, 1, 1)
     side = action in SIDE
     H = c.tall
-    yaw = c.side_yaw if side else c.front_yaw
+    yaw = c.side_yaw if side or action == "sleep" and c.tuck else c.front_yaw
     if action == "dance" and i >= 16:  # the spin, really turning
         yaw += min(1.0, (i - 16 + .5) / 15) * math.tau
     b["place"].location = (P["along"] * ART, 0, P["lift"] * ART)
@@ -50,8 +62,31 @@ def pose(c, action, i, P):
         b["hips"].rotation_euler.z += turn * .8
     beat = P["sway"]
     for o, x, y, z, lag in c.swayers:
-        v = beat * math.cos(lag) + math.sin(lag) * math.sin(i * .8)
+        v = 1.35 * beat * math.cos(lag) + math.sin(lag) * math.sin(i / len(run) * math.tau * max(1, round(len(run) / 8))) + trail
         o.rotation_euler = [a + v * q for a, q in zip(o.rotation_euler, (x, y, z), strict=True)]
+    ph = (i - 4) / 12 * math.tau if action == "wave" and 4 <= i < 16 else None
+    if ph is not None:  # it waves with its whole self
+        b["sq"].rotation_euler.y += .06 * math.sin(ph)
+        b["hips"].location.z += .035 * abs(math.sin(ph))
+        if c.head:
+            b[c.head].rotation_euler.y += .11 * math.sin(ph - .6)
+    if ph is not None or action == "cheer":
+        w = 2 * ph if ph is not None else i / len(run) * math.tau * 2
+        for name in ("tail", "tail-1", "tail1"):
+            t = b.get(name)
+            if t is not None and all(t is not o for o, *_ in c.wavers):  # a happy tail wags
+                t.rotation_euler.z += .60 * math.sin(w)
+                t.rotation_euler.y += .45 * math.sin(w)
+    if action in ("walk", "run") and P["step"] is not None and not c.creeps:  # its weight goes from foot to foot
+        a = P["step"] * math.tau
+        k = P["stride"]
+        b["hips"].rotation_euler.y += .075 * k * math.sin(a)
+        b["hips"].rotation_euler.z += .10 * k * math.sin(a)
+        if c.head:
+            b[c.head].rotation_euler.z -= .10 * k * math.sin(a)
+            b[c.head].rotation_euler.x += .07 * math.cos(2 * a)
+    if action == "sleep":
+        _asleep(c, min(1.0, (.45, .85, 1)[min(i, 2)]), beat)
     # eyes and mouth
     how = P["eyes"]
     if how == "happy" and c.wide_eyed:
@@ -100,6 +135,30 @@ def pose(c, action, i, P):
     if c.arms:
         _arms(c, action, i, P, side)
         bpy.context.view_layer.update()
+
+
+def _asleep(c, k, beat):
+    """Settles down: into its shell if it has one, else its legs fold and its head sinks. k: how far, 0..1."""
+    b = c.b
+    if c.tuck:
+        for o, to in c.tuck:
+            o.scale = [max(.001, 1 - k)] * 3
+            if to:
+                o.location = o.location.lerp(Vector(to), k)
+        b["hips"].location.z -= c.settle * k
+        if not c.settle:
+            b["shell"].location.z -= c.low * k
+        return
+    if c.legs and not c.creeps:
+        z = b["hips"].location.z
+        high = max(leg.location.z + z for leg, _f, _p in c.legs)
+        down = (.62 if high > .30 else .40) * k
+        for leg, _f, _p in c.legs:
+            leg.scale.z = 1 - down
+        b["hips"].location.z -= high * down
+    if c.head:
+        b[c.head].rotation_euler.x += (.17 + .02 * beat) * k
+        b[c.head].location.z -= .03 * k
 
 
 def _arms(c, action, i, P, side):
