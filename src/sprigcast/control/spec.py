@@ -317,9 +317,10 @@ EVENTS: dict[str, dict[str, Any]] = {
                       "first: their first line in this channel (Twitch). notice: an event the platform announced "
                       "(sub, raid); kind and amountText say which. time: "
                       "when it came, in seconds since 1970. room: on YouTube, the live video it was written in "
-                      "(a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere).",
+                      "(a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: "
+                      "you, bot (yours or a well-known one), listed (on your Ignore List) or viewer.",
                       "fields": ["platform", "id", "user", "userId", "text", "color", "badges", "action", "notice",
-                                 "kind", "amountText", "time", "first", "parts", "badgeInfo", "room"]},
+                                 "kind", "amountText", "time", "first", "parts", "badgeInfo", "room", "who"]},
     "chat.deleted": {"group": "chat", "about": "A moderator deleted one line.", "fields": ["platform", "id"]},
     "chat.cleared": {"group": "chat", "about": "A chatter's lines were removed (a timeout or ban), or the whole chat "
                      "when userId is empty.", "fields": ["platform", "userId"]},
@@ -512,7 +513,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.recent": [("lines", "array", "chat.received's fields for each line, oldest first"),
                     ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
     "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
-                                         "connecting, failed or off"))],
+                                         "connecting, failed or off. tiktok too while TikFinity is linked, with send: "
+                                         "true when chat.send takes tiktok"))],
     "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, "
                                            "bot_ban, bot_phrases, words, sites and the limits"),
                     ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"),

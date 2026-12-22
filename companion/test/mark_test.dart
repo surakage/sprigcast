@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
-import 'package:sprigcast_companion/ui/live_tab.dart';
+import 'package:sprigcast_companion/ui/home_tab.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fit_test.dart' show busyPc;
@@ -29,7 +29,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: Canopy.theme(),
-        home: Scaffold(body: LiveTab(model: model)),
+        home: Scaffold(
+          body: HomeTab(model: model, onChat: () {}),
+        ),
       ),
     );
     model.client.connect();

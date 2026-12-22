@@ -224,11 +224,25 @@ class SprigCastClient {
 
   void _send(Map<String, dynamic> message) => _channel?.sink.add(jsonEncode(message));
 
+  /// Events only one open sheet needs (sound levels, about 15 a second): asked for while it's open, then dropped.
+  final Set<String> _also = {};
+  void also(String event, bool on) {
+    if (!(on ? _also.add(event) : _also.remove(event))) return;
+    if (state == Link.connected) {
+      _send({
+        'events': [...events, ..._also],
+      });
+    }
+  }
+
   void _receive(Map<String, dynamic> message) {
     if (message['hello'] is Map) {
       final hello = message['hello'] as Map<String, dynamic>;
       final apis = (hello['apis'] as List?) ?? const [0];
-      final first = <String, dynamic>{'name': 'SprigCast Companion', 'events': events};
+      final first = <String, dynamic>{
+        'name': 'SprigCast Companion',
+        'events': [...events, ..._also],
+      };
       if (apis.contains(1)) first['api'] = 1;
       final auth = hello['auth'];
       if (code != null) {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprigcast_companion/report_upload.dart';
 
@@ -10,6 +11,8 @@ int u16(Uint8List b, int at) => b[at] | (b[at + 1] << 8);
 int u32(Uint8List b, int at) => u16(b, at) | (u16(b, at + 2) << 16);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  FlutterSecureStorage.setMockInitialValues({});
   tearDown(() => reportPosterForTests = null);
 
   test('zipOne writes one deflated file that unpacks to the same bytes', () {
@@ -44,7 +47,7 @@ void main() {
     expect(headers['X-SprigCast-Cause'], 'phone app logs (android)');
     expect(headers['X-SprigCast-Version'], startsWith('Companion '));
     expect(headers['X-SprigCast-Version']!.length, lessThanOrEqualTo(60)); // the inbox keeps 60
-    expect(headers.containsKey('X-SprigCast-Key'), isFalse); // no account, no conversation key
+    expect(headers['X-SprigCast-Key'], isNotEmpty); // this phone's own made-up key, so My Reports can show replies
     final nameLength = u16(sent, 26);
     final text = utf8.decode(
       ZLibCodec(raw: true).decode(sent.sublist(30 + nameLength, 30 + nameLength + u32(sent, 18))),

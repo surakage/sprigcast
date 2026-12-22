@@ -65,9 +65,9 @@ void main() {
     expect(t('Ban {0}?', ['Ana']), '¿Banear a Ana?');
     expect(t('Not a key anywhere'), 'Not a key anywhere');
     appLang.value = 'fr';
-    expect(t('Both|badge'), 'Les 2');
+    expect(t('Good|signal'), 'Bon');
     appLang.value = 'en';
-    expect(t('Both|badge'), 'Both');
+    expect(t('Good|signal'), 'Good');
     expect(t('{0} and {1}', [1, 2]), '1 and 2');
   });
 

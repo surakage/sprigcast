@@ -729,7 +729,7 @@
     {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere).",
+      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: you, bot (yours or a well-known one), listed (on your Ignore List) or viewer.",
       "fields": [
         "platform",
         "id",
@@ -746,7 +746,8 @@
         "first",
         "parts",
         "badgeInfo",
-        "room"
+        "room",
+        "who"
       ],
       "fieldTypes": {
         "platform": "string",
@@ -764,7 +765,8 @@
         "first": "boolean",
         "parts": "array",
         "badgeInfo": "array",
-        "room": "string"
+        "room": "string",
+        "who": "string"
       }
     },
     {
@@ -2991,7 +2993,7 @@
         {
           "name": "places",
           "type": "array",
-          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off"
+          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off. tiktok too while TikFinity is linked, with send: true when chat.send takes tiktok"
         }
       ]
     },
