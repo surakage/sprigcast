@@ -437,6 +437,19 @@ class CompanionModel extends ChangeNotifier {
   /// Small pictures of phone leaves as they are now on the PC (phone.thumb), kept 10 s so lists don't ask again.
   final Map<String, ({Uint8List jpeg, DateTime at})> _thumbs = {};
 
+  /// What each phone leaf is called and the bloom it's in, by leaf code: the Share tab says where it sends.
+  final Map<String, String> leafNames = {}, leafBlooms = {};
+
+  void readNames(Map<String, dynamic> cameras) {
+    for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      if (code.isEmpty) continue;
+      leafNames[code] = '${c['name'] ?? ''}';
+      leafBlooms[code] = '${c['bloom'] ?? ''}';
+    }
+    notifyListeners();
+  }
+
   void _readTally(Map<String, dynamic> cameras) {
     if (!features.contains('phone.tally')) return;
     for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
@@ -450,7 +463,6 @@ class CompanionModel extends ChangeNotifier {
   /// off, connecting, watching, in use, no internet, taken over, pair again). Only from PCs with phone.away.
   final Map<String, ({bool on, String state})> away = {};
   AwayKeeper awayKeeper = AwayKeeper();
-  final Map<String, String> leafNames = {};
 
   bool get canAway => features.contains('phone.away');
 
@@ -465,7 +477,6 @@ class CompanionModel extends ChangeNotifier {
       final a = c['away'];
       if (code.isEmpty || a is! Map) continue;
       final on = a['on'] == true;
-      leafNames[code] = '${c['name'] ?? ''}';
       away[code] = (on: on, state: '${a['state'] ?? (on ? 'connecting' : 'off')}');
       final have = await awayKeeper.secret(code) != null;
       // only this phone's own leaf: every paired phone hears every leaf, and another phone's secret isn't ours to keep
@@ -550,6 +561,7 @@ class CompanionModel extends ChangeNotifier {
     final got = await client.ask('phone.cameras');
     _learnPcId('${got['pcId'] ?? ''}');
     _readTally(got);
+    readNames(got);
     await readAway(got);
     // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
     if (got['usb'] == true) client.preferUsb();

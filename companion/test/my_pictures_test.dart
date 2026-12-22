@@ -104,27 +104,27 @@ void main() {
     for (var i = 0; i < 3; i++) {
       File('${folder.path}/p$i.png').writeAsBytesSync([1]);
     }
-    s.addMyPictures(['p0.png', 'p1.png', 'p2.png']);
-    expect((s.standByStyle, s.myPictures.length), (myPicturesStyle, 3));
-    s.setMyPictureEvery('30');
-    s.setMyPictureEvery('7'); // not a choice: ignored
-    s.addMyPictures(List.generate(20, (i) => 'x$i.png'));
-    expect(s.myPictures.length, myPicturesMost);
+    s.standBy.addPictures(['p0.png', 'p1.png', 'p2.png']);
+    expect((s.standBy.style, s.standBy.pictures.length), (myPicturesStyle, 3));
+    s.standBy.setEvery('30');
+    s.standBy.setEvery('7'); // not a choice: ignored
+    s.standBy.addPictures(List.generate(20, (i) => 'x$i.png'));
+    expect(s.standBy.pictures.length, myPicturesMost);
 
     final again = GoSetup();
     await again.load();
-    expect((again.standByStyle, again.myPictures.length, again.myPictureEvery), (myPicturesStyle, 10, '30'));
+    expect((again.standBy.style, again.standBy.pictures.length, again.standBy.every), (myPicturesStyle, 10, '30'));
 
-    for (final n in [...again.myPictures]) {
-      again.removeMyPicture(n);
+    for (final n in [...again.standBy.pictures]) {
+      again.standBy.removePicture(n);
     }
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(again.standByStyle, surprise);
-    expect(again.myPictures, isEmpty);
+    expect(again.standBy.style, surprise);
+    expect(again.standBy.pictures, isEmpty);
     expect(File('${folder.path}/p0.png').existsSync(), isFalse); // the copy is deleted too
     final third = GoSetup();
     await third.load();
-    expect(third.standByStyle, surprise);
+    expect(third.standBy.style, surprise);
   });
 
   test('pausing shows own pictures; a set changes on its timer while paused', () async {
@@ -134,9 +134,9 @@ void main() {
     for (var i = 0; i < 3; i++) {
       File('${folder.path}/p$i.png').writeAsBytesSync(await photo(800, 600, i));
     }
-    s.addMyPictures(['p0.png', 'p1.png', 'p2.png']);
-    s.setMyPictureEvery('15');
-    s.setStandBy(line: 'none');
+    s.standBy.addPictures(['p0.png', 'p1.png', 'p2.png']);
+    s.standBy.setEvery('15');
+    s.standBy.set(line: 'none');
     PhoneLive.myTurnTime = (_) => const Duration(milliseconds: 150);
     final calls = <MethodCall>[];
     final ch = const MethodChannel('sprigcast/phoneLive');
@@ -162,7 +162,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 400));
     expect(calls.where((c) => c.method == 'standBy').length, lessThanOrEqualTo(1)); // only the next one, drawn ahead
     // Each Pause: no timer
-    s.setMyPictureEvery('pause');
+    s.standBy.setEvery('pause');
     await live.pause(true);
     calls.clear();
     await Future<void>.delayed(const Duration(milliseconds: 400));
@@ -200,7 +200,7 @@ void main() {
                     key: const Key('shot'),
                     child: Container(
                       color: Canopy.bg,
-                      child: StandByPicker(setup: s),
+                      child: CardPicker(setup: s, picks: s.standBy),
                     ),
                   ),
                 ),
@@ -235,28 +235,28 @@ void main() {
             File('${folder.path}/p$i.png').writeAsBytesSync(await photo(800, 600, i));
           }
         });
-        s.addMyPictures(['p0.png', 'p1.png', 'p2.png']);
+        s.standBy.addPictures(['p0.png', 'p1.png', 'p2.png']);
         await show();
         expect(find.byKey(const Key('myPictures')), findsOneWidget);
         expect(find.byKey(const Key('standByEvery-pause')), findsOneWidget);
         expect(find.byKey(const Key('myPicturesAdd')), findsOneWidget);
         await tester.tap(find.byKey(const Key('standByEvery-30')));
         await tester.pumpAndSettle();
-        expect(s.myPictureEvery, '30');
+        expect(s.standBy.every, '30');
         expect(tester.takeException(), isNull);
         await shot('my-pictures-set-${width.toInt()}');
 
         await tester.tap(find.byKey(const Key('myPictureRemove-p1.png')));
         await tester.pumpAndSettle();
-        expect(s.myPictures, ['p0.png', 'p2.png']);
+        expect(s.standBy.pictures, ['p0.png', 'p2.png']);
         await tester.tap(find.byKey(const Key('myPictureRemove-p0.png')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('standByEvery-pause')), findsNothing); // one picture: nothing to change
         await tester.ensureVisible(find.byKey(const Key('standBy-bars')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('standBy-bars')));
         await tester.pumpAndSettle();
-        expect(s.standByStyle, 'bars');
+        await tester.tap(find.byKey(const Key('standBy-bars')));
+        await tester.pumpAndSettle();
+        expect(s.standBy.style, 'bars');
         expect(find.byKey(const Key('myPictures')), findsNothing); // the set shows only while My Pictures is picked
         await tester.binding.setSurfaceSize(null);
       },

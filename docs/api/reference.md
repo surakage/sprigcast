@@ -30,7 +30,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
+  - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -78,6 +78,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
+  - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
 - [Other names](#other-names)
 - [Events](#events)
   - [every app](#every-app-events)
@@ -1755,6 +1756,29 @@ Every path (where and how you go out: places, encoder, recording) A-Z, and the o
 ```
 
 ### phone
+
+#### `phone.addLeaf`
+
+Add a Phone Camera or Phone Screen leaf to the bloom on air (or the one named), as + Add does, for a companion app whose garden has none yet. While live or recording it's added hidden, so viewers don't see it before you do.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `kind` | no | string | camera (default) or screen |
+| `bloom` | no | string | bloom to add to (name or id) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `source` | string | the new leaf's name |
+| `sourceId` | string | its id, for phone.cameraKey |
+| `name` | string | the new leaf's name |
+| `kind` | string | camera or screen |
+| `code` | string | the leaf's code |
+| `bloom` | string | the bloom it went in |
+| `visible` | boolean | false when it was added hidden, because SprigCast is live or recording |
+
+```json
+{"id": "1", "do": "phone.addLeaf"}
+```
 
 #### `phone.away`
 
@@ -4144,6 +4168,88 @@ The song Now playing shows (while its card is on screen). *(looks only)*
 
 ```json
 {"id": "1", "do": "nowplaying.get"}
+```
+
+### quick_looks
+
+#### `look.blur`
+
+Blur something for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (10) |
+| `size` | no | integer, 1 to 64 | 1 to 64 pixels (16) |
+
+```json
+{"id": "1", "do": "look.blur"}
+```
+
+#### `look.flash`
+
+Brighten something to white for a moment, then fade back. One at a time over everything: one asked for too soon waits (startsIn).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 10.0 | 0.5 to 10 (3) |
+| `soft` | no | boolean, default `true` | true (default): slower fades, 80% white at most |
+
+```json
+{"id": "1", "do": "look.flash"}
+```
+
+#### `look.shake`
+
+Shake something for a moment.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (1) |
+| `strength` | no | `light` \| `medium` \| `strong`, default `"medium"` | light, medium (default) or strong |
+
+```json
+{"id": "1", "do": "look.shake"}
+```
+
+#### `look.stop`
+
+Take these looks off early.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `look` | no | `flash` \| `shake` \| `blur` \| `tint` | flash, shake, blur or tint (without it: all four) |
+
+```json
+{"id": "1", "do": "look.stop"}
+```
+
+#### `look.tint`
+
+Color something for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (10) |
+| `color` | no | string | like #ff4040 |
+| `strength` | no | integer, 0 to 100, default `100` | 0 to 100 (100) |
+
+```json
+{"id": "1", "do": "look.tint"}
 ```
 
 ## Other names

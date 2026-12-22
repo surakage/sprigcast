@@ -199,6 +199,7 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `chatbot.extras` | `chatbot.stats`, `chatbot.try` {`text`, `platform`, `who`, `user`}, `chatbot.raffle` {`draw`} |
 | `chatbot.saps` | `chatbot.saps`, `chatbot.sap` {`sap`, `field`} |
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |
+| `phone.addLeaf` | `phone.addLeaf` {`kind`, `bloom`}: a paired app adds its own Phone Camera or Phone Screen leaf |
 | `events.chat` | Events `chat.received`, `chat.deleted`, `chat.cleared` (group `chat`, asked for by name), `chat.recent`, and the phone chat page at `/phone` |
 | `chat.parts` | `chat.received` has `parts` (words and emote pictures), `badgeInfo` and `first` |
 | `chat.moderate` | `chat.delete` {`platform`, `id`}, `chat.timeout` {`platform`, `userId`, `seconds`}, `chat.ban` {`platform`, `userId`} |

@@ -244,7 +244,52 @@ inline bool keeps_opaque(const sc_effects &fx) {
            fx.roundness == 0.0f && fx.feather == 0.0f && fx.border == 0.0f && fx.mask == 0 && fx.blur == 0.0f &&
            fx.pixelate == 0.0f && fx.blackout == 0.0f && fx.spin_turns == 0.0f && fx.halo_count == 0 &&
            fx.bg_mode == 0 && fx.move_seconds == 0.0f && fx.shader == 0 && fx.tilt[0] == 0.0f &&
-           fx.tilt[1] == 0.0f && fx.tilt[2] == 0.0f && fx.tilt_spin == 0.0f;
+           fx.tilt[1] == 0.0f && fx.tilt[2] == 0.0f && fx.tilt_spin == 0.0f &&
+           fx.shake_seconds == 0.0f;
+}
+
+// A flash (look.flash) `t` seconds in, 0 (nothing) .. 1 (its white): it fades in, holds and fades out, and has ended
+// by flash_seconds whatever Python is doing. core/filters.py flash_share is the same.
+inline double flash_share(const sc_effects &fx, double t) {
+    if (fx.flash_seconds <= 0.0f || t < 0.0 || t >= fx.flash_seconds) return 0.0;
+    const double in = fx.flash_in > 0 ? t / fx.flash_in : 1.0;
+    const double out = fx.flash_out > 0 ? (fx.flash_seconds - t) / fx.flash_out : 1.0;
+    const double s = std::clamp(std::min(in, out), 0.0, 1.0);
+    return s * s * (3.0 - 2.0 * s);
+}
+
+// What the shader lays over a picture last: `level` (0 black .. 1 white) covering `amount` of it. The flash first,
+// then the blackout on top, so a flash never lights up what Hide It hides. core/filters.py veil is the same.
+inline void veil(double flash, double flash_level, double blackout, double &level, double &amount) {
+    amount = 1.0 - (1.0 - flash) * (1.0 - blackout);
+    level = amount > 0.0 ? flash_level * flash * (1.0 - blackout) / amount : 0.0;
+}
+
+// A shake (look.shake) `t` seconds in: the quad jitters about its place, made as much bigger as it moves so its edges
+// don't show what is behind, and ends exactly where it was. core/filters.py shaken is the same.
+inline void shake_quad(const sc_effects &fx, double t, Corner (&q)[4]) {
+    if (fx.shake_seconds <= 0.0f || t < 0.0 || t >= fx.shake_seconds) return;
+    const double left = fx.shake_seconds - t;
+    const double fade = std::clamp(std::min(t / 0.1, left / std::min(0.4, fx.shake_seconds * 0.5)), 0.0, 1.0);
+    const double w = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y), h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
+    const double reach = fx.shake_size * std::min(w, h) * fade, k = 1.0 + 2.0 * fx.shake_size * fade;
+    const double dx = reach * (0.6 * std::sin(2.0 * PI * 7.3 * t) + 0.4 * std::sin(2.0 * PI * 11.9 * t + 1.3));
+    const double dy = reach * (0.6 * std::sin(2.0 * PI * 8.7 * t + 2.1) + 0.4 * std::sin(2.0 * PI * 13.1 * t));
+    const double cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+    for (auto &corner : q) {
+        corner.x = cx + dx + k * (corner.x - cx);
+        corner.y = cy + dy + k * (corner.y - cy);
+    }
+}
+
+// When a source's flash or shake with this run was first drawn. Only long ended ones are let go of: forgetting one
+// that still plays would play it again.
+template <typename Starts>
+inline double began_at(Starts &starts, uint64_t source, int run, double time) {
+    if (starts.size() > 64) {
+        for (auto it = starts.begin(); it != starts.end();) it = time - it->second > 900.0 ? starts.erase(it) : std::next(it);
+    }
+    return starts.emplace(std::make_pair(source, run), time).first->second;
 }
 
 // The quad, straight and upright, over all of a width x height target (a pixel's slack for rounding).
@@ -299,9 +344,10 @@ bool still_walk_if(const Snap &snap, uint64_t scene_id, const Changed &is_change
         }
         if (it.effects >= 0 && static_cast<size_t>(it.effects) < snap.effects.size()) {
             const sc_effects &fx = snap.effects[static_cast<size_t>(it.effects)];
-            // Filters that move on their own, frame by frame: Scroll, a barrel roll, the Background filter.
+            // Filters that move on their own, frame by frame: Scroll, a barrel roll, the Background filter, a flash.
             if (fx.scroll[0] != 0.0f || fx.scroll[1] != 0.0f || fx.spin_turns != 0.0f || fx.move_seconds != 0.0f ||
-                fx.bg_mode != 0 || (fx.shader && fx.shader_live) || fx.tilt_spin != 0.0f) {
+                fx.bg_mode != 0 || (fx.shader && fx.shader_live) || fx.tilt_spin != 0.0f ||
+                fx.flash_seconds != 0.0f || fx.shake_seconds != 0.0f) {
                 why = it.source;
                 return false;
             }
@@ -375,9 +421,12 @@ bool moved_boxes(R &r, const sc_item *items, int count, int width, int height, c
         }
         const sc_effects *fx = (it.effects >= 0 && static_cast<size_t>(it.effects) < r.snap.effects.size())
                                    ? &r.snap.effects[static_cast<size_t>(it.effects)] : nullptr;
-        if (fx && (fx->spin_turns != 0.0f || fx->move_seconds != 0.0f || fx->tilt_spin != 0.0f)) return false;
+        if (fx && (fx->spin_turns != 0.0f || fx->move_seconds != 0.0f || fx->tilt_spin != 0.0f ||
+                   fx->shake_seconds != 0.0f))
+            return false;
         bool moved = after(it.source) || (fx && (fx->scroll[0] != 0.0f || fx->scroll[1] != 0.0f ||
-                                                 fx->bg_mode != 0 || (fx->shader && fx->shader_live)));
+                                                 fx->bg_mode != 0 || (fx->shader && fx->shader_live) ||
+                                                 fx->flash_seconds != 0.0f));
         if (!moved && it.part) {
             std::set<uint64_t> seen;
             uint64_t why = 0;

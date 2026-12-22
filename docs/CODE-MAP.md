@@ -42,6 +42,7 @@ Shared pieces used by both the window and the engine: plugins, the plugin store,
 | [`plugin_hooks.py`](../src/sprigcast/plugin_hooks.py) [489] | What a plugin can add to SprigCast besides sources and filters: hotkeys and right-click entries. |
 | [`plugin_store.py`](../src/sprigcast/plugin_store.py) [328] | The plugin store: optional plugins you can add to SprigCast from Tools → Plugin store. |
 | [`plugins.py`](../src/sprigcast/plugins.py) [176] | Plugins: Python files that add new source kinds. |
+| [`quick_looks.py`](../src/sprigcast/quick_looks.py) [254] | Quick looks: a flash, shake, blur or color on one leaf or sprig for a few seconds, off by itself (Control API look.*). |
 | [`rewards.py`](../src/sprigcast/rewards.py) [314] | Rewards: your channel point rewards on Twitch and Kick, in one list (Tools → Rewards; user 2026-12-06). |
 | [`sprigcore.py`](../src/sprigcast/sprigcore.py) [2896] | SprigCast's native engine (native/core, sprigcore.dll), reached from Python. |
 | [`update.py`](../src/sprigcast/update.py) [504] | Updates: find a newer SprigCast on GitHub Releases, download its installer, check it and run it. |

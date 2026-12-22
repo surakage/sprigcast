@@ -71,6 +71,8 @@ class _GuestScreenState extends State<GuestScreen> {
       await renderer.initialize();
       rendererReady = true;
       if (await c.preview() && mounted) setState(() => renderer.srcObject = c.stream);
+      // away: tapping Send From Anywhere already said so, so it starts at once (one tap, not two)
+      if (widget.away && mounted && c.stream != null && c.state == GuestState.idle) c.join(widget.leaf ?? '');
     }
   }
 
@@ -320,7 +322,7 @@ class _GuestScreenState extends State<GuestScreen> {
       Text(
         widget.away
             ? t(
-                'Your camera goes straight to {0} in SprigCast, with no Wi-Fi needed. Some mobile networks block direct calls: if it won\'t connect, try your hotspot or another network.',
+                'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.',
                 [widget.leaf ?? t('your Phone Camera leaf')],
               )
             : t('One guest per link. The streamer sees and hears you; you watch their stream to see them.'),
