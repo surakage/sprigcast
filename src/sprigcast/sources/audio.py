@@ -688,7 +688,7 @@ SPLIT_KEYS = ("split_apps", "split_pids", "split_game")  # written by audio/spli
 
 
 def splits_off(settings: dict[str, Any]) -> bool:
-    """Audio Split put apps in channels: this desktop sound leaves them out (everything else)."""
+    """App Split put apps in channels: this desktop sound leaves them out (everything else)."""
     return bool(settings.get("split_apps") or settings.get("split_pids") or settings.get("split_game"))
 
 
@@ -802,7 +802,7 @@ class DesktopAudioSource(_WasapiSource):
         by = {plain_app(app): str(sid) for app, sid in (self.settings.get("split_by") or {}).items()}
         loud = {plain_app(name) for pid, _up, name in processes if peaks.get(pid, 0.0) > self.PLAYS}
         for app in sorted(set(self.taken_back) - set(by)):
-            self.taken_back.discard(app)  # no longer split off (or its sound muted): as Audio Split says now
+            self.taken_back.discard(app)  # no longer split off (or its sound muted): as App Split says now
         for app, sid in by.items():
             if app in self.taken_back:
                 if notes.heard_within(sid, 5.0, now):
@@ -818,8 +818,8 @@ class DesktopAudioSource(_WasapiSource):
                 self.taken_back.add(app)
                 log.warning("audio split: %s is playing, but %s has heard nothing of it for %.0f s; desktop sound "
                             "catches it again so it stays on the stream", app, sid, now - since)
-                notes.say(f"{app} wasn't heard in its Audio Split channel",
-                          "Desktop sound plays it for now. Check the app's sound in Tools > Audio Split.")
+                notes.say(f"{app} wasn't heard in its App Split channel",
+                          "Desktop sound plays it for now. Check the app's sound in Tools > Sound > App Split.")
         return set(self.taken_back)
 
     def _run_rest(self) -> None:

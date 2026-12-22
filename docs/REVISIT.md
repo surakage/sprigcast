@@ -81,7 +81,7 @@ the git history named in its entry, but rebuild it to today's rules rather than 
 
 ### Elgato Wave Link sync
 - **Removed:** 2026-11-17. The code was `src/sprigcast/audio/wavelink.py` and the "Keep Wave Link in step"
-  box in Settings → Sound. Capturing Wave Link's channels and mixes as sound devices stays: those are
+  box in Tools → Sound. Capturing Wave Link's channels and mixes as sound devices stays: those are
   ordinary Windows devices.
 - **Why:** it talked to Wave Link's private WebSocket (the one Elgato's Stream Deck plugin uses), which
   isn't an official API, so any Wave Link update could break it. It was only tested against a fake server.

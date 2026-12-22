@@ -551,6 +551,13 @@ class SimplePages:
 
     # Updates -----------------------------------------------------------------------
 
+    def _sound_cards(self) -> QWidget:
+        from sprigcast.app.settings_apps import SoundCards
+
+        cards = SoundCards()
+        cards.opened.connect(self._open_sound)
+        return cards
+
     def _updates_page(self) -> QWidget:
         def about() -> QWidget:
             from sprigcast.app.about import about_page

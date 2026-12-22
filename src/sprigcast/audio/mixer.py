@@ -121,7 +121,7 @@ def is_voice(source) -> bool:
 
 
 def is_duck_kept(source) -> bool:
-    """A sound Ducking leaves alone ("duck_keep": True, Settings > Sound > Ducking): it doesn't lead ducking and is
+    """A sound Ducking leaves alone ("duck_keep": True, Tools > Sound > Ducking): it doesn't lead ducking and is
     never turned down. Missing = goes down under a voice like every other non-voice sound, as before. A voice
     wins (it is never ducked anyway)."""
     return bool((getattr(source, "settings", {}) or {}).get("duck_keep")) and not is_voice(source)
@@ -192,11 +192,11 @@ def is_monitor_only(source) -> bool:
     return (getattr(source, "settings", {}) or {}).get("monitor") == "only"
 
 
-MONITOR_DB_RANGE = (-60.0, 12.0)  # headphone volume (Audio Split): -60 dB is silent
+MONITOR_DB_RANGE = (-60.0, 12.0)  # headphone volume (App Split): -60 dB is silent
 
 
 def monitor_db(source) -> float:
-    """Headphone volume in dB on top of the stream volume (settings "monitor_db", 0 = the same). Audio Split's own
+    """Headphone volume in dB on top of the stream volume (settings "monitor_db", 0 = the same). App Split's own
     headphone slider: the stream keeps its level while you hear a strip louder or quieter."""
     try:
         value = float((getattr(source, "settings", {}) or {}).get("monitor_db", 0.0) or 0.0)
@@ -475,7 +475,7 @@ class Mixer:
             if measure:
                 meters[source.id] = levels(block, gain) if gain else (FLOOR_DB, FLOOR_DB)
             if monitor_taps and gain and is_monitored(source):
-                in_ears = gain * monitor_gain(source)  # Audio Split: its own headphone volume
+                in_ears = gain * monitor_gain(source)  # App Split: its own headphone volume
                 if in_ears:
                     monitored.append((block, in_ears))
         mixes, done = {}, {}

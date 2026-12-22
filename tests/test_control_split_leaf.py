@@ -1,4 +1,4 @@
-"""The Control API for Audio Split (Tools → Audio Split) and Leaf Record (a leaf's own file next to the recording)."""
+"""The Control API for App Split (Tools → Sound → App Split) and Leaf Record (a leaf's own file next to the recording)."""
 
 import pytest
 from test_control_api import FakeHost, _collection

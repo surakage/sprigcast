@@ -120,7 +120,7 @@ SESSION_EXPIRED = 2  # AudioSessionState: the program closed its sound
 
 def session_peaks() -> dict[int, float] | None:
     """Each program's loudest sound session now (0 to 1, Windows' own meter, before any capture), or None if Windows
-    can't be asked. Audio Split checks with it that an app split off really plays while the sound catching it hears
+    can't be asked. App Split checks with it that an app split off really plays while the sound catching it hears
     nothing (Zoosie, build 15: Apex split off into Game, nothing of it in the mix for a 54-minute stream)."""
     peaks: dict[int, float] = {}
     return peaks if session_pids(peaks) is not None else None
@@ -128,7 +128,7 @@ def session_peaks() -> dict[int, float] | None:
 
 def session_pids(peaks: dict[int, float] | None = None) -> set[int] | None:
     """The process of every sound session on every active output (what Windows' volume mixer lists, open or
-    idle), or None if Windows can't be asked. Audio Split's "everything else" desktop sound catches these, less
+    idle), or None if Windows can't be asked. App Split's "everything else" desktop sound catches these, less
     the apps split off (sources/app_audio.rest_targets). The system sounds session (process 0) is left out: no
     process loopback can catch it."""
     if sys.platform != "win32" or not _com_ready():

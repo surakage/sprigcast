@@ -19,7 +19,6 @@ Open Settings with **Ctrl+,**.
 | General | how SprigCast starts, going live, editing, privacy and logs, backup |
 | Look | theme, text size and colors, with a preview |
 | Stream | Destinations (a card for each place) and Quality (Light, Balanced or Sharp, and the encoder) |
-| Sound | Devices, Sounds and Tracks |
 | Video | canvas sizes and frame rate, the virtual camera, and This PC with Optimize |
 | Recording | where recordings go, their quality, and clips |
 | Hotkeys | grouped, with search: stream, blooms, sound and plugins |

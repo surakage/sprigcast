@@ -136,7 +136,8 @@ def test_sound_list_is_a_to_z_and_has_its_own_menu(window, monkeypatch):
     assert names == ["Desktop", "Game", "Mic"]
     menu = QMenu(w)
     w._fill_sound_menu(menu, "game")
-    assert _texts(menu) == ["Settings…", "Filters…", "Rename…", "Mute", "Blooms…", "Type", "Remove"]
+    assert _texts(menu) == ["", "Settings…", "Filters…", "Rename…", "Type: Game", "Plays In: Every Bloom…", "Keep Game On Live",
+                            "Remove"]  # ("" is the mute and Monitor row)
     seen = []
 
     def pick(name):  # Blooms (V1 mockup 44) is a pop-up now: tick `name`, then Save
@@ -159,7 +160,7 @@ def test_sound_list_is_a_to_z_and_has_its_own_menu(window, monkeypatch):
     assert _sound_rows(w)[0]["game"].tag_text == "2 blooms"  # (shortened to fit if the font is big)
     w._set_sound_blooms("game", [])  # Every bloom
     assert "blooms" not in w.collection.source("game").settings
-    next(a for a in menu.actions() if a.text() == "Mute").trigger()
+    menu.actions()[0].defaultWidget().mute.click()
     assert w.collection.source("game").settings["muted"] is True
     from PySide6.QtTest import QTest
 
@@ -189,7 +190,7 @@ def test_build_sound_note_says_where_it_plays(window):
     w._set_sound_blooms("mic", ["gaming", "chat"])
     assert w._sound_plays_in("mic") == "Gaming and Just Chatting"  # (the settings pop-up's Plays in)
     w._set_sound_blooms("mic", [])
-    assert w._sound_plays_in("mic") == "Every bloom"
+    assert w._sound_plays_in("mic") == "Every Bloom"
 
 
 def test_a_sound_placed_in_other_blooms_waits_off_air():

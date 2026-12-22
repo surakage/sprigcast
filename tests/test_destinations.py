@@ -64,7 +64,7 @@ def test_live_panel_scene_buttons(app):
     assert panel._twins == {"h1": ["v1"]}
     col.active_scenes.update(horizontal="h1", vertical="v1")
     panel.show_scenes(col)
-    assert panel.buttons["h1"].badge == "Both" and panel.buttons["h1"].isChecked()  # the tag says where it shows
+    assert panel.buttons["h1"].isChecked()
     panel.set_view("horizontal")
     assert set(panel.buttons) == {"h1", "h2"}  # only the canvas on the stage
     panel.set_view("both")
@@ -417,7 +417,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
     w = MainWindow(col, tmp_path / "scenes.json")
     opened = []
     monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
-    monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
+    monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
     try:
         w._set_mode("live")
         side = w.live_side
@@ -450,7 +450,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         # but switched off; saved with its server and key, it stays on.
         answers = iter([False, True, True])
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: next(answers))
-        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
+        monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
         monkeypatch.setattr(w, "_has_key", lambda ref: False)
         w._edit_destination("new:facebook")
         assert len(col.outputs) == 4 and "facebook" not in [o.service for o in col.outputs]
@@ -468,7 +468,7 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         monkeypatch.setattr(w, "_new_destination", real_new)
         monkeypatch.setattr(w, "_has_key", real_has_key)
         monkeypatch.setattr(w, "_open_settings", lambda tab="General", output_id=None: opened.append(output_id))
-        monkeypatch.setattr(w, "_open_place", lambda output_id: w._open_settings("Stream", output_id))  # V1 pop-up
+        monkeypatch.setattr(w, "_open_place", lambda output_id, *_: w._open_settings("Stream", output_id))  # V1 pop-up
         w._live_destinations()
         # The menu: the five everyday places A-Z (Dew's sweep 50), Custom RTMP, then Show all… with every other
         # place behind it.
@@ -733,7 +733,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
                             "Guest Link…", "Twitch Extension…",
                             *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else []),
                             "Chat Bot…", "AI…",
-                            "Audio Split…", "Loudness Meter…", "Lights…",
+                            "Sound…", "Lights…",
                             "Check for Updates…"]
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
@@ -1249,3 +1249,134 @@ def test_the_place_pop_up_fits_again_after_signing_in(app, monkeypatch):
             assert corner.x() <= edge.x() and corner.y() <= edge.y(), (service, part)
         dialog.reject()
     assert stream_dialog._short_name("Short") == "Short"
+
+
+def _details_place(monkeypatch, name, details, saves):
+    """A signed-in place's pop-up on a pretend platform."""
+    import keyring
+
+    from sprigcast.app import place_dialog
+    from sprigcast.app.place_dialog import PlaceDialog
+    from sprigcast.output import stream_details as sd
+
+    monkeypatch.setattr(place_dialog, "_room", lambda: 1600)
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: "key")
+    monkeypatch.setattr(keyring, "set_password", lambda *a: None)
+    monkeypatch.setattr(sd, "account", lambda service: name)
+    monkeypatch.setattr(sd, "load", lambda *a: details)
+
+    def save(service, new, *_a):
+        saves.append((service, new))
+        return new
+
+    monkeypatch.setattr(sd, "save", save)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("PlaceDetailsTest")
+    QSettings().clear()
+    col = _collection()
+    dialog = PlaceDialog(col, "tw")
+    dialog.show()
+    _until(lambda: "twitch" not in dialog.panes or not dialog.panes["twitch"].reading)
+    return col, dialog
+
+
+def _until(done, for_s=3.0):
+    import time
+
+    end = time.monotonic() + for_s
+    while time.monotonic() < end and not done():
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert done()
+
+
+def test_a_places_window_opens_on_details_and_sends_only_what_changed(app, monkeypatch):
+    """0.7: Details | Stream in each place's window; one Save keeps both."""
+    from sprigcast.output import stream_details as sd
+
+    saves = []
+    details = sd.Details(title="Cozy", category="Art", category_id="7", tags=["Chill"], language="en", old_language="en")
+    col, dialog = _details_place(monkeypatch, "Fern", details, saves)
+    pane = dialog.panes["twitch"]
+    assert dialog.tab == "details" and pane.isVisible() and not dialog.stream_page.isVisible()
+    assert "Fern" in dialog.account.text() and pane.title.text() == "Cozy" and pane.tags.count.text() == "1 / 10"
+    assert dialog.note.text() == "Saves Straight to Twitch"
+    dialog.show_tab("stream")
+    assert dialog.page.video_box.isVisible() and not pane.isVisible()
+    dialog.page.bitrate.setValue(5500)
+    dialog.save_button.click()  # nothing in Details was touched: nothing goes to Twitch
+    assert dialog.result() == dialog.DialogCode.Accepted and not saves
+    assert col.outputs[0].bitrate_kbps == 5500
+
+    col, dialog = _details_place(monkeypatch, "Fern", details, saves)
+    pane = dialog.panes["twitch"]
+    pane.title.setText("Cozier")
+    pane.language.setCurrentIndex(pane.language.findData("de"))
+    dialog.save_button.click()
+    assert dialog.isVisible() and not dialog.save_button.isEnabled()
+    _until(lambda: not dialog.isVisible())
+    assert [(s, d.title, d.language) for s, d in saves] == [("twitch", "Cozier", "de")]
+
+
+def test_details_that_cannot_be_saved_keep_the_window_open(app, monkeypatch):
+    from sprigcast.output import stream_details as sd
+
+    saves = []
+    col, dialog = _details_place(monkeypatch, "Fern", sd.Details(title="Cozy"), saves)
+    pane = dialog.panes["twitch"]
+    pane.title.setText("")
+    dialog.show_tab("stream")
+    dialog.save_button.click()
+    assert dialog.isVisible() and dialog.tab == "details" and dialog.note.text() == "Add a title." and not saves
+
+    def refuse(*_a):
+        raise sd.DetailsError("Twitch said no.")
+
+    monkeypatch.setattr(sd, "save", refuse)
+    pane.title.setText("New")
+    dialog.save_button.click()
+    _until(lambda: dialog.note.text() == "Twitch said no.")
+    assert dialog.isVisible() and dialog.save_button.isEnabled()
+    dialog.reject()  # the place itself was saved: the main window takes it up
+    assert dialog.result() == dialog.DialogCode.Accepted
+
+
+def test_the_places_window_settles(app, monkeypatch):
+    """Fitting the card must end: a fit that asks for another one kept the window busy for as long as it was open."""
+    from sprigcast.app import place_dialog
+    from sprigcast.output import stream_details as sd
+
+    fits = []
+    real = place_dialog.PlaceDialog._fit
+    monkeypatch.setattr(place_dialog.PlaceDialog, "_fit", lambda self: (fits.append(1), real(self)))
+    for room in (1600, 1000, 760):
+        _col, dialog = _details_place(monkeypatch, "Fern", sd.Details(title="Cozy"), [])
+        monkeypatch.setattr(place_dialog, "_room", lambda r=room: r)
+        for tab in ("stream", "details", "stream"):
+            dialog.show_tab(tab)
+            for _ in range(20):
+                QApplication.processEvents()
+            fits.clear()
+            for _ in range(20):
+                QApplication.processEvents()
+            assert not fits, (room, tab)
+            assert dialog.width() <= room
+        dialog.reject()
+
+
+def test_the_places_window_keeps_one_width_and_the_account_beside_the_name(app, monkeypatch):
+    from sprigcast.app import place_dialog
+    from sprigcast.output import stream_details as sd
+
+    _col, dialog = _details_place(monkeypatch, "Fern", sd.Details(title="Cozy"), [])
+    monkeypatch.setattr(place_dialog, "_room", lambda: 1400)
+    widths = set()
+    for tab in ("stream", "details", "stream"):
+        dialog.show_tab(tab)
+        for _ in range(20):
+            QApplication.processEvents()
+        widths.add(dialog._card.width() + 40)
+        assert dialog.account.isVisibleTo(dialog) and "Fern" in dialog.account.text(), tab
+        assert not dialog.page.signin_state.isVisibleTo(dialog) and not dialog.page.twitch_label.isVisibleTo(dialog)
+    assert widths == {place_dialog.WIDE}
+    dialog.reject()

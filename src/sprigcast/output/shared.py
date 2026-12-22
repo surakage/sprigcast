@@ -363,7 +363,7 @@ class EncoderPool:
         self.engine = engine
         self.encoders: dict[str, CanvasEncoder] = {}
         self._users: dict[str, set[str]] = {}
-        # The mixer tracks a recording keeps (Settings → Sound, tracks 1-5), and their names in the file.
+        # The mixer tracks a recording keeps (Tools → Sound, tracks 1-5), and their names in the file.
         # Encoders started from now on carry these plus the clips track.
         self.recording_tracks: tuple[str, ...] = ("recording",)
         self.clip_tracks: tuple[str, ...] = ("clips",)  # what a saved clip keeps (RecordingSettings.clip_track_ids)
