@@ -13,7 +13,8 @@ Sound plays in every bloom, so it sits with the canvas rather than in the list o
 The name or the gear opens the sound's full controls on the right; double-click the name (or right-click the
 strip) to rename it. Right-click also picks
 the blooms it plays in, open its filters or remove it. + beside the heading adds a sound. Fold the row away
-with the heading.
+with the heading. Right-click the empty part of the card to lay them out as rows (a grid that scrolls down) or
+faders (upright, scrolling sideways).
 """
 
 from __future__ import annotations
@@ -22,13 +23,14 @@ import time
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QMenu,
     QPushButton,
@@ -49,6 +51,8 @@ from sprigcast.core.lang import tr, tt
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
 NAME_PX, NAME_LEAST_PX = 12, 10  # a strip's name, and as small as it goes before "…"
 STRIP_W, STRIP_H = 116, 220  # (Dew's sweep 44) wide enough for most names whole
+STRIP_WIDE = 164  # as wide as a strip grows for a long name, or to share the card's room
+ROW_W, ROW_GAP, ROW_MOST = 210, 8, 110  # Rows: a column's least width, the gap, and as tall as a lone row grows
 STRIP_SIDE = 6  # a strip's left and right inner edge (8 cut "Desktop audio" to "Desktop a…")
 MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line: moved, read playing, read idle
 # (user 2026-12-16 "scaled for smaller screen ... so that everything is visible") a short window: the same strips with
@@ -60,6 +64,8 @@ PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound fi
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
 SHOW_KEY = "build/sound_strips_show"  # "all" or "here" (this bloom): the chip you last picked
+LOOK_KEY = "build/sound_look"  # "faders" (upright strips) or "rows" (a grid of lying ones)
+QUIET_KEY = "build/sound_quiet"  # muted sounds and ones turned all the way down show too
 TYPE_KEY = "build/sound_strips_type"  # "" (all types) or a group: the type you last picked
 
 
@@ -326,7 +332,6 @@ class Strip(QFrame):
         self.on_change, self.on_open = on_change, on_open
         self.on_menu = on_menu or (lambda _sid, _at: None)
         self.setObjectName("soundStrip")
-        self.setFixedSize(STRIP_W, STRIP_H)
         self.set_selected(False)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(lambda pos: self.on_menu(self.sound_id, self.mapToGlobal(pos)))
@@ -335,6 +340,8 @@ class Strip(QFrame):
         col.setSpacing(4)
         self.compact = False
         self.row_mode = False  # laid out as a row beside a tall canvas (set_row)
+        self.in_grid = False  # a row in the Rows look's grid: the buttons beside the name, the level by its slider
+        self.wide = STRIP_W  # an upright strip's width, the same for every strip in the card (set_wide)
         self.name = _NameButton()
         self.name.setCursor(Qt.CursorShape.PointingHandCursor)
         self.name.rename_wanted.connect(self.start_rename)
@@ -414,6 +421,7 @@ class Strip(QFrame):
         buttons.addStretch(1)
         col.addLayout(buttons)
         self.buttons = buttons
+        self._size()
         self.kind = kind
         self.media: dict | None = None  # a sound file's last info() and when it was read (add_media)
         self.on_media: Callable | None = None
@@ -528,20 +536,33 @@ class Strip(QFrame):
         if self.row_mode:  # a row is as short as it goes already
             self._name_tip()
             return
-        self.setFixedSize(STRIP_W, SHORT_STRIP_H if on else STRIP_H)
+        self._size()
         self.col.setContentsMargins(STRIP_SIDE, 6 if on else 10, STRIP_SIDE, 6 if on else 10)
         self.col.setSpacing(2 if on else 4)
         self.chip_row.setContentsMargins(0, 0 if on else 2, 0, 0)
         self.tag.setVisible(not on)
         self._name_tip()
 
-    def set_row(self, on: bool) -> None:
+    def set_wide(self, width: int) -> None:
+        """An upright strip's width: all of them share one, wide enough for the longest name (SoundStrips._widths)."""
+        if width != self.wide:
+            self.wide = width
+            if not self.row_mode:
+                self.setFixedWidth(width)
+                self._tag_words()
+
+    def name_need(self) -> int:
+        """The width an upright strip needs to show its name whole."""
+        return (QFontMetrics(_bold(self.name.font(), NAME_PX)).horizontalAdvance(self.full_name)
+                + self.name.iconSize().width() + 10 + 2 * STRIP_SIDE + 2)
+
+    def set_row(self, on: bool, grid: bool = False) -> None:
         """(user 2026-12-19 "instead of vertical it would run horizontal") beside a tall canvas Sound is a tall,
         narrow card, so each strip lies down as a row: its name and level on top, the fader left to right with
         mute and settings at its end under them; the where-it-plays line goes into the name's tooltip."""
-        if on == self.row_mode:
+        if on == self.row_mode and grid == self.in_grid:
             return
-        self.row_mode = on
+        self.row_mode, self.in_grid = on, grid
         for box in (self.chip_row, self.middle, self.buttons):
             _empty(box)
         while self.col.count():
@@ -552,16 +573,20 @@ class Strip(QFrame):
             self.chip_row.setContentsMargins(0, 0, 0, 0)
             self.chip_row.setSpacing(6)
             self.chip_row.addWidget(self.name, 1)
-            self.chip_row.addWidget(self.db)
             self.middle.setSpacing(6)
             self.middle.addWidget(self.fader, 1)
             for button in (self.mute, play, self.more):
                 if button is not None:
-                    self.middle.addWidget(button)
+                    (self.chip_row if grid else self.middle).addWidget(button)
+            (self.middle if grid else self.chip_row).addWidget(self.db, 0, Qt.AlignmentFlag.AlignVCenter)
+            if grid:
+                self.col.addStretch(1)  # a row taller than it needs keeps its parts together, in the middle
             self.col.addLayout(self.chip_row)
             if media is not None:
                 self.col.addLayout(media)
             self.col.addLayout(self.middle)
+            if grid:
+                self.col.addStretch(1)
             self.col.setContentsMargins(10, 6, 8, 6)
             self.col.setSpacing(2)
             self.tag.hide()
@@ -588,6 +613,8 @@ class Strip(QFrame):
             self.col.setContentsMargins(STRIP_SIDE, 6 if self.compact else 10, STRIP_SIDE, 6 if self.compact else 10)
             self.col.setSpacing(2 if self.compact else 4)
             self.tag.setVisible(not self.compact)
+        # by its slider the level keeps one width, so every slider in the grid is as long as the next
+        self.db.setMinimumWidth(QFontMetrics(_bold(self.db.font(), 11)).horizontalAdvance("+12 dB0") + 18 if grid else 0)
         self.fader.set_across(on)
         self.name.set_align("left" if on else "center")
         self._size()
@@ -600,9 +627,15 @@ class Strip(QFrame):
             self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             self.col.invalidate()
             self.setFixedHeight(self.col.minimumSize().height())
-        else:
-            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            self.setFixedSize(STRIP_W, SHORT_STRIP_H if self.compact else STRIP_H)
+            if self.in_grid:
+                self.setMaximumHeight(16777215)
+                self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        else:  # as tall as the card's room: the strips reach its bottom when no scroll bar needs it
+            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+            self.setFixedWidth(self.wide)
+            self.setMinimumHeight(SHORT_STRIP_H if self.compact else STRIP_H)
+            self.setMaximumHeight(16777215)
+            self.resize(self.wide, self.minimumHeight())  # until it's laid out
 
     def _name_tip(self) -> None:
         where = self.tag.toolTip() if (self.compact or self.row_mode) and self.tag_text else ""
@@ -613,11 +646,14 @@ class Strip(QFrame):
         if getattr(self, "tag_text", None) == text:
             return
         self.tag_text = text
-        metrics = QFontMetrics(self.tag.font())
-        self.tag.setText(metrics.elidedText(text, Qt.TextElideMode.ElideRight, STRIP_W - 20))
+        self._tag_words()
         self.tag.setToolTip((tr("Plays in {text}", text=text) if text else tr("Plays in every bloom")))
         if self.compact:
             self._name_tip()
+
+    def _tag_words(self) -> None:
+        self.tag.setText(QFontMetrics(self.tag.font()).elidedText(self.tag_text or "", Qt.TextElideMode.ElideRight,
+                                                                  self.wide - 20))
 
     def _mute_clicked(self, on: bool) -> None:
         """Show it at once on this strip; the rest of the window catches up when changes settle."""
@@ -746,6 +782,64 @@ class _Fade(QWidget):
         p.end()
 
 
+class _StripRow(QHBoxLayout):
+    """The strips' layout: one line of them, or with `grid` on even columns that wrap down (the Rows look). A few
+    sounds take fewer, wider columns so they fill the card; many keep columns about ROW_W wide and scroll."""
+
+    grid = False
+    room = 0  # the scroll area's height, which a few rows share
+
+    def _shown(self) -> list:
+        items = (self.itemAt(i) for i in range(self.count()))
+        return [item for item in items if item.widget() is not None and not item.widget().isHidden()]
+
+    def cells(self, width: int) -> tuple[int, int]:
+        """(columns, a row's height) at this width."""
+        shown = self._shown()
+        if not shown:
+            return 1, 0
+        least = max(item.widget().minimumHeight() for item in shown)
+        most = max(1, (width + ROW_GAP) // (ROW_W + ROW_GAP))
+        fit = max(1, (self.room + ROW_GAP) // (least + ROW_GAP))
+        columns = min(most, -(-len(shown) // fit))  # the fewest that need no scrolling
+        lines = -(-len(shown) // columns)
+        share = (self.room - ROW_GAP * (lines - 1)) // lines
+        return columns, max(least, min(share, ROW_MOST))
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return self.grid
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        if not self.grid:
+            return -1
+        columns, high = self.cells(width)
+        lines = -(-len(self._shown()) // columns)
+        return max(0, lines * (high + ROW_GAP) - ROW_GAP)
+
+    def minimumSize(self) -> QSize:  # noqa: N802
+        return QSize(ROW_W - 40, 0) if self.grid else super().minimumSize()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.minimumSize() if self.grid else super().sizeHint()
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
+        if not self.grid:
+            super().setGeometry(rect)
+            return
+        QLayout.setGeometry(self, rect)
+        shown = self._shown()
+        columns, high = self.cells(rect.width())
+        lines = -(-len(shown) // columns)
+        top = rect.y() + max(0, (rect.height() - lines * (high + ROW_GAP) + ROW_GAP) // 2)  # a lone row in the middle
+        over = len(shown) % columns if lines * (high + ROW_GAP) - ROW_GAP <= self.room else 0
+        for i, item in enumerate(shown):
+            column, line = i % columns, i // columns
+            across = over if over and line == lines - 1 else columns  # with room for all, the last line fills the card
+            room = rect.width() - ROW_GAP * (across - 1)
+            left, right = room * column // across, room * (column + 1) // across
+            item.setGeometry(QRect(rect.x() + left + ROW_GAP * column, top + line * (high + ROW_GAP), right - left, high))
+
+
 class SoundStrips(QFrame):
     """The Sound card under the canvas: a row of strips that scrolls sideways, with a heading that folds it
     away (remembered), where they play, and +."""
@@ -796,6 +890,17 @@ class SoundStrips(QFrame):
         self.where = QLabel("")
         self.where.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         head.addWidget(self.where)
+        # "+9": the sounds scrolled out of view (and muted ones left out), so none is forgotten. A click brings the
+        # next ones.
+        self.rest = QPushButton()
+        self.rest.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.rest.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
+                                f" border-radius: 10px; padding: 0 8px; min-height: 18px; max-height: 18px;"
+                                f" color: {theme.TEXT}; font-size: 11px; font-weight: 700; }}"
+                                f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.EDGE_STRONG}; }}")
+        self.rest.clicked.connect(self._show_rest)
+        self.rest.hide()
+        head.addWidget(self.rest)
         head.addStretch(1)
         self.add = QPushButton()
         self.add.setIcon(icons.tile_icon("add", theme.TOOL_TILES["add"], 26))
@@ -907,7 +1012,7 @@ class SoundStrips(QFrame):
         # 1024 x 768 screen still fits Build: test_live_layout)
         self.scroller.setStyleSheet(theme.CLEAR_SCROLL)
         holder = QWidget()
-        self.row = QHBoxLayout(holder)
+        self.row = _StripRow(holder)
         self.row.setContentsMargins(0, 0, 0, 0)
         self.row.setSpacing(10)
         self.row.addStretch(1)
@@ -933,6 +1038,15 @@ class SoundStrips(QFrame):
         # screen with no sounds yet (test_live_layout).
         self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
+        self._rest_timer = QTimer(self, singleShot=True, interval=0)
+        self._rest_timer.timeout.connect(self._count_rest)
+        for bar in (self.scroller.horizontalScrollBar(), self.scroller.verticalScrollBar()):
+            bar.valueChanged.connect(lambda *_: self._rest_timer.start())
+            bar.rangeChanged.connect(lambda *_: self._rest_timer.start())
+        self.scroller.viewport().installEventFilter(self)
+        self.quiet = QSettings().value(QUIET_KEY, True, type=bool)
+        self.look = "rows" if QSettings().value(LOOK_KEY, "faders") == "rows" else "faders"
+        self._lay()
         self.is_open = QSettings().value(FOLD_KEY, True, type=bool)
         self.set_open(self.is_open)
 
@@ -965,19 +1079,122 @@ class SoundStrips(QFrame):
         if on == self.side:
             return
         self.side = on
-        self.row.setDirection(QBoxLayout.Direction.TopToBottom if on else QBoxLayout.Direction.LeftToRight)
-        self.row.setSpacing(6 if on else 10)
-        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if on
-                                                   else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.scroller.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded if on
-                                                 else Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._lay()
         self._heights()
-        for strip in self.strips.values():
-            strip.set_row(on)
         self.setSizePolicy(QSizePolicy.Policy.Fixed if on else QSizePolicy.Policy.Ignored,
                            QSizePolicy.Policy.Expanding if on else QSizePolicy.Policy.Preferred)
         self._place_fade()
         self._set_icons()
+
+    def _lay(self) -> None:
+        """The strips upright in one line, lying in a grid (Rows), or lying one under another (beside a tall canvas)."""
+        grid = self.look == "rows" and not self.side
+        down = grid or self.side
+        self.row.grid = grid
+        self.row.setDirection(QBoxLayout.Direction.TopToBottom if self.side else QBoxLayout.Direction.LeftToRight)
+        self.row.setSpacing(6 if self.side else 10)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        off, needed = Qt.ScrollBarPolicy.ScrollBarAlwaysOff, Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        self.scroller.setHorizontalScrollBarPolicy(off if down else needed)
+        self.scroller.setVerticalScrollBarPolicy(needed if down else off)
+        for strip in self.strips.values():
+            strip.set_row(down, grid)
+        self._widths()
+
+    def set_look(self, look: str) -> None:
+        """Rows or Faders (right-click the card), remembered."""
+        if look != self.look:
+            self.look = look
+            QSettings().setValue(LOOK_KEY, look)
+            self._lay()
+            self._place_fade()
+
+    def set_quiet(self, on: bool) -> None:
+        self.quiet = on
+        QSettings().setValue(QUIET_KEY, on)
+        self._filter()
+
+    def _widths(self) -> None:
+        """Upright strips share one width: enough for the longest name shown, and more (up to STRIP_WIDE) when they
+        all fit with room over; a few of them stand in the middle of the card."""
+        self.row.room = self.scroller.viewport().height()
+        if self.side or self.row.grid:
+            self.row.invalidate()
+            self.scroller.widget().updateGeometry()
+            return
+        shown = [strip for strip in self.strips.values() if not strip.isHidden()]
+        room = self.scroller.viewport().width()
+        left = 0
+        if shown and room > 0:
+            gaps = 10 * (len(shown) - 1)
+            wide = max(STRIP_W, min(STRIP_WIDE, max(strip.name_need() for strip in shown)))
+            wide = max(wide, min(STRIP_WIDE, (room - gaps) // len(shown)))
+            left = max(0, (room - gaps - wide * len(shown)) // 2)
+            for strip in self.strips.values():
+                strip.set_wide(wide)
+        self.row.setContentsMargins(left, 0, 0, 0)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Resize and watched is self.scroller.viewport():
+            self._widths()
+            self._rest_timer.start()
+        return super().eventFilter(watched, event)
+
+    def _count_rest(self) -> None:
+        """How many of the sounds picked to show are out of sight, beside the title."""
+        view, holder = self.scroller.viewport().rect(), self.scroller.widget()
+        away = 0
+        if self.is_open:
+            away = getattr(self, "_quiet_out", 0)
+            for strip in self.strips.values():
+                if not strip.isHidden() and not view.contains(holder.mapToParent(strip.geometry().center())):
+                    away += 1
+        words = f"+{away}" if away else ""
+        if words == self.rest.text() and self.rest.isHidden() == (not away):
+            return
+        fit = len(words) != len(self.rest.text())
+        self.rest.setText(words)
+        self.rest.setToolTip(tr("{n} more sounds: scroll, or click to see the next ones", n=away))
+        self.rest.setAccessibleName(self.rest.toolTip())
+        self.rest.setVisible(bool(away))
+        if fit:
+            self._fit_head()
+
+    def _show_rest(self) -> None:
+        down = self.side or self.row.grid
+        bar = self.scroller.verticalScrollBar() if down else self.scroller.horizontalScrollBar()
+        if bar.maximum() <= 0:  # only muted ones are left out: show them again
+            self.set_quiet(True)
+            return
+        bar.setValue(0 if bar.value() >= bar.maximum() else bar.value() + bar.pageStep())
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        """Right-click the empty part of the card: how the sounds are laid out. (A strip has its own menu.)"""
+        menu = self._look_menu()
+        menu.exec(event.globalPos())
+        menu.deleteLater()
+        event.accept()
+
+    def _look_menu(self) -> QMenu:
+        from sprigcast.app.menu_look import V1Menu, line_icon
+
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        menu.heading(tr("Show Sounds As"))
+        for look, words, icon in (("rows", "Rows", "menu"), ("faders", "Faders", "sliders")):
+            action = menu.addAction(line_icon(icon), tt(words))
+            action.setCheckable(True)
+            action.setChecked(look == self.look)
+            action.setEnabled(not self.side)  # beside a tall canvas there's only room for rows
+            action.triggered.connect(lambda _on=False, k=look: self.set_look(k))
+        menu.addSeparator()
+        quiet = menu.addAction(line_icon("eye"), tt("Show Quiet Sounds"))
+        quiet.setToolTip(tr("Muted sounds, and ones turned all the way down"))
+        quiet.setCheckable(True)
+        quiet.setChecked(self.quiet)
+        quiet.triggered.connect(self.set_quiet)
+        menu.setToolTipsVisible(True)
+        return menu
 
     icons = False
 
@@ -1267,9 +1484,13 @@ class SoundStrips(QFrame):
         """Show the strips the search, chip and type let through; each type says how many it has."""
         if not hasattr(self, "chips"):
             return
-        shown = 0
+        shown = self._quiet_out = 0
+        quiet = getattr(self, "quiet", True)
         for sid, strip in self.strips.items():
             keep = self.matches(sid, strip)
+            if keep and not quiet and (strip.fader.muted or strip.fader.db <= LOW):
+                keep = False
+                self._quiet_out += 1
             strip.setVisible(keep)
             shown += keep
         self._fill_types()
@@ -1279,6 +1500,9 @@ class SoundStrips(QFrame):
         self.none_found.setGeometry(self.scroller.rect())
         self.none_found.setVisible(open_ and bool(self.strips) and not shown)
         self.none_found.raise_()
+        if hasattr(self, "look"):
+            self._widths()
+            self._rest_timer.start()
 
     def show_sound(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None = None) -> None:
         """Sound items (app/sound_card.Sound), each one's source kind (for its icon) and where it plays."""
@@ -1309,7 +1533,7 @@ class SoundStrips(QFrame):
                     strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
                                   self.on_rename, self.on_filters, self.on_select)
                     strip.set_compact(self.short)
-                    strip.set_row(self.side)
+                    strip.set_row(self.side or self.row.grid, self.row.grid)
                     if kinds.get(sound.id) == "media" and self.on_media is not None:
                         strip.add_media(self.on_media)
                         self._media_soon()
