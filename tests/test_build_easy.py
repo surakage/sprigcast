@@ -144,7 +144,7 @@ def test_build_tabs_sound_sections_add_undo(tmp_path, monkeypatch):
         titles = [a.text() for a in w.add_source_menu.actions() if not a.isSeparator()]
         # a bloom takes sprigs only; Plugin (its own sprig) and Co-Stream Bloom follow New Sprig. Guest Link is in
         # Tools only (user 2026-12-16)
-        assert titles[-3:] == ["New Sprig…", "Plugin", "Co-Stream Bloom…"]
+        assert titles[-3:] == ["New Sprig…", "Plugin Sprig", "Co-Stream Bloom…"]
         assert "Video Capture" not in titles
         # Undo and redo the whole collection.
         w._copy_bloom("h1")

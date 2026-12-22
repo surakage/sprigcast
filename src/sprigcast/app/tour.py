@@ -580,15 +580,15 @@ def _stops() -> list[Stop]:
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
              _named("inspectorCard"), mode="build"),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("Every sprig, in folders. Change a sprig once and every bloom using it "
-             "changes too. Plugins are added here: the + beside Sprigs, then Plugins, makes one, like Alerts or a Goal "
+             "changes too. Plugins are added here: the + beside Sprigs, then Plugin Sprig, makes one, like Alerts or a Goal "
              "Tracker, as its own sprig in the Plugins folder. Plugin Store gets more.") + " " + tr(
              # (tour refresh 2026-12-16) Add to Blooms, + Add > Plugin, PRs 1916/1922
-             "Right-click a sprig, then Add to Blooms, to put it in many blooms at once. In a bloom, + then Plugin adds one "
-             "straight in.") + " " + tr(
+             "Right-click a sprig, then Add To, then Pick Blooms, to put it in many blooms at once. In a bloom, + then Plugin "
+             "Sprig adds one straight in.") + " " + tr(
              # (tour 0.6.x) pick many, PR 1976
              "Shift-click or {key}-click picks several to move or remove together.", key="⌘" if _on_mac() else "Ctrl"), _tabs_and_add, mode="build",
              # (Lichen, 0.7 build 1) Pip's card kept off the Sprigs list it talks about
-             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",),
+             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugin Sprig",), ring=("Plugin Store…",),
              work=_attr("library")),
         # (user 2026-12-20 "walk them into adding single sprigs, add leaves to them and add them to the nested scenes")
         Stop(tr("Build"), tr("Make a sprig"), tr("Try it: press the green + beside Sprigs, then New Sprig, and call it "

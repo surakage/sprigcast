@@ -188,7 +188,7 @@ def test_bloom_add_menu_has_plugin_in_one_step(tmp_path, monkeypatch):
     try:
         w.selected_scene_id = "b"
         w._fill_add_source_menu()
-        plugin = next(a for a in w.add_source_menu.actions() if a.menu() and a.text().replace("&", "") == "Plugin")
+        plugin = next(a for a in w.add_source_menu.actions() if a.menu() and a.text().replace("&", "") == "Plugin Sprig")
         assert plugin.property(NOTE) == "Adds Its Own Sprig"
         plugin.menu().aboutToShow.emit()
         assert any(a.text() == "Slide Show" for a in plugin.menu().actions())
