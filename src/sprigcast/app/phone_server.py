@@ -115,15 +115,79 @@ def new_code() -> str:
     return secrets.token_urlsafe(12)
 
 
-def lan_address() -> str | None:
-    """This PC's address on the home network (the one its default route goes out of). Sends nothing."""
+ADDRESS_S = 5.0  # the home address is looked up again at most this often
+# Adapters a phone on the home network can't reach this computer through, by the names systems give them.
+_TUNNEL = re.compile(r"vpn|wireguard|^wg\d|tailscale|zerotier|nordlynx|proton|mullvad|hamachi|radmin|warp|"
+                     r"\btap\b|^tun\d|^utun|^ppp|^ipsec", re.IGNORECASE)
+_VIRTUAL = re.compile(r"vethernet|virtualbox|vmware|hyper-v|docker|^br-|^veth|^virbr|^vmnet|^bridge\d|bluetooth|loopback|"
+                      r"^lo\d?$|^awdl|^llw", re.IGNORECASE)
+
+
+def pick_address(route: str | None, adapters: dict[str, list[tuple[str, str]]]) -> str | None:
+    """The address phones reach this computer at. route: the one its default route goes out of (None: no route).
+    adapters: name -> [(IPv4 address, netmask)] of those that are up.
+
+    Usually the route's own. With a VPN on, the route is the tunnel's, which no phone at home can reach (and the QR
+    code said that one): then the home adapter's. A home network without internet has no route but still works."""
+    def home(address: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            return False
+        return ip.is_private and not ip.is_loopback and not ip.is_link_local
+
+    if route and home(route) and not through_vpn(route, adapters):
+        return route
+    others = [address for name, own in adapters.items() for address, mask in own
+              if home(address) and not _is_tunnel(name, mask) and not _VIRTUAL.search(name)]
+    if others:
+        return others[0]
+    return route if route and home(route) else None
+
+
+def _is_tunnel(name: str, mask: str) -> bool:
+    return bool(_TUNNEL.search(name)) or mask == "255.255.255.255"
+
+
+def through_vpn(route: str | None, adapters: dict[str, list[tuple[str, str]]]) -> bool:
+    """Whether the default route (its own address) goes out of a VPN."""
+    return any(_is_tunnel(name, mask) for name, own in adapters.items() for address, mask in own if address == route)
+
+
+def _adapters() -> dict[str, list[tuple[str, str]]]:
+    import psutil
+
+    up = {name for name, stats in psutil.net_if_stats().items() if stats.isup}
+    return {name: [(a.address, a.netmask or "") for a in own if a.family == socket.AF_INET]
+            for name, own in psutil.net_if_addrs().items() if name in up}
+
+
+def _route() -> str | None:
+    """The address this PC's default route goes out of. Sends nothing."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("192.0.2.1", 9))  # a documentation address: only picks the route
-            address = s.getsockname()[0]
-        return address if ipaddress.ip_address(address).is_private else None
+            return s.getsockname()[0]
     except OSError:
         return None
+
+
+def _network() -> tuple[str | None, dict[str, list[tuple[str, str]]]]:
+    try:
+        adapters = _adapters()
+    except Exception:  # noqa: BLE001 (the adapters can't be listed: the route's address alone)
+        adapters = {}
+    return _route(), adapters
+
+
+def lan_address() -> str | None:
+    """This PC's address on the home network (pick_address)."""
+    return pick_address(*_network())
+
+
+def vpn_on() -> bool:
+    """A VPN carries this PC's internet (some keep phones on the home network out)."""
+    return through_vpn(*_network())
 
 
 def is_home(address: str) -> bool:
@@ -617,6 +681,7 @@ class PhoneServer:
         self.phone_port = 0
         self.view_port = 0
         self.address = None
+        self._address_at = -ADDRESS_S  # when it was last looked up (follow_address)
         self._servers: list[_Server] = []
         self.pins: dict[str, str] = {}  # leaf code -> the 6 digits its pop-up shows (new each run)
         self._wrong: dict[str, int] = {}
@@ -692,8 +757,21 @@ class PhoneServer:
         if servers:
             log.info("phone camera: stopped")
 
+    def follow_address(self) -> None:
+        """The home address as it is now. It was read once at start, so a router's new address, or SprigCast opened
+        before the Wi-Fi was up, left a QR code no phone could reach until SprigCast was opened again."""
+        if not self.running or time.monotonic() - self._address_at < ADDRESS_S:
+            return
+        self._address_at = time.monotonic()
+        now = lan_address()
+        if now != self.address:
+            log.info("phone camera: %s", "the home network is gone" if not now else
+                     "this computer has a new home address" if self.address else "found the home network")
+            self.address = now
+
     def phone_url(self, code: str) -> str:
         """What the QR code says: this PC's page for the phone (empty without a home network)."""
+        self.follow_address()
         return f"https://{self.address}:{self.phone_port}/phone/{code}" if self.address and self.phone_port else ""
 
     def qr_url(self, code: str) -> str:

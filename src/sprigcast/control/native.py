@@ -2160,6 +2160,7 @@ class NativeApi:
         with srv.lock:
             key = srv.new_key(code)
         log.info("control: an app took a phone camera key")
+        self._phone_feeds(source)
         return {"url": srv.phone_url(code), "key": key, "fingerprint": srv.fingerprint(), "pcId": srv.pc_id()}
 
     @action("phone.away", "Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the "
@@ -2180,6 +2181,7 @@ class NativeApi:
                        field="code")
         if not asker_home():
             raise ApiError("not_allowed", "Switch Camera From Anywhere on or off from your home network.")
+        self._phone_feeds(source)
         away = phone_away.away()
         if on:
             return away.turn_on(code)
@@ -2194,8 +2196,10 @@ class NativeApi:
         from sprigcast.app import phone_camera
 
         code = _get(data, "code", str)
-        if not any(s.settings.get("phone") == code for s in self._phone_cameras()):
+        source = next((s for s in self._phone_cameras() if s.settings.get("phone") == code), None)
+        if source is None:
             raise _bad("No Phone leaf has that code.", field="code")
+        self._phone_feeds(source)
         battery = _get(data, "battery", dict, optional=True, default=None)
         kept = None
         if battery is not None:
@@ -2217,6 +2221,12 @@ class NativeApi:
     # phone.streamKeys asks waiting for the person at the PC: paired device key -> {"state", "at", "places", "card"}
     _key_asks: dict[str, dict[str, Any]] = {}  # noqa: RUF012 (shared by every app's session)
     KEY_ASK_S = 60
+
+    def _phone_feeds(self, source) -> None:
+        """Remember which paired phone sends its camera to this leaf (Tools → Phone Companion shows it by phone)."""
+        device = self._paired_device()
+        if device is not None and source.settings.get("phone_kind") != "screen":
+            self.caller.pairing.feed(device.key, source.settings["phone"])
 
     def _paired_device(self) -> Any:
         """The paired device (Settings → Connections) this message came from, or None (a web link, an app that
