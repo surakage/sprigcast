@@ -1283,8 +1283,15 @@ class SoundStrips(QFrame):
         finally:
             self._fitting = False
 
+    def set_brief(self, on: bool) -> None:
+        """(user 2026-12-22, smaller screens) no "Plays in…" beside the title: the title's tooltip says it."""
+        if on != getattr(self, "brief", False):
+            self.brief = on
+            self._fit_head()
+
     def _fit_head_now(self, room: int) -> None:
-        words = self.where.text()
+        words = "" if getattr(self, "brief", False) else self.where.text()
+        self.toggle.setToolTip(self.where.text() if getattr(self, "brief", False) else "")
         for button in (*self.chips.values(), self.kind):  # the pills keep their words whole (never "s Blo")
             want = button.sizeHint().width()
             if button.minimumWidth() != want:

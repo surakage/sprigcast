@@ -594,12 +594,13 @@ class GardenControl:
         if chip is not None:
             garden, path = self.shelf.garden().name, self.shelf.path().name
             brief = getattr(self, "chip_brief", 0)  # a tight header: the garden alone (1), then the leaf alone (2)
-            chip.setText("" if brief >= 2 else (garden if brief else f"{garden}  ·  {path}").replace("&", "&&"))
+            bare = getattr(self, "chip_icons", False) and brief < 2  # (user 2026-12-22) smaller screens: both icons
+            chip.setText("" if brief >= 2 or bare else (garden if brief else f"{garden}  ·  {path}").replace("&", "&&"))
             chip.garden_name.setText(garden)
             chip.path_name.setText(path)
-            chip.garden_name.setVisible(brief < 2)
+            chip.garden_name.setVisible(brief < 2 and not bare)
             chip.path_badge.setVisible(brief < 1)
-            chip.path_name.setVisible(brief < 1)
+            chip.path_name.setVisible(brief < 1 and not bare)
             chip.layout().setContentsMargins(5, 4, 5 if brief >= 2 else 34, 4)
             style = self._chip_styles[1 if brief >= 2 else 0]
             if chip.styleSheet() != style:

@@ -570,6 +570,10 @@ def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int])
     return x, y, width, height
 
 
+SMALL_SCREEN = 1600  # (user 2026-12-22) under this wide, words give way to icons and tooltips (_small_saves)
+TINY_SCREEN = 1100  # and under this, Live | Build show their icons alone
+
+
 def canvas_tab_text(canvas, short: bool = False, bare: bool = False, ratio: bool = False) -> str:
     """A shape tab's words in Build's header: its name ("Horizontal"). The size shows on the canvas's own chip
     (user OK 2026-12-22, Build screen), so the tab doesn't repeat it. When nothing else fits, its shape alone:
@@ -3208,6 +3212,9 @@ class MainWindow(QMainWindow):
             button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.pick_checked("QPushButton"))
             button.setToolTip(tr(tip))
             button.toggled.connect(lambda on, a=axis: self._on_flip(a, on))
+            button.words = tt(words)  # (user 2026-12-22) an icon on smaller screens, its words in the tooltip
+            button.tip = tr(tip)
+            button.icon_name = "flip-h" if axis == "flip_x" else "flip-v"
             self.flip_buttons[axis] = button
             flip.addWidget(button, 1)
         place.addLayout(flip)
@@ -3969,6 +3976,8 @@ class MainWindow(QMainWindow):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             pill_row.addWidget(button)
             self.mode_actions[mode] = action
+            self.mode_buttons = getattr(self, "mode_buttons", {})
+            self.mode_buttons[mode] = button
         self.mode_actions["build"].setChecked(True)
         from sprigcast.app import restyle
 
@@ -11946,8 +11955,11 @@ class MainWindow(QMainWindow):
             layouts.set_short(step >= 2)
         self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
         self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
+        small = getattr(self, "_small_state", (False, False))[0]
         for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5, ratio=step >= 6))
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5, ratio=step >= 6 or small))
+            mark = aspect_mark(canvas.width, canvas.height)
+            self.canvas_tabs.setTabToolTip(i, f"{canvas_tab_text(canvas)} {mark}".strip())
         self.canvas_tabs.updateGeometry()
         if self.canvas_tabs.parentWidget() is not None:
             self.canvas_tabs.parentWidget().adjustSize()
@@ -11955,7 +11967,7 @@ class MainWindow(QMainWindow):
         if zoom is not None:  # − and + rest: the wheel, Ctrl+- and Ctrl+=, and the % menu still zoom
             # Once the tools have a line of their own (step 2 on) there is room again: − and + come back, so a
             # half-screen window keeps the full zoom bar (Mac test, 840 wide, 2026-12-04).
-            zoom_short = step == 1 or step >= 5
+            zoom_short = step == 1 or step >= 5 or small
             zoom.out.setVisible(not zoom_short)
             zoom.inn.setVisible(not zoom_short)
             zoom.thirds.setVisible(not zoom_short)  # (also in the canvas's right-click: Snapping > To thirds)
@@ -12027,7 +12039,8 @@ class MainWindow(QMainWindow):
             for level in range(11):
                 self._header_level = level
                 self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
-                self.live_side.garden.set_compact(min(level, 6) - 1)
+                small = getattr(self, "_small_state", (False, False))[0]
+                self.live_side.garden.set_compact(max(min(level, 6) - 1, 1 if small else -1))
                 # Then tighter gaps, then the logo without its name.
                 # (a toolbar's spacing is also the room above and below its items: on a short window, 18 kept the
                 # header 16 px taller than Live's, and Build ran off a 1024x768 screen: U1 size check, 2026-12-09)
@@ -12085,6 +12098,7 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._small_saves()
         self._fit_header()
         strips = getattr(self, "sound_strips", None)
         if strips is not None:  # (user 2026-12-16 "why is this so small") a short window: the canvas gets the height
@@ -12092,6 +12106,40 @@ class MainWindow(QMainWindow):
             strips.set_short(short)
             self.build_stage.set_short(short)
             self._sound_side()
+
+    def _small_saves(self) -> None:
+        """(user 2026-12-22 "the more we can save the better the experience on smaller screens") under SMALL_SCREEN
+        wide: words become icons or go to tooltips, nothing is hidden for good, and the room goes to the canvas and
+        Sound. The shape tabs read 16:9 | 9:16, Flip is two icons, the status pill keeps its dot, word and bars,
+        the gardens chip its two icons, Sound and Sprigs drop the bloom's name (the path bar says it), the zoom's
+        − and + rest (the wheel and the % menu still zoom), and under TINY_SCREEN Live | Build are icons."""
+        width = self.width()
+        small, tiny = width < SMALL_SCREEN, width < TINY_SCREEN
+        if (small, tiny) == getattr(self, "_small_state", (False, False)):
+            return
+        self._small_state = (small, tiny)
+        for button in getattr(self, "flip_buttons", {}).values():
+            button.setText("" if small else button.words)
+            button.setIcon(icons.icon(button.icon_name, theme.TEXT_BRIGHT, 20) if small else QIcon())
+            button.setIconSize(QSize(20, 20))
+            button.setToolTip(f"{button.words}: {button.tip}" if small else button.tip)
+        for mode, button in getattr(self, "mode_buttons", {}).items():
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if tiny
+                                      else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        gardens = getattr(self, "gardens", None)
+        if gardens is not None and getattr(gardens, "chip_icons", False) != small:
+            gardens.chip_icons = small
+            gardens.refresh_chip()
+        strips = getattr(self, "sound_strips", None)
+        if strips is not None and hasattr(strips, "set_brief"):
+            strips.set_brief(small)
+        note = getattr(getattr(self, "build_stage", None), "inside_note", None)
+        if note is not None:
+            note.setVisible(not small)
+            self.build_stage.inside_title.setToolTip(note.text() if small else "")
+        self._tools_level = -1  # the row over the canvas fits itself again (_fit_tools)
+        self._header_fitted = None
+        self._fit_tools()
 
     def _sound_side(self) -> None:
         """(user 2026-12-19 "in short windows move them to the side") a short window building a tall canvas: Sound
