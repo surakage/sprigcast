@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/ui/action_disc.dart';
-import 'package:sprigcast_companion/ui/menu_sheet.dart' show CanopyToggle;
+import 'package:sprigcast_companion/ui/kit.dart' show CanopyToggle;
 import 'package:sprigcast_companion/ui/theme.dart';
 
 Future<void> loadFonts() async {

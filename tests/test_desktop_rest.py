@@ -1,4 +1,4 @@
-"""Desktop sound with apps split off (Audio Split): everything else, caught program by program on Windows."""
+"""Desktop sound with apps split off (App Split): everything else, caught program by program on Windows."""
 
 from __future__ import annotations
 

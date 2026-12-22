@@ -617,15 +617,21 @@ class PhoneDialog(CardDialog):
         if self.isVisible():
             self.adjustSize()
 
+    def _far(self) -> bool:
+        """The phone is sending from anywhere now (app/phone_away.py): it isn't on the home link then."""
+        away = sys.modules.get("sprigcast.app.phone_away")
+        return not self.screen and away is not None and away._away is not None and self.code in away._away.in_use
+
     def _look(self) -> None:
         srv = server()
-        on = srv.connected(self.code)
+        far = self._far()  # (user 2026-12-22) it said "Waiting for your phone", with a firewall note, mid-call
+        on = srv.connected(self.code) or far
         self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
         battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
-        words = tr("Waiting for your phone") if not on else tr("Connected, camera paused on the phone") \
-            if srv.paused(self.code) else tr("Connected and sending")
+        words = tr("Waiting for your phone") if not on else tr("Sending from anywhere") if far \
+            else tr("Connected, camera paused on the phone") if srv.paused(self.code) else tr("Connected and sending")
         self.status.setText(words
                             + (f" · {battery}" if battery else ""))
         pin = srv.pin(self.code)  # a new one after too many wrong tries

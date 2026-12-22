@@ -234,7 +234,7 @@ The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Previe
 
 #### `audioSplit.addApp`
 
-Put an app in an Audio Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.
+Put an app in an App Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -247,11 +247,11 @@ Put an app in an Audio Split channel (out of any other): its sound plays there a
 
 #### `audioSplit.get`
 
-Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
+App Split (Tools → Sound → App Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `on` | boolean | Audio Split is on |
+| `on` | boolean | App Split is on |
 | `channels` | array | {name, on, mode, mixed, streamDb, headphoneDb, apps, devices [{device, soundId}], soundIds}: Music, SFX, TTS, Voice |
 | `modes` | array | stream, me, both |
 
@@ -261,7 +261,7 @@ Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, S
 
 #### `audioSplit.removeApp`
 
-Take an app out of every Audio Split channel: desktop sound has it again.
+Take an app out of every App Split channel: desktop sound has it again.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -273,7 +273,7 @@ Take an app out of every Audio Split channel: desktop sound has it again.
 
 #### `audioSplit.set`
 
-Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.
+Turn App Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -285,7 +285,7 @@ Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent
 
 #### `audioSplit.setChannel`
 
-Change one Audio Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.
+Change one App Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -301,7 +301,7 @@ Change one Audio Split channel: on or off, who hears it (stream, me or both), it
 
 #### `audioSplit.toggle`
 
-Turn Audio Split off if it's on, on if it's off.
+Turn App Split off if it's on, on if it's off.
 
 ```json
 {"id": "1", "do": "audioSplit.toggle"}
@@ -674,7 +674,7 @@ How reading each chat is going: connected, connecting, failed (why) or off. *(lo
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off |
+| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off. tiktok too while TikFinity is linked, with send: true when chat.send takes tiktok |
 
 ```json
 {"id": "1", "do": "chat.status"}
@@ -2191,7 +2191,7 @@ Mute it if it's on, unmute it if it's muted. *(can be in one_step)*
 
 #### `sound.type`
 
-Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). The old name Browser means Web Pages.
+Put a sound in one of your Sound types, as the Sound card's Type does (App Split's channels and Live's main types follow it). The old name Browser means Web Pages.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -4495,7 +4495,7 @@ High volume: only when asked for by name.
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |
 | `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string, `who` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: you, bot (yours or a well-known one), listed (on your Ignore List) or viewer. |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |

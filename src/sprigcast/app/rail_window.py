@@ -1,0 +1,246 @@
+"""One window with its pages in a rail on the left (0.7): Sound, Plugins, Phone & Guests and the like. It looks like
+Settings: the same rail, cards and rows, folded to icon tiles on a narrow window.
+
+Light: only the page it opens on is made, each other when it's first picked, and the window is let go when it closes.
+Everything saves by itself; Done closes."""
+
+from __future__ import annotations
+
+import logging
+import time
+
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sprigcast.app import icons, theme
+from sprigcast.core.lang import tt
+
+log = logging.getLogger(__name__)
+
+RAIL_ROW = 52
+FILL_AFTER_MS = 30  # the window shows first, then its page is made
+GUTTER = 14  # beside the cards, where a long page's scroll bar goes
+RULE = "—"  # in PAGES: a thin line between two groups of pages
+
+
+class _Rule(QWidget):
+    """The thin line between two groups in the rail."""
+
+    def __init__(self):
+        super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(theme.SECTION_EDGE))
+        painter.end()
+
+
+class RailWindow(QDialog):
+    TITLE = ""
+    ICON = "sprig"
+    PAGES: tuple = ()  # (key, name, icon) or RULE; page "x" is made by page_x()
+    SIZE = (1180, 720)
+    COMPACT_BELOW = 1000
+
+    def __init__(self, page: str = "", parent: QWidget | None = None):
+        from sprigcast.app import settings_window as sw
+        from sprigcast.app.settings_parts import style as parts_style
+
+        theme.ui_burst()
+        super().__init__(parent)
+        self.setWindowTitle(tt(self.TITLE))
+        self.setObjectName("settingsWindow")  # Settings' one style sheet
+        self._short = self._size_to_screen(parent)
+        self.setStyleSheet(sw.window_style() + parts_style() + (sw.SHORT_STYLE if self._short else ""))
+        self._sw = sw
+        self.keys = [p[0] for p in self.PAGES if p != RULE]
+        self._built: dict[str, QWidget] = {}
+        self._compact: bool | None = None
+
+        self.rail = QListWidget()  # (a list, so keys and screen readers work)
+        self.rail.setObjectName("settingsNav")
+        self.rail.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.rail.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.rail.setIconSize(QSize(sw.NAV_ICON, sw.NAV_ICON))
+        self.rail.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rail.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.stack = QStackedWidget()
+        self._holders: dict[str, QWidget] = {}
+        for entry in self.PAGES:
+            if entry == RULE:
+                row = QListWidgetItem(self.rail)
+                row.setFlags(Qt.ItemFlag.NoItemFlags)
+                row.setSizeHint(QSize(0, 25))  # the item sheet's padding and margin leave the line 1 px
+                self.rail.setItemWidget(row, _Rule())
+                continue
+            key, name, icon = entry
+            tile = icons.tile_icon(icon, size=sw.NAV_ICON)
+            tile.addPixmap(tile.pixmap(QSize(sw.NAV_ICON, sw.NAV_ICON)), QIcon.Mode.Selected)  # never dimmed
+            row = QListWidgetItem(tile, tt(name), self.rail)
+            row.setData(Qt.ItemDataRole.UserRole, key)
+            row.setSizeHint(QSize(0, RAIL_ROW))
+            holder = self._holders[key] = QWidget()
+            QVBoxLayout(holder).setContentsMargins(0, 0, 0, 0)
+            self.stack.addWidget(holder)
+        self.rail.currentItemChanged.connect(self._picked)
+        self.stack.currentChanged.connect(lambda _i: QTimer.singleShot(0, self, self._fit_texts))
+
+        self._side = QWidget()
+        self._side.setObjectName("settingsSide")
+        self._side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        side = self._side_box = QVBoxLayout(self._side)
+        side.setSpacing(10)
+        side.addWidget(self.rail, 1)
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        title = self.heading = sw.heading(tt(self.TITLE), 24)
+        mark = QLabel()
+        mark.setPixmap(icons.tile_icon(self.ICON, size=26).pixmap(QSize(26, 26)))
+        mark.setStyleSheet("background: transparent;")
+        top.addWidget(title)
+        top.addWidget(mark)
+        top.addStretch(1)
+        self.top = top
+
+        self.foot = QHBoxLayout()
+        self.foot.setSpacing(10)
+        self.foot.setContentsMargins(0, 0, GUTTER, 0)  # its buttons end where the cards do
+        self.foot.addStretch(1)
+        self.done_button = QPushButton(tt("Done"))
+        self.done_button.setStyleSheet(theme.REMOVE_PILL + theme.CANCEL_COLORS + sw.FOOT_STYLE)
+        self.done_button.setMinimumWidth(104)
+        self.done_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.done_button.setAutoDefault(False)
+        self.done_button.clicked.connect(self.accept)
+        self.foot.addWidget(self.done_button)
+
+        middle = QHBoxLayout()
+        middle.setSpacing(16)
+        middle.addWidget(self._side)
+        middle.addWidget(self.stack, 1)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(*((18, 12, 18 - GUTTER, 12) if self._short else (24, 20, 24 - GUTTER, 18)))
+        root.setSpacing(10 if self._short else 16)
+        root.addLayout(top)
+        root.addLayout(middle, 1)
+        root.addLayout(self.foot)
+
+        self._first = page if page in self.keys else self.keys[0]
+        self.rail.blockSignals(True)
+        self.rail.setCurrentItem(self._row_of(self._first))
+        self.rail.blockSignals(False)
+        self.stack.setCurrentWidget(self._holders[self._first])
+        self._set_compact(self.width() < self.COMPACT_BELOW)
+
+    def _size_to_screen(self, parent) -> bool:
+        """The mockup's size, never past the app it opens from or its screen. True on a short screen."""
+        screen = (parent.screen() if parent is not None else None) or QGuiApplication.primaryScreen()
+        room = screen.availableGeometry() if screen is not None else None
+        width, height = self.SIZE
+        if room is not None:
+            width, height = min(width, room.width() - 40), min(height, room.height() - 60)
+        window = parent.window() if parent is not None else None
+        if window is not None and window.isVisible() and not (window.isMaximized() or window.isFullScreen()):
+            width, height = min(width, window.width()), min(height, window.height())
+        self.resize(max(width, 720), max(height, 480))
+        return room is not None and room.height() < 900
+
+    # Pages ---------------------------------------------------------------------------------------------------
+
+    def _row_of(self, key: str) -> QListWidgetItem | None:
+        return next((self.rail.item(i) for i in range(self.rail.count())
+                     if self.rail.item(i).data(Qt.ItemDataRole.UserRole) == key), None)
+
+    def current_page(self) -> str:
+        row = self.rail.currentItem()
+        return str(row.data(Qt.ItemDataRole.UserRole) or "") if row is not None else ""
+
+    def open_page(self, key: str) -> None:
+        """Show a page (made now if it's the first time)."""
+        row = self._row_of(key)
+        if row is None:
+            return
+        if self.rail.currentItem() is not row:
+            self.rail.setCurrentItem(row)
+        else:
+            self._show(key)
+
+    def _picked(self, row, _before=None) -> None:
+        if row is not None and row.data(Qt.ItemDataRole.UserRole):
+            self._show(str(row.data(Qt.ItemDataRole.UserRole)))
+
+    def _show(self, key: str) -> None:
+        self.ensure(key)
+        self.stack.setCurrentWidget(self._holders[key])
+        self.page_shown(key)
+
+    def page_shown(self, key: str) -> None:
+        """For a window that has something to start or stop with a page."""
+
+    def ensure(self, key: str) -> QWidget:
+        """The page, made now if it isn't yet."""
+        made = self._built.get(key)
+        if made is None:
+            began = time.perf_counter()
+            made = self._built[key] = getattr(self, f"page_{key}")()
+            self._holders[key].layout().addWidget(made)
+            self._sw.line_up_labels(made)
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 100:
+                log.info("%s: the %s page took %.0f ms to make", self.TITLE.lower(), key, took)
+        return made
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._first:
+            first, self._first = self._first, ""
+            QTimer.singleShot(FILL_AFTER_MS, self, lambda: self._show(first) if self.current_page() == first else None)
+        from sprigcast.app.card import fit_window
+
+        fit_window(self)
+
+    def _fit_texts(self) -> None:
+        from sprigcast.app.card import fit_texts
+
+        page = self.stack.currentWidget()
+        if page is not None and self.isVisible():
+            fit_texts(page)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        from sprigcast.app.card import takes_enter
+
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and takes_enter(self.focusWidget()):
+            event.accept()  # Enter stays in a box that takes it
+            return
+        super().keyPressEvent(event)
+
+    # A narrow window folds the rail to its icon tiles, like Settings -----------------------------------------------
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._set_compact(event.size().width() < self.COMPACT_BELOW)
+
+    def _set_compact(self, compact: bool) -> None:
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self._side.setFixedWidth(self._sw.SIDE_COMPACT if compact else self._sw.SIDE_WIDTH)
+        self._side_box.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
+        for entry in (p for p in self.PAGES if p != RULE):
+            row, name = self._row_of(entry[0]), tt(entry[1])
+            row.setText("" if compact else name)
+            row.setToolTip(name if compact else "")
+            row.setData(Qt.ItemDataRole.AccessibleTextRole, name)

@@ -317,7 +317,7 @@ def test_settings_has_check_now_and_the_auto_switch(qt, monkeypatch):
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     asked = []
     col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
-    window = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", audio_devices={},
+    window = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC",
                             check_updates=lambda: asked.append(1))
     window.check_updates_button.click()
     assert asked == [1]
@@ -637,7 +637,7 @@ def test_settings_offers_go_back_when_a_version_is_kept(qt, monkeypatch):
 
     def window(kept, **kw):
         monkeypatch.setattr(go_back, "kept", lambda app=None: kept)
-        w = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", audio_devices={}, **kw)
+        w = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", **kw)
         w.check_updates_button  # noqa: B018 - makes the Updates card
         return w
 
@@ -694,7 +694,7 @@ def test_settings_offers_go_back_to_stable_on_a_test_build(qt, monkeypatch):
     def window(test, **kw):
         monkeypatch.setattr(update, "is_test_copy", lambda stamp=None: test)
         monkeypatch.setattr(update, "private_copy", lambda stamp=None: False)
-        w = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC", audio_devices={},
+        w = SettingsWindow(col, default_recordings_folder="C:/Videos", encoder="NVENC",
                            check_updates=lambda: None, **kw)
         w.check_updates_button  # noqa: B018 - makes the Updates card
         return w

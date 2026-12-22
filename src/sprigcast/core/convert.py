@@ -870,7 +870,7 @@ def sort_by_content(col: SceneCollection) -> None:
 def _merge_sounds(col: SceneCollection, sources: dict[int, SourceConfig], globals_: set[str],
                   notes: list[str]) -> None:
     """Sounds the import would double: OBS's mic (or desktop sound) on the default device, or the only mic
-    it has when that device isn't on this PC, becomes your Mic (or Desktop audio) from Settings → Sound,
+    it has when that device isn't on this PC, becomes your Mic (or Desktop audio) from Tools → Sound,
     with OBS's volume, mute and filters. Other sounds whose device isn't here start muted."""
     mine = {c.kind: c for c in col.sources if c.id in globals_ and c.kind in ("audio_input", "audio_output")}
     imported = [c for c in sources.values() if c.kind in ("audio_input", "audio_output")]
@@ -890,7 +890,7 @@ def _merge_sounds(col: SceneCollection, sources: dict[int, SourceConfig], global
                     sources[key] = target
             col.sources.remove(config)
             mine.pop(config.kind)  # one OBS sound per device of yours
-            notes.append(f"{config.name}: uses your {target.name} from Settings → Sound.")
+            notes.append(f"{config.name}: uses your {target.name} from Tools → Sound.")
         elif unmatched:
             config.settings["muted"] = True
             notes.append(f"{config.name}: muted until you pick its sound device (that device wasn't found).")

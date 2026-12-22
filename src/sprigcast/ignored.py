@@ -193,6 +193,18 @@ def is_ignored(platform: str, name: str, user_id: str = "", badges: tuple[str, .
     return bool(why(platform, name, badges, now))
 
 
+def who(message: Any) -> str:
+    """Whose chat line this is, for the phone's chat peek (viewers only there): "you" (your own account, whatever My
+    Own Account says), "bot" (yours or a known one), "listed" (on the Ignore List), or "viewer"."""
+    name, platform = clean(getattr(message, "user", "")), str(getattr(message, "platform", "") or "").lower()
+    badges = set(getattr(message, "badges", ()) or ())
+    if name and (badges & {"broadcaster", "owner"} or name == own_names().get(platform)):
+        return "you"
+    if name and (name in bot_names().values() or name in KNOWN_BOTS):
+        return "bot"
+    return "listed" if getattr(message, "ignored", "") == LISTED else "viewer"
+
+
 def skip(message: Any, commands: bool = False) -> bool:
     """A chat line (ChatMessage) a plugin should leave out. commands=True: a command from your own account still
     counts (My Own Account only stops your lines from counting, not your commands)."""

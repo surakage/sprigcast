@@ -205,7 +205,7 @@ def ask_device(parent: QWidget | None, kind: str, labels: list[str], current: in
 
 class AppSoundPicker(CardDialog):
     """An app sound's apps (mockup 44, Audio Output): Apps (the game in front, apps open now) or Outputs (one whole
-    output). Channels start empty since Audio Split (#1849): the apps it plays are the ones picked here. changes()
+    output). Channels start empty since App Split (#1849): the apps it plays are the ones picked here. changes()
     is what Save hands to the main window's _set_app_sound."""
 
     def __init__(self, game: bool, apps: list[tuple[str, str]], picked: list[str], outputs: list[tuple[str, str]],

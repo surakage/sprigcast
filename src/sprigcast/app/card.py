@@ -232,7 +232,7 @@ class NameRow(QWidget):
 
 class ElideCombo(QComboBox):
     """A drop-down whose picked words end in "…" when the box is narrower than them, never cut off mid-letter
-    (Dew's sweep 19: "Microphone (NVIDIA Broadcast" in Settings > Sound). The whole name is in its tooltip."""
+    (Dew's sweep 19: "Microphone (NVIDIA Broadcast" in Tools > Sound). The whole name is in its tooltip."""
 
     def paintEvent(self, event) -> None:  # noqa: N802
         from PySide6.QtWidgets import QStyle, QStyleOptionComboBox, QStylePainter

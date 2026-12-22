@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/my_pictures.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/golive/cards_page.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/stand_by.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -190,20 +191,12 @@ void main() {
         await tester.binding.setSurfaceSize(Size(width, 760));
         Future<void> show() async {
           await tester.pumpWidget(
-            MaterialApp(
-              theme: Canopy.theme(),
-              home: Scaffold(
-                backgroundColor: Canopy.bg,
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: RepaintBoundary(
-                    key: const Key('shot'),
-                    child: Container(
-                      color: Canopy.bg,
-                      child: CardPicker(setup: s, picks: s.standBy),
-                    ),
-                  ),
-                ),
+            RepaintBoundary(
+              key: const Key('shot'),
+              child: MaterialApp(
+                theme: Canopy.theme(),
+                builder: fitTextToScreen,
+                home: CardsPage(setup: s),
               ),
             ),
           );
@@ -238,20 +231,25 @@ void main() {
         s.standBy.addPictures(['p0.png', 'p1.png', 'p2.png']);
         await show();
         expect(find.byKey(const Key('myPictures')), findsOneWidget);
-        expect(find.byKey(const Key('standByEvery-pause')), findsOneWidget);
+        await shot('my-pictures-set-${width.toInt()}');
+        await tester.ensureVisible(find.byKey(const Key('myPictures')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('myPictures')));
+        await tester.pumpAndSettle();
         expect(find.byKey(const Key('myPicturesAdd')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('standByEvery-30')));
+        await tester.tap(find.text('30 s'));
         await tester.pumpAndSettle();
         expect(s.standBy.every, '30');
         expect(tester.takeException(), isNull);
-        await shot('my-pictures-set-${width.toInt()}');
 
         await tester.tap(find.byKey(const Key('myPictureRemove-p1.png')));
         await tester.pumpAndSettle();
         expect(s.standBy.pictures, ['p0.png', 'p2.png']);
         await tester.tap(find.byKey(const Key('myPictureRemove-p0.png')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('standByEvery-pause')), findsNothing); // one picture: nothing to change
+        expect(find.text('Each Pause'), findsNothing); // one picture: nothing to change
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.byKey(const Key('standBy-bars')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('standBy-bars')));
