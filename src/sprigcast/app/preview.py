@@ -20,7 +20,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from sprigcast.app import safe_zones, theme
+from sprigcast.app import leaf_border, safe_zones, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.terms import PART, a
 from sprigcast.core import edit
@@ -209,6 +209,8 @@ class Preview(QWidget):
         # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
         # place (user 2026-12-06: most plugins showed nothing on the canvas).
         self.sprig_insides: dict[str, list] = {}
+        # source id -> the solid part of its picture (left, top, right, bottom), for the border (leaf_border.py)
+        self.inks: dict[str, tuple] = {}
         # (x, y, w, h) of this sprig that shows on its canvas when its bloom crops it: dragged leaves snap to its edges
         self.shown_area: tuple[float, float, float, float] | None = None
         self.paused = False  # Preview while live: Off (the main window sets it; nothing is copied back meanwhile)
@@ -345,7 +347,14 @@ class Preview(QWidget):
         w, h = aw * scale, ah * scale
         spare = avail_w - w
         x = pad + (spare if self.align == "right" else 0.0 if self.align == "left" else spare / 2)
-        return QRectF(x + self.pan.x(), top + (avail_h - h) / 2 + self.pan.y(), w, h)
+        # On whole screen pixels, as the picture is drawn: a border worked out from anything else was up to a pixel off
+        # the leaf (user 2026-12-22 "make sure it is accurate to the pixel")
+        dpr = self.devicePixelRatioF() or 1.0
+        iw, ih = (self._image.width(), self._image.height()) if self._image is not None else (0, 0)
+        w = iw / dpr if abs(iw - w * dpr) <= 1.5 and abs(ih - h * dpr) <= 1.5 else max(1, round(w * dpr)) / dpr
+        h = ih / dpr if w == iw / dpr and abs(ih - h * dpr) <= 1.5 else max(1, round(h * dpr)) / dpr
+        x, y = x + self.pan.x(), top + (avail_h - h) / 2 + self.pan.y()
+        return QRectF(round(x * dpr) / dpr, round(y * dpr) / dpr, w, h)
 
     def _fit_scale(self) -> float:
         """Screen pixels per canvas pixel when the whole canvas fits."""
@@ -1111,6 +1120,22 @@ class Preview(QWidget):
             p.drawLine(self.to_widget(0, bh * share), self.to_widget(bw, bh * share))
         p.restore()
 
+    def border_corners(self, item: SceneItem, size: tuple[int, int], box=None) -> list[QPointF]:
+        """The picked leaf's border on screen: its box, without the few clear pixels round a card or text (inks)."""
+        r = self.canvas_rect()
+        kx, ky = r.width() / self.aspect[0], r.height() / self.aspect[1]
+        ox, oy, k = 0.0, 0.0, 1.0  # the editing space on the canvas, in canvas pixels
+        if self.inner is not None:
+            x, y, k, left, top = self.inner
+            ox, oy = x - left * k, y - top * k
+        # (the canvas draws an unturned leaf on whole pixels of its own, then the screen shows it smaller)
+        whole = (lambda v: v) if item.rotation % 90 else round
+        corners = [QPointF(r.x() + whole(ox + x * k) * kx, r.y() + whole(oy + y * k) * ky)
+                   for x, y in box or item.box(size)]
+        if item.bounded:
+            return corners  # its box is the room it's given, not its picture
+        return leaf_border.inside(corners, leaf_border.trimmed(size, item.crop, self.inks.get(item.source)))
+
     def _paint_selection(self, p: QPainter) -> None:
         self._paint_ghost(p)
         self._paint_guides(p)
@@ -1121,15 +1146,31 @@ class Preview(QWidget):
         box = item.box(size)
         if not box:
             return
-        top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y in box)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        outline = QPolygonF([top_left, top_right, bottom_right, bottom_left])
-        halo = QColor(0, 0, 0, 150)  # a dark edge under the green, so the box shows on any picture
+        corners = self.border_corners(item, size, box)
+        top_left, top_right, bottom_left, bottom_right = corners
+        halo = QColor(0, 0, 0, 150)  # a dark edge round the green, so the box shows on any picture
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(halo, 4))
-        p.drawPolygon(outline)
-        p.setPen(QPen(ACCENT, 2))
-        p.drawPolygon(outline)
+        whole = leaf_border.edges(corners, self.devicePixelRatioF() or 1.0)
+        if whole is not None:  # right beside the leaf's own pixels, none of them covered
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            for colour, near, far in ((halo, 2, 3), (ACCENT, 0, 2)):
+                a, b = whole.adjusted(-far, -far, far, far), whole.adjusted(-near, -near, near, near)
+                for part in (QRectF(a.left(), a.top(), a.width(), b.top() - a.top()),
+                             QRectF(a.left(), b.bottom(), a.width(), a.bottom() - b.bottom()),
+                             QRectF(a.left(), b.top(), b.left() - a.left(), b.height()),
+                             QRectF(b.right(), b.top(), a.right() - b.right(), b.height())):
+                    p.fillRect(part, colour)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            ring = whole.adjusted(-1, -1, 1, 1)  # the handles sit on the middle of the line
+            top_left, top_right, bottom_left, bottom_right = (ring.topLeft(), ring.topRight(), ring.bottomLeft(),
+                                                              ring.bottomRight())
+        else:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            outline = QPolygonF([top_left, top_right, bottom_right, bottom_left])
+            p.setPen(QPen(halo, 4))
+            p.drawPolygon(outline)
+            p.setPen(QPen(ACCENT, 2))
+            p.drawPolygon(outline)
         if not item.locked:  # a locked leaf has nothing to grab: the outline only
             turn = math.degrees(math.atan2(top_right.y() - top_left.y(), top_right.x() - top_left.x()))
             cropping = self.cropping()
