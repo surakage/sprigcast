@@ -107,11 +107,37 @@ def set_native(bridge) -> None:
 
 
 def native_device():
-    """With the native engine drawing: its Direct3D 11 device for an encoder that takes frames on the card (a
-    c_void_p holding a reference of the caller's), else None."""
+    """With the native engine drawing on an NVIDIA card: its Direct3D 11 device for an NVENC that takes frames on the
+    card (a c_void_p holding a reference of the caller's), else None. Drawing on another maker's card (a PC with two,
+    the other one chosen in Settings) there is no NVENC to open there: it opens on the NVIDIA card, and its frames
+    come through memory."""
+    global _elsewhere_said
     bridge = _native
     pointer = bridge.encoder_device() if bridge is not None else None
-    return c_void_p(pointer) if pointer else None
+    if not pointer:
+        return None
+    device = c_void_p(pointer)
+    if not _has_nvenc(device):
+        _release(device)
+        if not _elsewhere_said:
+            _elsewhere_said = True
+            log.info("NVENC: SprigCast draws on a card that isn't NVIDIA's; its frames reach the encoder through memory")
+        return None
+    return device
+
+
+_elsewhere_said = False
+
+
+def _has_nvenc(device) -> bool:
+    """Whether NVENC could open on this device: an NVIDIA card, or one whose maker can't be read (tried, as before)."""
+    from sprigcast.output import nvenc_d3d11
+
+    try:
+        vendor = nvenc_d3d11.device_vendor(device)
+    except Exception:  # noqa: BLE001
+        return True
+    return vendor in (None, nvenc_d3d11.NVIDIA_VENDOR)
 
 
 def native_give_up(reason: str) -> None:

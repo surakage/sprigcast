@@ -806,9 +806,12 @@ bool sc::upload_through_staging(sc_device &dev, Source &s, const uint8_t *data, 
         return true;
     }
     auto *out = static_cast<uint8_t *>(m.pData);
-    for (int row = 0; row < h; ++row)
-        std::memcpy(out + static_cast<size_t>(row) * m.RowPitch, data + static_cast<size_t>(row) * stride,
-                    static_cast<size_t>(row_bytes));
+    {
+        CardTimer timer(card_time().copy_ms);
+        for (int row = 0; row < h; ++row)
+            std::memcpy(out + static_cast<size_t>(row) * m.RowPitch, data + static_cast<size_t>(row) * stride,
+                        static_cast<size_t>(row_bytes));
+    }
     dev.context->Unmap(staging.Get(), 0);
     dev.context->CopyResource(s.texture.Get(), staging.Get());
     s.staged_at = sc::steady_s();
@@ -1069,7 +1072,7 @@ SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data,
         const bool planar = fmt == SC_FMT_I420 || fmt == SC_FMT_I420A;
         const bool three = fmt == SC_FMT_RGB || fmt == SC_FMT_BGR;
 
-        std::lock_guard<std::mutex> lock(device->lock);
+        const auto lock = sc::card_turn(device->lock);
         device->comp.drawn.erase(id);  // a picture again: no longer drawn from a list
         Source &s = device->comp.sources[id];
         const DXGI_FORMAT dxgi = planar ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;

@@ -92,3 +92,23 @@ def test_the_api_reads_and_changes_the_book(book):
     assert added["changed"]["id"] == 1 and added["all"] == 1
     assert api.chatbot_quotes({"number": 1, "text": "From my phone"})["changed"]["text"] == "From my phone"
     assert api.chatbot_quotes({"number": 1, "delete": True})["all"] == 0
+
+
+def test_a_number_no_book_could_hold_is_just_not_there(book):
+    chat_quotes.add("Cake is great")
+    long = "9" * 25
+    for answer in (chat_quotes.pick([long]), chat_quotes.chat_delete([long]), chat_quotes.chat_edit([long, "new"])):
+        assert answer.startswith("There's no quote #")
+    assert chat_quotes.listing(f"#{long}")["total"] == 0
+    assert chat_quotes.chat_delete(["²"]) == "Say the quote's number, like !subquote 12."
+    assert chat_quotes.chat_edit(["²", "new"]).startswith("Say the quote's number")
+    assert "No quote has" in chat_quotes.pick(["²"]) and chat_quotes.count() == 1
+
+
+def test_the_raffle_answers_in_the_chat_it_was_asked_in(monkeypatch):
+    said = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places=(), **_k: said.append(places))
+    monkeypatch.setattr(chat_extras, "open_raffle", lambda: None)
+    line = ChatMessage(platform="youtube", user="Mod", text="!raffle open", badges=("moderator",), room="abc")
+    chat_bot._raffle_gate(chat_bot.preset("raffle"), line, ["open"], True)
+    assert said == [("youtube@abc",)]

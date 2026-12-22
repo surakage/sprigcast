@@ -132,16 +132,14 @@ class EncoderForm(QGroupBox):
     def __init__(self, title: str, settings: EncoderSettings, encoder_name: str = "", streaming: bool = False,
                  parent: QWidget | None = None):
         super().__init__(title, parent)
-        from sprigcast.output.recorder import codec_label, encoder_choices, pick_codec, streams_here
+        from sprigcast.output.recorder import codec_label, encoder_choices, resolve_codec
 
         form = QFormLayout(self)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         form.setVerticalSpacing(10)
         self._form = form
         self.encoder = QComboBox()
-        best = pick_codec()
-        if streaming and not streams_here(best):
-            best = "libx264"  # an encoder that may not stream (recorder.streams_here; none today)
+        best = resolve_codec(None, streaming)  # (a laptop with two chips: the built-in one's for recordings)
         from sprigcast.output.recorder import codec_short
 
         # "Best (NVENC HEVC)" in the box as in mockup 36; the whole name is its tip.

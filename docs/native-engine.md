@@ -597,6 +597,10 @@ into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_na
 out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
 `src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
 
+**One copy less for each stream picture** (Mac and Linux): a linked writer copies a finished frame straight from the
+pixel buffer it came back in; the engine makes a copy of its own only when Python takes the frame too.
+`SPRIGCAST_COPY_STREAM_PICTURES_TWICE=1` brings the old way back.
+
 **One trip for a Mac camera's picture** (next-level item 4): SprigCast's own Mac camera reader keeps the camera's
 NV12 picture (its CVPixelBuffer) instead of copying it into a buffer of its own; the player reads it where it is
 and lets it go when the next one is taken. At most two are held. `SPRIGCAST_NO_CAMERA_HOLD=1` copies as before.

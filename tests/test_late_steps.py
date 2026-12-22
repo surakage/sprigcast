@@ -48,6 +48,21 @@ int main() {
         if (l.end(t, took, late, t / 1000.0)) std::printf("%s\n", l.line().c_str());
         t += 16.7 - took > 0 ? 16.7 - took : 0;
     }
+    // Minutes 7 and 8: the same picture's 10 ms: 0.3 copying, 1.2 waiting for another thread, the rest the driver's.
+    for (int i = 0; i < 7400; ++i) {
+        const bool late = i % 20 == 0;
+        l.begin(t, 0.0);
+        l.step("uploading a video's picture", t, 42);
+        if (late) sc::card_time().copy_ms += 0.3;
+        if (late) sc::card_time().turn_ms += 1.2;
+        t += late ? 10 : 1;
+        l.step("drawing a canvas", t);
+        t += 3;
+        l.step("between frames", t);
+        const double took = late ? 13 : 4;
+        if (l.end(t, took, late, t / 1000.0)) std::printf("%s\n", l.line().c_str());
+        t += 16.7 - took > 0 ? 16.7 - took : 0;
+    }
     std::printf("end\n");
     return 0;
 }
@@ -78,18 +93,26 @@ def test_a_minute_with_many_late_frames_names_the_steps_that_took_their_time(lin
 
 def test_a_quiet_minute_says_nothing_and_the_line_comes_once_a_minute(lines):
     said = [line for line in lines if "frames ran late" in line]
-    # Minute 1: 36 late (SAY_FROM is 30), said. Minute 2: none late, nothing. Minute 3: 1 in 20, said. Minute 6: said.
-    assert len(said) == 3, said
+    # Minute 1: 36 late (SAY_FROM is 30), said. Minute 2: none late, nothing. Minute 3: 1 in 20, said. Minutes 6 to 8: said.
+    assert len(said) == 5, said
     assert said[0].startswith("engine: 36 of ") and "in the last 60 s" in said[0]
 
 
 def test_a_step_done_for_one_source_names_the_source_that_took_most_of_it(lines):
     """Dew, the owner's 0.7 build 2 stream: "uploading a video's picture 11.0 ms" with two cameras live, and no word on
     which one."""
-    last = [line for line in lines if "frames ran late" in line][-1]
+    last = [line for line in lines if "frames ran late" in line][2]
     assert "[source 42]" in last, last
     assert "most of it uploading a video's picture 10.0 ms (90% of it [source 42]), drawing a canvas 3.0 ms" in last
     assert "[source 7]" not in last
+
+
+def test_a_picture_for_the_card_says_what_was_copying_and_what_was_waiting(lines):
+    """Dew, the owner's 0.7 build 2 stream: 10-12 ms a late frame in a step whose copy takes well under one."""
+    last = [line for line in lines if "frames ran late" in line][-1]
+    assert ("uploading a video's picture 10.0 ms (100% of it [source 42]) (0.3 ms copying, 1.2 ms waiting for the "
+            "engine's other threads, the rest the graphics driver), drawing a canvas 3.0 ms") in last
+    assert last.count("copying") == 1  # only the step that sent pictures
 
 
 def test_the_log_puts_the_sources_name_there(monkeypatch):
