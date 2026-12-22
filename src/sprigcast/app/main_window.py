@@ -6334,7 +6334,9 @@ class MainWindow(QMainWindow):
         need = chrome + max(rows_h, 3 * (row + 2 * listed.spacing()) + 2 * listed.frameWidth() + 4)
         sizes = split.sizes()
         total = sum(sizes)
-        need = max(card.minimumSizeHint().height(), min(need, total // 2))
+        if sizes[0] < need:  # growing for its rows: at most half, the inspector keeps the rest
+            need = min(need, total // 2)  # (shrinking stops at its rows, so On Top / At the Back still fit)
+        need = max(card.minimumSizeHint().height(), need)
         if total > 0 and abs(sizes[0] - need) > 4:
             split.setSizes([need, total - need])
 
