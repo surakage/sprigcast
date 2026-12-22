@@ -51,7 +51,7 @@ def test_the_meter_listens_only_while_open_and_reads_against_the_target(app):
     assert len(mixer.taps) == 1
     mixer.taps[0](_tone(0.2))  # about -14 LUFS
     w.read()
-    assert w.short_label.text() == "-14.0" and w.note.text().startswith("On target for YouTube")
+    assert w.short_label.text() == "-14.0" and w.note.text().startswith("On Target for YouTube")
     w.target.picked.emit("podcast")
     assert QSettings().value(TARGET_KEY) == "podcast" and "louder than Podcast" in w.note.text()
     w.reset_button.click()

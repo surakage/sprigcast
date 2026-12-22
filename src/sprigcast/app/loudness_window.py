@@ -111,7 +111,7 @@ class LoudnessPanel(QWidget):
         self.short_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 40px; font-weight: 900;"
                                        " background: transparent;")
         big.addWidget(self.short_label)
-        big.addWidget(pop_look.text(tr("LUFS, last 3 seconds"), pop_look.NOTE, wrap=False))
+        big.addWidget(pop_look.text(tt("LUFS, last 3 seconds"), pop_look.NOTE, wrap=False))
         numbers.addLayout(big)
         numbers.addStretch(1)
         side = QVBoxLayout()
@@ -155,12 +155,12 @@ class LoudnessPanel(QWidget):
         key = self._key
         short, now, whole = self.meter.short_term(), self.meter.momentary(), self.meter.integrated()
         self.short_label.setText(_shown(short))
-        self.momentary_label.setText(tr("Now: {value}", value=_shown(now)))
-        self.whole_label.setText(tr("Since opened: {value}", value=_shown(whole)))
+        self.momentary_label.setText(tt("Now: {value}", value=_shown(now)))
+        self.whole_label.setText(tt("Since opened: {value}", value=_shown(whole)))
         self.bar.show_readings(TARGETS[key], short, whole)
         level, words = target_note(whole if math.isfinite(whole) else short, key)
         colour = LEVEL_COLOURS.get(level) or theme.LABEL
-        self.note.setText(tr(words))
+        self.note.setText(tt(words) if level == "good" else tr(words))
         self.note.setStyleSheet(pop_look.BODY.replace(f"color: {theme.TEXT_BRIGHT}", f"color: {colour}"))
 
     def showEvent(self, event) -> None:  # noqa: N802

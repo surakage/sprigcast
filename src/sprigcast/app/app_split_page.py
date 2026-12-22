@@ -428,7 +428,6 @@ class AppSplitPage(QWidget):
         self.body.setContentsMargins(18, 14, 18, 18)
         self.body.setSpacing(8)
         outer.addWidget(card)
-        outer.addStretch(1)
 
         top = QHBoxLayout()
         top.setSpacing(12)
@@ -455,6 +454,7 @@ class AppSplitPage(QWidget):
         self.row = QVBoxLayout()
         self.row.setSpacing(8)
         self.body.addLayout(self.row)
+        self.body.addStretch(1)  # the card reaches the rail's bottom; the channels stay at the top
         self.strips: dict[str, Strip] = {}
         self.build()
 

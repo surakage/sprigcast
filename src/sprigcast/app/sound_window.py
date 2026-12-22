@@ -99,7 +99,7 @@ class SoundWindow(RailWindow):
 
     def page_loudness(self) -> QWidget:
         from sprigcast.app.loudness_window import LoudnessPanel
-        from sprigcast.app.settings_window import _page, _scrolled
+        from sprigcast.app.settings_window import _page, _scrolled, fill_down
 
         card = QGroupBox(tt("Loudness"))
         box = QVBoxLayout(card)
@@ -114,7 +114,8 @@ class SoundWindow(RailWindow):
             keep.setToolTip(tr("Closes this and leaves the meter open in a small window beside SprigCast while you talk"))
             keep.clicked.connect(self._keep_meter_open)
             self.loudness.buttons.addWidget(keep)
-        return _scrolled(_page(card))
+        fill_down(card)
+        return _scrolled(_page(card, stretch=False))
 
     def _keep_meter_open(self) -> None:
         after = self._keep_open

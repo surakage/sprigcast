@@ -511,6 +511,19 @@ SHORT_STYLE = ("#settingsWindow QGroupBox { padding: 44px 16px 10px 16px; }"
                "#settingsWindow QGroupBox::title { top: 12px; left: 16px; }")
 
 
+def fill_down(card: QGroupBox) -> None:
+    """The card reaches the bottom of its page, level with the rail; what's in it stays together at the top."""
+    inside = QWidget()
+    inside.setObjectName("cardInside")
+    inside.setStyleSheet("#cardInside { background: transparent; }")
+    inside.setLayout(card.layout())  # (Qt moves the layout and its widgets over)
+    box = QVBoxLayout(card)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.addWidget(inside)
+    box.addStretch(1)
+    card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+
+
 def _page(*widgets: QWidget, stretch: bool = True) -> QWidget:
     page = QWidget()
     layout = QVBoxLayout(page)
@@ -534,6 +547,7 @@ class CardColumns(QWidget):
 
     MIN_COLUMN = 340
     MOST = 2
+    fill = False  # the last row takes the room left under the cards
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -612,7 +626,11 @@ class CardColumns(QWidget):
             self.grid.addWidget(card, row + at, 0, 1, count if card.property("wideCard") else 1)
         for column in range(self.MOST):
             self.grid.setColumnStretch(column, 1 if column < count else 0)
-        self.grid.setRowStretch(self.grid.rowCount(), 1)
+        if self.fill:  # the last row of cards ends where the page does
+            for at in range(self.grid.rowCount()):
+                self.grid.setRowStretch(at, int(at == row - 1))
+        else:
+            self.grid.setRowStretch(self.grid.rowCount(), 1)
 
 
 class _FitCombo(QComboBox):
