@@ -61,6 +61,9 @@ class _Head extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = _tight(context);
     return Row(
+      crossAxisAlignment: MediaQuery.sizeOf(context).height >= upright
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       children: [
         Expanded(
           child: Column(
@@ -72,16 +75,25 @@ class _Head extends StatelessWidget {
                 least: 0.75,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
               ),
-              OneLine(
-                big,
-                least: 0.7,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: tight ? 20 : 26,
-                  height: 1.15,
-                  color: Canopy.bright,
+              if (MediaQuery.sizeOf(context).height >= upright)
+                // an upright tablet: long names get a second line before they're cut
+                Text(
+                  big,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 24, height: 1.15, color: Canopy.bright),
+                )
+              else
+                OneLine(
+                  big,
+                  least: 0.7,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: tight ? 20 : 26,
+                    height: 1.15,
+                    color: Canopy.bright,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -224,7 +236,14 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final across = widget.tablet ? max(3, min(tiles, min(6, wide ~/ 92))) : 3;
           final rows = box.maxHeight > 900 ? (tiles / across).ceil().clamp(1, widget.tablet ? 3 : 2) : 1;
           final air = widget.tablet && connected && box.maxHeight > 1000;
-          final gap = SizedBox(height: tight ? 6 : 10);
+          // the height an upright tablet has over goes to the blooms, the card's rows and the mutes, so the gaps
+          // between the parts stay the same small ones
+          final lines = !air ? 0 : (m.live ? m.health.places.length + 1 : 2);
+          final spare = air
+              ? max(0.0, box.maxHeight - 420 - wide * 9 / 16 - rows * 96 * scale - lines * 57 * scale)
+              : 0.0;
+          final grown = min(spare * 0.5 / rows, 60.0);
+          final gap = SizedBox(height: tight ? 6 : (air ? 20 : 10));
           final cover = box.maxHeight < 400;
           final fits = box.maxHeight >= least || cover && box.maxHeight >= least - 150;
           final view = _Preview(
@@ -268,11 +287,11 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             else
               AspectRatio(aspectRatio: 16 / 9, child: view),
             gap,
-            _blooms(connected, tight, rows, across, add),
-            if (air) ...[gap, _onAirCard()],
+            _blooms(connected, tight, rows, across, add, grown),
+            if (air) ...[gap, _onAirCard(56 + min(spare * 0.35 / lines, 34))],
             if (peek) ...[gap, _peek()],
             gap,
-            _mutes(connected, tight),
+            _mutes(connected, tight, 62 + min(spare * 0.15, 22)),
             gap,
             _buttons(connected, tight),
           ];
@@ -329,13 +348,13 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _blooms(bool connected, bool tight, int rows, int across, bool add) {
+  Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown) {
     final blooms = m.blooms;
     final tiles = [for (final b in blooms) _tile(b, connected), if (add) _NewBloomTile(onTap: _newBloom)];
     final each = across * rows;
     final count = (tiles.length / each).ceil();
     final words = MediaQuery.textScalerOf(context).scale(13) * 1.25;
-    final tall = (tight ? 50.0 : 66.0) + 5 + words;
+    final tall = (tight ? 50.0 : 66.0 + grown) + 5 + words;
     return Column(
       key: tourKeys['blooms'],
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -430,31 +449,34 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
 
   /// A tall tablet has room for what a phone keeps behind the timer: live, how each place is doing; before that,
   /// what the stream needs.
-  Widget _onAirCard() {
+  Widget _onAirCard(double row) {
     const good = Color(0xFF1FC469);
     Widget dot(Color color) => Icon(Icons.circle, size: 13, color: color);
     final places = pcPlaces.list.where((p) => p.on).toList();
     return Group(
       key: const Key('homeOnAir'),
       label: m.live ? t('On Air') : t('Before You Go'),
-      child: ListCard(
-        children: m.live
-            ? airRows(m)
-            : [
-                KitRow(
-                  leading: Icon(Icons.desktop_windows_rounded, color: Canopy.text),
-                  title: t('My PC'),
-                  value: linkWords(m).$1,
-                  trailing: dot(good),
-                ),
-                KitRow(
-                  leading: Icon(Icons.sensors_rounded, color: Canopy.text),
-                  title: t('Places'),
-                  value: places.isEmpty ? t('None') : '${places.length}',
-                  trailing: dot(places.isEmpty ? Canopy.warn : good),
-                  onTap: () => openPage(context, PlacesPage(model: m)),
-                ),
-              ],
+      child: RowsAtLeast(
+        least: row,
+        child: ListCard(
+          children: m.live
+              ? airRows(m)
+              : [
+                  KitRow(
+                    leading: Icon(Icons.desktop_windows_rounded, color: Canopy.text),
+                    title: t('My PC'),
+                    value: linkWords(m).$1,
+                    trailing: dot(good),
+                  ),
+                  KitRow(
+                    leading: Icon(Icons.sensors_rounded, color: Canopy.text),
+                    title: t('Places'),
+                    value: places.isEmpty ? t('None') : '${places.length}',
+                    trailing: dot(places.isEmpty ? Canopy.warn : good),
+                    onTap: () => openPage(context, PlacesPage(model: m)),
+                  ),
+                ],
+        ),
       ),
     );
   }
@@ -605,7 +627,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _mutes(bool connected, bool tight) {
+  Widget _mutes(bool connected, bool tight, double disc) {
     final sounds = homeSounds.pick(m.sounds);
     if (sounds.isEmpty) {
       return Text(
@@ -625,7 +647,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             child: MuteDisc(
               key: Key('mute-${s.id}'),
               sound: s,
-              size: tight ? 50 : 62,
+              size: tight ? 50 : disc,
               words: !tight,
               onTap: connected
                   ? () {
@@ -1586,6 +1608,7 @@ class _PhoneHomeState extends State<PhoneHome> {
       final st = status;
       final (icon, name) = source(s.source);
       final roomy = MediaQuery.sizeOf(context).height >= 780;
+      final side = MediaQuery.sizeOf(context).height >= upright;
       const good = Color(0xFF1FC469);
       final heatName = tabletScreen() ? t('Tablet Heat') : t('Phone Heat');
       final cover = MediaQuery.sizeOf(context).height < 440;
@@ -1600,6 +1623,7 @@ class _PhoneHomeState extends State<PhoneHome> {
       final heatColor = hasHeat && st.heatC >= 40 ? Canopy.warn : good;
       final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
       return EvenPage(
+        rows: side ? roomyRows(context) : null,
         bottom: KeyedSubtree(
           key: _tour('go'),
           child: Padding(
@@ -1633,7 +1657,7 @@ class _PhoneHomeState extends State<PhoneHome> {
           // (a small phone goes straight to the pick, which says the same)
           if (!tight)
             Container(
-              height: roomy ? 156 : 116,
+              height: side ? MediaQuery.sizeOf(context).height * 0.31 : (roomy ? 156 : 116),
               decoration: BoxDecoration(
                 color: Canopy.section,
                 borderRadius: BorderRadius.circular(20),
@@ -1642,7 +1666,10 @@ class _PhoneHomeState extends State<PhoneHome> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.asset('assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png', height: roomy ? 134 : 98),
+                  Image.asset(
+                    'assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png',
+                    height: side ? 240 : (roomy ? 134 : 98),
+                  ),
                   const SizedBox(width: 16),
                   Flexible(
                     child: Column(

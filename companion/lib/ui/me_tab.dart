@@ -88,7 +88,7 @@ class _MeTabState extends State<MeTab> {
         final tile = small(context) ? 30.0 : 36.0;
         return EvenPage(
           // every row in sight on a small phone
-          rows: small(context) ? 40 : (MediaQuery.sizeOf(context).height >= 1040 ? 76 : null),
+          rows: small(context) ? 40 : (MediaQuery.sizeOf(context).height >= upright ? roomyRows(context) : null),
           children: [
             ListCard(
               key: widget.guided ? tourKeys['mypc'] : null,
@@ -461,7 +461,7 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
 String lookName(String id) => switch (id) {
   'dark' => t('Dark'),
   'light' => t('Light|theme'),
-  _ => t('Same As Phone'),
+  _ => tabletScreen() ? t('Same As Tablet') : t('Same As Phone'),
 };
 
 /// Me > Look: the theme, text and motion, what happens while live, and the language.
@@ -469,14 +469,15 @@ class LookPage extends StatelessWidget {
   const LookPage({super.key});
 
   static List<(double?, String)> get sizes => [
-    (null, t('Same As Phone')),
+    (null, tabletScreen() ? t('Same As Tablet') : t('Same As Phone')),
     (0.9, t('Small')),
     (1.0, t('Normal|size')),
     (1.15, t('Large')),
     (1.3, t('Largest')),
   ];
 
-  static String _language(String pick) => pick == 'system' ? t("Phone's Language") : appLanguages[pick] ?? pick;
+  static String _language(String pick) =>
+      pick == 'system' ? (tabletScreen() ? t("Tablet's Language") : t("Phone's Language")) : appLanguages[pick] ?? pick;
 
   Future<void> _choose<T>(
     BuildContext context,

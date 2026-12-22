@@ -280,8 +280,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   List<TabItem> _items(List<int> shown) => [for (final i in shown) (i, tabs[i].$1, tabs[i].$2)];
 
-  Widget _rail(List<int> shown, int at, {bool big = false}) =>
-      TabRail(key: tourKeys['nav'], tabs: _items(shown), at: at, big: big, onPick: (i) => setState(() => tab = i));
+  Widget _rail(List<int> shown, int at, {bool big = false}) => TabRail(
+    key: big ? null : tourKeys['nav'],
+    keys: {if (big) 6: tourKeys['nav']!},
+    tabs: _items(shown),
+    at: at,
+    big: big,
+    onPick: (i) => setState(() => tab = i),
+  );
 
   Widget _nav(List<int> shown, int at, bool short) => BottomTabs(
     key: tourKeys['nav'],

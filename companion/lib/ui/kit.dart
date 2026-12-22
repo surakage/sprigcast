@@ -83,8 +83,10 @@ class EvenPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tight = small(context);
+    final screen = MediaQuery.sizeOf(context);
+    final side = screen.height >= upright && screen.width < 600;
     final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, tight ? 10 : 16);
-    final page = _Rows(
+    final page = RowsAtLeast(
       least: rows,
       child: LayoutBuilder(
         builder: (context, box) => SingleChildScrollView(
@@ -102,9 +104,18 @@ class EvenPage extends StatelessWidget {
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisAlignment: spread ?? (tight ? MainAxisAlignment.spaceBetween : MainAxisAlignment.spaceEvenly),
+                mainAxisAlignment:
+                    spread ??
+                    (side
+                        ? MainAxisAlignment.start
+                        : tight
+                        ? MainAxisAlignment.spaceBetween
+                        : MainAxisAlignment.spaceEvenly),
                 children: [
-                  for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 8 : gap), c],
+                  for (final (i, c) in children.indexed) ...[
+                    if (i > 0) SizedBox(height: side ? 24 : (tight ? 8 : gap)),
+                    c,
+                  ],
                 ],
               ),
             ),
@@ -134,25 +145,30 @@ class EvenPage extends StatelessWidget {
 }
 
 /// The row height an [EvenPage] asks for.
-class _Rows extends InheritedWidget {
-  const _Rows({required this.least, required super.child});
+class RowsAtLeast extends InheritedWidget {
+  const RowsAtLeast({super.key, required this.least, required super.child});
   final double? least;
 
-  static double? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Rows>()?.least;
+  static double? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<RowsAtLeast>()?.least;
 
   @override
-  bool updateShouldNotify(_Rows old) => old.least != least;
+  bool updateShouldNotify(RowsAtLeast old) => old.least != least;
 }
 
 /// How wide a page's rows and a sheet get: one side of a sideways tablet, filled.
 const widest = 660.0;
 
-/// Taller rows where there's room for them: tall phones, and taller still on an upright tablet.
+/// Taller rows where there's room for them: tall phones, sideways tablets, and taller still on an upright tablet.
 double? roomyRows(BuildContext context) => switch (MediaQuery.sizeOf(context).height) {
-  >= 1040 => 80,
+  final tall when tall >= upright => (tall * 0.075).clamp(80, 96),
   >= 780 => 64,
+  // a sideways tablet's side: wide, so nothing wraps
+  >= 720 when MediaQuery.sizeOf(context).width >= 480 => 64,
   _ => null,
 };
+
+/// From this height a page is one side of an upright tablet: its parts start at the top, evenly apart.
+const upright = 1040.0;
 
 /// A tablet gets the phone's page bigger, instead of the same rows with wide gaps around them.
 class _Grown extends StatelessWidget {
@@ -280,11 +296,18 @@ class KitRow extends StatelessWidget {
       button: onTap != null && toggled == null,
       toggled: toggled,
       child: Ink(
-        color: picked ? Canopy.button : null,
+        // a clear step from the card in light too, where the button's cream is almost the card's
+        color: !picked
+            ? null
+            : Canopy.dark
+            ? Canopy.button
+            : Color.alphaBlend(Canopy.pick.withValues(alpha: 0.24), Canopy.section),
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: big ? (tight ? 58 : 70) : (_Rows.of(context) ?? (tight ? 44 : 56))),
+            constraints: BoxConstraints(
+              minHeight: big ? (tight ? 58 : 70) : (RowsAtLeast.of(context) ?? (tight ? 44 : 56)),
+            ),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 3 : 7),
               child: Row(

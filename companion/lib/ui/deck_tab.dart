@@ -512,7 +512,9 @@ class _DeckTabState extends State<DeckTab> {
       const gap = 8.0;
       // user 2026-12-22: 3 x 3 upright; 5 x 3 when the phone is turned (and on wide screens). Same keys, same order.
       final across = deckAcross(all.maxWidth, all.maxHeight);
-      final views = deckViews(pages, across);
+      // an upright tablet's side has the height for the whole page: 3 across, 5 down
+      final whole = across < keysAcross && all.maxHeight >= 900;
+      final views = deckViews(pages, whole ? keysAcross : across);
       if (views.length != _views.length || (views.isNotEmpty && views.first.count != _views.first.count)) {
         _views = views;
         _view = max(0, views.indexWhere((v) => v.page == page));
@@ -543,14 +545,16 @@ class _DeckTabState extends State<DeckTab> {
                     : LayoutBuilder(
                         builder: (context, box) {
                           final v = views[i];
-                          const rows = 3;
+                          final rows = whole ? keysPerPage ~/ across : 3;
                           var w = (box.maxWidth - gap * (across - 1)) / across;
                           var h = (box.maxHeight - gap * (rows - 1)) / rows;
-                          // upright keys fill the page; never past 1.6x as tall as wide, or as wide as tall
-                          h = min(h, w * 1.6);
+                          // upright keys fill the page; never past 1.6x as tall as wide (a tablet 1.9x), or as wide as tall
+                          h = min(h, w * (whole ? 1.9 : 1.6));
                           w = min(w, h * 1.6);
                           return Align(
-                            alignment: across < keysAcross && v.count < 9 ? Alignment.topCenter : Alignment.center,
+                            alignment: across < keysAcross && (whole || v.count < 9)
+                                ? Alignment.topCenter
+                                : Alignment.center,
                             child: SizedBox(
                               width: w * across + gap * (across - 1),
                               child: Wrap(

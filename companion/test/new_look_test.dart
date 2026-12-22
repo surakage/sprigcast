@@ -222,6 +222,7 @@ void main() {
     ('flip-cover', Size(360, 400)),
     ('ipad', Size(820, 1180)),
     ('ipad-side', Size(1180, 820)),
+    ('ipad-split', Size(639, 1180)), // half the screen: one page, with a Chat tab
     ('tablet', Size(800, 1280)),
     ('tablet-side', Size(1280, 800)),
   ];
