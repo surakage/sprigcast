@@ -118,6 +118,7 @@ FEATURES = (
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
     "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
+    "sprouts",             # sprouts.list, sprouts.run, sprouts.stop; event sprouts.changed
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
     "looks.timed",         # look.flash, look.shake, look.blur, look.tint, look.stop: built in, off by themselves
     "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
@@ -2508,6 +2509,41 @@ class NativeApi:
         if forget:
             chat_unfollows.forget(None if forget == "all" else forget)
         return chat_unfollows.unfollows()
+
+    @action("sprouts.list", "Your Sprouts (when this happens, do these things): id, name and on; what's running and "
+            "who's waiting in line.")
+    def sprouts_list(self, data):
+        from sprigcast import sprouts
+
+        return {"sprouts": [{"id": s["id"], "name": s["name"], "on": s["on"]} for s in sprouts.all_sprouts()],
+                **sprouts.state()}
+
+    def _sprout(self, wanted: str) -> str:
+        from sprigcast import sprouts
+
+        rows = sprouts.all_sprouts()
+        found = next((s for s in rows if s["id"] == wanted), None) or next((s for s in rows if s["name"] == wanted), None)
+        if found is None:
+            raise _missing(f"No Sprout called {wanted!r}. sprouts.list lists them.", "sprout", wanted)
+        return found["id"]
+
+    @action("sprouts.run", "Start a Sprout, or put it in the line.", sprout="name or id")
+    def sprouts_run(self, data):
+        from sprigcast import sprouts
+
+        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)))
+        if why:
+            raise ApiError("not_allowed", why)
+        return sprouts.state()
+
+    @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
+            sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")
+    def sprouts_stop(self, data):
+        from sprigcast import sprouts
+
+        wanted = _get(data, "sprout", str, optional=True)
+        waiting = _get(data, "waiting", bool, optional=True, default=False)
+        return {"stopped": sprouts.stop(self._sprout(wanted) if wanted else "", waiting=waiting)}
 
     @action("chatbot.quotes", "The quote book (!quote, !addquote): a page of quotes newest first, or those with "
             "search's words (#n: that one). add saves a new one; number with text or game changes that quote; "

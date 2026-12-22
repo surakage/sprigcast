@@ -1298,6 +1298,9 @@ class MainWindow(QMainWindow):
         from sprigcast import chat_bot
 
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
+        from sprigcast import sprouts
+
+        sprouts.start()  # Sprouts: what they left changed goes back, then their triggers are heard
         from sprigcast import extension_link
 
         extension_link.start()  # the Twitch extension: sends while paired and live (Tools → Twitch Extension)
@@ -11520,6 +11523,9 @@ class MainWindow(QMainWindow):
         self._saved_note(tr("Clip saved"), file=paths[0] if paths else None)
         self._tidy_saves()
         self.live_side.clip_saved(len(paths))
+        from sprigcast import sprouts
+
+        sprouts.clip_made()
         self.control.replay_saved(paths)
 
     def _stop_for_space(self) -> None:
