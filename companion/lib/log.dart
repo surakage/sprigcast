@@ -7,6 +7,7 @@
 // go to SprigCast every 30 s while connected, where they join the PC's own logs and reports. "Send Logs Now" sends the
 // last lines once, plus the iPhone screen share's own log.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -21,7 +22,7 @@ class PhoneLog {
   static const fileBytes = 512 * 1024;
   static const keepLines = 500;
 
-  /// The last lines, for sending and for tests.
+  /// The last lines, for the PC and for tests. Send Logs and Share take [all].
   static final List<String> recent = [];
 
   /// Lines not yet sent to the PC (only gathered while sending is on).
@@ -132,12 +133,30 @@ class PhoneLog {
     return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}:${two(t.second)}.$ms';
   }
 
+  /// Everything kept: the two files, then the newest lines from memory (the file may not have them yet). The 500 lines
+  /// in memory were only the last half hour of a 4-hour stream (tester logs 2026-12-20 and 21).
+  static Future<List<String>> all() async {
+    final newest = [for (final line in recent) ...line.split('\n')];
+    final dir = folder;
+    if (dir == null) return newest;
+    final kept = <String>[];
+    for (final name in const ['companion.1.log', 'companion.log']) {
+      try {
+        final bytes = await File('${dir.path}/$name').readAsBytes();
+        kept.addAll(const LineSplitter().convert(utf8.decode(bytes, allowMalformed: true)));
+      } catch (_) {} // not there yet, or being rolled over
+    }
+    if (newest.isEmpty) return kept;
+    final overlap = kept.indexOf(newest.first);
+    return [...overlap < 0 ? kept : kept.take(overlap), ...newest];
+  }
+
   /// The iPhone screen share's own log (written by the ScreenShare extension), "" when there is none.
   /// Away from the PC (user 2026-12-12: "wont allow me to send logs if I am away from my computer"): the logs as
   /// one text file for the phone's own Share sheet (email, Discord, Drive). Same lines the PC would get: never chat
   /// text, names or keys.
   static Future<File> shareFile(String label) async {
-    final lines = [...recent, ...await screenShareLines()];
+    final lines = [...await all(), ...await screenShareLines()];
     final dir = await getTemporaryDirectory();
     final stamp = DateTime.now().toIso8601String().substring(0, 16).replaceAll(':', '-');
     final file = File('${dir.path}/sprigcast-companion-log-$stamp.txt');

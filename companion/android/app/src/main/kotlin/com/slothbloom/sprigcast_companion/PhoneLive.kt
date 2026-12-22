@@ -109,6 +109,10 @@ object PhoneLive {
     private var lastStepNs = 0L
     private var calmSinceNs = 0L
 
+    /** Since when the real picture has been on stream without a break (now, while the camera is paused or the dead
+     *  zone card shows): only calm with the real picture says anything about the upload. */
+    private var pictureSinceNs = 0L
+
     /**
      * Calm seconds needed before climbing a rung. S26 2026-12-13 (driving, mobile data): every 15 s it climbed back
      * to 720p, fell behind within seconds and dropped back to 360p, again and again (12,000 frames dropped). A climb
@@ -182,6 +186,9 @@ object PhoneLive {
         startedAt = System.currentTimeMillis()
         lastStepNs = baseNs
         calmSinceNs = baseNs
+        pictureSinceNs = baseNs
+        lastDeadEndNs = 0L
+        deadAgain = false
         climbWaitS = 15
         lastUpNs = 0L
         lastDropped = 0
@@ -655,6 +662,11 @@ object PhoneLive {
     @Volatile private var deadZone = false
     private var deadCard: android.graphics.Bitmap? = null
     private var deadSinceNs = 0L
+
+    /** When the last dead zone ended, and whether this one came within a minute of it. One rung down a time took
+     *  five dead zones in 82 seconds to get from 720p to 360p (tester log 2026-12-21), so a repeat goes there at once. */
+    private var lastDeadEndNs = 0L
+    private var deadAgain = false
     private var calmTicks = 0
 
     /** Each dead zone: (seconds into the stream it began, how long it lasted). */
@@ -710,6 +722,7 @@ object PhoneLive {
     private fun enterDeadZone(now: Long, why: String) {
         deadZone = true
         deadSinceNs = now
+        deadAgain = lastDeadEndNs > 0 && now - lastDeadEndNs < 60_000_000_000L
         calmTicks = 0
         val main = mainPlace()
         if (outs.size > 1) for (o in outs) o.hold(o !== main)
@@ -731,6 +744,7 @@ object PhoneLive {
             video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (_: Exception) {}
         keepUntilNs = now + 5_000_000_000L
+        lastDeadEndNs = now
         AppLog.i(TAG, "live: dead zone over after $secs s")
         onEvent?.invoke("deadZone", mapOf("on" to false, "seconds" to secs))
     }
@@ -1426,16 +1440,18 @@ object PhoneLive {
                 // only once frames are lost), in rungs that also lower the picture (720p -> 480p -> 360p), and climb
                 // back one rung at a time once the network has been calm for 15 s. Never while the camera is paused
                 // or the dead zone card shows: those send 150-250 kbps whatever the rung, so "calm" proves nothing,
-                // and the camera came back straight at 3 Mbps into the same weak upload (tester log 2026-12-21: most
-                // of 48 dead zones started seconds after the camera came back on a rung climbed while paused)
+                // and the camera came back at up to 3 Mbps into the same weak upload (tester log 2026-12-21). That
+                // time doesn't count towards the next climb or the 5 steady minutes either
                 // dead zone with signal bars but nothing leaving: a place stuck this long reconnects
                 for (o in outs) if (o.state == "live" && o.behindMs() > RtmpOut.STALL_MS) o.kick("upload stuck ${o.behindMs() / 1000} s")
                 val placesDown = outs.any { it.state == "retrying" || it.state == "connecting" }
                 if (outs.any { it.state == "live" }) wasLive = true
                 deadZoneTick(now)
+                if (gl?.paused == true || deadZone) pictureSinceNs = now
                 slowTicks = if (behind > 700) slowTicks + 1 else 0
                 val struggling = dropped > lastDropped || slowTicks >= 2
                 if (struggling || (placesDown && wasLive)) calmSinceNs = now
+                val steadyNs = now - max(calmSinceNs, pictureSinceNs)
                 if (placesDown && wasLive && rung < RUNGS - 1) {
                     // the signal dropped out: come back on the lightest rung, then climb
                     stepTo(RUNGS - 1, now, "lost the connection", behind)
@@ -1445,13 +1461,14 @@ object PhoneLive {
                         AppLog.i(TAG, "live: the last climb didn't hold; next climb waits $climbWaitS s of calm")
                     }
                     lastUpNs = 0L
-                    stepTo(rung + 1, now, if (dropped > lastDropped) "frames dropped" else "upload ${behind} ms behind", behind)
-                } else if (!struggling && !placesDown && rung > 0 && behind < 300 && gl?.paused != true && !deadZone &&
-                    now - calmSinceNs > climbWaitS * 1_000_000_000L && now - lastStepNs > climbWaitS * 1_000_000_000L) {
+                    val next = if (deadZone && deadAgain) max(rung + 1, RUNGS - 2) else rung + 1
+                    stepTo(next, now, if (next > rung + 1) "dead zones in a row" else if (dropped > lastDropped) "frames dropped" else "upload ${behind} ms behind", behind)
+                } else if (!struggling && !placesDown && rung > 0 && behind < 300 &&
+                    steadyNs > climbWaitS * 1_000_000_000L && now - lastStepNs > climbWaitS * 1_000_000_000L) {
                     lastUpNs = now
                     stepTo(rung - 1, now, "network calm", behind)
                 }
-                if (climbWaitS > 15 && now - calmSinceNs > 300_000_000_000L) {
+                if (climbWaitS > 15 && steadyNs > 300_000_000_000L) {
                     climbWaitS = 15
                     AppLog.i(TAG, "live: 5 steady minutes; climbs wait 15 s again")
                 }
