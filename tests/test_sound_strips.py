@@ -101,6 +101,7 @@ def test_a_sound_change_updates_in_place_and_refreshes_once(tmp_path, monkeypatc
         for on in (True, False, True):  # three quick changes
             w._on_audio_changed("mic", {"muted": on})
         assert refreshes == []  # nothing yet: it waits for changes to settle
+        assert QTest.qWaitFor(lambda: bool(refreshes), 5000)  # a busy computer can be late with the 0.1 s timer
         QTest.qWait(200)
         assert refreshes == [1]  # then once
         assert w.sound_strips.strips == strips and card.rows == rows  # the same widgets, updated in place
