@@ -1046,9 +1046,8 @@ bool sc::canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uin
     return false;
 }
 
-extern "C" {
-
-SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how) {
+int sc::source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how, int fit_w,
+                      int fit_h) {
     return device_call(device, "sc_source_upload", [&]() -> int {
         if (!data || !how || !id) return fail(SC_ERR_ARGUMENT, "sc_source_upload: no id, data or description");
         size_t bytes = 0;
@@ -1058,7 +1057,7 @@ SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data,
         sc_upload as_i420 = *how;
         if (how->format == SC_FMT_NV12) {  // on the card when it can; else repacked here into I420 rows
             bool done = false;
-            ok = upload_nv12(*device, id, data, *how, repacked, done);
+            ok = upload_nv12(*device, id, data, *how, repacked, done, fit_w, fit_h);
             if (ok != SC_OK || done) return ok;
             as_i420.format = SC_FMT_I420;
             as_i420.stride = as_i420.width;
@@ -1125,6 +1124,12 @@ SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data,
         s.layout_h = layout ? how->layout_height : s.pic_h;
         return SC_OK;
     });
+}
+
+extern "C" {
+
+SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how) {
+    return sc::source_upload(device, id, data, how, 0, 0);
 }
 
 SC_API int sc_source_forget(sc_device *device, uint64_t id) {

@@ -846,6 +846,7 @@ bool build(sc_engine &e) {
                                      "); kept pictures, looks, shapes and the snapshot are back");
     }
     media_card(e.dev->device.Get());  // videos reopened from now on decode on the new device
+    media_card_shrinks(shrinks_nv12(*e.dev));
     std::lock_guard<std::mutex> lock(e.state);
     e.device_out = e.dev->device;
     return true;
@@ -1682,7 +1683,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
         } else if (due.what == SC_MEDIA_PICTURE) {
             at_source(e, "uploading a video's picture", id);
             e.kept_sources.erase(id);
-            check(sc_source_upload(e.dev, to, due.data, &due.how));
+            check(sc::source_upload(e.dev, to, due.data, &due.how, due.fit_w, due.fit_h));
         } else if (due.what == SC_MEDIA_BLANK) {
             static const uint8_t nothing[16] = {};
             sc_upload how{};
@@ -2382,6 +2383,7 @@ SC_API int sc_engine_create(int adapter, int flags, sc_engine **out) {
         }
         e->device_out = e->dev->device;
         media_card(e->dev->device.Get());  // videos asked to decode on the card decode on the engine's device
+        media_card_shrinks(shrinks_nv12(*e->dev));
         warm_once();  // before the frame thread: its first frames find the shaders compiled, or being compiled
         e->stats.running = 1;  // from now: a call made before the thread's first moment still waits for frames
         e->threads[0] = CreateThread(nullptr, 0, frame_main, e.get(), 0, nullptr);

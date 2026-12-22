@@ -19,7 +19,7 @@ namespace {
 
 struct RepackConstants {
     int width, height;
-    int unused[2];
+    int from[2];
 };
 static_assert(sizeof(RepackConstants) == 16, "matches the shader's constant buffer");
 
@@ -113,14 +113,15 @@ bool can_read_nv12(sc_device &dev) {
     return dev.nv12_sources == 1;
 }
 
-// Repacks the NV12 copy in `s` into its I420 texture. The caller holds dev.lock.
-int repack(sc_device &dev, Source &s, int w, int h) {
+// Repacks the NV12 copy in `s` (from_w x from_h) into its I420 texture, w x h: shrunk there when that is smaller.
+// The caller holds dev.lock.
+int repack(sc_device &dev, Source &s, int w, int h, int from_w, int from_h) {
     int ready = dev.prepare_repack();
     if (ready != SC_OK) return ready;
     ready = dev.prepare_drawing();  // its rasterizer state
     if (ready != SC_OK) return ready;
     ID3D11DeviceContext *c = dev.context.Get();
-    RepackConstants k = {w, h, {0, 0}};
+    RepackConstants k = {w, h, {from_w, from_h}};
     D3D11_MAPPED_SUBRESOURCE mapped;
     HRESULT hr = c->Map(dev.repack_constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
     if (FAILED(hr)) return fail_hr(SC_ERR_DEVICE, "Map (NV12 repack)", hr);
@@ -134,6 +135,8 @@ int repack(sc_device &dev, Source &s, int w, int h) {
     c->PSSetShader(dev.repack_ps.Get(), nullptr, 0);
     ID3D11Buffer *buffers[] = {dev.repack_constants.Get()};
     c->PSSetConstantBuffers(0, 1, buffers);
+    ID3D11SamplerState *samplers[] = {dev.sampler.Get()};  // smooth, held at the edges
+    c->PSSetSamplers(0, 1, samplers);
     ID3D11ShaderResourceView *none[] = {nullptr, nullptr};
     c->PSSetShaderResources(0, 2, none);  // the target may still be bound for reading from the last draw
     ID3D11RenderTargetView *targets[] = {s.target.Get()};
@@ -180,10 +183,33 @@ int sc_device::prepare_repack() {
     return SC_OK;
 }
 
-int sc::source_nv12(sc_device &dev, uint64_t id, ID3D11Texture2D *picture, unsigned slice, const sc_upload &how) {
+bool sc::shrinks_nv12(sc_device &dev) {
+    std::lock_guard<std::mutex> lock(dev.lock);
+    UINT support = 0;
+    if (!can_read_nv12(dev) || FAILED(dev.device->CheckFormatSupport(DXGI_FORMAT_NV12, &support)) ||
+        !(support & D3D11_FORMAT_SUPPORT_SHADER_SAMPLE))
+        return false;
+    char forced[8] = {};  // checks: on the software renderer too, where the CPU's own shrinking is quicker
+    const DWORD n = GetEnvironmentVariableA("SPRIGCAST_SHRINK_ON_SOFTWARE_CARD", forced, sizeof forced);
+    if (n > 0 && n < sizeof forced && forced[0] != '0') return true;
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<IDXGIAdapter> adapter;
+    ComPtr<IDXGIAdapter1> one;
+    DXGI_ADAPTER_DESC1 desc = {};
+    if (FAILED(dev.device.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) || FAILED(adapter.As(&one)) ||
+        FAILED(one->GetDesc1(&desc)))
+        return false;
+    return !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE);
+}
+
+int sc::source_nv12(sc_device &dev, uint64_t id, ID3D11Texture2D *picture, unsigned slice, const sc_upload &how,
+                    int fit_w, int fit_h) {
     const int w = how.width, h = how.height * 2 / 3;
+    const int to_w = fit_w > 0 ? fit_w : w, to_h = fit_h > 0 ? fit_h : h;
     if (!picture || !id || how.format != SC_FMT_NV12 || w < 2 || h < 2 || w % 2 || h % 2)
         return fail(SC_ERR_ARGUMENT, "source_nv12: no picture or id, or a size that isn't even");
+    if (to_w % 2 || to_h % 2 || to_w > w || to_h > h || w > 2 * to_w || h > 2 * to_h)
+        return fail(SC_ERR_ARGUMENT, "source_nv12: shrunk to at least half each way, and an even size");
     std::lock_guard<std::mutex> lock(dev.lock);
     if (!can_read_nv12(dev)) return fail(SC_ERR_DEVICE, "this graphics card can't read NV12 textures in shaders");
     D3D11_TEXTURE2D_DESC desc;
@@ -193,16 +219,16 @@ int sc::source_nv12(sc_device &dev, uint64_t id, ID3D11Texture2D *picture, unsig
         return fail(SC_ERR_ARGUMENT, "source_nv12: not an NV12 picture of that size");
     Source &s = dev.comp.sources[id];
     int code = nv12_copy_target(dev, s, desc);
-    if (code == SC_OK) code = planar_target(dev, s, w, h);
+    if (code == SC_OK) code = planar_target(dev, s, to_w, to_h);
     if (code != SC_OK) {
         dev.comp.sources.erase(id);
         return code;
     }
     // Both planes, as FFmpeg's own transfer from a decoder does (one subresource per array slice).
     dev.context->CopySubresourceRegion(s.nv12.Get(), 0, 0, 0, 0, picture, slice, nullptr);
-    code = repack(dev, s, w, h);
+    code = repack(dev, s, to_w, to_h, w, h);
     if (code != SC_OK) return code;
-    describe(s, how, w, h);
+    describe(s, how, to_w, to_h);
     return SC_OK;
 }
 
@@ -211,7 +237,7 @@ namespace sc {
 // An NV12 upload from memory (sc_source_upload): onto the card as NV12 and repacked there, or, on a card that
 // can't read NV12 textures, repacked here into I420 rows for the ordinary upload. `rows` receives those.
 int upload_nv12(sc_device &dev, uint64_t id, const uint8_t *data, const sc_upload &how, std::vector<uint8_t> &rows,
-                bool &done) {
+                bool &done, int fit_w, int fit_h) {
     done = false;
     const int w = how.width, h = how.height * 2 / 3, stride = how.stride;
     bool gpu;
@@ -262,7 +288,7 @@ int upload_nv12(sc_device &dev, uint64_t id, const uint8_t *data, const sc_uploa
             dev.context->Unmap(staging.Get(), 0);
             s.staged_at = sc::steady_s();
         }
-        int code = source_nv12(dev, id, staging.Get(), 0, how);
+        int code = source_nv12(dev, id, staging.Get(), 0, how, fit_w, fit_h);
         if (code != SC_OK) return code;
         done = true;
         return SC_OK;

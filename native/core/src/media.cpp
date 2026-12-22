@@ -99,6 +99,7 @@ uint64_t card_serial = 0;
 bool card_failed = false;  // FFmpeg wouldn't decode on it: FFmpeg's own device, as before
 std::atomic<void *> card_now{nullptr};
 std::atomic<bool> card_refused{false};  // the engine couldn't take a picture on the card: memory it is
+std::atomic<bool> card_shrinks{false};  // the engine's card can shrink a camera's pictures (media_card_shrinks)
 
 #ifdef _WIN32
 // Called with hw_lock held.
@@ -290,6 +291,7 @@ struct Picture {
     // slice of its texture, with nothing in `data`. Only the engine can take it (media_due).
     std::shared_ptr<AVFrame> card;
     int turn = 0;  // quarter turns clockwise that stand it upright (a phone's note, phone_turn.h)
+    int fit_w = 0, fit_h = 0;  // NV12 in `data`, whole: the engine's card shrinks it to this (Core::whole_picture)
 };
 using PicturePtr = std::shared_ptr<const Picture>;
 
@@ -547,6 +549,8 @@ struct Core : std::enable_shared_from_this<Core> {
     // A picture decoded on the engine's own device, kept there for the engine (Picture::card), when only the
     // engine is taking this file's pictures. Null: copy it to memory as before.
     PicturePtr card_picture(const AVFrame *f) const;
+    // A camera's NV12 picture that shows smaller, whole, for the engine's card to shrink. Null: shrink it here.
+    PicturePtr whole_picture(const AVFrame *f, int ow, int oh);
     std::atomic<int> max_w{MAX_W}, max_h{MAX_H};
     std::atomic<int> fault{0};
     // A camera's pictures with these edges left off (sc_media_set_crop: left, top, right, bottom), and what its
@@ -1622,6 +1626,33 @@ PicturePtr Core::card_picture(const AVFrame *f) const {
 #endif
 }
 
+// Shrinking a 1440p card's pictures to 1080p here took most of its reading thread's time (Dew, the owner's PC); the
+// card does it in passing. Only while the engine is the only one taking them, as card_picture.
+PicturePtr Core::whole_picture(const AVFrame *f, int ow, int oh) {
+    constexpr double TAKER_S = 1.0;
+    const int w = f->width, h = f->height;
+    if (!card_shrinks.load() || f->format != AV_PIX_FMT_NV12 || (w == ow && h == oh) || w < ow || h < oh ||
+        w > 2 * ow || h > 2 * oh || (w | h | ow | oh) % 2)
+        return nullptr;
+    const double now = now_s();
+    if (now - engine_took.load() > TAKER_S || now - python_took.load() < TAKER_S) return nullptr;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        if (live_delay > 0) return nullptr;  // held back: many wait in memory, so they wait small
+    }
+    auto pic = new_picture();
+    pic->format = SC_FMT_NV12;
+    pic->width = pic->stride = w;
+    pic->height = h + h / 2;
+    pic->fit_w = ow;
+    pic->fit_h = oh;
+    size_data(*pic, static_cast<size_t>(w) * pic->height);
+    copy_rows(pic->data.data(), w, f->data[0], f->linesize[0], w, h);
+    copy_rows(pic->data.data() + static_cast<size_t>(w) * h, w, f->data[1], f->linesize[1], w, h / 2);
+    colours_of(f, *pic);
+    return pic;
+}
+
 // A picture left on the card, copied to memory in the I420 layout make_picture gives NV12 (for Python's reads).
 // Null if the card won't give it.
 PicturePtr card_to_memory(const Picture &on_card) {
@@ -1740,6 +1771,27 @@ PicturePtr make_picture(Held &held, const AVFrame *f, int ow, int oh, bool small
     colours_of(f, *pic);
     if (mirrored) mirror_rows(*pic);
     return pic;
+}
+
+// A picture kept whole for the card (Core::whole_picture), shrunk here after all: Python asked for it.
+PicturePtr whole_to_fitted(const Picture &whole) {
+    AVFrame *f = ff.av_frame_alloc();
+    if (!f) return nullptr;
+    std::shared_ptr<AVFrame> hold_f(f, [](AVFrame *g) { ff.av_frame_free(&g); });
+    f->format = AV_PIX_FMT_NV12;
+    f->width = whole.width;
+    f->height = whole.height * 2 / 3;
+    f->data[0] = const_cast<uint8_t *>(whole.data.data());  // (only read)
+    f->data[1] = f->data[0] + static_cast<size_t>(whole.stride) * f->height;
+    f->linesize[0] = f->linesize[1] = whole.stride;
+    Held scaler;
+    PicturePtr made = make_picture(scaler, f, whole.fit_w, whole.fit_h, true, 0, true);
+    scaler.release();
+    auto &pic = const_cast<Picture &>(*made);  // made just now: nobody else holds it yet
+    pic.matrix = whole.matrix;
+    pic.full = whole.full;
+    pic.turn = whole.turn;
+    return made;
 }
 
 // A decoded sound frame as stereo floats at the resampler's rate.
@@ -2156,6 +2208,7 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
         bool have_sound_time = false;
         double sound_time = 0;
 
+        const bool shrink_on_card = camera && !switched_off("SPRIGCAST_NO_CAMERA_SHRINK_ON_CARD");
         // A picture ready in memory (decoded, or a camera's from SprigCast's own reader) made into the one shown.
         // False: stop decoding (a jump).
         auto show = [&](AVFrame *f, double at) -> bool {
@@ -2188,8 +2241,10 @@ bool Core::decode(const std::string &file, uint64_t gen, uint64_t serial, double
             shrunk(size_w, size_h, shrink_now, ow, oh);
             const AVColorSpace tagged = f->colorspace;
             const int made_w = f->width, made_h = f->height;
-            PicturePtr picture = make_picture(held, f, ow, oh, ow < f->width || oh < f->height, as, camera,
-                                              camera && mirror.load());
+            const bool mirrored = camera && mirror.load();
+            PicturePtr picture = shrink_on_card && !as && !mirrored ? whole_picture(f, ow, oh) : nullptr;
+            if (!picture)
+                picture = make_picture(held, f, ow, oh, ow < f->width || oh < f->height, as, camera, mirrored);
             const_cast<Picture &>(*picture).turn = turn_for(at);  // made just now: nobody else holds it yet
             phone_colours(picture, tagged, made_w, made_h);
             ff.av_frame_unref(f);
@@ -2522,8 +2577,11 @@ void media_card(void *device) {
     card_now.store(device);
     card_failed = false;
     card_refused.store(false);
+    card_shrinks.store(false);  // until said of this one
     ++card_serial;
 }
+
+void media_card_shrinks(bool can) { card_shrinks.store(can); }
 
 void media_card_gone(void *device) {
     {
@@ -2543,6 +2601,7 @@ void media_due(const std::shared_ptr<void> &player, uint64_t *seen, MediaDue *ou
     out->keep.reset();
     out->texture = nullptr;
     out->slice = 0;
+    out->fit_w = out->fit_h = 0;
     Core &c = *static_cast<Core *>(player.get());
     c.engine_took.store(now_s());
     std::lock_guard<std::mutex> hold(c.lock);
@@ -2567,6 +2626,8 @@ void media_due(const std::shared_ptr<void> &player, uint64_t *seen, MediaDue *ou
     out->turn = pic.turn;
     out->pic_w = c.width;
     out->pic_h = c.height;
+    out->fit_w = pic.fit_w;
+    out->fit_h = pic.fit_h;
     if (pic.card) {  // NV12 in one slice of the decoder's texture: rows of Y, then half as many of UV
         out->texture = pic.card->data[0];
         out->slice = static_cast<unsigned>(reinterpret_cast<intptr_t>(pic.card->data[1]));
@@ -2898,10 +2959,10 @@ SC_API int sc_media_video_frame(sc_media *media, uint64_t *seen, sc_media_pictur
             c.python_took.store(now_s());  // from now on the decoder copies its pictures to memory again
             c.advance();
             if (*seen == c.screen_serial) return SC_MEDIA_NO_PICTURE;
-            if (c.on_screen && c.on_screen->card) on_card = c.on_screen;
+            if (c.on_screen && (c.on_screen->card || c.on_screen->fit_w)) on_card = c.on_screen;
         }
-        if (on_card) {  // the one on screen was left on the card for the engine: copied here, once, for Python
-            PicturePtr copied = card_to_memory(*on_card);
+        if (on_card) {  // the one on screen was left on the card, or whole, for the engine: made here, once, for Python
+            PicturePtr copied = on_card->card ? card_to_memory(*on_card) : whole_to_fitted(*on_card);
             std::lock_guard<std::mutex> hold(c.lock);
             if (c.on_screen == on_card) {
                 if (!copied) return SC_MEDIA_NO_PICTURE;  // the next one comes in memory
@@ -2912,7 +2973,7 @@ SC_API int sc_media_video_frame(sc_media *media, uint64_t *seen, sc_media_pictur
             std::lock_guard<std::mutex> hold(c.lock);
             c.advance();
             if (*seen == c.screen_serial) return SC_MEDIA_NO_PICTURE;
-            if (c.on_screen && c.on_screen->card) return SC_MEDIA_NO_PICTURE;
+            if (c.on_screen && (c.on_screen->card || c.on_screen->fit_w)) return SC_MEDIA_NO_PICTURE;
             if (c.on_screen_blank || !c.on_screen) {
                 *seen = c.screen_serial;
                 return c.on_screen_blank ? SC_MEDIA_BLANK : SC_MEDIA_NO_PICTURE;
