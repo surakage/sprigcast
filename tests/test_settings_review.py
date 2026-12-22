@@ -269,29 +269,26 @@ def test_preview_is_one_right_click_away_on_live(window):
     QSettings().remove(PREVIEW_SHOWN)
 
 
-def test_live_right_click_is_one_canvas_card(window):
-    """The user's pick (2026-11-27, "B"): Preview as a switch, Projector screens as buttons, Canvas… at the end."""
+def test_live_right_click_is_the_canvas_menu(window):
+    """User 2026-12-22: Preview, Projector, Fit to View and Canvas… in one list, each saying what it's set to."""
     from sprigcast.app.settings_window import preview_on
 
     window._set_mode("live")
-    opened, projected = [], []
-    window._open_settings = opened.append
+    projected = []
     window.open_projector = lambda canvas, screen, *a: projected.append((canvas, screen))
-    card = window._live_canvas_card("horizontal")
-    texts = card.texts()
-    assert texts[:3] == ["Preview", "Projector", "Screen 1 Main"] and texts[-2:] == ["Window", "Canvas…"]
-    assert "Safe Zones" not in texts  # only tall canvases
-    assert card.preview.isChecked()
-    card.preview.setChecked(False)
+    menu = window._preview_menu("horizontal", -1)
+    rows = {a.text(): a for a in menu.actions() if a.text()}
+    assert list(rows) == ["Preview", "Projector", "Fit to View", "Canvas…"]  # Safe Zones: only tall canvases
+    assert rows["Preview"].isChecked()
+    rows["Preview"].trigger()
     assert not preview_on()
-    card.window_button.click()
-    assert projected == [("horizontal", None)]
-    card = window._live_canvas_card("horizontal")
-    card.canvas_button.click()
-    assert opened == ["Video"]
-    card = window._live_canvas_card("horizontal")
-    card.screen_buttons[0].click()
-    assert projected[-1][1] is not None
+    assert not rows["Fit to View"].isEnabled()  # nothing is zoomed in
+    canvas = window.collection.canvas("horizontal")
+    assert rows["Canvas…"].property("menuNote") == f"{canvas.width}×{canvas.height} · {canvas.fps} fps"
+    screens = rows["Projector"].menu().actions()
+    next(a for a in screens if a.text() == "In a Window").trigger()
+    next(a for a in screens if a.text() == "Screen 1").trigger()
+    assert projected[0] == ("horizontal", None) and projected[1][1] is not None
 
 
 def test_chromium_draws_pages_on_the_engines_card(monkeypatch):

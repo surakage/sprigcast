@@ -553,9 +553,11 @@ def test_projector_shows_a_canvas_full_size(app, tmp_path, monkeypatch):
         menu = w._preview_menu("vertical", -1)
         full = next(a for a in menu.actions() if a.text() == "Projector").menu()
         labels = [a.text() for a in full.actions() if a.text()]
-        assert labels[0].startswith("Full screen on Screen 1") and "In a Window" in labels
+        assert labels[:2] == ["Full Screen", "Screen 1"] or labels[:2] == ["Full screen", "Screen 1"]
+        assert "In a Window" in labels and "Close Projectors" not in labels  # none open
+        assert str(full.actions()[1].property("menuNote")).startswith("Main · ")
         texts = [a.text() for a in menu.actions() if a.text()]  # Live: this canvas only, no editing items
-        assert texts == ["Projector", "Safe Zones", "Preview", "Canvas…"]
+        assert texts == ["Preview", "Projector", "Safe Zones", "Fit to View", "Canvas…"]
         zones = next(a for a in menu.actions() if a.text() == "Safe Zones").menu()
         next(a for a in zones.actions() if a.text() == "TikTok").trigger()
         assert w.previews["vertical"].live_safe_zones == "TikTok" and w.previews["vertical"].safe_zones == "All platforms"
@@ -1137,7 +1139,7 @@ def test_a_place_is_ended_and_started_again_while_the_rest_stay_live(app, tmp_pa
         QSettings().clear()
 
 
-def test_a_tall_canvas_card_has_safe_zones(app, tmp_path, monkeypatch):
+def test_a_tall_canvas_menu_says_its_safe_zones(app, tmp_path, monkeypatch):
     import keyring
 
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
@@ -1150,11 +1152,13 @@ def test_a_tall_canvas_card_has_safe_zones(app, tmp_path, monkeypatch):
     try:
         w.show()
         w._set_mode("live")
-        card = w._live_canvas_card("vertical")
-        assert "Safe Zones" in card.texts() and card.zone_buttons["Off"].isChecked()
-        card.zone_buttons["TikTok"].click()
-        assert w.previews["vertical"].live_safe_zones == "TikTok"
-        assert w._live_canvas_card("vertical").zone_buttons["TikTok"].isChecked()
+        def zones():
+            return next(a for a in w._preview_menu("vertical", -1).actions() if a.text() == "Safe Zones")
+
+        row = zones()
+        assert row.property("menuNote") == "Off"  # the pick shows without opening the list
+        next(a for a in row.menu().actions() if a.text() == "TikTok").trigger()
+        assert w.previews["vertical"].live_safe_zones == "TikTok" and zones().property("menuNote") == "TikTok"
     finally:
         w.close()
         QSettings().clear()

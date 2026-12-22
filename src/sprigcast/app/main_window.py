@@ -1877,10 +1877,6 @@ class MainWindow(QMainWindow):
         menu.deleteLater()  # a new menu each right-click: kept, each one held a window handle for good
 
     def _on_preview_menu(self, canvas_id: str, index: int, where) -> None:
-        if index < 0 and self.mode == "live" and canvas_id in self.previews:  # the canvas card (user, 2026-11-27)
-            theme.ui_burst()
-            self._live_canvas_card(canvas_id).show_at(where)
-            return
         menu = self._preview_menu(canvas_id, index)
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(where)
@@ -1950,52 +1946,39 @@ class MainWindow(QMainWindow):
 
     def _live_canvas_menu(self, menu: QMenu, canvas_id: str) -> None:
         """Right-click a canvas on Live: things about this canvas only (nothing here edits a bloom)."""
+        from sprigcast.app.menu_look import NOTE, line_icon
+
         canvas = self.collection.canvas(canvas_id)
         menu.setToolTipsVisible(True)
-        self._fill_projector_menu(self._pop_out_menu(menu), canvas_id)
-        preview = self.previews.get(canvas_id)
-        if preview is not None and preview.zoom > 1.0:
-            menu.addAction(tt("Fit to view  (Ctrl+0)")).triggered.connect(preview.fit_view)
+        self._preview_live_menu(menu).setIcon(line_icon("eye"))
+        menu.addSeparator()
+        projector = self._pop_out_menu(menu)
+        projector.setIcon(line_icon("monitor"))
+        self._fill_projector_menu(projector, canvas_id)
         if canvas is not None and canvas.height > canvas.width:  # the vertical apps' buttons and captions
-            menu.addSeparator()
-            zones = menu.addMenu(icons.icon("panel", theme.MUTED), tt("Safe zones"))
+            zones = menu.addMenu(line_icon("panel"), tt("Safe zones"))
             zones.setToolTip(tr("Where TikTok, Shorts and Reels draw over your stream (only you see these)"))
             current = QSettings().value("live/safe_zones", "Off")
+            zones.menuAction().setProperty(NOTE, tt(current))
             for choice in safe_zones.CHOICES:
                 act = zones.addAction(tt(choice))
                 act.setCheckable(True)
                 act.setChecked(choice == current)
                 act.triggered.connect(lambda _=False, c=choice: self._set_live_safe_zones(c))
+        preview = self.previews.get(canvas_id)
+        fit = menu.addAction(line_icon("search"), tt("Fit to view"))
+        fit.setProperty(NOTE, tt("Ctrl+0"))
+        fit.setEnabled(preview is not None and preview.zoom > 1.0)
+        if preview is not None:
+            fit.triggered.connect(preview.fit_view)
         menu.addSeparator()
-        self._preview_live_menu(menu)
-        size = f": {canvas.width}×{canvas.height}, {canvas.fps} fps" if canvas is not None else ""
-        settings = menu.addAction(icons.icon("gear", theme.MUTED), tr("Canvas…"))  # one word: the size was clipped
-        settings.setToolTip(tr("Size and frame rate{size} (Settings → Video)", size=size))
+        settings = menu.addAction(line_icon("gear"), tr("Canvas…"))
+        settings.setToolTip(tr("Size and frame rate (Settings → Video)"))
+        if canvas is not None:
+            settings.setProperty(NOTE, f"{canvas.width}×{canvas.height} · {canvas.fps} fps")
         # Settings opens once the menu has closed, not inside the menu's own loop (CRGPlays, 2026-11-27: the
         # preview's right-click held the window 2 s while Settings came up inside it).
         settings.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))
-
-    def _live_canvas_card(self, canvas_id: str):
-        """Right-click a canvas on Live: one small card with Preview, Projector screens, Safe zones (tall
-        canvases), Fit to view (zoomed in) and Canvas… (user's pick of three looks, 2026-11-27)."""
-        from sprigcast.app.canvas_card import CanvasCard, Screen
-        from sprigcast.app.settings_window import preview_on
-
-        canvas = self.collection.canvas(canvas_id)
-        tall = canvas is not None and canvas.height > canvas.width
-        primary = QGuiApplication.primaryScreen()
-        screens = [Screen(f"Screen {i + 1}", sc is primary, f"{sc.geometry().width()}×{sc.geometry().height()}",
-                          lambda sc=sc: self.open_projector(canvas_id, sc))
-                   for i, sc in enumerate(QGuiApplication.screens())]
-        zones = None
-        if tall:  # the vertical apps' buttons and captions
-            zones = (list(safe_zones.CHOICES), QSettings().value("live/safe_zones", "Off"),
-                     self._set_live_safe_zones)
-        preview = self.previews.get(canvas_id)
-        fit = preview.fit_view if preview is not None and preview.zoom > 1.0 else None
-        return CanvasCard(f"{'Vertical' if tall else 'Horizontal'} canvas", preview_on(), self._set_preview_shown,
-                          screens, lambda: self.open_projector(canvas_id, None), lambda: self._open_settings("Video"),
-                          zones, fit, self)
 
     def _preview_live_menu(self, menu: QMenu):
         """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings → General → This
@@ -2003,7 +1986,7 @@ class MainWindow(QMainWindow):
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
 
-        act = menu.addAction(tt("Preview"))  # no icon: its tick shows on or off
+        act = menu.addAction(tt("Preview"))
         act.setCheckable(True)
         act.setChecked(preview_on())
         act.setToolTip(tr("Off leaves more of the graphics card for the stream; Build and projectors keep drawing"))
@@ -2023,20 +2006,24 @@ class MainWindow(QMainWindow):
     def _fill_projector_menu(self, menu: QMenu, canvas_id: str, kind: str = "canvas", ref: str = "") -> None:
         """Monitors to show this on full screen, or a window. kind: "canvas" (canvas_id is what's on air),
         "bloom" (ref is a bloom or sprig id) or "source" (ref is a source id)."""
-        from sprigcast.app.projector import screen_label
+        from sprigcast.app.menu_look import NOTE, danger, line_icon
 
         target = (kind, ref or canvas_id)
         menu.setToolTipsVisible(True)
+        menu.heading(tr("Full screen"))
         for i, screen in enumerate(QGuiApplication.screens()):
-            act = menu.addAction(icons.icon("monitor", theme.MUTED), screen_label(i, screen))
+            act = menu.addAction(line_icon("monitor"), tr("Screen {n}", n=i + 1))
+            size = f"{screen.geometry().width()}×{screen.geometry().height()}"
+            act.setProperty(NOTE, f"{tr('Main')} · {size}" if screen is QGuiApplication.primaryScreen() else size)
             act.setToolTip(tr("Fills that screen. Press Esc to close it."))
             act.triggered.connect(lambda _=False, sc=screen: self.open_projector(canvas_id, sc, kind, ref))
-        menu.addAction(icons.icon("panel", theme.MUTED), tt("In a window")).triggered.connect(
+        menu.addSeparator()
+        menu.addAction(line_icon("panel"), tt("In a window")).triggered.connect(
             lambda: self.open_projector(canvas_id, None, kind, ref))
         if any(p.target == target for p in self.projectors):
-            menu.addSeparator()
-            menu.addAction(tt("Close projectors")).triggered.connect(
-                lambda: [p.close() for p in list(self.projectors) if p.target == target])
+            close = danger(menu.addAction(tt("Close projectors")))
+            close.setIcon(icons.icon("close", theme.BAD, 17))
+            close.triggered.connect(lambda: [p.close() for p in list(self.projectors) if p.target == target])
 
     def _live_bloom_menu(self, menu: QMenu, scene_id: str) -> None:
         """Live's bloom tile menu (clicking the tile puts it on air): how it comes in, a screenshot, pop out,
