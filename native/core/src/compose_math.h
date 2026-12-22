@@ -272,9 +272,9 @@ inline void shake_quad(const sc_effects &fx, double t, Corner (&q)[4]) {
     const double left = fx.shake_seconds - t;
     const double fade = std::clamp(std::min(t / 0.1, left / std::min(0.4, fx.shake_seconds * 0.5)), 0.0, 1.0);
     const double w = std::hypot(q[1].x - q[0].x, q[1].y - q[0].y), h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
-    const double far = fx.shake_size * std::min(w, h) * fade, k = 1.0 + 2.0 * fx.shake_size * fade;
-    const double dx = far * (0.6 * std::sin(2.0 * PI * 7.3 * t) + 0.4 * std::sin(2.0 * PI * 11.9 * t + 1.3));
-    const double dy = far * (0.6 * std::sin(2.0 * PI * 8.7 * t + 2.1) + 0.4 * std::sin(2.0 * PI * 13.1 * t));
+    const double reach = fx.shake_size * std::min(w, h) * fade, k = 1.0 + 2.0 * fx.shake_size * fade;
+    const double dx = reach * (0.6 * std::sin(2.0 * PI * 7.3 * t) + 0.4 * std::sin(2.0 * PI * 11.9 * t + 1.3));
+    const double dy = reach * (0.6 * std::sin(2.0 * PI * 8.7 * t + 2.1) + 0.4 * std::sin(2.0 * PI * 13.1 * t));
     const double cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
     for (auto &corner : q) {
         corner.x = cx + dx + k * (corner.x - cx);
