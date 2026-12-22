@@ -1274,7 +1274,7 @@ class AudioPage(QWidget):
         table.setObjectName("soundTable")
         grid = QGridLayout(table)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(16)
+        grid.setHorizontalSpacing(12)  # (16 px didn't fit a 1024 px screen with long sound names)
         grid.setVerticalSpacing(8)
         tracks = len(AUDIO_TRACKS)
         self._heads = []
