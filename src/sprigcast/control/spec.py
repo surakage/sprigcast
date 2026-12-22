@@ -111,7 +111,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "tracks": {"type": "array", "items": "integer"},
     "list": {"type": "string", "values": ["bot_phrases", "bot_sales", "words", "sites"]},
     "ban": {"type": "string", "accepts": "ban id (automod.bans)"},
-    # Audio Split (audioSplit.*) and Leaf Record (leafRecord.*)
+    # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
     "streamDb": {"type": "number"},
@@ -317,9 +317,10 @@ EVENTS: dict[str, dict[str, Any]] = {
                       "first: their first line in this channel (Twitch). notice: an event the platform announced "
                       "(sub, raid); kind and amountText say which. time: "
                       "when it came, in seconds since 1970. room: on YouTube, the live video it was written in "
-                      "(a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere).",
+                      "(a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: "
+                      "you, bot (yours or a well-known one), listed (on your Ignore List) or viewer.",
                       "fields": ["platform", "id", "user", "userId", "text", "color", "badges", "action", "notice",
-                                 "kind", "amountText", "time", "first", "parts", "badgeInfo", "room"]},
+                                 "kind", "amountText", "time", "first", "parts", "badgeInfo", "room", "who"]},
     "chat.deleted": {"group": "chat", "about": "A moderator deleted one line.", "fields": ["platform", "id"]},
     "chat.cleared": {"group": "chat", "about": "A chatter's lines were removed (a timeout or ban), or the whole chat "
                      "when userId is empty.", "fields": ["platform", "userId"]},
@@ -512,7 +513,8 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.recent": [("lines", "array", "chat.received's fields for each line, oldest first"),
                     ("reading", "object", "twitch, youtube, kick: live, connecting, waiting: <why> or offline: <why>")],
     "chat.status": [("places", "array", ("{platform, state, why?} for twitch, youtube, kick; state: connected, "
-                                         "connecting, failed or off"))],
+                                         "connecting, failed or off. tiktok too while TikFinity is linked, with send: "
+                                         "true when chat.send takes tiktok"))],
     "automod.get": [("settings", "object", "Auto Mod's settings: on, act, places, action, timeout_s, warning, rules, "
                                            "bot_ban, bot_phrases, words, sites and the limits"),
                     ("done", "object", "since SprigCast opened: matched, acted, failed, held_back, rules (by rule)"),
@@ -544,7 +546,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
-    "audioSplit.get": [("on", "boolean", "Audio Split is on"),
+    "audioSplit.get": [("on", "boolean", "App Split is on"),
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
                        ("modes", "array", "stream, me, both")],

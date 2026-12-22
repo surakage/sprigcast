@@ -1,4 +1,4 @@
-"""Dew's 0.6 build 1 list (frontend): Audio Split names, a wide card's Preview, Alerts' quicker opening."""
+"""Dew's 0.6 build 1 list (frontend): App Split names, a wide card's Preview, Alerts' quicker opening."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QApplication
 
 
 def test_strip_device_names_drop_windows_kind():
-    from sprigcast.app.audio_split_window import short_device
+    from sprigcast.app.app_split_page import short_device
 
     assert short_device("Microphone (fifine Microphone)") == "fifine Microphone"
     assert short_device("Digital Audio Interface (fifine Audio Capture)") == "fifine Audio Capture"

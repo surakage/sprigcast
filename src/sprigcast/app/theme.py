@@ -514,7 +514,8 @@ EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
 
 def edit_icon(button, editing: bool = False) -> None:
     """A card's Edit (Blooms, Sound, Destinations: Version 1) as its pencil tile alone, to save room (user
-    2026-12-02). While editing the tile turns green and the tooltip says Done; a click ends it as before."""
+    2026-12-02). While editing the tile stays its own yellow (green means
+    add) in a bright ring, held down, and the tooltip says Done; a click ends it as before."""
     from PySide6.QtCore import QSize
 
     from sprigcast.app import icons
@@ -523,10 +524,12 @@ def edit_icon(button, editing: bool = False) -> None:
     if button.property("edit_tip") is None:  # what Edit does, kept from the first call
         button.setProperty("edit_tip", button.toolTip())
         button.setText("")
-        button.setStyleSheet(bare_icon_style(EDIT_TILE))  # (user 2026-12-02: the icon tile alone, no button behind it)
         button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
         button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
-    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
+    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["edit"], EDIT_TILE))
+    ring = f"QPushButton {{ border: 2px solid {TEXT_BRIGHT}; border-radius: 10px; }}" if editing else ""
+    if button.styleSheet() != bare_icon_style(EDIT_TILE) + ring:
+        button.setStyleSheet(bare_icon_style(EDIT_TILE) + ring)
     button.setProperty("editing", editing)
     button.setAccessibleName(tr("Done") if editing else tr("Edit"))
     button.setToolTip(tr("Done") if editing else button.property("edit_tip"))
@@ -1154,7 +1157,7 @@ QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
-QSlider::groove:horizontal {{ height: 6px; background: {FIELD}; border-radius: 3px; }}
+QSlider::groove:horizontal {{ height: 6px; background: {EDGE if mode_in_use == 'light' else FIELD}; border-radius: 3px; }}
 QSlider::handle:horizontal {{
     background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
 }}

@@ -1,4 +1,4 @@
-// The Menu sheet: Dark Mode is one toggle, logs and Forget sit in brand cards. SHOTS=dir saves pictures.
+// Me with a PC: Look (language, theme), My PC (forget) and Help (send logs). SHOTS=dir saves pictures.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -12,7 +12,7 @@ import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
 import 'package:sprigcast_companion/report_upload.dart';
-import 'package:sprigcast_companion/ui/menu_sheet.dart';
+import 'package:sprigcast_companion/ui/me_tab.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fake_sprigcast.dart';
@@ -60,7 +60,7 @@ void main() {
           home: Scaffold(
             body: Builder(
               builder: (context) => Center(
-                child: TextButton(onPressed: () => showMenuSheet(context, model, () {}), child: const Text('open')),
+                child: TextButton(onPressed: () => openMe(context, model), child: const Text('open')),
               ),
             ),
           ),
@@ -68,6 +68,8 @@ void main() {
       ),
     );
     await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('meLook')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('menuLanguage')));
     await tester.pumpAndSettle();
@@ -84,7 +86,6 @@ void main() {
     expect(appLang.value, 'es');
     expect(langPick, 'es');
     expect(find.text('Idioma'), findsOneWidget);
-    expect(find.text('Olvidar PC'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await shot('menu-language-es');
     await tester.tap(find.byKey(const Key('menuLanguage')));
@@ -92,7 +93,6 @@ void main() {
     await tester.tap(find.byKey(const Key('lang_fr')));
     await tester.pumpAndSettle();
     expect(find.text('Langue'), findsOneWidget);
-    expect(find.text('Oublier PC'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await shot('menu-language-fr');
   });
@@ -124,7 +124,7 @@ void main() {
               home: Scaffold(
                 body: Builder(
                   builder: (context) => Center(
-                    child: TextButton(onPressed: () => showMenuSheet(context, model, () {}), child: const Text('open')),
+                    child: TextButton(onPressed: () => openMe(context, model), child: const Text('open')),
                   ),
                 ),
               ),
@@ -133,11 +133,21 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('darkMode')), findsOneWidget);
-        expect(find.text('Forget PC'), findsOneWidget);
-        for (final k in ['menuGuest', 'menuSendLogs', 'menuWhatsNew', 'menuHelp']) {
+        for (final k in ['meMyPc', 'meFriend', 'meLook', 'meUpdates', 'meHelp']) {
           expect(find.byKey(Key(k)), findsOneWidget);
         }
+        await tester.tap(find.byKey(const Key('meMyPc')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const Key('menuForget')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('pageBack')).last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.ensureVisible(find.byKey(const Key('meHelp')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(const Key('meHelp')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull);
         final shots = Platform.environment['SHOTS'];
         if (shots != null) {
@@ -180,9 +190,13 @@ void main() {
             await File('$shots/menu-logs-$name-${dark ? 'dark' : 'light'}.png').writeAsBytes(png!.buffer.asUint8List());
           });
         }
-        await tester.ensureVisible(find.byKey(const Key('darkMode')));
+        await tester.tap(find.byKey(const Key('pageBack')).last);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('darkMode')));
+        await tester.ensureVisible(find.byKey(const Key('meLook')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('meLook')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('look-${dark ? 'light' : 'dark'}')));
         await tester.pump();
         expect(look.value, dark ? 'light' : 'dark');
       });

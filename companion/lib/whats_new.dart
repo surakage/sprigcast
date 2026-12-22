@@ -41,13 +41,14 @@ class WhatsNew {
 }
 
 List<WhatsNew> get whatsNew => [
-  WhatsNew('2026-12-22', t('Easier To Use'), [
-    t('Add your phone as a camera with one button, right from Share.'),
-    t("Camera From Anywhere: send your camera when you're away from home, in one tap."),
-    t('Your own cards: use your pictures and words for Stand By, Privacy and Dead Zone.'),
-    t('Share shows which leaf your camera or screen goes to.'),
-    t("Reconnects faster when your Wi-Fi drops or your PC's address changes, and says what's wrong if it can't."),
-    t('A tidier Home, Chat and menu.'),
+  WhatsNew('2026-12-22-look', t('A New Look'), [
+    t('A simpler app: one thing per screen, big buttons, and your settings all in Me.'),
+    t('Hold To Go Live: no more going live by accident, and Slow Upload offers a fix first.'),
+    t('Lock Screen Controls: Mute, Clip and Stand By without unlocking your phone.'),
+    t('Share works like a camera app, and Goes To picks the bloom.'),
+    t('My Own Place: stream to one server of your own next to Twitch, YouTube and Kick.'),
+    t('My Cards: use your pictures and words for Stand By, Privacy and Dead Zone.'),
+    t('Pip shows you around. Replay it any time in Help And Logs.'),
   ]),
   WhatsNew('2026-12-10', t('Lighter and Steadier'), [
     t('Your camera goes straight to SprigCast, lighter on your PC.'),

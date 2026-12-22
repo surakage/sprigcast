@@ -78,3 +78,9 @@ String t(String en, [List<Object?> args = const []]) {
 /// For tests: every catalog by code.
 @visibleForTesting
 Map<String, Map<String, String>> get catalogs => _catalogs;
+
+/// A number with [places] after the point, as the language writes it: 4.0 in English, 4,0 in Spanish and French.
+String decimal(num value, [int places = 1]) {
+  final words = value.toStringAsFixed(places);
+  return appLang.value == 'en' ? words : words.replaceFirst('.', ',');
+}

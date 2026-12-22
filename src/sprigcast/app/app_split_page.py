@@ -1,11 +1,10 @@
-"""Tools → Audio Split (0.6, user 2026-12-06): your sound split into channels the way Wave Link does it, with no
+"""Tools → Sound → App Split (0.6, user 2026-12-06): your sound split into channels the way Wave Link does it, with no
 virtual driver.
 
-One strip per channel (a Sound type: Browser, Game, Music, Other, SFX, TTS, Voice, or one you made), side by side:
-where it goes (Stream, Both or Me), its stream volume and its own headphone volume, and the apps and devices in it.
-+ on a strip puts an app open now (it leaves any other channel) or a device in that channel. Every change applies at
-once; Done closes. The data side is sprigcast/audio/split.py (Root); nothing here runs on a timer.
-"""
+One card per channel (Music, SFX, TTS, Voice), side by side: where it goes (Stream, Both or Me), its stream volume and
+its own headphone volume, and the apps and devices in it. + puts an app open now (it leaves any other channel) or a
+device in that channel. Every change applies at once. The data side is sprigcast/audio/split.py (Root); nothing here
+runs on a timer."""
 
 from __future__ import annotations
 
@@ -17,6 +16,7 @@ from PySide6.QtCore import QSettings, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import CardDialog, field_label, screen_room
+from sprigcast.app.card import field_label
 from sprigcast.audio import split
 from sprigcast.audio.mixer import MONITOR_DB_RANGE
 from sprigcast.core.lang import tr, tt
@@ -37,10 +37,13 @@ from sprigcast.sources.app_audio import plain_app
 log = logging.getLogger(__name__)
 
 PILL_PAD = 6
-STRIP_W = 196  # one channel's strip; the window shows as many as fit and scrolls sideways for the rest
-SLIDER_H = 150
+STRIP_W = 176  # one channel's card: four beside each other, or two rows of two on a narrow page
+STRIP_GAP = 12
+SLIDER_H = 150  # the least: on a tall page the sliders take what the list doesn't use
 KNOB = 18  # theme's slider knob
-MEMBERS_H = 104  # the apps and devices list under the sliders, scrolled when longer
+MEMBERS_H = 70  # the apps and devices list under the sliders: two show at least
+MEMBER_H = 30
+MEMBERS_MOST = 5  # rows it grows to on a tall page before it scrolls
 WHERE = (("stream", "Stream"), ("both", "Both"), ("me", "Me"))
 WHERE_TIPS = {"stream": "On the stream and recordings, not your headphones",
               "both": "On the stream and in your headphones",
@@ -120,18 +123,18 @@ class FitLabel(QLabel):
 class Strip(QFrame):
     """One channel: its name, where it goes, two volumes (stream, your headphones) and what's in it."""
 
-    def __init__(self, window: "AudioSplitWindow", channel: split.Channel):
+    def __init__(self, page: "AppSplitPage", channel: split.Channel):
         super().__init__()
         from sprigcast.app.segmented import Segmented
         from sprigcast.app.sound_card import group_dot_colour
 
-        self.owner, self.name = window, channel.name
+        self.owner, self.name = page, channel.name
         self.setObjectName("splitStrip")
         colour = group_dot_colour(channel.name)
         self.setStyleSheet(
             f"#splitStrip {{ background: {theme.CARD}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px;"
             f" border-top: 4px solid {colour}; }}")
-        self.setFixedWidth(STRIP_W)
+        self.setMinimumWidth(STRIP_W)
         col = QVBoxLayout(self)
         col.setContentsMargins(12, 10, 12, 12)
         col.setSpacing(10)
@@ -142,7 +145,7 @@ class Strip(QFrame):
         title.setObjectName("stripName")
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 15px; background: transparent;")
         top.addWidget(title, 1)
-        # (user 2026-12-15) one switch for the whole of Audio Split, at the top of the window: no switch per strip
+        # (user 2026-12-15) one switch for the whole of App Split, at the top of the page: no switch per strip
         add = QPushButton()
         add.setObjectName("stripAdd")
         add.setIcon(icons.tile_icon("add", "green", 24))
@@ -171,7 +174,7 @@ class Strip(QFrame):
 
         pair = QHBoxLayout()
         pair.setSpacing(6)
-        self.stream, self.stream_value = self._slider(pair, "Stream", STREAM_DB, window.stream_db(channel))
+        self.stream, self.stream_value = self._slider(pair, "Stream", STREAM_DB, page.stream_db(channel))
         # (user 2026-12-15 "a link in between the sliders") linked, both move by the same steps, each keeping its
         # own level: never pulled to the same level first
         self.link = QPushButton()
@@ -200,7 +203,7 @@ class Strip(QFrame):
         self.ears.sliderReleased.connect(self.owner.drag_done)
         self.stream.sliderReleased.connect(self._let_go)
         self.ears.sliderReleased.connect(self._let_go)
-        col.addLayout(pair)
+        col.addLayout(pair, 1)
 
         # (creator list M3) its mics and instruments heard straight from their capture while you hear them
         from sprigcast.app.live_stage import Switch
@@ -219,9 +222,6 @@ class Strip(QFrame):
         self.low_delay.setToolTip(words.toolTip())
         self.low_delay.toggled.connect(lambda on: self.owner.set_low_delay(self.name, on))
         line.addWidget(self.low_delay)
-        keep = self.low_delay_row.sizePolicy()
-        keep.setRetainSizeWhenHidden(True)  # every strip's sliders on one line, with or without the row
-        self.low_delay_row.setSizePolicy(keep)
         col.addWidget(self.low_delay_row)
 
         members = QWidget()
@@ -229,15 +229,15 @@ class Strip(QFrame):
         self.members = QVBoxLayout(members)
         self.members.setContentsMargins(0, 0, 4, 0)
         self.members.setSpacing(4)
-        scroll = QScrollArea()
+        scroll = self.list = QScrollArea()
         scroll.setObjectName("stripMembers")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setStyleSheet(theme.CLEAR_SCROLL)
         scroll.setWidget(members)
-        scroll.setFixedHeight(MEMBERS_H)
-        col.addWidget(scroll)
+        scroll.setMinimumHeight(MEMBERS_H)
+        col.addWidget(scroll, 1)
         self.fill(channel)
 
     def _slider(self, row: QHBoxLayout, label: str, span: tuple[int, int], value: float) -> tuple[QSlider, QLabel]:
@@ -250,11 +250,11 @@ class Strip(QFrame):
         slider.setObjectName("splitSlider")
         slider.setRange(*span)
         slider.setPageStep(3)
-        slider.setFixedHeight(SLIDER_H)
+        slider.setMinimumHeight(SLIDER_H)
         slider.setFixedWidth(KNOB + 8)  # the knob is wider than the groove: room for all of it (user: "clipped")
         slider.setValue(round(value))
         slider.setAccessibleName(tr("{label} volume", label=tr(label)))
-        box.addWidget(slider, 0, Qt.AlignmentFlag.AlignHCenter)
+        box.addWidget(slider, 1, Qt.AlignmentFlag.AlignHCenter)
         shown = QLabel(_db_text(value))
         shown.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         shown.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
@@ -287,16 +287,17 @@ class Strip(QFrame):
         for text, icon, app in rows:
             self.members.addWidget(self._member(text, icon, app))
         if not rows:
-            empty = QLabel(tr("Empty. Press + to add an app."))
+            empty = QLabel(tt("Press + to add an app"))
             empty.setWordWrap(True)
             empty.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
             self.members.addWidget(empty)
+        self.rows = len(rows)
         self.members.addStretch(1)
 
     def _member(self, text: str, icon: str, app: str | None) -> QWidget:
         row = QWidget()
         row.setObjectName("stripMember")
-        row.setFixedHeight(30)  # every row the same, a shrunk name too
+        row.setFixedHeight(MEMBER_H)  # every row the same, a shrunk name too
         row.setStyleSheet(f"#stripMember {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
                           " border-radius: 10px; }")
         line = QHBoxLayout(row)
@@ -387,13 +388,14 @@ class Strip(QFrame):
                              tr("Press to link Stream and Me so they move together, each keeping its own level."))
 
 
-class AudioSplitWindow(CardDialog):
-    """Tools → Audio Split. collection: the garden; changed(): saves and refreshes Sound (the main window's
+class AppSplitPage(QWidget):
+    """Tools → Sound → App Split. collection: the garden; changed(): saves and refreshes Sound (the main window's
     _changed + _refresh_audio_soon); running(): the apps open now; inputs(): the recording devices."""
 
     def __init__(self, collection, parent: QWidget | None = None, *, changed: Callable[[], None] | None = None,
                  running: Callable[[], list[str]] | None = None, inputs: Callable[[], list[str]] | None = None,
-                 names: list[str] | None = None, moving: Callable[[], None] | None = None):
+                 moving: Callable[[], None] | None = None):
+        super().__init__(parent)
         self.collection = collection
         self.changed = changed or (lambda: None)
         self.moving = moving or self.changed  # mid-drag: the sound hears it, nothing is saved yet
@@ -404,63 +406,49 @@ class AudioSplitWindow(CardDialog):
         self._stream_from: dict[str, tuple[float, dict[str, float]]] = {}
         self.running = running or (lambda: [])
         self.inputs = inputs or (lambda: [])
-        if names is None:
-            from sprigcast.app.sound_card import GROUPS
-
-            names = list(GROUPS)
-        self.names = names
-        count = len(split.split_channels(collection))
-        room = screen_room(parent)
-        most = (room.width() - 80) if room is not None else 1600
-        width = max(STRIP_W * 3 + 120, min(count * (STRIP_W + 12) + 96, most))
-        super().__init__("Audio Split", parent, width=width)
-        self.add_close("pack:appsound", theme.ACCENT)
-        self.setStyleSheet(self.styleSheet() + theme.v1_controls() + self._slider_style())
 
         # (user 2026-12-15) for the apps on your computer only: Music, SFX, TTS and Voice, each empty until you put
         # something in it, and one switch for all of it. Web pages and game captures bring their own sound.
         from sprigcast.app.live_stage import Switch
 
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        card = QFrame()
+        card.setObjectName("splitCard")
+        card.setStyleSheet(f"#splitCard {{ background: {theme.SECTION}; border: 1px solid {theme.SECTION_EDGE};"
+                           " border-radius: 20px; }")
+        self.body = QVBoxLayout(card)
+        self.body.setContentsMargins(18, 14, 18, 18)
+        self.body.setSpacing(8)
+        outer.addWidget(card)
+
         top = QHBoxLayout()
         top.setSpacing(12)
-        intro = QLabel(tr("Split the apps on your computer into channels. Each goes to the stream, your headphones "
-                          "or both, with its own headphone volume. Press + on a channel to put an app or device in "
-                          "it."))
-        intro.setWordWrap(True)
-        intro.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
-        top.addWidget(intro, 1)
+        title = QLabel(tt("App Split"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 17px; font-weight: 800; background: transparent;")
+        title.setToolTip(tr("Split the apps on your computer into channels. Each goes to the stream, your headphones "
+                            "or both, with its own headphone volume. Press + on a channel to put an app or device in "
+                            "it."))
+        top.addWidget(title)
+        self.note = QLabel(tr("Off: every app plays through desktop sound"))
+        self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        top.addWidget(self.note)
+        top.addStretch(1)
         self.master = Switch()
         self.master.setObjectName("splitOn")
         self.master.setChecked(split.split_enabled(collection))
-        self.master.setToolTip(tr("Audio Split on or off. Off: every app plays through desktop sound again"))
-        self.master.setAccessibleName(tr("Audio Split on"))
+        self.master.setToolTip(tr("App Split on or off. Off: every app plays through desktop sound again"))
+        self.master.setAccessibleName(tr("App Split on"))
         self.master.setCursor(Qt.CursorShape.PointingHandCursor)
         self.master.toggled.connect(self.set_split_on)
-        top.addWidget(self.master, 0, Qt.AlignmentFlag.AlignTop)
+        top.addWidget(self.master)
         self.body.addLayout(top)
-
-        holder = QWidget()
-        holder.setStyleSheet("background: transparent;")
-        self.row = QHBoxLayout(holder)
-        self.row.setContentsMargins(0, 0, 0, 6)
-        self.row.setSpacing(12)
-        self.scroll = QScrollArea()
-        self.scroll.setObjectName("splitStrips")
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet(theme.CLEAR_SCROLL)
-        self.scroll.setWidget(holder)
-        self.body.addWidget(self.scroll)
-
-        self.note = QLabel(tr("Audio Split is off: every app plays through desktop sound. Turn it on to use the "
-                              "channels."))
-        self.note.setWordWrap(True)
-        self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
-        self.body.addWidget(self.note)
-        self.done_button = self.add_buttons("Done", cancel=None, close=True)
-        if getattr(self, "_cross", None) is not None:  # Done is the way out: one, not two
-            self._cross.hide()
+        self.setStyleSheet(self._slider_style())
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 4, 0, 0)
+        self.grid.setSpacing(STRIP_GAP)
+        self._across = 4
+        self.body.addLayout(self.grid, 1)
         self.strips: dict[str, Strip] = {}
         self.build()
 
@@ -473,8 +461,8 @@ class AudioSplitWindow(CardDialog):
 
     # The strips ------------------------------------------------------------------------------------------------
     def build(self) -> None:
-        while self.row.count():
-            item = self.row.takeAt(0)
+        while self.grid.count():
+            item = self.grid.takeAt(0)
             if item.widget() is not None:
                 item.widget().hide()
                 item.widget().deleteLater()
@@ -483,11 +471,29 @@ class AudioSplitWindow(CardDialog):
         for channel in split.split_channels(self.collection):
             strip = Strip(self, channel)
             self.strips[channel.name] = strip
-            self.row.addWidget(strip)
-        self.row.addStretch(1)
-        self.scroll.setFixedHeight(max(s.sizeHint().height() for s in self.strips.values()) + 10
-                                   if self.strips else 120)
+        self._even()
+        self._lay_out()
         self._note()
+
+    def _lay_out(self) -> None:
+        """Four across, or two rows of two."""
+        for at, strip in enumerate(self.strips.values()):
+            self.grid.addWidget(strip, at // self._across, at % self._across)
+        for column in range(4):
+            self.grid.setColumnStretch(column, 1 if column < self._across else 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        margins = self.body.contentsMargins()
+        room = event.size().width() - margins.left() - margins.right()
+        across = 4 if room >= 4 * STRIP_W + 3 * STRIP_GAP else 2
+        if across != self._across:
+            self._across = across
+            self._lay_out()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (two cards across are enough: it goes to two rows)
+        margins = self.body.contentsMargins()
+        return QSize(2 * STRIP_W + STRIP_GAP + margins.left() + margins.right() + 2, super().minimumSizeHint().height())
 
     def refill(self) -> None:
         """What's in each channel again, after an app moved (the sliders stay as they are)."""
@@ -498,7 +504,21 @@ class AudioSplitWindow(CardDialog):
                 self.build()
                 return
             strip.fill(channel)
+        self._even()
         self._note()
+
+    def _even(self) -> None:
+        """Every card's sliders and list on the same lines: the lists as tall as the fullest one, the Low Delay row's
+        place kept only when a channel shows it."""
+        strips = self.strips.values()
+        rows = min(MEMBERS_MOST, max((strip.rows for strip in strips), default=0))
+        low_delay = any(not strip.low_delay_row.isHidden() for strip in strips)
+        for strip in strips:
+            strip.list.setMinimumHeight(min(MEMBERS_H, max(1, rows) * (MEMBER_H + 4)))
+            strip.list.setMaximumHeight(max(1, rows) * (MEMBER_H + 4))
+            keep = strip.low_delay_row.sizePolicy()
+            keep.setRetainSizeWhenHidden(low_delay)
+            strip.low_delay_row.setSizePolicy(keep)
 
     def _note(self) -> None:
         """Off: the strips grey (they keep their settings for when it comes back on) and a line says why."""
@@ -595,10 +615,6 @@ class AudioSplitWindow(CardDialog):
             self._dragged = False
             self.changed()
 
-    def done(self, result: int) -> None:  # noqa: D102 (closed mid-drag: the drag is still saved)
-        self.drag_done()
-        super().done(result)
-
     def put_app(self, name: str, app: str) -> None:
         empty = not self._members(name)
         split.add_app(self.collection, name, app)
@@ -669,23 +685,3 @@ class AudioSplitWindow(CardDialog):
                     lambda _=False, d=device: self.put_device(strip.name, d))
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
         menu.deleteLater()
-
-
-def open_audio_split(window) -> AudioSplitWindow:
-    """From the main window's Tools menu."""
-    from sprigcast.app.modal import modal
-    from sprigcast.sources.app_audio import apps_to_pick
-    from sprigcast.sources.audio import list_audio_devices
-
-    def changed() -> None:
-        window._changed()
-        window._refresh_audio_soon()
-
-    def moving() -> None:
-        window._changed(save=False)  # the engine gets the newest garden at most once a frame; saved on let go
-
-    card = AudioSplitWindow(window.collection, window, changed=changed, moving=moving,
-                            running=lambda: list(apps_to_pick() or []),
-                            inputs=lambda: [d.name for d in list_audio_devices(loopback=False, rescan=False)])
-    modal(card)
-    return card

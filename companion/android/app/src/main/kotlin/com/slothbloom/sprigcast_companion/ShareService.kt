@@ -55,6 +55,9 @@ class ShareService : Service() {
         @Volatile var withMic = false
         @Volatile var title = "Sharing Your Screen"
 
+        /** This phone's own stream: the lock screen card's words and buttons (LiveCard.kt), kept fresh by the app. */
+        @Volatile var live: LiveCard.Words? = null
+
         private var waiting: ((Boolean) -> Unit)? = null
         private val main = Handler(Looper.getMainLooper())
 
@@ -113,10 +116,12 @@ class ShareService : Service() {
             val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
                 putExtra("open", "screen")
             }
+            val own = if (PhoneLive.running) live else null
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             b.setSmallIcon(R.drawable.ic_share_screen)
-                .setContentTitle(title)
-                .setContentText(if (locked) Tr.t("Privacy Lock On · Open The App To Unlock") else line)
+                .setContentTitle(own?.title ?: title)
+                .setContentText(if (locked) Tr.t("Privacy Lock On · Open The App To Unlock") else own?.line ?: line)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
@@ -131,14 +136,16 @@ class ShareService : Service() {
                 title,
                 PendingIntent.getService(context, code, Intent(context, ShareService::class.java).setAction(what), flags),
             ).build()
-            if (sound) {
+            if (own != null && !locked) LiveCard.buttons(context, own).forEach { b.addAction(it) }
+            if (own == null && sound) {
                 b.addAction(
                     if (muted) action(R.drawable.ic_mic, Tr.t("Unmute"), ACTION_MUTE, 1)
                     else action(R.drawable.ic_mic_off, Tr.t("Mute"), ACTION_MUTE, 1),
                 )
             }
             if (!locked) b.addAction(action(R.drawable.ic_lock, Tr.t("Privacy Lock"), ACTION_LOCK, 3))
-            b.addAction(action(R.drawable.ic_stop_share, Tr.t("Stop"), ACTION_STOP, 2))
+            // a stream ends in the app, by holding End: never by a stray tap on the lock screen
+            if (own == null) b.addAction(action(R.drawable.ic_stop_share, Tr.t("Stop"), ACTION_STOP, 2))
             if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             return b.build()
         }
@@ -205,6 +212,7 @@ class ShareService : Service() {
         liveSince = 0L
         muted = false
         locked = false
+        live = null
         locks(false)
         refreshTile(this)
         AppLog.i(TAG, "share service off")

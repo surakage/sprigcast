@@ -1,4 +1,4 @@
-"""Audio Split (0.6): channels of apps and devices, Stream / Me / Both, and each channel's headphone volume."""
+"""App Split (0.6): channels of apps and devices, Stream / Me / Both, and each channel's headphone volume."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ def test_every_mixer_sound_is_in_a_channel_and_a_mixed_channel_shows_what_most_d
     split.set_mode(col, "Game", "me")
     assert col.source("desk").settings.get("monitor") is None  # desktop sound already plays on your speakers
     assert col.source("g1").settings["monitor"] == "only" and col.source("g3").settings["monitor"] == "only"
-    assert col.source("g2").settings["monitor"] is True  # a device only in the Game type: Audio Split leaves it
+    assert col.source("g2").settings["monitor"] is True  # a device only in the Game type: App Split leaves it
 
 
 def test_a_sound_moved_in_goes_where_the_channel_goes():
@@ -206,7 +206,7 @@ def test_an_application_sound_of_a_type_plays_that_channel_as_audio_split_has_it
     assert split.add_app(col, "Music", "Spotify.exe") is music and wanted_apps(music.settings) == {"spotify"}
     voice = split.add_app(col, "Voice", "Discord.exe")
     split.set_on(col, "Voice", False)
-    assert split.type_sound(col, "voice") is voice  # Audio Split's Voice channel is that type's sound already
+    assert split.type_sound(col, "voice") is voice  # App Split's Voice channel is that type's sound already
     plain = split.add_type_sound(_col(), "music")  # nothing split: empty too
     assert plain.settings["apps"] == [] and plain.settings["apps_own"] is True
     games = split.add_type_sound(_col(), "games")
@@ -214,7 +214,7 @@ def test_an_application_sound_of_a_type_plays_that_channel_as_audio_split_has_it
 
 
 def test_a_channel_switched_off_while_empty_starts_what_is_added_off():
-    """User 2026-12-14: Application sound and Audio Split "work hand in hand": a sound added to a channel that's
+    """User 2026-12-14: Application sound and App Split "work hand in hand": a sound added to a channel that's
     off starts off, and an Application sound turned off on its own turns its channel off."""
     col = _col()
     assert split.set_on(col, "Music", False) == [] and not split.is_on(col, "Music")
@@ -260,7 +260,7 @@ def test_a_channel_stays_on_when_only_desktop_sound_is_muted_and_off_goes_away_w
 
 
 def test_a_type_sound_back_to_its_usual_apps_leaves_out_the_ones_in_other_channels():
-    """Review 2026-12-15: clearing Music's apps in Sound brought Spotify back while Audio Split had it in Game."""
+    """Review 2026-12-15: clearing Music's apps in Sound brought Spotify back while App Split had it in Game."""
     col = _col()
     music = split.add_type_sound(col, "music")
     split.add_app(col, "Game", "Spotify.exe")

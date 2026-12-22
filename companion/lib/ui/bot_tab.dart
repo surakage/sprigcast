@@ -7,13 +7,13 @@
 //    and Find A Chatter (recent chatters: Timeout, Ban after a yes).
 // All over the phone link; each part shows only when the PC offers it (chatbot.phone, chat.modes, automod.bans,
 // chat.moderate). The layout is kept on the phone.
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import 'chat_tab.dart' show PlatformMark;
-import 'menu_sheet.dart' show CanopyToggle;
+import 'kit.dart' show CanopyToggle;
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -34,7 +34,7 @@ Future<void> sendBotCommand(BuildContext context, CompanionModel m, BotCommand c
     if (args == null || args.trim().isEmpty) return;
   }
   _sending.add(c.name);
-  HapticFeedback.lightImpact();
+  Buzz.lightImpact();
   try {
     final said = await m.runBot(c, args: args?.trim());
     messenger.showSnackBar(SnackBar(content: Text(said), backgroundColor: Canopy.panel));
@@ -325,7 +325,7 @@ class _BotTabState extends State<BotTab> {
       builder: (context, over, _) => LongPressDraggable<String>(
         data: c.name,
         delay: const Duration(milliseconds: 250),
-        onDragStarted: HapticFeedback.selectionClick,
+        onDragStarted: Buzz.selectionClick,
         feedback: SizedBox(
           width: 110,
           height: 88,
@@ -797,7 +797,7 @@ class _ModSideState extends State<ModSide> {
     final now = m.chatModes[place]!;
     final connected = m.link == Link.connected;
     Future<void> set(Map<String, dynamic> change, String done) async {
-      HapticFeedback.selectionClick();
+      Buzz.selectionClick();
       if (await _ask('chat.modes.set', {'place': place, ...change}, done)) {
         await m.loadChatModes().catchError((_) {});
       }
@@ -1211,7 +1211,7 @@ class _ShieldState extends State<_Shield> with SingleTickerProviderStateMixin {
   late final AnimationController hold = AnimationController(vsync: this, duration: const Duration(seconds: 1))
     ..addStatusListener((s) {
       if (s == AnimationStatus.completed) {
-        HapticFeedback.heavyImpact();
+        Buzz.heavyImpact();
         widget.onChange?.call(true);
         hold.reset();
       }

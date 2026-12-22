@@ -1,4 +1,5 @@
-"""Settings → Connections → Apps: a card for each app people link most, with what's really known about it now."""
+"""Settings → Connections → Apps: a card for each app people link most, with what's really known about it now.
+Settings → Sound: a card for each page of the Sound window (Tools → Sound), so sound is still found here."""
 
 from __future__ import annotations
 
@@ -135,3 +136,32 @@ class AppCards(QWidget):
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
         self._timer.stop()
+
+
+SOUND_PAGES = (  # (the Sound window's page, its name, its icon there, what it holds)
+    ("devices", "Devices", "mic", "Mic, desktop sound and push to talk"),
+    ("split", "App Split", "appsound", "Apps in channels, each with its own volume"),
+    ("loudness", "Loudness", "speaker", "How loud viewers hear you"),
+    ("sounds", "All Sounds", "mixer", "Volume, balance and delay of every sound"),
+    ("ducking", "Ducking", "chat", "Lower other sounds while you talk"),
+    ("tracks", "Tracks", "layers", "What each recording track keeps"))
+
+
+class SoundCards(QWidget):
+    opened = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None):
+        from sprigcast.app.settings_window import CardColumns
+
+        super().__init__(parent)
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        grid = CardColumns()
+        self.cards = {}
+        for key, name, icon, holds in SOUND_PAGES:
+            card = self.cards[key] = AppCard(key, tt(name), icon)
+            card.show_state(False, holds)
+            card.clicked.connect(self.opened)
+            grid.add(card)
+        col.addWidget(grid)
+        col.addStretch(1)
