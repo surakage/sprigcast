@@ -40,10 +40,10 @@ from sprigcast.sources.audio import (
 log = logging.getLogger(__name__)
 
 MIC, DESKTOP, APPS, FILE = "audio_input", "audio_output", "apps", "file"
-# (key, name, small line, tile)
+# (key, name, small line, tile, as its strip's and leaf's own)
 KINDS = ((MIC, "Mic or Input", "Mics, Capture Cards, Mixers", ("mic", "green")),
-         (DESKTOP, "Desktop Sound", "Everything Your Speakers Play", ("speaker", "blue")),
-         (APPS, "App Sound", "Music, Voice Chat, SFX", ("appsound", "violet")),
+         (DESKTOP, "Desktop Sound", "Everything Your Speakers Play", ("speaker", "orange")),
+         (APPS, "App Sound", "Music, Voice Chat, SFX", ("appsound", "orange")),
          (FILE, "Audio File", "MP3, WAV, OGG, FLAC", ("note", "orange")))
 NAMES = {key: name for key, name, _small, _tile in KINDS}
 
@@ -257,7 +257,7 @@ class KindTile(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         picked = self.isChecked()
-        edge = theme.ACCENT if picked else theme.TEXT_BRIGHT if self.hasFocus() else theme.CARD_EDGE
+        edge = theme.TEXT_BRIGHT if picked else theme.ACCENT if self.hasFocus() else theme.CARD_EDGE
         p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() and not picked else theme.RAISED))
         p.setPen(QPen(QColor(edge), 2 if picked else 1))
         p.drawRoundedRect(self.rect().toRectF().adjusted(1.5, 1.5, -1.5, -1.5), 14, 14)
