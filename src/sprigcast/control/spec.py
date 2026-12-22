@@ -192,6 +192,10 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("media.set", "backOnAir"): {"type": "string", "values": ["restart", "resume"]},
     **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},
     ("media.set", "loopList"): {"type": "boolean"},
+    ("look.flash", "soft"): {"type": "boolean", "default": True},
+    ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
+    ("look.tint", "strength"): {"type": "integer", "default": 100},
+    ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
 
 }
 
@@ -646,8 +650,10 @@ from sprigcast.control import native
 for m in pkgutil.iter_modules(store.__path__):
     importlib.import_module("sprigcast.store." + m.name)
 importlib.import_module("sprigcast.community")
+from sprigcast import quick_looks
 from sprigcast.events import register_actions
 register_actions()
+quick_looks.register_actions()
 names = native._store_action_plugins()
 json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)

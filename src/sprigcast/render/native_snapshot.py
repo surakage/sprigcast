@@ -98,6 +98,9 @@ def effects_struct(fx: VideoEffects) -> sprigcore.Effects:
     e.tilt_depth, e.tilt_spin = float(fx.tilt[3]), float(fx.tilt[4])
     e.blur_kind, e.blur_angle = int(fx.blur_kind), float(fx.blur_angle)
     _floats(e.blur_area, fx.blur_area)
+    e.flash_level, e.flash_in, e.flash_seconds, e.flash_out = (float(v) for v in fx.flash[:4])
+    e.flash_run = int(fx.flash[4])
+    e.shake_size, e.shake_seconds, e.shake_run = float(fx.shake[0]), float(fx.shake[1]), int(fx.shake[2])
     if fx.shader and not _shaders_off():
         shader, _why = shader_files.load(fx.shader)
         if shader is not None:  # one that can't be read is left out: the picture is drawn as it is
