@@ -22,6 +22,7 @@ MOST_ACROSS = 4  # more only on a wide screen, where every tile stays a strip
 TILE_W, TILE_H = 118, 46  # the least a tile needs; they share whatever room the card has
 TILE_H_MOST = 72  # a few sounds are strips in the middle of the card, never tall boxes with nothing in them
 STRIP_W = 200  # from this wide a tile is a strip: a bigger name and a thicker bar
+WIDE_W = 210  # past MOST_ACROSS a wide card adds a column for every WIDE_W, so tiles stay about 210-250 px (Petal 2240)
 GAP = 8
 PAD = 10
 SPEAKER = 16
@@ -166,7 +167,13 @@ class SoundTiles(QWidget):
             tile.set_lit(sid in lit)
 
     def across(self) -> int:
-        fits = max(1, min(MOST_ACROSS, (self.width() + GAP) // (TILE_W + GAP)), (self.width() + GAP) // (STRIP_W + GAP))
+        """Up to MOST_ACROSS columns; a wide card adds columns instead of stretching tiles past about 250 px, so
+        more sounds show in fewer rows."""
+        w = self.width()
+        wide = (w + GAP) // (WIDE_W + GAP)
+        if wide > MOST_ACROSS:
+            return max(1, min(wide, len(self.order)))
+        fits = max(1, min(MOST_ACROSS, (w + GAP) // (TILE_W + GAP)))
         return min(fits, max(1, -(-len(self.order) // ROWS)))
 
     def _place(self) -> None:
@@ -215,7 +222,6 @@ class SoundTiles(QWidget):
         rows = max(1, -(-len(boxes) // across))
         w, h = self.width(), min(self.height(), rows * TILE_H_MOST + (rows - 1) * GAP)
         start = (self.height() - h) // 2  # a few sounds sit together in the middle
-        last = len(boxes) - (rows - 1) * across  # the last row's tiles share its whole width
         narrowest = (w + GAP) // across - GAP
         strip = narrowest >= STRIP_W and (h + GAP) // rows - GAP >= 60
         px = 15 if strip else 13
@@ -231,8 +237,8 @@ class SoundTiles(QWidget):
             self.tiles[sid].set_look(strip, px)
         for i, box in enumerate(boxes):
             row, col = divmod(i, across)
-            many = last if row == rows - 1 else across
-            left, right = (round(k * (w + GAP) / many) for k in (col, col + 1))
+            # every tile is the same width; a short last row starts at the left (Petal 2240)
+            left, right = (round(k * (w + GAP) / across) for k in (col, col + 1))
             top, foot = (round(k * (h + GAP) / rows) for k in (row, row + 1))
             box.setGeometry(left, start + top, right - left - GAP, foot - top - GAP)
             if box.isHidden():

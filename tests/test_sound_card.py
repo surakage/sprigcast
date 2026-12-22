@@ -382,3 +382,19 @@ def test_a_wide_card_shows_every_sound_in_more_columns(app):
     tiles.resize(1088, 264)
     tiles._place()
     assert tiles.across() == 5 and len(tiles.shown) == 14 and tiles.more.isHidden()
+
+
+def test_a_wide_card_adds_columns_and_keeps_every_tile_the_same_width(app):
+    """Petal, 2240 at 1920 and 2560: tiles stretched to ~330 px and the last row's tiles were wider than the rest."""
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    tiles = SoundTiles(lambda *_: None, lambda *_: None, lambda: None)
+    sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
+    tiles.resize(1500, 220)
+    tiles.show_sounds(sounds, frozenset(), lambda _g: "#50c878")
+    assert tiles.across() == 6 and len(tiles.shown) == 14
+    widths = {tiles.tiles[sid].width() for sid in tiles.shown}
+    assert max(widths) - min(widths) <= 1 and max(widths) <= 250
+    first, last = (tiles.tiles[tiles.shown[i]] for i in (0, 12))
+    assert last.x() == first.x() and last.width() == first.width()  # the short last row starts at the left
