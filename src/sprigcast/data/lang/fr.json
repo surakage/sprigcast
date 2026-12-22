@@ -5541,5 +5541,20 @@
  "Pick one in Sprigs or on the canvas": "Choisissez-en un dans Sprigs ou sur le canevas",
  "Sprigs and leaves": "Sprigs et Leaves",
  "What's inside the one you picked, top to bottom: a bloom lists its Sprigs, and a sprig lists its Leaves. A new bloom comes with a sprig of its own; that's where your leaves go. Right-click a row for more.": "Ce qu'il y a dans celui que vous avez choisi, de haut en bas : un Bloom liste ses Sprigs, un Sprig ses Leaves. Un nouveau Bloom vient avec son propre Sprig ; c'est là que vont vos Leaves. Clic droit sur une ligne pour plus.",
- "Try it: double-click the sprig in the list to open it. The canvas then shows just that sprig, ready for leaves. Next lights up once it's open.": "Essayez : double-cliquez sur le sprig dans la liste pour l'ouvrir. Le canevas montre alors seulement ce sprig, prêt pour des leaves. Suivant s'allume une fois ouvert."
+ "Try it: double-click the sprig in the list to open it. The canvas then shows just that sprig, ready for leaves. Next lights up once it's open.": "Essayez : double-cliquez sur le sprig dans la liste pour l'ouvrir. Le canevas montre alors seulement ce sprig, prêt pour des leaves. Suivant s'allume une fois ouvert.",
+ "Rows": "Lignes",
+ "Faders": "Faders",
+ "Align Left": "Aligner à gauche",
+ "Align Middle": "Aligner au milieu",
+ "Align Right": "Aligner à droite",
+ "Align Top": "Aligner en haut",
+ "Align Center": "Aligner au centre",
+ "Align Bottom": "Aligner en bas",
+ "Show Sounds As": "Afficher les sons en",
+ "Free Shape": "Forme libre",
+ "Keep Its Shape": "Garder sa forme",
+ "Show Quiet Sounds": "Afficher les sons silencieux",
+ "Muted sounds, and ones turned all the way down": "Sons coupés et sons baissés à fond",
+ "{n} more sounds: scroll, or click to see the next ones": "{n} sons de plus : faites défiler ou cliquez pour voir les suivants",
+ "Free shape (or keep it, if Keep Its Shape is off)": "Forme libre (ou la garder, si Garder sa forme est désactivé)"
 }

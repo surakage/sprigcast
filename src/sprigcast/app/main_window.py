@@ -570,13 +570,28 @@ def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int])
     return x, y, width, height
 
 
-def canvas_tab_text(canvas, short: bool = False, bare: bool = False) -> str:
-    """A shape tab's words in Build's header: "▭  Horizontal   1920 × 1080", without the size when short, and
-    the name alone when bare."""
-    if bare:
-        return canvas.id.capitalize()
-    # (V1 mockup 10: the name and its size, no shape mark)
-    return canvas.id.capitalize() + ("" if short else f"   {canvas.width}×{canvas.height}")
+def canvas_tab_text(canvas, short: bool = False, bare: bool = False, ratio: bool = False) -> str:
+    """A shape tab's words in Build's header: its name ("Horizontal"). The size shows on the canvas's own chip
+    (user OK 2026-12-22, Build screen), so the tab doesn't repeat it. When nothing else fits, its shape alone:
+    "16:9" or "9:16" (the name when the size is no common shape). short and bare are kept for old callers."""
+    if ratio:
+        mark = aspect_mark(canvas.width, canvas.height)
+        if mark:
+            return mark
+    return canvas.id.capitalize()
+
+
+_ASPECTS = ((16, 9), (9, 16), (4, 3), (3, 4), (1, 1), (21, 9), (4, 5), (3, 2), (2, 3))
+
+
+def aspect_mark(width: int, height: int) -> str:
+    """"16:9" for 1920×1080, "9:16" for 1080×1920; "" for a size close to no common shape."""
+    if width <= 0 or height <= 0:
+        return ""
+    for a, b in _ASPECTS:
+        if abs(width / height - a / b) <= 0.02 * a / b:
+            return f"{a}:{b}"
+    return ""
 
 
 def shape_tabs_style(padding: int = 16) -> str:
@@ -4831,7 +4846,7 @@ class MainWindow(QMainWindow):
                   ("Ctrl+C", "Copy leaves"), ("Ctrl+V", "Paste leaves"), ("Ctrl+D", "Duplicate leaves"),
                   ("Ctrl+Shift+V", "Paste as separate leaves"),
                   ("Ctrl+Alt+C", "Copy a leaf's filters"), ("Ctrl+Alt+V", "Paste filters onto a leaf"),
-                  ("Shift + drag a corner", "Free shape (or keep it, if Keep shape is off)")]
+                  ("Shift + drag a corner", "Free shape (or keep it, if Keep Its Shape is off)")]
         seen, unique = set(), []
         for keys, text in lines:
             if (keys, text) not in seen:
@@ -11896,7 +11911,8 @@ class MainWindow(QMainWindow):
         """Build's row over the canvas on a narrow canvas, a step at a time: the tabs without their sizes, the
         zoom's − and + resting and Safe zones without its choice (1); the tabs on a line of their own over the
         tools, sizes back (2); Link and Safe zones show their marks alone (3); the tabs without sizes and with less
-        padding, the tools closer (4); the tabs' names alone (5). Both tab names always stay whole."""
+        padding, the tools closer (4); the tabs' names alone (5); the tabs as their shapes, 16:9 | 9:16 (6). Both tab
+        names always stay whole."""
         wrap = step >= 2 if wrap is None else wrap
         if (step, wrap) == (getattr(self, "_tools_level", 0), getattr(self, "_tools_wrap", False)):
             return
@@ -11910,7 +11926,7 @@ class MainWindow(QMainWindow):
         self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
         self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
         for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5))
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5, ratio=step >= 6))
         self.canvas_tabs.updateGeometry()
         if self.canvas_tabs.parentWidget() is not None:
             self.canvas_tabs.parentWidget().adjustSize()
@@ -11950,7 +11966,7 @@ class MainWindow(QMainWindow):
                     self._tools_step(step, wrap=False)
                     if bar.needs() <= bar.width():
                         return
-            for step in range(6):
+            for step in range(7):  # (6: the tabs as 16:9 | 9:16, only when nothing else fits)
                 self._tools_step(step)
                 if bar.needs() <= bar.width():
                     break

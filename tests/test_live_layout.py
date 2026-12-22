@@ -263,7 +263,7 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
                 app.processEvents()
             assert not (w.build_stage if mode == "build" else w.live_stage).narrow
         assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == ""  # icon-only (V1)
-        assert not w._tools_level and "×" in w.canvas_tabs.tabText(0)
+        assert not w._tools_level and "Horizontal" == w.canvas_tabs.tabText(0)
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
     finally:
         w.close()
@@ -291,7 +291,7 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
 
     plain = main_window.canvas_tab_text
     monkeypatch.setattr(main_window, "canvas_tab_text",
-                        lambda canvas, short=False, bare=False: plain(canvas, short, bare) + ("" if bare else "  wide  wider  widest"))
+                        lambda canvas, short=False, bare=False, ratio=False: plain(canvas, short, bare, ratio) + ("" if bare else "  wide  wider  widest  much  wider  still"))
     w = _window(tmp_path, monkeypatch)
     try:
         w.show()
@@ -305,12 +305,14 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
         assert tabs.width() >= tabs.sizeHint().width(), (tabs.width(), tabs.sizeHint().width())
         bar = w.build_stage.tools_bar
         assert bar.needs() <= bar.width()
-        if w._tools_level >= 5:
+        if w._tools_level == 5:
             assert [tabs.tabText(i) for i in range(tabs.count())] == ["Horizontal", "Vertical"]
+        if w._tools_level >= 6:
+            assert [tabs.tabText(i) for i in range(tabs.count())] == ["16:9", "9:16"]
         w.resize(1900, 1000)
         for _ in range(10):
             app.processEvents()
-        assert not w._tools_level and "×" in tabs.tabText(0)
+        assert not w._tools_level and tabs.tabText(0).startswith("Horizontal")
     finally:
         w.close()
 
@@ -325,7 +327,7 @@ def test_the_row_over_the_canvas_keeps_the_sizes_when_there_is_room(app, tmp_pat
         w.resize(1440, 860)
         for _ in range(10):
             app.processEvents()
-        assert not w._tools_level and "×" in w.canvas_tabs.tabText(0)
+        assert not w._tools_level and "Horizontal" == w.canvas_tabs.tabText(0)
         w.resize(1008, 688)
         for _ in range(10):
             app.processEvents()
@@ -536,3 +538,16 @@ def test_a_short_window_with_many_blooms_keeps_the_bottom_cards_inside(app, tmp_
         assert stage.bottom.height() >= 220  # room again: the row as tall as before
     finally:
         w.close()
+
+
+def test_the_shape_tabs_say_their_names_and_their_shapes_only_when_nothing_else_fits():
+    """User OK 2026-12-22 (Build screen): the size moved to the canvas's chip; tabs read 16:9 | 9:16 only when tight."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import aspect_mark, canvas_tab_text
+
+    wide, tall = SimpleNamespace(id="horizontal", width=1920, height=1080), SimpleNamespace(id="vertical", width=1080, height=1920)
+    assert canvas_tab_text(wide) == "Horizontal" and canvas_tab_text(tall, short=True) == "Vertical"
+    assert canvas_tab_text(wide, ratio=True) == "16:9" and canvas_tab_text(tall, ratio=True) == "9:16"
+    assert aspect_mark(1366, 768) == "16:9" and aspect_mark(1000, 370) == ""
+    assert canvas_tab_text(SimpleNamespace(id="horizontal", width=1000, height=370), ratio=True) == "Horizontal"

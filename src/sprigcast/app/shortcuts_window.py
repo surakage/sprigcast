@@ -20,7 +20,7 @@ KEYCAP = (f"color: {theme.TEXT_BRIGHT}; background: {theme.RAISED}; border: 1px 
 GROUPS = (
     ("Moving around", ("Live", "Build", "Search", "Settings")),
     ("Canvas", ("Zoom the canvas", "Pan the canvas", "Fit the canvas", "Crop",
-                "Free shape (or keep it, if Keep shape is off)")),
+                "Free shape (or keep it, if Keep Its Shape is off)")),
     ("Leaves", ("Copy leaves", "Paste leaves", "Duplicate leaves", "Paste as separate leaves",
                 "Copy a leaf's filters", "Paste filters onto a leaf")),
 )
