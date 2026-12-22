@@ -1588,6 +1588,7 @@ class MainWindow(QMainWindow):
         screen = (chip.screen() or self.screen()).availableGeometry()
         margins = card.layout().contentsMargins()
         width = min(820 if panel.wants_wide else 340, screen.width() - 16)
+        panel.picture.setFixedHeight(panel.PICTURE_H)
         panel.layout().activate()
         # As tall as what it shows, up to the screen: a short screen scrolls inside the card.
         tall = panel.sizeHint().height() + margins.top() + margins.bottom() + 2
@@ -1598,11 +1599,18 @@ class MainWindow(QMainWindow):
         x = max(screen.left() + 8, min(corner.x(), screen.right() - width - 8))
         y = corner.y() + 6
         if y + card.height() > screen.bottom() - 8:  # no room under it (the chip is low on the screen): above
-            y = chip.mapToGlobal(chip.rect().topLeft()).y() - card.height() - 6
-        if move:
-            card.move(x, max(screen.top() + 8, y))
-        elif card.geometry().right() > screen.right() - 8:  # grown past the screen's edge: back inside
-            card.move(max(screen.left() + 8, screen.right() - width - 8), card.y())
+            # (Petal, 0.7) under the header, so Live | Build and the garden stay in sight: a short window's picture
+            # gives up some of its height first
+            top = max(screen.top() + 8, self.live_stage.mapToGlobal(QPoint(0, 0)).y() + 8)
+            foot = chip.mapToGlobal(chip.rect().topLeft()).y() - 6
+            over = top - (foot - card.height())
+            if over > 0:
+                less = min(over, panel.PICTURE_H - panel.PICTURE_LEAST)
+                panel.picture.setFixedHeight(panel.PICTURE_H - less)
+                card.resize(width, card.height() - less)
+            y = max(top, foot - card.height())
+            y = max(screen.top() + 8, min(y, screen.bottom() - card.height() - 8))
+        card.move(x, y)  # (a taller kind grows up, away from the chip)
 
     # Window layout ---------------------------------------------------------------
 
@@ -13909,7 +13917,7 @@ class MainWindow(QMainWindow):
         parts = []
         if sample:
             parts += [tr("CPU {value}%", value=format(sample["cpu"], ".1f")), f"{sample['ram_mb']:.0f} MB"]
-        parts.append(tr("{dropped} dropped", dropped=dropped))
+        parts.append(tt("{dropped} dropped", dropped=dropped))
         # The colour is how things are going now (the status word, judged over the last seconds by what viewers
         # get, app/health_word.py), not whether a frame was ever dropped: one dropped frame an hour ago kept the
         # pill amber for the rest of the stream (user 2026-12-03: nothing told to streamers may mislead).

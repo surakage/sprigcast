@@ -771,6 +771,8 @@ class _LengthRead(QObject):
 class TransitionsPanel(QWidget):
     """Edits `transition` in place; calls changed() after every edit."""
 
+    PICTURE_H, PICTURE_LEAST = 96, 48  # the pop-up's picture, and the least of it in a short window
+
     def __init__(self, transition: Transition, changed: Callable[[], None],
                  probe: Callable[[str], float | None] | None = None, parent: QWidget | None = None,
                  collection: SceneCollection | None = None, compact: bool = False, wide: bool = False,
@@ -877,7 +879,7 @@ class TransitionsPanel(QWidget):
             self.picture.hide()  # (kept: the rows still play it when they change)
         elif pop:
             self.picture.v1 = True
-            self.picture.setFixedHeight(96)
+            self.picture.setFixedHeight(self.PICTURE_H)
             root.insertWidget(0, self.picture)  # (V1) the picture leads, the choices under it
         elif not compact:
             root.addWidget(self.picture)  # Live's card puts it last, in whatever room is left
@@ -995,7 +997,7 @@ class TransitionsPanel(QWidget):
 
         self.clip = self._file_row(VIDEO_FILTER, tr("None yet") if pop else tr("Choose…"), self._set_clip)
         form.addRow(tt("Horizontal") if pop else tt("Clip"), self.clip)  # (V1 mockup: Horizontal and Vertical)
-        self.tall_clip = self._file_row(VIDEO_FILTER, tr("Same clip"), self._set_tall_clip)
+        self.tall_clip = self._file_row(VIDEO_FILTER, tt("Same clip"), self._set_tall_clip)
         self.tall_clip.setToolTip(tr("Its own clip for vertical canvases"))
         form.addRow(tt("Vertical"), self.tall_clip)
         cut_row = QWidget()
