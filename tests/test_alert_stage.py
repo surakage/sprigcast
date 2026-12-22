@@ -31,6 +31,8 @@ def al(tmp_path, monkeypatch, st):
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_alerts"]
     module._PAUSED[0] = False
+    module.ready_place = module.AlertsSource._ready_place
+    monkeypatch.setattr(module.AlertsSource, "_ready_place", lambda self, showing, now: True)  # (tested on its own)
     yield module
     module._WALLS.clear()
     plugin_store.remove(tmp_path / "plugins", "alerts")
@@ -84,9 +86,15 @@ def test_nothing_is_drawn_outside_the_box(st, scene):
                     plan = st.plan(setup, size, big, small, "New Follower")
                     reach = st.SCENES[scene].reach if scene in st.SCENES else None
                     # (user 2026-12-21) a scene's stage is cut to its banner and what it draws past it
-                    assert plan[0].w == (st.BANNER[2] + reach[0] + reach[2] if reach else st.STAGE_W)
+                    if reach:
+                        assert plan[0].w == st.BANNER[2] + reach[0] + reach[2]
+                    else:
+                        assert plan[0].w <= st.STAGE_W + 2 * st.PAD
+                    if plan[0].picture:  # (user 2026-12-22) right to the box's edges, never past them
+                        x, y, w, h = plan[0].picture
+                        assert x >= 0 and y >= 0 and x + w <= plan[0].w and y + h <= plan[0].h
                     for gone in (0.3, 1.1, 2.6):
-                        image = st.paint(setup, plan, picture, big, small, "New Follower", gone, 8.0)
+                        image = st.paint(setup, plan, picture if reach else None, big, small, "New Follower", gone, 8.0)
                         assert _touches_edge(image) == 0, (scene, layout, anim, big[:5], xy, gone)
 
 
@@ -108,9 +116,9 @@ def test_the_layouts_put_the_parts_where_they_say(st):
     left, _ = st.plan(st.Setup(layout="left"), pic, "Fern followed!", "")
     assert left.picture[0] + left.picture[2] < left.words[0]
     over, _ = st.plan(st.Setup(layout="over"), pic, "Fern followed!", "")
-    assert over.h == pic[1] + 2 * st.PAD
+    assert over.h == pic[1]
     corner, _ = st.plan(st.Setup(layout="manual", picture_x=0, picture_y=0), pic, "Fern followed!", "")
-    assert corner.picture[:2] == (st.PAD, st.PAD)
+    assert corner.picture[:2] == (0, 0)
     scene, _ = st.plan(st.Setup(scene="Sunny Beach"), pic, "Fern followed!", "", "New Follower")
     bx, by, bw, bh = scene.banner
     x, y, w, h = scene.picture
@@ -223,7 +231,7 @@ def test_the_preview_shows_the_stage(al, st, tmp_path):
     path = tmp_path / "pic.png"
     Image.new("RGBA", (200, 300), (250, 200, 40, 255)).save(path)
     shown = al.AlertsSource.sample({"resub_media": str(path), "resub_media_size": 300})
-    assert shown.width() == 900 and shown.height() == 300 + 2 * 18
+    assert shown.width() < 900 and shown.height() == 300  # cut to what shows
     scene = al.AlertsSource.sample({"resub_scene": "Confetti Party"})
     reach = alert_stage.SCENES["Confetti Party"].reach  # (user 2026-12-21) cut to the banner, its title above
     assert scene.height() == alert_stage.TITLE_ROOM + alert_stage.BANNER[3] + reach[3]
@@ -270,3 +278,72 @@ def test_a_picked_picture_shows_its_layout_at_once(al):
         assert not d.rows["sub_layout"].isHidden() and not d.rows["sub_text_place"].isHidden()
     finally:
         d.deleteLater()
+
+
+def test_the_box_is_the_picture_when_the_words_fit_in_it(st):
+    """(user 2026-12-22 "make sure this adjusted to the image, gif, video that is added so that I don't have to
+    manually unlink and adjust it myself")"""
+    for size in ((640.0, 360.0), (360.0, 360.0), (202.0, 360.0)):
+        plan, _words = st.plan(st.Setup(), size, "Hi!", "gg")
+        assert (plan.w, plan.h) == size and plan.picture == (0, 0, *size)
+    # words a little too wide come down to the picture's width...
+    plan, words = st.plan(st.Setup(), (640.0, 360.0), "SprigTester subscribed for 6 months!", "Six months already!")
+    assert (plan.w, plan.h) == (640.0, 360.0) and words.px >= st.BIG_PX * st.INSIDE_LEAST
+    # ...and far too wide ones keep their size: the box takes them in
+    plan, words = st.plan(st.Setup(), (120.0, 360.0), "SprigTester subscribed for 6 months!", "")
+    assert plan.w > 400 and words.px == st.BIG_PX
+
+
+def test_the_sub_message_matches_the_big_one_until_told_otherwise(st):
+    """(user 2026-12-22 "the shadow and outline for big messages does not match the smaller ones")"""
+    for name in st.TEXT_STYLES:
+        for size in (0, 50, 100, 250):
+            style = st.Setup(text_style=name, text_edge_size=size).style()
+            assert style.small_edge_w == style.edge_w
+    own = st.Setup(text_edge_size=200, text_shadow_size=8, sub_match=False, sub_edge_size=50)
+    assert own.style().small_edge_w == own.style().edge_w / 4 and own.small_look().shadow is None
+    assert not st.Setup(text_shadow_size=8).small_look().own
+    wide = st.Setup(sub_match=False, sub_shadow_size=10, sub_shadow_soft=5)
+    assert wide.shadow() is None and wide.shadow_room() == 30  # its own shadow gets its room too
+    big = st.Setup(sub_size=200).words("Hi", "gg", st.TEXT_STYLES["Sunny"], 1.0, 800)
+    assert big.small_px == 2 * st.SMALL_PX and big.px == st.BIG_PX
+
+
+def test_the_sub_messages_words(al):
+    s = dict(al.AlertsSource.defaults)
+    said, silent = ev("resub", amount=6, text="Six {already}!"), ev("resub", amount=6)
+    assert al.sub_words(said, s) == "Six {already}!" and al.sub_words(silent, s) == ""
+    s["resub_sub_text"] = "{name} says: {message}"
+    assert al.words(said, s)[1] == "Fern says: Six {already}!"
+    s["resub_sub_text"] = '"{message}"'
+    assert al.sub_words(silent, s) == ""  # no empty quotes
+    s["resub_sub_text"] = "Thanks for {months}!"
+    assert al.words(silent, s)[1] == "Thanks for 6 months!"
+    s["resub_sub_text"] = ""
+    assert al.sub_words(said, s) == ""
+
+
+def test_an_alert_of_another_size_says_its_box_before_it_shows(al, monkeypatch, tmp_path):
+    from PIL import Image
+
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(al.AlertsSource, "_ready_place", al.ready_place)
+    monkeypatch.setattr("sprigcast.core.workers.run", lambda work, *a, name="", **k: work(*a))
+    path = tmp_path / "wide.png"
+    Image.new("RGB", (640, 360), (60, 110, 190)).save(path)
+    source = create_source("alerts", "a", {"follow_media": str(path), "show_for": 6})
+    source.offer(ev("follow"))
+    hidden = source.video_frame()
+    assert hidden is not None and not hidden[..., 3].any() and source.size == (640, 360) and source.measured
+    clock[0] += al.PLACE_S / 2
+    assert source.video_frame() is None and source._now is None
+    clock[0] += al.PLACE_S
+    shown = source.video_frame()
+    assert shown is not None and source.size == (640, 360) == (shown.shape[1], shown.shape[0])
+    clock[0] += 7
+    source.video_frame()
+    source.offer(ev("follow"))  # the same size again: no wait
+    clock[0] += 1
+    assert source.video_frame() is not None and source._now is not None
+    source.sleep()

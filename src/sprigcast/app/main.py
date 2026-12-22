@@ -372,7 +372,7 @@ def run() -> None:
     from sprigcast.core import graphics_card
 
     graphics_card.remember_start()  # Settings says a new choice waits for a restart
-    if systems.is_linux():  # the card chosen in Settings, before anything draws (Settings → General → This PC)
+    if systems.is_linux():  # the card chosen in Settings, before anything draws (Settings → Video → This PC)
         graphics_card.apply_linux()
     if sprigcore.engine_choice() == "native":  # the default on Windows (docs/native-engine.md)
         cards = sprigcore.adapters()

@@ -81,6 +81,7 @@ def test_space_box_reads_and_saves_the_limits(tmp_path):
     col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
     col.recording.keep_screenshots = 50
     box = SpaceBox(col, QLineEdit(str(tmp_path)))
+    box.show()  # the folder is counted once the box is seen
     assert box.keep_screenshots.value() == 50 and box.keep_clips.text() == "Keep all"
     deadline = time.time() + 5
     while "Counting" in box.usage.text() and time.time() < deadline:

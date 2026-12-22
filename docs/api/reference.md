@@ -944,7 +944,7 @@ Categories on Twitch or Kick matching what was typed (2 letters or more), for de
 
 #### `details.get`
 
-Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts). *(looks only)*
+Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Stream). *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

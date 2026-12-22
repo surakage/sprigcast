@@ -222,7 +222,7 @@ def test_settings_opens_on_audio_sounds_and_the_sound_card_has_a_way_there(monke
 
     w = SettingsWindow(_collection(), default_recordings_folder="x", encoder="NVENC", audio_devices={},
                        tab="Audio/Sounds")
-    assert w.current_tab() == "Audio" and w.audio_page.tabs.tabText(w.audio_page.tabs.currentIndex()) == "Sounds"
+    assert w.current_tab() == "Sound" and w.audio_page.tabs.tabText(w.audio_page.tabs.currentIndex()) == "Sounds"
     card = SoundCard(lambda *_: None, lambda _id: None)
     opened = []
     card.on_settings = lambda: opened.append(True)

@@ -19,7 +19,7 @@ If your drive is nearly full, SprigCast tells you before it starts.
 
 ## Clips
 
-Turn on **Clips** to keep the last seconds ready. Press **Clip** under the canvases to save them. Clip length and replay settings are in **Settings → Output**.
+Turn on **Clips** to keep the last seconds ready. Press **Clip** under the canvases to save them. Clip length and replay settings are in **Settings → Recording → Clips**.
 
 ## Screenshots
 
@@ -27,4 +27,4 @@ The round screenshot button in the top bar saves what's on air, in each shape. S
 
 ## Repot
 
-**Repot** turns a recording into an MP4: **File → Repot as MP4**. **Settings → Advanced** can also keep MP4 copies for you.
+**Repot** turns a recording into an MP4: **File → Repot as MP4**. **Settings → Recording** can also keep MP4 copies for you.
