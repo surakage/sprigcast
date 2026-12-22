@@ -26,6 +26,7 @@ OLD_NAMES = {"sounds": "sounds", "advanced audio": "sounds", "all sounds": "soun
 class SoundWindow(RailWindow):
     TITLE = "Sound"
     ICON = "mixer"
+    COMPACT_BELOW = 1080  # App Split's four cards fit beside the rail, or beside its icons
     PAGES = (("devices", "Devices", "mic"), ("split", "App Split", "appsound"), ("loudness", "Loudness", "speaker"), RULE,
              ("sounds", "All Sounds", "mixer"), ("ducking", "Ducking", "chat"), ("tracks", "Tracks", "layers"))
     PARTS = {"devices": "Devices", "sounds": "Sounds", "ducking": "Ducking", "tracks": "Tracks"}  # AudioPage's
