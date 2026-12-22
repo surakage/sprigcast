@@ -37,15 +37,15 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_count", "name": "Live count", "version": 3, "adds": "Source",
+PLUGIN = {"id": "live_count", "name": "Live count", "version": 4, "adds": "Source",
           "works_with": "YouTube, Twitch, Kick and more",
           "about": "How many are watching right now, across YouTube, Twitch, Kick and more, in a small card.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "live_count"
 H = cards.H
@@ -301,3 +301,15 @@ def _sample(cls, settings: dict[str, Any]):
 
 
 LiveCountSource.sample = classmethod(_sample)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    each = [("Twitch", 9_120), ("YouTube", 3_360)] if moment == "crowd" else [("Twitch", 96), ("YouTube", 32)]
+    big, small = words(settings, {"waiting": False, "total": sum(n for _p, n in each), "each": each})
+    return paint_fitted(big, small, settings, True, detail)
+
+
+moments.add(LiveCountSource, (("live", "While Live"), ("crowd", "Big Crowd")), _moment)

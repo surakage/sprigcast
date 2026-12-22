@@ -391,14 +391,26 @@ def _player_size(settings: dict) -> tuple[int, int]:
         return 1280, 720
 
 
-def sample_image(kind: str, settings: dict):
-    """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed."""
+def hear_plugins(collection) -> None:
+    """A plugin whose sound you should hear too (Alerts: `heard`) goes to your headphones as well as the stream until
+    its Monitor is picked. Unset meant Off: the streamer heard nothing (user 2026-12-22)."""
+    for source in getattr(collection, "sources", ()):  # (nothing to send: passed on as it came)
+        if "monitor" not in source.settings and getattr(source_class(source.kind), "heard", False):
+            source.settings = {**source.settings, "monitor": True}
+
+
+def sample_image(kind: str, settings: dict, simulation: str | None = None):
+    """A plugin's sample (Source.sample) as a QImage, or None when it has none or painting it failed. simulation: one
+    of its previews (Source.simulations) instead."""
     try:
         cls = source_class(kind)
         full = dict(getattr(cls, "defaults", {}) or {}) | dict(settings) if cls is not None else {}
         # canvas_sample: the leaf's whole picture, true to size (a pop-up's sample can be a close-up)
         make = getattr(cls, "canvas_sample", None) or getattr(cls, "sample", None) if cls is not None else None
-        frame = make(full) if make is not None else None
+        if simulation and cls is not None:
+            frame = cls.sample(full, simulation=simulation)
+        else:
+            frame = make(full) if make is not None else None
     except Exception:  # noqa: BLE001 - a sample never gets in the way
         log.exception("sample of %s could not be painted", kind)
         return None
@@ -700,6 +712,8 @@ def recording_start_words(session, settings) -> str:
             f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
 
 
+PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
+PREVIEW_HEARD_S = 60.0  # and how long its sound may play in a bloom that isn't on air (the longest alert)
 RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder is said while recording
 RECORD_STEP_DOWN = 0.25  # a recording that lost this share of its frames makes the next one a step lighter
 OVERLOAD_RESAY_S = 120  # an encoder still behind is said again this often
@@ -2361,6 +2375,8 @@ class MainWindow(QMainWindow):
             if menu.actions():
                 menu.addSeparator()
             acts = self.item_actions
+            if item is not None:
+                self._add_plugin_previews(menu, self._plugin_leaves(item.source, self._scene().canvas))
             for key in ("settings", "filters", "rename"):
                 menu.addAction(tt(acts[key]))
             menu.addSeparator()
@@ -2475,6 +2491,7 @@ class MainWindow(QMainWindow):
                     fill_bloom_menu(menu.addMenu(tt("Lights")), scene.id, self)
             else:
                 part = self.collection.main_part(scene)
+                self._add_plugin_previews(menu, self._leaves_of(part, self.build_canvas))
                 self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
                 # (user 2026-12-16; mockup 289/3b) several blooms at once, ticked in one list
                 menu.addAction(tt("Add to Blooms…")).triggered.connect(
@@ -5307,6 +5324,7 @@ class MainWindow(QMainWindow):
                 return
 
     def _send_whole(self, another_garden: bool = False) -> None:
+        hear_plugins(self.collection)
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
         self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
 
@@ -5345,10 +5363,20 @@ class MainWindow(QMainWindow):
             return out
         began = time.perf_counter()
         due: list[tuple] = []  # (never painted?, source, key): the ones without a sample first
+        draft, focus = getattr(self, "_draft_leaf", None), getattr(self, "_draft_focus", None) or (None, None)
+        previewing = self.__dict__.get("_previewing", {})
+        looks: dict[str, tuple] = {}  # source id -> (its settings, the preview picked or None)
         for source in self.collection.sources:
             if source.id not in idle:
                 continue
-            key = (source.kind, repr(sorted(source.settings.items(), key=lambda kv: kv[0])))
+            settings, moment = source.settings, None
+            if draft is not None and draft.id == source.id:  # its settings are open: as they stand, before Save
+                settings, moment = draft.settings, focus[1] if focus[0] == source.id else None
+            picked = previewing.get(source.id)
+            if picked is not None and time.monotonic() < picked[1]:  # right-click > Preview of one asleep
+                moment = picked[0]
+            looks[source.id] = (settings, moment) if moment else (settings,)
+            key = (source.kind, repr(sorted(settings.items(), key=lambda kv: kv[0])), moment)
             got = kept.get(source.id)
             if got is not None:
                 out[source.id] = (got[1], source.name)  # (its last one until it's painted again)
@@ -5364,7 +5392,7 @@ class MainWindow(QMainWindow):
                 break
             picture = (player_template(tr("Video Requests Player"), _player_size(source.settings),
                                        tr("Requested videos play here")) if source.id in players
-                       else sample_image(source.kind, source.settings))
+                       else sample_image(source.kind, *looks[source.id]))
             got = kept[source.id] = (key, picture)
             out[source.id] = (got[1], source.name)
         for gone in set(kept) - idle:
@@ -5428,8 +5456,11 @@ class MainWindow(QMainWindow):
     def _form_grab(self, cls, kind: str):
         """A plugin form's Preview pictures: its own sample (nothing started), a draft in the engine for the plugins
         that are safe to run twice, or None for no Preview card (app/source_preview.py)."""
+        from sprigcast.app.settings_dialog import _store_plugin
         from sprigcast.app.source_preview import SampleGrab, has_sample, wants_preview
 
+        if _store_plugin(cls):  # (user 2026-12-22) on the canvas itself: right-click > Preview, and CanvasDraft
+            return None
         if has_sample(cls):
             return SampleGrab(cls)
         return self._draft_grab(kind) if wants_preview(cls) else None
@@ -5447,6 +5478,7 @@ class MainWindow(QMainWindow):
         switch: the engine skips comparing every source in the switch frame), else a whole copy."""
         _show_sprigcast_to_captures(self)
         _split_desktop(self.collection)
+        hear_plugins(self.collection)
         dump = self.collection.model_dump()
         last = getattr(self, "_engine_dump", None)
         if last is not None and dump["active_scenes"] != last["active_scenes"]:
@@ -9500,6 +9532,110 @@ class MainWindow(QMainWindow):
         for label, fn in entries:
             menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: f())
 
+    def _plugin_leaves(self, source_id: str, canvas_id: str) -> list[SourceConfig]:
+        """The leaves a right-clicked leaf stands for: itself, or the ones in a sprig (at any depth) as that canvas
+        lays it out."""
+        configs = {c.id: c for c in self.collection.sources}
+        config = configs.get(source_id)
+        if config is None or config.kind != PART_KIND:
+            return [config] if config is not None else []
+        part = next((s for s in self.collection.scenes if s.id == config.settings.get("scene", "")), None)
+        return self._leaves_of(part, canvas_id) if part is not None else []
+
+    def _leaves_of(self, part, canvas_id: str) -> list[SourceConfig]:
+        """Every leaf in a sprig as that canvas lays it out, the ones in the sprigs inside it too."""
+        configs = {c.id: c for c in self.collection.sources}
+        out: list[SourceConfig] = []
+        seen: set[str] = set()
+
+        def walk(config) -> None:
+            if config is None or config.id in seen:
+                return
+            seen.add(config.id)
+            if config.kind != PART_KIND:
+                out.append(config)
+                return
+            inner = next((s for s in self.collection.scenes if s.id == config.settings.get("scene", "")), None)
+            for item in self.collection.shape_for(inner, canvas_id).items if inner is not None else ():
+                walk(configs.get(item.source))
+
+        for item in self.collection.shape_for(part, canvas_id).items:
+            walk(configs.get(item.source))
+        return out
+
+    def _add_plugin_previews(self, menu: QMenu, leaves: list[SourceConfig]) -> None:
+        """(user 2026-12-22 "place it as a right click with each having its own set of previews specific to that
+        plugin") Preview: this plugin's own moments, each played on the canvas where the plugin sits."""
+        from sprigcast.app.preview_menu import add_previews
+        from sprigcast.app.source_preview import simulations_of
+
+        found = []
+        for config in leaves:
+            cls = source_class(config.kind)
+            sims = simulations_of(cls, {**(getattr(cls, "defaults", None) or {}), **config.settings})
+            if sims:
+                found.append((config, sims))
+        if found:
+            on_air = self.streaming is not None or self.recording is not None
+            add_previews(menu, [(c.id, c.name, sims) for c, sims in found], self.preview_plugin, on_air)
+
+    def preview_plugin(self, source_id: str, simulation: str) -> bool:
+        """Play one of a plugin's previews on its leaf: the real card, motion and sound, with made-up names. Never
+        while live or recording: viewers would see it."""
+        config = next((s for s in self.collection.sources if s.id == source_id), None)
+        if config is None or self.streaming is not None or self.recording is not None:
+            return False
+        pick = getattr(source_class(config.kind), "canvas_pick", None)
+        if pick and config.settings.get(pick) != simulation:
+            config.settings = {**config.settings, pick: simulation}  # the canvas stays on the alert just previewed
+            self._send_whole()
+            self._save_soon()
+        self._preview_asked = (source_id, simulation)
+        if not self._leaf_awake(source_id):  # not on the canvas now: its sprig opens, so the real one can play there
+            self._open_sprig_of(source_id)
+        self._play_preview(source_id, simulation, time.monotonic() + PREVIEW_WAIT_S)
+        return True
+
+    def _leaf_awake(self, source_id: str) -> bool:
+        source = getattr(self.engine, "_sources", {}).get(source_id)
+        return source is not None and not getattr(source, "asleep", False) and source_id in self._build_drawn_sources()
+
+    def _open_sprig_of(self, source_id: str) -> None:
+        shapes = [s for s in self.collection.scenes if s.kind == "part" and any(i.source == source_id for i in s.items)]
+        shape = next((s for s in shapes if s.canvas == self.build_canvas), shapes[0] if shapes else None)
+        if shape is None:
+            return
+        if self.in_place is not None:
+            self._exit_in_place()
+        self.selected_scene_id = shape.id
+        self._refresh_scenes()
+        self._refresh_sources()
+        self._show_part_editor()
+
+    def _play_preview(self, source_id: str, simulation: str, give_up: float) -> None:
+        """The leaf itself plays it, once it's awake (a sprig just opened takes a moment). A leaf that never wakes
+        shows the preview's picture instead."""
+        if getattr(self, "_preview_asked", None) != (source_id, simulation) or self.streaming is not None \
+                or self.recording is not None:  # another was picked, or it would now be seen
+            return
+        source = getattr(self.engine, "_sources", {}).get(source_id)
+        if self._leaf_awake(source_id):
+            self.engine.hear(source_id)
+            if source.simulate(simulation):
+                self._preview_over = time.monotonic() + PREVIEW_HEARD_S
+                QTimer.singleShot(int(1000 * PREVIEW_HEARD_S), self, self._end_preview)
+                return
+            self.engine.hear(None)
+        elif time.monotonic() < give_up:
+            QTimer.singleShot(100, self, lambda: self._play_preview(source_id, simulation, give_up))
+            return
+        log.info("preview: %s couldn't play %s itself, so its picture is shown", source_id, simulation)
+        self.__dict__.setdefault("_previewing", {})[source_id] = (simulation, time.monotonic() + 8.0)
+
+    def _end_preview(self) -> None:
+        if time.monotonic() >= getattr(self, "_preview_over", 0.0) - 0.05:  # (a later one keeps its own time)
+            self.engine.hear(None)
+
     def _fill_media_menu(self, menu: QMenu, source_id: str) -> None:
         source = self.media_source(source_id)
         playing = source is not None and source.state == "playing"
@@ -10616,6 +10752,7 @@ class MainWindow(QMainWindow):
             self._refresh_audio()
         else:
             leaf_grab = None  # a pop-up's view of the leaf as saved (let go when it closes)
+            canvas_draft = None  # a plugin's choices shown on the canvas before Save
             cls = source_class(config.kind)
             defaults = getattr(cls, "defaults", None) if cls is not None else None
             if not defaults:
@@ -10684,14 +10821,24 @@ class MainWindow(QMainWindow):
                     more["transitions"] = placements(self.collection, config.id)
                 dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
+                if _store_plugin(cls):  # its leaf on the canvas shows the choices as they're made
+                    from sprigcast.app.source_preview import CanvasDraft
+
+                    canvas_draft = CanvasDraft(self, config, dialog)
+            saved = False
             try:
-                if not modal(dialog):
+                saved = bool(modal(dialog))
+                if not saved:
                     return False
             finally:
                 if leaf_grab is not None:
                     leaf_grab.stop()
+                if canvas_draft is not None:
+                    canvas_draft.stop(saved)
             old_auto = _name_from(config.settings, config.name, config.kind)
             config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            if canvas_draft is not None:
+                config.settings.update(dialog.canvas_pick())  # the alert the canvas shows: the one just worked on
             self._keep_media_key(config.id, dialog)
             if getattr(dialog, "transitions", None) is not None:
                 dialog.transitions.apply()  # on the placements; saved with the garden below

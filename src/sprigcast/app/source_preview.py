@@ -171,6 +171,81 @@ class DraftGrab:
             log.exception("pop-up preview: the %s draft could not be let go", self.kind)
 
 
+class CanvasDraft:
+    """(user 2026-12-22 "alerts does not adjust when changed") While a plugin's settings are open, its leaf on Build's
+    canvas shows the choices as they're made, before Save: that is the plugin's preview now, at its real place and
+    size. Save keeps them; Cancel puts the saved ones back. While live or recording the leaf on air is left alone."""
+
+    # What these do with their times and switches is real (a countdown at 0 may change the bloom, captions start
+    # listening again): only how they look and what they say is shown before Save.
+    LOOKS_ONLY = frozenset({"countdown", "countdown_timer", "stream_timer", "live_captions", "instant_replay",
+                            "break_guard", "goal_tracker"})
+    WORDS = ("label", "text", "done_text", "before_text", "during_text")
+
+    def __init__(self, window, config, dialog):
+        self.window, self.config, self.dialog = window, config, dialog
+        self._was: str | None = None  # the choices last looked at
+        self._sent: str | None = None  # and last shown
+        self._was = self._sent = self._key(self._choices())
+        self.timer = QTimer(dialog, interval=EVERY_MS)
+        self.timer.timeout.connect(self.look)
+        self.timer.start()
+
+    def busy(self) -> bool:
+        return getattr(self.window, "streaming", None) is not None or getattr(self.window, "recording", None) is not None
+
+    def _choices(self) -> dict | None:
+        try:
+            chosen = self.dialog.canvas_choices()
+        except Exception:  # noqa: BLE001 (a preview never gets in the pop-up's way)
+            return None
+        if self.config.kind in self.LOOKS_ONLY:
+            from sprigcast.core import style
+
+            shown = {*style.style_keys(chosen), *self.WORDS}
+            chosen = {**self.config.settings, **{k: v for k, v in chosen.items() if k in shown}}
+        return {**self.config.settings, **chosen}
+
+    def _key(self, chosen: dict | None) -> str:
+        return repr(sorted((chosen or {}).items(), key=lambda kv: kv[0])) + \
+            repr(getattr(self.dialog, "preview_focus", None))
+
+    def look(self) -> None:
+        """Shown once they've stood still for a moment (typing sends one, not one a letter)."""
+        if not self.dialog.isVisible() or self.busy():
+            return
+        chosen = self._choices()
+        now = self._key(chosen)
+        if chosen is None or now != self._was:
+            self._was = now
+            return
+        if now == self._sent:
+            return
+        self._sent = now
+        from sprigcast.core.scene import SourceConfig
+
+        self.window._draft_focus = (self.config.id, getattr(self.dialog, "preview_focus", None))
+        self._put(SourceConfig(id=self.config.id, kind=self.config.kind, name=self.config.name, settings=chosen))
+
+    def _put(self, draft) -> None:
+        try:
+            self.window._draft_leaf = draft
+            self.window._send_whole()
+        except Exception:
+            log.exception("the %s settings could not be shown on the canvas", self.config.kind)
+
+    def stop(self, saved: bool) -> None:
+        self.timer.stop()
+        self.window._draft_focus = None
+        if getattr(self.window, "_draft_leaf", None) is None:
+            return
+        if saved:  # what's saved next is what's showing: no flash of the old look in between
+            self.window._draft_leaf = None
+            self.window._engine_dump = None
+        else:
+            self._put(None)
+
+
 class LeafGrab:
     """A leaf's picture as saved, for a pop-up whose device can't be opened a second time (a phone over USB)."""
 

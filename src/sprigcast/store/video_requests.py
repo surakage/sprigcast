@@ -46,20 +46,19 @@ import numpy as np
 from sprigcast import community
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 8, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 9, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "A video asked for with !vr in chat or through the Control API that stops partway is now said to "
-                 "have stopped partway, and replies to requests that cost no points don't mention points."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -1018,3 +1017,15 @@ def _open_from_settings(_values: dict[str, Any], _secrets: dict[str, str], dialo
 # (user 2026-12-15 "why is video request under tools") the list belongs with its item, not in Tools: it opens from
 # the item's right-click menu (_menu) and from its settings (Open the List), so Tools stays SprigCast's own tools.
 VideoRequestsSource.card_buttons = {"Requests": (("Open the List", _open_from_settings),)}
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    title = "Lofi Beats to Stream To, Eight Hours of Rain in the Canopy" if moment == "long" else "Lofi Beats to Stream To"
+    return paint_fitted(title, community.words(str(settings.get("now_words") or NOW_WORDS),
+                                               name=community.SAMPLE_NAMES[1]), settings, detail)
+
+
+moments.add(VideoRequestsSource, (("now", "Request Playing"), ("long", "Long Video Name")), _moment)

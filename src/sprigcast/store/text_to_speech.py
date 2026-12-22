@@ -53,18 +53,18 @@ import numpy as np
 from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted, showing
+from sprigcast.core import cards, moments, painted, showing
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 13, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 14, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "Looks on the Style tab, and Show a Card While Reading (off: nothing on screen). The card shows the whole message and the voice by its name."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -1170,3 +1170,19 @@ def _run_hotkey(api, hid):
 
 
 register_hotkeys(_hotkeys, _run_hotkey)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _previews(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    return [("short", "Short Message"), ("long", "Long Message")] if settings.get("show_card", False) else []
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    text = ("Hello chat, the sloths say hi! I have been watching since the very first stream and this is still my "
+            "favorite place to hang out") if moment == "long" else "Hello chat, the sloths say hi!"
+    return paint_card(community.SAMPLE_NAMES[0], text, "", settings, detail)
+
+
+moments.add(TextToSpeechSource, _previews, _moment)

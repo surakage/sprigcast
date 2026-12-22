@@ -39,25 +39,26 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import weakref
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since
 from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 19, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 20, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Cover Place is on the Cover Art card now, and a new player puts the cover art Inside the Corner of the clip."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -319,6 +320,10 @@ def hold(on: bool) -> None:
 # The player: a video file whose file changes clip by clip ---------------------------------------------
 
 
+FRAME_FROM: dict[str, Any] = {}  # the player's settings, for its frame's Preview
+_FRAMES: weakref.WeakSet = weakref.WeakSet()  # the frames running
+
+
 @register(KIND)
 class ClipPlayerSource(MediaSource):
     label = "Random clip player"
@@ -377,6 +382,12 @@ class ClipPlayerSource(MediaSource):
         p.drawImage(QRectF(0, 0, FRAME_W, FRAME_H), frame)
         p.end()
         return image
+
+    def simulate(self, simulation: str) -> bool:
+        """A stand-in clip in its frame for a few seconds (ClipFrameSource): no clip is fetched or played."""
+        FRAME_FROM.clear()
+        FRAME_FROM.update(self.settings)
+        return any([frame.simulate(simulation.replace("twitch:", "moment:")) for frame in list(_FRAMES)])
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, {**settings, "path": "", "loop": False, "clear_on_end": True})
@@ -800,6 +811,7 @@ class ClipFrameSource(Source):
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
+        _FRAMES.add(self)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._hidden = False
@@ -1143,3 +1155,20 @@ def _title_sample(cls, settings: dict[str, Any]):
 
 
 ClipTitleSource.sample = classmethod(_title_sample)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+moments.add(ClipFrameSource, (("clip", "Clip Plays"), ("raid", "Raider's Clip")),
+            lambda settings, moment, _gone, detail, _size: ClipPlayerSource.sample(dict(FRAME_FROM), detail,
+                                                                                   f"twitch:{moment}"))
+ClipFrameSource.simulations = classmethod(lambda _cls, _settings: [])  # listed once, on the player
+
+
+def _title_moment(settings, moment, _gone, detail, _size):
+    if moment == "long":
+        return paint_fitted("Moplet's perfect no-hit run on the final boss", "Clipped by Kettlekit", settings, detail)
+    return paint_fitted("That Was So Close", "Clipped by Hootlet", settings, detail)
+
+
+moments.add(ClipTitleSource, (("clip", "Clip Starts"), ("long", "Long Clip Name")), _title_moment)
