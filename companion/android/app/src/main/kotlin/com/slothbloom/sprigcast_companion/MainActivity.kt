@@ -64,6 +64,7 @@ class MainActivity : FlutterActivity() {
         shareServiceChannel(flutterEngine)
         bubbleChannel(flutterEngine)
         phoneLiveChannel(flutterEngine)
+        liveCardChannel(flutterEngine)
         // a tab the notification or the Quick Settings tile asked for: Dart asks "wanted" at start, "open" after
         val open = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/open")
         openChannel = open
@@ -230,6 +231,52 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+
+    /** The lock screen card while live (LiveCard.kt), same calls as the iPhone's. */
+    private fun liveCardChannel(flutterEngine: FlutterEngine) {
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/liveCard")
+        LiveCard.onPress = { name -> channel.invokeMethod("press", mapOf("name" to name)) }
+        channel.setMethodCallHandler { call, result ->
+            fun word(key: String) = call.argument<String>(key) ?: ""
+            when (call.method) {
+                "supported" -> result.success(mapOf("card" to LiveCard.allowed(applicationContext), "buttons" to true))
+                "allow" -> {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        cardAsk?.success(false)
+                        cardAsk = result
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_CARD)
+                    } else {
+                        result.success(LiveCard.allowed(applicationContext))
+                    }
+                }
+                "show" -> result.success(
+                    LiveCard.show(
+                        applicationContext,
+                        LiveCard.Words(
+                            title = word("title"),
+                            line = word("line"),
+                            staleLine = word("staleLine"),
+                            startedAt = call.argument<Number>("startedAt")?.toLong() ?: 0L,
+                            muted = call.argument<Boolean>("muted") == true,
+                            standBy = call.argument<Boolean>("standBy") == true,
+                            muteWord = word("muteWord"),
+                            clipWord = word("clipWord"),
+                            standByWord = word("standByWord"),
+                        ),
+                    ),
+                )
+                "end" -> {
+                    LiveCard.end(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private var cardAsk: MethodChannel.Result? = null
 
     private fun readShare(call: io.flutter.plugin.common.MethodCall) {
         call.argument<String>("line")?.let { ShareService.line = it }
@@ -546,6 +593,10 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == ASK_SOUND) askScreen() // no sound is fine: the screen goes without it
+        if (requestCode == ASK_CARD) {
+            cardAsk?.success(LiveCard.allowed(applicationContext))
+            cardAsk = null
+        }
         if (requestCode == ASK_LIVE) {
             liveAsk?.success(liveAllowed(liveAskCamera))
             liveAsk = null
@@ -574,5 +625,6 @@ class MainActivity : FlutterActivity() {
         private const val ASK_SCREEN = 4102
         private const val ASK_CAMERA = 4103
         private const val ASK_LIVE = 4104
+        private const val ASK_CARD = 4105
     }
 }

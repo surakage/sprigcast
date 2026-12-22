@@ -24,6 +24,9 @@ class Feel extends ChangeNotifier {
   double? textSize;
   bool calm = false, buzz = true, keepOn = true, dim = true;
 
+  /// Live controls on the lock screen (lib/live_card.dart).
+  bool lockCard = true;
+
   /// Tell me when a new copy is out (Me > Updates).
   bool tellUpdates = true;
 
@@ -34,17 +37,27 @@ class Feel extends ChangeNotifier {
       buzz = await _s.read(key: 'feel.buzz') != 'off';
       keepOn = await _s.read(key: 'feel.keepOn') != 'off';
       dim = await _s.read(key: 'feel.dim') != 'off';
+      lockCard = await _s.read(key: 'feel.lockCard') != 'off';
       tellUpdates = await _s.read(key: 'feel.updates') != 'off';
     } catch (_) {} // storage not answering: the usual feel
     notifyListeners();
   }
 
-  void set({double? Function()? textSize, bool? calm, bool? buzz, bool? keepOn, bool? dim, bool? tellUpdates}) {
+  void set({
+    double? Function()? textSize,
+    bool? calm,
+    bool? buzz,
+    bool? keepOn,
+    bool? dim,
+    bool? lockCard,
+    bool? tellUpdates,
+  }) {
     if (textSize != null) _keep('text', (this.textSize = textSize())?.toString());
     if (calm != null) _keep('calm', (this.calm = calm) ? 'on' : null);
     if (buzz != null) _keep('buzz', (this.buzz = buzz) ? null : 'off');
     if (keepOn != null) _keep('keepOn', (this.keepOn = keepOn) ? null : 'off');
     if (dim != null) _keep('dim', (this.dim = dim) ? null : 'off');
+    if (lockCard != null) _keep('lockCard', (this.lockCard = lockCard) ? null : 'off');
     if (tellUpdates != null) _keep('updates', (this.tellUpdates = tellUpdates) ? null : 'off');
     KeepAwake.settle();
     notifyListeners();

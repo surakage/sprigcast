@@ -18,6 +18,7 @@ import '../feel.dart';
 import '../api/client.dart';
 import '../api/finder.dart';
 import '../api/model.dart';
+import '../live_card.dart';
 import '../log.dart';
 import 'camera_tab.dart';
 import 'chat_bubble.dart';
@@ -72,6 +73,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.initState();
     bubble = ChatBubbleFeed(widget.model)..start();
     widget.model.addListener(_botSeen);
+    liveCard.follow(widget.model);
     tourWanted.addListener(_tour);
     WidgetsBinding.instance.addObserver(this);
     _startTick();
@@ -186,6 +188,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     widget.model.removeListener(_botSeen);
     tourWanted.removeListener(_tour);
     KeepAwake.want(KeepAwake.live, false);
+    liveCard.follow(null);
     super.dispose();
   }
 

@@ -567,6 +567,13 @@ class LookPage extends StatelessWidget {
                     value: feel.dim,
                     onChanged: (v) => feel.set(dim: v),
                   ),
+                  SwitchRow(
+                    key: const Key('lockCard'),
+                    title: t('Lock Screen Controls'),
+                    sub: t('Mute, Clip and Stand By while locked'),
+                    value: feel.lockCard,
+                    onChanged: (v) => feel.set(lockCard: v),
+                  ),
                 ],
               ),
             ),

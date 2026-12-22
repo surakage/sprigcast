@@ -12,6 +12,7 @@ import 'feel.dart';
 import 'golive/live_screens.dart';
 import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
+import 'live_card.dart';
 import 'log.dart';
 import 'ui/form.dart';
 import 'ui/guest_screen.dart';
@@ -31,7 +32,10 @@ void main() {
   restOrientation();
   PhoneLog.start().then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   // the saved language pick (or the phone's own language) before the first frame, so nothing flips to English first
-  Future.wait([loadLanguage(), feel.load()]).whenComplete(() => runApp(CompanionApp()));
+  Future.wait([loadLanguage(), feel.load()]).whenComplete(() {
+    liveCard.look(); // from the start: this phone may go live with no PC paired
+    runApp(CompanionApp());
+  });
 }
 
 /// Dark, Light, or follow the phone ("system"). The two looks are the main app's Night Canopy and its Light twin.
