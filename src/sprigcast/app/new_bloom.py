@@ -55,10 +55,10 @@ TEMPLATES = (
 )
 BY_KEY = {t.key: t for t in TEMPLATES}
 
-# (key, name, tile): two a line, in this order
+# (key, name, tile, as its leaf's own): two a line, in this order
 PARTS = (("camera", "Camera", ("camera", "teal")), ("game", "Game", ("gamepad", "violet")),
-         ("chat", "Chat", ("chat", "lime")), ("alerts", "Alerts", ("bulb", "amber")),
-         ("screen", "Screen", ("monitor", "blue")), ("music", "Music", ("note", "yellow")))
+         ("chat", "Chat", ("chat", "violet")), ("alerts", "Alerts", ("bulb", "amber")),
+         ("screen", "Screen", ("monitor", "blue")), ("music", "Music", ("disc", "cocoa")))
 PLUGINS = {"alerts": "alerts", "music": "now_playing"}  # a row's plugin: a sprig of its own in the Plugins folder
 
 
