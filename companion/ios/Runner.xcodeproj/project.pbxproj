@@ -16,6 +16,7 @@
 		2F3B0C20D7AEBE970E3E63B7 /* PhoneLiveStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E57CAFFB44DA0E593A6028 /* PhoneLiveStream.swift */; };
 		2F8F2B17C7C3F081C922A9D7 /* AudioEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C7343658ADE621143073410 /* AudioEncoder.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
+		3933B515E128D9E96FDCB5C7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3100347EF9348EEFC64AD4A5 /* Assets.xcassets */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		5A82853DF72682A8D20CAFD9 /* LiveCard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EC322521FB1FEFFAB37A6114 /* LiveCard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		64E612A87BC0396101097E89 /* Nunito-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 689F5BFFA2E5CA2EA3752320 /* Nunito-ExtraBold.ttf */; };
@@ -104,6 +105,7 @@
 		1C7343658ADE621143073410 /* AudioEncoder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioEncoder.swift; sourceTree = "<group>"; };
 		26274A4A70F7769FCCB1DC84 /* LiveCardChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveCardChannel.swift; sourceTree = "<group>"; };
 		2C000ADF63A675AD638F35AF /* FindChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindChannel.swift; sourceTree = "<group>"; };
+		3100347EF9348EEFC64AD4A5 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		379C4D12267AB4D91FEC9FE0 /* Runner.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
@@ -205,6 +207,7 @@
 				7B8B0FD15A548C93C48E7614 /* PrivacyInfo.xcprivacy */,
 				E7835CCDF212F580CC75EF9D /* Nunito-Bold.ttf */,
 				689F5BFFA2E5CA2EA3752320 /* Nunito-ExtraBold.ttf */,
+				3100347EF9348EEFC64AD4A5 /* Assets.xcassets */,
 			);
 			name = LiveCard;
 			path = LiveCard;
@@ -422,6 +425,7 @@
 				6B15C3F02B4131BD11DF2AD3 /* PrivacyInfo.xcprivacy in Resources */,
 				7FF164A6E938CF90CFBCE94A /* Nunito-Bold.ttf in Resources */,
 				64E612A87BC0396101097E89 /* Nunito-ExtraBold.ttf in Resources */,
+				3933B515E128D9E96FDCB5C7 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

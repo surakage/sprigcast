@@ -11,7 +11,7 @@ struct LiveCardAttributes: ActivityAttributes {
     var title: String
     /// "142 watching · Signal good". Real readings only: hidden once they are old (the card's stale date).
     var line: String
-    /// Shown instead of the timer and [line] once the card is old: iOS lets a sleeping app update nothing.
+    /// Shown instead of the timer, [title] and [line] once the card is old: iOS lets a sleeping app update nothing.
     var staleLine: String
     var muted: Bool
     var standBy: Bool

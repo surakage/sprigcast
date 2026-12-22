@@ -49,15 +49,15 @@ struct LiveCardWidget: Widget {
           .foregroundStyle(.white)
         }
       } compactLeading: {
-        Circle().fill(livePink).frame(width: 10, height: 10).padding(.leading, 4)
+        AppTile(size: 22)
       } compactTrailing: {
         if context.isStale {
-          Image(systemName: "video.fill").foregroundStyle(livePink)
+          EmptyView()
         } else {
           Clock(since: context.attributes.startedAt).font(nunito(13)).foregroundStyle(livePink).frame(width: 52)
         }
       } minimal: {
-        Image(systemName: "video.fill").foregroundStyle(livePink)
+        AppTile(size: 22)
       }
       .keylineTint(livePink)
     }
@@ -89,13 +89,9 @@ private struct LivePill: View {
 private struct AppTile: View {
   let size: CGFloat
   var body: some View {
-    RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-      .fill(
-        LinearGradient(
-          colors: [Color(red: 0.42, green: 0.86, blue: 0.79), Color(red: 0.13, green: 0.6, blue: 0.55)],
-          startPoint: .top, endPoint: .bottom))
-      .overlay(Image(systemName: "video.fill").font(.system(size: size * 0.46)).foregroundStyle(.white))
-      .frame(width: size, height: size)
+    // the app's own icon, same as on Android's card
+    Image("AppTile").resizable().scaledToFit().frame(width: size, height: size)
+      .clipShape(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
       .accessibilityHidden(true)
   }
 }
@@ -105,8 +101,9 @@ private struct CardWords: View {
   let stale: Bool
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(state.title).font(nunito(17)).lineLimit(1).minimumScaleFactor(0.75)
-      let line = stale ? state.staleLine : state.line
+      // old: how many places, the bloom and even being live may no longer be true, so none of it shows
+      Text(stale ? state.staleLine : state.title).font(nunito(17)).lineLimit(1).minimumScaleFactor(0.75)
+      let line = stale ? "" : state.line
       if !line.isEmpty {
         Text(line).font(nunito(13, heavy: false)).opacity(0.8).lineLimit(1).minimumScaleFactor(0.75)
       }
