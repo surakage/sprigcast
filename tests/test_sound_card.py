@@ -71,11 +71,12 @@ def test_groups_show_only_what_is_playing(app, monkeypatch):
     card.show()
     card.show_sound([Sound("mic", "Mic", group="Voice"), Sound("al", "Alerts", group="SFX"),
                      Sound("tts", "TTS", group="SFX", pinned=True), Sound("sp", "Spotify", group="Music", muted=True)])
+    card.edit.click()  # Edit: the list of types and their sounds
     assert set(card.group_meters) == {"Voice", "SFX", "Music"}
     shown = lambda: {sid for sid, row in card.rows.items() if row.isVisibleTo(card)}  # noqa: E731
     sub = lambda g: card.parts[g]["sub"].text()  # noqa: E731
     card.set_levels({"mic": (-60, -60), "al": (-60, -60), "tts": (-60, -60), "sp": (-60, -60)}, now=100.0)
-    assert shown() == {"tts"}  # calm: groups only, plus a sound set to Always show
+    assert shown() == {"mic", "al", "tts", "sp"}
     assert sub("Voice") == "quiet" and sub("SFX") == "2 quiet" and sub("Music") == "Spotify muted"
     # SFX plays: the group lights up in its colour and names what's playing.
     card.set_levels({"al": (-10, -20), "mic": (-60, -60)}, now=101.0)
@@ -88,12 +89,9 @@ def test_groups_show_only_what_is_playing(app, monkeypatch):
     card.set_levels({"mic": (-14, -58)}, now=107.0)
     assert sub("Voice") == "Mic" and card.meters["mic"].level > 0.7
     card.set_levels({"mic": (-60, -60)}, now=112.0)
-    card.toggle_group("SFX")
-    assert shown() == {"al", "tts"}
-    card.toggle_group("SFX")
+    assert card.editing
     card.edit.click()
-    assert card.editing and shown() == set(card.rows)
-    card.edit.click()
+    assert shown() == set() and card.tiles.isVisibleTo(card)  # back to a tile per sound
     changes.clear()
     # Tune one sound in its own pop-up (Version 1 mockup 41).
     def tune_it(pop):
@@ -159,7 +157,7 @@ def test_dragging_a_sound_rows_bar_sets_its_volume(app):
     card.resize(320, 400)
     card.show()
     card.show_sound([Sound("mic", "Mic", group="Voice")])
-    card.open_groups.add("Voice")
+    card.set_editing(True)
     card.show_sound([Sound("mic", "Mic", group="Voice")])
     meter = card.meters["mic"]
     assert isinstance(meter, VolumeMeter) and meter.db == 0
@@ -261,6 +259,7 @@ def test_page_on_desktop_says_so(app):
     from sprigcast.app.sound_card import Sound, SoundCard
 
     card = SoundCard(lambda *_: None, lambda *_: None, lambda *_: None)
+    card.set_editing(True)
     card.show_sound([Sound("a", "Alerts", group="Web Pages"), Sound("b", "Countdown", group="Web Pages"),
                      Sound("c", "Sound Alerts", group="Web Pages", desktop=True)])
     card.set_levels({}, now=100.0)
@@ -271,35 +270,90 @@ def test_page_on_desktop_says_so(app):
     assert card.parts["Web Pages"]["sub"].text() == "1 on desktop"
 
 
-def test_live_shows_main_types_and_folds_the_rest_under_more(app, tmp_path):
-    """(user 2026-12-04) Live shows the important types (Voice, Game) and folds the rest under More."""
+def _tiles_card(app, count, playing=()):
+    from sprigcast.app import sound_card as sc
+
+    card = sc.SoundCard(lambda *_: None, lambda *_: None)
+    card.resize(520, 264)
+    card.show()
+    card.show_sound([sc.Sound(f"s{i:02}", f"Sound {i:02}", group="Music") for i in range(count)])
+    app.processEvents()
+    card.set_levels({sid: (-10.0, -10.0) for sid in playing}, now=100.0)
+    return card
+
+
+def test_live_shows_a_tile_per_sound_that_lights_up_and_mutes(app):
+    """0.7 Live (user 2026-12-22): Live only shows. A tile per sound, lit while it plays; a click mutes it."""
+    from sprigcast.app import sound_card as sc
+
+    changes = []
+    card = sc.SoundCard(lambda sid, ch: changes.append((sid, ch)), lambda *_: None)
+    card.resize(520, 264)
+    card.show()
+    card.show_sound([sc.Sound("mic", "Mic", group="Voice"), sc.Sound("song", "Spotify", group="Music", muted=True)])
+    assert not card.rows  # Edit's list isn't made until Edit
+    tile = card.tiles.tiles["mic"]
+    card.set_levels({"mic": (-10.0, -20.0), "song": (-10.0, -20.0)}, now=100.0)
+    assert tile.lit and tile.meter.level > 0.8 and not card.tiles.tiles["song"].lit
+    assert card.playing.text() == "1 of 2 Playing"
+    card.set_levels({"mic": (-60.0, -60.0)}, now=110.0)
+    assert not tile.lit and card.playing.text() == "0 of 2 Playing"
+    tile.click()
+    assert changes == [("mic", {"muted": True})] and tile.muted
+    card.tiles.tiles["song"].click()
+    assert changes[-1] == ("song", {"muted": False})
+    card.close()
+
+
+def test_tiles_share_the_card_and_never_overlap(app):
+    from PySide6.QtCore import QRect
+
+    for count in (1, 2, 3, 5, 7, 12, 30):
+        card = _tiles_card(app, count)
+        tiles = card.tiles
+        boxes = [t.geometry() for t in tiles.tiles.values()] + ([tiles.more.geometry()] if not tiles.more.isHidden() else [])
+        all_of_them = QRect()
+        for i, box in enumerate(boxes):
+            assert not any(box.intersects(other) for other in boxes[:i])
+            all_of_them = all_of_them.united(box)
+        assert all_of_them.width() == tiles.width(), count
+        if count >= 3:
+            assert all_of_them.height() == tiles.height(), count  # no empty patch
+        else:  # one or two: strips together in the middle, never tall empty boxes
+            assert all(60 <= box.height() <= 72 for box in boxes), count
+            assert abs(all_of_them.center().y() - tiles.rect().center().y()) <= 1, count
+        assert len(boxes) == min(count, 12)
+        card.close()
+
+
+def test_a_quiet_sound_gives_its_tile_to_one_that_starts_and_no_other_moves(app):
+    card = _tiles_card(app, 20, playing=("s00", "s01"))
+    tiles = card.tiles
+    assert tiles.more.text() == "+9 Quiet" and len(tiles.shown) == 11
+    before = list(tiles.shown)
+    assert "s19" not in before
+    card.set_levels({"s19": (-10.0, -10.0)}, now=101.0)
+    assert "s19" in tiles.shown and sum(a != b for a, b in zip(before, tiles.shown)) == 1
+    assert {"s00", "s01"} <= set(tiles.shown)
+    tiles.more.click()  # every sound, in Edit's list
+    assert card.editing and len(card.rows) == 20
+    card.close()
+
+
+def test_a_type_kept_on_live_never_waits_under_quiet(app):
     from PySide6.QtCore import QSettings
 
     from sprigcast.app import sound_card as sc
 
     QSettings().remove(sc.MAIN_KEY)
-    card = sc.SoundCard(lambda *_: None, lambda *_: None)
-    card.resize(500, 600)
-    card.show()
-    sounds = [sc.Sound("mic", "Mic", False, group="Voice"), sc.Sound("game", "Game", False, group="Game"),
-              sc.Sound("music", "Music", False, group="Music"), sc.Sound("sfx", "Alerts", False, group="SFX")]
-    card.show_sound(sounds)
-    app.processEvents()
-    assert card.rest == ["Music", "SFX"]
-    more = card._more["row"]
-    assert not more.isHidden() and card._more["count"].text() == "2"
-    assert card.parts["Music"]["box"].isHidden() and not card.parts["Voice"]["box"].isHidden()
-    card.toggle_more()
-    assert not card.parts["Music"]["box"].isHidden()
-    assert card.rows["music"].isHidden()  # the type shows as its line; its sounds still fold inside it
-    card.toggle_more()
-    card.set_main("Music", True)  # Keep On Live: only one type left, so no More line
-    assert card.rest == [] and more.isHidden() and not card.parts["SFX"]["box"].isHidden()
-    card.set_main("Music", False)
-    assert card.rest == ["Music", "SFX"]
-    card.set_editing(True)  # Edit shows every type
-    assert not card.parts["SFX"]["box"].isHidden()
+    card = _tiles_card(app, 20)
+    card.show_sound([*card.sounds.values(), sc.Sound("z", "Zed", group="SFX")])
+    assert "z" not in card.tiles.shown
+    card.set_main("SFX", True)
+    assert card.tiles.shown[0] == "z"
+    card.set_main("SFX", False)
     QSettings().remove(sc.MAIN_KEY)
+    card.close()
 
 
 def test_an_empty_card_says_when_its_sounds_wait_for_a_bloom_on_air(app):
@@ -314,3 +368,33 @@ def test_an_empty_card_says_when_its_sounds_wait_for_a_bloom_on_air(app):
     assert card._empty.label.text().startswith("No mic or desktop audio yet")
     card.show_sound([Sound("mic", "Mic", group="Voice")], waiting=1)
     assert card._empty.isHidden()
+
+
+def test_a_wide_card_shows_every_sound_in_more_columns(app):
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    tiles = SoundTiles(lambda *_: None, lambda *_: None, lambda: None)
+    sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
+    tiles.resize(554, 212)
+    tiles.show_sounds(sounds, frozenset(), lambda _g: "#50c878")
+    assert tiles.across() == 4 and len(tiles.shown) == 11  # and "+3 Quiet"
+    tiles.resize(1088, 264)
+    tiles._place()
+    assert tiles.across() == 5 and len(tiles.shown) == 14 and tiles.more.isHidden()
+
+
+def test_a_wide_card_adds_columns_and_keeps_every_tile_the_same_width(app):
+    """Petal, 2240 at 1920 and 2560: tiles stretched to ~330 px and the last row's tiles were wider than the rest."""
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    tiles = SoundTiles(lambda *_: None, lambda *_: None, lambda: None)
+    sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
+    tiles.resize(1500, 220)
+    tiles.show_sounds(sounds, frozenset(), lambda _g: "#50c878")
+    assert tiles.across() == 6 and len(tiles.shown) == 14
+    widths = {tiles.tiles[sid].width() for sid in tiles.shown}
+    assert max(widths) - min(widths) <= 1 and max(widths) <= 250
+    first, last = (tiles.tiles[tiles.shown[i]] for i in (0, 12))
+    assert last.x() == first.x() and last.width() == first.width()  # the short last row starts at the left

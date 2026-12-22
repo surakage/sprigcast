@@ -43,6 +43,7 @@ from sprigcast.core.lang import tr, tt
 
 SIDE_WIDTH = 360  # Chat: the whole right side of Live
 SHORT_STAGE = 620  # (Dew, build 22) under this, the bottom row gives Chat the height its lines ask for
+LOW_STAGE, LOW_SHARE = 760, 0.395  # under this height the bottom row keeps to its share, so the canvases get the rest
 BOTTOM_HEIGHT = 300  # the Blooms | Sound | Destinations row under the canvas
 GAP = 20
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the gaps, Chat's column and each card's least
@@ -652,12 +653,13 @@ class ThinMeter(QWidget):
         light = theme.mode_in_use == "light"  # (Light: a deeper track, or an idle bar can't be seen on the white card)
         p.setPen(QPen(QColor(theme.EDGE_STRONG if light else theme.EDGE), 1))
         p.setBrush(QColor(theme.EDGE if light else theme.CHROME))
-        p.drawRoundedRect(r, 4.5, 4.5)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setPen(Qt.PenStyle.NoPen)
         r = r.adjusted(1, 1, -1, -1)
+        round_by = r.height() / 2
         if self.level > 0 and not self.muted and self.banded:
             bar = QPainterPath()
-            bar.addRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), 3.5, 3.5)
+            bar.addRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), round_by, round_by)
             p.setClipPath(bar)
             for start, end, colour in ((0.0, theme.LOUD_LEVEL, theme.ACCENT), (theme.LOUD_LEVEL, theme.CLIP_LEVEL, theme.WARN),
                                        (theme.CLIP_LEVEL, 1.0, theme.LIVE)):
@@ -668,7 +670,7 @@ class ThinMeter(QWidget):
             else:
                 colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            p.drawRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), 3.5, 3.5)
+            p.drawRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), round_by, round_by)
         p.end()
 
 
@@ -720,7 +722,7 @@ def side_card() -> QFrame:
     return card
 
 
-PLACES_HEIGHT = 4 * 44 + 3 * 8  # four destinations; more scroll inside the card
+PLACES_HEIGHT = 4 * 40 + 3 * 6  # four destinations; more scroll inside the card
 
 
 class _ToldLayout(QVBoxLayout):
@@ -747,6 +749,7 @@ class FitScroll(QScrollArea):
         super().__init__()
         self.cap = cap  # never taller than this either: past it, the content scrolls
         self.cap_rows: tuple[QVBoxLayout, int] | None = None  # or: this many rows of this layout
+        self.fills = False  # True: its content takes all the room there is (Sound's tiles)
         self._wheel = 0  # a touchpad's part notches, until they add up to one row
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -786,7 +789,7 @@ class FitScroll(QScrollArea):
         cap = self._cap()
         if cap is not None:
             height = min(height, cap)
-        self.setMaximumHeight(max(1, height))  # never taller than the content
+        self.setMaximumHeight(QWIDGETSIZE_MAX if self.fills else max(1, height))  # never taller than the content
         self.updateGeometry()
         self._bar()
 
@@ -1302,7 +1305,7 @@ class LiveSide(QWidget):
         self._drag: tuple[str, object] | None = None  # (place id, where the press was)
         self.places = QVBoxLayout(places_box)
         self.places.setContentsMargins(0, 0, 0, 0)
-        self.places.setSpacing(8)
+        self.places.setSpacing(6)
         self.places_scroll = FitScroll(places_box, cap=PLACES_HEIGHT)
         where.addWidget(self.places_scroll)
         # (V1: no "All stream settings…" link in Edit: each place's gear and Settings → Stream reach everything)
@@ -1332,8 +1335,11 @@ class LiveSide(QWidget):
         # A long sound list (Edit shows all of them) scrolls inside its card instead of pushing the
         # panels below (Chat, Transitions) off the bottom of the window.
         # A short list sits at the top, its title level with Blooms and Transitions; a long one fills the card.
-        sound_card.layout().addWidget(FitScroll(self.sound), 1, Qt.AlignmentFlag.AlignTop)
+        self.sound_scroll = FitScroll(self.sound)
+        sound_card.layout().addWidget(self.sound_scroll, 1, Qt.AlignmentFlag.AlignTop)
+        self.sound.on_fills = self._sound_fills
         self.sound_card = sound_card  # LiveStage shows it under the canvas, beside Blooms and Transitions
+        self._sound_fills(True)
 
         # Panels you choose for Live (chat, activity feed...) go in panel_slot, above (app/panels.py).
         self.stats = QLabel("")
@@ -1344,6 +1350,33 @@ class LiveSide(QWidget):
 
     # The buttons ------------------------------------------------------------------------
 
+
+    def _sound_fills(self, fills: bool) -> None:
+        """Sound's tiles share the whole card; Edit's list keeps its own height, at the top."""
+        self.sound_scroll.fills = fills
+        self.sound_scroll.setSizePolicy(QSizePolicy.Policy.Preferred,
+                                        QSizePolicy.Policy.Expanding if fills else QSizePolicy.Policy.Maximum)
+        self.sound_card.layout().setAlignment(self.sound_scroll, Qt.AlignmentFlag(0) if fills else Qt.AlignmentFlag.AlignTop)
+        self.sound_scroll._fit()
+
+    low = False  # a short window (LiveStage._bottom_height): closer, lower rows, so four places still show whole
+
+    def set_low(self, on: bool) -> None:
+        if on == self.low:
+            return
+        self.low = on
+        self.places.setSpacing(4 if on else 6)
+        for box in self.where_card.findChildren(QPushButton, "placeRow"):
+            if not self.editing:
+                self._row_high(box)
+
+    def _row_high(self, box: QPushButton) -> None:
+        """A destination's raised row with the card's edge, as the sounds beside it, at its height."""
+        high = 34 if self.low else 40
+        box.setStyleSheet(f"#placeRow {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
+                          f" border-radius: 12px; padding: 0; text-align: left; min-height: {high - 2}px;"
+                          f" max-height: {high - 2}px; }}#placeRow:hover {{ background: {theme.RAISED_HOVER}; }}")
+        box.setFixedHeight(high)
 
     def set_last_stream(self, record) -> None:
         """ "Last stream: smooth", or "bumpy · 12 drops" (app/health.HealthRecord; None hides it)."""
@@ -1629,8 +1662,7 @@ class LiveSide(QWidget):
         if not self.editing:
             box = _PlaceButton()
             # The row's height in the style sheet too: the app's QPushButton min-height would win at polish.
-            box.setStyleSheet("QPushButton { background: transparent; border: none; padding: 0; text-align: left;"
-                              " min-height: 44px; max-height: 44px; }")
+            box.setObjectName("placeRow")  # a raised row with the card's edge, as the sounds beside it
             box.setCursor(Qt.CursorShape.PointingHandCursor)
             box.setToolTip(tr("Open this place's settings"))
             box.clicked.connect(lambda _=False, pid=place.id: self.on_destination(pid))
@@ -1644,7 +1676,7 @@ class LiveSide(QWidget):
             box.setToolTip(tr("Drag to reorder"))
         box.owner = self  # a press and a pull starts dragging it (_PlaceDrag)
         outer = QVBoxLayout(box)
-        outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (0, 0, 0, 0)))
+        outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (8, 0, 8, 0)))
         outer.setSpacing(10 if self.editing else 6)
         line = QHBoxLayout()
         line.setSpacing(5 if self.editing else 12)
@@ -1655,7 +1687,7 @@ class LiveSide(QWidget):
             grip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             line.addWidget(grip)
         tile = QLabel()
-        logo = 26 if self.editing else 32  # (Dew's sweep 45) Edit's one line: room for the name beside the tools
+        logo = 26 if self.editing else 28  # (Dew's sweep 45) Edit's one line: room for the name beside the tools
         tile.setFixedSize(logo, logo)
         tile.setPixmap(platform_logos.tile(place.service, logo, place.name[:2], theme.RAISED_HOVER, theme.TEXT,
                                            ratio=max(2.0, self.devicePixelRatioF())))
@@ -1688,7 +1720,10 @@ class LiveSide(QWidget):
         switch.setVisible(not self.editing)  # Edit arranges places; on and off is the everyday view's
         # One line high in Edit too: the tools on a second line made each place twice as tall, and the card showed
         # under two of them. A QPushButton sizes to its text, not its layout: give it the row's height.
-        box.setFixedHeight(50 if self.editing else 44)
+        if self.editing:
+            box.setFixedHeight(50)
+        else:
+            self._row_high(box)
         self.place_rows[place.id] = (tile, name, note, switch)
         box.setProperty("place_id", place.id)
         if self.editing:
@@ -2202,6 +2237,8 @@ class LiveStage(QWidget):
         was cut; Mac pictures, 2026-12-04). A half-screen window keeps its third: Destinations is under Chat there."""
         from PySide6.QtWidgets import QScrollArea
 
+        low = 0 < self.height() < LOW_STAGE
+        self.side.set_low(low and self.height() * LOW_SHARE < 270)  # (four whole places need 270)
         need = 0
         for card, content in ((self.side.sound_card, self.side.sound), (self.blooms_card, None),
                               (self.side.where_card, None)):
@@ -2219,6 +2256,10 @@ class LiveStage(QWidget):
         if self.narrow:  # (a 1024 screen: Blooms' list asks for less than its four wrapped rows, so it keeps 37%)
             need = max(need, int(self.height() * 0.37))
         height = max(220, min(BOTTOM_HEIGHT, need))
+        sound = self.side.sound_card.layout().contentsMargins()
+        own = self.side.sound.sizeHint().height() + sound.top() + sound.bottom() + 4
+        if low:  # (user 2026-12-22 "shorter") a short, wide window: the picture first
+            height = min(height, max(own, int(self.height() * LOW_SHARE)))
         # (Dew, build 22: 1083 x 644 inside, a garden of 8 blooms) a short window: the row asked 300 for Blooms'
         # whole list, the canvases and Chat (with its two Mod lines) couldn't shrink that far, and all three cards
         # ran past the window's bottom edge. The row gives the top what it needs, down to what Sound needs (Blooms'
@@ -2226,8 +2267,6 @@ class LiveStage(QWidget):
         margins = self.root_box.contentsMargins()
         room = (self.height() - margins.top() - margins.bottom() - self.root_box.spacing() - self._top_least())
         if self.height() > 0 and room < height:
-            sound = self.side.sound_card.layout().contentsMargins()
-            own = self.side.sound.sizeHint().height() + sound.top() + sound.bottom() + 4
             height = max(min(own, height), room)
         return height
 

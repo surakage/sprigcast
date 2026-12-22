@@ -594,8 +594,8 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level and mute. The gear opens its settings: "
              "filters, who hears it, and where it goes.") + " " + tr(
              # (tour 0.6.x) audio files in Sound, playlists, auto-play, PRs 2066/2077/2083/2148
-             "An audio file's gear has File & Playback: Plays In picks the blooms it starts with, a playlist can hold "
-             "more songs with Shuffle and Crossfade, and Back On Air picks Restart or Resume."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
+             "An audio file's gear shows its picture with Play, Loop and Start Over When Shown. More has its playlist "
+             "with Shuffle and Crossfade, and Plays In picks the blooms it starts with."), _attr("sound_strips"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press {key}.", key=_key("Ctrl+K")),
              _attr("palette_button"), mode="build"),
         # (user 2026-12-20 "show how it looks on air and off air")
