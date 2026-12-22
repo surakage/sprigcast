@@ -76,7 +76,7 @@ def test_gameplay_lays_out_both_canvases_and_uses_a_device_once():
     game, cam, _chat = wide.items
     assert col.source(game.source).name == "Capture Card"
     assert game.drawn_size((1280, 720)) == (1920, 1080)  # the game fills it, the camera's in the corner
-    x, y, w, h = cam.picture_rect((1280, 720))
+    x, y, (w, h) = cam.x, cam.y, cam.drawn_size((1280, 720))
     assert x > 1300 and y > 700 and x + w <= 1920 and y + h <= 1080
     again = [Scene(id="k", name="Talk", canvas=H)]
     col.scenes += again
