@@ -5188,6 +5188,9 @@ class MainWindow(QMainWindow):
                     self.live_side.set_levels(event.levels)
                 else:
                     self.sound_strips.set_levels(event.levels)
+                for pop in (getattr(self, "_sound_pop", None), self.live_side.sound.pop):  # a sound's settings, open: its Hear It
+                    if pop is not None:
+                        pop.show_levels(event.levels)
                 self.peak_watch.feed(event.levels)
                 self.control.meters(event.levels)  # only when a connected app asked for meters
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
@@ -7454,6 +7457,7 @@ class MainWindow(QMainWindow):
             if pop is not None and getattr(pop, "sound", None) is not None and pop.sound.id == source_id:
                 pop.sound.filters = list(names)
                 pop.tune._show_filters(names)
+                pop.show_filtered(bool(names))
         tune = getattr(self, "build_tune", None)
         if tune is not None and getattr(tune, "sound_id", None) == source_id:
             tune._show_filters(names)
@@ -8017,7 +8021,7 @@ class MainWindow(QMainWindow):
     def _sound_plays_in(self, source_id: str) -> str:
         config = self.collection.source(source_id)
         blooms = self.collection.sound_blooms(config) if config is not None else []
-        return self._names([self.collection.scene(b) for b in blooms]) if blooms else tr(f"Every {SHOW}")
+        return self._names([self.collection.scene(b) for b in blooms]) if blooms else tt("Every Bloom")
 
     def _open_sound_pop(self, source_id: str) -> None:
         """A sound's settings in their own pop-up (V1 mockup 41), the same one Live's Sound card opens, with
@@ -8029,12 +8033,14 @@ class MainWindow(QMainWindow):
             return
         self._open_build_sound(source_id)
         parts, on_file = self._sound_file_parts(source_id) or (None, None)
+        placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
         self._sound_pop = SoundPop(self._sound_item(config), self._build_tune_changed,
                                    lambda sid: self._open_filters(sid, "audio"), self._rename_sound, self,
                                    self._change_sound_source, on_blooms=self._plays_in_popup,
                                    devices=self._sound_devices, on_device=self._set_sound_device,
                                    plays_in=lambda: self._sound_plays_in(source_id), file_parts=parts,
-                                   on_file=on_file)
+                                   on_file=on_file, on_remove=self._remove_sound,
+                                   kept_by=self._names(placed) if placed else "")
         try:
             modal(self._sound_pop)
         finally:
@@ -8049,7 +8055,7 @@ class MainWindow(QMainWindow):
         return is_sound_file(path) if path else config.settings.get("only") == "sound"
 
     def _sound_file_parts(self, source_id: str):
-        """A sound file's File & Playback parts for its one settings window (user 2026-12-19: "it should not have
+        """A sound file's own controls for its one settings window (user 2026-12-19: "it should not have
         two separate settings, combine both settings"), and what keeps their changes; None for other sounds."""
         config = self.collection.source(source_id)
         if not self._is_sound_file(config):
@@ -8058,11 +8064,11 @@ class MainWindow(QMainWindow):
 
         parts = MediaDialog(config.name, config.settings, self, only="sound", hotkey=self._media_key(config.id),
                             sound_blooms=self._sound_bloom_choices(),
-                            on_media=lambda what, sid=config.id: self.media_control(sid, what))
+                            on_media=lambda what, at=None, sid=config.id: self.media_control(sid, what, at))
         return parts, self._keep_sound_file
 
     def _keep_sound_file(self, source_id: str, changes: dict, parts) -> None:
-        """A change on a sound file's File & Playback tab, kept as it's made."""
+        """A change to a sound file's own settings, kept as it's made."""
         config = self.collection.source(source_id)
         if config is None:
             return

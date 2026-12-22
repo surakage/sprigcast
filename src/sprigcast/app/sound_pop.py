@@ -1,9 +1,10 @@
-"""A sound's settings as a pop-up (Version 1 mockup 41, "spop"): the user moved them out of the card into a
-pop-up (2026-12-02). Live's Sound card opens it when a sound is clicked.
+"""A sound's settings as a pop-up (0.7 layout, approved 2026-12-22): what you use most on the first page, the rest
+one click away under More.
 
-It is the same TunePage the card used, laid out as the mockup: the sound's icon, name, rename pencil, Mute and
-× at the top; Source, Volume and More on the left; Monitor (with Goes to) and Filters on the right;
-Done. Every change still applies at once, through the page's own on_change.
+First page: Hear It (how loud it comes in and goes out) or, for a sound file, Preview (its picture, Play); beside it
+Source or File, Volume, Monitor, Filters and Plays In (a file: Loop and Start Over When Shown). More holds Balance,
+Mono, Delay, Music Mode, Low Delay, Goes To, Leaf Record, Type and ducking, and a file's playlist and playback.
+The widgets are TunePage's own, so every change still applies at once, through its on_change.
 """
 
 from __future__ import annotations
@@ -11,22 +12,25 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from PySide6.QtCore import QPoint, QSize, Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from sprigcast.app import card, icons, theme
-from sprigcast.app.card import PRIMARY_PILL, CardDialog
-from sprigcast.app.live_stage import Switch
+from sprigcast.app.card import CANCEL_PILL, PILL_SHAPE, PRIMARY_PILL, CardDialog
+from sprigcast.app.live_stage import Elided, Switch, ThinMeter
 from sprigcast.app.sound_card import GROUP_COLOURS, Sound, TunePage
 from sprigcast.core.lang import tr, tt
 
@@ -175,6 +179,100 @@ class DeviceBox(card.ElideCombo):
             self.picked(self.names[at])
 
 
+FILE_COLOUR = "#e8702e"  # a sound file's own, as its tile
+ROW_NAME_W = 92  # names on the first page: every box and slider starts on one line
+
+
+ROW_STYLE = (f"#soundLine {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
+             " border-radius: 12px; }")
+
+
+class Row(QFrame):
+    """One setting: its name at the left, its control after it, on a raised row with the app's card edge."""
+
+    def __init__(self, name: str, *widgets, stretch_at: int | None = None, wide: bool = False):
+        """stretch_at: which control takes the room (else they sit at the right end); wide: the name is as long as
+        its words, for rows with only a switch."""
+        super().__init__()
+        self.setObjectName("soundLine")
+        self.setStyleSheet(ROW_STYLE)
+        self.under = QVBoxLayout(self)
+        self.under.setContentsMargins(14, 6, 12, 6)
+        self.under.setSpacing(6)
+        self.name = _label(name, None)
+        if not wide:
+            self.name.setMinimumWidth(ROW_NAME_W)
+        line = [self.name, *([None] if stretch_at is None else []), *widgets]
+        self.line = _row(*line, stretch_at=None if stretch_at is None else stretch_at + 1)
+        self.under.addLayout(self.line)
+        self.setMinimumHeight(48)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+
+
+def _as_row(holder: QWidget) -> QWidget:
+    """A MediaDialog row in Row's look; it still shows and hides itself for what the file needs."""
+    holder.setObjectName("soundLine")
+    holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+    holder.setStyleSheet(ROW_STYLE)
+    holder.layout().setContentsMargins(15, 7, 13, 7)  # Row's 14 6 12 6 and its edge (a frame adds that itself)
+    for name in holder.findChildren(QLabel):  # its names as bold as Row's
+        look = _label("", None)
+        name.setStyleSheet(look.styleSheet())
+        name.setFont(look.font())
+    holder.setMinimumHeight(48)
+    holder.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+    return holder
+
+
+class MoreBar(QAbstractButton):
+    """The fold under a sound's main settings: More, what is in it, and a chevron. A click turns the page."""
+
+    def __init__(self):
+        super().__init__()
+        self.setText(tt("More"))
+        self.holds = ""
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(48)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setAccessibleName(self.text())
+
+    def set_holds(self, names: list[str]) -> None:
+        self.holds = " · ".join(tt(n) for n in names)
+        self.setAccessibleDescription(self.holds)
+        self.update()
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt naming)
+        return QSize(200, 48)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() else theme.SECTION))
+        p.setPen(QPen(QColor(theme.ACCENT if self.hasFocus() else theme.SECTION_EDGE), 1))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 18, 18)
+        font = p.font()
+        font.setPixelSize(16)
+        font.setWeight(font.Weight.ExtraBold)
+        p.setFont(font)
+        p.setPen(QColor(theme.TEXT_BRIGHT))
+        words = tt("Back") if self.isChecked() else self.text()
+        p.drawText(QRectF(18, 0, self.width(), self.height()), Qt.AlignmentFlag.AlignVCenter, words)
+        left = 18 + p.fontMetrics().horizontalAdvance(words) + 14
+        icon = icons.icon("chevron-up" if self.isChecked() else "chevron-down", theme.TEXT, 16)
+        icon.paint(p, self.width() - 18 - 16, (self.height() - 16) // 2, 16, 16)
+        if self.isChecked():
+            return
+        font.setPixelSize(13)
+        font.setWeight(font.Weight.Bold)
+        p.setFont(font)
+        p.setPen(QColor(theme.LABEL))
+        room = self.width() - left - 48
+        p.drawText(QRectF(left, 0, room, self.height()), Qt.AlignmentFlag.AlignVCenter,
+                   p.fontMetrics().elidedText(self.holds, Qt.TextElideMode.ElideRight, int(room)))
+
+
 class SoundPop(CardDialog):
     """modal(SoundPop(sound, on_change, on_filters, on_rename)): one sound's settings."""
 
@@ -184,15 +282,16 @@ class SoundPop(CardDialog):
                  on_blooms: Callable[[str], None] | None = None, plays_in: Callable[[], str] | None = None,
                  devices: Callable[[str], tuple[list[str], list[str]] | None] | None = None,
                  on_device: Callable[[str, str], None] | None = None, file_parts=None,
-                 on_file: Callable[[str, dict, object], None] | None = None):
-        """on_blooms and plays_in (Build): the blooms the sound plays in, shown under its source with Change
-        (mockup 41); on_blooms opens the Blooms picker, then plays_in() gives the words to show again.
+                 on_file: Callable[[str, dict, object], None] | None = None,
+                 on_remove: Callable[[str], None] | None = None, kept_by: str = ""):
+        """on_blooms and plays_in (Build): the blooms the sound plays in; on_blooms opens the Blooms picker, then
+        plays_in() gives the words to show again.
         devices and on_device: a mic's or desktop sound's Source is a drop-down of its devices, in place of
         its name and Change (devices(sound id) lists them; on_device(sound id, device) switches it).
-        file_parts and on_file: a sound file's own settings (a MediaDialog: File, Playlist, Now Playing, Playback)
-        on a tab of their own beside Sound, so a sound file has one settings window (user 2026-12-19: "it should
-        not have two separate settings, combine both settings"); on_file(sound id, changes, file_parts) keeps
-        each change as it's made."""
+        file_parts and on_file: a sound file's own settings (a MediaDialog, whose controls are laid out here), so a
+        sound file has one settings window (user 2026-12-19: "it should not have two separate settings, combine
+        both settings"); on_file(sound id, changes, file_parts) keeps each change as it's made.
+        on_remove: Remove at the bottom left; kept_by says where the sound is placed, which keeps it."""
         from sprigcast.app.between_blooms import _room
 
         super().__init__(sound.name, parent, width=min(WIDTH, _room(parent)))
@@ -200,20 +299,35 @@ class SoundPop(CardDialog):
         self.sound = sound
         tune = self.tune = TunePage(on_change, on_filters, self.accept, on_apps)
         self._on_change = on_change
+        self._tap = None  # what listens to the sound before its filters, while this shows
+        self._came_in = [-60.0]
         tune.setParent(self)
         tune.hide()  # its widgets move into the cards below; the page itself stays behind, out of sight
         tune.meter.hide()
+        self.file_parts, self.on_file = file_parts, on_file
+        if file_parts is not None:
+            file_parts.setParent(self)  # (its controls are laid out here; it goes when this window does)
+            file_parts.hide()
 
-        # The top: icon, name, pencil | Mute, ×
+        self._head(sound, on_rename)
+        self.pages = QStackedWidget()
+        self.pages.setObjectName("soundPages")
+        self.pages.setStyleSheet("#soundPages { background: transparent; }")
+        self.body.addWidget(self.pages, 1)
+        self._main_page(sound, on_filters, on_apps, on_blooms, plays_in, devices, on_device)
+        self._more_page(on_filters)
+        self._foot(on_remove, kept_by)
+        if file_parts is not None:
+            self._watch_file()
+        self.show_sound(sound)
+
+    # The parts ------------------------------------------------------------------------------------------------
+
+    def _head(self, sound: Sound, on_rename) -> None:
+        """The name, its kind's tile, its type's chip and the rename pencil."""
         head = QHBoxLayout()
         head.setSpacing(10)
-        kind = QLabel()
-        voice = sound.group == "Voice"
-        colour = theme.ink_on(GROUP_COLOURS.get(sound.group, theme.MUTED), theme.PANEL, theme.INK_DOT)
-        kind.setPixmap(icons.icon("mic" if voice else "speaker", colour, 22).pixmap(22, 22))
-        kind.setStyleSheet("background: transparent;")
-        head.addWidget(kind)
-        title = tune.title
+        title = self.title = self.tune.title
         title.setWordWrap(False)
         font = title.font()
         font.setPixelSize(22)
@@ -221,168 +335,299 @@ class SoundPop(CardDialog):
         title.setFont(font)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         head.addWidget(title)
-        self.title = title
+        kind = QLabel()
+        kind.setPixmap(icons.tile_icon(*self._tile(), 26).pixmap(26, 26))
+        kind.setStyleSheet("background: transparent;")
+        head.addWidget(kind)
+        self.type_chip = QLabel()
+        self.type_chip.setFixedHeight(26)
+        head.addWidget(self.type_chip)
         if on_rename is not None:
-            pencil = _disc("pencil", "Rename")
+            pencil = QPushButton()
+            pencil.setToolTip(tt("Rename"))
+            theme.edit_icon(pencil)
+            pencil.setAccessibleName(tt("Rename"))
+            pencil.setAutoDefault(False)
+            pencil.setCursor(Qt.CursorShape.PointingHandCursor)
             pencil.clicked.connect(lambda: on_rename(sound.id))
             head.addWidget(pencil)
         head.addStretch(1)
-        self.mute = _disc("speaker", "Mute", checkable=True)
-        # (user 2026-12-02) bright green while the sound plays, red while it's muted, the speaker in white
-        # (user 2026-12-04) the pearl mute of the Sound card: off-white, the speaker green or red
-        self.mute.setStyleSheet(theme.pearl_mute_disc(30))
-        self.mute.setIcon(icons.icon("volume-on", theme.MUTE_ON_INK, 18))
-        self.mute.toggled.connect(self._mute)
-        head.addWidget(self.mute)
-        close = _disc("close", "Close")
-        theme.make_cross(close, 30, red=True)
-        close.clicked.connect(self.accept)
-        head.addWidget(close)
         self.body.addLayout(head)
 
-        columns = QHBoxLayout()
-        columns.setSpacing(16)
-        left, right = QVBoxLayout(), QVBoxLayout()
-        left.setSpacing(16)
-        right.setSpacing(16)
-        columns.addLayout(left, 1)
-        columns.addLayout(right, 1)
-        self.file_parts, self.on_file = file_parts, on_file
-        self.pages = None
-        if file_parts is not None:
-            self._file_tabs(file_parts, columns)
-        else:
-            self.body.addLayout(columns)
+    def _tile(self) -> tuple[str, str]:
+        if self.file_parts is not None:
+            return "note", "orange"
+        if self.sound.device is not None:
+            return ("mic", "green") if self.sound.can_monitor else ("speaker", "blue")
+        return ("appsound", "violet") if self.sound.apps else ("speaker", "blue")
 
-        # Source (user 2026-12-02: one plain word): the device, app or file, and Change (only when there is one)
-        self.where, box = self._box(left, "Source")
-        tune.apps.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
-        source = QHBoxLayout()
-        source.setSpacing(10)
-        self.source_icon = QLabel()
-        self.source_icon.setStyleSheet("background: transparent;")
-        source.addWidget(self.source_icon)
-        source.addWidget(tune.apps, 1)
-        self.device = None
-        if devices is not None and on_device is not None:
-            self.device = DeviceBox(lambda: devices(self.sound.id), lambda d: on_device(self.sound.id, d))
-            source.addWidget(self.device, 1)
-        self.change = None
-        if on_apps is not None:
-            change = self.change = QPushButton(tt("Change"))
-            change.setStyleSheet(theme.button_style(12, "4px 12px") + "QPushButton { font-weight: 700; }")
-            change.setCursor(Qt.CursorShape.PointingHandCursor)
-            change.setToolTip(tr("Change where this sound comes from"))
-            change.clicked.connect(lambda: on_apps(self.sound.id))
-            source.addWidget(change)
-        box.addLayout(source)
-        self.plays_in = None
-        if on_blooms is not None and plays_in is not None:
-            box.addWidget(_label("Plays in", None))
-            plays = QHBoxLayout()
-            plays.setSpacing(10)
-            self.plays_in = QLabel(plays_in())
-            self.plays_in.setWordWrap(True)
-            self.plays_in.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
-            plays.addWidget(self.plays_in, 1)
-            change = QPushButton(tt("Change"))
-            change.setStyleSheet(theme.button_style(12, "4px 12px") + "QPushButton { font-weight: 700; }")
-            change.setCursor(Qt.CursorShape.PointingHandCursor)
-            change.setToolTip(tr("Pick the blooms this sound plays in"))
+    def _main_page(self, sound, on_filters, on_apps, on_blooms, plays_in, devices, on_device) -> None:
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        halves = QHBoxLayout(page)
+        halves.setContentsMargins(0, 0, 0, 0)
+        halves.setSpacing(14)
+        left = self._preview_card() if self.file_parts is not None else self._hear_card()
+        halves.addWidget(left, 32)
+        right = QVBoxLayout()
+        right.setSpacing(12)
+        card_, rows = card.section("", spacing=8)
+        rows.setContentsMargins(14, 14, 14, 14)
+        right.addWidget(card_, 1)
+        halves.addLayout(right, 68)
 
-            def pick() -> None:
-                on_blooms(self.sound.id)
-                self.plays_in.setText(plays_in())
+        tune, file = self.tune, self.file_parts is not None
+        self.where = self._source_row(sound, on_apps, devices, on_device)
+        rows.addWidget(self.where)
+        if file:
+            rows.addWidget(self._file_row())
 
-            change.clicked.connect(pick)
-            plays.addWidget(change)
-            box.addLayout(plays)
-
-        # Volume: Volume and Balance as slider + a box to type in; Delay box and Mono switch
-        # (user 2026-12-05) "cant type in the volume box or left and right": the boxes were labels. Now they're
-        # text boxes: type a number, Enter (or click away) moves the slider; the slider writes back into them.
-        _volume, box = self._box(left, "Volume")
+        # Volume (user 2026-12-05 "cant type in the volume box or left and right"): type a number, Enter (or click
+        # away) moves the slider; the slider writes back into its box
         self.values: dict[str, QLineEdit] = {}
-        for key, slider, label, text, longest, span in (
-                ("volume", tune.volume, tune.volume_label, "Volume", ("−60 dB", "+12 dB"), VOLUME_RANGE),
-                ("balance", tune.balance, tune.balance_label, "Balance", ("-100", "+100"), BALANCE_RANGE)):
-            label.hide()
-            value = QLineEdit()
-            value.setObjectName(f"soundValue_{key}")
-            value.setStyleSheet(VALUE_BOX)
-            value.setAccessibleName(tt(text))
-            value.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # (user: at the left)
-            value.setFixedWidth(_value_width(*longest))  # just its longest value and a gap (user 2026-12-02)
-            value.setToolTip(tr("Type a number of dB, then Enter") if key == "volume"
-                             else tr("0 is the middle; minus moves it left, plus right (-100 to +100)"))
-            value.editingFinished.connect(lambda k=key, s=slider, sp=span: self._typed(k, s, sp))
-            slider.valueChanged.connect(lambda _v, k=key: self._show_value(k))
-            slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            self.values[key] = value
-            box.addLayout(_row(_label(text), slider, value, stretch_at=1))
-        # Delay: up to four numbers, at the right with a gap before the edge (user 2026-12-02)
-        tune.delay.setStyleSheet(
-            f"QSpinBox#tuneDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
-            f" border-radius: 10px; padding: 4px 0px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
-            f"QSpinBox#tuneDelay:focus {{ border-color: {theme.ACCENT}; }}"
-            "QSpinBox#tuneDelay::up-button, QSpinBox#tuneDelay::down-button { subcontrol-origin: margin;"
-            " width: 0px; height: 0px; border: none; }")
-        tune.delay.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        tune.delay.lineEdit().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        # (user 2026-12-19 "not sticking to the edge and sized properly") the number sits 10 px in from the edge
-        # (a spin box's own padding misses its line box on some systems), and the box is as wide as Volume's and
-        # Balance's, under them at the right (later: snug to "2000 ms", not Volume's width)
-        tune.delay.lineEdit().setTextMargins(10, 0, 10, 0)
-        tune.delay.lineEdit().setStyleSheet("background: transparent; border: none; padding: 0;")
-        # (user 2026-12-19 "does delay need that much space?") just its longest value, "2000 ms", and the gap
-        tune.delay.setFixedWidth(_value_width("2000 ms"))
-        tune.delay.setFixedHeight(self.values["volume"].sizeHint().height())
-        self.mono = Switch()
-        self.mono.setAccessibleName(tr("Mono"))
-        self.mono.setToolTip(tune.mono.toolTip())
-        self.mono.toggled.connect(tune.mono.setChecked)  # the page's own box sends the change
-        tune.mono.hide()
-        box.addLayout(_row(_label("Delay"), None, tune.delay))
-        box.addLayout(_row(_label("Mono"), None, self.mono))
+        rows.addWidget(Row("Volume", *([self.mute] if file else []), tune.volume,
+                           self._value("volume", tune.volume, tune.volume_label, ("−60 dB", "+12 dB"), VOLUME_RANGE),
+                           stretch_at=1 if file else 0))
+        if file:
+            rows.addWidget(_as_row(self.file_parts.row_boxes["loop"]))  # (its name says Loop the List by itself)
+            self.start_over = Switch()
+            self.start_over.setAccessibleName(tt("Start over when shown"))
+            self.start_over.setToolTip(tr("On: from the beginning each time its bloom comes on air. Off: it carries on "
+                                          "from where it was."))
+            self.start_over_row = Row("Start over when shown", self.start_over, wide=True)
+            rows.addWidget(self.start_over_row)
 
-        # More: Type, Always show, Lowers others when it talks
-        _more, box = self._box(left, "More")
-        self._type_pill(tune.group)
-        box.addLayout(_row(_label("Type"), None, tune.group))
-        box.addLayout(_row(_label("Always show", None), None, tune.pin))
-        box.addLayout(_row(_label("Lowers others when it talks", None), None, tune.duck))
-        # (creator list M1, Root PR 1522) Music Mode: stereo, no speech filters, never leads ducking, 320 kbps
-        # in recordings. Mono and "Lowers others" fade while it's on: they don't apply (Dew, build 7: no switch yet)
-        self.music = Switch()
-        self.music.setAccessibleName(tr("Music Mode"))
-        self.music.setToolTip(tr("For music or an instrument: stays in stereo, skips the filters made for speech "
-                                 "and never lowers other sounds. Recordings keep it at 320 kbps."))
-        self.music.toggled.connect(self._music_toggled)
-        box.addLayout(_row(_label("Music Mode", None), None, self.music))
-        left.addStretch(1)
-
-        # Monitor: Off | On | Only, then Goes to
-        _monitor, box = self._box(right, "Monitor")
-        # Off | On | Only: the silver pick, as Live | Build (user 2026-12-05 "fit the app style")
+        # Monitor: Off | On | Only: the silver pick, as Live | Build (user 2026-12-05 "fit the app style")
         tune.hear_pick.setStyleSheet(monitor_pick())
         tune.hear_pick.setFixedHeight(36)
-        box.addWidget(tune.hear_pick)
+        tune.hear_pick.setFixedWidth(210)
+        monitor = Row("Monitor", tune.hear_pick)
+        self._monitor_notes(monitor.under)
+        rows.addWidget(monitor)
+
+        self.plays_in = None
+        if not file:
+            rows.addWidget(self._filters_row(on_filters))
+            if on_blooms is not None and plays_in is not None:
+                from sprigcast.app.transitions_panel import chevron_pill, pill_words
+
+                pick = self.plays_in = QPushButton()
+                chevron_pill(pick)
+                pick.setAutoDefault(False)
+                pick.setToolTip(tr("Pick the blooms this sound plays in"))
+                pick.setAccessibleName(tt("Plays in"))
+
+                def show() -> None:
+                    words = plays_in()
+                    pick.setToolTip(words if "," in words else tr("Pick the blooms this sound plays in"))
+                    pill_words(pick, pick.words.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, 300))
+
+                def choose() -> None:
+                    on_blooms(self.sound.id)
+                    show()
+
+                pick.clicked.connect(choose)
+                show()
+                rows.addWidget(Row("Plays in", pick))
+        rows.addStretch(1)
+
+        self.more = MoreBar()
+        self.more.clicked.connect(lambda: self._turn(1))
+        right.addWidget(self.more)
+        self.pages.addWidget(page)
+
+    def _turn(self, to: int) -> None:
+        # The window keeps its size: it is already tall enough for both pages, but the page behind asks for more once
+        # it's hidden (its wrapped lines are then measured at their own width)
+        if to:
+            self.pages.setFixedHeight(self.pages.height())
+        else:
+            self.pages.setMinimumHeight(0)
+            self.pages.setMaximumHeight(16777215)
+        self.pages.setCurrentIndex(to)
+        self.more.setChecked(False)
+        self.back.setChecked(True)
+
+    def _pearl(self) -> QPushButton:
+        """(user 2026-12-04) the pearl mute of the Sound card: off-white, the speaker green or red."""
+        mute = self.mute = _disc("speaker", "Mute", checkable=True)
+        mute.setStyleSheet(theme.pearl_mute_disc(30))
+        mute.setIcon(icons.icon("volume-on", theme.MUTE_ON_INK, 18))
+        mute.setAutoDefault(False)
+        mute.toggled.connect(self._mute)
+        return mute
+
+    def _hear_card(self) -> QFrame:
+        """Hear It: how loud the sound comes in, and how loud it goes out with its filters and volume."""
+        frame, box = card.section("Hear it", spacing=10)
+        box.addStretch(1)
+        self.before_name, self.after_name = card.field_label("Before filters"), card.field_label("After filters")
+        self.before, self.after = ThinMeter(), ThinMeter()
+        for name, meter in ((self.before_name, self.before), (self.after_name, self.after)):
+            meter.banded = True
+            box.addWidget(name)
+            box.addWidget(meter)
+            box.addSpacing(8)
+        self.after.setToolTip(tr("With its filters and volume, as it goes out"))
+        box.addStretch(1)
+        foot = QHBoxLayout()
+        foot.addWidget(self._pearl())
+        foot.addStretch(1)
+        self.loud = QLabel()
+        self.loud.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
+        foot.addWidget(self.loud)
+        box.addLayout(foot)
+        self.wave = None
+        return frame
+
+    def _preview_card(self) -> QFrame:
+        """Preview: the file's sound as a picture, with Play, Start Over and Stop (and a playlist's skips)."""
+        from sprigcast.app.waveform import Waveform
+
+        parts = self.file_parts
+        self._pearl()
+        self.before = self.after = None
+        frame, box = card.section("Preview", spacing=10)
+        self.wave = Waveform(FILE_COLOUR, self._seek)
+        box.addWidget(self.wave, 1)
+        words = QHBoxLayout()
+        words.setSpacing(10)
+        self.track, self.clock = Elided(""), QLabel()
+        self.track.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        self.clock.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
+        words.addWidget(self.track, 1)
+        words.addWidget(self.clock)
+        box.addLayout(words)
+        keys = QHBoxLayout()
+        keys.setSpacing(8)
+        self.play = QPushButton()
+        self.play.setStyleSheet(PRIMARY_PILL + theme.INFO_COLORS + card.SMALL_SHAPE)
+        self.play.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.play.setAutoDefault(False)
+        self.play.setIconSize(QSize(14, 14))
+        wide = 0
+        for text in ("Pause", "Play"):  # one width for both words
+            self.play.setText(tt(text))
+            self.play.setIcon(icons.icon(f"pack:{text.lower()}", "#081a33", 14))
+            self.play.ensurePolished()
+            wide = max(wide, self.play.sizeHint().width())
+        self.play.setFixedWidth(wide)
+        self._playing = False
+        self.play.clicked.connect(lambda: self._media("toggle"))
+        keys.addWidget(self.play)
+        keys.addStretch(1)
+        self._length = 0.0
+        if parts.now_section is not None:
+            for what in ("previous", "next", "restart", "stop"):
+                keys.addWidget(parts.media_buttons[what])
+            parts.on_info = self._show_info
+            parts.follow_in(frame)  # its half-second look at where the file has got runs while this card shows
+        box.addLayout(keys)
+        parts.path.textChanged.connect(lambda t: self.wave.set_file(t.strip()))
+        return frame
+
+    def _media(self, what: str) -> None:
+        if self.file_parts.on_media is not None:
+            self.file_parts._media(what)
+
+    def _seek(self, share: float) -> None:
+        if self._length > 0 and self.file_parts.on_media is not None:
+            self.file_parts.show_media(self.file_parts.on_media("seek", share * self._length))
+
+    def _show_info(self, info: dict | None) -> None:
+        """Play's words, the clock and how far the picture is coloured, for what the player said."""
+        from sprigcast.app.sound_strips import _clock
+
+        info = info or {}
+        playing = info.get("state") == "playing" and not info.get("fading_out")
+        if playing != self._playing:
+            self._playing = playing
+            self.play.setText(tt("Pause" if playing else "Play"))
+            self.play.setIcon(icons.icon("pack:pause" if playing else "pack:play", "#081a33", 14))
+        self.play.setEnabled(bool(info))
+        at, self._length = float(info.get("position") or 0.0), float(info.get("duration") or 0.0)
+        self.clock.setText(f"{_clock(at)} / {_clock(self._length)}" if self._length else "")
+        self.track.setText(str(info.get("track") or ""))
+        self.wave.set_fraction(at / self._length if self._length else 0.0)
+
+    def _source_row(self, sound, on_apps, devices, on_device) -> Row:
+        """The device, app or page it comes from, and Change (only when there is one)."""
+        tune = self.tune
+        tune.apps.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        parts: list[QWidget] = [tune.apps]
+        self.device = self.change = None
+        if devices is not None and on_device is not None:
+            self.device = DeviceBox(lambda: devices(self.sound.id), lambda d: on_device(self.sound.id, d))
+            parts = [self.device, tune.apps]
+        if on_apps is not None:
+            self.change = self._change_pill("Change where this sound comes from", lambda: on_apps(self.sound.id))
+            parts.append(self.change)
+        row = Row("Source", *parts, stretch_at=0)
+        row.line.setStretch(row.line.indexOf(tune.apps), 1)
+        return row
+
+    def _file_row(self) -> Row:
+        import os
+
+        parts = self.file_parts
+        self.file_name = Elided("")
+        self.file_name.setStyleSheet(f"background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
+                                     f" padding: 6px 12px; color: {theme.TEXT_BRIGHT}; font-weight: 700;")
+
+        def show(path: str) -> None:
+            self.file_name.setText(os.path.basename(path.strip()) or tr("No file yet"))
+            self.file_name.setToolTip(path.strip())
+
+        parts.path.textChanged.connect(show)
+        show(parts.path.text())
+        return Row("File", self.file_name, self._change_pill("Pick another sound file", parts._pick_file), stretch_at=0)
+
+    def _change_pill(self, tip: str, clicked: Callable[[], None]) -> QPushButton:
+        change = QPushButton(tt("Change"))
+        change.setStyleSheet(PRIMARY_PILL + theme.INFO_COLORS + card.SMALL_SHAPE)
+        change.setCursor(Qt.CursorShape.PointingHandCursor)
+        change.setAutoDefault(False)
+        change.setToolTip(tr(tip))
+        change.clicked.connect(lambda _=False: clicked())
+        return change
+
+    def _value(self, key: str, slider, label, longest: tuple[str, str], span: tuple[int, int]) -> QLineEdit:
+        """A slider's value in a box to type in."""
+        label.hide()
+        value = QLineEdit()
+        value.setObjectName(f"soundValue_{key}")
+        value.setStyleSheet(VALUE_BOX)
+        value.setAccessibleName(tt(key.capitalize()))
+        value.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)  # (user: at the left)
+        value.setFixedWidth(_value_width(*longest))  # just its longest value and a gap (user 2026-12-02)
+        value.setToolTip(tr("Type a number of dB, then Enter") if key == "volume"
+                         else tr("0 is the middle; minus moves it left, plus right (-100 to +100)"))
+        value.editingFinished.connect(lambda: self._typed(key, slider, span))
+        slider.valueChanged.connect(lambda _v: self._show_value(key))
+        slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.values[key] = value
+        return value
+
+    def _monitor_notes(self, box: QVBoxLayout) -> None:
+        """Under Monitor, only when they apply: App Split sets it, or desktop sound can't be monitored."""
         # In App Split: its channel's Stream / Both / Me sets this, so it's said here, with the way there
         self.split_row = QWidget()
         self.split_row.setStyleSheet("background: transparent;")
-        split_box = QVBoxLayout(self.split_row)
+        split_box = QHBoxLayout(self.split_row)
         split_box.setContentsMargins(0, 0, 0, 0)
-        split_box.setSpacing(6)
+        split_box.setSpacing(10)
         self.split_note = QLabel()
         self.split_note.setWordWrap(True)
         self.split_note.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-size: 12px;")
-        split_box.addWidget(self.split_note)
-        from sprigcast.app.chat_bot_window import _pill
-
-        self.open_split = _pill("Open App Split", theme.RESET_COLORS, "Who hears it is set by its channel there",
-                                small=True)
+        split_box.addWidget(self.split_note, 1)
+        self.open_split = QPushButton(tt("Open App Split"))
+        self.open_split.setStyleSheet(theme.button_style(16, "6px 18px") + card.SMALL_SHAPE)
+        self.open_split.setIcon(icons.icon("pack:mixer", theme.TEXT_BRIGHT, 16))
+        self.open_split.setAutoDefault(False)
+        self.open_split.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_split.setToolTip(tr("Who hears it is set by its channel there"))
         self.open_split.clicked.connect(self._to_split)
-        split_box.addWidget(self.open_split, 0, Qt.AlignmentFlag.AlignLeft)
+        split_box.addWidget(self.open_split)
         self.split_row.hide()
         box.addWidget(self.split_row)
         # (user 2026-12-05 "i cant change the monitor") desktop sound can't be monitored (it already plays on your
@@ -392,29 +637,169 @@ class SoundPop(CardDialog):
         self.no_monitor.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-size: 12px;")
         self.no_monitor.hide()
         box.addWidget(self.no_monitor)
+
+    def _filters_row(self, on_filters) -> Row:
+        """The filters that are on, a chip each in the order they run, and the pencil to change them."""
+        from sprigcast.app.live_panel import FlowLayout
+
+        tune = self.tune
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        policy = holder.sizePolicy()
+        policy.setHeightForWidth(True)
+        holder.setSizePolicy(policy)
+        tune.filter_rows = FlowLayout(holder, spacing=6)
+        tune.filter_chips = True
+        tune.filters.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        tune.filters.setFont(_label("").font())
+        tune.filters.setText(tt("None yet"))
+        edit = QPushButton()  # the pencil tile alone, like every Edit (user 2026-12-02)
+        edit.setToolTip(tr("Noise gate, compressor, EQ..."))
+        theme.edit_icon(edit)
+        edit.setAutoDefault(False)
+        edit.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit.clicked.connect(lambda: on_filters(self.sound.id))
+        row = Row("Filters", tune.filters, holder, edit, stretch_at=1)
+        self.filters_holder = holder
+        return row
+
+    # More -----------------------------------------------------------------------------------------------------
+
+    def _more_page(self, on_filters) -> None:
+        """Everything else, in two columns: a sound file's playlist and playback first, then the sound's own."""
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
+        self.back = MoreBar()
+        self.back.setChecked(True)
+        self.back.clicked.connect(lambda: self._turn(0))
+        col.addWidget(self.back)
+        sound_page = self._sound_page(on_filters)
+        parts = self.file_parts
+        self.page_pick = None
+        if parts is None:
+            col.addWidget(sound_page, 1)
+            self.pages.addWidget(page)
+            return
+        from sprigcast.app.media_dialog import Choice
+
+        tabs = (("list", "Playlist", "pack:layers"), ("file", "Playback", "clock"), ("sound", "Sound", "pack:mixer"))
+        self.page_pick = Choice([(key, name) for key, name, _icon in tabs], "list", pill=True)
+        self.page_pick.setStyleSheet(monitor_pick().replace("QFrame#segmented", "#segmented"))
+        self.page_pick.setFixedHeight(40)
+        for key, _name, icon in tabs:
+            chip = self.page_pick.chip(key)
+            both_looks = QIcon()  # light on the dark side, dark on the silver picked one
+            for state, colour in ((QIcon.State.Off, theme.TEXT_BRIGHT), (QIcon.State.On, theme.PICK_TEXT)):
+                both_looks.addPixmap(icons.icon(icon, colour, 16).pixmap(16, 16), QIcon.Mode.Normal, state)
+            chip.setIcon(both_looks)
+            chip.setIconSize(QSize(16, 16))
+        col.addWidget(self.page_pick)
+        halves = self.more_pages = QStackedWidget()
+        halves.setObjectName("soundHalves")
+        halves.setStyleSheet("#soundHalves { background: transparent; }")
+        parts.playlist_most = 5  # rows before it scrolls: it has a page of its own here
+        parts._fit_playlist()
+        parts.playlist_box.layout().addStretch(1)
+        halves.addWidget(parts.playlist_box)
+        halves.addWidget(self._playback_page())
+        halves.addWidget(sound_page)
+        col.addWidget(halves, 1)
+        for at, (key, _name, _icon) in enumerate(tabs):
+            self.page_pick.chip(key).clicked.connect(lambda _=False, i=at: halves.setCurrentIndex(i))
+        self.pages.addWidget(page)
+
+    def _playback_page(self) -> QWidget:
+        """When the file plays across the top; its blooms, key and speed on the left, its order and fades on the
+        right."""
+        parts = self.file_parts
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(12)
+        parts.rows["plays"][0].hide()
+        when = Row("Plays", parts.plays, stretch_at=0)
+        parts.row_boxes["plays"].hide()
+        parts.row_boxes.pop("plays")
+        when.under.addWidget(parts.row_boxes["plays_note"])
+        col.addWidget(when)
+        both, _halves, (left, right) = self._halves()
+        box = self._titled("Playback", left)
+        for key in ("plays_on", "key", "speed"):
+            if key in parts.row_boxes:
+                box.addWidget(_as_row(parts.row_boxes[key]))
+        box.addStretch(1)
+        box = self._titled("Order and fades", right)
+        for row in (parts.shuffle_row, parts.crossfade_row, parts.row_boxes["fade"]):
+            box.addWidget(_as_row(row))
+        box.addStretch(1)
+        col.addWidget(both, 1)
+        return page
+
+    @staticmethod
+    def _halves():
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        halves = QHBoxLayout(page)
+        halves.setContentsMargins(0, 0, 0, 0)
+        halves.setSpacing(14)
+        columns = QVBoxLayout(), QVBoxLayout()
+        for column in columns:
+            column.setSpacing(12)
+            halves.addLayout(column, 1)
+        return page, halves, columns
+
+    @staticmethod
+    def _titled(title: str, column: QVBoxLayout, hug: bool = False) -> QVBoxLayout:
+        frame, box = card.section(title, spacing=8)
+        box.setContentsMargins(14, 14, 14, 14)
+        column.addWidget(frame, 0 if hug else 1)
+        return box
+
+    def _sound_page(self, on_filters) -> QWidget:
+        tune = self.tune
+        page, _halves, (left, right) = self._halves()
+        box = self._titled("Sound", left)
+        box.addWidget(Row("Balance", tune.balance, self._value("balance", tune.balance, tune.balance_label,
+                                                              ("-100", "+100"), BALANCE_RANGE), stretch_at=0))
+        self.mono = Switch()
+        self.mono.setAccessibleName(tr("Mono"))
+        self.mono.setToolTip(tune.mono.toolTip())
+        self.mono.toggled.connect(tune.mono.setChecked)  # the page's own box sends the change
+        tune.mono.hide()
+        box.addWidget(Row("Mono", self.mono))
+        self._delay_look(tune.delay)
+        box.addWidget(Row("Delay", tune.delay))
+        # (creator list M1, Root PR 1522) Music Mode: stereo, no speech filters, never leads ducking, 320 kbps
+        # in recordings. Mono and "Lowers others" fade while it's on: they don't apply (Dew, build 7: no switch yet)
+        self.music = Switch()
+        self.music.setAccessibleName(tr("Music Mode"))
+        self.music.setToolTip(tr("For music or an instrument: stays in stereo, skips the filters made for speech "
+                                 "and never lowers other sounds. Recordings keep it at 320 kbps."))
+        self.music.toggled.connect(self._music_toggled)
+        box.addWidget(Row("Music Mode", self.music, wide=True))
         # (creator list M3) an instrument or mic heard straight from its capture, without the mix's wait: only
         # while Monitor is On or Only, and before its filters (Oak's PR 1546, settings "monitor_low_delay")
         self.low_delay = Switch()
         self.low_delay.setAccessibleName(tr("Low Delay (Instruments)"))
         self.low_delay.setToolTip(tr("Hear a guitar, keys or your mic with almost no wait in your headphones. You "
                                      "hear it before its filters. The stream is the same."))
-        self.low_delay.toggled.connect(lambda on: on_change(self.tune.sound_id, {"monitor_low_delay": on}))
-        self.low_delay_row = QWidget()
-        self.low_delay_row.setStyleSheet("background: transparent;")
-        rows = QVBoxLayout(self.low_delay_row)
-        rows.setContentsMargins(0, 2, 0, 0)
-        rows.setSpacing(2)
-        rows.addLayout(_row(_label("Low Delay (Instruments)", None), None, self.low_delay))
+        self.low_delay.toggled.connect(lambda on: self._on_change(tune.sound_id, {"monitor_low_delay": on}))
+        self.low_delay_row = Row("Low Delay (Instruments)", self.low_delay, wide=True)
         self.low_delay_hint = QLabel(tr("Hears it before filters"))
         self.low_delay_hint.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-size: 12px;")
-        rows.addWidget(self.low_delay_hint)
+        self.low_delay_row.under.setSpacing(0)
+        self.low_delay_row.under.addWidget(self.low_delay_hint)
         box.addWidget(self.low_delay_row)
         tune.hear_pick.picked.connect(self._low_delay_lights)
-        goes_label = QLabel(tt("Goes to"))
-        goes_label.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
-        goes_label.setFont(_label("").font())
-        box.addSpacing(4)
-        box.addWidget(goes_label)
+        if self.file_parts is not None:
+            box.addWidget(self._filters_row(on_filters))
+        box.addStretch(1)
+
+        box = self._titled("Goes to", right, hug=True)
         goes = QHBoxLayout()
         goes.setSpacing(8)
         for button in tune.goes.values():
@@ -429,10 +814,7 @@ class SoundPop(CardDialog):
         leaf_box = QVBoxLayout(self.leaf_row)
         leaf_box.setContentsMargins(0, 4, 0, 0)
         leaf_box.setSpacing(6)
-        leaf_head = QLabel(tt("Leaf Record"))
-        leaf_head.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
-        leaf_head.setFont(_label("").font())
-        leaf_box.addWidget(leaf_head)
+        leaf_box.addWidget(_label("Leaf Record", None))
         from sprigcast.app.live_panel import FlowLayout
 
         self.leaf_holder = QWidget()
@@ -442,93 +824,131 @@ class SoundPop(CardDialog):
         self.leaf_buttons: dict[str, QPushButton] = {}
         self.leaf_row.hide()
         box.addWidget(self.leaf_row)
-
-        # Filters: numbered rows, Edit in the title
-        filters, box = self._box(right, "Filters")
-        edit = QPushButton()  # the pencil tile alone, like every Edit (user 2026-12-02)
-        edit.setToolTip(tr("Noise gate, compressor, EQ..."))
-        theme.edit_icon(edit)
-        edit.setCursor(Qt.CursorShape.PointingHandCursor)
-        edit.clicked.connect(lambda: on_filters(sound.id))
-        self._filters_head.addWidget(edit)
-        held = tune.filter_rows.parent()  # (the page's own box: a layout has one home)
-        if held is not None:
-            held.removeItem(tune.filter_rows)
-            tune.filter_rows.setParent(None)
-        box.addLayout(tune.filter_rows)
-        tune.filters.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        tune.filters.setFont(_label("").font())
-        box.addWidget(tune.filters)
         box.addStretch(1)
-        right.addStretch(1)
 
+        box = self._titled("Type and ducking", right)
+        self._type_pill(tune.group)
+        box.addWidget(Row("Type", tune.group))
+        box.addWidget(Row("Always show", tune.pin, wide=True))
+        box.addWidget(Row("Lowers others when it talks", tune.duck, wide=True))
+        box.addStretch(1)
+        tune.group.currentTextChanged.connect(self._show_type)
+        return page
+
+    @staticmethod
+    def _delay_look(delay) -> None:
+        delay.setStyleSheet(
+            f"QSpinBox#tuneDelay {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
+            f" border-radius: 10px; padding: 4px 0px; color: {theme.TEXT_BRIGHT}; font-weight: 700; }}"
+            f"QSpinBox#tuneDelay:focus {{ border-color: {theme.ACCENT}; }}"
+            "QSpinBox#tuneDelay::up-button, QSpinBox#tuneDelay::down-button { subcontrol-origin: margin;"
+            " width: 0px; height: 0px; border: none; }")
+        delay.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        delay.lineEdit().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        # (user 2026-12-19 "not sticking to the edge and sized properly", "does delay need that much space?") the
+        # number 10 px in from the edge (a spin box's own padding misses its line box on some systems), the box
+        # just its longest value wide
+        delay.lineEdit().setTextMargins(10, 0, 10, 0)
+        delay.lineEdit().setStyleSheet("background: transparent; border: none; padding: 0;")
+        delay.setFixedWidth(_value_width("2000 ms"))
+        delay.setFixedHeight(34)
+
+    def _foot(self, on_remove, kept_by: str) -> None:
         foot = QHBoxLayout()
+        self.remove = None
+        if on_remove is not None:
+            self.remove = QPushButton(tt("Remove"))
+            self.remove.setStyleSheet(theme.REMOVE_PILL + PILL_SHAPE)
+            self.remove.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.remove.setAutoDefault(False)
+            self.remove.setEnabled(not kept_by)
+            if kept_by:
+                self.remove.setToolTip(tr("It's in {value}: remove it there", value=kept_by))
+
+            def take_away() -> None:
+                self.accept()
+                on_remove(self.sound.id)
+
+            self.remove.clicked.connect(take_away)
+            foot.addWidget(self.remove)
         foot.addStretch(1)
         done = QPushButton(tt("Done"))
-        done.setStyleSheet(PRIMARY_PILL + "QPushButton { font-size: 15px; padding: 9px 30px; border-radius: 19px; }")
+        done.setStyleSheet(CANCEL_PILL)
         done.setCursor(Qt.CursorShape.PointingHandCursor)
         done.setDefault(True)
         done.clicked.connect(self.accept)
         foot.addWidget(done)
-        self.body.addSpacing(4)
         self.body.addLayout(foot)
-        self.show_sound(sound)
 
-    # A sound file: File & Playback | Sound, one window (user 2026-12-19) ---------------------------------------
+    # How loud it is ---------------------------------------------------------------------------------------------
 
-    def _file_tabs(self, parts, columns: QHBoxLayout) -> None:
-        """Two tabs under the name: File & Playback (its file and playlist, Now Playing, when it plays) and Sound
-        (volume, who hears it, filters), each in two columns, so the window is never one long sheet."""
+    def _hear(self, on: bool) -> None:
+        """Before Filters: the sound as it comes in (peek.py), only while this window shows and the sound has filters
+        (without any, one meter says it all and nothing listens)."""
+        from sprigcast.audio import peek
+
+        if not on:
+            if self._tap is not None:
+                peek.remove(*self._tap)
+                self._tap = None
+            return
+        if self._tap is not None or self.before is None or self.sound.desktop or not self.isVisible():
+            return
+        from sprigcast.audio.mixer import levels
+
+        came_in = self._came_in = [-60.0]
+
+        def on_block(block) -> None:  # on the mixer's thread: nothing of the window in here, so it can go any time
+            came_in[0] = levels(block)[1]
+
+        self._tap = tap = (self.sound.id, on_block)
+        peek.add(*tap)
+        self.destroyed.connect(lambda: peek.remove(*tap))
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().showEvent(event)
+        self._hear(bool(self.sound.filters))
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._hear(False)
+        super().hideEvent(event)
+
+    def show_levels(self, meters: dict[str, tuple[float, float]]) -> None:
+        """The mixer's meters (MainWindow hands them on while this is open)."""
+        if self.after is None or not self.isVisible():
+            return
+        loud = meters.get(self.sound.id, (-60.0, -60.0))[1]
+        self.after.set_db(loud)
+        self.before.set_db(self._came_in[0])
+        words = tr("Muted") if self.sound.muted else tr("{value} dB", value=round(loud)) if loud > -60 else tr("Quiet")
+        if self.loud.text() != words:
+            self.loud.setText(words)
+
+    # A sound file -----------------------------------------------------------------------------------------------
+
+    def _watch_file(self) -> None:
+        """Each change to the file's own settings kept as it's made, like every other part of this window."""
         from PySide6.QtCore import QTimer
-        from PySide6.QtWidgets import QStackedWidget
 
-        from sprigcast.app.media_dialog import Choice
+        parts = self.file_parts
+        # Start Over When Shown is the switch on the first page now; it only means something With Its Bloom
+        shown = parts.row_boxes.pop("shown")
+        shown.hide()
+        parts.row_boxes["loop"].setVisible(True)
 
-        self.page_pick = Choice((("file", "File & Playback"), ("sound", "Sound")), "file", pill=True)
-        # (a lone "&" on a button marks its key letter: "&&" shows one)
-        self.page_pick.chip("file").setText(tt("File & Playback").replace("&", "&&"))
-        self.page_pick.setStyleSheet(monitor_pick().replace("QFrame#segmented", "#segmented"))
-        self.page_pick.setFixedHeight(40)
-        for key, icon in (("file", "pack:note"), ("sound", "pack:mixer")):
-            chip = self.page_pick.chip(key)
-            both_looks = QIcon()  # light on the dark side, dark on the silver picked one
-            for state, colour in ((QIcon.State.Off, theme.TEXT_BRIGHT), (QIcon.State.On, theme.PICK_TEXT)):
-                both_looks.addPixmap(icons.icon(icon, colour, 16).pixmap(16, 16), QIcon.Mode.Normal, state)
-            chip.setIcon(both_looks)
-            chip.setIconSize(QSize(16, 16))
-        self.body.addWidget(self.page_pick)
-        self.pages = QStackedWidget()
-        self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
-        file_page = QWidget()
-        file_page.setStyleSheet("background: transparent;")
-        both = QHBoxLayout(file_page)
-        both.setContentsMargins(0, 0, 0, 0)
-        both.setSpacing(16)
-        left, right = QVBoxLayout(), QVBoxLayout()
-        left.setSpacing(16)
-        right.setSpacing(16)
-        # The file, its playlist and Now Playing on the left, when it plays on the right: about as tall, so the
-        # window stays short enough for a 768-high screen (a folder's long list scrolls after three rows)
-        for column, sections in ((left, (parts.file_section, parts.playlist_box, parts.now_section)),
-                                 (right, (parts.play_section,))):
-            for section in sections:
-                if section is not None:
-                    column.addWidget(section)
-            column.addStretch(1)
-        both.addLayout(left, 1)
-        both.addLayout(right, 1)
-        self.pages.addWidget(file_page)
-        sound_page = QWidget()
-        sound_page.setStyleSheet("background: transparent;")
-        columns.setContentsMargins(0, 0, 0, 0)
-        sound_page.setLayout(columns)
-        self.pages.addWidget(sound_page)
-        self.body.addWidget(self.pages)
-        for i, key in enumerate(("file", "sound")):
-            self.page_pick.chip(key).clicked.connect(lambda _=False, at=i: self.pages.setCurrentIndex(at))
-        parts.hide()  # the card itself stays behind, out of sight: its sections are here now
+        def follow() -> None:
+            self.start_over.setChecked(bool(parts.shown.value()))
+            self.start_over.setEnabled(str(parts.plays.value()) == "bloom")
+
+        self.start_over.toggled.connect(lambda on: parts.shown.set_value(on))
+        for value in parts.plays.values:
+            parts.plays.chip(value).clicked.connect(follow)
+        follow()
+        self.wave.set_file(parts.path.text().strip())
+        if parts.on_media is not None:
+            parts._media("info")
         self._file_seen = self._file_values()
-        self._file_watch = QTimer(self)  # each change kept as it's made, like every other part of this window
+        self._file_watch = QTimer(self)
         self._file_watch.setInterval(400)
         self._file_watch.timeout.connect(self._keep_file)
         self._file_watch.start()
@@ -550,18 +970,6 @@ class SoundPop(CardDialog):
         self._file_seen = now
         changes.pop("\0key", None)
         self.on_file(self.sound.id, changes, self.file_parts)
-
-    def _box(self, column: QVBoxLayout, title: str):
-        frame, box = card.section("", spacing=12)
-        box.setContentsMargins(20, 16, 20, 18)
-        head = QHBoxLayout()
-        name = card.section_title(title)
-        head.addWidget(name)
-        head.addStretch(1)
-        box.addLayout(head)
-        self._filters_head = head
-        column.addWidget(frame)
-        return frame, box
 
     def _type_pill(self, pill) -> None:
         """Type as the mockup's pick: the type's colored dot, its name, then the same chevron as every pick."""
@@ -628,8 +1036,7 @@ class SoundPop(CardDialog):
         """Show `sound` (again, after a change from elsewhere: the card's own mute, a rename)."""
         self.sound = sound
         self.tune.show_sound(sound)
-        # a sound file's file is on its File & Playback tab
-        self.where.setVisible(sound.apps is not None and getattr(self, "file_parts", None) is None)
+        self.where.setVisible(sound.apps is not None and self.file_parts is None)  # (a sound file has its File row)
         drop = self.device is not None and sound.device is not None  # a mic or desktop sound: its devices
         if self.device is not None:
             self.device.setVisible(drop)
@@ -638,8 +1045,7 @@ class SoundPop(CardDialog):
         self.tune.apps.setVisible(not drop)
         if self.change is not None:
             self.change.setVisible(not drop)
-        colour = theme.ink_on(GROUP_COLOURS.get(sound.group, theme.MUTED), theme.PANEL, theme.INK_DOT)
-        self.source_icon.setPixmap(icons.icon("mic" if sound.group == "Voice" else "speaker", colour, 16).pixmap(16, 16))
+        self._show_type(sound.group)
         self.mono.blockSignals(True)
         self.mono.setChecked(sound.mono)
         self.mono.blockSignals(False)
@@ -663,12 +1069,38 @@ class SoundPop(CardDialog):
                                        heard=heard))
         self.no_monitor.setVisible(not sound.can_monitor and not in_split)
         self.low_delay_row.setVisible(sound.low_delay is not None and sound.can_monitor and not in_split)
+        filtered = bool(sound.filters)  # nothing between them without filters: one meter says it all
+        if self.before is not None:
+            self.show_filtered(filtered)
+        self.more.set_holds(["Playlist", "Plays in", "Fades", "Filters", "Goes to", "Delay"] if self.file_parts is not None
+                            else ["Balance", "Mono", "Delay", "Goes to", "Type", "Ducking"]
+                            + (["Low Delay"] if not self.low_delay_row.isHidden() else []))
         self.low_delay.blockSignals(True)
         self.low_delay.setChecked(bool(sound.low_delay))
         self.low_delay.blockSignals(False)
         self._low_delay_lights(sound.monitor)
         for key in self.values:
             self._show_value(key, force=True)
+
+    def show_filtered(self, on: bool) -> None:
+        """Before Filters and After Filters, or one Level when it has none."""
+        if self.before is None:
+            return
+        self.before_name.setVisible(on)
+        self.before.setVisible(on)
+        self.after_name.setText(tt("After filters") if on else tt("Level"))
+        self._hear(on)
+
+    def _show_type(self, group: str) -> None:
+        """The type's chip beside the name, in the type's own colour."""
+        colour = GROUP_COLOURS.get(group, theme.MUTED)
+        shade = QColor(colour)
+        bright = 0.3 * shade.redF() + 0.59 * shade.greenF() + 0.11 * shade.blueF()
+        ink = "#101b17" if bright > 0.45 else "#ffffff"
+        self.type_chip.setText(tr(group))
+        self.type_chip.setStyleSheet(f"QLabel {{ background: {theme.raised(colour)}; color: {ink};"
+                                     f" border: 1px solid {theme.rim(colour)}; border-radius: 10px; padding: 0px 11px;"
+                                     " font-size: 13px; font-weight: 800; }")
 
     def _show_leaf_files(self, sound) -> None:
         while self.leaf_pills.count():

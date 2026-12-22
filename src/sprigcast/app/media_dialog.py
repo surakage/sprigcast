@@ -167,9 +167,11 @@ class MediaDialog(CardDialog):
         self.body.addWidget(where)
         self.file_section = where  # (a sound file's one settings window, SoundPop, takes its sections)
         self.playlist_box = None
+        self.playlist_most = 3  # rows shown before it scrolls
         if self.only == "sound" or (self.only is None and is_sound_file(str(s.get("path", "") or ""))):
             self._add_playlist(s)
         self.on_media = on_media
+        self.on_info = None  # a sound's settings window shows where it's got itself (sound_pop.py)
         self.now = None
         self.now_section = None
         if on_media is not None and (self.only == "sound" or (self.only is None
@@ -424,6 +426,12 @@ class MediaDialog(CardDialog):
         # closes they're gone, and the timer kept asking twice a second ("QPushButton already deleted")
         now.destroyed.connect(self._media_timer.stop)
 
+    def follow_in(self, card: QWidget) -> None:
+        """The buttons live in `card` now: where it's got is asked for while that shows, and never after it's gone."""
+        self.now_section.setParent(self)
+        self.now_section = card
+        card.destroyed.connect(self._media_timer.stop)
+
     def _media_tick(self) -> None:
         from shiboken6 import isValid
 
@@ -444,6 +452,8 @@ class MediaDialog(CardDialog):
         """The buttons and words for what info() said: None, not loaded (not saved yet, or no file)."""
         from shiboken6 import isValid
 
+        if self.on_info is not None:
+            self.on_info(info)
         if self.now is None or not isValid(self.now):
             return
         from sprigcast.app import icons
@@ -646,14 +656,14 @@ class MediaDialog(CardDialog):
         self._fit_playlist()
 
     def _fit_playlist(self, *_args) -> None:
-        """The list as tall as its files (up to 3 rows, then it scrolls), Shuffle only with two or more."""
+        """The list as tall as its files (up to playlist_most rows, then it scrolls), Shuffle only with two or more."""
         from pathlib import Path
 
         from PySide6.QtWidgets import QAbstractItemView
 
         count = self.playlist_list.count()
         row = self.playlist_list.sizeHintForRow(0) if count else 28
-        self.playlist_list.setFixedHeight(min(3, max(1, count)) * max(row, 24) + 12)
+        self.playlist_list.setFixedHeight(min(self.playlist_most, max(1, count)) * max(row, 24) + 12)
         self.playlist_list.setVisible(count > 0)
         several = count >= 2
         self.shuffle_row.setVisible(several)

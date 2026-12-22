@@ -105,6 +105,7 @@ def test_an_app_sound_keeps_change(app):
 def test_low_delay_for_mics_and_instruments_only_while_heard(app):
     """Creator list M3 (Oak's PR 1546): Low Delay (Instruments) beside Monitor, saved as "monitor_low_delay"."""
     pop, changes = _pop(Sound(id="gtr", name="Guitar", group="Voice", device="default", low_delay=False))
+    pop.more.click()
     try:
         assert pop.low_delay_row.isVisible() and not pop.low_delay.isEnabled()  # Monitor Off: nothing to hear
         pop.tune.hear[True].click()
@@ -114,6 +115,7 @@ def test_low_delay_for_mics_and_instruments_only_while_heard(app):
     finally:
         pop.deleteLater()
     pop, _changes = _pop(Sound(id="m", name="Music"))  # not a mic: not offered
+    pop.more.click()
     try:
         assert not pop.low_delay_row.isVisible()
     finally:
@@ -146,10 +148,82 @@ def test_a_sound_is_sent_to_a_leaf_record_from_its_goes_to():
     pop = SoundPop(Sound(id="mic", name="Mic", leaf_files=(("card", "Cam Link", False), ("web", "Webcam", True))),
                    lambda sid, changes: sent.append((sid, changes)), lambda *a: None)
     try:
-        assert pop.leaf_row.isVisibleTo(pop) and pop.leaf_buttons["web"].isChecked()
+        assert not pop.leaf_row.isHidden() and pop.leaf_buttons["web"].isChecked()
         pop.leaf_buttons["card"].click()
         assert sent[-1] == ("mic", {"leaf_records": ["card", "web"]})
         pop.show_sound(Sound(id="mic", name="Mic"))
-        assert not pop.leaf_row.isVisibleTo(pop)
+        assert pop.leaf_row.isHidden()
     finally:
         pop.deleteLater()
+
+
+def test_the_main_settings_come_first_and_more_holds_the_rest(app):
+    """0.7: Source, Volume, Monitor, Filters and Plays In on the first page; everything else one click away."""
+    pop, _changes = _pop(Sound(id="mic", name="Mic", group="Voice", low_delay=False, filters=["Noise Gate", "EQ"]))
+    try:
+        for first in (pop.tune.volume, pop.tune.hear_pick, pop.filters_holder, pop.mute):
+            assert first.isVisible()
+        for rest in (pop.tune.balance, pop.mono, pop.tune.delay, pop.tune.goes["stream"], pop.tune.group, pop.low_delay):
+            assert not rest.isVisible()
+        assert "Low Delay" in pop.more.holds and pop.type_chip.text() == "Voice"
+        size = pop.size()
+        pop.more.click()
+        for rest in (pop.tune.balance, pop.mono, pop.tune.delay, pop.tune.goes["stream"], pop.tune.group, pop.low_delay):
+            assert rest.isVisible()
+        assert pop.size() == size  # turning the page never moves the window
+        pop.back.click()
+        assert pop.tune.volume.isVisible()
+    finally:
+        pop.close()
+
+
+def test_hear_it_shows_the_sound_before_and_after_its_filters(app):
+    import numpy as np
+
+    from sprigcast.audio import peek
+
+    pop, _changes = _pop(Sound(id="mic", name="Mic", group="Voice", filters=["Noise Gate"]))
+    peek.hand(peek.WATCHERS["mic"], np.full((1024, 2), 0.5, np.float32))  # -6 dB comes in
+    pop.show_levels({"mic": (-20.0, -30.0)})
+    assert pop.before.isVisible() and pop.before.level > pop.after.level > 0
+    assert pop.loud.text() == "-30 dB"
+    pop.show_filtered(False)
+    assert "mic" not in peek.WATCHERS  # no filters: nothing to listen to
+    assert not pop.before.isVisible() and pop.after_name.text() == "Level"  # no filters: one meter says it all
+    pop.show_filtered(True)
+    assert "mic" in peek.WATCHERS
+    pop.reject()
+    assert "mic" not in peek.WATCHERS  # nothing listens once it's closed
+    pop.deleteLater()
+
+
+def test_remove_is_there_but_says_where_a_placed_sound_is(app):
+    gone = []
+    pop = sound_pop.SoundPop(Sound(id="mic", name="Mic"), lambda *a: None, lambda sid: None, on_remove=gone.append)
+    pop.remove.click()
+    assert gone == ["mic"]
+    pop = sound_pop.SoundPop(Sound(id="mic", name="Mic"), lambda *a: None, lambda sid: None, on_remove=gone.append,
+                             kept_by="Gameplay")
+    assert not pop.remove.isEnabled() and "Gameplay" in pop.remove.toolTip()
+    pop.close()
+
+
+def test_a_sound_files_picture_is_read_short_or_long(tmp_path):
+    import math
+    import struct
+    import wave
+
+    from sprigcast.app import waveform
+
+    for seconds in (2, 40):
+        path = str(tmp_path / f"{seconds}.wav")
+        with wave.open(path, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            half = 4000 * seconds  # quiet, then loud
+            out.writeframes(b"".join(struct.pack("<h", int((3000 if i < half else 30000) * math.sin(i * 0.4)))
+                                     for i in range(half * 2)))
+        parts = waveform.loud_parts(path, bars=10)
+        assert len(parts) == 10 and max(parts[:4]) < 0.2 and min(parts[6:]) > 0.9
+    assert waveform.loud_parts(str(tmp_path / "missing.wav")) == []

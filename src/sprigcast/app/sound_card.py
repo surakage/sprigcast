@@ -1116,6 +1116,7 @@ class TunePage(QWidget):
         _filters, box = self._section(col, tt("Filters"))
         # One filter per row, in the order they run, so five to eight of them still read at a glance.
         self.filters = _muted_label("None yet")
+        self.filter_chips = False
         self.filter_rows = QVBoxLayout()
         self.filter_rows.setSpacing(4)
         edit_row = self._with_button(self.filters, tr("Edit"), "Noise gate, compressor, EQ...",
@@ -1219,6 +1220,14 @@ class TunePage(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         self.filters.setVisible(not names)
+        if self.filter_chips:  # the pop-up's row: a chip each, wrapping
+            for name in names:
+                chip = QLabel(tr(name))
+                chip.setToolTip(tr("Filters run in this order"))
+                chip.setStyleSheet(f"background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; border: 1px solid"
+                                   f" {theme.FIELD_EDGE}; border-radius: 10px; padding: 4px 10px; font-weight: 700;")
+                self.filter_rows.addWidget(chip)
+            return
         for i, name in enumerate(names, 1):
             row = QLabel(tr("{i}   {name}", i=i, name=name))
             row.setToolTip(tr("Filters run top to bottom"))

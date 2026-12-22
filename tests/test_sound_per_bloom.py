@@ -190,7 +190,7 @@ def test_build_sound_note_says_where_it_plays(window):
     w._set_sound_blooms("mic", ["gaming", "chat"])
     assert w._sound_plays_in("mic") == "Gaming and Just Chatting"  # (the settings pop-up's Plays in)
     w._set_sound_blooms("mic", [])
-    assert w._sound_plays_in("mic") == "Every bloom"
+    assert w._sound_plays_in("mic") == "Every Bloom"
 
 
 def test_a_sound_placed_in_other_blooms_waits_off_air():
