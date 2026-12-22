@@ -599,7 +599,7 @@ class AIWindow(CardDialog):
         elif why := _ai().LAST.get("why"):
             words = tr("Last question got no answer: {why}", why=tr(why))
         else:
-            words, warn = tr("On. Try it in chat: @{name} hello", name=names[0]), False
+            words, warn = tr("On. Viewers ask with @{name}. Your own account and bots get no answer.", name=names[0]), False
         self.state_words.setText(words)
         self.state_words.setStyleSheet(NOTE_CSS + f"color: {theme.WARN if warn else theme.TEXT};")
 

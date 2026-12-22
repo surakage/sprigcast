@@ -351,16 +351,25 @@ def bot(runner, monkeypatch):
     return sent
 
 
-def test_your_own_lines_are_answered_but_never_the_bots_own_answers(bot):
-    """User 2026-12-22: tried from their own chat, no answer came."""
-    _Runner.answer = "@sprout says hello"  # the worst case: the answer itself names the bot
-    mine = ChatMessage(platform="twitch", user="Me", text="@sprout hi", ignored="own")
-    chat_bot.heard(mine, now=100.0, taken={})
-    assert bot == [("@Me @sprout says hello", ("twitch",))]
-    back = ChatMessage(platform="twitch", user="Me", text=bot[0][0], ignored="own")
-    chat_bot.heard(back, now=200.0, taken={})  # sent as you, so chat shows it back
-    chat_ai.hear(back)
-    assert len(bot) == 1 and not chat_ai.RECENT
+def test_bots_and_your_own_account_get_no_answer(bot, monkeypatch):
+    """User 2026-12-22: "should still ignore bot accounts and the streamer own account that are logged in"."""
+    monkeypatch.setattr(chat_bot, "bot_names", lambda: {"sprout"})
+    _Runner.answer = "Hello!"
+
+    def line(user, now, **kw):
+        chat_bot.heard(ChatMessage(platform="twitch", user=user, text="@sprout hi", **kw), now=now, taken={})
+
+    line("Me", 100.0)  # your account, even with My Own Account off in the Ignore List
+    line("Me2", 200.0, badges=("broadcaster",))
+    line("Me", 300.0, ignored="own")
+    line("Sprout", 400.0)
+    line("Nightbot", 500.0, ignored="bot")
+    assert bot == []
+    line("Fern", 600.0)
+    assert bot == [("@Fern Hello!", ("twitch",))]
+    chat_ai.hear(ChatMessage(platform="twitch", user="Me", text=bot[0][0]))  # an answer sent as you comes back
+    chat_ai.hear(ChatMessage(platform="twitch", user="Me", text="hi all", ignored="own"))
+    assert not chat_ai.RECENT
 
 
 def test_a_summary_by_itself_and_only_posted_when_asked(bot, monkeypatch):

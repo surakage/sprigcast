@@ -585,7 +585,7 @@ def went(why: str = "") -> None:
 
 
 # What the bot said lately. With no bot account its lines go out as your own account, and chat shows them back:
-# those must not be answered, summed up or learned from as if you had typed them.
+# those must not be summed up or learned from as if you had typed them (with My Own Account off in the Ignore List).
 _SAID: collections.deque = collections.deque(maxlen=20)
 
 
@@ -610,7 +610,7 @@ _UNLEARNED = [0]  # lines heard since the model last learned from chat
 
 def hear(message, at: float | None = None) -> None:
     """A chat line (the Chat Bot's once-a-second look, only while AI replies are on). Never written anywhere."""
-    if getattr(message, "notice", False) or getattr(message, "ignored", "") not in ("", "own"):
+    if getattr(message, "notice", False) or getattr(message, "ignored", ""):
         return
     if is_echo(getattr(message, "text", "")):
         return

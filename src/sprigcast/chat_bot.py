@@ -1929,14 +1929,14 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
     setting = chat_ai.load()  # its own section, Tools > AI
     if not setting["enabled"] or not chat_ai.allowed(setting) or message.platform not in setting["places"]:
         return ""
-    if getattr(message, "ignored", "") not in ("", "own") or not _rank_ok(setting.get("who", "everyone"),
-                                                                          message.badges):
+    if getattr(message, "ignored", "") or not _rank_ok(setting.get("who", "everyone"), message.badges):
         return ""
+    # Never your bot accounts or your own signed-in account (user 2026-12-22: "should still ignore bot accounts and
+    # the streamer own account"), whatever the Ignore List says.
     user = str(getattr(message, "user", "")).lower()
     bots = bot_names()
-    # Your own lines are answered too (user 2026-12-22: tried it from their own chat and nothing came). With no bot
-    # account the answers go out as you, so those coming back from chat are left alone.
-    if user in bots or chat_ai.is_echo(text):
+    if user in bots | {(_channel(message.platform) or "").lower()} or set(message.badges or ()) & {"broadcaster",
+                                                                                                    "owner"}:
         return ""
     names = set(setting.get("names") or ()) | bots
     if not names or not chat_ai.addressed(text, names):

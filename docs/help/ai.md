@@ -28,7 +28,7 @@ SprigCast checks when it opens. If this computer can't run a model next to your 
 
 - Only lines that talk to the bot: its name with an @ anywhere in the line, or its name as the first word ("sproutbot, are you real?"). Your bot account's name always counts, and you can add other names.
 - One reply at a time. Each viewer gets at most one AI reply per cooldown (30 seconds unless you change it). If the bot is still thinking, new questions are skipped instead of piling up.
-- Never for bots or accounts on your Ignore List. Your own lines count, so you can try it from your own chat.
+- Never for bots, accounts on your Ignore List or your own account. To try it in chat, ask from another account, or use **Test**.
 - Replies are one short line, with links removed. They never start with "!" or "/", so the bot can't run a command or a mod action by accident.
 - A reply that takes longer than the time limit (12 seconds unless you change it) is dropped quietly.
 - The first question after the model has been idle for a few minutes loads it into memory first, which can take up to 2 minutes on a slower computer. That load doesn't count against the time limit. With Ollama, SprigCast asks it to keep the model loaded for 30 minutes after that.
