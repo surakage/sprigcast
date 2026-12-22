@@ -28,7 +28,9 @@ class FakeSocket with StreamChannelMixin<dynamic> implements WebSocketChannel {
   final _out = StreamController<dynamic>();
   int? _closeCode;
 
-  void push(Map<String, dynamic> message) => _in.add(jsonEncode(message));
+  void push(Map<String, dynamic> message) {
+    if (!_in.isClosed) _in.add(jsonEncode(message));
+  }
 
   void hangUp(int code) {
     _closeCode = code;
@@ -68,6 +70,7 @@ class FakeSprigCast {
   final List<Map<String, dynamic>> got = [];
   final Map<String, Map<String, dynamic>> answers = {};
   final Map<String, Map<String, dynamic>> errors = {};
+  bool quiet = false; // asks get no answer (a dead link that still looks open)
   String goodCode = '123456';
   FakeSocket? last;
 
@@ -88,6 +91,7 @@ class FakeSprigCast {
         'welcome': {'api': 1, 'events': message['events']},
       });
     } else if (message['do'] != null) {
+      if (quiet) return;
       final action = message['do'] as String;
       final error = errors[action];
       socket.push(

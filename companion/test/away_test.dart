@@ -264,6 +264,32 @@ void main() {
         expect(find.byKey(const Key('awaySwitch')), findsNothing);
         expect(tester.takeException(), isNull);
         await shoot('away-send');
+        away.client.close();
+
+        // on the PC's own Wi-Fi with SprigCast closed: sending from anywhere can't work either, so say what does
+        final shut = CompanionModel(
+          SprigCastClient(
+            host: 'pc',
+            port: 4455,
+            key: 'k',
+            events: CompanionModel.wanted,
+            socket: (_) => pc_fake.FakeSocket(pc)..hangUp(1006),
+          )..nearPc = (_) async => true,
+        );
+        await tester.pumpWidget(app(shut));
+        await tester.runAsync(() async => shut.client.start());
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.byKey(const Key('awayOpenPc')), findsOneWidget);
+        expect(find.byKey(const Key('awaySend')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await shoot('away-pc-closed');
+        await tester.tap(find.byKey(const Key('awayNotHome')));
+        await tester.pump();
+        expect(find.byKey(const Key('awaySend')), findsOneWidget); // another place can use the same addresses
+        shut.client.close();
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 10));
