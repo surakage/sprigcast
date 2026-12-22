@@ -165,7 +165,7 @@ def test_the_main_settings_come_first_and_more_holds_the_rest(app):
             assert first.isVisible()
         for rest in (pop.tune.balance, pop.mono, pop.tune.delay, pop.tune.goes["stream"], pop.tune.group, pop.low_delay):
             assert not rest.isVisible()
-        assert "Low Delay" in pop.more.holds and pop.type_chip.text() == "Voice"
+        assert "Low Delay" in pop.more.holds and pop.type_chip.text().endswith("Voice")
         size = pop.size()
         pop.more.click()
         for rest in (pop.tune.balance, pop.mono, pop.tune.delay, pop.tune.goes["stream"], pop.tune.group, pop.low_delay):

@@ -1,7 +1,7 @@
 """A sound's settings as a pop-up (0.7 layout, approved 2026-12-22): what you use most on the first page, the rest
 one click away under More.
 
-First page: Hear It (how loud it comes in and goes out) or, for a sound file, Preview (its picture, Play); beside it
+First page: the sound's icon, name, pencil and type, Mute and ×; then Hear It (how loud it comes in and goes out) or, for a sound file, Preview (its picture, Play); beside it
 Source or File, Volume, Monitor, Filters and Plays In (a file: Loop and Start Over When Shown). More holds Balance,
 Mono, Delay, Music Mode, Low Delay, Goes To, Leaf Record, Type and ducking, and a file's playlist and playback.
 The widgets are TunePage's own, so every change still applies at once, through its on_change.
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import card, icons, theme
-from sprigcast.app.card import CANCEL_PILL, PILL_SHAPE, PRIMARY_PILL, CardDialog
+from sprigcast.app.card import PILL_SHAPE, CardDialog
 from sprigcast.app.live_stage import Elided, Switch, ThinMeter
 from sprigcast.app.sound_card import GROUP_COLOURS, Sound, TunePage
 from sprigcast.core.lang import tr, tt
@@ -327,6 +327,9 @@ class SoundPop(CardDialog):
         """The name, its kind's tile, its type's chip and the rename pencil."""
         head = QHBoxLayout()
         head.setSpacing(10)
+        self.kind = QLabel()
+        self.kind.setStyleSheet("background: transparent;")
+        head.addWidget(self.kind)
         title = self.title = self.tune.title
         title.setWordWrap(False)
         font = title.font()
@@ -335,31 +338,27 @@ class SoundPop(CardDialog):
         title.setFont(font)
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
         head.addWidget(title)
-        kind = QLabel()
-        kind.setPixmap(icons.tile_icon(*self._tile(), 26).pixmap(26, 26))
-        kind.setStyleSheet("background: transparent;")
-        head.addWidget(kind)
+        if on_rename is not None:
+            pencil = _disc("pencil", "Rename")
+            pencil.setAutoDefault(False)
+            pencil.clicked.connect(lambda: on_rename(sound.id))
+            head.addWidget(pencil)
         self.type_chip = QLabel()
         self.type_chip.setFixedHeight(26)
         head.addWidget(self.type_chip)
-        if on_rename is not None:
-            pencil = QPushButton()
-            pencil.setToolTip(tt("Rename"))
-            theme.edit_icon(pencil)
-            pencil.setAccessibleName(tt("Rename"))
-            pencil.setAutoDefault(False)
-            pencil.setCursor(Qt.CursorShape.PointingHandCursor)
-            pencil.clicked.connect(lambda: on_rename(sound.id))
-            head.addWidget(pencil)
         head.addStretch(1)
+        head.addWidget(self._pearl())
+        close = _disc("close", "Close")
+        theme.make_cross(close, 30, red=True)
+        close.setAutoDefault(False)
+        close.clicked.connect(self.accept)
+        head.addWidget(close)
         self.body.addLayout(head)
 
-    def _tile(self) -> tuple[str, str]:
-        if self.file_parts is not None:
-            return "note", "orange"
-        if self.sound.device is not None:
-            return ("mic", "green") if self.sound.can_monitor else ("speaker", "blue")
-        return ("appsound", "violet") if self.sound.apps else ("speaker", "blue")
+    def _show_kind(self, group: str) -> None:
+        """A mic or a speaker in its type's color, as on its strip."""
+        colour = theme.ink_on(GROUP_COLOURS.get(group, theme.MUTED), theme.PANEL, theme.INK_DOT)
+        self.kind.setPixmap(icons.icon("mic" if group == "Voice" else "speaker", colour, 22).pixmap(22, 22))
 
     def _main_page(self, sound, on_filters, on_apps, on_blooms, plays_in, devices, on_device) -> None:
         page = QWidget()
@@ -385,9 +384,9 @@ class SoundPop(CardDialog):
         # Volume (user 2026-12-05 "cant type in the volume box or left and right"): type a number, Enter (or click
         # away) moves the slider; the slider writes back into its box
         self.values: dict[str, QLineEdit] = {}
-        rows.addWidget(Row("Volume", *([self.mute] if file else []), tune.volume,
+        rows.addWidget(Row("Volume", tune.volume,
                            self._value("volume", tune.volume, tune.volume_label, ("−60 dB", "+12 dB"), VOLUME_RANGE),
-                           stretch_at=1 if file else 0))
+                           stretch_at=0))
         if file:
             rows.addWidget(_as_row(self.file_parts.row_boxes["loop"]))  # (its name says Loop the List by itself)
             self.start_over = Switch()
@@ -471,7 +470,6 @@ class SoundPop(CardDialog):
         self.after.setToolTip(tr("With its filters and volume, as it goes out"))
         box.addStretch(1)
         foot = QHBoxLayout()
-        foot.addWidget(self._pearl())
         foot.addStretch(1)
         self.loud = QLabel()
         self.loud.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
@@ -485,7 +483,6 @@ class SoundPop(CardDialog):
         from sprigcast.app.waveform import Waveform
 
         parts = self.file_parts
-        self._pearl()
         self.before = self.after = None
         frame, box = card.section("Preview", spacing=10)
         self.wave = Waveform(FILE_COLOUR, self._seek)
@@ -500,26 +497,11 @@ class SoundPop(CardDialog):
         box.addLayout(words)
         keys = QHBoxLayout()
         keys.setSpacing(8)
-        self.play = QPushButton()
-        self.play.setStyleSheet(PRIMARY_PILL + theme.INFO_COLORS + card.SMALL_SHAPE)
-        self.play.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.play.setAutoDefault(False)
-        self.play.setIconSize(QSize(14, 14))
-        wide = 0
-        for text in ("Pause", "Play"):  # one width for both words
-            self.play.setText(tt(text))
-            self.play.setIcon(icons.icon(f"pack:{text.lower()}", "#081a33", 14))
-            self.play.ensurePolished()
-            wide = max(wide, self.play.sizeHint().width())
-        self.play.setFixedWidth(wide)
-        self._playing = False
-        self.play.clicked.connect(lambda: self._media("toggle"))
-        keys.addWidget(self.play)
-        keys.addStretch(1)
         self._length = 0.0
         if parts.now_section is not None:
-            for what in ("previous", "next", "restart", "stop"):
+            for what in ("previous", "toggle", "next", "restart", "stop"):
                 keys.addWidget(parts.media_buttons[what])
+            keys.addStretch(1)
             parts.on_info = self._show_info
             parts.follow_in(frame)  # its half-second look at where the file has got runs while this card shows
         box.addLayout(keys)
@@ -539,12 +521,6 @@ class SoundPop(CardDialog):
         from sprigcast.app.sound_strips import _clock
 
         info = info or {}
-        playing = info.get("state") == "playing" and not info.get("fading_out")
-        if playing != self._playing:
-            self._playing = playing
-            self.play.setText(tt("Pause" if playing else "Play"))
-            self.play.setIcon(icons.icon("pack:pause" if playing else "pack:play", "#081a33", 14))
-        self.play.setEnabled(bool(info))
         at, self._length = float(info.get("position") or 0.0), float(info.get("duration") or 0.0)
         self.clock.setText(f"{_clock(at)} / {_clock(self._length)}" if self._length else "")
         self.track.setText(str(info.get("track") or ""))
@@ -584,7 +560,7 @@ class SoundPop(CardDialog):
 
     def _change_pill(self, tip: str, clicked: Callable[[], None]) -> QPushButton:
         change = QPushButton(tt("Change"))
-        change.setStyleSheet(PRIMARY_PILL + theme.INFO_COLORS + card.SMALL_SHAPE)
+        change.setStyleSheet(theme.button_style(12, "4px 12px") + "QPushButton { font-weight: 700; }")
         change.setCursor(Qt.CursorShape.PointingHandCursor)
         change.setAutoDefault(False)
         change.setToolTip(tr(tip))
@@ -872,13 +848,8 @@ class SoundPop(CardDialog):
             self.remove.clicked.connect(take_away)
             foot.addWidget(self.remove)
         foot.addStretch(1)
-        done = QPushButton(tt("Done"))
-        done.setStyleSheet(CANCEL_PILL)
-        done.setCursor(Qt.CursorShape.PointingHandCursor)
-        done.setDefault(True)
-        done.clicked.connect(self.accept)
-        foot.addWidget(done)
-        self.body.addLayout(foot)
+        if self.remove is not None:
+            self.body.addLayout(foot)
 
     # How loud it is ---------------------------------------------------------------------------------------------
 
@@ -1092,15 +1063,14 @@ class SoundPop(CardDialog):
         self._hear(on)
 
     def _show_type(self, group: str) -> None:
-        """The type's chip beside the name, in the type's own colour."""
+        """The type beside the name (its colored dot and its word, as on the Type pick), and its color on the icon."""
         colour = GROUP_COLOURS.get(group, theme.MUTED)
-        shade = QColor(colour)
-        bright = 0.3 * shade.redF() + 0.59 * shade.greenF() + 0.11 * shade.blueF()
-        ink = "#101b17" if bright > 0.45 else "#ffffff"
-        self.type_chip.setText(tr(group))
-        self.type_chip.setStyleSheet(f"QLabel {{ background: {theme.raised(colour)}; color: {ink};"
-                                     f" border: 1px solid {theme.rim(colour)}; border-radius: 10px; padding: 0px 11px;"
-                                     " font-size: 13px; font-weight: 800; }")
+        self.type_chip.setText(f'<span style="color: {theme.ink_on(colour, theme.RAISED, theme.INK_DOT)}">●</span>'
+                               f"&nbsp; {tr(group)}")
+        self.type_chip.setStyleSheet(f"QLabel {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT};"
+                                     f" border: 1px solid {theme.SECTION_EDGE}; border-radius: 13px;"
+                                     " padding: 0px 12px; font-weight: 700; }")
+        self._show_kind(group)
 
     def _show_leaf_files(self, sound) -> None:
         while self.leaf_pills.count():
