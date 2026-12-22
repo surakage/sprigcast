@@ -203,6 +203,13 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         longest = max((len(w) for w in words), default=0)
         widget.setMinimumContentsLength(min(26, max(widget.minimumContentsLength(), longest)))
     row = settings_parts.SetRow(dialog._name(key), widget)  # the plugin's own name for it (labels), Title Case
+    _logo(row, key)
+    hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
+    if hint and isinstance(row.layout(), QVBoxLayout):  # (Petal) a short grey line under a box that needs one
+        words = QLabel(tt(hint))
+        words.setWordWrap(True)
+        words.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
+        row.layout().addWidget(words)
     dialog.rows[key] = row
     return row
 
@@ -303,6 +310,8 @@ def fit_preview(dialog) -> None:
         rgba = None
     room = screen_room(dialog.parentWidget() or dialog)
     tallest = PREVIEW_TALLEST[1 if room is not None and room.height() >= 1000 else 0]
+    # (Petal) never taller than the steps beside it: the buttons stay just under the last card
+    tallest = max(160, min(tallest, dialog.step_page.sizeHint().height() - 90))
     if rgba is not None and rgba.shape[1]:
         h, w = rgba.shape[:2]
         view.setFixedHeight(max(160, min(tallest, round(inner * h / w))))
@@ -373,3 +382,20 @@ def _open_sign_in(dialog) -> None:
     dialog.reject()
     if opener is not None:
         QTimer.singleShot(0, lambda: opener("Stream"))
+
+
+def _logo(row, key: str) -> None:
+    """(Petal) a place's on/off (Twitch, YouTube, Kick) starts with that place's small logo tile."""
+    from sprigcast.app.settings_dialog import _platform_of
+
+    place = _platform_of(key)
+    if not place or not isinstance(row.layout(), QHBoxLayout):
+        return
+    from sprigcast.app import platform_logos
+
+    if not platform_logos.has_logo(place):
+        return
+    logo = QLabel()
+    logo.setPixmap(platform_logos.tile(place, 20))
+    logo.setStyleSheet("background: transparent;")
+    row.layout().insertWidget(0, logo, 0, Qt.AlignmentFlag.AlignVCenter)

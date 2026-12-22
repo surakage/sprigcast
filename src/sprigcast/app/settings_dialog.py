@@ -505,6 +505,14 @@ class TimeBoxes(QWidget):
             box.setValue(part)
 
 
+class _TidyNumber(QDoubleSpinBox):
+    """(Petal 2026-12-22) a decimal box shows only the decimals it needs: 3, 2.5, 0.25 (never 3.00)."""
+
+    def textFromValue(self, value: float) -> str:  # noqa: N802
+        text = f"{value:.{self.decimals()}f}"
+        return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
     """A number box as wide as its widest likely value, the number in the middle (user 2026-12-03)."""
     from PySide6.QtGui import QFont, QFontMetrics
@@ -2390,7 +2398,7 @@ class SettingsDialog(CardDialog):
             self.fields[key] = box
             return box
         if isinstance(default, float):
-            box = QDoubleSpinBox()
+            box = _TidyNumber()
             box.setRange(-100000.0, 100000.0)
             box.setDecimals(2)
             box.setValue(float(value))

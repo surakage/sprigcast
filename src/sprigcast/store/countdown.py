@@ -346,7 +346,7 @@ def live_now(now: float | None = None) -> bool:
 @register(KIND)
 class CountdownSource(Source):
     label = "Countdown"
-    defaults = {"seconds": 300.0, "label": "", "done_text": "Starting now",
+    defaults = {"seconds": 300.0, "label": "", "done_text": "Starting Now",
                 "restart_on_show": True, "live_only": True, "vine": True, "hide_when_stopped": False,
                 "at_zero_bloom": "", "at_zero_wait": 0, "at_zero_live_only": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
@@ -360,7 +360,8 @@ class CountdownSource(Source):
     )
     labels = {"seconds": "Time", "live_only": "Only Counts While Live", "label": "Words Above the Time",
               "done_text": "Words at Zero", "at_zero_bloom": "Then Go To"}
-    placeholders = {"label": "Starting In (or leave empty)", "at_zero_bloom": "Stay on This Bloom"}
+    placeholders = {"label": "Starting In", "at_zero_bloom": "Stay on This Bloom"}
+    hints = {"label": "Leave Empty to Show Only the Time"}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
     steps = (("How Long", ("seconds", "live_only", "restart_on_show", "hide_when_stopped")),
              ("What It Says", ("label", "done_text")),
