@@ -58,11 +58,23 @@ def test_long_names_end_in_dots_and_never_run_out_of_the_bar():
     bar.resize(320, 34)
     bar.show()
     long = "Just Chatting Camera & Overlay Sprig For Fridays"
-    bar.show_path([Crumb("bloom", "Gameplay", "b"), Crumb("sprig", long, "p"), Crumb("leaf", "Camera", "c", on=True)])
+    bar.show_path([Crumb("bloom", "Gameplay", "b", ("bloom", "green")), Crumb("sprig", long, "p", ("layers", "amber")), Crumb("leaf", "Camera", "c", on=True)])
     app.processEvents()
-    assert bar.buttons[0].text() == "Gameplay" and bar.buttons[2].text() == "Camera"
-    assert bar.buttons[1].text().endswith("…") and bar.buttons[1].toolTip() == long
+    # no room: the levels above are their tiles, the whole name in the tooltip; where you are keeps its words
+    assert [b.text() for b in bar.buttons] == ["", "", "Camera"]
+    assert bar.buttons[1].toolTip() == long and not bar.buttons[1].icon().isNull()
     assert bar.buttons[2].geometry().right() <= bar.width()
+    bar.show_path([Crumb("bloom", "Gameplay", "b", ("bloom", "green")), Crumb("sprig", long, "p", ("layers", "amber"), on=True),
+                   Crumb("next", "Pick a Leaf", "", ("plugleaf", "green"), tip="Pick one")])
+    app.processEvents()
+    assert [b.text() for b in bar.buttons][::2] == ["", ""] and bar.buttons[1].text().endswith("…")  # the longest it can be
+    assert not bar.buttons[2].icon().isNull() and bar.buttons[2].toolTip() == "Pick a Leaf: Pick one"
+    assert bar.buttons[2].geometry().right() <= bar.width()
+    bar.resize(900, 34)
+    app.processEvents()
+    assert [b.text() for b in bar.buttons][::2] == ["Gameplay", "Pick a Leaf"] and bar.buttons[2].icon().isNull()
+    bar.show_path([Crumb("bloom", "Gameplay", "b", ("bloom", "green")), Crumb("sprig", long, "p", ("layers", "amber")), Crumb("leaf", "Camera", "c", on=True)])
+    app.processEvents()
     bar.resize(900, 34)
     app.processEvents()
     assert bar.buttons[1].text() == long.replace("&", "&&")

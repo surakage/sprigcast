@@ -8,7 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QFontMetrics
+from PySide6.QtGui import QFontMetrics, QIcon
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from sprigcast.app import icons, theme
@@ -104,11 +104,12 @@ class PathBar(QWidget):
             button.setStyleSheet(_style(crumb.on, crumb.kind == "next", 8 if self.short else 10))
             if crumb.kind == "back":
                 button.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT))
-            elif crumb.tile is not None:
+            elif crumb.tile is not None and crumb.kind != "next":  # ("next" is words until there's no room for them)
                 button.setIcon(icons.tile_icon(*crumb.tile, size))
             button.setIconSize(QSize(size, size))
             button.setAccessibleName(crumb.name)
-            button.setToolTip(crumb.tip or crumb.name)
+            tip = crumb.tip if crumb.name in crumb.tip or not crumb.tip else f"{crumb.name}: {crumb.tip}"
+            button.setToolTip(tip or crumb.name)  # the whole name, whatever shows
             if crumb.on:
                 button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # you're here: nowhere to go
             else:
@@ -126,26 +127,35 @@ class PathBar(QWidget):
         self._fit()
 
     def _fit(self) -> None:
-        """Every name in full while there's room; else the longest ones end in "…" first (whole in their tooltips)."""
+        """Every name in full while there's room. When there isn't (user 2026-12-22 "utilize icons or something so it
+        adjusts to smaller screens"), a level is just its tile, its name in the tooltip: what's next first, then the
+        levels above from the outermost in, so where you are keeps its name the longest."""
         if not self.buttons or self.width() <= 0:
             return
         side = 2 * (8 if self.short else 10) + 4
-        wide = []
+        wide, small = [], []
         for button, crumb in zip(self.buttons, self.crumbs):
             button.ensurePolished()
-            icon = button.iconSize().width() + 6 if not button.icon().isNull() else 0
-            wide.append(QFontMetrics(button.font()).horizontalAdvance(crumb.name) + icon + side)
+            icon = button.iconSize().width()
+            words = QFontMetrics(button.font()).horizontalAdvance(crumb.name) + side
+            wide.append(words + (icon + 6 if crumb.kind == "back" or (crumb.tile is not None and crumb.kind != "next") else 0))
+            small.append(icon + side)
         arrows = sum(w.sizeHint().width() for w in self.findChildren(QLabel) if not w.isHidden())
         room = self.width() - arrows - self.row.spacing() * (self.row.count() - 1)
-        given, left, waiting = list(wide), room, sorted(range(len(wide)), key=lambda i: wide[i])
-        while waiting:  # the short names whole, what's left shared by the long ones
-            i = waiting.pop(0)
-            given[i] = max(LEAST, min(wide[i], left // (len(waiting) + 1)))
-            left -= given[i]
+        here = next((i for i, crumb in enumerate(self.crumbs) if crumb.on), len(wide) - 1)
+        given = list(wide)
+        for i in [i for i in range(len(wide) - 1, here, -1)] + list(range(here)):
+            if sum(given) <= room:
+                break
+            given[i] = small[i]
+        if sum(given) > room:  # only where you are is left with words: they end in "…"
+            given[here] = max(LEAST, given[here] - (sum(given) - room))
         for button, crumb, need, width in zip(self.buttons, self.crumbs, wide, given):
-            icon = button.iconSize().width() + 6 if not button.icon().isNull() else 0
-            words = crumb.name if width >= need else QFontMetrics(button.font()).elidedText(
-                crumb.name, Qt.TextElideMode.ElideRight, width - icon - side + 2)
+            words = crumb.name if width >= need else "" if not crumb.on else QFontMetrics(button.font()).elidedText(
+                crumb.name, Qt.TextElideMode.ElideRight, width - (need - QFontMetrics(button.font()).horizontalAdvance(crumb.name)) + 2)
+            if crumb.kind == "next" and crumb.tile is not None:
+                size = button.iconSize().width()
+                button.setIcon(QIcon() if words else icons.tile_icon(*crumb.tile, size))
             button.setText(words.replace("&", "&&"))
             button.setFixedWidth(width)
 
@@ -178,6 +188,6 @@ def crumbs_for(collection, scene, item, bloom, look=lambda source: source.kind) 
     last = out[-1]
     out[-1] = Crumb(last.kind, last.name, last.id, last.tile, True)
     if last.kind != "leaf":
-        out.append(Crumb("next", tt("Pick a Leaf"), opens, tip=tr("Open {name}", name=last.name) if opens else
+        out.append(Crumb("next", tt("Pick a Leaf"), opens, PLUGIN_TILE, tip=tr("Open {name}", name=last.name) if opens else
                          tr("Pick one in Leaves or on the canvas")))
     return out
