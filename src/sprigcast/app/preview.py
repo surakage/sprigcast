@@ -16,7 +16,7 @@ import sys
 import weakref
 from typing import ClassVar
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -245,6 +245,8 @@ class Preview(QWidget):
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
         self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
+        self.names: dict[str, str] = {}  # source id -> its name, for the picked leaf's label
+        self.size_words = ""  # Build: the canvas's size and frame rate, in a chip in its corner
         self.part_names: dict[str, str] = {}  # placement source id -> part name, for the hover hint  # the part alone, drawn bright over the dimmed show
         self._image: QImage | None = None
         self._image_data: bytes | None = None  # what _image draws from, kept alive while it does
@@ -512,6 +514,7 @@ class Preview(QWidget):
         self._paint_inner(p)
         self._paint_overflow(p, rect, band)
         self._paint_safe_zones(p)
+        self._paint_size_chip(p, rect)
         self._paint_selection(p)
         self._paint_quick_bar(p)
         self._paint_zoom_bar(p)
@@ -1165,6 +1168,8 @@ class Preview(QWidget):
         p.drawEllipse(pin, 2, 2)
         if (self._drag is not None and self._drag[0] in ("move", "scale", "crop")) or self._nudging():
             self._paint_readout(p, item, size, (top_left, top_right, bottom_left, bottom_right))
+        elif self._drag is None:
+            self._paint_name(p, item, size, (top_left, top_right, bottom_left, bottom_right))
 
     def _nudging(self) -> bool:
         import time as _time
@@ -1254,6 +1259,57 @@ class Preview(QWidget):
         else:
             self.quick_action.emit(self.canvas_id, key)
         self.update()
+
+    def _pill(self, p: QPainter, words: str, place) -> QRectF:
+        """Words in a small dark pill: place(width, height) -> its top left corner. Returns where it went."""
+        font = QFont(p.font())
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.Bold)
+        metrics = QFontMetricsF(font)
+        width, height = metrics.horizontalAdvance(words) + 18, 22.0
+        pill = QRectF(place(width, height), QSizeF(width, height))
+        p.save()
+        p.setFont(font)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.setBrush(QColor(12, 18, 15, 205))  # dark in both looks: it sits on the picture
+        p.drawRoundedRect(pill, 11, 11)
+        p.setPen(QColor("#eef4f0"))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, words)
+        p.restore()
+        return pill
+
+    def _paint_size_chip(self, p: QPainter, rect: QRectF) -> None:
+        """Build: the canvas's size in its corner, and how to leave a sprig that's open in place."""
+        self._size_chip = QRectF()
+        if not self.size_words or self.live_look or self.twin or not self.editable or self.show_title:
+            return
+        words = self.size_words + (f"  ·  {tr(self.subtitle)}" if self.inner is not None and self.subtitle else "")
+        self._size_chip = self._pill(p, words, lambda _w, _h: QPointF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8))
+
+    def _paint_name(self, p: QPainter, item, size, corners) -> None:
+        """The picked leaf's name and size over its corner; below or inside it when the quick bar is there."""
+        name = self.names.get(item.source, "")
+        if not name or self.live_look or self.twin:
+            return
+        w, h = item.drawn_size(size)
+        metrics = QFontMetricsF(p.font())
+        words = f"{metrics.elidedText(name, Qt.TextElideMode.ElideRight, 180)} · {round(w)}×{round(h)}"
+        xs, ys = [c.x() for c in corners], [c.y() for c in corners]
+        bar = self._quick_bar()
+        taken = [r for r in (bar[0] if bar else None, getattr(self, "_size_chip", None)) if r is not None and r.isValid()]
+        room = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+
+        def place(width: float, height: float) -> QPointF:
+            left = max(room.left(), min(min(xs), room.right() - width))
+            spots = (min(ys) - height - 9, max(ys) + 9, min(ys) + 10, max(ys) - height - 10)
+            for top in spots:
+                spot = QRectF(left, top, width, height)
+                if room.contains(spot) and not any(spot.intersects(r) for r in taken):
+                    return spot.topLeft()
+            return QPointF(left, max(room.top(), min(spots[2], room.bottom() - height)))
+
+        self._pill(p, words, place)
 
     def _paint_readout(self, p: QPainter, item, size, corners) -> None:
         """While dragging (user 2026-12-16: placement easy to use): a small pill under the box with where it is

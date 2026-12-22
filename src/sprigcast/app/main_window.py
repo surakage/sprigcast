@@ -2990,7 +2990,7 @@ class MainWindow(QMainWindow):
         self.prop_sections: list[QWidget] = []  # hidden while nothing is selected
         self.prop_section_toggles: dict[str, tuple[QPushButton, QWidget]] = {}
 
-        from sprigcast.app.inspector_fields import Card, NumberField, field_box, link_button
+        from sprigcast.app.inspector_fields import Card, NumberField, align_row, field_box, link_button
 
         from sprigcast.app.inspector_fields import InspectorTabs
 
@@ -3164,6 +3164,9 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
         place.addLayout(pair(width, self.keep_shape, height))
+        keys = {"left": "Ctrl+Alt+Left", "right": "Ctrl+Alt+Right", "top": "Ctrl+Alt+Up", "bottom": "Ctrl+Alt+Down"}
+        self.align_buttons = align_row(self._align_item, lambda side: tr(keys.get(side, "")))
+        place.addWidget(self.align_buttons)
         # (user 2026-12-08 "take it outside the container and just leave it with the dots") no box around it
         self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True, bare=True)
         self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
@@ -3567,7 +3570,7 @@ class MainWindow(QMainWindow):
             for preview in self.previews.values():
                 preview.live_look = False
                 preview.align = "center"
-                preview.show_title = preview.twin or self.in_place is not None
+                preview.show_title = preview.twin
         self.modes.setCurrentIndex(1 if self.mode == "live" else 0)
         if self.canvas_window is not None:  # Live borrows the canvases for its stage: the window waits for Build
             self.canvas_window.setVisible(self.mode == "build")
@@ -5864,13 +5867,17 @@ class MainWindow(QMainWindow):
         self._sync_engine_staged()
         in_place = self._in_place_state()
         part_names = {s.id: s.name for s in self.collection.sources if s.kind == PART_KIND}
+        names = {s.id: s.name for s in self.collection.sources}
         for canvas_id, preview in self.previews.items():
             preview.part_names = part_names
+            preview.names = names
+            canvas = self.collection.canvas(canvas_id)
+            preview.size_words = f"{canvas.width}×{canvas.height} · {canvas.fps:g}"
             scene = self._shown_scene(canvas_id)
             if in_place is not None and in_place[0] == canvas_id:
                 _show, placement, layout, size = in_place[1:]
                 preview.subtitle = tr("Esc to finish")  # the path bar over the canvas says which sprig
-                preview.show_title = True
+                preview.show_title = False  # the size chip says it, with Esc
                 preview.set_inner(placement, size)
                 preview.set_scene(layout, self._item_index() if layout.id == self.selected_scene_id else None)
                 continue
@@ -6265,7 +6272,7 @@ class MainWindow(QMainWindow):
         card = listed.parentWidget()
         if want and card is not None:
             rows_h = sum(listed.sizeHintForRow(i) for i in range(listed.count()) if not listed.item(i).isHidden())
-            rows_h += 2 * listed.frameWidth() + 4
+            rows_h += 2 * listed.spacing() * listed.count() + 2 * listed.frameWidth() + 4  # (the list's gaps too)
             words = (self.on_top_word, self.at_back_word)
             others = 0
             shown = 0

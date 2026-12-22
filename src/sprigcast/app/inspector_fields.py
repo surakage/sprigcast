@@ -133,7 +133,8 @@ def link_button(on: bool, on_toggle: Callable[[bool], None]) -> QPushButton:
     """The round chain between Width and Height: lit, they keep their shape together.
 
     (user 2026-12-08 "fix the icon so it pops like the rest of the app") a raised bubble disc like the app's other
-    round buttons: green with a white chain while they keep their shape, slate with a pale chain when free; the chain
+    round buttons: the silver pick with a dark chain while they keep their shape (Build mockup, user OK 2026-12-22),
+    slate with a pale chain when free; the chain
     drawn at its own size on whole pixels, never scaled down (it was blurry)."""
     from PySide6.QtCore import QSize
 
@@ -144,16 +145,49 @@ def link_button(on: bool, on_toggle: Callable[[bool], None]) -> QPushButton:
     button.setFixedSize(size, size)
     button.setIconSize(QSize(18, 18))
     button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setStyleSheet(theme.color_disc(size, "#56635d", checked=theme.ON_GREEN))
+    button.setStyleSheet(theme.color_disc(size, "#56635d", checked=theme.PICK_FILL))
 
     def paint(checked: bool) -> None:
-        button.setIcon(icons.icon("link", "#ffffff" if checked else "#e6ece8", 18))
-        button.setToolTip((tr("Keep shape") if checked else tr("Free shape")))
+        button.setIcon(icons.icon("link", theme.PICK_TEXT if checked else "#e6ece8", 18))
+        button.setToolTip((tt("Keep Its Shape") if checked else tt("Free Shape")))
 
     button.toggled.connect(paint)
     button.toggled.connect(on_toggle)
     paint(on)
     return button
+
+
+def align_row(on_side: Callable[[str], None], keys: Callable[[str], str] = lambda _side: "") -> QWidget:
+    """Six small buttons under the size: line the leaf up with a side or the middle of the canvas. keys(side) -> its
+    shortcut's words, shown in the tooltip."""
+    from PySide6.QtCore import QSize
+
+    from sprigcast.app.quick_bar import SIDES
+
+    names = {"left": "Align Left", "h_middle": "Align Middle", "right": "Align Right", "top": "Align Top",
+             "v_middle": "Align Center", "bottom": "Align Bottom"}
+    holder = QWidget()
+    holder.setStyleSheet("QWidget { background: transparent; }")
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+    holder.setFixedHeight(32)
+    holder.buttons = {}
+    for side, _word, icon_name in SIDES:
+        button = QPushButton()
+        button.setIcon(icons.icon("pack:" + icon_name, theme.TEXT, 18))
+        button.setIconSize(QSize(18, 18))
+        button.setFixedHeight(32)
+        button.setMinimumWidth(30)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setStyleSheet(theme.button_style(12, "0px", extra="min-height: 30px; max-height: 30px;"))
+        words, shortcut = tt(names[side]), keys(side)
+        button.setToolTip(f"{words} ({shortcut})" if shortcut else words)
+        button.setAccessibleName(words)
+        button.clicked.connect(lambda _on=False, s=side: on_side(s))
+        holder.buttons[side] = button
+        row.addWidget(button, 1)
+    return holder
 
 
 class Card(QFrame):
