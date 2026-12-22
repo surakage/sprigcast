@@ -281,6 +281,10 @@ def test_the_window_points_the_leaf_at_the_call_and_back(tmp_path, monkeypatch):
     col.sources.append(SourceConfig(id="phone-1", name="Phone Cam", kind="browser",
                                     settings={"phone": "abc123", "url": "", "away": True}))
     w = MainWindow(col, tmp_path / "scenes.json")
+    # an earlier test's window still has its own look 4 s after it was made; it has no such leaf, so in the middle
+    # of this test it switched the phone off (CI 2026-12-22, and about every other run on a slow computer)
+    sync = MainWindow._sync_phones_away
+    monkeypatch.setattr(MainWindow, "_sync_phones_away", lambda self: sync(self) if self is w else False)
     try:
         assert w._sync_phones_away()  # (run 4 s after start, with the phone page server)
         assert "away" not in w.collection.source("phone-1").settings  # left from before SprigCast closed
