@@ -349,10 +349,21 @@ def tidy(words: str, most: int, limit: int) -> str:
 
 # Asking the model -------------------------------------------------------------------------------------------
 
-_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # a local runner: never through a proxy
+# Made the first time a model is asked, not at start: each opener builds an HTTPS context, which reads the system's
+# certificates (35 ms of every start here before 0.7's AI was even opened; longer on a slow PC's cold disk).
+_DIRECT = None  # a local runner: never through a proxy
+_OUT = None  # a hosted service: the system's proxy settings apply
 
 
-_OUT = urllib.request.build_opener()  # a hosted service: the system's proxy settings apply
+def _opener(hosted: bool):
+    global _DIRECT, _OUT
+    if hosted:
+        if _OUT is None:
+            _OUT = urllib.request.build_opener()
+        return _OUT
+    if _DIRECT is None:
+        _DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return _DIRECT
 
 
 def _headers(provider: str) -> dict[str, str]:
@@ -371,7 +382,7 @@ def _headers(provider: str) -> dict[str, str]:
 
 
 def _open(request, timeout: float, provider: str = LOCAL) -> dict:
-    opener = _OUT if provider in PROVIDERS else _DIRECT
+    opener = _opener(provider in PROVIDERS)
     with opener.open(request, timeout=timeout) as reply:  # local() or _on_their_host() checked by the caller
         return json.loads(reply.read().decode("utf-8", "replace") or "{}")
 
