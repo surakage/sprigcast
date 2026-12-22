@@ -211,6 +211,21 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         words.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
         row.layout().addWidget(words)
     dialog.rows[key] = row
+    if key in (getattr(dialog, "notes", None) or {}):  # `notes`: a small line under the row, words from fn(values)
+        holder = QWidget()
+        stack = QVBoxLayout(holder)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(2)
+        stack.addWidget(row)
+        note = QLabel()
+        note.setWordWrap(True)
+        note.setContentsMargins(14, 0, 12, 0)
+        note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
+        note.setVisible(False)
+        stack.addWidget(note)
+        dialog.note_labels[key] = note
+        dialog.rows[key] = holder
+        return holder
     return row
 
 
