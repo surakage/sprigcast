@@ -91,12 +91,13 @@ class Playlists(QObject):
         if duration < 2 * seconds or float(source.position or 0.0) < duration - seconds:
             return False  # a track shorter than two crossfades just changes at its end
         order = self.orders.setdefault(config.id, playlist.Order())
-        nxt = order.step(config.settings, str(config.settings.get("path", "")), 1)
+        nxt, mix = order.peek(config.settings, str(config.settings.get("path", "")), 1)
         if nxt is None:
             return False
         tail = crossfade(nxt, seconds)
         if tail is None:
-            return False
+            return False  # (asked again in half a second: the round's mix is left as it was)
+        order.take(mix)
         mixer = getattr(getattr(self.window, "engine", None), "mixer", None)
         if mixer is None:
             tail.close()  # nothing to mix the old track in: it just stops (as a change of file would)

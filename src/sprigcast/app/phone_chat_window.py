@@ -151,11 +151,27 @@ class PhoneChatWindow(CardDialog):
         self.joined_card = self.joined_frame.parentWidget()
         self.joined_card.hide()
 
-        # Your Phones: the phones paired here, each with Remove
+        # Windows Firewall, a Public network or a VPN keeping phones out: said here too, with the fix
+        from sprigcast.app.phone_camera import phone_ports
+        from sprigcast.app.reach_note import ReachNote
+
+        self.reach = ReachNote(lambda: [*phone_ports(), *([self.server.port] if self.server is not None else [])])
+        self.body.addWidget(self.reach)
+
+        # Your Phones: the phones paired here, each with Remove and its Camera From Anywhere switch
         self.phones_frame = self.section("Your Phones")
         self.phones_box = QVBoxLayout()
         self.phones_box.setSpacing(8)
         self.phones_frame.addLayout(self.phones_box)
+        self.phones_card = self.phones_frame.parentWidget()
+        # With a phone linked already, the window opens on it: the code only comes when another is to be added
+        self.add_phone = QPushButton(tr("Add Another Phone"))
+        self.add_phone.setStyleSheet(PRIMARY_PILL + theme.SAVE_COLORS)
+        self.add_phone.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add_phone.setAutoDefault(False)
+        self.add_phone.clicked.connect(self._add_another)
+        self.add_phone.hide()
+        self.phones_frame.addWidget(self.add_phone, 0, Qt.AlignmentFlag.AlignLeft)
 
         tips = QLabel(tr("The phone's browser has chat only. For its camera or screen, + Add → Phone Camera or "
                          "Phone Screen (Wi-Fi)."))
@@ -171,9 +187,22 @@ class PhoneChatWindow(CardDialog):
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._tick)
         self._paired = 0
+        self._unfinished: set[str] = set()  # leaves switched on here with their phone away: it takes the key at home
+        self._look_timer = QTimer(self, interval=1000)  # who's connected, and each switch's state, as they change
+        self._look_timer.timeout.connect(self._look)
         self.finished.connect(self._closed)
         self._show_state()
         self._fill_phones()
+        if not self.on_card.isHidden():
+            self.reach.look()
+            if self.phones():
+                self.body.removeWidget(self.phones_card)
+                self.body.insertWidget(self.body.indexOf(self.off_card), self.phones_card)
+                self.pairing.cancel()  # no code to use while none shows
+                self._timer.stop()
+                self.on_card.hide()
+                self.add_phone.show()
+        self._look_timer.start()
 
     # -----------------------------------------------------------------------------------------------
 
@@ -200,7 +229,7 @@ class PhoneChatWindow(CardDialog):
             self.turn_on.show()
         elif host is None:
             self.off_note.setText(tr("Couldn't find this PC on a home network. Connect it to Wi-Fi or a cable, "
-                                     "then open Phone Chat again."))
+                                     "then open Phone Companion again."))
             self.turn_on.hide()
         self.off_card.setVisible(off or host is None)
         self.on_card.setVisible(not off and host is not None)
@@ -296,6 +325,91 @@ class PhoneChatWindow(CardDialog):
         pairing = self.pairing
         return [d for d in reversed(pairing.devices) if d.name in PHONE_NAMES] if pairing is not None else []
 
+    def _here(self) -> set[str]:
+        """The keys of the phones connected now."""
+        sessions = getattr(self.server, "sessions", None) or []
+        sessions = list(sessions.values()) if isinstance(sessions, dict) else list(sessions)
+        return {getattr(s, "key", "") for s in sessions}
+
+    def _camera_leaves(self) -> list:
+        """This garden's Phone Camera leaves (not Phone Screen: a screen is only sent at home)."""
+        from sprigcast.app.phone_camera import is_phone, phone_kind
+
+        sources = getattr(getattr(self.window_, "collection", None), "sources", None) or []
+        return [s for s in sources if is_phone(s) and phone_kind(s.settings) != "screen"]
+
+    def leaf_of(self, device):
+        """The Phone Camera leaf this phone sends to: the last one it used, or the only one there is. None: not
+        known yet."""
+        leaves = self._camera_leaves()
+        own = next((s for s in leaves if s.settings["phone"] == device.feeds), None)
+        apps = [d for d in self.phones() if PHONE_NAMES[d.name] == "Companion App"]
+        return own or (leaves[0] if len(leaves) == 1 and len(apps) == 1 else None)
+
+    @staticmethod
+    def _away_state(leaf) -> str:
+        from sprigcast.app import phone_away
+
+        return phone_away._away.state(leaf.settings["phone"])["state"] if phone_away._away is not None else "off"
+
+    def _signature(self) -> tuple:
+        """What the rows show: they're drawn again only when it changes."""
+        here = self._here()
+        rows = []
+        for device in self.phones():
+            leaf = self.leaf_of(device)
+            rows.append((device.id, device.key in here, leaf.name if leaf is not None else "",
+                         self._away_state(leaf) if leaf is not None else ""))
+        return tuple(rows)
+
+    def _look(self) -> None:
+        if self._signature() != self._shown:
+            self._fill_phones()
+            self.adjustSize()
+        phones = {d.key for d in self.phones()}
+        self.reach.refresh(bool(phones & self._here()))
+
+    def _away_row(self, box: QVBoxLayout, device, connected: bool) -> None:
+        """Camera From Anywhere for this phone (user 2026-12-22): the same switch as in the app's Camera tab."""
+        from sprigcast.app import phone_away
+        from sprigcast.app.live_stage import LabeledSwitch
+
+        leaf = self.leaf_of(device)
+        state = self._away_state(leaf) if leaf is not None else phone_away.OFF
+        switch = LabeledSwitch(tr("Camera From Anywhere"))
+        switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        switch.setChecked(state != phone_away.OFF)
+        switch.setEnabled(leaf is not None)
+        code = leaf.settings["phone"] if leaf is not None else ""
+        if state == phone_away.OFF or connected:
+            self._unfinished.discard(code)
+        if leaf is None:
+            words = tr("Pick a leaf in the app's Camera tab once, then switch this on.")
+        elif state == phone_away.OFF:
+            words = tr("Send this phone's camera to “{leaf}” over mobile data or any Wi-Fi.", leaf=leaf.name)
+        elif code in self._unfinished:
+            words = tr("Open the app on your home Wi-Fi once to finish.")
+        else:
+            words = f"{leaf.name}: {phone_away.state_words(state)}"
+        note = QLabel(words)
+        note.setWordWrap(True)
+        note.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        switch.setToolTip(words)
+        switch.toggled.connect(lambda on, c=code, here=connected: self._set_away(c, on, here))
+        box.addWidget(switch)
+        box.addWidget(note)
+
+    def _set_away(self, code: str, on: bool, connected: bool) -> None:
+        from sprigcast.app import phone_away
+
+        if on:
+            phone_away.away().turn_on(code)
+            if not connected:
+                self._unfinished.add(code)
+        else:
+            phone_away.away().turn_off(code)
+        QTimer.singleShot(0, self, self._look)  # (the switch was just clicked: not deleted under its own click)
+
     def _fill_phones(self) -> None:
         from sprigcast.app.connections_page import last_seen
 
@@ -303,10 +417,9 @@ class PhoneChatWindow(CardDialog):
             item = self.phones_box.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
-        sessions = getattr(self.server, "sessions", None) or []
-        sessions = list(sessions.values()) if isinstance(sessions, dict) else list(sessions)
-        here = {getattr(s, "key", "") for s in sessions}
+        here = self._here()
         phones = self.phones()
+        self._shown = self._signature()
         if not phones:
             none = QLabel(tr("None yet."))
             none.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
@@ -331,7 +444,12 @@ class PhoneChatWindow(CardDialog):
             holder = QWidget()
             holder.setStyleSheet("background: transparent;")
             row.setContentsMargins(0, 0, 0, 0)
-            holder.setLayout(row)
+            box = QVBoxLayout(holder)
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(6)
+            box.addLayout(row)
+            if PHONE_NAMES[device.name] == "Companion App" and self._camera_leaves():
+                self._away_row(box, device, device.key in here)
             self.phones_box.addWidget(holder)
 
     def _remove(self, device_id: str) -> None:
@@ -356,6 +474,7 @@ class PhoneChatWindow(CardDialog):
         self.adjustSize()
 
     def _add_another(self) -> None:
+        self.add_phone.hide()
         self.joined_card.hide()
         self.on_card.show()
         self._new_code()
@@ -363,6 +482,7 @@ class PhoneChatWindow(CardDialog):
 
     def _closed(self) -> None:
         self._timer.stop()
+        self._look_timer.stop()
         if self.pairing is not None:
             self.pairing.cancel()  # the code on screen stops working with the window
 
