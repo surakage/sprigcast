@@ -380,6 +380,8 @@ class SoundPop(CardDialog):
         halves.setSpacing(14)
         left = self._preview_card() if self.file_parts is not None else self._hear_card()
         halves.addWidget(left, 32)
+        if self.file_parts is None:
+            halves.setAlignment(left, Qt.AlignmentFlag.AlignTop)  # Hear It hugs its meters
         right = QVBoxLayout()
         right.setSpacing(12)
         card_, rows = card.section("", spacing=8)
@@ -489,22 +491,21 @@ class SoundPop(CardDialog):
     def _hear_card(self) -> QFrame:
         """Hear It: how loud the sound comes in, and how loud it goes out with its filters and volume."""
         frame, box = card.section("Hear it", spacing=10)
-        box.addStretch(1)
+        self.loud = QLabel()  # how loud, in a word: beside the first meter's name
+        self.loud.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
+        self._loud_rows = []
         self.before_name, self.after_name = card.field_label("Before filters"), card.field_label("After filters")
         self.before, self.after = ThinMeter(), ThinMeter()
         for name, meter in ((self.before_name, self.before), (self.after_name, self.after)):
             meter.banded = True
-            box.addWidget(name)
+            line = QHBoxLayout()
+            line.addWidget(name, 1)
+            self._loud_rows.append(line)
+            box.addLayout(line)
             box.addWidget(meter)
-            box.addSpacing(8)
+            if meter is self.before:
+                box.addSpacing(8)
         self.after.setToolTip(tr("With its filters and volume, as it goes out"))
-        box.addStretch(1)
-        foot = QHBoxLayout()
-        foot.addStretch(1)
-        self.loud = QLabel()
-        self.loud.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
-        foot.addWidget(self.loud)
-        box.addLayout(foot)
         self.wave = None
         return frame
 
@@ -1099,6 +1100,7 @@ class SoundPop(CardDialog):
             return
         self.before_name.setVisible(on)
         self.before.setVisible(on)
+        self._loud_rows[0 if on else 1].addWidget(self.loud)
         self.after_name.setText(tt("After filters") if on else tt("Level"))
         self._hear(on)
 
