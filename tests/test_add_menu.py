@@ -367,16 +367,17 @@ def test_camera_and_capture_card_each_list_their_own(tmp_path, monkeypatch):
 
 
 def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
-    """(user 2026-12-14) Tools → Guest Link: one card to make the link, let the guest in, add them and end it."""
+    """(user 2026-12-14) Tools → Phone & Guests → Guest Link: one card to make the link, let the guest in, add them and end it."""
     from sprigcast.app import co_stream_card, guest
 
     col, w = _window(tmp_path, monkeypatch)
     try:
-        labels = [a.text() for a in w._tools_menu.actions() if a.text()]
-        assert "Guest Link…" in labels
+        guests = next(a.menu() for a in w._tools_menu.actions() if a.menu() and a.text() == "Phone && Guests")
+        labels = [a.text() for a in guests.actions() if a.text()]
+        assert labels == ["Phone Companion…", "Guest Link…"]
         opened = []
         monkeypatch.setattr(co_stream_card, "open_guest_link", lambda window: opened.append(window))
-        next(a for a in w._tools_menu.actions() if a.text() == "Guest Link…").trigger()
+        next(a for a in guests.actions() if a.text() == "Guest Link…").trigger()
         assert opened == [w]
 
         room = {"room": "abcdefghijklmnop", "key": "k" * 32, "guest_url": "https://guest.slothbloom.com/g/abc",

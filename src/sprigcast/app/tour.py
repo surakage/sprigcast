@@ -638,7 +638,7 @@ def _stops() -> list[Stop]:
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
              "switch. Made a change you regret? Gardens > Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
-        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. "
+        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get Started and the Stream Doctor, then Chat, Phone & Guests, Brand Kit, Sound and Plugins, each with its own tools inside. "
              "The Plugin store adds overlays like Alerts and Critter Catch: search it or browse by category, and click a "
              "card to see everything about it. Brand Kit keeps your colors, fonts and "
              "pictures so every overlay matches.", where=_menus_at())
@@ -651,13 +651,13 @@ def _stops() -> list[Stop]:
              + " " + tr("Twitch Extension pairs SprigCast's Twitch extension with your channel.")
              # (tour 0.6.x) Word Bloom, PRs 2109-2144
              + " " + tr("In the store, Word Bloom is a word game your whole chat plays together."), _menu(tr("Tools")),
-             opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
+             opens=_menu_button_list, path=("Tools",), ring=("Plugins", "Brand Kit")),
         # (user 2026-12-20 "the different areas of audio split, chat bot, timed messages and rewards")
-        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools has Rewards: your channel point rewards on Twitch and Kick, "
+        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools → Chat has Rewards: your channel point rewards on Twitch and Kick, "
              "made in SprigCast. Your rewards are on the left, in folders, and other apps' rewards are grayed. The one "
              "you pick is set up in the middle: its name, cost, cooldown and the blooms it shows in. Viewers' card is "
              "on the right, as you type. Plugins then pick a reward from a list.", where=_menus_at()),
-             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Rewards…",)),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Rewards…",)),
         Stop(tr("Menus"), tr("Make a reward"), tr("Your turn. Press the green + at the top of the list to make a "
              "reward. Give it a name, like Hydrate, and a cost, pick the blooms it shows in, then press Apply. It's on "
              "your channel right away. Not signed in to Twitch or Kick yet? Press Skip and come back later."),
@@ -665,7 +665,7 @@ def _stops() -> list[Stop]:
              can=_can_reward, plain=tr("Once you sign in to Twitch (Settings → Stream), or turn on Kick Rewards, the "
              "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
              "blooms it shows in, then press Apply. It's on your channel right away.")),
-        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools has Chat Bot, which runs on your {computer} with no account. "
+        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools → Chat has Chat Bot, which runs on your {computer} with no account. "
              "Bot Account signs in a second account to answer as. Commands is your list: each has its replies per place, "
              "who can use it, its waits, and what it also does, like play a sound or switch blooms. Test Chat tries a "
              "line without sending it, and Sap puts live numbers, like your rank, in a reply.", where=_menus_at(),
@@ -673,7 +673,7 @@ def _stops() -> list[Stop]:
              # (tour 0.6.x) games, hello, thank-yous, unfollows, PRs 1981/2027/2098/2099
              "Points and Games let viewers earn points and spend them on roulette, slots and duels. Auto Mod stops spam "
              "bots, and Unfollows tells you who left on Twitch, just for you."),
-             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Chat Bot…",)),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Chat Bot…",)),
         Stop(tr("Menus"), tr("Make a command"), tr("Your turn. Press the green + to add a command. Type its name, "
              "like !discord, and its reply, like Join us at discord.gg/yours, then press Apply. Under it you pick who can "
              "use it and how long it waits between uses, and Test Chat tries it without sending anything."),
@@ -683,7 +683,7 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Timed messages"), tr("Chat Bot's Timed Actions tab sends messages while you're live, like "
              "a Discord link every 15 minutes. Each one picks its places and can wait until chat has said enough lines. "
              "They pause on breaks if you like. The Bot Account tab also has First-Time Hello for new chatters and "
-             "Thank-Yous for follows, subs and raids."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",),
+             "Thank-Yous for follows, subs and raids."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"),
              ring=("Chat Bot…",)),
         Stop(tr("Menus"), tr("Add a timed message"), tr("Your turn. Press the green + beside Messages, type a line "
              "like Follow so you never miss a stream!, and press Enter. Tick the places it goes to. When They Send, "
@@ -691,12 +691,12 @@ def _stops() -> list[Stop]:
              _tool_button("Add a message"), inside="chat_bot/timed", work=_section_of("Add a message"), done=_grew(_timed_written, "timed"),
              can=_can_chat_bot, plain=tr("On Chat Bot's Timed Actions tab, the green + beside Messages adds a "
              "message: type the line and tick the places it goes to.")),
-        Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Turn it on at the top. It has four "
+        Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools → Sound has Audio Split. Turn it on at the top. It has four "
              "channels, Music, SFX, TTS and Voice: the + on each puts an app in it, like Spotify in Music or Discord in "
              "Voice. Each channel picks Stream, Me or Both, and has a Stream slider and a Me slider for your headphones, "
              "linked or apart. Playing an instrument? Low Delay lets you hear it with almost no wait. No extra drivers "
              "needed.", where=_menus_at()),
-             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Audio Split…",)),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Sound"), ring=("Audio Split…",)),
         Stop(tr("Menus"), tr("Put an app in a channel"), tr("Your turn. Press the + on Music and pick an app that "
              "plays music, like Spotify or your browser. It's now in Music: pick Stream, Both or Me, and move the "
              "Me slider to set how loud you hear it."),

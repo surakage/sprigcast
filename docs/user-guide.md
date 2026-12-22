@@ -16,7 +16,7 @@ You need Windows 10 (1809 or newer) or Windows 11, 64-bit, and a graphics card w
 ## 2. First start
 
 SprigCast asks a few quick questions (what you stream, where to) and checks your PC. It then suggests
-settings that fit, such as 720p30 on an older PC. You can run it again from **Tools → Get started**.
+settings that fit, such as 720p30 on an older PC. You can run it again from **Tools → Get Started**.
 
 SprigCast has two screens:
 
@@ -73,7 +73,7 @@ Thank you! A few things make your reports most useful:
 
 ## 7. Updates and uninstalling
 
-SprigCast checks for updates when it opens and whenever you ask (Tools → Check for updates; Settings → General → Updates). It never updates
+SprigCast checks for updates when it opens and whenever you ask (Settings → General → Updates). It never updates
 while you're live or recording. Uninstalling removes your saved stream keys and sign-ins. Tick **Also delete
 my SprigCast data** to remove your settings and blooms too.
 

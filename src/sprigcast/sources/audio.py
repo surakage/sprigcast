@@ -819,7 +819,7 @@ class DesktopAudioSource(_WasapiSource):
                 log.warning("audio split: %s is playing, but %s has heard nothing of it for %.0f s; desktop sound "
                             "catches it again so it stays on the stream", app, sid, now - since)
                 notes.say(f"{app} wasn't heard in its Audio Split channel",
-                          "Desktop sound plays it for now. Check the app's sound in Tools > Audio Split.")
+                          "Desktop sound plays it for now. Check the app's sound in Tools > Sound > Audio Split.")
         return set(self.taken_back)
 
     def _run_rest(self) -> None:

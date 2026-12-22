@@ -1,4 +1,4 @@
-"""Tools > Lights (0.7, user 2026-12-20): Wi-Fi lights the way Elgato's Control Center shows them (Elgato, Philips
+"""Tools > Brand Kit > Lights (0.7, user 2026-12-20): Wi-Fi lights the way Elgato's Control Center shows them (Elgato, Philips
 Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight: light_kinds/). Each light: its name,
 an on/off switch, a temperature slider (cool on the left, warm on the right, as Control Center) and a brightness
 slider. Find Lights looks on the home Wi-Fi; a Hue Bridge or Nanoleaf shows a Pair button after its one button
@@ -340,7 +340,7 @@ class LightsWindow(CardDialog):
             self.rules_frame_box.addLayout(line)
             self.rule_boxes[key] = box
         self.rules_frame_box.addWidget(pop_look.text(
-            tr("For a bloom: right-click it, then Lights. Hotkeys for each light are in Tools > Hotkeys."),
+            tr("For a bloom: right-click it, then Lights. Hotkeys for each light are in Settings > Hotkeys."),
             pop_look.NOTE))
 
         self.viewers = ViewersPage(self)
@@ -635,11 +635,11 @@ class ViewersPage:
             mark.setStyleSheet("background: transparent;")
             box_ = combo(10)
             box_.setFixedWidth(150)
-            box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools > Rewards", place=tr(name)))
+            box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools > Chat > Rewards", place=tr(name)))
             box_.activated.connect(lambda _i, b=box_, k=f"{place}_reward": self._save(**{k: b.currentData()}))
             rewards += [mark, box_]
         self.twitch_reward, self.kick_reward = rewards[1], rewards[3]
-        line("Rewards", *rewards, tip="A reward viewers type a color into (Tools > Rewards: turn on Viewer Types Text)")
+        line("Rewards", *rewards, tip="A reward viewers type a color into (Tools > Chat > Rewards: turn on Viewer Types Text)")
 
         self.which = QGridLayout()  # two to a line: long names never widen the card
         self.which.setHorizontalSpacing(6)
@@ -747,7 +747,7 @@ def _enable_layout(layout, on: bool) -> None:
 
 
 def open_lights(window) -> LightsWindow:
-    """Tools > Lights: one window, left open beside the app (not modal)."""
+    """Tools > Brand Kit > Lights: one window, left open beside the app (not modal)."""
     card = getattr(window, "_lights_window", None)
     if card is None:
         card = window._lights_window = LightsWindow(window)
@@ -772,7 +772,7 @@ def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
             action.setToolTip(tr("When this bloom goes on air, each light goes back to how it is right now"))
             if not any(key_lights.known(x.id) for x in key_lights.lights()):
                 action.setEnabled(False)
-                action.setToolTip(tr("No light has answered yet: check they're on, in Tools > Lights"))
+                action.setToolTip(tr("No light has answered yet: check they're on, in Tools > Brand Kit > Lights"))
         action.triggered.connect(lambda _=False, v=value: key_lights.set_rule(key, v))
         group.append(action)
     menu.setToolTipsVisible(True)

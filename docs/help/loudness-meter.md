@@ -7,7 +7,7 @@ keywords: loudness, LUFS, loud, quiet, volume, level, too loud, too quiet, norma
 opens: tool:loudness
 ---
 
-**Tools → Loudness Meter** shows how loud your stream sounds to viewers, in **LUFS**, the unit YouTube, Spotify and podcast apps use to even out volume.
+**Tools → Sound → Loudness Meter** shows how loud your stream sounds to viewers, in **LUFS**, the unit YouTube, Spotify and podcast apps use to even out volume.
 
 ## Reading it
 

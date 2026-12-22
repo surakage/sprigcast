@@ -92,6 +92,11 @@ def clear_all(menu: QMenu) -> None:
         old.deleteLater()
 
 
+def plain_words(text: str) -> str:
+    """A menu entry's words as they read: no underlined-letter mark, and && is one &."""
+    return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
+
+
 def caps_of(action: QAction) -> list[str]:
     keys = action.shortcut()
     if keys.isEmpty():
@@ -102,6 +107,8 @@ def caps_of(action: QAction) -> list[str]:
 
 class V1Menu(QMenu):
     """A menu that draws group headings, key caps and the submenu ›, as the V1 mockup."""
+
+    heading_left = PAD_LEFT
 
     def __init__(self, title: str = "", parent: QWidget | None = None):
         super().__init__(title, parent)
@@ -164,7 +171,7 @@ class V1Menu(QMenu):
             if caps:
                 action.setShortcutVisibleInContextMenu(False)
             note = action.property(NOTE)
-            width = (PAD_LEFT + icon + 12 + metrics.horizontalAdvance(action.text().replace("&", ""))
+            width = (PAD_LEFT + icon + 12 + metrics.horizontalAdvance(plain_words(action.text()))
                      + (CAPS_LEFT + self._caps_width(caps) if caps else 0) + 30 + 12
                      + (CAPS_LEFT + self._note_width(note) if note else 0))
             need = max(need, width)
@@ -310,7 +317,7 @@ class V1Menu(QMenu):
         p.setFont(bold)
         p.setPen(colour)
         p.drawText(cover.adjusted(1, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   action.text().replace("&", ""))
+                   plain_words(action.text()))
 
     def _paint_heading(self, p: QPainter, r: QRectF, text: str) -> None:
         # Over the disabled row Qt drew: the panel's fill, then the small uppercase words at its foot.
@@ -321,8 +328,8 @@ class V1Menu(QMenu):
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.7)
         p.setFont(font)
         p.setPen(QColor(theme.LABEL))
-        p.drawText(r.adjusted(PAD_LEFT, 0, -PAD_RIGHT, -3),
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, text.replace("&", "").upper())
+        p.drawText(r.adjusted(self.heading_left, 0, -PAD_RIGHT, -3),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, plain_words(text).upper())
 
     def _paint_caps(self, p: QPainter, r: QRectF, caps: list[str]) -> None:
         font = self._cap_font()
@@ -348,6 +355,7 @@ class V1Menu(QMenu):
 def top_list(parent: QWidget | None, kind: type | None = None) -> V1Menu:
     """The menu button's first list (and + Add's, mockup 13): tiles at 24 px."""
     menu = (kind or V1Menu)("", parent)
+    menu.heading_left = 7  # over the tiles' left edge (Petal's 0.7 mockup)
     style = _BigIcons(24)
     style.setParent(menu)
     menu.setStyle(style)

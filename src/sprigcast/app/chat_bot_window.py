@@ -684,7 +684,7 @@ class PlaceChips(QWidget):
         """The tooltip says on or off (the icon already shows it: colour on, grey off)."""
         name = tr(name or chip.property("place_name") or "")
         if not chip.isEnabled():
-            chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → TikFinity first"))
+            chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → Chat → TikFinity first"))
         elif chip.property("place_name") == "TikTok" and tiktok_waiting():
             chip.setToolTip(tr("TikTok: TikFinity links with the first TikTok chat or alert of your LIVE. "
                                "Off-air, click Test Connection in TikFinity's Streamer.bot setup."))

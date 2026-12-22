@@ -117,6 +117,8 @@ TILE = {
     # (user 2026-12-04) Clip and Screenshot each their own: magenta and cocoa
     "magenta": ("#f39ad8", "#c2369b", "#5e0f48"),
     "cocoa": ("#d8a985", "#8f5e3c", "#45291a"),
+    # Look & Sound in the Tools menu (Petal's 0.7 mockup): off-white, as the sound buttons' pearls
+    "pearl": ("#ffffff", "#e2e0d6", "#4a4a44"),
     # (user 2026-12-20) a switch that's off, as the place tiles' grey off (platform_logos.off): never a job's colour
     "off": ("#b9bfbc", "#6f7774", "#2f3533"),
 }

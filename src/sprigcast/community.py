@@ -391,7 +391,7 @@ def gone_reward(reward_id: str, title: str = "") -> None:
     listed = next((r for r in rewards.LAST.get("twitch", []) if r.id == reward_id), None)
     title = str(getattr(listed, "title", "") or title)  # its name on Twitch when last read, else the plugin's
     log.warning('community: the signed-in Twitch account has no reward "%s" (another account\'s, or deleted on '
-                "Twitch), so SprigCast leaves it alone. Pick or make one in Tools > Rewards and the plugin's settings.",
+                "Twitch), so SprigCast leaves it alone. Pick or make one in Tools > Chat > Rewards and the plugin's settings.",
                 title[:45] or "a reward")
 
 

@@ -2,7 +2,7 @@
 
 Seven pages, each answering one question: General (how the app behaves, and This PC), Appearance (theme, text
 size and colors), Stream (where you go live and how good), Audio, Video (canvases and the virtual camera), Recording (where recordings and clips
-go, and how good) and Connections. Hotkeys and the plugin store have windows of their own (Tools menu).
+go, and how good) and Connections. Hotkeys has a window of its own (General opens it), and the plugin store is in Tools → Plugins.
 
 Rows most people never need (encoder internals, output scaling, ports...) show only with Expert settings
 on, a tick at the bottom that's remembered. OK and Apply write the changes into the scene collection and
@@ -91,7 +91,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Theme", "Appearance", False), ("Text size", "Appearance", False), ("Colors", "Appearance", False),
     ("Language", "Appearance", False),
     ("Color-Blind friendly", "Appearance", False), ("High contrast", "Appearance", False), ("Start with Windows", "General", False), ("Start minimized", "General", False),
-    ("Updates", "General", False), ("Ask before ending the stream", "General", False),
+    ("Updates", "General", False), ("Hotkeys", "General", False), ("Ask before ending the stream", "General", False),
     ("Ask before going live", "General", False), ("Keep recording when the stream ends", "General", False),
     ("Start Instant replay when I go live", "General", False), ("Snapping", "General", False),
     ("Snap distance", "General", False),
@@ -741,6 +741,7 @@ class SettingsWindow(QDialog):
         self._slices: list = []  # parts of pages still to make, one per tick (_slice)
         self._audio_devices = audio_devices
         self._subs: dict[str, str] = {}  # page -> its own tab to open on once it's made
+        self.on_hotkeys = None  # General's Hotkeys card (the main window opens the Hotkeys window over this one)
         self.on_ducking = None  # passed on to the Audio page (the main window opens the Ducking window)
         self.on_clear_data = None  # the main window's clear_all_data(parent)
         self.on_import = None  # the main window's: closes Settings, then offers what can be imported
@@ -1329,6 +1330,20 @@ class SettingsWindow(QDialog):
             up_box.addLayout(up_row)
             self._add_go_back(up_box)
 
+            # (0.7, Petal's mockup) Hotkeys left the Tools menu: its window opens from here
+            keys = QGroupBox(tt("Hotkeys"))
+            keys_box = QVBoxLayout(keys)
+            keys_row = QHBoxLayout()
+            self.hotkeys_button = QPushButton(tt("Edit Hotkeys…"))
+            self.hotkeys_button.setStyleSheet(theme.SMALL_PILL_STYLE)
+            self.hotkeys_button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.hotkeys_button.setAutoDefault(False)
+            self.hotkeys_button.clicked.connect(lambda: self.on_hotkeys and self.on_hotkeys())
+            keys_row.addWidget(self.hotkeys_button)
+            keys_row.addStretch(1)
+            keys_box.addLayout(keys_row)
+            keys_box.addStretch(1)
+
             safety = QGroupBox(tt("Going live"))
             box = QVBoxLayout(safety)
             self.confirm_go_live = QCheckBox(tt("Ask before going live"))
@@ -1518,7 +1533,7 @@ class SettingsWindow(QDialog):
                 used_box.addWidget(tick)
                 self.feature_ticks[name] = tick
 
-            for card in (safety, startup, updates, snapping, used, in_tray, popouts, self._data_card(), logs, private):
+            for card in (safety, startup, updates, keys, snapping, used, in_tray, popouts, self._data_card(), logs, private):
                 page.add(card)  # in order of importance, two to a row
 
         if self.isVisible():

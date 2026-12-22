@@ -216,8 +216,8 @@ def test_on_a_mac_the_tour_says_mac_keys_and_shows_the_menus_from_the_top(window
     t = tour.Tour(window, [mac["Chat Bot"]])
     t.start()
     _settle()
-    assert len(t.opened) == 1  # just the Tools menu, hanging from the top of the window
-    assert t.shade.hole is not None and t.shade.hole.contains(t.opened[0].geometry().center())
+    assert len(t.opened) == 2  # the Tools menu, hanging from the top of the window, and its Chat group
+    assert t.shade.hole is not None and t.shade.hole.contains(t.opened[-1].geometry().center())
     t.end()
 
 

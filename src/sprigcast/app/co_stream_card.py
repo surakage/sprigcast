@@ -1,6 +1,6 @@
 """Guest Link card and Co-Stream (user 2026-12-11): two people, two cameras, two screens, one stream.
 
-- GuestLinkCard (Tools → Guest Link; user 2026-12-14 "a singular area for menu tools so that it can be easily setup
+- GuestLinkCard (Tools → Phone & Guests → Guest Link; user 2026-12-14 "a singular area for menu tools so that it can be easily setup
   there along with a qr code"): makes the link (MainWindow.start_guest_link) and shows it with Copy Link, its QR code
   and End Link. Your Guest says how the call is, read from guest.state() every guest.POLL_S seconds while a link is
   in use (on a worker thread: the request can wait up to guest.TIMEOUT_S, never on the window's thread). A guest who
@@ -560,7 +560,7 @@ def _html(text: str) -> str:
 
 
 def open_guest_link(window) -> GuestLinkCard:
-    """Tools → Guest Link: one card, left open beside the app (not modal). It shows the link in use (one Co-Stream
+    """Tools → Phone & Guests → Guest Link: one card, left open beside the app (not modal). It shows the link in use (one Co-Stream
     made meanwhile too); opened again with none, it makes a new one straight away (user 2026-12-14 "easier way to
     get a link")."""
     card = getattr(window, "_guest_link_card", None)
@@ -630,7 +630,7 @@ class CoStreamCard(CardDialog):
                                   none="None (they play on this PC)")
         self.here_frame = self.here_box.parentWidget()
         self.link_note = pop_look.text(tr("Their camera, mic and screen come from the guest link. Send it from "
-                                          "Tools → Guest Link; their boxes show once they join."), pop_look.NOTE)
+                                          "Tools → Phone & Guests → Guest Link; their boxes show once they join."), pop_look.NOTE)
         self.body.addWidget(self.link_note)
         self.error = pop_look.text("", pop_look.NOTE)
         self.error.setStyleSheet(pop_look.NOTE.replace(f"color: {theme.LABEL}", "color: #e5484d"))

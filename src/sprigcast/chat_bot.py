@@ -845,7 +845,7 @@ def _bot_refresh(tokens: dict) -> dict:
                                                           "grant_type": "refresh_token",
                                                           "refresh_token": latest.get("refresh_token", "")})
         if "error" in reply or not latest.get("refresh_token"):
-            raise BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat Bot).")
+            raise BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat > Chat Bot).")
         fresh = {**latest, "access_token": reply["access_token"],
                  "refresh_token": reply.get("refresh_token") or latest["refresh_token"],
                  "expires_at": time.time() + int(reply.get("expires_in", 3600)) - 60}
