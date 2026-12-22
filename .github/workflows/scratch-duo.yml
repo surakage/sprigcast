@@ -27,7 +27,8 @@ jobs:
       - run: |
           flutter build ios --simulator --debug -t lib/duo_demo.dart
           cp -R build/ios/iphonesimulator/Runner.app /tmp/Demo.app
-          flutter build ios --simulator --debug
+          flutter build ios --simulator --debug -t test/sim_home_demo.dart
+          cp -R build/ios/iphonesimulator/Runner.app /tmp/Home.app
       - name: Pictures
         run: bash tool/duo_pictures.sh /tmp/duo
       - if: always()

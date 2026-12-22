@@ -39,6 +39,8 @@ import 'fake_sprigcast.dart';
 import 'fit_test.dart' show busyPc, loadFonts, shot;
 import 'spacing.dart';
 
+String? previewPng; // scratch: the simulator has no test folder
+
 typedef Open = void Function(BuildContext context, CompanionModel m, Titles titles);
 
 FakeSprigCast gardenPc({required bool live}) {
@@ -70,7 +72,7 @@ FakeSprigCast gardenPc({required bool live}) {
   };
   pc.answers['screenshot.take'] = {
     'shots': [
-      {'shape': 'horizontal', 'png': base64Encode(File('test/data/preview.png').readAsBytesSync())},
+      {'shape': 'horizontal', 'png': previewPng ?? base64Encode(File('test/data/preview.png').readAsBytesSync())},
     ],
   };
   pc.answers['sounds.list'] = {
