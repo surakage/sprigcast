@@ -5599,10 +5599,25 @@ class MainWindow(QMainWindow):
     UNDO_STEPS = 50
     UNDO_MERGE_S = 0.8  # changes this close together (a slider, nudging with arrows) are one step
 
+    def _say_who_changed(self) -> None:
+        """The first Undo step from each place in the code is named in the log, so a garden that changes with nobody
+        at it can be traced (a plugin, a timer)."""
+        frame = sys._getframe(1)
+        while frame is not None and frame.f_code.co_name in ("_remember_for_undo", "_changed", "commit", "<lambda>"):
+            frame = frame.f_back
+        if frame is None:
+            return
+        who = f"{Path(frame.f_code.co_filename).name} {frame.f_code.co_name}"
+        said = self.__dict__.setdefault("_undo_from", set())
+        if who not in said:
+            said.add(who)
+            log.info("undo: a step for a change from %s (said once for each)", who)
+
     @staticmethod
     def _packed(text: str) -> bytes:
         """A step kept small. Each is the whole garden as text, and a bloom switch or a plugin's change adds one too:
-        an unattended garden fills all 50 by itself (Oak 2026-12-22, looking into the 24/7 Mac's memory)."""
+        the 24/7 Mac added one every 2.5 minutes by itself, 375 KB each with an emoji in the garden
+        (Maple 2026-12-22)."""
         return zlib.compress(text.encode("utf-8", "surrogatepass"), 1)
 
     @staticmethod
@@ -5618,6 +5633,7 @@ class MainWindow(QMainWindow):
         if not (self._undo and at - self._undo_at < self.UNDO_MERGE_S):
             self._undo.append(self._packed(self._undo_current))
             del self._undo[:-self.UNDO_STEPS]
+            self._say_who_changed()
         self._undo_at = at
         self._undo_current = now_json
         self._redo.clear()

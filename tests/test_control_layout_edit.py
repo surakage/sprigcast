@@ -192,8 +192,11 @@ def test_apps_hear_when_something_is_moved_sized_cropped_or_turned():
         api.run("app.info", {})["features"])
 
 
-def test_in_the_real_window_a_batch_is_one_ctrl_z(tmp_path, monkeypatch):
+def test_in_the_real_window_a_batch_is_one_ctrl_z(tmp_path, monkeypatch, caplog):
+    import logging
     import os
+
+    caplog.set_level(logging.INFO)
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6.QtWidgets")
@@ -223,6 +226,7 @@ def test_in_the_real_window_a_batch_is_one_ctrl_z(tmp_path, monkeypatch):
         assert api.run("edit.redo", {}) == {"redone": True} and cam().x == 5
         # Kept small: an unattended garden's bloom switches add a step each (up to 50 whole gardens).
         assert all(isinstance(step, bytes) and len(step) * 3 < len(w.collection.to_text()) for step in w._undo)
+        assert "undo: a step for a change from " in caplog.text and "from main_window.py _changed" not in caplog.text
         before = w.collection.to_text()
         dry = api.run_batch([{"do": "item.place", "bloom": "Main", "item": "Cam", "shape": "horizontal", "x": 900}], True)
         assert dry["dry_run"] and w.collection.to_text() == before and len(w._undo) == steps + 1
