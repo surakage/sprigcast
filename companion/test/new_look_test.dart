@@ -195,6 +195,11 @@ void main() {
       'firstRunSeen': 'yes',
       'buttonsMoved': 'yes',
     });
+    // a real phone's battery and heat, so Home shows those rows
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('sprigcast/phoneLive'),
+      (call) async => call.method == 'status' ? {'battery': 86, 'charging': true, 'heat': 34.0} : null,
+    );
     await loadFonts();
   });
 

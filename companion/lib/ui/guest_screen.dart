@@ -137,7 +137,7 @@ class _GuestScreenState extends State<GuestScreen> {
     final scan = camera && scanning;
     final tight = small(context);
     return EvenPage(
-      spread: MainAxisAlignment.center,
+      spread: scan ? MainAxisAlignment.center : MainAxisAlignment.start, // the link box starts under the title
       gap: 26,
       bottom: camera
           ? BigButton(

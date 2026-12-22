@@ -15,7 +15,7 @@ import '../golive/net_check.dart';
 import '../golive/phone_details.dart';
 import '../golive/phone_live.dart';
 import '../golive/places_page.dart';
-import '../golive/setup.dart' show ReadAloudSwitch, showKeySheet;
+import '../golive/setup.dart' show showKeySheet;
 import '../golive/place_sheets.dart' show showOwnSheet;
 import '../i18n.dart';
 import '../log.dart';
@@ -1446,6 +1446,7 @@ class _PhoneHomeState extends State<PhoneHome> {
       final up = netCheck.mbps;
       final st = status;
       final (icon, name) = source(s.source);
+      final roomy = MediaQuery.sizeOf(context).height >= 780;
       const good = Color(0xFF1FC469);
       final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
       return EvenPage(
@@ -1477,7 +1478,7 @@ class _PhoneHomeState extends State<PhoneHome> {
           if (!tight)
             Container(
               key: widget.guided ? tourKeys['preview'] : null,
-              height: 116,
+              height: roomy ? 156 : 116,
               decoration: BoxDecoration(
                 color: Canopy.section,
                 borderRadius: BorderRadius.circular(20),
@@ -1486,7 +1487,7 @@ class _PhoneHomeState extends State<PhoneHome> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.asset('assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png', height: 98),
+                  Image.asset('assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png', height: roomy ? 134 : 98),
                   const SizedBox(width: 16),
                   Flexible(
                     child: Column(
@@ -1550,23 +1551,20 @@ class _PhoneHomeState extends State<PhoneHome> {
                   trailing: _dot(up == null ? Canopy.muted : (up >= need ? good : Canopy.warn)),
                   onTap: () => showSlowUpload(context, s),
                 ),
-                if (st != null)
+                // battery and heat only with a real reading (never "Unknown")
+                if (st != null && (st.saver || st.battery >= 0))
                   KitRow(
                     leading: Icon(Icons.battery_full_rounded, color: Canopy.text),
                     title: t('Battery'),
-                    value: st.saver
-                        ? saverName
-                        : st.battery < 0
-                        ? t('Unknown')
-                        : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
-                    trailing: _dot(st.battery < 0 ? Canopy.muted : (low ? Canopy.warn : good)),
+                    value: st.saver ? saverName : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
+                    trailing: _dot(low ? Canopy.warn : good),
                   ),
-                if (st != null && !tight)
+                if (st != null && st.heatC > 0)
                   KitRow(
                     leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
                     title: t('Phone Heat'),
                     value: st.heatWord,
-                    trailing: _dot(st.heatC <= 0 ? Canopy.muted : (st.heatC >= 40 ? Canopy.warn : good)),
+                    trailing: _dot(st.heatC >= 40 ? Canopy.warn : good),
                   ),
                 if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
                   SwitchRow(
@@ -1579,7 +1577,6 @@ class _PhoneHomeState extends State<PhoneHome> {
               ],
             ),
           ),
-          const ReadAloudSwitch(key: Key('readAloudSwitch')),
         ],
       );
     },
