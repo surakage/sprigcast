@@ -1,5 +1,6 @@
 // Pip's tour (user 2026-12-22): a hello and eight stops over the real app, one light on each part. Shown once after the
 // first pairing, and again from Me > Help And Logs. Nothing behind it can be pressed while it runs.
+import 'dart:async';
 import 'dart:math' show max;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -97,6 +98,25 @@ class TourState extends State<Tour> {
   int at = -1;
   Rect? _spot;
 
+  /// Tests: where the light is.
+  @visibleForTesting
+  Rect? get spot => _spot;
+
+  /// A page can still load after its tab opened (Share looks up its leaf): the light keeps following it.
+  late final Timer _follow = Timer.periodic(const Duration(milliseconds: 250), (_) => _settle());
+
+  @override
+  void initState() {
+    super.initState();
+    _follow;
+  }
+
+  @override
+  void dispose() {
+    _follow.cancel();
+    super.dispose();
+  }
+
   void _go(int i) {
     Buzz.selectionClick();
     if (i >= tourStops.length) return widget.onDone();
@@ -181,7 +201,9 @@ class TourState extends State<Tour> {
       box.getTransformTo(mine),
       Offset.zero & box.size,
     ).inflate(6).intersect(Offset.zero & mine.size);
-    if (_spot == null || (r.topLeft - _spot!.topLeft).distance > 1 || (r.size.height - _spot!.height).abs() > 1) {
+    if (_spot == null ||
+        (r.topLeft - _spot!.topLeft).distance > 1 ||
+        (r.bottomRight - _spot!.bottomRight).distance > 1) {
       _find();
     }
   }

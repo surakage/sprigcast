@@ -307,6 +307,8 @@ void main() {
       for (final (i, stop) in tourStops.indexed) {
         await settle(tester);
         expect(find.text(stop.title), findsOneWidget);
+        final light = tester.state<TourState>(find.byType(Tour)).spot;
+        expect(light?.width, greaterThan(size.width * 0.8), reason: '${stop.title}: the light is on the whole part');
         final bubble = tester.getRect(find.byKey(const Key('tourBubble')));
         expect(bubble.top, greaterThanOrEqualTo(0), reason: stop.title);
         expect(bubble.bottom, lessThanOrEqualTo(size.height), reason: stop.title);

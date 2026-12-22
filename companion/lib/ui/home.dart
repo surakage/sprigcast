@@ -196,7 +196,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final now = DateTime.now();
     // the PC's count of everyone watching, on every page (user 2026-12-15)
     if (m.live) {
-      return OnAirPill(label: t('LIVE {0}', [clock(now.difference(m.liveSince!))]), filled: true, viewers: m.viewers);
+      final time = clock(now.difference(m.liveSince!));
+      // small phones: pink already says live, so the page's name keeps its room
+      return OnAirPill(label: small(context) ? time : t('LIVE {0}', [time]), filled: true, viewers: m.viewers);
     }
     if (m.recording) {
       return OnAirPill(
