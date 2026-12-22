@@ -5653,5 +5653,12 @@
  "{where} Tools has Sound, for everything you hear: your mic and desktop sound, App Split, the loudness meter, ducking and tracks. Changes save by themselves.": "{where} Outils contient Son, pour tout ce que l'on entend : votre micro et le son du bureau, Audio séparé, la mesure du volume, l'atténuation et les pistes. Les changements s'enregistrent tout seuls.",
  "Turn App Split on at the top. It has four channels, Music, SFX, TTS and Voice: the + on each puts an app in it, like Spotify in Music or Discord in Voice. Each channel picks Stream, Me or Both, and has a Stream slider and a Me slider for your headphones, linked or apart. Playing an instrument? Low Delay lets you hear it with almost no wait. No extra drivers needed.": "Activez Audio séparé en haut. Il a quatre canaux, Musique, SFX, TTS et Voix : le + de chacun y met une app, comme Spotify dans Musique ou Discord dans Voix. Chaque canal choisit Stream, Moi ou Les deux, et a un curseur pour le stream et un pour votre casque, liés ou séparés. Vous jouez d'un instrument ? Faible délai vous le fait entendre presque sans attente. Aucun pilote supplémentaire nécessaire.",
  "In Sound, Loudness shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.": "Dans Son, Volume perçu montre la force de votre stream face à un objectif podcast ou YouTube, et quoi monter ou baisser.",
- "Closes this and leaves the meter open in a small window beside SprigCast while you talk": "Ferme ceci et laisse la mesure ouverte dans une petite fenêtre à côté de SprigCast pendant que vous parlez"
+ "Closes this and leaves the meter open in a small window beside SprigCast while you talk": "Ferme ceci et laisse la mesure ouverte dans une petite fenêtre à côté de SprigCast pendant que vous parlez",
+ "Your mic, desktop sound and apps, and how loud they are.": "Ton micro, le son du bureau et les applis, et leur volume.",
+ "Mic, desktop sound and push to talk": "Micro, son du bureau et appuyer pour parler",
+ "Apps in channels, each with its own volume": "Applis par canaux, chacune avec son volume",
+ "How loud viewers hear you": "À quel volume les spectateurs t'entendent",
+ "Volume, balance and delay of every sound": "Volume, balance et retard de chaque son",
+ "Lower other sounds while you talk": "Baisse les autres sons quand tu parles",
+ "What each recording track keeps": "Ce que garde chaque piste d'enregistrement"
 }

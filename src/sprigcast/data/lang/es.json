@@ -5667,5 +5667,12 @@
  "{where} Tools has Sound, for everything you hear: your mic and desktop sound, App Split, the loudness meter, ducking and tracks. Changes save by themselves.": "{where} Herramientas tiene Sonido, para todo lo que se oye: tu micrófono y el sonido del escritorio, Audio dividido, el medidor de volumen, la atenuación y las pistas. Los cambios se guardan solos.",
  "Turn App Split on at the top. It has four channels, Music, SFX, TTS and Voice: the + on each puts an app in it, like Spotify in Music or Discord in Voice. Each channel picks Stream, Me or Both, and has a Stream slider and a Me slider for your headphones, linked or apart. Playing an instrument? Low Delay lets you hear it with almost no wait. No extra drivers needed.": "Activa Audio dividido arriba. Tiene cuatro canales, Música, SFX, TTS y Voz: el + de cada uno le pone una app, como Spotify en Música o Discord en Voz. Cada canal elige Directo, Yo o Ambos, y tiene un control para el directo y otro para tus auriculares, unidos o por separado. ¿Tocas un instrumento? Baja demora te deja oírlo casi sin espera. No hacen falta controladores extra.",
  "In Sound, Loudness shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.": "En Sonido, Sonoridad muestra qué tan fuerte suena tu directo junto a un objetivo de pódcast o YouTube, y qué subir o bajar.",
- "Closes this and leaves the meter open in a small window beside SprigCast while you talk": "Cierra esto y deja el medidor abierto en una ventana pequeña junto a SprigCast mientras hablas"
+ "Closes this and leaves the meter open in a small window beside SprigCast while you talk": "Cierra esto y deja el medidor abierto en una ventana pequeña junto a SprigCast mientras hablas",
+ "Your mic, desktop sound and apps, and how loud they are.": "Tu micrófono, el sonido del escritorio y las apps, y qué tan alto suenan.",
+ "Mic, desktop sound and push to talk": "Micrófono, sonido del escritorio y pulsar para hablar",
+ "Apps in channels, each with its own volume": "Apps en canales, cada una con su volumen",
+ "How loud viewers hear you": "Qué tan alto te oyen los espectadores",
+ "Volume, balance and delay of every sound": "Volumen, balance y retardo de cada sonido",
+ "Lower other sounds while you talk": "Baja los demás sonidos mientras hablas",
+ "What each recording track keeps": "Qué guarda cada pista de la grabación"
 }

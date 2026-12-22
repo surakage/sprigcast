@@ -76,7 +76,7 @@ def test_twitch_account_row(fake_keyring, monkeypatch):
         outputs=[Output(id="out-twitch", type="stream", service="twitch", canvas="horizontal", key_ref="sprigcast/twitch")],
     )
     d = StreamPage(col)
-    assert d.twitch_row.isVisibleTo(d) and d.twitch_button.text() == "Connect Account"
+    assert d.twitch_row.isVisibleTo(d) and d.twitch_button.text() == "Connect Account (recommended)"
     assert not d.use_account.isVisibleTo(d)
     monkeypatch.setattr(twitch_auth, "remembered_login", lambda: "surakage")
     d._show_service(d.outputs[0])

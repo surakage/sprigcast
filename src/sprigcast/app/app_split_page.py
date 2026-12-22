@@ -40,7 +40,7 @@ CELL_GAP = 12
 NAME_W, APPS_W, SLIDE_W = 106, 110, 104  # the columns' widths (Apps and the sliders grow with the window)
 DB_W = 44  # "-60 dB" beside a slider
 LINK_W = 26
-WHERE = (("stream", "Stream"), ("me", "Me"), ("both", "Both"))
+WHERE = (("stream", "Stream"), ("both", "Both"), ("me", "Me"))
 WHERE_TIPS = {"stream": "On the stream and recordings, not your headphones",
               "both": "On the stream and in your headphones",
               "me": "Only your headphones: never on the stream"}
