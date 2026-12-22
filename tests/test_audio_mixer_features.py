@@ -211,7 +211,7 @@ def test_main_window_mixer_controls(app, tmp_path, monkeypatch):
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
         w._refresh_audio()
-        assert "test-mic" in w.live_side.sound.rows
+        assert "test-mic" in w.live_side.sound.tiles.tiles
         w._on_sound_changed("test-mic", {"monitor": True})
         w._on_sound_changed("test-mic", {"volume_db": -6.0})
         assert col.source("test-mic").settings["monitor"] is True and col.source("test-mic").settings["volume_db"] == -6.0

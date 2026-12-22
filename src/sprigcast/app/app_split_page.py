@@ -39,9 +39,11 @@ log = logging.getLogger(__name__)
 PILL_PAD = 6
 STRIP_W = 176  # one channel's card: four beside each other, or two rows of two on a narrow page
 STRIP_GAP = 12
-SLIDER_H = 150
+SLIDER_H = 150  # the least: on a tall page the sliders take what the list doesn't use
 KNOB = 18  # theme's slider knob
-MEMBERS_H = 70  # the apps and devices list under the sliders: two at least, more on a tall page, then it scrolls
+MEMBERS_H = 70  # the apps and devices list under the sliders: two show at least
+MEMBER_H = 30
+MEMBERS_MOST = 5  # rows it grows to on a tall page before it scrolls
 WHERE = (("stream", "Stream"), ("both", "Both"), ("me", "Me"))
 WHERE_TIPS = {"stream": "On the stream and recordings, not your headphones",
               "both": "On the stream and in your headphones",
@@ -201,7 +203,7 @@ class Strip(QFrame):
         self.ears.sliderReleased.connect(self.owner.drag_done)
         self.stream.sliderReleased.connect(self._let_go)
         self.ears.sliderReleased.connect(self._let_go)
-        col.addLayout(pair)
+        col.addLayout(pair, 1)
 
         # (creator list M3) its mics and instruments heard straight from their capture while you hear them
         from sprigcast.app.live_stage import Switch
@@ -220,9 +222,6 @@ class Strip(QFrame):
         self.low_delay.setToolTip(words.toolTip())
         self.low_delay.toggled.connect(lambda on: self.owner.set_low_delay(self.name, on))
         line.addWidget(self.low_delay)
-        keep = self.low_delay_row.sizePolicy()
-        keep.setRetainSizeWhenHidden(True)  # every strip's sliders on one line, with or without the row
-        self.low_delay_row.setSizePolicy(keep)
         col.addWidget(self.low_delay_row)
 
         members = QWidget()
@@ -230,7 +229,7 @@ class Strip(QFrame):
         self.members = QVBoxLayout(members)
         self.members.setContentsMargins(0, 0, 4, 0)
         self.members.setSpacing(4)
-        scroll = QScrollArea()
+        scroll = self.list = QScrollArea()
         scroll.setObjectName("stripMembers")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -251,11 +250,11 @@ class Strip(QFrame):
         slider.setObjectName("splitSlider")
         slider.setRange(*span)
         slider.setPageStep(3)
-        slider.setFixedHeight(SLIDER_H)
+        slider.setMinimumHeight(SLIDER_H)
         slider.setFixedWidth(KNOB + 8)  # the knob is wider than the groove: room for all of it (user: "clipped")
         slider.setValue(round(value))
         slider.setAccessibleName(tr("{label} volume", label=tr(label)))
-        box.addWidget(slider, 0, Qt.AlignmentFlag.AlignHCenter)
+        box.addWidget(slider, 1, Qt.AlignmentFlag.AlignHCenter)
         shown = QLabel(_db_text(value))
         shown.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         shown.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
@@ -288,16 +287,17 @@ class Strip(QFrame):
         for text, icon, app in rows:
             self.members.addWidget(self._member(text, icon, app))
         if not rows:
-            empty = QLabel(tr("Empty. Press + to add an app."))
+            empty = QLabel(tt("Press + to add an app"))
             empty.setWordWrap(True)
             empty.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
             self.members.addWidget(empty)
+        self.rows = len(rows)
         self.members.addStretch(1)
 
     def _member(self, text: str, icon: str, app: str | None) -> QWidget:
         row = QWidget()
         row.setObjectName("stripMember")
-        row.setFixedHeight(30)  # every row the same, a shrunk name too
+        row.setFixedHeight(MEMBER_H)  # every row the same, a shrunk name too
         row.setStyleSheet(f"#stripMember {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
                           " border-radius: 10px; }")
         line = QHBoxLayout(row)
@@ -471,6 +471,7 @@ class AppSplitPage(QWidget):
         for channel in split.split_channels(self.collection):
             strip = Strip(self, channel)
             self.strips[channel.name] = strip
+        self._even()
         self._lay_out()
         self._note()
 
@@ -503,7 +504,21 @@ class AppSplitPage(QWidget):
                 self.build()
                 return
             strip.fill(channel)
+        self._even()
         self._note()
+
+    def _even(self) -> None:
+        """Every card's sliders and list on the same lines: the lists as tall as the fullest one, the Low Delay row's
+        place kept only when a channel shows it."""
+        strips = self.strips.values()
+        rows = min(MEMBERS_MOST, max((strip.rows for strip in strips), default=0))
+        low_delay = any(not strip.low_delay_row.isHidden() for strip in strips)
+        for strip in strips:
+            strip.list.setMinimumHeight(min(MEMBERS_H, max(1, rows) * (MEMBER_H + 4)))
+            strip.list.setMaximumHeight(max(1, rows) * (MEMBER_H + 4))
+            keep = strip.low_delay_row.sizePolicy()
+            keep.setRetainSizeWhenHidden(low_delay)
+            strip.low_delay_row.setSizePolicy(keep)
 
     def _note(self) -> None:
         """Off: the strips grey (they keep their settings for when it comes back on) and a line says why."""

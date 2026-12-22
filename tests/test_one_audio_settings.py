@@ -34,11 +34,11 @@ def test_an_audio_file_is_in_sound_only_with_one_settings_window(tmp_path, monke
         def look(pop):
             seen.append(pop)
             assert isinstance(pop, SoundPop) and pop.file_parts is not None
-            assert pop.page_pick.chip("file").text() == "File && Playback"
-            assert pop.pages.count() == 2 and pop.pages.currentIndex() == 0
-            assert pop.where.isHidden()  # its file is on the File & Playback tab, not a Source box
+            assert pop.pages.currentIndex() == 0 and pop.wave.path == ding  # its picture, first
+            assert pop.more_pages.count() == 3  # More: Playlist, Playback, Sound
+            assert pop.where.isHidden()  # its file has a row of its own, not a Source
             pop.page_pick.chip("sound").click()
-            assert pop.pages.currentIndex() == 1
+            assert pop.more_pages.currentIndex() == 2
             pop.file_parts.loop.setChecked(True)  # kept as it's made, no Save
             pop._keep_file()
             assert col.source(sound.id).settings["loop"] is True

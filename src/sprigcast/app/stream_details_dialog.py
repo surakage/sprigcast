@@ -55,8 +55,10 @@ TAB_STYLE = (  # a place's tab: its logo on the dark strip; the shown one sits o
     + f"QPushButton:focus {{ border: 1px solid {theme.ACCENT}; }}")
 LABEL_W = 92
 THUMB_W, THUMB_H = 64, 36  # the thumbnail's small picture (V1)
+WIDE_THUMB = (144, 81)  # side by side, the Video card has the room to show it properly
 THUMB_EMPTY = (f"background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {theme.SELECT_BG}, stop:1 {theme.CHROME});"
                f" border: 1px solid {theme.CARD_EDGE}; border-radius: 7px;")
+CHANGE_TEXT = "Nothing is scheduled on YouTube. A change saved here sets up your next stream."
 WAITING_TEXT = "Nothing is scheduled on YouTube. Save sets up your next stream."
 PRIVACY_TEXT = "On YouTube this stream is {there} right now. Save makes it {mine}."
 LAST_TEXT = "Nothing is scheduled on YouTube, so this is your last stream's. Save sets up your next one."
@@ -116,7 +118,14 @@ class Jobs:
         self._timer.stop()
 
 
-def _row(label: str, field: QWidget) -> QHBoxLayout:
+def _combo_style() -> str:
+    from sprigcast.app.starter import combo_style
+
+    return combo_style()
+
+
+def _row(label: str, field: QWidget, hug: bool = False) -> QHBoxLayout:
+    """hug: the field keeps its own width instead of filling the row."""
     row = QHBoxLayout()
     row.setSpacing(10)
     name = QLabel(tr(label))
@@ -126,7 +135,9 @@ def _row(label: str, field: QWidget) -> QHBoxLayout:
         name.setMinimumHeight(36)
     row.addWidget(name, 0, Qt.AlignmentFlag.AlignTop if isinstance(field, (QPlainTextEdit, TagBox))
                   else Qt.AlignmentFlag.AlignVCenter)
-    row.addWidget(field, 1)
+    row.addWidget(field, 0 if hug else 1)
+    if hug:
+        row.addStretch(1)
     return row
 
 
@@ -154,10 +165,16 @@ class Pane(QWidget):
     """One platform's fields, with its sign-in state."""
 
     def __init__(self, service: str, dialog: StreamDetailsDialog, key_ref: str | None = None,
-                 vertical_key_ref: str | None = None):
+                 vertical_key_ref: str | None = None, parent: QWidget | None = None, wide: bool = False):
+        """wide: in a place's own pop-up (place_dialog.py): its cards side by side, the account in the heading, and
+        Save sends only what was changed."""
         # Made inside the card it ends up in: put in afterwards, Qt went through every field again to hand it the
         # card's look (part of the 61 ms the card took to open on the PC while live, 2026-11-19).
-        super().__init__(getattr(dialog, "_card", None))
+        super().__init__(parent or getattr(dialog, "_card", None))
+        self.wide = wide
+        self.read: sd.Details | str = ""  # the fields as filled in, to tell a change
+        self.reading = False
+        self.shown_account = ""
         self.service, self.dialog = service, dialog
         self.vertical_key_ref = vertical_key_ref  # YouTube Dual stream: the vertical destination's key
         self.key_ref = key_ref  # YouTube: this destination's stream key, so it edits the stream that key goes to
@@ -175,7 +192,11 @@ class Pane(QWidget):
         self.who.setTextFormat(Qt.TextFormat.RichText)  # the green dot, then the account (V1)
         self.who.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-weight: 600;")
         who.addWidget(self.who, 1)
-        box.addLayout(who)
+        if wide:
+            self.who.setParent(None)
+            who.deleteLater()
+        else:
+            box.addLayout(who)
 
         # Not signed in: a line and a button that opens Settings → Stream on this place
         from sprigcast.app.card import section
@@ -202,11 +223,15 @@ class Pane(QWidget):
         from sprigcast.app import card as cards
 
         whats_on, form = cards.section("What's On", spacing=10)
-        outer.addWidget(whats_on)
+        side = QHBoxLayout() if wide else outer  # the cards: side by side, or one under the other
+        if wide:
+            side.setSpacing(14)
+            outer.addLayout(side)
+        side.addWidget(whats_on, 1)
         self.title = self._edit("Title")
         self.title.setMaxLength(sd.TITLE_MAX[service])
         form.addLayout(_row(tr("Title"), tr(self.title)))
-        self.category = self.tags = self.description = self.privacy = self.latency = None
+        self.category = self.tags = self.description = self.privacy = self.latency = self.language = None
         self.waiting_note = None
         if service in ("twitch", "kick"):
             self.category = self._edit("Search")
@@ -227,24 +252,37 @@ class Pane(QWidget):
             self._search_timer.timeout.connect(self._search)
             form.addLayout(_row(tr("Category"), self.category))
         if service == "twitch":  # YouTube's go under its description; Kick has none (user 2026-12-02)
+            self.language = QComboBox()
+            for key, name in sd.TWITCH_LANGUAGES.items():
+                self.language.addItem(tr(name) if key == "other" else name, key)
+            self.language.setStyleSheet(_combo_style())
+            cards.snug_combo(self.language, 120)
             self.tags = TagBox("twitch")
-            form.addLayout(_row(tr("Tags"), self.tags))
+            if wide:
+                form.addLayout(_row(tr("Language"), self.language, hug=True))
+                form.addStretch(1)
+                tags, tag_box = cards.section("Tags", spacing=10)
+                tag_box.addWidget(self.tags)
+                tag_box.addStretch(1)
+                side.addWidget(tags, 1)
+            else:
+                form.addLayout(_row(tr("Tags"), self.tags))
+                form.addLayout(_row(tr("Language"), self.language, hug=True))
         if service == "youtube":
             self.description = QPlainTextEdit()
             self.description.setStyleSheet(BOX_STYLE)
-            self.description.setFixedHeight(72)  # two lines, as the mockup
+            if wide:
+                self.description.setMinimumHeight(72)  # (it takes what the Video card beside it is taller by)
+                self.description.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+            else:
+                self.description.setFixedHeight(72)  # two lines, as the mockup
             form.addLayout(_row(tr("Description"), self.description))
             self.tags = TagBox("youtube")
             form.addLayout(_row(tr("Tags"), self.tags))
             self.privacy = QComboBox()
             for key, name in PRIVACY_NAMES.items():
                 self.privacy.addItem(name, key)
-            try:
-                from sprigcast.app.starter import combo_style
-
-                self.privacy.setStyleSheet(combo_style())
-            except Exception:  # noqa: BLE001
-                pass
+            self.privacy.setStyleSheet(_combo_style())
             self.latency = QComboBox()  # (user 2026-12-20 via Maple) YouTube's latency, set on the stream made
             for key in sd.LATENCY:
                 self.latency.addItem(tr(LATENCY_NAMES[key]), key)
@@ -255,7 +293,7 @@ class Pane(QWidget):
             self.video_category.setStyleSheet(self.privacy.styleSheet())
             self.latency.setStyleSheet(self.privacy.styleSheet())
             video, form = cards.section("Video", spacing=10)
-            outer.addWidget(video)
+            side.addWidget(video, 1)
             form.addLayout(_row(tr("Category"), self.video_category))  # (V1: Category, then Privacy)
             form.addLayout(_row(tr("Privacy"), self.privacy))
             form.addLayout(_row(tr("Latency"), self.latency))
@@ -264,7 +302,8 @@ class Pane(QWidget):
             tl.setContentsMargins(0, 0, 0, 0)
             tl.setSpacing(10)
             self.thumb_pic = QLabel()  # V1: the picture itself, small, beside Choose…
-            self.thumb_pic.setFixedSize(THUMB_W, THUMB_H)
+            self.thumb_size = WIDE_THUMB if wide else (THUMB_W, THUMB_H)
+            self.thumb_pic.setFixedSize(*self.thumb_size)
             self.thumb_pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.thumb_pic.setStyleSheet(THUMB_EMPTY)
             tl.addWidget(self.thumb_pic)
@@ -280,6 +319,8 @@ class Pane(QWidget):
             self.thumb_clear.setVisible(False)
             tl.addWidget(self.thumb_clear)
             form.addLayout(_row(tr("Thumbnail"), thumb))
+            if wide:
+                form.addStretch(1)
             self.waiting_note = _quiet(WAITING_TEXT)
             self.waiting_note.setVisible(False)
             outer.addWidget(self.waiting_note)
@@ -305,13 +346,14 @@ class Pane(QWidget):
     def load(self) -> None:
         """Read the platform's details, unless nobody is signed in (that's known without the credential store)."""
         label = sd.LABELS[self.service]
-        name = sd.account(self.service)
+        name = self.shown_account = sd.account(self.service)
         if not name:
             self.show_signed_out(f"Sign in to {label} to change your stream details.")
             return
         self.who.setText(f'<span style="color:{theme.ACCENT}">●</span>&nbsp; {html.escape(name)}')
         self.who.setToolTip(tr("Signed in as {name}", name=name))
-        self.who.setVisible(True)
+        self.who.setVisible(not self.wide)
+        self.reading = True
         self.signed_out.setVisible(False)
         self.form.setVisible(True)
         self.form.setEnabled(False)
@@ -324,12 +366,13 @@ class Pane(QWidget):
         self.who.setVisible(False)
         self.form.setVisible(False)
         self.why.setText(tr(why))
-        self.sign_in.setText(tr("Sign in"))
+        self.sign_in.setText(tt("Sign in"))
         self.signed_out.setVisible(True)
         self.dialog.say("")
         self.dialog.refresh_save()
 
     def _loaded(self, details, error) -> None:
+        self.reading = False
         if isinstance(error, sd.NeedsSignIn):
             self.show_signed_out(str(error))
             return
@@ -348,6 +391,10 @@ class Pane(QWidget):
                     field.setCursorPosition(0)  # a long title opens at its start, not its end
         if self.category is not None and details.category:
             self.found = {details.category: details.category_id}
+        if self.language is not None:
+            if details.language and self.language.findData(details.language) < 0:  # one Twitch added since
+                self.language.addItem(details.language, details.language)
+            self.language.setCurrentIndex(self.language.findData(details.language))
         if self.description is not None:
             self.description.setPlainText(details.description)
             self.privacy.setCurrentIndex(max(0, self.privacy.findData(details.privacy)))
@@ -359,9 +406,10 @@ class Pane(QWidget):
                 self.waiting_note.setText(PRIVACY_TEXT.format(there=there, mine=PRIVACY_NAMES[details.privacy]))
                 self.waiting_note.setVisible(True)
             else:
-                self.waiting_note.setText((tr(LAST_TEXT) if details.from_last else tr(WAITING_TEXT)))
+                self.waiting_note.setText(tr(CHANGE_TEXT if self.wide else LAST_TEXT if details.from_last else WAITING_TEXT))
                 self.waiting_note.setVisible(not details.broadcast_id)
             self.show_dual_note(details.vertical_key_name)
+        self.read = self.gather()
         self.dialog.say("" if self.description is not None else details.note)
         self.dialog.refresh_save()
 
@@ -421,7 +469,7 @@ class Pane(QWidget):
             self.thumb_pic.setStyleSheet(THUMB_EMPTY)
         else:
             ratio = max(2.0, self.devicePixelRatioF())
-            shown = picture.scaled(int(THUMB_W * ratio), int(THUMB_H * ratio), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            shown = picture.scaled(int(self.thumb_size[0] * ratio), int(self.thumb_size[1] * ratio), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                    Qt.TransformationMode.SmoothTransformation)
             shown.setDevicePixelRatio(ratio)
             self.thumb_pic.setPixmap(shown)
@@ -435,6 +483,10 @@ class Pane(QWidget):
         self.dialog.reload(self.service)  # horizontal and vertical YouTube share the sign-in
 
     # Save -----------------------------------------------------------------------------------------------
+
+    def changed(self) -> bool:
+        """Something here differs from what the platform has."""
+        return self.loaded and (bool(self.thumb_path) or self.gather() != self.read)
 
     def gather(self) -> sd.Details | str:
         """The details to send, or why they can't go yet."""
@@ -460,6 +512,8 @@ class Pane(QWidget):
                 problem = sd.youtube_tag_problem(details.tags) if self.service == "youtube" else None
             if problem:
                 return problem
+        if self.language is not None:
+            details.language = self.language.currentData() or ""
         if self.description is not None:
             details.description = self.description.toPlainText()
             details.privacy = self.privacy.currentData()
@@ -474,6 +528,8 @@ class Pane(QWidget):
         if self.waiting_note is not None:
             self.waiting_note.setVisible(not details.broadcast_id)
             self._set_thumb("")
+        self.details.old_language = details.language
+        self.read = self.gather()
 
 
 def places_for(outputs) -> list[Place]:
