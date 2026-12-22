@@ -30,6 +30,7 @@ _LOCK = threading.RLock()
 _BEGAN: dict[str, float] = {}  # light id -> when its last step began (time.monotonic())
 _ENDS: dict[str, int] = {}  # light id -> the step that puts it back (a newer step takes over)
 _COUNT = [0]
+_TIMERS: dict[int, threading.Timer] = {}  # step -> its clock
 
 
 def available() -> bool:
@@ -102,6 +103,7 @@ def run(fields: dict[str, Any] | None, now: float | None = None) -> str:
     if s["for_s"]:
         timer = threading.Timer(s["for_s"], end, (this,))
         timer.name, timer.daemon = "lights-step", True
+        _TIMERS[this] = timer
         timer.start()
     log.info("lights: a Sprout changed %d light(s) for %g s", len(ready), s["for_s"])
     return ""
@@ -110,9 +112,20 @@ def run(fields: dict[str, Any] | None, now: float | None = None) -> str:
 def end(this: int) -> None:
     """The step's time is up: its lights go back, except those a newer step has now."""
     with _LOCK:
+        _TIMERS.pop(this, None)
         for light_id in [k for k, step in _ENDS.items() if step == this]:
             del _ENDS[light_id]
             st = key_lights.HELD.pop(light_id, None)
             if st is not None:
                 key_lights.change(light_id, passing=True, on=st.on, brightness=st.brightness, kelvin=st.kelvin,
                                   color=st.color)
+
+
+def stop() -> None:
+    """End every step on now: the lights go back at once (Stop pressed, or the Sprout removed)."""
+    with _LOCK:
+        for timer in _TIMERS.values():
+            timer.cancel()
+        _TIMERS.clear()
+        for this in set(_ENDS.values()):
+            end(this)

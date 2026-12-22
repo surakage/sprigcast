@@ -17,7 +17,7 @@ FLASH = {"brightness": 100, "kelvin": 7000, "for_s": 3}
 @pytest.fixture
 def held(lamps, monkeypatch):  # noqa: F811
     """Two Key Lights and a color light, with steps ended by hand (`ls.end`), not by the clock."""
-    for told in (kl.HELD, ls._BEGAN, ls._ENDS):
+    for told in (kl.HELD, ls._BEGAN, ls._ENDS, ls._TIMERS):
         told.clear()
     ls._COUNT[0] = 0
 
@@ -26,6 +26,9 @@ def held(lamps, monkeypatch):  # noqa: F811
             pass
 
         def start(self):
+            pass
+
+        def cancel(self):
             pass
 
     monkeypatch.setattr(ls.threading, "Timer", Never)
@@ -132,6 +135,22 @@ def test_a_newer_step_takes_over_and_nothing_strobes(held):
     _finish()
     assert a.on and a.state["brightness"] == 40
     assert ls.clean({"for_s": 0.05})["for_s"] == 1.0
+
+
+def test_stop_puts_every_light_back_at_once(lamps):  # noqa: F811
+    ls._BEGAN.clear()
+    a, b, _strip = lamps
+    ids = add(a, b)
+    before = [dict(x.state) for x in (a, b)]
+    ls.run({**FLASH, "for_s": 60, "lights": [ids[0]]})
+    ls.run({"on": False, "for_s": 90, "lights": [ids[1]]})
+    settle()
+    assert a.state["brightness"] == 100 and not b.on
+    ls.stop()
+    settle()
+    assert [x.state for x in (a, b)] == before
+    assert not ls._TIMERS and not ls._ENDS and not kl.HELD
+    ls.stop()  # nothing on: nothing happens
 
 
 def test_zero_seconds_stays(held):
