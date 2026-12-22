@@ -19,6 +19,7 @@ import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/me_tab.dart' show pairAnotherPc;
 import 'ui/pair_screen.dart';
+import 'ui/panes.dart' show PaneSplit;
 import 'ui/splash.dart';
 import 'ui/theme.dart';
 import 'update_check.dart';

@@ -200,7 +200,7 @@ class _GoLivePageState extends State<GoLivePage> {
       },
     );
     final Widget page;
-    if (shape.form.foldOpen && shape.wide && widget.model == null) {
+    if (shape.sides && widget.model == null) {
       // Home beside its places, Me beside the page picked in it
       final beside = (_tab == 6 ? _beside : null) ?? const PlacesPage();
       final left = Pane(
@@ -209,6 +209,7 @@ class _GoLivePageState extends State<GoLivePage> {
       );
       page = SideBySide(
         hinge: shape.hinge,
+        drags: tablet,
         left: _tab == 0
             ? left
             : OtherSide(

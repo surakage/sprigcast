@@ -246,22 +246,16 @@ void main() {
       await tester.tap(find.byKey(const Key('pageBack')).last);
       await settle(tester);
     }
-    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
+    final chat = find.byIcon(Icons.chat_bubble_rounded);
+    if (chat.evaluate().isEmpty) return; // a tablet: Chat is always there
+    await tester.tap(chat.last);
     await settle(tester);
   }
 
   Future<void> toBot(WidgetTester tester) async {
-    // the Chat Bot's page opens from Chat's header, and from Me where Chat has no tab of its own
+    // the Chat Bot's page opens from Chat's header
     await toChat(tester);
-    if (find.byKey(const Key('chatBotButton')).evaluate().isEmpty) {
-      await tester.tap(find.byIcon(Icons.person_rounded).last);
-      await settle(tester);
-      await tester.ensureVisible(find.byKey(const Key('meBot')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('meBot')));
-    } else {
-      await tester.tap(find.byKey(const Key('chatBotButton')));
-    }
+    await tester.tap(find.byKey(const Key('chatBotButton')));
     await settle(tester);
   }
 
