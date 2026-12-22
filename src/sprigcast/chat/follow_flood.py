@@ -44,6 +44,7 @@ DEFAULTS: dict[str, Any] = {
 }
 LIMITS = {"count": (5, 200), "window_s": (5, 600), "new_days": (1, 3650), "quiet_s": (60, 3600)}
 RAID_GRACE_S = 180
+STILL_FAST = 3  # a flood goes on while follows come at a third of the speed that started it, or faster
 REMOVE_MOST = 200
 REMOVE_GAP_S = 0.4  # between blocks: Twitch allows 800 calls a minute, and the rest of SprigCast needs some
 
@@ -144,10 +145,13 @@ class FollowFlood:
                 recent.popleft()
             flood = self.floods.get(platform)
             if flood is not None:
-                flood.last = now
-                flood.follows += 1
-                flood.users.append(recent[-1][1:])
-                hold = s["hold"]
+                # Real follows still come, one at a time, after the burst: they go through and don't keep the flood on.
+                fast = len(recent) >= max(3, s["count"] // STILL_FAST)
+                if fast:
+                    flood.last = now
+                    flood.follows += 1
+                    flood.users.append(recent[-1][1:])
+                hold = fast and s["hold"]
             elif len(recent) >= s["count"] and now - self._raid_at.get(platform, -1e9) > RAID_GRACE_S:
                 flood = self.floods[platform] = Flood(platform, now, [r[1:] for r in recent])
                 told = {"what": "started", "platform": platform, "follows": len(recent), "seconds": 0}
