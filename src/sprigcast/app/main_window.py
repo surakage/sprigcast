@@ -570,13 +570,32 @@ def fit_window(rect: tuple[int, int, int, int], free: tuple[int, int, int, int])
     return x, y, width, height
 
 
-def canvas_tab_text(canvas, short: bool = False, bare: bool = False) -> str:
-    """A shape tab's words in Build's header: "▭  Horizontal   1920 × 1080", without the size when short, and
-    the name alone when bare."""
-    if bare:
-        return canvas.id.capitalize()
-    # (V1 mockup 10: the name and its size, no shape mark)
-    return canvas.id.capitalize() + ("" if short else f"   {canvas.width}×{canvas.height}")
+SMALL_SCREEN = 1600  # (user 2026-12-22) under this wide, words give way to icons and tooltips (_small_saves)
+TINY_SCREEN = 1100  # and under this, Live | Build show their icons alone
+
+
+def canvas_tab_text(canvas, short: bool = False, bare: bool = False, ratio: bool = False) -> str:
+    """A shape tab's words in Build's header: its name ("Horizontal"). The size shows on the canvas's own chip
+    (user OK 2026-12-22, Build screen), so the tab doesn't repeat it. When nothing else fits, its shape alone:
+    "16:9" or "9:16" (the name when the size is no common shape). short and bare are kept for old callers."""
+    if ratio:
+        mark = aspect_mark(canvas.width, canvas.height)
+        if mark:
+            return mark
+    return canvas.id.capitalize()
+
+
+_ASPECTS = ((16, 9), (9, 16), (4, 3), (3, 4), (1, 1), (21, 9), (4, 5), (3, 2), (2, 3))
+
+
+def aspect_mark(width: int, height: int) -> str:
+    """"16:9" for 1920×1080, "9:16" for 1080×1920; "" for a size close to no common shape."""
+    if width <= 0 or height <= 0:
+        return ""
+    for a, b in _ASPECTS:
+        if abs(width / height - a / b) <= 0.02 * a / b:
+            return f"{a}:{b}"
+    return ""
 
 
 def shape_tabs_style(padding: int = 16) -> str:
@@ -2966,7 +2985,7 @@ class MainWindow(QMainWindow):
         self.prop_sections: list[QWidget] = []  # hidden while nothing is selected
         self.prop_section_toggles: dict[str, tuple[QPushButton, QWidget]] = {}
 
-        from sprigcast.app.inspector_fields import Card, NumberField, field_box, link_button
+        from sprigcast.app.inspector_fields import Card, NumberField, align_row, field_box, link_button
 
         from sprigcast.app.inspector_fields import InspectorTabs
 
@@ -3140,6 +3159,9 @@ class MainWindow(QMainWindow):
         for key in ("w", "h"):
             self.spin[key].setSpecialValueText("–")  # shown until the source's size is known
         place.addLayout(pair(width, self.keep_shape, height))
+        keys = {"left": "Ctrl+Alt+Left", "right": "Ctrl+Alt+Right", "top": "Ctrl+Alt+Up", "bottom": "Ctrl+Alt+Down"}
+        self.align_buttons = align_row(self._align_item, lambda side: tr(keys.get(side, "")))
+        place.addWidget(self.align_buttons)
         # (user 2026-12-08 "take it outside the container and just leave it with the dots") no box around it
         self.pin_grid = PinGrid(lambda align: self._on_pin_picked("align", align), compact=True, bare=True)
         self.pin_grid.setToolTip(tr("Pin point: it turns around here"))
@@ -3166,6 +3188,9 @@ class MainWindow(QMainWindow):
             button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.pick_checked("QPushButton"))
             button.setToolTip(tr(tip))
             button.toggled.connect(lambda on, a=axis: self._on_flip(a, on))
+            button.words = tt(words)  # (user 2026-12-22) an icon on smaller screens, its words in the tooltip
+            button.tip = tr(tip)
+            button.icon_name = "flip-h" if axis == "flip_x" else "flip-v"
             self.flip_buttons[axis] = button
             flip.addWidget(button, 1)
         place.addLayout(flip)
@@ -3544,7 +3569,7 @@ class MainWindow(QMainWindow):
             for preview in self.previews.values():
                 preview.live_look = False
                 preview.align = "center"
-                preview.show_title = preview.twin or self.in_place is not None
+                preview.show_title = preview.twin
         self.modes.setCurrentIndex(1 if self.mode == "live" else 0)
         if self.canvas_window is not None:  # Live borrows the canvases for its stage: the window waits for Build
             self.canvas_window.setVisible(self.mode == "build")
@@ -3928,6 +3953,8 @@ class MainWindow(QMainWindow):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             pill_row.addWidget(button)
             self.mode_actions[mode] = action
+            self.mode_buttons = getattr(self, "mode_buttons", {})
+            self.mode_buttons[mode] = button
         self.mode_actions["build"].setChecked(True)
         from sprigcast.app import restyle
 
@@ -4188,6 +4215,10 @@ class MainWindow(QMainWindow):
         self.canvas_tabs.setVisible(several)
         if self.canvas_tabs.parentWidget() is not None and self.canvas_tabs.parentWidget() is not self:
             self.canvas_tabs.parentWidget().setVisible(several)
+        stage = getattr(self, "build_stage", None)
+        if stage is not None and hasattr(stage, "set_aspect"):
+            shown = next((c for c in self.collection.canvases if c.id == self.build_canvas), None)
+            stage.set_aspect(shown.height / shown.width if shown is not None and shown.width else 0.0)
         view = self._live_view()
         self.live_side.set_view(view, sum(c.enabled for c in self.collection.canvases) > 1)
         self.live_stage.set_blooms_wide(view == "both")
@@ -4844,7 +4875,7 @@ class MainWindow(QMainWindow):
                   ("Ctrl+C", "Copy leaves"), ("Ctrl+V", "Paste leaves"), ("Ctrl+D", "Duplicate leaves"),
                   ("Ctrl+Shift+V", "Paste as separate leaves"),
                   ("Ctrl+Alt+C", "Copy a leaf's filters"), ("Ctrl+Alt+V", "Paste filters onto a leaf"),
-                  ("Shift + drag a corner", "Free shape (or keep it, if Keep shape is off)")]
+                  ("Shift + drag a corner", "Free shape (or keep it, if Keep Its Shape is off)")]
         seen, unique = set(), []
         for keys, text in lines:
             if (keys, text) not in seen:
@@ -5981,13 +6012,17 @@ class MainWindow(QMainWindow):
         self._sync_engine_staged()
         in_place = self._in_place_state()
         part_names = {s.id: s.name for s in self.collection.sources if s.kind == PART_KIND}
+        names = {s.id: s.name for s in self.collection.sources}
         for canvas_id, preview in self.previews.items():
             preview.part_names = part_names
+            preview.names = names
+            canvas = self.collection.canvas(canvas_id)
+            preview.size_words = f"{canvas.width}×{canvas.height} · {canvas.fps:g}"
             scene = self._shown_scene(canvas_id)
             if in_place is not None and in_place[0] == canvas_id:
                 _show, placement, layout, size = in_place[1:]
                 preview.subtitle = tr("Esc to finish")  # the path bar over the canvas says which sprig
-                preview.show_title = True
+                preview.show_title = False  # the size chip says it, with Esc
                 preview.set_inner(placement, size)
                 preview.set_scene(layout, self._item_index() if layout.id == self.selected_scene_id else None)
                 continue
@@ -6382,7 +6417,7 @@ class MainWindow(QMainWindow):
         card = listed.parentWidget()
         if want and card is not None:
             rows_h = sum(listed.sizeHintForRow(i) for i in range(listed.count()) if not listed.item(i).isHidden())
-            rows_h += 2 * listed.frameWidth() + 4
+            rows_h += 2 * listed.spacing() * listed.count() + 2 * listed.frameWidth() + 4  # (the list's gaps too)
             words = (self.on_top_word, self.at_back_word)
             others = 0
             shown = 0
@@ -6397,11 +6432,30 @@ class MainWindow(QMainWindow):
             room -= layout.itemAt(0).sizeHint().height() if layout.itemAt(0).widget() is None else 0  # the title row
             want = rows_h <= room
             listed.setMaximumHeight(rows_h if want else 16777215)  # the words sit right under the last row
+            self._hug_leaves(card, rows_h, card.height() - room)
         else:
             listed.setMaximumHeight(16777215)
         for word in (self.on_top_word, self.at_back_word):
             if word.isHidden() == want:
                 word.setVisible(want)
+
+    def _hug_leaves(self, card: QWidget, rows_h: int, chrome: int) -> None:
+        """(Petal, Build screen check: a short list left the Sprigs card half empty while the inspector under it was
+        cut) until you drag the gap yourself, the list's card is as tall as its rows (at least three) and the
+        inspector gets the rest."""
+        split = self.build_stage.right_panel
+        if QSettings().value("build/leaves_split2") is not None or split.count() != 2:
+            return
+        listed = self.source_list
+        row = max((listed.sizeHintForRow(i) for i in range(min(listed.count(), 1))), default=0) or 44
+        need = chrome + max(rows_h, 3 * (row + 2 * listed.spacing()) + 2 * listed.frameWidth() + 4)
+        sizes = split.sizes()
+        total = sum(sizes)
+        if sizes[0] < need:  # growing for its rows: at most half, the inspector keeps the rest
+            need = min(need, total // 2)  # (shrinking stops at its rows, so On Top / At the Back still fit)
+        need = max(card.minimumSizeHint().height(), need)
+        if total > 0 and abs(sizes[0] - need) > 4:
+            split.setSizes([need, total - need])
 
     def _refresh_sprig_icons(self) -> None:
         """The Sprigs list's icons say what each sprig holds: kept right as leaves come and go (user's PC,
@@ -12032,7 +12086,8 @@ class MainWindow(QMainWindow):
         """Build's row over the canvas on a narrow canvas, a step at a time: the tabs without their sizes, the
         zoom's − and + resting and Safe zones without its choice (1); the tabs on a line of their own over the
         tools, sizes back (2); Link and Safe zones show their marks alone (3); the tabs without sizes and with less
-        padding, the tools closer (4); the tabs' names alone (5). Both tab names always stay whole."""
+        padding, the tools closer (4); the tabs' names alone (5); the tabs as their shapes, 16:9 | 9:16 (6). Both tab
+        names always stay whole."""
         wrap = step >= 2 if wrap is None else wrap
         if (step, wrap) == (getattr(self, "_tools_level", 0), getattr(self, "_tools_wrap", False)):
             return
@@ -12045,8 +12100,11 @@ class MainWindow(QMainWindow):
             layouts.set_short(step >= 2)
         self.build_stage.tools_row.setSpacing(5 if step >= 4 else 8)
         self.canvas_tabs.setStyleSheet(shape_tabs_style(9 if step >= 4 else 16))
+        small = getattr(self, "_small_state", (False, False))[0]
         for i, canvas in enumerate(self.collection.canvases[:self.canvas_tabs.count()]):
-            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5))
+            self.canvas_tabs.setTabText(i, canvas_tab_text(canvas, tabs_short, bare=step >= 5, ratio=step >= 6 or small))
+            mark = aspect_mark(canvas.width, canvas.height)
+            self.canvas_tabs.setTabToolTip(i, f"{canvas_tab_text(canvas)} {mark}".strip())
         self.canvas_tabs.updateGeometry()
         if self.canvas_tabs.parentWidget() is not None:
             self.canvas_tabs.parentWidget().adjustSize()
@@ -12054,7 +12112,7 @@ class MainWindow(QMainWindow):
         if zoom is not None:  # − and + rest: the wheel, Ctrl+- and Ctrl+=, and the % menu still zoom
             # Once the tools have a line of their own (step 2 on) there is room again: − and + come back, so a
             # half-screen window keeps the full zoom bar (Mac test, 840 wide, 2026-12-04).
-            zoom_short = step == 1 or step >= 5
+            zoom_short = step == 1 or step >= 5 or small
             zoom.out.setVisible(not zoom_short)
             zoom.inn.setVisible(not zoom_short)
             zoom.thirds.setVisible(not zoom_short)  # (also in the canvas's right-click: Snapping > To thirds)
@@ -12086,7 +12144,7 @@ class MainWindow(QMainWindow):
                     self._tools_step(step, wrap=False)
                     if bar.needs() <= bar.width():
                         return
-            for step in range(6):
+            for step in range(7):  # (6: the tabs as 16:9 | 9:16, only when nothing else fits)
                 self._tools_step(step)
                 if bar.needs() <= bar.width():
                     break
@@ -12126,7 +12184,8 @@ class MainWindow(QMainWindow):
             for level in range(11):
                 self._header_level = level
                 self.live_side.set_header_bare(level >= 10)  # a half-screen window: Record as its dot
-                self.live_side.garden.set_compact(min(level, 6) - 1)
+                small = getattr(self, "_small_state", (False, False))[0]
+                self.live_side.garden.set_compact(max(min(level, 6) - 1, 1 if small else -1))
                 # Then tighter gaps, then the logo without its name.
                 # (a toolbar's spacing is also the room above and below its items: on a short window, 18 kept the
                 # header 16 px taller than Live's, and Build ran off a 1024x768 screen: U1 size check, 2026-12-09)
@@ -12184,6 +12243,7 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._small_saves()
         self._fit_header()
         strips = getattr(self, "sound_strips", None)
         if strips is not None:  # (user 2026-12-16 "why is this so small") a short window: the canvas gets the height
@@ -12191,6 +12251,43 @@ class MainWindow(QMainWindow):
             strips.set_short(short)
             self.build_stage.set_short(short)
             self._sound_side()
+
+    def _small_saves(self) -> None:
+        """(user 2026-12-22 "the more we can save the better the experience on smaller screens") under SMALL_SCREEN
+        wide: words become icons or go to tooltips, nothing is hidden for good, and the room goes to the canvas and
+        Sound. The shape tabs read 16:9 | 9:16, Flip is two icons, the status pill keeps its dot, word and bars,
+        the gardens chip its two icons, Sound and Sprigs drop the bloom's name (the path bar says it), the zoom's
+        − and + rest (the wheel and the % menu still zoom), and under TINY_SCREEN Live | Build are icons."""
+        width = self.width()
+        small, tiny = width < SMALL_SCREEN, width < TINY_SCREEN
+        if (small, tiny) == getattr(self, "_small_state", (False, False)):
+            return
+        self._small_state = (small, tiny)
+        for button in getattr(self, "flip_buttons", {}).values():
+            button.setText("" if small else button.words)
+            button.setIcon(icons.icon(button.icon_name, theme.TEXT_BRIGHT, 20) if small else QIcon())
+            button.setIconSize(QSize(20, 20))
+            button.setToolTip(f"{button.words}: {button.tip}" if small else button.tip)
+        for mode, button in getattr(self, "mode_buttons", {}).items():
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if tiny
+                                      else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        for preview in getattr(self, "previews", {}).values():  # the canvas's quick bar: icons alone when tiny
+            preview.quick_icons = tiny
+            preview.update()
+        gardens = getattr(self, "gardens", None)
+        if gardens is not None and getattr(gardens, "chip_icons", False) != small:
+            gardens.chip_icons = small
+            gardens.refresh_chip()
+        strips = getattr(self, "sound_strips", None)
+        if strips is not None and hasattr(strips, "set_brief"):
+            strips.set_brief(small)
+        note = getattr(getattr(self, "build_stage", None), "inside_note", None)
+        if note is not None:
+            note.setVisible(not small)
+            self.build_stage.inside_title.setToolTip(note.text() if small else "")
+        self._tools_level = -1  # the row over the canvas fits itself again (_fit_tools)
+        self._header_fitted = None
+        self._fit_tools()
 
     def _sound_side(self) -> None:
         """(user 2026-12-19 "in short windows move them to the side") a short window building a tall canvas: Sound
