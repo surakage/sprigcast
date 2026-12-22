@@ -12,7 +12,7 @@ island() {
   R=$(osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to tell process "Simulator" to get {position, size} of window 1')
   echo "simulator window: $R"; screencapture -x "$OUT/desktop-$1.png"
   read -r X Y W H <<< "$(echo "$R" | tr -d ' ' | tr ',' ' ')"
-  for part in 0.055 0.075 0.095; do
+  for part in 0.135 0.148 0.161; do
     PX=$(echo "$X + $W / 2" | bc); PY=$(echo "$Y + $H * $part" | bc)
     /tmp/hold "$PX" "$PY" 1.5 & sleep 1.3; xcrun simctl io "$D" screenshot "$OUT/big-$1-expanded-$part.png"; wait; sleep 1
     xcrun simctl io "$D" screenshot "$OUT/big-$1-expanded-$part-after.png"
@@ -37,16 +37,12 @@ print(next(i for w in want for i in ids if i.endswith(w)))")
       keys 'keystroke "h" using {command down, shift down}'
       [ $kind = big ] && [ $state = fresh ] && shot "$kind-$look-island" 3
       [ $kind = big ] && [ $state = fresh ] && island "$look"
-      [ $state = stale ] && sleep 20
+      [ $state = stale ] && sleep 45
       keys 'keystroke "l" using command down'; shot "$kind-$look-$state-lock1" 3
-      keys 'keystroke "l" using command down'; shot "$kind-$look-$state-lock2" 3
+      # Home wakes the lock screen: full brightness, with the seconds
+      keys 'keystroke "h" using {command down, shift down}'; shot "$kind-$look-$state-awake" 1
       keys 'keystroke "h" using {command down, shift down}'; sleep 2
     done
-  done
-  xcrun simctl terminate "$D" $ID; xcrun simctl uninstall "$D" $ID; xcrun simctl install "$D" /tmp/Real.app
-  for look in dark light; do
-    xcrun simctl ui "$D" appearance $look
-    xcrun simctl launch --terminate-running-process "$D" $ID; shot "$kind-$look-realapp" 14
   done
   xcrun simctl shutdown "$D"
 done
