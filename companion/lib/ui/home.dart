@@ -15,6 +15,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../api/finder.dart';
 import '../api/model.dart';
 import '../log.dart';
 import 'camera_tab.dart';
@@ -461,7 +462,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             child: Column(
               children: [
                 header,
-                if (m.link != Link.connected && !phoneOnly) _LinkBar(m.link),
+                if (m.link != Link.connected && !phoneOnly) _LinkBar(m),
                 Expanded(
                   child: tablet
                       ? Row(
@@ -697,20 +698,35 @@ class _Grip extends StatelessWidget {
 }
 
 class _LinkBar extends StatelessWidget {
-  const _LinkBar(this.link);
-  final Link link;
+  const _LinkBar(this.model);
+  final CompanionModel model;
+
+  static String _cantReach(CompanionModel m) => switch (m.client.why) {
+    Why.blocked => t(
+      'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.',
+    ),
+    Why.elsewhere => t("This phone is on a different network than SprigCast. It reconnects when you're back."),
+    // the first tries: SprigCast restarting or a short Wi-Fi drop, nothing to do yet
+    _ when m.pcClosed =>
+      m.client.misses < 3
+          ? t('Reconnecting to SprigCast…')
+          : t('Open SprigCast on your PC. This phone reconnects by itself.'),
+    _ => t("Can't reach SprigCast. Trying again… (same Wi-Fi? SprigCast open?)"),
+  };
 
   @override
   Widget build(BuildContext context) {
+    final link = model.link;
     final text = switch (link) {
       Link.connecting => t('Connecting to SprigCast…'),
-      Link.reconnecting => t("Can't reach SprigCast. Trying again… (same Wi-Fi? SprigCast open?)"),
+      Link.reconnecting => _cantReach(model),
       Link.needsWifi => t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
       _ => t('Not paired'),
     };
     // off Wi-Fi nothing is wrong, so the line is calm: quieter words, a Wi-Fi icon, no bright warning text
-    final calm = link == Link.needsWifi;
-    return Container(
+    final elsewhere = link == Link.reconnecting && model.client.why == Why.elsewhere;
+    final calm = link == Link.needsWifi || elsewhere;
+    final bar = Container(
       key: const Key('linkBar'),
       width: double.infinity,
       color: calm ? Canopy.chrome : Canopy.selectSoft,
@@ -731,6 +747,8 @@ class _LinkBar extends StatelessWidget {
         ],
       ),
     );
+    if (link != Link.reconnecting || model.client.why != Why.blocked) return bar;
+    return GestureDetector(onTap: PcFinder.openSettings, child: bar);
   }
 }
 

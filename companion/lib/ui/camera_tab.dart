@@ -114,7 +114,13 @@ class _CameraTabState extends State<CameraTab> {
 
   Future<void> _pickFromSprigCast(Map<String, dynamic> camera) async {
     try {
-      final got = await widget.model.client.ask('phone.cameraKey', {'source': camera['sourceId'] ?? camera['source']});
+      final want = {'source': camera['sourceId'] ?? camera['source']};
+      var got = await widget.model.client.ask('phone.cameraKey', want);
+      for (var i = 0; i < 5 && '${got['url'] ?? ''}'.isEmpty; i++) {
+        // the garden's first phone leaf starts SprigCast's phone page, which takes a moment
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        got = await widget.model.client.ask('phone.cameraKey', want);
+      }
       final fp = '${got['fingerprint'] ?? camera['fingerprint'] ?? ''}'.toLowerCase();
       final l = CameraLink(
         url: Uri.parse('${got['url']}'),
@@ -235,7 +241,10 @@ class _CameraTabState extends State<CameraTab> {
                           objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                         )
                       : Center(
-                          child: Text(t('Camera preview'), style: TextStyle(color: Canopy.muted, fontSize: 16)),
+                          child: Text(
+                            s.back ? t('Back camera') : t('Front camera'),
+                            style: TextStyle(color: Canopy.muted, fontSize: 16),
+                          ),
                         ),
                 ),
                 if (s.paused)
@@ -294,7 +303,7 @@ class _CameraTabState extends State<CameraTab> {
                 ActionDisc(
                   key: const Key('shareFlip'),
                   icon: Icons.cameraswitch_rounded,
-                  label: s.back ? t('Back|camera') : t('Front|camera'),
+                  label: t('Flip'), // (said "Back", which reads as go back; the picture says which camera it is)
                   color: Canopy.camera,
                   onTap: s.flip,
                 ),
@@ -339,6 +348,8 @@ class _CameraTabState extends State<CameraTab> {
             ],
           ),
         ),
+        const SizedBox(height: 10),
+        _goesTo(sending),
         if (!screen)
           _AwayRow(model: widget.model, code: link?.url.pathSegments.lastOrNull ?? '', sending: sending, back: s.back),
         ValueListenableBuilder<double?>(
@@ -425,15 +436,87 @@ class _CameraTabState extends State<CameraTab> {
           ),
           if (widget.bubble != null) ...[const SizedBox(height: 8), BubbleRow(feed: widget.bubble!)],
         ],
-        TextButton(
-          onPressed: _forget,
-          child: Text(
-            t('Use Another Leaf'),
-            style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
-          ),
-        ),
       ],
     );
+  }
+
+  /// Which leaf this tab sends to, by name, with Change beside it.
+  Widget _goesTo(bool sending) {
+    final m = widget.model;
+    final code = link?.url.pathSegments.lastOrNull ?? '';
+    final name = m.leafNames[code] ?? '', bloom = m.leafBlooms[code] ?? '';
+    return Section(
+      child: Row(
+        children: [
+          Icon(Icons.eco_rounded, color: Canopy.accent, size: 24),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name.isEmpty
+                      ? t('Goes to SprigCast')
+                      : t('Goes to {0}', [name.replaceAll('-', '\u2011')]), // "Wi-Fi" never splits at its hyphen
+                  key: const Key('goesTo'),
+                  style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
+                ),
+                if (bloom.isNotEmpty)
+                  Text(
+                    t('In {0}', [bloom]),
+                    style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+              ],
+            ),
+          ),
+          TextButton(
+            key: const Key('changeLeaf'),
+            onPressed: sending ? null : _forget, // Stop first: changing ends the share
+            child: Text(
+              t('Change'),
+              style: TextStyle(color: sending ? Canopy.muted : Canopy.bright, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool adding = false;
+
+  /// No leaf in the garden yet: SprigCast makes one in the bloom on air (phone.addLeaf) and this tab links to it.
+  Future<void> _addLeaf() async {
+    setState(() {
+      adding = true;
+      note = null;
+    });
+    try {
+      final got = await widget.model.client.ask('phone.addLeaf', {'kind': screen ? 'screen' : 'camera'});
+      PhoneLog.add('share: SprigCast added a ${screen ? 'screen' : 'camera'} leaf for this phone');
+      final code = '${got['code'] ?? ''}', bloom = '${got['bloom'] ?? ''}';
+      widget.model.leafNames[code] = '${got['name'] ?? ''}';
+      widget.model.leafBlooms[code] = bloom;
+      await _pickFromSprigCast(got);
+      if (got['visible'] == false && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 8),
+            content: Text(
+              t("Added to {0}, hidden because you're live. Show it in SprigCast when you're ready.", [bloom]),
+            ),
+          ),
+        );
+      }
+    } on ApiError catch (e) {
+      if (mounted) setState(() => note = e.message);
+    } finally {
+      if (mounted) {
+        setState(() {
+          adding = false;
+          listed = null; // it's in the list now, linked or not
+        });
+      }
+    }
   }
 
   /// SprigCast's phone leaves for this tab. Newer PCs mark each leaf "kind": "camera" or "screen" (a Phone Screen
@@ -443,6 +526,7 @@ class _CameraTabState extends State<CameraTab> {
 
   Future<Map<String, dynamic>> _leaves() async {
     final got = await widget.model.client.ask('phone.cameras');
+    widget.model.readNames(got);
     widget.model.readAway(got).catchError((_) {});
     final all = ((got['cameras'] as List?) ?? const []).whereType<Map>().toList();
     if (all.any((c) => c.containsKey('kind'))) {
@@ -463,6 +547,56 @@ class _CameraTabState extends State<CameraTab> {
     final mine = all.where((c) => !usedByOther(c) && (screen ? true : !named(c))).toList();
     if (screen) mine.sort((a, b) => (named(b) ? 1 : 0) - (named(a) ? 1 : 0));
     return {...got, 'cameras': mine};
+  }
+
+  /// The garden has no leaf for this phone: one button that adds it (newer SprigCast), else the steps on the PC.
+  Widget _noLeaf() {
+    final m = widget.model;
+    final canAdd = m.features.contains('phone.addLeaf');
+    // (an older SprigCast without Phone Screen leaves uses a Phone Camera leaf with that name)
+    final hasScreens = kinds || canAdd || m.features.contains('phone.thumb');
+    final leaf = !screen ? t('Phone Camera') : (hasScreens ? t('Phone Screen (Wi-Fi)') : t('Phone Camera'));
+    final again = CanopyButton.job(
+      Canopy.apply,
+      label: t('Look Again'),
+      icon: Icons.refresh_rounded,
+      onTap: () => setState(() => listed = null),
+    );
+    return Section(
+      title: canAdd
+          ? (screen ? t('Show This Screen In SprigCast') : t('Use This Phone As A Camera'))
+          : (screen ? t('Add Your Phone Screen First') : t('Add Your Phone Camera First')),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: canAdd
+            ? [
+                Text(
+                  t('SprigCast adds it to the bloom you have on now. You can move it on your PC after.'),
+                  style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                CanopyButton.job(
+                  Canopy.save,
+                  key: const Key('addLeaf'),
+                  label: adding ? t('Adding…') : (screen ? t('Add My Screen') : t('Add My Camera')),
+                  icon: Icons.add_rounded,
+                  big: true,
+                  onTap: adding ? null : _addLeaf,
+                ),
+              ]
+            : [
+                _Step(1, t('On your PC, open Build in SprigCast and click a sprig.')),
+                _Step(2, t('Click + Add, then {0}.', [leaf])),
+                if (screen && leaf == t('Phone Camera')) ...[
+                  _Step(3, t('Name it Phone Screen.')),
+                  _Step(4, t('Come back here and tap Look Again.')),
+                ] else
+                  _Step(3, t('Come back here and tap Look Again.')),
+                const SizedBox(height: 2),
+                again,
+              ],
+      ),
+    );
   }
 
   Widget _connect() {
@@ -487,39 +621,32 @@ class _CameraTabState extends State<CameraTab> {
           ),
           const SizedBox(height: 12),
         ],
-        Section(
-          title: screen ? t('Pick a Screen Leaf') : t('Pick a Camera Leaf'),
-          child: Text(
-            !screen
-                ? t('Add a Phone Camera leaf in SprigCast.')
-                : kinds
-                ? t('Add a Phone Screen (Wi-Fi) leaf in SprigCast.')
-                : t('Add a Phone Camera leaf named Phone Screen in SprigCast.'),
-            style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35),
-          ),
-        ),
-        const SizedBox(height: 12),
         if (fromList)
           FutureBuilder<Map<String, dynamic>>(
             future: listed ??= _leaves(),
             builder: (context, snap) {
+              final looking = snap.connectionState != ConnectionState.done;
               final cameras = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
+              if (!looking && cameras.isEmpty) return _noLeaf();
               return Section(
-                title: screen ? t('Screen Leaves') : t('Camera Leaves'),
+                title: screen ? t('Send Your Screen To') : t('Send Your Camera To'),
+                actions: [
+                  ToolTile(
+                    color: Canopy.apply.fill,
+                    icon: Icons.refresh_rounded,
+                    tip: t('Look Again'),
+                    onTap: looking ? null : () => setState(() => listed = null),
+                  ),
+                ],
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (snap.connectionState != ConnectionState.done)
+                    if (looking)
                       Text(t('Looking…'), style: TextStyle(color: Canopy.muted))
-                    else if (cameras.isEmpty)
-                      Text(
-                        screen ? t('No Phone Screen leaf yet.') : t('No Phone Camera leaf yet.'),
-                        style: TextStyle(color: Canopy.muted),
-                      )
                     else
-                      for (final c in cameras)
+                      for (final (i, c) in cameras.indexed)
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
                           child: _LeafRow(
                             model: widget.model,
                             code: '${c['code'] ?? ''}',
@@ -529,14 +656,6 @@ class _CameraTabState extends State<CameraTab> {
                             onTap: () => _pickFromSprigCast(c.cast<String, dynamic>()),
                           ),
                         ),
-                    if (snap.connectionState == ConnectionState.done) ...[
-                      const SizedBox(height: 4),
-                      CanopyButton.job(
-                        Canopy.apply,
-                        label: t('Look Again'),
-                        onTap: () => setState(() => listed = null),
-                      ),
-                    ],
                   ],
                 ),
               );
@@ -545,10 +664,16 @@ class _CameraTabState extends State<CameraTab> {
         else
           Section(
             title: t('Scan The Leaf'),
-            note: t('its pop-up shows the code'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Text(
+                  screen
+                      ? t('In SprigCast, double-click your Phone Screen leaf. Its pop-up shows the code.')
+                      : t('In SprigCast, double-click your Phone Camera leaf. Its pop-up shows the code.'),
+                  style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
+                ),
+                const SizedBox(height: 12),
                 CanopyButton(label: scanned == null ? t('Scan Its QR Code') : t('Scanned. Scan Again?'), onTap: _scan),
                 if (scanned != null) ...[
                   const SizedBox(height: 10),
@@ -586,6 +711,43 @@ class _CameraTabState extends State<CameraTab> {
       ],
     );
   }
+}
+
+/// One numbered step of a short how-to.
+class _Step extends StatelessWidget {
+  const _Step(this.number, this.words);
+  final int number;
+  final String words;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 26,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: Canopy.button, shape: BoxShape.circle),
+          child: Text(
+            '$number',
+            style: TextStyle(color: Canopy.bright, fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              words,
+              style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.3),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// V1's list row for a leaf: its kind tile (teal, the camera job colour), the name, and a chevron.
@@ -770,6 +932,33 @@ class _AwayRow extends StatelessWidget {
       builder: (context, snap) {
         final room = snap.data;
         if (room == null) return const SizedBox.shrink();
+        if (model.link == Link.connecting && model.client.why == Why.closed) return const SizedBox.shrink(); // home
+        // home, but SprigCast isn't open: sending from anywhere can't work either, so say what does (user 2026-12-22)
+        if (model.pcClosed) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Section(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    t('Open SprigCast on your PC to send this camera.'),
+                    key: const Key('awayOpenPc'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                  CanopyButton(
+                    key: const Key('awayNotHome'),
+                    label: t("I'm Not Home"),
+                    icon: Icons.public_rounded,
+                    onTap: model.sayNotHome,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(top: 10),
           child: Section(

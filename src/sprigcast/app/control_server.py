@@ -54,6 +54,8 @@ WEB_DOOR = "control/web_door"  # plain web links /api/<action> (needs the passwo
 OBS_DOOR = "control/obs_door"  # also accept apps made for OBS (the frozen compatibility door)
 DEVICES = "control/devices"  # paired devices and their keys (Pair a device), encrypted like the password
 LOCAL_KEY = "control/local_key"  # the key api.json hands to apps on this PC (not the password), encrypted
+HOME_LOOK_MS = 30_000  # while phones may connect: a new home address, and apps on other devices still there
+PINGS_MISSED = 3  # in a row: a phone in a pocket can be slow to answer one
 LAN = "control/lan"  # let phones and other PCs connect, not just apps on this PC
 DEFAULT_PORT = 4455  # OBS's port, so apps find SprigCast without changes (use another if OBS runs too)
 NATIVE_PATH = "/sprigcast"  # ws://127.0.0.1:4455/sprigcast is the SprigCast API; any other path, the OBS door
@@ -766,6 +768,12 @@ class ControlServer(QObject):
         self.watch = QTimer(self)
         self.watch.setInterval(WATCH_MS)
         self.watch.timeout.connect(lambda: self.notify(full=False))
+        # On the home network: every HOME_LOOK_MS, follow a new home address (the phones' advert) and ask each app
+        # there whether it's still around (a phone that left the Wi-Fi says no goodbye).
+        self.home_look = QTimer(self)
+        self.home_look.setInterval(HOME_LOOK_MS)
+        self.home_look.timeout.connect(self._look_home)
+        self._unheard: dict[QWebSocket, int] = {}  # pings in a row an app on another device hasn't answered
         self._notify_queued = False
         self._edited = True  # something was edited or asked since the settings were last written out
         self._running: tuple | None = None  # (port, password, lan, obs door) it listens with
@@ -893,7 +901,25 @@ class ControlServer(QObject):
                  " with a password" if password else " without a password")
         self._write_info(self.local_key)
         self._advertise(lan and bool(password))  # (phones are only let in with a password: needs_turning_on)
+        if lan:
+            self.home_look.start()
         return True
+
+    def _look_home(self) -> None:
+        self._advertise(bool(self.password))
+        for socket in list(self.sessions):
+            try:
+                if socket.peerAddress().isLoopback():
+                    continue
+                if self._unheard.get(socket, 0) >= PINGS_MISSED:
+                    log.info("control: %s doesn't answer any more (it left the network or went to sleep): "
+                             "connection let go", self._who(socket))
+                    socket.abort()
+                    continue
+                self._unheard[socket] = self._unheard.get(socket, 0) + 1
+                socket.ping()
+            except (RuntimeError, AttributeError):  # Qt already freed it, or a test's stand-in
+                self._unheard.pop(socket, None)
 
     def _advertise(self, on: bool) -> None:
         """Phones find this PC by itself on the home network (app/phone_mdns.py) while the API listens there."""
@@ -971,6 +997,8 @@ class ControlServer(QObject):
         self.keep_devices()  # closing or restarting: what's paired now is what the next start finds
         if self.server is None:
             return
+        self.home_look.stop()
+        self._unheard.clear()
         self._advertise(False)
         self._remove_info()
         self.broadcast("ExitStarted", Sub.GENERAL, None)
@@ -1108,6 +1136,7 @@ class ControlServer(QObject):
             marks.append(("keys", time.perf_counter()))
             self.sessions[socket] = session
             socket.textMessageReceived.connect(lambda text, s=socket: self._arrived(s, text))
+            socket.pong.connect(lambda _ms, _data, s=socket: self._unheard.pop(s, None))
             socket.binaryMessageReceived.connect(lambda _data, s=socket: s.close(
                 QWebSocketProtocol.CloseCode(4002), "Only JSON text messages are understood."))
             socket.disconnected.connect(lambda s=socket: self._gone(s))
@@ -1149,6 +1178,7 @@ class ControlServer(QObject):
             log.exception("control: couldn't note when a paired device was last seen")
 
     def _gone(self, socket: QWebSocket) -> None:
+        self.__dict__.get("_unheard", {}).pop(socket, None)
         gone = self.sessions.get(socket)
         if gone is not None:
             self._mark_seen(gone, leaving=True)

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api/client.dart';
 import 'api/model.dart';
+import 'api/near.dart';
 import 'api/pairing.dart';
 import 'golive/live_screens.dart';
 import 'golive/net_check.dart' show connectionKind;
@@ -229,6 +230,7 @@ class _RootState extends State<Root> {
               defaultTargetPlatform ==
               TargetPlatform
                   .android // iPhones have no adb reverse
+          ..nearPc = onNetworkOf
           ..homeNetwork = () async {
             final kind = await connectionKind();
             return kind != 'mobile' && kind != 'none';
@@ -242,16 +244,18 @@ class _RootState extends State<Root> {
     };
     next.addListener(_watch);
     model = next;
-    client.connect();
+    code == null ? client.start() : client.connect();
   }
 
   void _watch() {
     final m = model;
     if (m == null) return;
-    if (m.link == Link.unpaired || m.link == Link.codeExpired) {
-      problem = m.link == Link.codeExpired
-          ? t('That code was wrong or ran out. Press Pair A Device again for a new one.')
-          : t('This phone was removed in SprigCast. Pair it again.');
+    if (m.link == Link.unpaired || m.link == Link.codeExpired || m.link == Link.noAnswer) {
+      problem = switch (m.link) {
+        Link.codeExpired => t('That code was wrong or ran out. Press Pair A Device again for a new one.'),
+        Link.noAnswer => noAnswerWords(m.client.why),
+        _ => t('This phone was removed in SprigCast. Pair it again.'),
+      };
       if (m.link == Link.unpaired) widget.store.forget();
       m.removeListener(_watch);
       m.dispose();
@@ -287,6 +291,23 @@ class _RootState extends State<Root> {
     );
   }
 }
+
+/// Linking got no answer: what was found, and what to do about it.
+String noAnswerWords(Why why) => switch (why) {
+  Why.offWifi => t("This phone isn't on Wi-Fi. Join the same Wi-Fi as your PC, then scan the code again."),
+  Why.blocked => t(
+    "Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.",
+  ),
+  Why.elsewhere => t(
+    'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.',
+  ),
+  Why.refused => t(
+    "Your PC is there, but SprigCast isn't answering. Open Tools → Phone Companion again and scan the new code.",
+  ),
+  _ => t(
+    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools → Phone Companion: it says if Windows keeps phones out.",
+  ),
+};
 
 /// Fewer decoded pictures kept in memory: chat emotes and badges are small, 40 MB holds hundreds.
 const pictureCacheBytes = 40 << 20;

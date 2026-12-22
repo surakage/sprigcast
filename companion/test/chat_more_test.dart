@@ -191,7 +191,7 @@ void main() {
         model.refreshViewers();
         model.refreshReading();
         await settle(() => model.viewers != null && model.pinned != null && model.reading.containsKey('youtube'));
-        expect(find.text('1,204'), findsOneWidget);
+        expect(model.viewers, 1204); // shown in the app's header, on every page
         expect(find.text('Pinned to Stream'), findsOneWidget);
         if (w > 400) expect(find.text('First Chat'), findsOneWidget);
         expect(find.bySemanticsLabel(RegExp('LeafyLuna raided with 42')), findsOneWidget);

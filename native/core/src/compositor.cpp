@@ -455,6 +455,12 @@ struct Renderer {
             }
         }
 
+        if (fx.shake_seconds > 0.0f) shake_quad(fx, time - began_at(comp.shakes, source, fx.shake_run, time), q);
+        double veil_level = 0.0, veil_amount = fx.blackout;
+        if (fx.flash_seconds > 0.0f)
+            veil(flash_share(fx, time - began_at(comp.flashes, source, fx.flash_run, time)), fx.flash_level, fx.blackout,
+                 veil_level, veil_amount);
+
         double blur = fx.blur, pixelate = fx.pixelate;
         int pic_w, pic_h;
         if (p.detail > 0) {
@@ -511,7 +517,7 @@ struct Renderer {
         }
         set4(k.p4, shape, fx.roundness, fx.stretch ? 1 : 0, fx.feather);
         set4(k.border4, fx.border_color[0], fx.border_color[1], fx.border_color[2], fx.border);
-        set4(k.p5, mask_luma ? 1 : 0, blur, pixelate, fx.blackout);
+        set4(k.p5, mask_luma ? 1 : 0, blur, pixelate, veil_amount);
         set4(k.blur_more, fx.blur_kind, fx.blur_angle * 3.14159265358979323846 / 180.0, fx.blur_area[0], fx.blur_area[5]);
         set4(k.blur_area, fx.blur_area[1], fx.blur_area[2], fx.blur_area[3], fx.blur_area[4]);
 
@@ -545,6 +551,8 @@ struct Renderer {
                      std::clamp(fx.bg_light, -1.0f, 1.0f), 0);
             }
         }
+
+        k.p8[3] = static_cast<float>(veil_level);  // (after the Background filter, which sets the rest of p8)
 
         ID3D11ShaderResourceView *views[5] = {p.view, look, mask, person, behind};
         c->PSSetShaderResources(0, 5, views);
@@ -1049,9 +1057,8 @@ bool sc::canvas_moved(sc_device &dev, uint64_t scene, int width, int height, uin
     return false;
 }
 
-extern "C" {
-
-SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how) {
+int sc::source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how, int fit_w,
+                      int fit_h) {
     return device_call(device, "sc_source_upload", [&]() -> int {
         if (!data || !how || !id) return fail(SC_ERR_ARGUMENT, "sc_source_upload: no id, data or description");
         size_t bytes = 0;
@@ -1061,7 +1068,7 @@ SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data,
         sc_upload as_i420 = *how;
         if (how->format == SC_FMT_NV12) {  // on the card when it can; else repacked here into I420 rows
             bool done = false;
-            ok = upload_nv12(*device, id, data, *how, repacked, done);
+            ok = upload_nv12(*device, id, data, *how, repacked, done, fit_w, fit_h);
             if (ok != SC_OK || done) return ok;
             as_i420.format = SC_FMT_I420;
             as_i420.stride = as_i420.width;
@@ -1128,6 +1135,12 @@ SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data,
         s.layout_h = layout ? how->layout_height : s.pic_h;
         return SC_OK;
     });
+}
+
+extern "C" {
+
+SC_API int sc_source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how) {
+    return sc::source_upload(device, id, data, how, 0, 0);
 }
 
 SC_API int sc_source_forget(sc_device *device, uint64_t id) {
