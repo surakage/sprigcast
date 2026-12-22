@@ -1,10 +1,10 @@
 """Tools → Sound → App Split (0.6, user 2026-12-06): your sound split into channels the way Wave Link does it, with no
 virtual driver.
 
-One line per channel (Music, SFX, TTS, Voice): its + and the apps and devices in it, where it goes (Stream, Both or
-Me), its stream volume and its own headphone volume. + puts an app open now (it leaves any other channel) or a device
-in that channel. Every change applies at once. The data side is sprigcast/audio/split.py (Root); nothing here runs on
-a timer."""
+One card per channel (Music, SFX, TTS, Voice), side by side: where it goes (Stream, Both or Me), its stream volume and
+its own headphone volume, and the apps and devices in it. + puts an app open now (it leaves any other channel) or a
+device in that channel. Every change applies at once. The data side is sprigcast/audio/split.py (Root); nothing here
+runs on a timer."""
 
 from __future__ import annotations
 
@@ -13,12 +13,14 @@ import re
 from typing import Callable
 
 from PySide6.QtCore import QSettings, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSlider,
     QVBoxLayout,
@@ -34,12 +36,12 @@ from sprigcast.sources.app_audio import plain_app
 
 log = logging.getLogger(__name__)
 
-PILL_PAD = 8
-ROW_PAD = (14, 8, 14, 8)  # inside a channel's line
-CELL_GAP = 12
-NAME_W, APPS_W, SLIDE_W = 106, 110, 104  # the columns' widths (Apps and the sliders grow with the window)
-DB_W = 44  # "-60 dB" beside a slider
-LINK_W = 26
+PILL_PAD = 6
+STRIP_W = 176  # one channel's card: four beside each other, or two rows of two on a narrow page
+STRIP_GAP = 12
+SLIDER_H = 150
+KNOB = 18  # theme's slider knob
+MEMBERS_H = 70  # the apps and devices list under the sliders: two at least, more on a tall page, then it scrolls
 WHERE = (("stream", "Stream"), ("both", "Both"), ("me", "Me"))
 WHERE_TIPS = {"stream": "On the stream and recordings, not your headphones",
               "both": "On the stream and in your headphones",
@@ -116,36 +118,8 @@ class FitLabel(QLabel):
         self.setToolTip(self.full if shown != self.full else "")
 
 
-def _cell(width: int, *widgets) -> QWidget:
-    """A column's box: these beside each other (None: the free room), `width` wide when given."""
-    cell = QWidget()
-    cell.setStyleSheet("background: transparent;")
-    row = QHBoxLayout(cell)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(8)
-    for widget in widgets:
-        if widget is None:
-            row.addStretch(1)
-        else:
-            row.addWidget(widget, 1 if isinstance(widget, QSlider) else 0)
-    if width:
-        cell.setFixedWidth(width)
-    return cell
-
-
-def where_width() -> int:
-    """As wide as Stream, Both and Me need in this PC's font, the same on every line and its heading."""
-    from PySide6.QtWidgets import QApplication
-
-    bold = QFont(QApplication.font())
-    bold.setWeight(QFont.Weight.Bold)
-    metrics = QFontMetrics(bold)
-    return sum(metrics.horizontalAdvance(tt(words)) + 2 * PILL_PAD + 6 for _key, words in WHERE) + 18
-
-
 class Strip(QFrame):
-    """One channel on a line: its name and +, what's in it, where it goes, and its two volumes (the stream's and
-    your headphones')."""
+    """One channel: its name, where it goes, two volumes (stream, your headphones) and what's in it."""
 
     def __init__(self, page: "AppSplitPage", channel: split.Channel):
         super().__init__()
@@ -154,88 +128,63 @@ class Strip(QFrame):
 
         self.owner, self.name = page, channel.name
         self.setObjectName("splitStrip")
-        self.setStyleSheet(f"#splitStrip {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 12px; }}"
-                           + ("" if QColor(theme.FIELD).lightness() < 128 else f" QSlider::groove:horizontal {{ background: {theme.EDGE}; }}"))
-        line = QHBoxLayout(self)
-        line.setContentsMargins(*ROW_PAD)
-        line.setSpacing(CELL_GAP)
+        colour = group_dot_colour(channel.name)
+        self.setStyleSheet(
+            f"#splitStrip {{ background: {theme.CARD}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 16px;"
+            f" border-top: 4px solid {colour}; }}")
+        self.setMinimumWidth(STRIP_W)
+        col = QVBoxLayout(self)
+        col.setContentsMargins(12, 10, 12, 12)
+        col.setSpacing(10)
 
-        dot = QLabel()
-        dot.setFixedSize(8, 8)
-        dot.setStyleSheet(f"background: {group_dot_colour(channel.name)}; border-radius: 4px;")
+        top = QHBoxLayout()
+        top.setSpacing(8)
         title = QLabel(tt(channel.name))
         title.setObjectName("stripName")
-        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 15px; background: transparent;")
+        top.addWidget(title, 1)
         # (user 2026-12-15) one switch for the whole of App Split, at the top of the page: no switch per strip
-        add = self.add = QPushButton()
+        add = QPushButton()
         add.setObjectName("stripAdd")
-        add.setIcon(icons.tile_icon("add", "green", 22))
-        add.setIconSize(QSize(22, 22))
-        add.setStyleSheet(theme.bare_icon_style(26))
+        add.setIcon(icons.tile_icon("add", "green", 24))
+        add.setIconSize(QSize(24, 24))
+        add.setStyleSheet(theme.bare_icon_style(28))
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.setToolTip(tr("Put an app or a device in {name}", name=channel.name))
         add.setAccessibleName(tr("Add to {name}", name=channel.name))
         add.clicked.connect(lambda: self.owner.add_menu(self, add))
-        line.addWidget(_cell(NAME_W, dot, title, None, add))
+        top.addWidget(add)
+        col.addLayout(top)
 
         self.where = Segmented([(key, text) for key, text in WHERE], channel.mode)
         self.where.setAccessibleName(tr("Who hears {name}", name=channel.name))
-        for key, button in self.where.buttons.items():
-            button.setToolTip(tr(WHERE_TIPS[key]))
-        # three words close together: less room beside each than the usual pill (all three stay whole)
-        self.where.setStyleSheet(self.where.styleSheet()
-                                 + f"QFrame#segmented QPushButton {{ padding: 5px {PILL_PAD}px; font-weight: 700; }}")
+        self.where.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # three words in a strip's width: less room beside each word than the usual pill (all three stay whole)
+        self.where.setStyleSheet(self.where.styleSheet() + f"QFrame#segmented QPushButton {{ padding: 5px {PILL_PAD}px; font-weight: 700; }}")
         bold = QFont(self.font())
         bold.setWeight(QFont.Weight.Bold)
-        for button in self.where.buttons.values():
-            button.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(button.text()) + 2 * PILL_PAD + 6)
+        for key, button in self.where.buttons.items():
+            button.setToolTip(tr(WHERE_TIPS[key]))
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            button.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(button.text()) + 2 * PILL_PAD + 4)
         self.where.picked.connect(lambda mode: self.owner.set_mode(self.name, mode))
+        col.addWidget(self.where)
 
-        inside = QWidget()
-        inside.setStyleSheet("background: transparent;")
-        inside.setMinimumWidth(APPS_W)
-        inside.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        col = QVBoxLayout(inside)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(4)
-        self.members = QVBoxLayout()
-        self.members.setSpacing(4)
-        col.addLayout(self.members)
-        # (creator list M3) its mics and instruments heard straight from their capture while you hear them
-        from sprigcast.app.live_stage import Switch
-
-        self.low_delay_row = QWidget()
-        self.low_delay_row.setStyleSheet("background: transparent;")
-        low = QHBoxLayout(self.low_delay_row)
-        low.setContentsMargins(2, 2, 0, 0)
-        low.setSpacing(8)
-        words = field_label(tt("Low Delay"))
-        words.setToolTip(tr("Hear its mics and instruments with almost no wait in your headphones. You hear them "
-                            "before their filters. The stream is the same."))
-        self.low_delay = Switch()
-        self.low_delay.setAccessibleName(tr("Low Delay for {name}", name=channel.name))
-        self.low_delay.setToolTip(words.toolTip())
-        self.low_delay.toggled.connect(lambda on: self.owner.set_low_delay(self.name, on))
-        low.addWidget(words)
-        low.addWidget(self.low_delay)
-        low.addStretch(1)
-        col.addWidget(self.low_delay_row)
-        line.addWidget(inside, 3)
-        line.addWidget(_cell(where_width(), self.where, None))
-
-        self.stream, self.stream_value = self._slider(line, "Stream", STREAM_DB, page.stream_db(channel))
+        pair = QHBoxLayout()
+        pair.setSpacing(6)
+        self.stream, self.stream_value = self._slider(pair, "Stream", STREAM_DB, page.stream_db(channel))
         # (user 2026-12-15 "a link in between the sliders") linked, both move by the same steps, each keeping its
         # own level: never pulled to the same level first
         self.link = QPushButton()
         self.link.setObjectName("splitLink")
         self.link.setCheckable(True)
-        self.link.setFixedSize(LINK_W, LINK_W)
+        self.link.setFixedSize(26, 26)
         self.link.setCursor(Qt.CursorShape.PointingHandCursor)
         self.link.setAccessibleName(tr("Link {name}'s Stream and Me sliders", name=channel.name))
         self.link.setChecked(QSettings().value(LINKED + channel.name, False, type=bool))
         self.link.toggled.connect(self._linked)
-        line.addWidget(self.link, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.ears, self.ears_value = self._slider(line, "Me", tuple(int(v) for v in MONITOR_DB_RANGE),
+        pair.addWidget(self.link, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.ears, self.ears_value = self._slider(pair, "Me", tuple(int(v) for v in MONITOR_DB_RANGE),
                                                   channel.headphone_db)
         self._anchor = None  # a linked move: (slider moved, its value then, the other's value then)
         self._last = {self.stream: self.stream.value(), self.ears: self.ears.value()}
@@ -252,24 +201,66 @@ class Strip(QFrame):
         self.ears.sliderReleased.connect(self.owner.drag_done)
         self.stream.sliderReleased.connect(self._let_go)
         self.ears.sliderReleased.connect(self._let_go)
+        col.addLayout(pair)
+
+        # (creator list M3) its mics and instruments heard straight from their capture while you hear them
+        from sprigcast.app.live_stage import Switch
+
+        self.low_delay_row = QWidget()
+        self.low_delay_row.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(self.low_delay_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        words = field_label(tt("Low Delay"))
+        words.setToolTip(tr("Hear its mics and instruments with almost no wait in your headphones. You hear them "
+                            "before their filters. The stream is the same."))
+        line.addWidget(words, 1)
+        self.low_delay = Switch()
+        self.low_delay.setAccessibleName(tr("Low Delay for {name}", name=channel.name))
+        self.low_delay.setToolTip(words.toolTip())
+        self.low_delay.toggled.connect(lambda on: self.owner.set_low_delay(self.name, on))
+        line.addWidget(self.low_delay)
+        keep = self.low_delay_row.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)  # every strip's sliders on one line, with or without the row
+        self.low_delay_row.setSizePolicy(keep)
+        col.addWidget(self.low_delay_row)
+
+        members = QWidget()
+        members.setStyleSheet("background: transparent;")
+        self.members = QVBoxLayout(members)
+        self.members.setContentsMargins(0, 0, 4, 0)
+        self.members.setSpacing(4)
+        scroll = QScrollArea()
+        scroll.setObjectName("stripMembers")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(theme.CLEAR_SCROLL)
+        scroll.setWidget(members)
+        scroll.setMinimumHeight(MEMBERS_H)
+        col.addWidget(scroll, 1)
         self.fill(channel)
 
     def _slider(self, row: QHBoxLayout, label: str, span: tuple[int, int], value: float) -> tuple[QSlider, QLabel]:
-        slider = QSlider(Qt.Orientation.Horizontal)
+        box = QVBoxLayout()
+        box.setSpacing(4)
+        words = field_label(tr(label))
+        words.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        box.addWidget(words)
+        slider = QSlider(Qt.Orientation.Vertical)
         slider.setObjectName("splitSlider")
         slider.setRange(*span)
         slider.setPageStep(3)
-        slider.setMinimumWidth(40)
+        slider.setFixedHeight(SLIDER_H)
+        slider.setFixedWidth(KNOB + 8)  # the knob is wider than the groove: room for all of it (user: "clipped")
         slider.setValue(round(value))
         slider.setAccessibleName(tr("{label} volume", label=tr(label)))
+        box.addWidget(slider, 0, Qt.AlignmentFlag.AlignHCenter)
         shown = QLabel(_db_text(value))
-        shown.setFixedWidth(DB_W)
-        shown.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        shown.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
-        cell = _cell(0, slider, shown)
-        cell.setMinimumWidth(SLIDE_W)
-        cell.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        row.addWidget(cell, 2)
+        shown.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        shown.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        box.addWidget(shown)
+        row.addLayout(box, 1)
         return slider, shown
 
     def fill(self, channel: split.Channel) -> None:
@@ -297,14 +288,16 @@ class Strip(QFrame):
         for text, icon, app in rows:
             self.members.addWidget(self._member(text, icon, app))
         if not rows:
-            empty = FitLabel(tr("No Apps Yet"))
+            empty = QLabel(tr("Empty. Press + to add an app."))
+            empty.setWordWrap(True)
             empty.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
             self.members.addWidget(empty)
+        self.members.addStretch(1)
 
     def _member(self, text: str, icon: str, app: str | None) -> QWidget:
         row = QWidget()
         row.setObjectName("stripMember")
-        row.setFixedHeight(28)
+        row.setFixedHeight(30)  # every row the same, a shrunk name too
         row.setStyleSheet(f"#stripMember {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
                           " border-radius: 10px; }")
         line = QHBoxLayout(row)
@@ -450,45 +443,26 @@ class AppSplitPage(QWidget):
         self.master.toggled.connect(self.set_split_on)
         top.addWidget(self.master)
         self.body.addLayout(top)
-        self.body.addWidget(self._heads())
-        self.row = QVBoxLayout()
-        self.row.setSpacing(8)
-        self.body.addLayout(self.row)
-        self.body.addStretch(1)  # the card reaches the rail's bottom; the channels stay at the top
+        self.setStyleSheet(self._slider_style())
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 4, 0, 0)
+        self.grid.setSpacing(STRIP_GAP)
+        self._across = 4
+        self.body.addLayout(self.grid, 1)
         self.strips: dict[str, Strip] = {}
         self.build()
 
     @staticmethod
-    def _heads() -> QWidget:
-        """Strip, Apps, Goes To, Stream, Me: over their columns."""
-        heads = QWidget()
-        heads.setStyleSheet("background: transparent;")
-        line = QHBoxLayout(heads)
-        line.setContentsMargins(ROW_PAD[0], 2, ROW_PAD[2], 0)
-        line.setSpacing(CELL_GAP)
-
-        def head(words: str, width: int, stretch: int = 0) -> None:
-            label = QLabel(tt(words))
-            label.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;")
-            if stretch:
-                label.setMinimumWidth(width)
-                label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            else:
-                label.setFixedWidth(width)
-            line.addWidget(label, stretch)
-
-        head("Channel", NAME_W)
-        head("Apps", APPS_W, 3)
-        head("Goes to", where_width())
-        head("Stream", SLIDE_W, 2)
-        head("", LINK_W)
-        head("Me", SLIDE_W, 2)
-        return heads
+    def _slider_style() -> str:
+        return (f"QSlider#splitSlider::groove:vertical {{ width: 6px; background: {theme.FIELD}; border-radius: 3px; }}"
+                f"QSlider#splitSlider::add-page:vertical {{ background: {theme.ACCENT}; border-radius: 3px; }}"
+                f"QSlider#splitSlider::sub-page:vertical {{ background: {theme.FIELD}; border-radius: 3px; }}"
+                f"QSlider#splitSlider::add-page:vertical:disabled {{ background: {theme.FIELD_EDGE}; }}")
 
     # The strips ------------------------------------------------------------------------------------------------
     def build(self) -> None:
-        while self.row.count():
-            item = self.row.takeAt(0)
+        while self.grid.count():
+            item = self.grid.takeAt(0)
             if item.widget() is not None:
                 item.widget().hide()
                 item.widget().deleteLater()
@@ -497,8 +471,28 @@ class AppSplitPage(QWidget):
         for channel in split.split_channels(self.collection):
             strip = Strip(self, channel)
             self.strips[channel.name] = strip
-            self.row.addWidget(strip)
+        self._lay_out()
         self._note()
+
+    def _lay_out(self) -> None:
+        """Four across, or two rows of two."""
+        for at, strip in enumerate(self.strips.values()):
+            self.grid.addWidget(strip, at // self._across, at % self._across)
+        for column in range(4):
+            self.grid.setColumnStretch(column, 1 if column < self._across else 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        margins = self.body.contentsMargins()
+        room = event.size().width() - margins.left() - margins.right()
+        across = 4 if room >= 4 * STRIP_W + 3 * STRIP_GAP else 2
+        if across != self._across:
+            self._across = across
+            self._lay_out()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (two cards across are enough: it goes to two rows)
+        margins = self.body.contentsMargins()
+        return QSize(2 * STRIP_W + STRIP_GAP + margins.left() + margins.right() + 2, super().minimumSizeHint().height())
 
     def refill(self) -> None:
         """What's in each channel again, after an app moved (the sliders stay as they are)."""
