@@ -685,6 +685,23 @@ def set_windows_ducking(opt_out: bool) -> bool:
 
 
 camera_said: list[str] = []  # the engine's newest "the camera gives ..." lines (the format a device really sends)
+sources_named_by: object = None  # the garden the engine draws (render/engine.py): names its sources in log lines
+
+
+def named_sources(message: str) -> str:
+    """The engine's "[source N]" (its 64-bit id) as the source's name, in quotes: the late-frame line names the source
+    a step was mostly done for (late_steps.h). One the garden doesn't have any more: "a source"."""
+    if "[source " not in message:
+        return message
+    import re
+
+    names = {key(s.id): s.name for s in list(getattr(sources_named_by, "sources", None) or ())}
+
+    def name(found) -> str:
+        known = names.get(int(found.group(1)))
+        return f'"{known}"' if known else "a source"
+
+    return re.sub(r"\[source (\d+)\]", name, message)
 
 
 def drain_log() -> int:
@@ -700,6 +717,7 @@ def drain_log() -> int:
             return moved
         for line in buf.raw[:n].decode("utf-8", "replace").splitlines():
             level, _, message = line.partition(" ")
+            message = named_sources(message)
             # The whole line as the message, not "engine: %s" with it: the log holds back a message written more
             # than ten times a minute (app/logbook.py Floods), and every engine line was that one message. The
             # PC's camera lines never reached the log after a start with ten engine lines before them (2026-11-21).
