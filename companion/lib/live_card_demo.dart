@@ -12,7 +12,7 @@ void main() {
     final ok = await channel.invokeMethod('show', {
       'title': 'Live On 3 · Gaming',
       'line': '142 watching · Signal good',
-      'staleLine': 'Open SprigCast for the latest',
+      'staleLine': 'Open SprigCast to refresh',
       'startedAt': start,
       'muted': muted,
       'standBy': false,
