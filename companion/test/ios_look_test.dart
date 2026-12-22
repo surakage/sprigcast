@@ -1,0 +1,300 @@
+// Petal's phone design (user 2026-12-22): every new page and pop-up fits a big and a small phone, in both looks, with
+// nothing cut and nothing overflowing.
+//
+// To also save pictures:  SHOTS=/some/folder flutter test test/new_look_test.dart
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/feel.dart';
+import 'package:sprigcast_companion/golive/cards_page.dart';
+import 'package:sprigcast_companion/golive/go_sheet.dart';
+import 'package:sprigcast_companion/golive/live_screens.dart';
+import 'package:sprigcast_companion/golive/net_check.dart';
+import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/golive/picture.dart';
+import 'package:sprigcast_companion/golive/place_sheets.dart';
+import 'package:sprigcast_companion/golive/places_page.dart';
+import 'package:sprigcast_companion/golive/titles.dart';
+import 'package:sprigcast_companion/i18n.dart';
+import 'package:sprigcast_companion/ui/help_page.dart';
+import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/home_tab.dart';
+import 'package:sprigcast_companion/ui/me_tab.dart';
+import 'package:sprigcast_companion/ui/theme.dart';
+import 'package:sprigcast_companion/ui/tour.dart';
+import 'package:sprigcast_companion/ui/updates_page.dart';
+import 'package:sprigcast_companion/whats_new.dart';
+
+import 'fake_sprigcast.dart';
+import 'fit_test.dart' show busyPc, loadFonts, shot;
+
+typedef Open = void Function(BuildContext context, CompanionModel m, Titles titles);
+
+FakeSprigCast gardenPc({required bool live}) {
+  final pc = busyPc();
+  pc.answers['app.info'] = {
+    'version': '0.7',
+    'shapes': ['horizontal', 'vertical'],
+    'features': [
+      'phone.cameras',
+      'details.edit',
+      'stream.marker',
+      'viewers.counts',
+      'phone.log',
+      'chatbot.phone',
+      'phone.addLeaf',
+    ],
+  };
+  if (!live) {
+    pc.answers['stream.status'] = {'on': false, 'seconds': 0, 'places': []};
+    pc.answers['record.status'] = {'on': false, 'seconds': 0};
+  } else {
+    pc.answers['record.status'] = {'on': false, 'seconds': 0};
+  }
+  pc.answers['viewers.counts'] = {
+    'platforms': {
+      'twitch': {'live': true, 'viewers': 142},
+    },
+  };
+  pc.answers['screenshot.take'] = {
+    'shots': [
+      {'shape': 'horizontal', 'png': base64Encode(File('test/data/preview.png').readAsBytesSync())},
+    ],
+  };
+  pc.answers['sounds.list'] = {
+    'sounds': [
+      {'id': 'mic', 'name': 'Mic', 'muted': false, 'kind': 'audio_input', 'volumeDb': 0},
+      {'id': 'desk', 'name': 'Desktop', 'muted': false, 'kind': 'audio_output', 'volumeDb': -2.9},
+      {'id': 'music', 'name': 'Music', 'muted': true, 'kind': 'app_audio', 'type': 'Music', 'volumeDb': -6},
+      {'id': 'game', 'name': 'Game', 'muted': false, 'kind': 'app_audio', 'type': 'Game', 'volumeDb': 0},
+    ],
+  };
+  pc.answers['places.list'] = {
+    'places': [
+      {'id': 'o1', 'service': 'twitch', 'name': 'Twitch', 'shape': 'horizontal', 'on': true, 'ready': true},
+      {'id': 'o2', 'service': 'youtube', 'name': 'YouTube', 'shape': 'horizontal', 'on': true, 'ready': true},
+      {'id': 'o3', 'service': 'kick', 'name': 'Kick', 'shape': 'horizontal', 'on': false, 'ready': true},
+      {'id': 'o4', 'service': 'tiktok', 'name': 'TikTok', 'shape': 'vertical', 'on': false, 'ready': false},
+    ],
+  };
+  pc.answers['details.get'] = {
+    'title': 'Walk With The Sloths',
+    'titleMax': 140,
+    'category': {'id': '1', 'name': 'Just Chatting'},
+    'tags': ['Cozy', 'English'],
+    'tagsMax': 10,
+    'tagLength': 25,
+    'description': 'Come and hang out with the sloths.\nEvery day.',
+    'privacy': 'public',
+    'madeForKids': false,
+    'latency': 'low',
+    'dvr': true,
+    'videoCategoryId': '20',
+    'videoCategories': [
+      {'id': '20', 'name': 'Gaming'},
+      {'id': '22', 'name': 'People & Blogs'},
+    ],
+  };
+  pc.answers['phone.cameras'] = {
+    'cameras': [
+      {'name': 'Phone Camera', 'sourceId': 's1', 'kind': 'camera', 'code': 'cam111', 'bloom': 'Just Chatting'},
+      {'name': 'Phone Screen', 'sourceId': 's2', 'kind': 'screen', 'code': 'scr222', 'bloom': 'Gaming'},
+    ],
+  };
+  pc.answers['phone.cameraKey'] = {'url': 'https://192.168.1.20:4456/phone/cam111', 'key': 'k'};
+  pc.answers['hotkey.list'] = {'hotkeys': []};
+  return pc;
+}
+
+/// Home with a pretend PC, at [size].
+Future<CompanionModel> openHome(
+  WidgetTester tester,
+  FakeSprigCast pc, {
+  Size size = const Size(412, 892),
+  bool dark = true,
+  int tab = 0,
+}) async {
+  tester.view.physicalSize = size * 2;
+  tester.view.devicePixelRatio = 2;
+  tester.view.padding = size.height == 667 ? const FakeViewPadding(top: 40) : size.width > 600 ? const FakeViewPadding(top: 48, bottom: 40) : const FakeViewPadding(top: 118, bottom: 68);
+  tester.view.viewPadding = tester.view.padding;
+  addTearDown(tester.view.reset);
+  for (final call in ['toggle', 'isEnabled']) {
+    tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+      'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$call',
+      (_) async => const StandardMessageCodec().encodeMessage(<Object?>[false]),
+    );
+  }
+  pcPlaces.clear();
+  homeSounds.clear();
+  KeepAwake.reset();
+  final model = CompanionModel(
+    SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+  );
+  Canopy.use(dark);
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: const ValueKey('fit-shot'),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: Canopy.theme(),
+        builder: fitTextToScreen,
+        home: Home(model: model, onForget: () {}, startTab: tab),
+      ),
+    ),
+  );
+  model.client.connect();
+  await settle(tester);
+  return model;
+}
+
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+    await tester.pump(const Duration(milliseconds: 250));
+  }
+}
+
+Future<void> closeHome(WidgetTester tester, CompanionModel model) async {
+  model.client.close();
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 25));
+}
+
+Future<void> phoneSetup({bool phone = false}) async {
+  GoSetup.testAndroid = false;
+  await goSetup.load(); // the saved setup first, so it can't come in over this one
+  goSetup
+    ..mode = phone ? 'phone' : 'pc'
+    ..source = 'camera';
+  goSetup.keys
+    ..clear()
+    ..addAll({'twitch': 'k1', 'youtube': 'k2'});
+  goSetup.on
+    ..clear()
+    ..addAll({'twitch', 'youtube'});
+  netCheck.show(network: 'wifi', mbps: phone ? 4 : 12);
+}
+
+void main() {
+  final shots = Platform.environment['SHOTS'];
+  setUpAll(() async {
+    FlutterSecureStorage.setMockInitialValues({
+      'whatsNewSeen': whatsNew.first.id,
+      'firstRunSeen': 'yes',
+      'buttonsMoved': 'yes',
+    });
+    await loadFonts();
+  });
+
+  const status = PhoneStatus(battery: 86, charging: true, heatC: 34);
+  void push(BuildContext c, Widget page) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => page));
+  void sheet(BuildContext c, Widget s) => showModalBottomSheet<void>(
+    context: c,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (_) => s,
+  );
+
+  String? tapped; // a page opened by its own button
+  final pages = <(String, {int tab, bool live, bool phone, Open? open})>[
+    ('home', tab: 0, live: true, phone: false, open: null),
+    ('home-ready', tab: 0, live: false, phone: false, open: null),
+    ('home-phone', tab: 0, live: false, phone: true, open: null),
+    ('chat', tab: 1, live: true, phone: false, open: null),
+    ('deck', tab: 4, live: true, phone: false, open: null),
+    ('share', tab: 2, live: true, phone: false, open: null),
+    ('goesto', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'changeLeaf'),
+    ('sharesettings', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'shareOptions'),
+    ('sharescreen', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'share-screen'),
+    ('me', tab: 6, live: false, phone: false, open: null),
+    ('golive', tab: 0, live: false, phone: false, open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status))),
+    (
+      'golive-phone',
+      tab: 0,
+      live: false,
+      phone: true,
+      open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status)),
+    ),
+    ('fix', tab: 0, live: false, phone: true, open: (c, m, _) => showSlowUpload(c, goSetup, onGo: () {})),
+    ('onair', tab: 0, live: true, phone: false, open: (c, m, _) => showOnAir(c, m)),
+    ('volume', tab: 0, live: true, phone: false, open: (c, m, _) => showVolume(c, m, 'desk', slot: 1)),
+    ('mypc', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, MyPcPage(model: m))),
+    ('streamfrom', tab: 6, live: false, phone: false, open: (c, m, _) => showStreamFrom(c, m)),
+    ('places', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, PlacesPage(model: m))),
+    ('places-phone', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, PlacesPage(model: m))),
+    ('title', tab: 6, live: false, phone: false, open: (c, m, ti) => showTitleSheet(c, ti, ['twitch', 'youtube'])),
+    ('own', tab: 6, live: false, phone: true, open: (c, m, _) => showOwnSheet(c, goSetup)),
+    ('place', tab: 6, live: false, phone: true, open: (c, m, ti) => showPlaceSheet(c, goSetup, 'twitch', ti)),
+    ('youtube', tab: 6, live: false, phone: false, open: (c, m, ti) => push(c, YouTubePage(titles: ti))),
+    ('picture', tab: 6, live: false, phone: true, open: (c, m, _) => showPictureSheet(c)),
+    ('morepicture', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, MorePicturePage(setup: goSetup))),
+    ('cards', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, const CardsPage())),
+    ('look', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, const LookPage())),
+    ('updates', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, UpdatesPage(model: m))),
+    ('help', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, HelpPage(model: m))),
+    ('nopc', tab: 0, live: false, phone: true, open: (c, m, _) => push(c, const GoLivePage())),
+  ];
+
+  for (final (name, :tab, :live, :phone, :open) in pages) {
+    for (final (kind, size, dark, lang, text) in [
+      ('big', const Size(440, 956), true, 'en', 1.0),
+      ('big', const Size(440, 956), false, 'en', 1.0),
+      ('mid', const Size(393, 852), true, 'es', 1.0),
+      ('small', const Size(375, 667), true, 'en', 1.0),
+      ('small', const Size(375, 667), false, 'en', 1.0),
+      ('small', const Size(375, 667), false, 'fr', 1.3),
+      ('mini', const Size(375, 812), false, 'en', 1.0),
+      ('ipad', const Size(1024, 1366), true, 'en', 1.0),
+    ]) {
+      final label =
+          '$name-$kind-${dark ? 'dark' : 'light'}${lang == 'en' ? '' : '-$lang'}${text == 1 ? '' : '-x$text'}';
+      testWidgets(label, variant: const TargetPlatformVariant({TargetPlatform.iOS}), (tester) async {
+        appLang.value = lang;
+        addTearDown(() => appLang.value = 'en');
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await phoneSetup(phone: phone);
+        addTearDown(() => goSetup.mode = 'pc');
+        final model = await openHome(
+          tester,
+          gardenPc(live: live),
+          size: size,
+          dark: dark,
+          tab: tab,
+        );
+        final titles = Titles(model.client.ask);
+        if (open != null) {
+          titles.load(['twitch', 'youtube']);
+          await settle(tester);
+          open(tester.element(find.byType(Home)), model, titles);
+          if (tapped != null) await tester.tap(find.byKey(Key(tapped!)));
+          tapped = null;
+          await settle(tester);
+        }
+        if (shots != null) {
+          // pictures decode outside the test clock
+          await tester.runAsync(() async {
+            for (final e in find.byType(Image).evaluate()) {
+              await precacheImage((e.widget as Image).image, e);
+            }
+          });
+          await tester.pump(const Duration(milliseconds: 50));
+          await shot(tester, '$shots/$label.png');
+        }
+        final problem = tester.takeException();
+        expect(problem, isNull, reason: '${problem is FlutterError ? problem.toStringDeep() : problem}');
+        await closeHome(tester, model);
+        titles.dispose();
+      });
+    }
+  }
+
+}

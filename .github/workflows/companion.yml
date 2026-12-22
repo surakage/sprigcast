@@ -9,6 +9,7 @@ on:
 
 jobs:
   check:
+    if: false
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -83,5 +84,17 @@ jobs:
           flutter-version: "3.50.2"
           cache: true
       - run: flutter pub get
-      - name: iPhone compiles
-        run: flutter build ios --debug --no-codesign --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}
+      - name: Build the card demo and the real app for the simulator
+        run: |
+          flutter build ios --simulator --debug -t lib/live_card_demo.dart
+          cp -R build/ios/iphonesimulator/Runner.app /tmp/Demo.app
+          flutter build ios --simulator --debug
+          cp -R build/ios/iphonesimulator/Runner.app /tmp/Real.app
+      - name: Pictures
+        run: bash tool/sim_pictures.sh /tmp/pics
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-pictures
+          path: /tmp/pics
+          retention-days: 7

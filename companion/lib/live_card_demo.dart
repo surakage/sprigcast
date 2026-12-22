@@ -1,4 +1,6 @@
 // Scratch, never merged: starts the lock screen card with made-up values, for pictures.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,9 +19,9 @@ void main() {
       'muted': muted,
       'standBy': false,
       'muteWord': muted ? 'Unmute' : 'Mute',
-      'clipWord': 'Clip',
+      'clipWord': Platform.environment['PHONE'] == '1' ? '' : 'Clip',
       'standByWord': 'Stand By',
-      'staleAfter': 600,
+      'staleAfter': int.tryParse(Platform.environment['STALE'] ?? '') ?? 600,
     });
     said.value = 'supported ${await channel.invokeMethod('supported')}\nshown: $ok';
   }
