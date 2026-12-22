@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from sprigcast.app import icons, theme
@@ -271,6 +271,15 @@ class _Finder(QObject):
         threading.Thread(target=work, name="new-bloom-devices", daemon=True).start()
 
 
+def _shaded(box: QRectF, colour: QColor) -> QRadialGradient:
+    """The app's raised fill (theme.raised) for a painted shape: its colour, a little darker just inside the edges."""
+    fill = QRadialGradient(box.center(), max(box.width(), box.height()) * 0.6)
+    fill.setColorAt(0.0, colour)
+    fill.setColorAt(0.6, colour)
+    fill.setColorAt(1.0, QColor(theme.shade(colour.name(), -0.1)))
+    return fill
+
+
 class TemplateTile(QAbstractButton):
     """One Start From choice: its little picture (painted, no image) over its name, ringed when picked."""
 
@@ -299,7 +308,7 @@ class TemplateTile(QAbstractButton):
         card = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
         picked, light = self.isChecked(), theme.mode_in_use == "light"
         p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() and not picked else theme.RAISED))
-        p.setPen(QPen(QColor(theme.TEXT_BRIGHT if picked else theme.ACCENT if self.hasFocus() else theme.EDGE), 2 if picked else 1))
+        p.setPen(QPen(QColor(theme.TEXT_BRIGHT if picked else theme.ACCENT if self.hasFocus() else theme.CARD_EDGE), 2 if picked else 1))
         p.drawRoundedRect(card, 14, 14)
         frame = QRectF(card.left() + 10, card.top() + 10, card.width() - 20, card.height() - 44)
         p.setPen(Qt.PenStyle.NoPen)
@@ -308,14 +317,18 @@ class TemplateTile(QAbstractButton):
         if self.template.colour:
             inside = frame.adjusted(6, 6, -6, -6)
             colour = QColor(self.template.colour)
-            p.setBrush(colour if self.template.small == "chat" else colour.lighter(175) if light else colour.lighter(112))
+            colour = colour if self.template.small == "chat" else colour.lighter(175) if light else colour.lighter(112)
+            p.setPen(QPen(colour.darker(125), 1))
+            p.setBrush(_shaded(inside, colour))
             p.drawRoundedRect(inside, 5, 5)
             if self.template.small:
                 chat = self.template.small == "chat"  # each where the bloom has it
                 w, h = inside.width() * (0.22 if chat else 0.25), inside.height() * (0.56 if chat else 0.4)
                 y = inside.top() + inside.height() * 0.2 if chat else inside.bottom() - h - 4
-                p.setBrush(QColor("#a6cf3f" if chat else "#2aa596"))
-                p.drawRoundedRect(QRectF(inside.right() - w - 4, y, w, h), 3, 3)
+                small, colour = QRectF(inside.right() - w - 4, y, w, h), QColor("#a6cf3f" if chat else "#2aa596")
+                p.setPen(QPen(colour.darker(135), 1))
+                p.setBrush(_shaded(small, colour))
+                p.drawRoundedRect(small, 3, 3)
         p.setPen(QColor(theme.TEXT_BRIGHT))
         font = p.font()
         room = card.width() - 8
@@ -342,7 +355,7 @@ class PartRow(QFrame):
         self.ready = False
         self._detail = ""
         self.setObjectName("partRow")
-        self.setStyleSheet(f"#partRow {{ background: {theme.RAISED}; border: none; border-radius: 12px; }}")
+        self.setStyleSheet(f"#partRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 12px; }}")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(44)
         row = QHBoxLayout(self)
