@@ -119,6 +119,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
         colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
+        if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
+            colours = []
         for key in members:
             if key in colours:
                 continue
