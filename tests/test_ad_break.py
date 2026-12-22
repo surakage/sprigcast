@@ -120,3 +120,27 @@ def test_an_ad_while_the_stream_ends_says_ending_in(ad, monkeypatch):
     plugin_hooks.output_changed("stream", None)
     ad.look_now(api)  # stream over: the next one starts as "Back in"
     assert not ad.ending()
+
+
+def test_twitch_ad_began_event_shows_back_in_at_once(ad):
+    from sprigcast.events import EVENTS, StreamEvent
+
+    s = ad.SCHEDULE
+    s.take({"next_ad_at": 1000, "duration": 90}, 0.0)
+    s.began(60.0, 2000.0, 50.0)
+    assert s.state(2010.0, 60) == ("during", 50.0, 60.0)
+    assert not s.due(50.0 + 59, 2059.0) and s.due(50.0 + 60, 2060.0)  # read again as it ends
+    s.began(float("nan"), 3000.0, 60.0)  # nonsense from the platform changes nothing
+    assert s.last_ad == 2000.0
+    EVENTS.push(StreamEvent("ad", "twitch", amount=30, test=True))  # a test alert isn't a real ad
+    assert s.last_ad == 2000.0
+    EVENTS.push(StreamEvent("ad", "twitch", amount=30))
+    assert s.duration == 30.0 and s.last_ad > 2000.0
+
+
+def test_reads_less_often_when_the_next_ad_is_far(ad):
+    s = ad.SCHEDULE
+    s.take({"next_ad_at": 10_000, "duration": 60}, 0.0)
+    assert not s.due(ad.READ_EVERY_S, 1000.0)  # 9,000 s to go: every 2 minutes
+    assert s.due(ad.READ_FAR_S, 1000.0)
+    assert s.due(ad.READ_EVERY_S, 9500.0)  # 500 s to go: every 30 s again
