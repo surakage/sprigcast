@@ -235,8 +235,8 @@ class _LiveTabState extends State<LiveTab> {
         ),
       ),
       SizedBox(height: gap),
-      _health(),
-      SizedBox(height: gap),
+      // not connected: the phone doesn't know whether the PC is live, so no "Not Live" (the bar on top says why)
+      if (connected) ...[_health(), SizedBox(height: gap)],
       _blooms(connected),
       SizedBox(height: gap),
       MyButtons(model: m),
@@ -315,7 +315,12 @@ class _LiveTabState extends State<LiveTab> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (shown.isEmpty)
-            Text(t('No blooms yet.'), style: TextStyle(color: Canopy.muted))
+            Text(
+              connected
+                  ? t('Add a bloom in SprigCast and it shows here.')
+                  : t('Your blooms show here when SprigCast is connected.'),
+              style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
+            )
           else
             GridView(
               shrinkWrap: true,
@@ -426,14 +431,16 @@ class _BloomTile extends StatelessWidget {
                               ),
                               SizedBox(width: 4),
                             ],
-                            Flexible(
-                              child: _Badge(
-                                text: badge,
-                                fill: onAir || partly != null ? Canopy.pickEdge : Canopy.section,
-                                ink: onAir || partly != null ? Canopy.pickText : Canopy.text,
-                                edge: onAir || partly != null ? null : Canopy.buttonEdge,
+                            // a small tile on air: On Air whole, and the picture spot still shows the shape
+                            if (!(narrow && onAir && live))
+                              Flexible(
+                                child: _Badge(
+                                  text: badge,
+                                  fill: onAir || partly != null ? Canopy.pickEdge : Canopy.section,
+                                  ink: onAir || partly != null ? Canopy.pickText : Canopy.text,
+                                  edge: onAir || partly != null ? null : Canopy.buttonEdge,
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),

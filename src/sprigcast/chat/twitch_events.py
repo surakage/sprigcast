@@ -43,6 +43,12 @@ WANTED = (
     ("stream.online", "1", ("broadcaster_user_id",), None),
     ("stream.offline", "1", ("broadcaster_user_id",), None),
 )
+# Only Sprouts use these: a sign-in from before their permission leaves them out, and nothing asks to connect Twitch
+# again but the Sprout that waits for one (sprouts.when_needs).
+EXTRA = (
+    ("channel.ad_break.begin", "1", ("broadcaster_user_id",), "channel:read:ads"),
+    ("channel.hype_train.begin", "2", ("broadcaster_user_id",), "channel:read:hype_train"),
+)
 
 
 def allowed(need, scopes: set[str]) -> bool:
@@ -59,6 +65,8 @@ def subscriptions(user_id: str, scopes: set[str]) -> tuple[list[dict], list[str]
             missing.append(kind)
             continue
         bodies.append({"type": kind, "version": version, "condition": {k: user_id for k in keys}})
+    bodies += [{"type": kind, "version": version, "condition": {k: user_id for k in keys}}
+               for kind, version, keys, need in EXTRA if allowed(need, scopes)]
     return bodies, missing
 
 

@@ -186,7 +186,7 @@ def remove_light(light_id: str) -> None:
     s.rules = {k: r for k, r in s.rules.items() if r["do"] in (OFF, ON) or r["looks"]}
     if not s.lights:
         s.rules = {}  # no lights: nothing left to follow
-    for told in (_KNOWN, _SAID, _REACHABLE):
+    for told in (_KNOWN, _SAID, _REACHABLE, GOING_BACK, HELD):
         told.pop(light_id, None)
     save()
 
@@ -206,8 +206,8 @@ def set_rule(key: str, do: str | None, looks: dict[str, State] | None = None) ->
     elif do in (OFF, ON):
         s.rules[key] = {"do": do, "looks": {}}
     else:
-        now = looks if looks is not None else {lid: State(**asdict(st)) for lid, st in _KNOWN.items()
-                                               if light(lid) is not None}
+        now = looks if looks is not None else {x.id: State(**asdict(st)) for x in lights()
+                                               if (st := settled(x.id)) is not None}
         if not now:
             return False  # no light has answered yet: nothing to keep
         s.rules[key] = {"do": USE, "looks": now}
@@ -294,6 +294,7 @@ _WANT: dict[str, dict] = {}
 _MISSED: dict[tuple[str, str], int] = {}  # (read or set, light id) -> calls missed in a row
 _READING: set[str] = set()  # lights with a read already waiting
 GOING_BACK: dict[str, State] = {}  # light id -> how it was before viewers changed it (light_viewers' Go Back After)
+HELD: dict[str, State] = {}  # light id -> how it goes back when a Sprout's Lights step ends (light_steps.py)
 _LOOKED: dict[str, float] = {}  # brand -> when a light that moved was last looked for
 _JOBS: queue.Queue = queue.Queue()
 _WORKER: list[threading.Thread | None] = [None]
@@ -303,6 +304,11 @@ _LOCK = threading.Lock()
 
 def known(light_id: str) -> State | None:
     return _KNOWN.get(light_id)
+
+
+def settled(light_id: str) -> State | None:
+    """How it is once a Sprout's Lights step is over; as known() when none is running."""
+    return HELD.get(light_id) or _KNOWN.get(light_id)
 
 
 def reachable(light_id: str) -> bool | None:
@@ -370,10 +376,12 @@ def _send(x: Light, want: dict) -> State:
     brand = kind_of(x)
     now, said = _KNOWN.get(x.id) or State(), _SAID.get(x.id)
     whole = all(f in want for f in ("on", "brightness", "kelvin", "color"))
-    if not whole and (said is None or time.monotonic() - said[1] > FRESH_S):
+    if (not whole or want.get("hold")) and (said is None or time.monotonic() - said[1] > FRESH_S):
         fresh = brand.read(x)
         if fresh is not None:
             now = fresh
+            if want.get("hold") and x.id in HELD:  # a step just began: back to how it really was
+                HELD[x.id] = State(**asdict(fresh))
             for name, was in want.get("from", {}).items():
                 if name == "on":
                     want["on"] = want["on"] if fresh.on == was else not want["on"]
@@ -467,10 +475,12 @@ def read_all() -> None:
         read(x.id)
 
 
-def change(light_id: str, counted: tuple[str, ...] = (), **fields: Any) -> None:
+def change(light_id: str, counted: tuple[str, ...] = (), passing: bool = False, hold: bool = False,
+           **fields: Any) -> None:
     """Turn a light on/off, set brightness (%), kelvin (kept in the light's own range) or color ("#rrggbb", "" for
     white). A kelvin alone means white light. Only the newest change is sent. counted: the fields worked out from
-    how the light was (toggle, brighter...), worked out again when the light turns out to be otherwise."""
+    how the light was (toggle, brighter...), worked out again when the light turns out to be otherwise. passing: a Sprout's step, or the end of one, which
+    changes nothing about how the light goes back; hold: that step is the first."""
     fields = {k: v for k, v in fields.items() if k in ("on", "brightness", "kelvin", "color") and v is not None}
     x = light(light_id)
     if x is None or not fields:
@@ -488,10 +498,11 @@ def change(light_id: str, counted: tuple[str, ...] = (), **fields: Any) -> None:
     if was is not None:  # shown at once in the window; the light's answer corrects it
         _KNOWN[light_id] = State(fields.get("on", was.on), fields.get("brightness", was.brightness),
                                  fields.get("kelvin", was.kelvin), fields.get("color", was.color))
-    if light_id in GOING_BACK:  # a viewer's color goes back soon: with what the streamer (or a rule) changed since
-        for name, value in fields.items():
-            setattr(GOING_BACK[light_id], name, value)
-    _put(light_id, {**fields, "from": came_from})
+    for later in () if passing else (GOING_BACK, HELD):
+        if light_id in later:  # it goes back soon: with what the streamer (or a rule) changed since
+            for name, value in fields.items():
+                setattr(later[light_id], name, value)
+    _put(light_id, {**fields, "from": came_from, "hold": hold})
 
 
 def toggle(light_id: str) -> None:

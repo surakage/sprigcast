@@ -228,6 +228,10 @@ def _chat_bot_fresh(monkeypatch):
     monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
     chat_unfollows.reset()
     chat_bot._REFUSED.clear()
+    from sprigcast import sprouts
+
+    monkeypatch.setattr(sprouts, "_path", lambda name="": None)
+    sprouts.reset()
 
 
 @pytest.fixture(autouse=True)

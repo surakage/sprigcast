@@ -8,7 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../camera/camera_link.dart' show CameraLink;
+import '../camera/camera_link.dart' show CameraLink, isHomeAddress;
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
 import '../golive/extra_emotes.dart' show withExtras;
@@ -218,6 +218,7 @@ class CompanionModel extends ChangeNotifier {
     });
     PhoneLog.away.addListener(_sightChanged);
     client.note = PhoneLog.add;
+    client.blocked = (host, port) => finder.blocked(host, port);
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
       this.pcId = pcId;
@@ -226,6 +227,17 @@ class CompanionModel extends ChangeNotifier {
   }
 
   final SprigCastClient client;
+
+  /// SprigCast isn't answering though this phone is on the PC's home network: it isn't open there. (The streamer can
+  /// say they aren't home: another place can use the same addresses.)
+  bool get pcClosed => link == Link.reconnecting && (client.why == Why.closed || client.why == Why.refused) && !notHome;
+  bool notHome = false;
+
+  void sayNotHome() {
+    notHome = true;
+    notifyListeners();
+  }
+
   late final logs = LogSender(client.ask, () => features);
   final Map<bool, CameraSlot> _slots = {};
 
@@ -303,6 +315,7 @@ class CompanionModel extends ChangeNotifier {
       PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
     }
     link = next;
+    if (next == Link.connected || next == Link.needsWifi) notHome = false;
     if (next == Link.unpaired) {
       // the PC forgot this phone: its rooms' secrets are no use any more, so the Send From Anywhere button goes too
       final known = {...away.keys};
@@ -424,6 +437,19 @@ class CompanionModel extends ChangeNotifier {
   /// Small pictures of phone leaves as they are now on the PC (phone.thumb), kept 10 s so lists don't ask again.
   final Map<String, ({Uint8List jpeg, DateTime at})> _thumbs = {};
 
+  /// What each phone leaf is called and the bloom it's in, by leaf code: the Share tab says where it sends.
+  final Map<String, String> leafNames = {}, leafBlooms = {};
+
+  void readNames(Map<String, dynamic> cameras) {
+    for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      if (code.isEmpty) continue;
+      leafNames[code] = '${c['name'] ?? ''}';
+      leafBlooms[code] = '${c['bloom'] ?? ''}';
+    }
+    notifyListeners();
+  }
+
   void _readTally(Map<String, dynamic> cameras) {
     if (!features.contains('phone.tally')) return;
     for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
@@ -437,7 +463,6 @@ class CompanionModel extends ChangeNotifier {
   /// off, connecting, watching, in use, no internet, taken over, pair again). Only from PCs with phone.away.
   final Map<String, ({bool on, String state})> away = {};
   AwayKeeper awayKeeper = AwayKeeper();
-  final Map<String, String> leafNames = {};
 
   bool get canAway => features.contains('phone.away');
 
@@ -452,7 +477,6 @@ class CompanionModel extends ChangeNotifier {
       final a = c['away'];
       if (code.isEmpty || a is! Map) continue;
       final on = a['on'] == true;
-      leafNames[code] = '${c['name'] ?? ''}';
       away[code] = (on: on, state: '${a['state'] ?? (on ? 'connecting' : 'off')}');
       final have = await awayKeeper.secret(code) != null;
       // only this phone's own leaf: every paired phone hears every leaf, and another phone's secret isn't ours to keep
@@ -537,16 +561,27 @@ class CompanionModel extends ChangeNotifier {
     final got = await client.ask('phone.cameras');
     _learnPcId('${got['pcId'] ?? ''}');
     _readTally(got);
+    readNames(got);
     await readAway(got);
     // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
     if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
       final code = '${c['code'] ?? ''}';
+      _follow(code, Uri.tryParse('${c['url'] ?? ''}'));
       final fp = '${c['fingerprint'] ?? ''}'.toLowerCase();
       if (code.isEmpty || !RegExp(r'^[0-9a-f]{64}$').hasMatch(fp)) continue;
       for (final slot in _slots.values) {
         if (slot.link?.url.pathSegments.lastOrNull == code) slot.repin(fp);
       }
+    }
+  }
+
+  /// The leaf's link goes where the PC is now: the address this link works at, and the phone page's port from the PC
+  /// (another program can take the old one while SprigCast is closed).
+  void _follow(String code, Uri? url) {
+    if (code.isEmpty || url == null || !url.hasPort || !isHomeAddress(client.host)) return;
+    for (final slot in _slots.values) {
+      if (_codeOf(slot.link) == code) slot.moveTo(client.host, url.port);
     }
   }
 

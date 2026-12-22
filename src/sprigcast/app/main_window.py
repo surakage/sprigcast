@@ -1297,6 +1297,9 @@ class MainWindow(QMainWindow):
         from sprigcast import chat_bot
 
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
+        from sprigcast import sprouts
+
+        sprouts.start()  # Sprouts: what they left changed goes back, then their triggers are heard
         from sprigcast import extension_link
 
         extension_link.start()  # the Twitch extension: sends while paired and live (Tools → Twitch Extension)
@@ -1407,9 +1410,11 @@ class MainWindow(QMainWindow):
             tikfinity.on_changed(self._tikfinity_changed)
             self._tikfinity_send()
             EVENTS.listen(self._event_to_apps)
+            from sprigcast import quick_looks
             from sprigcast.events import register_actions
 
             register_actions()
+            quick_looks.register_actions()  # look.flash, look.shake, look.blur, look.tint (Sprouts)
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
@@ -11517,6 +11522,9 @@ class MainWindow(QMainWindow):
         self._saved_note(tr("Clip saved"), file=paths[0] if paths else None)
         self._tidy_saves()
         self.live_side.clip_saved(len(paths))
+        from sprigcast import sprouts
+
+        sprouts.clip_made()
         self.control.replay_saved(paths)
 
     def _stop_for_space(self) -> None:

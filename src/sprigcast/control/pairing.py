@@ -31,6 +31,7 @@ class Device:
     name: str
     key: str
     added: str  # YYYY-MM-DD
+    feeds: str = ""  # the companion app: the Phone Camera leaf (its code) this phone sends to
     last_seen: str = ""  # when its key last signed in or disconnected, UTC "2026-11-19T15:29:50Z" ("" = not yet)
 
 
@@ -126,6 +127,13 @@ class Pairing:
             self.on_seen()
         return device
 
+    def feed(self, key: str, code: str) -> None:
+        """The phone with this key sends its camera to the leaf with this code (kept: shown while it's away too)."""
+        device = next((d for d in self.devices if key and d.key == key), None)
+        if device is not None and device.feeds != code:
+            device.feeds = code
+            self.on_change()
+
     def remove(self, device_id: str) -> bool:
         before = len(self.devices)
         self.devices = [d for d in self.devices if d.id != device_id]
@@ -162,7 +170,8 @@ class Pairing:
         for row in rows if isinstance(rows, list) else []:
             try:
                 out.append(Device(id=str(row["id"]), name=str(row["name"]), key=str(row["key"]),
-                                  added=str(row.get("added", "")), last_seen=str(row.get("last_seen", "") or "")))
+                                  added=str(row.get("added", "")), feeds=str(row.get("feeds", "") or ""),
+                                  last_seen=str(row.get("last_seen", "") or "")))
             except (KeyError, TypeError):
                 continue
         return out

@@ -559,6 +559,11 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   (`sc_media_set_look`, `sc_media_look_get`), leaves them off (`sc_media_set_crop`) and holds its pictures back
   while the phone turns (`sc_media_set_hold`); Python decides when from those looks. A player that doesn't
   connect, or faults, hands decoding back to Python. `SPRIGCAST_NO_NATIVE_PHONE=1` decodes in Python.
+- **A big camera is shrunk by the graphics card** (Windows): an NV12 picture bigger than it shows (a 1440p capture
+  card shown at 1080p) goes up whole and is averaged down as it is repacked (`shader_repack.h`), instead of on the
+  camera's reading thread. Only while the engine alone takes the pictures, at most twice as big each way, not
+  mirrored and not held back; the software renderer keeps the CPU's way. `SPRIGCAST_NO_CAMERA_SHRINK_ON_CARD=1`
+  turns it off.
 - A camera's or phone's health (`sc_media_live_get`, Python `MediaPlayer.live_health()`): whether pictures and
   sound came in the last 2 s, pictures each second, how many came and how many were shown, a phone's sound
   waiting and its cushion, times it ran dry, and the lip sync, smoothed. Counted as they come, read when asked;
