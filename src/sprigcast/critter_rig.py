@@ -52,7 +52,6 @@ class Pose:
     tuck: float = 0.0  # feet pulled up (1) or stretched down (-1)
     front: tuple[float, float] | None = None  # the front hand: (forward, up) from the ground's middle, shares of size
     back: tuple[float, float] | None = None
-    fist: float = 1.0  # the front hand's size (a punch comes at you)
     eyes: str = "open"  # open, half, shut, happy, hurt, out
     sway: float = 0.0  # tails, ears, wings: -1..1
     turn: float = 0.0  # its face turned towards where it's going (1), or back (-1): it slides round the head
@@ -88,7 +87,6 @@ class Rig:
     middle: float
     half: float  # half the body's width
     span: float  # half the width of its widest part (a big head, a mushroom's cap)
-    hand: tuple[str, str]  # paw colours (normal, glimmer) for critters drawn without arms
     ink: tuple[str, str]
     wide: float = 0.0  # the whole drawing's width
     full: float = 1.0  # what counts as its size: its height, or for a long low one, a share of its length
@@ -175,7 +173,7 @@ def rig(name: str) -> Rig | None:
         _roles(items)
         made = Rig(name, items, {k: tuple(v) for k, v in raw["parts"].items()}, raw["style"], bool(raw["left"]),
                    raw["ground"], raw["top"], raw["middle"], raw["half"], max(raw["half"], raw["span"]),
-                   tuple(raw["hand"]), tuple(raw["ink"]))
+                   tuple(raw["ink"]))
         made.legs = sorted((p for p in made.parts if p[0] == "l"), key=lambda p: int(p[1:]))
         made.wide = max(i.box[2] for i in items) - min(i.box[0] for i in items)
         made.full = max(made.ground - made.top, made.wide * 0.68)
@@ -316,9 +314,9 @@ def _guard(r: Rig) -> list[Pose]:
 def _punch(r: Rig) -> list[Pose]:
     """Wind up, lunge, land it, pull back."""
     return [Pose(sx=1.08, sy=0.92, lean=-12, tilt=-5, along=-8, front=(-0.12, 0.52), back=(0.38, 0.50), sway=-1),
-            Pose(sx=1.0, sy=1.0, lean=10, tilt=4, along=10, front=(0.55, 0.50), back=(0.05, 0.45), fist=1.25),
-            Pose(sx=1.10, sy=0.92, lean=20, tilt=9, along=20, front=(0.78, 0.50), back=(-0.20, 0.45), fist=1.5, sway=1),
-            Pose(sx=1.08, sy=0.94, lean=16, tilt=7, along=17, front=(0.70, 0.48), back=(-0.15, 0.45), fist=1.35),
+            Pose(sx=1.0, sy=1.0, lean=10, tilt=4, along=10, front=(0.55, 0.50), back=(0.05, 0.45)),
+            Pose(sx=1.10, sy=0.92, lean=20, tilt=9, along=20, front=(0.78, 0.50), back=(-0.20, 0.45), sway=1),
+            Pose(sx=1.08, sy=0.94, lean=16, tilt=7, along=17, front=(0.70, 0.48), back=(-0.15, 0.45)),
             Pose(sx=1.02, sy=0.98, lean=5, along=6, front=(0.45, 0.50), back=(0.15, 0.42))]
 
 
@@ -674,61 +672,23 @@ def _head(r: Rig, pose: Pose, scale: float, right: bool) -> tuple[float, float]:
 
 def _paint(p, r: Rig, pose: Pose, glimmer: bool, flip: bool = False) -> None:
     """The critter in `pose`, its art's own 200 x 200 measures."""
-    from PySide6.QtCore import QPointF, Qt
-    from PySide6.QtGui import QPainterPath, QPen
+    from PySide6.QtCore import Qt
 
     forward = -1.0 if r.left else 1.0
-    size = r.ground - r.top
     p.save()
     _stand(p, r, pose, forward)
     hands = {}
     arms = ("a1", "a0") if forward > 0 else ("a0", "a1")  # (front, back)
+    # Only arms the art has are turned to point there: a critter with none grows none.
+    own = "a0" in r.parts and max(r.parts["a0"][2] - r.parts["a0"][0], r.parts["a0"][3] - r.parts["a0"][1]) >= 26
     for part, at in zip(arms, (pose.front, pose.back), strict=True):
-        if at is not None and not r.four and not r.winged:
+        if own and at is not None and not r.four and not r.winged:
             hands[part] = _hand_at(r, at, forward)
 
-    def paw(part: str) -> None:
-        x, y = hands[part]
-        big = min(size, 150.0) * 0.074 * (pose.fist if part == arms[0] else 1.0)
-        ink, skin = critter_light.colour(r.ink[1 if glimmer else 0]), critter_light.colour(r.hand[1 if glimmer else 0])
-        side = math.copysign(1.0, x - r.middle) if part != arms[0] or pose.fist == 1.0 else forward
-        sx, sy = r.middle + side * r.half * 0.88, r.ground - size * 0.40
-        reach = min(size, 150.0) * (0.42 if pose.fist == 1.0 or part != arms[0] else 0.30 + 0.14 * pose.fist)
-        far = math.hypot(x - sx, y - sy)
-        reach = max(reach, abs(x - sx) * 1.35)  # (long enough to show past a big head)
-        if far > reach:  # a stubby arm: only so long
-            x, y = sx + (x - sx) * reach / far, sy + (y - sy) * reach / far
-        arm = QPainterPath(QPointF(sx, sy))  # an arm out of its side, a little bent, and the paw
-        arm.quadTo(QPointF((sx + x) / 2 + side * 3, (sy + y) / 2 + 5), QPointF(x, y))
-        p.save()
-        _body(p, r, pose, forward)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        for colour, wide in ((ink, big * 1.05 + 7), (skin, big * 1.05)):
-            p.setPen(QPen(colour, wide, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            p.drawPath(arm)
-            p.setPen(QPen(ink, 7) if colour is ink else Qt.PenStyle.NoPen)
-            p.setBrush(colour)
-            p.drawEllipse(QPointF(x, y), big, big * 0.94)
-            p.setBrush(Qt.BrushStyle.NoBrush)
-        critter_light.limb(p, arm, big * 1.05, flip)
-        ball = QPainterPath()
-        ball.addEllipse(QPointF(x, y), big, big * 0.94)
-        critter_light.form(p, ball, (x - big, y - big, x + big, y + big), flip)
-        p.restore()
-
-    # (arms worth the name are turned to point there; little paws are drawn again, on an arm that reaches)
-    own = "a0" in r.parts and max(r.parts["a0"][2] - r.parts["a0"][0], r.parts["a0"][3] - r.parts["a0"][1]) >= 26
-    # the far hand goes behind the body, and so does one held up: beside its head, never over its face
-    behind = [a for a, at in zip(arms, (pose.front, pose.back), strict=True)
-              if not own and a in hands and (a == arms[1] or at[1] > 0.7)]
-    for part in behind:
-        paw(part)
     shut = pose.eyes not in ("open", "half")
     done: set[str] = set()
     for item in r.items:
         part = item.part
-        if part in hands and not own:
-            continue
         p.save()
         if part[0] == "l":
             p.translate(0, -pose.up * 0.35)
@@ -740,7 +700,7 @@ def _paint(p, r: Rig, pose: Pose, glimmer: bool, flip: bool = False) -> None:
             item = _shaped(r, item, pose, forward)
             for kind, x, y in item.moves:
                 _own_move(p, kind, x, y, pose.sway)
-            if part in hands and own:
+            if part in hands:
                 _arm_move(p, r, part, hands[part])
             elif part[0] == "e" and shut:
                 if part not in done:
@@ -758,8 +718,6 @@ def _paint(p, r: Rig, pose: Pose, glimmer: bool, flip: bool = False) -> None:
                 _about(p, x, (y0 + y1) / 2, sx=big, sy=0.45 if pose.eyes == "half" else big)
         _paint_item(p, item, glimmer, flip)
         p.restore()
-    if not own and arms[0] in hands and arms[0] not in behind:
-        paw(arms[0])
     p.setClipping(False)
     p.setPen(Qt.PenStyle.NoPen)
     p.restore()
