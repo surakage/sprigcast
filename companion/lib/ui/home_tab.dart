@@ -1457,16 +1457,29 @@ class _PhoneHomeState extends State<PhoneHome> {
       final (icon, name) = source(s.source);
       final roomy = MediaQuery.sizeOf(context).height >= 780;
       const good = Color(0xFF1FC469);
+      final cover = MediaQuery.sizeOf(context).height < 440;
+      final upload = netCheck.running
+          ? t('Testing…')
+          : up == null
+          ? t('Not Tested')
+          : '${decimal(up, up >= 10 ? 0 : 1)} Mbps';
+      final uploadColor = up == null ? Canopy.muted : (up >= need ? good : Canopy.warn);
+      final hasBattery = st != null && (st.saver || st.battery >= 0);
+      final hasHeat = st != null && st.heatC > 0;
+      final heatColor = hasHeat && st.heatC >= 40 ? Canopy.warn : good;
       final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
       return EvenPage(
         bottom: KeyedSubtree(
           key: _tour('go'),
-          child: BigButton(
-            key: const Key('homeGo'),
-            icon: Icons.sensors_rounded,
-            label: s.picked.isEmpty ? t('Pick A Place First') : t('Go Live'),
-            job: Canopy.save,
-            onTap: s.picked.isEmpty ? null : () => showGoLive(context, widget.model),
+          child: Padding(
+            padding: EdgeInsets.only(top: cover ? 4 : 0),
+            child: BigButton(
+              key: const Key('homeGo'),
+              icon: Icons.sensors_rounded,
+              label: s.picked.isEmpty ? t('Pick A Place First') : t('Go Live'),
+              job: Canopy.save,
+              onTap: s.picked.isEmpty ? null : () => showGoLive(context, widget.model),
+            ),
           ),
         ),
         children: [
@@ -1553,32 +1566,70 @@ class _PhoneHomeState extends State<PhoneHome> {
             label: t('Before You Go'),
             child: ListCard(
               children: [
-                KitRow(
-                  key: const Key('checkUpload'),
-                  leading: Icon(Icons.speed_rounded, color: Canopy.text),
-                  title: t('Upload'),
-                  value: netCheck.running
-                      ? t('Testing…')
-                      : up == null
-                      ? t('Not Tested')
-                      : '${decimal(up, up >= 10 ? 0 : 1)} Mbps',
-                  trailing: _dot(up == null ? Canopy.muted : (up >= need ? good : Canopy.warn)),
-                  onTap: () => showSlowUpload(context, s),
-                ),
+                // a Flip's cover screen: the readings on one line, so all of it fits over the button
+                if (cover)
+                  Semantics(
+                    button: true,
+                    child: InkWell(
+                      key: const Key('checkUpload'),
+                      onTap: () => showSlowUpload(context, s),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            children: [
+                              for (final (i, (icon, said, value, color)) in [
+                                (Icons.speed_rounded, t('Upload'), upload, _dot(uploadColor)),
+                                if (hasBattery)
+                                  (
+                                    Icons.battery_full_rounded,
+                                    t('Battery'),
+                                    st.saver ? saverName : '${st.battery}%',
+                                    _dot(low ? Canopy.warn : good),
+                                  ),
+                                if (hasHeat)
+                                  (Icons.device_thermostat_rounded, t('Phone Heat'), st.heatWord, _dot(heatColor)),
+                              ].indexed) ...[
+                                if (i > 0) const SizedBox(width: 16),
+                                Icon(icon, size: 20, color: Canopy.text, semanticLabel: said),
+                                const SizedBox(width: 6),
+                                Text(
+                                  value,
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
+                                ),
+                                const SizedBox(width: 6),
+                                color,
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  KitRow(
+                    key: const Key('checkUpload'),
+                    leading: Icon(Icons.speed_rounded, color: Canopy.text),
+                    title: t('Upload'),
+                    value: upload,
+                    trailing: _dot(uploadColor),
+                    onTap: () => showSlowUpload(context, s),
+                  ),
                 // battery and heat only with a real reading (never "Unknown")
-                if (st != null && (st.saver || st.battery >= 0))
+                if (hasBattery && !cover)
                   KitRow(
                     leading: Icon(Icons.battery_full_rounded, color: Canopy.text),
                     title: t('Battery'),
                     value: st.saver ? saverName : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
                     trailing: _dot(low ? Canopy.warn : good),
                   ),
-                if (st != null && st.heatC > 0)
+                if (hasHeat && !cover)
                   KitRow(
                     leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
                     title: t('Phone Heat'),
                     value: st.heatWord,
-                    trailing: _dot(st.heatC >= 40 ? Canopy.warn : good),
+                    trailing: _dot(heatColor),
                   ),
                 if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
                   SwitchRow(
