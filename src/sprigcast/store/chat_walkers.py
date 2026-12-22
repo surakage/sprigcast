@@ -59,7 +59,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 25, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 26, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -379,6 +379,8 @@ class Crowd:
         if now < self.royale_at:
             return "waiting"
         self.royale_at = now + rnd.uniform(low, high) * 60
+        if len(self.walkers) < 2:  # too few on the hill to fight: wait for the next time (no "not enough" line)
+            return "too few"
         done = walker_arena.open_royale(walker_arena.ARENA, 0, now, settings, lambda line: _say(settings, line),
                                         house=True)
         if done == "open":
@@ -473,7 +475,7 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
     if command == "duel" and settings.get("duels", False) and len(words) > 1:
         other = next((o for o in crowd.walkers.values()
                       if o.name.lower() == words[1].lstrip("@").lower() and o is not w), None)
-        if other is None:
+        if other is None or other.key.startswith(HOUSE):  # a house walker can't type !accept
             return "no duel"
         stake = int(words[2]) if len(words) > 2 and words[2].isdigit() else 0
         return walker_arena.challenge(arena, w.key, w.name, other.key, other.name, stake, now, settings, say)
@@ -796,6 +798,7 @@ class ChatWalkersSource(Source):
     def wake(self) -> None:
         self.crowd.seen_at = None  # what chat said while it was off screen brings nobody
         self._empty_sent = False
+        self._still = None  # the engine dropped the last picture while this was off screen: draw it again
 
     def sleep(self) -> None:
         self.crowd.clear()
@@ -871,7 +874,7 @@ class ChatWalkersSource(Source):
         for w in walkers:
             if w.key not in held:  # a duel's or round's fighters stand and face each other
                 step(w, now, dt, W)
-        still = _still_key(walkers, fight, now)
+        still = _still_key(walkers, fight, now, settings)
         if still is not None and still == self._still:
             return None  # nothing on the hill moved: the last picture stays (no drawing, no upload)
         self._still = still
@@ -896,7 +899,7 @@ class ChatWalkersSource(Source):
             return painted.clear_frame(TALL_W, TALL_H)
         self._empty_sent = False
         fight = arena(now)
-        still = _still_key(walkers, fight, now)
+        still = _still_key(walkers, fight, now, leader.settings)
         if still is not None and still == self._still:
             return None  # the leader's hill didn't move: the last picture stays
         self._still = still
@@ -906,13 +909,13 @@ class ChatWalkersSource(Source):
 STILL_STATES = ("idle", "sleep")
 
 
-def _still_key(walkers: list, fight: dict, now: float) -> tuple | None:
+def _still_key(walkers: list, fight: dict, now: float, settings: dict[str, Any] | None = None) -> tuple | None:
     """When nothing on the hill moves (every walker sitting or asleep, no bubble, no duel or royale): what it looks
     like, so an unchanged hill isn't drawn again. None while anything moves."""
     if fight.get("mode") or any(w.state not in STILL_STATES or (w.bubble and now < w.bubble_until) for w in walkers):
         return None
     return tuple((w.key, w.name, w.num, w.glimmer, round(w.x), w.heading > 0, w.state) for w in walkers) + \
-        (crown_holder(now),)
+        (crown_holder(now), repr(sorted((settings or {}).items())))  # a changed setting (size, names) draws again
 
 
 _CROWN_HOLDER: list = [0.0, -1.0, ""]  # [next look (time.monotonic()), file time, holder key or name]

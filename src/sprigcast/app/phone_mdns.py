@@ -22,6 +22,8 @@ import time
 log = logging.getLogger(__name__)
 
 GROUP, PORT = "224.0.0.251", 5353
+REJOIN_S = 300.0  # the group is joined again this often (Advert.rejoin), and at once after a sleep
+SLEPT_S = 90.0  # looks come every 30 s: a gap this long is a sleep
 SERVICE = "_sprigcast._tcp.local"
 TTL = 120  # seconds a phone may keep an answer
 A, PTR, TXT, SRV, ANY = 1, 12, 16, 33, 255
@@ -100,6 +102,7 @@ class Advert:
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
         self.answered = 0
+        self._joined_at = self._looked_at = time.time()
 
     def message(self, ttl: int = TTL) -> bytes:
         """The whole answer: the service, where it is, its TXT and the host's address."""
@@ -145,6 +148,23 @@ class Advert:
                  self.instance.split(".")[0], self.port)
         return True
 
+    def rejoin(self) -> None:
+        """Join the mDNS group again: after sleep, or a cable or Wi-Fi that went and came back, the system may have
+        dropped it, and phones' questions no longer arrived though the address was the same."""
+        sock = self._sock
+        now = time.time()
+        slept = now - self._looked_at > SLEPT_S  # (the wall clock runs on while the computer sleeps)
+        self._looked_at = now
+        if sock is None or not slept and now - self._joined_at < REJOIN_S:
+            return  # (each one is a little traffic, and a question can be missed between leaving and joining)
+        self._joined_at = now
+        member = socket.inet_aton(GROUP) + socket.inet_aton(self.address)
+        for what in (socket.IP_DROP_MEMBERSHIP, socket.IP_ADD_MEMBERSHIP):
+            try:
+                sock.setsockopt(socket.IPPROTO_IP, what, member)
+            except OSError:
+                pass  # (not a member any more, or the adapter is away for now: the next look tries again)
+
     def stop(self) -> None:
         sock, self._sock = self._sock, None
         self._stop.set()
@@ -186,11 +206,13 @@ class Advert:
 
 
 _advert: Advert | None = None
+_refused: tuple | None = None  # (address, port) the mDNS port was refused for: not tried or logged again until it changes
 
 
 def sync(listening_on_lan: bool, port: int) -> None:
-    """Advertise while the Control API listens on the home network (on `port`), stop otherwise. Window thread."""
-    global _advert
+    """Advertise while the Control API listens on the home network (on `port`), stop otherwise. Window thread; asked
+    again now and then (control_server HOME_LOOK_MS), so it follows a new home address."""
+    global _advert, _refused
     import os
 
     from sprigcast.app.phone_server import lan_address
@@ -201,11 +223,16 @@ def sync(listening_on_lan: bool, port: int) -> None:
     want = (address, int(port)) if address and port else None
     have = (_advert.address, _advert.port) if _advert is not None else None
     if want == have:
+        if _advert is not None:
+            _advert.rejoin()
         return
     if _advert is not None:
         _advert.stop()
         _advert = None
     if want is None:
+        _refused = None
+        return
+    if want == _refused:
         return
     from sprigcast.app import phone_camera
 
@@ -216,4 +243,6 @@ def sync(listening_on_lan: bool, port: int) -> None:
 
     advert = Advert(srv.pc_id(), want[1], want[0], txt)
     if advert.start():
-        _advert = advert
+        _advert, _refused = advert, None
+    else:
+        _refused = want

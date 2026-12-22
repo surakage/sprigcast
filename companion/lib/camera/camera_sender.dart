@@ -209,6 +209,21 @@ class CameraSender extends ChangeNotifier {
     if (args['state'] == 'level') heard(double.tryParse('${args['note'] ?? ''}'));
   }
 
+  Map<String, Object?> _directHow = const {};
+
+  Future<void> _setDirectLink(Map<String, Object?> how) => _share.invokeMethod('setDirectLink', {
+    'url': signal.url.toString(),
+    'key': signal.link.key,
+    'fingerprint': signal.link.fingerprint,
+    ...how,
+  });
+
+  /// The PC's address changed under a share: the iPhone's extension reads its link again on each try (Hawthorn PR
+  /// 2206), so it gets the new one. Every other way asks [signal] for the address on each try already.
+  void moved() {
+    if (iPhone && direct) _setDirectLink(_directHow).catchError((_) {});
+  }
+
   Future<bool> _iPhoneDirect() async {
     direct = false;
     final caps = await signal.caps();
@@ -219,15 +234,14 @@ class CameraSender extends ChangeNotifier {
         return false;
       }
       _share.setMethodCallHandler(_onShare);
-      await _share.invokeMethod('setDirectLink', {
-        'url': signal.url.toString(),
-        'key': signal.link.key,
-        'fingerprint': signal.link.fingerprint,
+      final how = {
         'audio': true,
         // lighter on the PC and Wi-Fi when SprigCast plays HEVC; the extension falls back to H.264 by itself
         if (formats.contains('mpegts-hevc')) 'video': 'hevc',
         'rotation': _turnNotes(caps),
-      });
+      };
+      _directHow = how;
+      await _setDirectLink(how);
       await _share.invokeMethod('showPicker');
     } on MissingPluginException {
       return false;
