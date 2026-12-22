@@ -53,7 +53,7 @@ class Source(ABC):
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
-        """The made-up platform events its Simulate button offers, as (id, label, platform): ("twitch:follow",
+        """The made-up platform events its right-click > Preview offers, as (id, label, platform): ("twitch:follow",
         "Follow", "twitch"). sample(settings, simulation=id) paints one; simulate(id) shows one on the leaf. []: it
         reacts to no Twitch, YouTube or Kick event, so there's no button."""
         return []

@@ -24,17 +24,17 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import register_chat_menu, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 5, "adds": "Source",
+PLUGIN = {"id": "pinned", "name": "Pinned message", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat from Twitch, YouTube and Kick",
           "about": "A chat message you pick (right-click it in the Chat panel), on stream until you unpin it.",
-          "new": "Same card size every time, so it never looks stretched or squashed."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "pinned"
 H = cards.H
@@ -190,3 +190,16 @@ def _sample(cls, settings: dict[str, Any]):
 
 
 PinnedSource.sample = classmethod(_sample)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    if moment == "long":
+        return paint_fitted("Movie night is Friday at 8 PM! Bring snacks, pick your favorite critter and vote in chat",
+                            "Pinned by a moderator", settings, detail)
+    return paint_fitted("Welcome in, grab a snack!", "Pinned by a moderator", settings, detail)
+
+
+moments.add(PinnedSource, (("short", "Short Message"), ("long", "Long Message")), _moment)

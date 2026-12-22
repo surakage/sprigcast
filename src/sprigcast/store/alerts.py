@@ -56,7 +56,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 18, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 19, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -72,6 +72,7 @@ KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem")
 WORDS = {"follow": "{name} followed!", "sub": "{name} subscribed!", "resub": "{name} subscribed for {months}!",
          "gift": "{name} gifted {subs}!", "cheer": "{name} cheered {bits}!", "raid": "{name} is raiding with {viewers}!",
          "redeem": "{name} redeemed {reward}", "share": "{name} shared the LIVE!", "likes": "{amount} likes!"}
+SOUND_LATE_S = 2.0  # a sound still being read when its alert comes on may start this late
 GAP_S = 0.6  # hidden between two alerts, so the next reads as new
 MOST_WAITING = 30  # a raid of follow bots doesn't queue an hour of cards: the oldest waiting go
 SOUND_RATE = 48000
@@ -137,6 +138,11 @@ def _n(settings: dict[str, Any], key: str, default: float, low: float, high: flo
 
 def _plural(n: int, one: str, many: str) -> str:
     return f"a {one}" if n == 1 and one in ("sub", "viewer") else f"{n:,} {one if n == 1 else many}"
+
+
+def _giver(event: StreamEvent) -> tuple[str, str]:
+    """Who gifted, for joining their gifts: two viewers a platform gives no id for are still two viewers."""
+    return event.platform or "twitch", event.user_id or event.user
 
 
 def wanted(event: StreamEvent, settings: dict[str, Any]) -> bool:
@@ -257,13 +263,41 @@ def premultiplied_bgra(rgba: np.ndarray) -> np.ndarray:
     return out
 
 
+def upright(image):
+    """A photo turned the way its camera says it was held (phones save a portrait photo sideways, with a tag)."""
+    from PIL import ImageOps
+
+    try:
+        return ImageOps.exif_transpose(image)
+    except Exception:  # noqa: BLE001 (a broken tag: the picture as it's saved)
+        return image
+
+
+def video_picture(frame, stream, tall: int) -> np.ndarray:
+    """One picture of a video as a player shows it, premultiplied BGRA, `tall` pixels high: its pixels' own shape
+    counted in (a 1024 x 576 DVD-style video is wider than its pixels say), and turned as the phone was held."""
+    try:
+        pixel = float(stream.sample_aspect_ratio or 1) or 1.0
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+        pixel = 1.0
+    turns = round((getattr(frame, "rotation", 0) or 0) / 90) % 4  # counter-clockwise quarters
+    wide, high = max(1.0, frame.width * pixel), max(1, frame.height)
+    if turns % 2:  # lying on its side: its width becomes the shown height
+        w, h = tall, max(2, round(tall * high / wide) // 2 * 2)
+    else:
+        w, h = max(2, round(tall * wide / high) // 2 * 2), tall
+    rgba = frame.to_ndarray(format="rgba", width=w, height=h)
+    return premultiplied_bgra(np.ascontiguousarray(np.rot90(rgba, turns)) if turns else rgba)
+
+
 def read_picture(path: str, tall: int) -> tuple[list[np.ndarray], list[float]]:
     """A GIF or image: its frames (premultiplied BGRA, `tall` pixels high) and each one's seconds."""
     from PIL import Image, ImageSequence
 
     frames, seconds = [], []
     with Image.open(path) as image:
-        w = max(1, round(image.width * tall / max(1, image.height)))
+        held = upright(image)  # turned as the phone was held: its width at `tall` is what each frame costs
+        w = max(1, round(held.width * tall / max(1, held.height)))
         count = min(int(getattr(image, "n_frames", 1) or 1), MOST_FRAMES)
         step = max(1, -(-count * w * tall * 4 // PICTURE_BYTES))  # every step-th frame fits PICTURE_BYTES
         for i, frame in enumerate(ImageSequence.Iterator(image)):
@@ -273,7 +307,9 @@ def read_picture(path: str, tall: int) -> tuple[list[np.ndarray], list[float]]:
             if i % step:  # a frame left out: the kept one before it stays up for its time too
                 seconds[-1] += shown
                 continue
-            rgba = frame.convert("RGBA").resize((w, tall), Image.Resampling.LANCZOS)
+            rgba = upright(frame).convert("RGBA")
+            w = max(1, round(rgba.width * tall / max(1, rgba.height)))
+            rgba = rgba.resize((w, tall), Image.Resampling.LANCZOS)
             frames.append(premultiplied_bgra(np.asarray(rgba, dtype=np.uint8)))
             seconds.append(shown)
     if not frames:
@@ -349,15 +385,14 @@ class VideoPlayer:
                 for frame in box.decode(stream):
                     if self._stop.is_set():
                         return
-                    w = max(2, round(frame.width * self.tall / max(1, frame.height)) // 2 * 2)
-                    rgba = frame.to_ndarray(format="rgba", width=w, height=self.tall)
+                    made = video_picture(frame, stream, self.tall)
                     at = float(frame.time or 0.0)
                     if started is None:
                         started = time.monotonic() - at
                     wait = started + at - time.monotonic()
                     if wait > 0 and self._stop.wait(min(wait, 1.0)):
                         return
-                    self.latest = premultiplied_bgra(rgba)
+                    self.latest = made
                     self.count += 1
         except Exception as exc:  # noqa: BLE001 (gone, not a video...)
             log.info("alert video not played (%s)", type(exc).__name__)
@@ -395,7 +430,7 @@ def _first_picture(path: str, tall: int) -> np.ndarray:
         from PIL import Image
 
         with Image.open(path) as image:
-            rgba = image.convert("RGBA")
+            rgba = upright(image).convert("RGBA")
             w = max(1, round(rgba.width * tall / max(1, rgba.height)))
             return premultiplied_bgra(np.asarray(rgba.resize((w, tall), Image.Resampling.LANCZOS), dtype=np.uint8))
     import av
@@ -403,8 +438,7 @@ def _first_picture(path: str, tall: int) -> np.ndarray:
     with av.open(path) as box:
         stream = next(s for s in box.streams if s.type == "video")
         for frame in box.decode(stream):
-            w = max(2, round(frame.width * tall / max(1, frame.height)) // 2 * 2)
-            return premultiplied_bgra(frame.to_ndarray(format="rgba", width=w, height=tall))
+            return video_picture(frame, stream, tall)
     raise ValueError("no picture in it")
 
 
@@ -430,6 +464,20 @@ def over(under: np.ndarray, top: np.ndarray, x: int, y: int) -> None:
     region[...] = (part + (region.astype(np.uint16) * keep + 127) // 255).astype(np.uint8)
 
 
+def at_detail(picture: np.ndarray | None, k: float) -> np.ndarray | None:
+    """The picture at the card's pixels per unit: a card drawn sharper for a big canvas (or smaller for a small one)
+    had its picture left at one pixel a unit, so it came out smaller (or bigger) than Picture Size said."""
+    if picture is None or abs(k - 1) < 0.01:
+        return picture
+    from PIL import Image
+
+    h, w = picture.shape[:2]
+    size = (max(1, round(w * k)), max(1, round(h * k)))
+    # RGBa: colours already multiplied by alpha, resized as they are (the order of the channels doesn't matter)
+    return np.asarray(Image.frombuffer("RGBa", (w, h), np.ascontiguousarray(picture), "raw", "RGBa", 0, 1).resize(
+        size, Image.Resampling.BILINEAR), dtype=np.uint8)
+
+
 def with_picture(card: np.ndarray, picture: np.ndarray | None, text_at: str) -> np.ndarray:
     """The picture with the card's words on it: the card at its top, middle or bottom, both centred."""
     if picture is None:
@@ -453,6 +501,8 @@ class Showing:
     sound: str = ""
     media: str = ""  # its picture: a GIF, an image or a video ("": the card alone)
     player: Any = None  # the video playing while it shows (VideoPlayer)
+    sounded: bool = False  # its sound has started (or came too late to)
+    made_up: bool = False  # a preview: the next one picked takes its place
     extra: list[str] = field(default_factory=list)
 
 
@@ -609,6 +659,9 @@ _ALL = [(p, k) for p, ks in PLACE_KINDS.items() for k in ks]
 _EXTRA = {"cheer": ("min_bits",), "raid": ("min_raid",)}
 OWN_LOOK = ("text_color", "card_color", "accent_color")
 LOOK_DEFAULTS = {"text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#a970ff"}
+# (user 2026-12-22 "alerts does not adjust when changed") the alert Build's canvas shows, "twitch:follow": the last one
+# whose tab was open in the settings or that Preview showed. It was always the Resub alert, whichever was changed.
+SHOWN = "shown_alert"
 PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (All Alerts had one each before)
 # (user 2026-12-20) an alert's stage: its layout, scene, words' style and motion
 STAGE_PARTS = ("layout", "text_place", "picture_x", "picture_y", "text_x", "text_y", "scene", "comes", "text_style", "text_font",
@@ -675,6 +728,7 @@ TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
              for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Look"),
                                 (" Shadow", "Shadow"), (" Sound", "Sound"),
                                 (" Style", "Style"))}
+TAB_SAMPLES = {f"Exact Bits {n}": f"twitch:cheer:#{n}" for n in range(1, EXACT_SLOTS + 1)}
 TAB_NAMES.update({f"Exact Bits {n}": f"Amount {n}" for n in range(1, EXACT_SLOTS + 1)})
 CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
                  **{f"{_card(p, k)} Style": place_key(p, k, "own_look") for p, k in _ALL}}
@@ -719,6 +773,29 @@ def exact_bits(settings: dict[str, Any], event: StreamEvent) -> int | None:
     return None
 
 
+def exact_amounts(settings: dict[str, Any]) -> list[tuple[int, int]]:
+    """The Exact Bits slots in use: (slot, its bits)."""
+    out = []
+    for n in range(1, EXACT_SLOTS + 1):
+        try:
+            bits = int(float(settings.get(exact_key(n, "amount"), 0) or 0))
+        except (TypeError, ValueError):
+            continue
+        if bits > 0:
+            out.append((n, bits))
+    return out
+
+
+def made_event(simulation: str, settings: dict[str, Any]) -> StreamEvent:
+    """The made-up event of a Preview pick: "twitch:follow", or "twitch:cheer:#2" for Exact Bits' second amount."""
+    from sprigcast.events import simulated
+
+    kind, _, slot = str(simulation or "").partition(":#")
+    event = simulated(kind)
+    bits = dict(exact_amounts(settings)).get(int(slot)) if slot.isdigit() else None
+    return replace(event, amount=bits, text="") if bits else event
+
+
 def with_exact(settings: dict[str, Any], event: StreamEvent) -> dict[str, Any]:
     """The settings with a matching Exact Bits slot's words, picture, sound and scene in place of Bits'."""
     n = exact_bits(settings, event)
@@ -746,6 +823,8 @@ def event_settings(settings: dict[str, Any], event: StreamEvent) -> dict[str, An
             value = settings.get(place_key(event.platform, event.kind, part))
             if value:
                 out[part] = value
+                if part == "text_color" and value.lower() != LOOK_DEFAULTS[part] and not out.get("text_fill_color"):
+                    out["text_fill_color"] = value  # big words on a picture or scene take it too
     return out
 
 
@@ -842,6 +921,7 @@ class AlertsSource(Source):
     cards = CARDS
     tabs = TABS
     tab_names = TAB_NAMES
+    tab_samples = TAB_SAMPLES
     card_switches = CARD_SWITCHES
     labels = LABELS
     shows_when = SHOWS_WHEN
@@ -854,6 +934,8 @@ class AlertsSource(Source):
                     **{exact_key(n, part): "Empty: the Bits alert's" for n in range(1, EXACT_SLOTS + 1)
                        for part in ("media", "sound")}}
     place_tabs = True  # only the places you're signed in to get a tab
+    canvas_pick = SHOWN  # the settings' open tab picks what Build's canvas shows
+    heard = True  # (user 2026-12-22 "the sounds i added to alerts does not trigger") you hear it too, unless Monitor is off
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -867,10 +949,13 @@ class AlertsSource(Source):
         """A resub's card (or the Simulate pick's) in these settings' look (the pop-up's Preview): no real alert is
         waited for."""
         from sprigcast.events import sample as made_up
-        from sprigcast.events import simulated
 
         s = {**cls.defaults, **settings}
-        event = simulated(simulation) if simulation else made_up("resub")
+        simulation = simulation or str(s.get(SHOWN) or "")
+        try:
+            event = made_event(simulation, s) if simulation else made_up("resub")
+        except ValueError:  # (one a later version made)
+            event = made_up("resub")
         s = event_settings(s, event)
         media = media_of(s, event)
         if staged(s, media):  # (user 2026-12-20) the stage as it stands once its words are in
@@ -891,19 +976,23 @@ class AlertsSource(Source):
         from sprigcast.events import simulations_for
 
         s = {**cls.defaults, **settings}
-        return [sim for sim in simulations_for((*KINDS, "share", "likes"), tuple(PLACE_KINDS))
-                if sim[0].split(":")[1] in PLACE_KINDS.get(sim[2], ())
-                and s.get(place_key(sim[2], sim[0].split(":")[1], "on"), True)]
+        out = []
+        for sim in simulations_for((*KINDS, "share", "likes"), tuple(PLACE_KINDS)):
+            kind = sim[0].split(":")[1]
+            if kind not in PLACE_KINDS.get(sim[2], ()) or not s.get(place_key(sim[2], kind, "on"), True):
+                continue
+            out.append(sim)
+            if sim[0] == "twitch:cheer":  # its Exact Bits, each with the alert that amount gets
+                out += [(f"twitch:cheer:#{n}", f"{bits:,} Bits", "twitch") for n, bits in exact_amounts(s)]
+        return out
 
     def simulate(self, simulation: str) -> bool:
         """The made-up event waits its turn like a real one, with its card and sound; nothing reaches a platform."""
-        from sprigcast.events import simulated
-
         try:
-            event = simulated(simulation)
+            event = made_event(simulation, self.settings)
         except ValueError:
             return False
-        return self.offer(event, test=True)
+        return self.offer(event, test=True, preview=True)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -940,8 +1029,34 @@ class AlertsSource(Source):
         super().update(settings)
         self._hidden_key = None
         self._card.forget()
+        self._stage.forget()
+        self._stage_plan = None  # an alert on screen takes the new layout, words and sizes at once
+        self._shown_media = None
+        with self._lock:
+            for showing in (*self._waiting, *((self._now,) if self._now is not None else ())):
+                self._take_media(showing)
         for place, kind in _ALL:  # read the sounds now, so the first alert of each isn't silent
             SOUNDS.get(str(settings.get(place_key(place, kind, "sound")) or ""))
+
+    def _take_media(self, showing: Showing) -> None:
+        """The picture and sound the settings give this alert now (picked as it came in, or changed since)."""
+        settings, event = with_exact(self.settings, showing.event), showing.event
+        showing.sound = str(settings.get(place_key(event.platform, event.kind, "sound")) or "")
+        media = media_of(settings, event)
+        if media and not showing.sound and is_video(media):
+            showing.sound = media  # a video with no sound file of its own plays its own sound
+        tall = self._media_tall(event)
+        if showing.player is not None:
+            if media != showing.media:
+                showing.player.stop()
+                showing.player = VideoPlayer(media, tall) if is_video(media) else None
+            else:
+                showing.player.tall = tall  # its next pictures come at the new size
+        elif showing is self._now and media != showing.media and is_video(media):
+            showing.player = VideoPlayer(media, tall)
+        showing.media = media
+        if media and not is_video(media):
+            PICTURES.get(media, tall)
 
     # On air and off -----------------------------------------------------------------------------------------
 
@@ -967,26 +1082,27 @@ class AlertsSource(Source):
 
     # Events in (UI thread) ------------------------------------------------------------------------------------
 
-    def offer(self, event: StreamEvent, test: bool = False) -> bool:
+    def offer(self, event: StreamEvent, test: bool = False, preview: bool = False) -> bool:
         settings = self.settings
         if not test and not wanted(event, settings):
             return False
-        settings = with_exact(settings, event)
-        sound = str(settings.get(place_key(event.platform, event.kind, "sound")) or "")
-        media = media_of(settings, event)
-        if media and not sound and is_video(media):
-            sound = media  # a video with no sound file of its own plays its own sound
-        SOUNDS.get(sound)  # start reading it while it waits
+        coming = Showing(event)
+        coming.made_up = preview
+        self._take_media(coming)
+        SOUNDS.get(coming.sound)  # start reading it while it waits
         avatars.want(event)  # and the viewer's profile picture (user 2026-12-08, as Streamer.bot does)
-        if media and not is_video(media):
-            PICTURES.get(media, self._media_tall(event))
         with self._lock:
+            if preview:  # another preview takes the last one's place at once; real alerts are never cut short
+                self._waiting = deque(w for w in self._waiting if not w.made_up)
+                self._skip = self._skip or (self._now is not None and self._now.made_up)
+                self._waiting.append(coming)
+                return True
             if event.kind == "gift" and event.user:  # more gifts from one viewer while they wait: one card
                 for waiting in self._waiting:
-                    if waiting.event.kind == "gift" and waiting.event.user_id == event.user_id:
+                    if waiting.event.kind == "gift" and _giver(waiting.event) == _giver(event):
                         waiting.event = replace(waiting.event, amount=waiting.event.amount + event.amount)
                         return True
-            self._waiting.append(Showing(event, sound=sound, media=media))
+            self._waiting.append(coming)
             while len(self._waiting) > MOST_WAITING:
                 self._waiting.popleft()
         return True
@@ -1006,7 +1122,7 @@ class AlertsSource(Source):
                 self._now, current, self._ended_at = None, None, now
                 self._sound = None
             self._skip = False
-            if current is None and self._waiting and not _PAUSED[0] and now - self._ended_at >= GAP_S:
+            if current is None and self._waiting and (not _PAUSED[0] or self._waiting[0].made_up) and now - self._ended_at >= GAP_S:
                 redeem = self._waiting[0].event.kind == "redeem"
                 if redeem and community.stage_busy(KIND, self.settings, now):
                     return None  # a redemption waits its turn in its queue (user 2026-12-08)
@@ -1016,20 +1132,26 @@ class AlertsSource(Source):
                     community.stage_hold(KIND, _n(self.settings, "show_for", 6, 2, 30), now, self.settings)
                 if current.media and is_video(current.media):
                     current.player = VideoPlayer(current.media, self._media_tall(current.event))
-                samples = SOUNDS.get(current.sound)
-                if samples is not None:
-                    event = current.event
-                    self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0,
-                                            200) / 100
-                    self._sound_at, self._sound = 0, samples
+            if current is not None and not current.sounded:
+                self._start_sound(current, now)
             return current
+
+    def _start_sound(self, current: Showing, now: float) -> None:
+        """Its sound, as it comes on. A file read for the first time (a video's own sound most of all) lands a moment
+        after the picture: it starts then, rather than the first alert of each being silent."""
+        samples = SOUNDS.get(current.sound)
+        if samples is not None and now - current.since <= SOUND_LATE_S:
+            event = current.event
+            self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100
+            self._sound_at, self._sound = 0, samples
+        current.sounded = samples is not None or not current.sound or now - current.since > SOUND_LATE_S
 
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         showing = self._next(time.monotonic())
         if showing is None and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
-            frame = self._card.picture(("editing", cards.look_of(settings).key, self.detail), _editing_picture,
+            frame = self._card.picture(("editing", self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)
             if frame is not None:  # (user 2026-12-21) a stage keeps its own height: never squashed into a card's
                 self._w, self._h = self._card.box or (self._card.width(frame), H)
@@ -1079,8 +1201,8 @@ class AlertsSource(Source):
         if shown == self._shown_media:
             return None  # nothing new: GIF frame, video picture and words as last time
         self._shown_media = shown
-        out = with_picture(self._card_px, picture, str(settings.get("text_at") or "bottom"))
         k = getattr(self, "_card_k", 1.0) or 1.0
+        out = with_picture(self._card_px, at_detail(picture, k), str(settings.get("text_at") or "bottom"))
         self._w, self._h = max(1, round(out.shape[1] / k)), max(1, round(out.shape[0] / k))
         return out
 
@@ -1092,10 +1214,10 @@ class AlertsSource(Source):
         if showing.media and picture is None and gone < 1.5:
             return None  # the GIF or video's first picture is a moment away: it comes in with it
         made = self._stage_plan
-        if made is None or made[0] is not showing or (picture is not None and made[3] is None):
+        size = (picture.shape[1], picture.shape[0]) if picture is not None else None
+        if made is None or made[0] is not showing or (size is not None and size != made[3]):
             big, small = words(showing.event, settings)
             setup = stage_setup(settings)
-            size = (picture.shape[1], picture.shape[0]) if picture is not None else None
             title = stage_title(showing.event)
             made = self._stage_plan = (showing, setup, alert_stage.plan(setup, size, big, small, title), size,
                                        big, small, title)

@@ -18,6 +18,23 @@ class PcFinder {
   static Future<List<Map>> _browse(int timeoutMs) async =>
       (await _channel.invokeMethod<List>('browse', {'timeoutMs': timeoutMs}))?.whereType<Map>().toList() ?? const [];
 
+  /// iPhone: whether iOS keeps this app off the home network (Settings, Local Network), asked at the PC's address.
+  /// False on Android (it has no such switch) and with an older iPhone part.
+  Future<bool> blocked(String host, int port) async {
+    try {
+      return await _channel.invokeMethod<String>('check', {'host': host, 'port': port, 'timeoutMs': 2000}) == 'denied';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// iPhone: this app's page in Settings, where Local Network is.
+  static Future<void> openSettings() async {
+    try {
+      await _channel.invokeMethod('openSettings');
+    } catch (_) {}
+  }
+
   /// The PC with this id (from phone.cameras' pcId), or null.
   Future<Found?> find(String pcId, {int timeoutMs = 3000}) async {
     if (pcId.isEmpty) return null;

@@ -761,12 +761,42 @@ class _AwayRow extends StatelessWidget {
         ),
       );
     }
-    if (home || sending) return const SizedBox.shrink();
+    // not paired any more (or a pairing that never finished): nothing to send to
+    if (home || sending || model.link == Link.unpaired || model.link == Link.codeExpired) {
+      return const SizedBox.shrink();
+    }
     return FutureBuilder<AwayRoom?>(
       future: model.awayKeeper.room(code),
       builder: (context, snap) {
         final room = snap.data;
         if (room == null) return const SizedBox.shrink();
+        if (model.link == Link.connecting && model.client.why == Why.closed) return const SizedBox.shrink(); // home
+        // home, but SprigCast isn't open: sending from anywhere can't work either, so say what does (user 2026-12-22)
+        if (model.pcClosed) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Section(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    t('Open SprigCast on your PC to send this camera.'),
+                    key: const Key('awayOpenPc'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 10),
+                  CanopyButton(
+                    key: const Key('awayNotHome'),
+                    label: t("I'm Not Home"),
+                    icon: Icons.public_rounded,
+                    onTap: model.sayNotHome,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(top: 10),
           child: Section(

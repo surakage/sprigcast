@@ -40,9 +40,10 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(kl.community, "data_file", lambda name: tmp_path / name)
     monkeypatch.setattr(kl, "_STORE", None)
     monkeypatch.setattr(kl, "_REGISTERED", [False])
-    kl._KNOWN.clear()
-    kl._REACHABLE.clear()
-    kl._WANT.clear()
+    monkeypatch.setattr(kl, "RETRY_S", 0.01)
+    monkeypatch.setattr(kl, "_find_again", lambda x, want: None)  # no real look around the network
+    for told in (kl._KNOWN, kl._SAID, kl._REACHABLE, kl._WANT, kl._MISSED, kl._READING):
+        told.clear()
     kl._SEEN[0] = None
     fake = FakeLight()
     monkeypatch.setattr(base, "http_open", fake)
@@ -337,9 +338,9 @@ def test_a_blooms_rule_stays_in_its_own_garden(fresh, monkeypatch):
     assert kl.bloom_key("scene-10") == "main/scene-10" and kl.rule("main/scene-10") == kl.OFF
     col = _Col()
     col.on = "scene-10"
-    assert kl.on_air_bloom(col) == "main/scene-10"
+    assert kl.on_air(col) == {"horizontal": "main/scene-10"}
     _in_garden(monkeypatch, "test")
-    assert kl.on_air_bloom(col) is None  # the same id in another garden: lights left alone
+    assert kl.rule(kl.on_air(col)["horizontal"]) is None  # the same id in another garden: lights left alone
     kl.forget_bloom("scene-10")  # removed in Test Garden: Main's rule stays
     assert kl.rule("main/scene-10") == kl.OFF
 
@@ -393,4 +394,4 @@ def test_a_light_that_times_out_is_not_reachable_and_the_next_still_changes(fres
     kl.apply_rule(kl.LIVE)
     _settle()
     assert crashes == [] and kl.reachable("A1") is False
-    assert [(i, st.on) for i, st in sent] == [("B2", False)]
+    assert [(i, st[0].on) for i, *st in sent if st] == [("B2", False)]

@@ -123,19 +123,31 @@ class Order:
     def step(self, settings: dict[str, Any], current: str, step: int) -> str | None:
         """The file after (step 1) or before (step -1) the one playing. None: the list ended and doesn't loop (or
         Previous on the first one without a loop)."""
+        nxt, mix = self.peek(settings, current, step)
+        self.take(mix)
+        return nxt
+
+    def peek(self, settings: dict[str, Any], current: str, step: int) -> tuple[str | None, list[str] | None]:
+        """step() without moving on: the file, and the new mix a shuffled round would start (None: the same mix).
+        take(mix) once that file really plays. A Crossfade asked every half second near a track's end and refused
+        (a video) mixed the round again each time, so tracks were skipped or played twice (Dew, 0.7 deep dive)."""
         order = self.order(settings)
         if not order:
-            return None
+            return None, None
         at = order.index(current) if current in order else -1
         nxt = at + step
         if 0 <= nxt < len(order):
-            return order[nxt]
+            return order[nxt], None
         if not loops(settings):
-            return None
+            return None, None
         if step > 0 and settings.get("shuffle"):  # round again: a new mix
-            self._order = self._mixed(order, current)
-            return self._order[0]
-        return order[nxt % len(order)]
+            mix = self._mixed(order, current)
+            return mix[0], mix
+        return order[nxt % len(order)], None
+
+    def take(self, mix: list[str] | None) -> None:
+        if mix is not None:
+            self._order = mix
 
 
 def label(settings: dict[str, Any] | None, current: str) -> str:

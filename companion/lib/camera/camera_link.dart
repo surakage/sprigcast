@@ -15,8 +15,8 @@ import '../i18n.dart';
 class CameraLink {
   CameraLink({required this.url, this.key = '', this.fingerprint});
 
-  /// `https://<PC>:<port>/phone/<code>`
-  final Uri url;
+  /// `https://<PC>:<port>/phone/<code>`; moves with the PC (CameraSlot.moveTo), so a share's next try goes there too
+  Uri url;
   String key;
   String? fingerprint; // sha256 of the PC's certificate, kept after the first connection
 

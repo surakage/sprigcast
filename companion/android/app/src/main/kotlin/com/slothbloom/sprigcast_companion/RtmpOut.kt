@@ -138,6 +138,7 @@ class RtmpOut(
             try {
                 say("connecting", Tr.t("Connecting"))
                 connect()
+                step = ""
                 tries = 0
                 everLive = true
                 say("live", Tr.t("Live"))
@@ -146,7 +147,7 @@ class RtmpOut(
                 live = false
                 if (!running) break
                 val words = refusal(e)
-                AppLog.w(TAG, "$name: $e")
+                AppLog.w(TAG, "$name: $e${if (step.isEmpty()) "" else " (while $step)"}")
                 if (wrongKey(e)) {
                     say("failed", words)
                     running = false
@@ -206,13 +207,20 @@ class RtmpOut(
         var data = ByteArrayOutputStream()
     }
 
+    /** How far the last connection attempt got, for the log (never the server's address or the key). */
+    @Volatile private var step = ""
+
     private fun connect() {
         val uri = URI(server.trim().trimEnd('/'))
         val tls = uri.scheme.equals("rtmps", ignoreCase = true)
         val port = if (uri.port > 0) uri.port else if (tls) 443 else 1935
         val app = uri.path.trim('/')
         val tcUrl = "${uri.scheme}://${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}/$app"
-        val plain = Socket().also { it.connect(InetSocketAddress(uri.host, port), 10_000) }
+        step = "reaching the server"
+        val plain = Socket()
+        socket = plain // from the start, so a stop or a failed secure handshake closes it too
+        plain.connect(InetSocketAddress(uri.host, port), 10_000)
+        if (tls) step = "secure handshake"
         val s = if (tls) {
             ((SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(plain, uri.host, port, true)
                 as javax.net.ssl.SSLSocket).also { it.soTimeout = 15_000; it.startHandshake() }
@@ -228,12 +236,15 @@ class RtmpOut(
         outChunk = 128
         inChunk = 128
         inMessages.clear()
+        step = "RTMP handshake"
         handshake()
+        step = "signing in"
         setChunkSize(4096)
         command(3, 0, "connect", 1.0, mapOf(
             "app" to app, "type" to "nonprivate", "flashVer" to "FMLE/3.0 (compatible; FMSc/1.0)", "tcUrl" to tcUrl,
         ))
         waitFor("_result", 1.0)
+        step = "starting the stream"
         command(3, 0, "releaseStream", 2.0, null, key)
         command(3, 0, "FCPublish", 3.0, null, key)
         command(3, 0, "createStream", 4.0, null)

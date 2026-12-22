@@ -737,9 +737,12 @@ class CommandRow(QFrame):
     """One command in the list: its name, places, who, wait and an on/off. A click picks it. Its look comes from
     the list's rows_style()."""
 
-    COLS = (106, 92, 90, 40)  # Places fits all four tiles (user 2026-12-17)
-    SNUG_COLS = (96, 92, 88, 36)  # a narrow screen's list (SNUG_W)
-    SNUG_GAP = 4
+    # Places fits all four tiles (user 2026-12-17), Wait fits "3600 s". A long list has a scroll bar too: rows wider
+    # than what's left had their switch cut at the right (8 px at full width, 20 on a narrow screen)
+    COLS = (106, 86, 90, 44)
+    SNUG_COLS = (96, 84, 88, 42)  # a narrow screen's list (SNUG_W)
+    GAP, SNUG_GAP = 6, 2
+    EDGE, SNUG_EDGE = 10, 5  # a row's room at its left and right
     HIGH = 42
     NOTE_H = 18  # each refused line under it
 
@@ -755,16 +758,17 @@ class CommandRow(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(self.HIGH)
         rows = QVBoxLayout(self)
-        rows.setContentsMargins(10, 0, 10, 0)
+        snug = getattr(window, "list_w", LIST_W) < LIST_W
+        self.edge = self.SNUG_EDGE if snug else self.EDGE
+        rows.setContentsMargins(self.edge, 0, self.edge, 0)
         rows.setSpacing(0)
         row = QHBoxLayout()
         rows.addLayout(row, 1)
         # (Fir 2026-12-19) a place that turned down this command's last reply says so, in amber, under the row
         self.refused = _refused_note()
         rows.addWidget(self.refused)
-        snug = getattr(window, "list_w", LIST_W) < LIST_W
         cols = self.cols(snug)
-        row.setSpacing(self.SNUG_GAP if snug else 8)
+        row.setSpacing(self.SNUG_GAP if snug else self.GAP)
         name = QLabel("!" + command["name"])
         name.setObjectName("cmdName")
         name.setFixedWidth(cols[0])
@@ -803,11 +807,11 @@ class CommandRow(QFrame):
         self._fit_refused()
         self.refused.setVisible(bool(lines))
         self.setFixedHeight(self.HIGH + (self.NOTE_H * len(lines) + 6 if lines else 0))
-        self.layout().setContentsMargins(10, 0, 10, 6 if lines else 0)
+        self.layout().setContentsMargins(self.edge, 0, self.edge, 6 if lines else 0)
 
     def _fit_refused(self) -> None:
         """Each refused line cut to the row's width with "…" (the whole words are in its tooltip)."""
-        room = max(40, self.width() - 20)
+        room = max(40, self.width() - 2 * self.edge)
         metrics = self.refused.fontMetrics()
         self.refused.setText("\n".join(metrics.elidedText(line, Qt.TextElideMode.ElideRight, room)
                                        for line in self.refused.toolTip().split("\n") if line))
@@ -831,9 +835,9 @@ class CommandRow(QFrame):
         super().mousePressEvent(event)
 
 
-def _list_head(*columns, gap: int | None = None) -> QHBoxLayout:
+def _list_head(*columns, gap: int | None = None, edge: int = 10) -> QHBoxLayout:
     row = QHBoxLayout()
-    row.setContentsMargins(10, 0, 10, 0)
+    row.setContentsMargins(edge, 0, edge, 0)
     row.setSpacing(8 if gap is None else gap)
     for words, width in columns:
         label = QLabel(tt(words))
@@ -912,6 +916,7 @@ def _scroller(inner: QWidget) -> QScrollArea:
 # Widgets made with a page that waits for its tab (ChatBotWindow.__getattr__ makes the page when one is asked for)
 _PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_out", "open_page", "code_card",
                              "code_words", "code_hint", "sign_note", "typo_help", "streak_on", "streak_text",
+                             "streak_ai", "first_ai", "thanks_ai",
                              "first_on", "first_text", "thanks_on", "thanks_text", "thanks_box"), "account"),
             **dict.fromkeys(("timed_on", "every", "min_lines", "shuffle", "skip_used", "pause_breaks", "timed_rows",
                              "no_timed"), "timed"),
@@ -993,17 +998,21 @@ class ChatBotWindow(CardDialog):
         # show are made the first time they're opened, like Auto Mod (build 14). (Mike export 2026-12-19-1721: 7-11 s
         # opening on a 4 GB PC) Bot Account, Timed Actions, Points and Games wait for their tab too: only Commands is
         # made now
-        made_now = {"commands": self._commands_page}
+        # (Dew, 0.7 build 2) the window is put together from the outside in: Qt works out the style of everything in a
+        # box again each time the box itself is placed, so filling Commands first styled it four times over
+        self.body.addWidget(self.pages)
         self._made: dict[str, QWidget] = {}
         self._spots: dict[str, QWidget] = {}
         for key, _words in PAGES:
-            if key in made_now:
-                self._made[key] = made_now[key]()
-                self.pages.addWidget(self._made[key])
+            spot = QWidget()
+            self.pages.addWidget(spot)
+            if key == "commands":
+                self._made[key] = spot
+                if page == "commands":  # in front before it's filled: turned to afterwards, it's laid out twice
+                    self.pages.setCurrentWidget(spot)
+                self._commands_page(spot)
             else:
-                self._spots[key] = QWidget()
-                self.pages.addWidget(self._spots[key])
-        self.body.addWidget(self.pages)
+                self._spots[key] = spot
         self.tabs.group.idClicked.connect(self.show_page)
 
         self.note = QLabel()
@@ -1189,6 +1198,11 @@ class ChatBotWindow(CardDialog):
                                      "streams in a row, the bot says this")
         self.streak_on.toggled.connect(self._settings_changed)
         self.streak_on.toggled.connect(lambda on: self.streak_text.setVisible(on))
+        self.streak_ai = QLabel()
+        self.streak_ai.setWordWrap(True)
+        self.streak_ai.setStyleSheet(QUIET)
+        self.streak_ai.hide()
+        box.addWidget(self.streak_ai)
         self.streak_text = _line(_bot().STREAK_TEXT)
         self.streak_text.setMaxLength(_bot().REPLY_MAX)
         self.streak_text.setToolTip(tr("{user} is their name, {streak} how many streams in a row"))
@@ -1199,6 +1213,11 @@ class ChatBotWindow(CardDialog):
                                     "this once")
         self.first_on.toggled.connect(self._settings_changed)
         self.first_on.toggled.connect(lambda on: self.first_text.setVisible(on))
+        self.first_ai = QLabel()
+        self.first_ai.setWordWrap(True)
+        self.first_ai.setStyleSheet(QUIET)
+        self.first_ai.hide()
+        box.addWidget(self.first_ai)
         self.first_text = _line(_bot().FIRST_TEXT)
         self.first_text.setMaxLength(_bot().REPLY_MAX)
         self.first_text.setToolTip(tr("{user} is their name"))
@@ -1208,6 +1227,11 @@ class ChatBotWindow(CardDialog):
                                      "and cheers. Leave a line empty to skip that one.")
         self.thanks_on.toggled.connect(self._settings_changed)
         self.thanks_on.toggled.connect(lambda on: self.thanks_box.setVisible(on))
+        self.thanks_ai = QLabel()
+        self.thanks_ai.setWordWrap(True)
+        self.thanks_ai.setStyleSheet(QUIET)
+        self.thanks_ai.hide()
+        box.addWidget(self.thanks_ai)
         self.thanks_box = QWidget()
         self.thanks_box.setStyleSheet("background: transparent;")
         grid = QGridLayout(self.thanks_box)
@@ -1426,8 +1450,8 @@ class ChatBotWindow(CardDialog):
         box.addWidget(self.test_does)
         return card
 
-    def _commands_page(self) -> QWidget:
-        page = QWidget()
+    def _commands_page(self, page: QWidget) -> None:
+        """Fill Commands' page, already in its place in the window (each box here is placed before it's filled)."""
         page.setStyleSheet("background: transparent;")
         row = QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
@@ -1435,6 +1459,7 @@ class ChatBotWindow(CardDialog):
 
         frame, box = section("", 10)
         frame.setFixedWidth(self.list_w)
+        row.addWidget(frame)
         top = QHBoxLayout()
         title = QLabel(tt("Commands"))
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
@@ -1449,9 +1474,11 @@ class ChatBotWindow(CardDialog):
         self.add_command.clicked.connect(lambda: self.pick(""))
         top.addWidget(self.add_command)
         box.addLayout(top)
-        cols = CommandRow.cols(self.list_w < LIST_W)
+        snug = self.list_w < LIST_W
+        cols = CommandRow.cols(snug)
         box.addLayout(_list_head(("Command", cols[0]), ("Places", cols[1]), ("Who", cols[2]), ("Wait", cols[3]),
-                                 ("On", 0), gap=CommandRow.SNUG_GAP if self.list_w < LIST_W else None))
+                                 ("On", 0), gap=CommandRow.SNUG_GAP if snug else CommandRow.GAP,
+                                 edge=CommandRow.SNUG_EDGE if snug else CommandRow.EDGE))
         inner = self.command_list = QWidget()
         inner.setStyleSheet(rows_style())
         self.command_rows = QVBoxLayout(inner)
@@ -1464,10 +1491,10 @@ class ChatBotWindow(CardDialog):
         self.no_commands.setWordWrap(True)
         self.no_commands.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(self.no_commands)
-        row.addWidget(frame)
 
         frame, box = section("", 8)
         frame.setFixedWidth(self.edit_w)
+        row.addWidget(frame)
         self.edit_title = QLabel()
         self.edit_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
                                       " background: transparent;")
@@ -1495,6 +1522,7 @@ class ChatBotWindow(CardDialog):
         self.edit_stack = _EvenStack()
         self.edit_stack.setStyleSheet("QStackedWidget { background: transparent; }")
         self.edit_stack.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        box.addWidget(self.edit_stack)
         pages: dict[str, QVBoxLayout] = {}
         for key, _words in EDIT_TABS:
             tab = QWidget()
@@ -1663,7 +1691,6 @@ class ChatBotWindow(CardDialog):
         box.addWidget(self.go_back_box)
         for lay in pages.values():
             lay.addStretch(1)  # a shorter tab's fields sit at the top
-        outer_box.addWidget(self.edit_stack)
         box = outer_box
         box.addWidget(self._test_card())
         self.cost_row = QWidget()
@@ -1696,8 +1723,6 @@ class ChatBotWindow(CardDialog):
         buttons.addWidget(self.apply_button)
         box.addLayout(buttons)
         self.editor = frame
-        row.addWidget(frame)
-        return page
 
     def _timed_page(self) -> QWidget:
         page = QWidget()
@@ -2206,6 +2231,9 @@ class ChatBotWindow(CardDialog):
             mine = levels["platforms"][place]
             parts.on.setChecked(mine["enabled"])
             parts.announce.setChecked(mine["announce"])
+            taken = place in _bot().ai_took("levels")  # Tools > AI sends them there, once
+            parts.announce.setToolTip(tr("The AI sends this here (Tools → AI), starting from your words.") if taken else
+                                      tr("The bot says so in this chat when someone levels up"))
             parts.text.setText(mine["text"])
             parts.title_text.setText(mine["title_text"])
             for edit in (parts.text, parts.title_text):
@@ -2541,6 +2569,17 @@ class ChatBotWindow(CardDialog):
         for edit in (self.streak_text, self.first_text, *self.thanks_text.values()):
             edit.setCursorPosition(0)  # (Lichen, Ubuntu build 21) a long line shows its start, not "elcome back"
         self.thanks_box.setVisible(self.thanks_on.isChecked())
+        self._show_taken()
+
+    def _show_taken(self) -> None:
+        """(user 2026-12-22 "main thing is to not have overlaps") what Tools > AI sends says so here. The switch turns the
+        message on or off whoever sends it, and the words stay yours: the AI starts from them."""
+        for kinds, note in ((("back",), self.streak_ai), (("first",), self.first_ai),
+                            (_bot().THANKS_KINDS, self.thanks_ai)):
+            places = list(dict.fromkeys(place for kind in kinds for place in _bot().ai_took(kind)))
+            note.setText(tr("The AI sends this on {places} (Tools → AI), starting from your words.",
+                            places=", ".join(_bot().PLACE_NAMES.get(p, "TikTok") for p in places)))
+            note.setVisible(bool(places))
 
     def _fill_timed_settings(self) -> None:
         timed = self.data["timed"]
@@ -2895,8 +2934,8 @@ class ChatBotWindow(CardDialog):
         try:
             if command is None:
                 self.edit_title.setText(tt("New Command"))
-                command = {"name": "", "aliases": [], "reply": "", "places": ["twitch"], "who": "everyone",
-                           "cooldown_s": 30, "viewer_cooldown_s": 5, "cost": 0, "location": "start",
+                command = {"name": "", "aliases": [], "reply": "", **_bot().shared(),
+                           "cost": 0, "location": "start",
                            "send_as": _answer_as()}
             else:
                 self.edit_title.setText("!" + command["name"])
@@ -3268,7 +3307,7 @@ class ChatBotWindow(CardDialog):
                                 "text": self.streak_text.text().strip() or _bot().STREAK_TEXT},
                      "first": {"enabled": self.first_on.isChecked(),
                                "text": self.first_text.text().strip() or _bot().FIRST_TEXT},
-                     "thanks": {"enabled": self.thanks_on.isChecked(),
+                     "thanks": {**(self.data.get("thanks") or {}), "enabled": self.thanks_on.isChecked(),
                                 **{kind: edit.text().strip() for kind, edit in self.thanks_text.items()}}}
         if "games" in made:
             old = games

@@ -1,0 +1,36 @@
+# Deploy steps: README.md in this folder.
+name = "sprigcast-ai"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+# slothbloom.com's DNS is on Cloudflare: this makes https://ai.slothbloom.com (SprigCast asks there).
+routes = [{ pattern = "ai.slothbloom.com", custom_domain = true }]
+# (Top-level keys must stay above the [[...]] tables below, or TOML files them under the last table.)
+
+# The most SlothBloom AI may cost in a calendar month, all members together, in dollars. Past it, everyone is told
+# it's paused until the 1st. Set the same limit in the Anthropic console.
+[vars]
+SPEND_CEILING_USD = "25"
+# Where "Get SlothBloom AI" in the app goes: SlothBloom's Ko-fi memberships page.
+JOIN_URL = "https://ko-fi.com/slothbloom"
+
+# Secrets, never in this file (npx wrangler secret put <name>):
+#   ANTHROPIC_API_KEY   SlothBloom's own key, made for this Worker only
+#   PASS_SECRET         the same one the sign-in helper has
+
+# Made with "npx wrangler d1 create sprigcast-ai"; put the id it prints here, then its tables with:
+#   npx wrangler d1 execute sprigcast-ai --remote --file schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "sprigcast-ai"
+database_id = "PUT-THE-ID-HERE"
+
+# At most 20 questions a minute from one member (the bot asks at most one every 5 seconds).
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "4461"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60

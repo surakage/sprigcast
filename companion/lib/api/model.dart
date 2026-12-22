@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../camera/camera_link.dart' show CameraLink, isHomeAddress;
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
 import '../golive/extra_emotes.dart' show withExtras;
@@ -217,6 +218,7 @@ class CompanionModel extends ChangeNotifier {
     });
     PhoneLog.away.addListener(_sightChanged);
     client.note = PhoneLog.add;
+    client.blocked = (host, port) => finder.blocked(host, port);
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
       this.pcId = pcId;
@@ -225,13 +227,27 @@ class CompanionModel extends ChangeNotifier {
   }
 
   final SprigCastClient client;
+
+  /// SprigCast isn't answering though this phone is on the PC's home network: it isn't open there. (The streamer can
+  /// say they aren't home: another place can use the same addresses.)
+  bool get pcClosed => link == Link.reconnecting && (client.why == Why.closed || client.why == Why.refused) && !notHome;
+  bool notHome = false;
+
+  void sayNotHome() {
+    notHome = true;
+    notifyListeners();
+  }
+
   late final logs = LogSender(client.ask, () => features);
   final Map<bool, CameraSlot> _slots = {};
 
   /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
       _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
-        ..addListener(() => _sendPaused());
+        ..addListener(() {
+          _sendPaused();
+          _wantSecret(_codeOf(_slots[screen]?.link)); // linked (again) after phone.cameras said its switch is on
+        });
 
   /// Privacy Pause on a leaf this phone feeds (Root PR 1736: the leaf shows the Stand By card): phone.update
   /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
@@ -299,6 +315,17 @@ class CompanionModel extends ChangeNotifier {
       PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
     }
     link = next;
+    if (next == Link.connected || next == Link.needsWifi) notHome = false;
+    if (next == Link.unpaired) {
+      // the PC forgot this phone: its rooms' secrets are no use any more, so the Send From Anywhere button goes too
+      final known = {...away.keys};
+      away.clear();
+      _ownCodes().then((own) async {
+        for (final code in {...known, ...own}) {
+          await awayKeeper.forget(code).catchError((_) {});
+        }
+      });
+    }
     if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
     if (next != Link.connected) {
       _healthTimer?.cancel();
@@ -432,6 +459,7 @@ class CompanionModel extends ChangeNotifier {
   /// off forgets it.
   Future<void> readAway(Map<String, dynamic> cameras) async {
     if (!canAway) return;
+    final own = await _ownCodes();
     for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
       final code = '${c['code'] ?? ''}';
       final a = c['away'];
@@ -440,14 +468,45 @@ class CompanionModel extends ChangeNotifier {
       leafNames[code] = '${c['name'] ?? ''}';
       away[code] = (on: on, state: '${a['state'] ?? (on ? 'connecting' : 'off')}');
       final have = await awayKeeper.secret(code) != null;
-      if (on && !have && link == Link.connected) {
-        await setAway(code, true).catchError((_) {});
+      // only this phone's own leaf: every paired phone hears every leaf, and another phone's secret isn't ours to keep
+      if (on && !have && own.contains(code)) {
+        await _wantSecret(code);
       } else if (!on && have) {
         await awayKeeper.forget(code);
         PhoneLog.add('away: SprigCast turned Camera From Anywhere off for a leaf');
       }
     }
     notifyListeners();
+  }
+
+  static String _codeOf(CameraLink? link) => link?.url.pathSegments.lastOrNull ?? '';
+
+  /// The leaves this phone feeds: its Camera and Screen tabs' links, or the saved ones when a tab isn't open yet.
+  Future<Set<String>> _ownCodes() async {
+    final own = <String>{};
+    for (final screen in const [false, true]) {
+      final slot = _slots[screen];
+      try {
+        final saved = slot == null || slot.loading
+            ? await (slot?.keeper ?? CameraKeeper(screen ? 'screen' : 'camera')).load()
+            : slot.link;
+        own.add(_codeOf(saved));
+      } catch (_) {} // storage not answering: only the leaves already open count
+    }
+    return own..remove('');
+  }
+
+  /// Asks SprigCast for a leaf's secret when its switch is on and this phone has none (at home only).
+  final Set<String> _asking = {};
+  Future<void> _wantSecret(String code) async {
+    if (link != Link.connected || !canAway || away[code]?.on != true || !_asking.add(code)) return;
+    try {
+      if (await awayKeeper.secret(code) == null) await setAway(code, true);
+    } catch (_) {
+      // asked again with the next phone.cameras
+    } finally {
+      _asking.remove(code);
+    }
   }
 
   /// Turns Camera From Anywhere on or off for a leaf (home link only: the PC refuses it from anywhere else).
@@ -496,11 +555,21 @@ class CompanionModel extends ChangeNotifier {
     if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
       final code = '${c['code'] ?? ''}';
+      _follow(code, Uri.tryParse('${c['url'] ?? ''}'));
       final fp = '${c['fingerprint'] ?? ''}'.toLowerCase();
       if (code.isEmpty || !RegExp(r'^[0-9a-f]{64}$').hasMatch(fp)) continue;
       for (final slot in _slots.values) {
         if (slot.link?.url.pathSegments.lastOrNull == code) slot.repin(fp);
       }
+    }
+  }
+
+  /// The leaf's link goes where the PC is now: the address this link works at, and the phone page's port from the PC
+  /// (another program can take the old one while SprigCast is closed).
+  void _follow(String code, Uri? url) {
+    if (code.isEmpty || url == null || !url.hasPort || !isHomeAddress(client.host)) return;
+    for (final slot in _slots.values) {
+      if (_codeOf(slot.link) == code) slot.moveTo(client.host, url.port);
     }
   }
 

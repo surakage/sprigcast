@@ -38,10 +38,10 @@ from sprigcast.plugin_hooks import on_air, register_before_screenshot, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "snap", "name": "Snap", "version": 8, "adds": "Source",
+PLUGIN = {"id": "snap", "name": "Snap", "version": 9, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Screenshots as a polaroid: a camera pops up on stream, flashes and prints the screenshot.",
-          "new": "A Preview in its settings."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 W, H = 800, 1000  # the Snap's box
 CAM_W, CAM_TOP = 420, 70  # the camera, drawn this wide, its picture's top this far down
@@ -331,6 +331,24 @@ class _Job:
                 log.exception("snap: letting the frozen screen go failed")
 
 
+def _stand_in():
+    """A made-up screenshot (a Village Critter), for the Preview."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from sprigcast.community import sample_art
+
+    shot = QImage(640, 360, QImage.Format.Format_RGBA8888)
+    shot.fill(QColor(32, 58, 44))
+    art = QImage(sample_art("moplet"))
+    if not art.isNull():
+        art = art.scaled(300, 300, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        p = QPainter(shot)
+        p.drawImage((640 - art.width()) // 2, (360 - art.height()) // 2, art)
+        p.end()
+    return shot
+
+
 @register("snap")
 class SnapSource(Source):
     label = "Snap"
@@ -343,23 +361,22 @@ class SnapSource(Source):
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         """A printed polaroid of a stand-in screenshot (a Village Critter), as it's held up (the Preview)."""
-        from PySide6.QtCore import Qt
-        from PySide6.QtGui import QColor, QImage, QPainter
-
-        from sprigcast.community import sample_art
-
-        shot = QImage(640, 360, QImage.Format.Format_RGBA8888)
-        shot.fill(QColor(32, 58, 44))
-        art = QImage(sample_art("moplet"))
-        if not art.isNull():
-            art = art.scaled(300, 300, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            p = QPainter(shot)
-            p.drawImage((640 - art.width()) // 2, (360 - art.height()) // 2, art)
-            p.end()
-        card, _window = compose(to_array(shot), max(160, round(520 * detail)))
+        card, _window = compose(to_array(_stand_in()), max(160, round(520 * detail)))
         return card
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("photo", "Photo Prints", "")]
+
+    def simulate(self, simulation: str) -> bool:
+        """The camera flashes and prints a stand-in photo: no screenshot is taken or saved, nothing is frozen."""
+        if simulation != "photo":
+            return False
+        with self._lock:
+            self._queue.append(_Job(to_array(_stand_in())))
+        return True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

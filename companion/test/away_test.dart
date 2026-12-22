@@ -60,6 +60,27 @@ void main() {
     expect(AwayRoom.fromSecret('not base64 !!'), isNull);
   });
 
+  test('away call: SprigCast never comes, so it stops instead of running the battery down', () async {
+    final socket = FakeSocket();
+    final call = GuestCall(
+      wantRoom,
+      pass: wantPass,
+      awayWaitS: 0,
+      awayGiveUpS: 0,
+      socket: (_) => socket,
+      peer: (c) async => FakePeer(),
+      media: (_) async => FakeStream(),
+    );
+    await call.join('Phone Camera');
+    socket.say({'type': 'admitted'});
+    await flush();
+    await Future.delayed(const Duration(milliseconds: 20));
+    expect(call.state, GuestState.ended);
+    expect(call.note, awayGaveUp);
+    expect(call.inCall, isFalse);
+    call.dispose();
+  });
+
   test('away call: brings its pass, no pass handed back keeps it, waits for SprigCast with its own words', () async {
     final socket = FakeSocket();
     final peers = [FakePeer()];
@@ -123,6 +144,15 @@ void main() {
         ],
       }
       ..answers['phone.away'] = {'on': true, 'secret': secret, 'room': wantRoom, 'state': 'watching'};
+    // another phone's leaf, switched on too: not this phone's secret to ask for
+    ((pc.answers['phone.cameras'] as Map)['cameras'] as List).add({
+      'name': 'Other Phone',
+      'code': 'c3',
+      'kind': 'camera',
+      'away': {'on': true, 'room': 'x', 'state': 'watching'},
+    });
+    // this phone feeds c1; its Camera tab hasn't been opened
+    FlutterSecureStorage.setMockInitialValues({'camera.url': 'https://192.168.1.20:4456/phone/c1', 'camera.key': 'k'});
     AwayKeeper.memory!['away.c2'] = secret;
     final model = CompanionModel(
       SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
@@ -136,6 +166,7 @@ void main() {
     expect(AwayKeeper.memory!['away.c1'], secret);
     expect(AwayKeeper.memory!['away.c1.name'], 'Phone Camera');
     expect(AwayKeeper.memory!.containsKey('away.c2'), isFalse);
+    expect(AwayKeeper.memory!.containsKey('away.c3'), isFalse);
     expect(model.away['c1'], (on: true, state: 'watching'));
     model.client.close();
     await tester.pump(const Duration(seconds: 10));
@@ -233,6 +264,32 @@ void main() {
         expect(find.byKey(const Key('awaySwitch')), findsNothing);
         expect(tester.takeException(), isNull);
         await shoot('away-send');
+        away.client.close();
+
+        // on the PC's own Wi-Fi with SprigCast closed: sending from anywhere can't work either, so say what does
+        final shut = CompanionModel(
+          SprigCastClient(
+            host: 'pc',
+            port: 4455,
+            key: 'k',
+            events: CompanionModel.wanted,
+            socket: (_) => pc_fake.FakeSocket(pc)..hangUp(1006),
+          )..nearPc = (_) async => true,
+        );
+        await tester.pumpWidget(app(shut));
+        await tester.runAsync(() async => shut.client.start());
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.byKey(const Key('awayOpenPc')), findsOneWidget);
+        expect(find.byKey(const Key('awaySend')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await shoot('away-pc-closed');
+        await tester.tap(find.byKey(const Key('awayNotHome')));
+        await tester.pump();
+        expect(find.byKey(const Key('awaySend')), findsOneWidget); // another place can use the same addresses
+        shut.client.close();
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 10));

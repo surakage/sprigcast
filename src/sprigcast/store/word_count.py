@@ -26,17 +26,17 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 5, "adds": "Source",
+PLUGIN = {"id": "word_count", "name": "Chat word counter", "version": 6, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "How many times chat said a word or emote this stream (\"GG × 42\"), on Twitch, YouTube and Kick.",
-          "new": "Lines from accounts on the Ignore List (Tools > Chat Bot), like chat bots, aren't counted."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "word_count"
 H = cards.H
@@ -278,3 +278,13 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, gone, detail, _size):
+    count = 1284 if moment == "big" else 42 + gone  # chat says it once a second
+    return paint_fitted(big_text(settings, count), str(settings.get("label", "") or "").strip(), settings, detail)
+
+
+moments.add(WordCountSource, (("up", "Chat Says It"), ("big", "Big Count")), _moment)

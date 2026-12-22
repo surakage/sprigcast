@@ -331,3 +331,107 @@ def test_the_new_alert_card_kind_colour_number_and_big_moment():
     assert alerts.alert_card(raid, old).accent == alerts.KIND_COLOURS["raid"]
     picked = {**s, "raid_own_look": True, "raid_accent_color": "#123456"}
     assert alerts.alert_card(raid, picked).accent == "#123456"
+
+
+def _wav(path, seconds=0.1):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+        w.writeframes(np.full(int(48000 * seconds), 16000, dtype=np.int16).tobytes())
+    return str(path)
+
+
+def test_a_sound_read_after_the_alert_came_up_still_plays(al, tmp_path, monkeypatch):
+    """(user 2026-12-22 "the sounds i added to alerts does not trigger") a sound still being read as its alert came on
+    was skipped: the first alert of each kind was silent."""
+    path = _wav(tmp_path / "ding.wav")
+    samples, ready = al.read_sound(path), []
+    monkeypatch.setattr(al.SOUNDS, "get", lambda p: samples if ready and p == path else None)
+    source = create_source("alerts", "a", {"follow_sound": path})
+    source.offer(ev("follow"))
+    source.video_frame()
+    assert not source.read_block(512).any()
+    ready.append(1)
+    source.video_frame()
+    assert source.read_block(512).any()
+
+
+def test_a_preview_is_the_real_alert_and_the_next_one_takes_its_place(al, tmp_path, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    path = _wav(tmp_path / "ding.wav")
+    samples = al.read_sound(path)
+    monkeypatch.setattr(al.SOUNDS, "get", lambda p: samples if p == path else None)
+    source = create_source("alerts", "a", {"raid_sound": path})
+    source.video_frame()
+    assert source.simulate("twitch:follow")
+    assert source.video_frame()[..., 3].any() and source._now.event.kind == "follow"
+    assert source.simulate("twitch:raid")
+    source.video_frame()
+    clock[0] += al.GAP_S + 0.01
+    source.video_frame()
+    assert source._now.event.kind == "raid" and source.read_block(512).any()  # with its sound
+    source._skip = True
+    source.offer(ev("follow"))  # a real one after it isn't cut short by a preview
+    source.video_frame()
+    clock[0] += 1
+    source.video_frame()
+    source.simulate("twitch:raid")
+    source.video_frame()
+    assert source._now.event.kind == "follow" and not source._now.made_up
+
+
+def test_a_changed_picture_or_sound_is_taken_by_the_alert_showing(al, tmp_path):
+    """(user 2026-12-22 "alerts does not adjust when changed")"""
+    from PIL import Image
+
+    for name, size in (("wide.png", (400, 100)), ("tall.png", (100, 400))):
+        Image.new("RGB", size, (200, 30, 30)).save(tmp_path / name)
+    source = create_source("alerts", "a", {**al.AlertsSource.defaults, "follow_media": str(tmp_path / "wide.png")})
+    source.simulate("twitch:follow")
+    source.video_frame()
+    assert source._now.media.endswith("wide.png")
+    source.update({**source.settings, "follow_media": str(tmp_path / "tall.png")})
+    import time
+
+    was, until = source.size, time.time() + 3
+    frame = source.video_frame()
+    while (frame is None or source.size == was) and time.time() < until:  # read off this thread
+        time.sleep(0.02)
+        frame = source.video_frame()
+    assert source._now.media.endswith("tall.png") and frame is not None
+    w, h = source.size
+    assert abs(frame.shape[1] / frame.shape[0] - w / h) < 0.03 * w / h  # its box follows it: never stretched
+
+
+def test_a_photo_and_a_video_keep_their_true_shape(al, tmp_path):
+    from fractions import Fraction
+
+    from PIL import Image
+
+    av = pytest.importorskip("av")
+    photo = Image.new("RGB", (400, 200), (10, 200, 10))
+    exif = photo.getexif()
+    exif[0x0112] = 6  # held upright: shown 200 x 400
+    photo.save(tmp_path / "phone.jpg", exif=exif)
+    assert al.first_picture(str(tmp_path / "phone.jpg"), 200).shape[:2] == (200, 100)
+    path = tmp_path / "dvd.mp4"
+    with av.open(str(path), "w") as box:
+        stream = box.add_stream("mpeg4", rate=10)
+        stream.width, stream.height, stream.pix_fmt = 64, 64, "yuv420p"
+        stream.codec_context.sample_aspect_ratio = Fraction(2, 1)
+        for packet in [*stream.encode(av.VideoFrame.from_ndarray(np.zeros((64, 64, 3), np.uint8), format="rgb24")),
+                       *stream.encode()]:
+            box.mux(packet)
+    assert al.first_picture(str(path), 100).shape[:2] == (100, 200)
+
+
+def test_builds_canvas_keeps_the_alert_last_worked_on(al):
+    settings = {**al.AlertsSource.defaults, al.SHOWN: "twitch:raid"}
+    a = np.asarray(al.AlertsSource.sample(settings)) if not hasattr(al.AlertsSource.sample(settings), "constBits") else None
+    raid, plain = al.AlertsSource.sample(settings), al.AlertsSource.sample(dict(al.AlertsSource.defaults))
+    if a is None:
+        assert raid != plain
+    else:
+        assert raid.shape != plain.shape or (np.asarray(raid) != np.asarray(plain)).any()

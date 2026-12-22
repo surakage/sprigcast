@@ -85,7 +85,10 @@ class _MenuSheetState extends State<MenuSheet> {
     // first straight to the report inbox (user 2026-12-19), so the support team can pull it by its number
     final platform = Theme.of(context).platform == TargetPlatform.iOS ? 'ios' : 'android';
     try {
-      final id = await uploadPhoneLog([...PhoneLog.recent, ...await PhoneLog.screenShareLines()], platform: platform);
+      final id = await uploadPhoneLog([
+        ...await PhoneLog.all(),
+        ...await PhoneLog.screenShareLines(),
+      ], platform: platform);
       PhoneLog.add('logs sent to the report inbox as $id');
       if (!mounted) return;
       HapticFeedback.mediumImpact();
@@ -183,6 +186,7 @@ class _MenuSheetState extends State<MenuSheet> {
     final linkWords = switch (link) {
       Link.connected => t('My PC · Connected'),
       Link.connecting => t('My PC · Connecting…'),
+      Link.reconnecting when pc?.pcClosed ?? false => t("My PC · SprigCast Isn't Open"),
       Link.reconnecting => t('My PC · Trying Again…'),
       Link.needsWifi => t('My PC · Needs Wi-Fi'),
       _ => t('No PC Paired'),

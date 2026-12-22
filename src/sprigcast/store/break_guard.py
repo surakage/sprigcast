@@ -77,7 +77,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action, send_event
-from sprigcast.core import cards, family, painted
+from sprigcast.core import cards, family, moments, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
@@ -90,11 +90,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 23, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 24, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "The raid now happens during the ending's ad, so your stream ends right as the ad does. The raid "
-                 "card shows the whole name and game, with the countdown on its top line."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "break_guard"
 H = cards.H
@@ -1407,3 +1406,22 @@ def _sample(cls, settings: dict[str, Any]):
 
 
 BreakGuardSource.sample = classmethod(_sample)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+PREVIEWS = (("soon", "Break Coming Up"), ("break", "On Break"), ("end", "Stream Ending"), ("raid", "Raid Out"))
+
+
+def _moment(settings, moment, gone, detail, _size):
+    if moment == "raid":  # a made-up streamer: GUARD (the real raid) isn't read or touched
+        words = cards.Words("Moplet", "Cozy Grove", badge="cup", eyebrow=f"Raid in {clock_text(30 - gone)}",
+                            chip="Next Stop", mark="Moplet", tight=True)
+        return paint_fitted(words, settings, detail)
+    if moment == "break":
+        length = max(60.0, float(settings.get("break_minutes", 5) or 5) * 60)
+        return paint_fitted(card_words(settings, "break", length * 0.6 - gone, length), settings, detail)
+    return paint_fitted(card_words(settings, moment, 60.0 - gone, 60.0), settings, detail)
+
+
+moments.add(BreakGuardSource, PREVIEWS, _moment)

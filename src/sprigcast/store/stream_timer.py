@@ -46,17 +46,17 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.cards import clock_text, until_time
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 6, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream timer", "version": 7, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "stream_timer"
 H = cards.H
@@ -558,3 +558,25 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _previews(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    if mode_of(settings) != "countdown":
+        return [("minutes", "Just Started"), ("hours", "Hours In")]
+    return [("last", "Last Seconds"), ("done", "Time's Up")]
+
+
+def _moment(settings, moment, gone, detail, _size):
+    label = str(settings.get("label", "") or "").strip()
+    done = str(settings.get("done_text", "") or "").strip()
+    left = 5 - gone if moment == "last" else 0
+    if moment in ("last", "done") and left <= 0:
+        return paint_fitted(done or clock_text(0), "" if done else label, settings, False, detail)
+    seconds = {"minutes": 65 + gone, "hours": 5025 + gone}.get(moment, left)
+    return paint_fitted(clock_text(seconds), label, settings, True, detail)
+
+
+moments.add(StreamTimerSource, _previews, _moment)

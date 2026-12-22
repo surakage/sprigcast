@@ -30,15 +30,15 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "socials", "name": "Socials", "version": 4, "adds": "Source",
+PLUGIN = {"id": "socials", "name": "Socials", "version": 5, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your handles one at a time, each with its platform's icon, in a small card on stream.",
-          "new": "A Discord logo, and the words start right after each logo (a short handle sat far from it before)."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "socials"
 H = cards.H
@@ -173,3 +173,19 @@ class SocialsSource(Source):
         if frame is not None:
             self._w = self._card.width(frame)
         return frame
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _previews(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    """One for each of yours, by its name on the card."""
+    return [(str(i), entry["label"]) for i, entry in enumerate(entries(settings.get("socials", DEFAULT_LIST)))]
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    listed = entries(settings.get("socials", DEFAULT_LIST))
+    return paint_fitted(listed, min(int(moment), len(listed) - 1), settings, detail)
+
+
+moments.add(SocialsSource, _previews, _moment)

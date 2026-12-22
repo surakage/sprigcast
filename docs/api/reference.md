@@ -214,7 +214,7 @@ The plugins that are added (enabled) and the store's others (not enabled), each 
 
 #### `plugins.simulate`
 
-Show a made-up event on a plugin leaf, as its Simulate button does: {"source", "simulation": "twitch:follow"}. Nothing is sent to a platform or chat and no count changes.
+Show a made-up event on a plugin leaf, as right-click > Preview does: {"source", "simulation": "twitch:follow"}. Nothing is sent to a platform or chat and no count changes.
 
 ```json
 {"id": "1", "do": "plugins.simulate"}
@@ -222,7 +222,7 @@ Show a made-up event on a plugin leaf, as its Simulate button does: {"source", "
 
 #### `plugins.simulations`
 
-The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offers: {"source"} answers {"simulations": [{"id", "label", "platform"}]}.
+The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview offers: {"source"} answers {"simulations": [{"id", "label", "platform"}]}.
 
 ```json
 {"id": "1", "do": "plugins.simulations"}

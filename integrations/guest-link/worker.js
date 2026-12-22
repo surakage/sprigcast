@@ -34,6 +34,7 @@
 
 const ROOM_LIFE_MS = 12 * 60 * 60 * 1000; // a link works for 12 hours at most
 const PHONE_LIFE_MS = 14 * 24 * 60 * 60 * 1000; // a phone room lasts this long after SprigCast was last on it
+const PHONE_GUESTS = 3; // sockets at once on a phone room: the phone, and old ones from before a network change
 const RENEW_MS = 60 * 60 * 1000; // renew a phone room's time at most once an hour (each renewal is a storage write)
 const IDLE_MS = 60 * 1000; // an asking room with nobody on it this long turns off (SprigCast's guest.IDLE_S)
 const GONE_MS = 10 * 60 * 1000; // how long a room that turned off remembers why, for SprigCast and the guest page
@@ -294,7 +295,10 @@ export class Room {
       return refuse(idle ? IDLE_WHY : "this guest link has ended: ask the streamer for a new one", 4404);
     }
     if (role === "watch" && !phone) return refuse("this isn't a phone room", 4004);
-    if (role === "guest" && this.sockets("guest").length) {
+    // A phone room lets the paired phone in again while its old socket lingers (Wi-Fi to mobile data leaves a dead
+    // one open for a while): the pass decides, and the one with it replaces the rest. A few at most.
+    const guests = this.sockets("guest").length;
+    if (role === "guest" && guests && (!phone || guests >= PHONE_GUESTS)) {
       return refuse("someone is already on this guest link", 4409);
     }
     const [client, server] = Object.values(new WebSocketPair());
@@ -422,6 +426,15 @@ export class Room {
       }
       const name = String(data.name || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
       await this.ctx.storage.put({ guest: name, device: plain(data.device, 40) });
+      for (const old of this.sockets("guest")) { // the phone again: its older socket (or a stranger's) goes
+        if (old === socket) continue;
+        old.serializeAttachment({ role: "guest", ok: false, replaced: true });
+        try {
+          old.close(4409, "replaced");
+        } catch {
+          // already closed
+        }
+      }
       socket.serializeAttachment({ role: "guest", ok: true });
       send(socket, { type: "admitted" });
       for (const host of this.hosts()) send(host, { type: "name", name });
@@ -469,6 +482,7 @@ export class Room {
     }
     const me = socket.deserializeAttachment() || {};
     if (me.role === "watch") return; // SprigCast's switch went off (or it dropped): the room stays for the phone
+    if (me.replaced) return; // the phone came back on a new socket: the call goes on there
     if (me.role === "guest" && !me.ok) { // a knock nobody answered: the link waits for someone again
       if (await this.ctx.storage.get("key")) {
         await this.ctx.storage.put({ guest: "", camera: false, mic: false, screen: false });
@@ -495,7 +509,8 @@ export class Room {
     const phone = kind === "phone";
     const asking = this.guests(false).length > 0;
     return json({ state: asking ? "asking" : state || "waiting", guest: guest || "",
-                  here: this.sockets("guest").length > 0, asking, ask: !!ask,
+                  // a phone room counts the phone that's in (a dead or unproven socket isn't anyone)
+                  here: (phone ? this.guests(true) : this.sockets("guest")).length > 0, asking, ask: !!ask,
                   // host: SprigCast's guest leaf has its page on the link (a call can't start without it)
                   host: this.hosts().length > 0, detail: detail || "", device: device || "",
                   camera: !!camera, mic: !!mic, screen: !!screen,
@@ -533,7 +548,11 @@ export class Room {
       ["made", "idle_at", "ask", "kind", "until"].map((k) => this.ctx.storage.get(k)));
     const now = Date.now();
     if (kind === "phone") { // no idle-off: it only runs out PHONE_LIFE_MS after SprigCast was last on it
-      if (now >= (until || 0)) await this.close("this phone link ran out of time: turn it on in SprigCast again");
+      // SprigCast on it now (a watch that never had to reconnect, or a call): it's in use, so it lasts on
+      if (now >= (until || 0) && (this.watchers().length || this.hosts().length)) {
+        await this.ctx.storage.put("until", now + PHONE_LIFE_MS);
+        await this.ctx.storage.setAlarm(now + PHONE_LIFE_MS);
+      } else if (now >= (until || 0)) await this.close("this phone link ran out of time: turn it on in SprigCast again");
       else await this.ctx.storage.setAlarm(until);
       return;
     }

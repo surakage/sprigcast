@@ -23,16 +23,16 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast.core import painted
+from sprigcast.core import moments, painted
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 4, "adds": "Source",
+PLUGIN = {"id": "cover_art", "name": "Cover art", "version": 5, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The box art of the game you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Reads your category together with Playing Now and the chat bot: one ask a minute for all three."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "cover_art"
 W, H = 285, 380  # 3:4, as Twitch and Kick give it
@@ -280,3 +280,15 @@ class CoverArtSource(Source):
         key = (path, settings.get("border"), settings.get("border_color"), settings.get("border_width"),
                settings.get("corner_radius"), self.detail)
         return self._card.picture(key, paint_art, path, dict(settings), self.detail)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    from sprigcast.community import sample_art
+
+    return paint_art(sample_art("moplet" if moment == "next" else "pumpkit"), settings, detail)
+
+
+moments.add(CoverArtSource, (("game", "Game Picked"), ("next", "Another Game")), _moment)

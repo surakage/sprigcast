@@ -1650,23 +1650,19 @@ PicturePtr card_to_memory(const Picture &on_card) {
 
 // Left to right, in place: a mirrored camera (RGBA or BGRA pixels, or packed I420 planes).
 void mirror_rows(Picture &pic) {
-    auto flip = [](uint8_t *row, int count, int size) {
-        for (int a = 0, b = count - 1; a < b; ++a, --b)
-            for (int i = 0; i < size; ++i) std::swap(row[a * size + i], row[b * size + i]);
-    };
     uint8_t *data = pic.data.data();
     if (pic.format != SC_FMT_I420 && pic.format != SC_FMT_I420A) {
-        for (int y = 0; y < pic.height; ++y) flip(data + static_cast<size_t>(y) * pic.stride, pic.width, 4);
+        for (int y = 0; y < pic.height; ++y) sc::flip_pixels(data + static_cast<size_t>(y) * pic.stride, pic.width);
         return;
     }
     const int w = pic.width, cw = w / 2;
     const int h = pic.format == SC_FMT_I420A ? pic.height * 2 / 5 : pic.height * 2 / 3;  // height = h + h/2 (+ h)
-    for (int y = 0; y < h; ++y) flip(data + static_cast<size_t>(y) * w, w, 1);
+    for (int y = 0; y < h; ++y) sc::flip_bytes(data + static_cast<size_t>(y) * w, w);
     for (int y = h; y < h + h / 2; ++y) {
-        flip(data + static_cast<size_t>(y) * w, cw, 1);
-        flip(data + static_cast<size_t>(y) * w + cw, cw, 1);
+        sc::flip_bytes(data + static_cast<size_t>(y) * w, cw);
+        sc::flip_bytes(data + static_cast<size_t>(y) * w + cw, cw);
     }
-    for (int y = h + h / 2; y < pic.height; ++y) flip(data + static_cast<size_t>(y) * w, w, 1);
+    for (int y = h + h / 2; y < pic.height; ++y) sc::flip_bytes(data + static_cast<size_t>(y) * w, w);
 }
 
 PicturePtr make_picture(Held &held, const AVFrame *f, int ow, int oh, bool smaller, int as, bool camera = false,
