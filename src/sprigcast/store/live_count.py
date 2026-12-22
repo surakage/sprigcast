@@ -1,6 +1,6 @@
 """Live count: how many are watching right now, added up across the platforms you're live on, in a small card.
 
-Add Live count (+ → Plugins → Live count): it gets a sprig of its own with the card in the bottom right corner of
+Add Live Count (+ → Plugins → Live Count): it gets a sprig of its own with the card in the bottom right corner of
 your bloom, in every shape. Move or resize it like anything else.
 
 Where the numbers come from:
@@ -42,10 +42,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_count", "name": "Live count", "version": 4, "adds": "Source",
+PLUGIN = {"id": "live_count", "name": "Live Count", "version": 70, "adds": "Source",
           "works_with": "YouTube, Twitch, Kick and more",
           "about": "How many are watching right now, across YouTube, Twitch, Kick and more, in a small card.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps, then Pick a Look."}
 
 KIND = "live_count"
 H = cards.H
@@ -196,11 +196,15 @@ except Exception:  # pragma: no cover - no Qt: the card shows what apps send
 
 @register(KIND)
 class LiveCountSource(Source):
-    label = "Live count"
+    label = "Live Count"
     defaults = {"label": "watching", "each_platform": False, "youtube": True, "twitch": True, "kick": True,
                 "other_apps": True, "hide_when_offline": True, "blink": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
+    steps = (("Where It Counts", ("twitch", "youtube", "kick", "other_apps", "each_platform")),
+             ("What It Shows", ("label", "hide_when_offline", "blink")))
+    labels = {"label": "Words After the Number", "other_apps": "Other Apps", "each_platform": "Each Place on Its Own"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Count", ("label", "hide_when_offline", "blink")),

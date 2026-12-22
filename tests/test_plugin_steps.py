@@ -54,13 +54,13 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
 
 
 def test_a_plugin_without_steps_keeps_its_tabs():
-    mod = _plugin("pinned")
+    mod = _plugin("sponsors")
     cls = next(c for c in vars(mod).values() if isinstance(c, type) and getattr(c, "kind", "") == "countdown"
                or (isinstance(c, type) and c.__name__.endswith("Source") and getattr(c, "defaults", None)))
-    assert not getattr(cls, "steps", None)
+    cls = type("NoSteps", (cls,), {"steps": ()})  # whatever the plugin has now: one with no steps
     from sprigcast.app.settings_dialog import SettingsDialog
 
-    d = SettingsDialog("Pinned", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d = SettingsDialog("Sponsors", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     assert not d.stepped
     d.close()
 

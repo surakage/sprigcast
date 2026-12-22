@@ -205,11 +205,22 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
     row = settings_parts.SetRow(dialog._name(key), widget)  # the plugin's own name for it (labels), Title Case
     _logo(row, key)
     hint = (getattr(dialog._cls, "hints", None) or {}).get(key)
-    if hint and isinstance(row.layout(), QVBoxLayout):  # (Petal) a short grey line under a box that needs one
+    if hint:  # (Petal) a short grey line under a box that needs one: inside a stacked row, else just under it
         words = QLabel(tt(hint))
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
-        row.layout().addWidget(words)
+        if isinstance(row.layout(), QVBoxLayout):
+            row.layout().addWidget(words)
+        else:
+            words.setContentsMargins(14, 0, 12, 0)
+            holder = QWidget()
+            stack = QVBoxLayout(holder)
+            stack.setContentsMargins(0, 0, 0, 0)
+            stack.setSpacing(2)
+            stack.addWidget(row)
+            stack.addWidget(words)
+            dialog.rows[key] = holder
+            row = holder
     dialog.rows[key] = row
     if key in (getattr(dialog, "notes", None) or {}):  # `notes`: a small line under the row, words from fn(values)
         holder = QWidget()
