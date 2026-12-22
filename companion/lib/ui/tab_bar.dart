@@ -25,6 +25,7 @@ class TabRail extends StatelessWidget {
 
   /// A tablet's: wider, with bigger icons.
   final bool big;
+  static const bigWide = 92.0;
 
   /// Pip's tour points at one tab with these.
   final Map<int, Key> keys;
@@ -32,7 +33,7 @@ class TabRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: big ? 92 : 76,
+      width: big ? bigWide : 76,
       decoration: BoxDecoration(
         color: Canopy.chrome,
         border: Border(right: BorderSide(color: Canopy.edge)),
@@ -40,50 +41,54 @@ class TabRail extends StatelessWidget {
       child: SafeArea(
         right: false,
         top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-          child: Column(
-            children: [
-              for (final (i, name, icon) in tabs)
-                Semantics(
-                  button: true,
-                  selected: i == at,
-                  label: name,
-                  excludeSemantics: true,
-                  child: GestureDetector(
-                    key: keys[i],
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onPick(i),
-                    child: Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.symmetric(vertical: 2),
-                      padding: EdgeInsets.symmetric(vertical: big ? 10 : 5),
-                      decoration: BoxDecoration(
-                        color: i == at ? Canopy.pick : Colors.transparent,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(icon, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
-                          if (big) const SizedBox(height: 3),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              style: TextStyle(
-                                fontSize: big ? 13 : 11,
-                                fontWeight: FontWeight.w800,
-                                color: i == at ? Canopy.pickText : Canopy.text,
+        // a tablet's sit in the middle, in reach of the thumb holding it
+        child: Align(
+          alignment: big ? Alignment.center : Alignment.topCenter,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+            child: Column(
+              children: [
+                for (final (i, name, icon) in tabs)
+                  Semantics(
+                    button: true,
+                    selected: i == at,
+                    label: name,
+                    excludeSemantics: true,
+                    child: GestureDetector(
+                      key: keys[i],
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onPick(i),
+                      child: Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.symmetric(vertical: 2),
+                        padding: EdgeInsets.symmetric(vertical: big ? 10 : 5),
+                        decoration: BoxDecoration(
+                          color: i == at ? Canopy.pick : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          children: [
+                            Icon(icon, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
+                            if (big) const SizedBox(height: 3),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: big ? 13 : 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: i == at ? Canopy.pickText : Canopy.text,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -297,13 +297,10 @@ def test_the_inspector_fits_beside_its_scroll_bar(tmp_path, monkeypatch):
         w.close()
 
 
-def test_audio_input_and_output_list_their_devices_in_the_menu(tmp_path, monkeypatch):
-    """(user 2026-12-05) "a drop down would be better… save space and time": + → Audio Input lists every mic
-    right in the menu (Default first); one click adds it, with no picker or name window. The Source drop-down
-    in a sound's settings switches its device the same way."""
+def test_a_sounds_source_drop_down_switches_its_device(tmp_path, monkeypatch):
+    """(user 2026-12-05) "a drop down would be better… save space and time": every mic, Default first; one click
+    switches, with no picker window. (Adding one is Add a Sound's sheet: test_add_sound.)"""
     from types import SimpleNamespace
-
-    from PySide6.QtWidgets import QMenu
 
     from sprigcast.app import main_window
 
@@ -313,17 +310,10 @@ def test_audio_input_and_output_list_their_devices_in_the_menu(tmp_path, monkeyp
             SimpleNamespace(name="USB Microphone"), SimpleNamespace(name="Wave Link Stream")])
         monkeypatch.setattr(main_window.MainWindow, "_pick_audio_device",
                             lambda *a, **k: pytest.fail("no picker window"))
-        menu = QMenu()
-        w._fill_device_menu(menu, "audio_input")
-        words = [a.text() for a in menu.actions()]
-        assert len(words) == 3 and "USB Microphone" in words[1] and "Wave Link" in words[2]
-        assert not any(a.isChecked() for a in menu.actions())
-        menu.actions()[1].trigger()
+        w._add_audio("audio_input", "USB Microphone")
         mic = next(c for c in col.sources if c.kind == "audio_input")
         assert mic.settings["device"] == "USB Microphone"
         assert mic.name == main_window.sound_name("audio_input", "USB Microphone")
-        w._fill_device_menu(menu, "audio_input")
-        assert menu.actions()[1].isChecked()  # already in Sound
 
         names, _labels = w._sound_devices(mic.id)
         assert names == ["default", "USB Microphone", "Wave Link Stream"]

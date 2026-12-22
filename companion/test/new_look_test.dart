@@ -4,6 +4,7 @@
 // To also save pictures:  SHOTS=/some/folder flutter test test/new_look_test.dart
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -47,6 +48,7 @@ FakeSprigCast gardenPc({required bool live}) {
     'version': '0.7',
     'shapes': ['horizontal', 'vertical'],
     'features': [
+      'bloom.new',
       'phone.cameras',
       'details.edit',
       'stream.marker',
@@ -220,6 +222,7 @@ void main() {
     ('flip-cover', Size(360, 400)),
     ('ipad', Size(820, 1180)),
     ('ipad-side', Size(1180, 820)),
+    ('ipad-split', Size(639, 1180)), // half the screen: one page, with a Chat tab
     ('tablet', Size(800, 1280)),
     ('tablet-side', Size(1280, 800)),
   ];
@@ -303,6 +306,7 @@ void main() {
       ('small', const Size(320, 568), true, 'es', 1.3),
       ('homebar', const Size(375, 812), true, 'fr', 1.3),
       ('wide', const Size(800, 1280), true, 'en', 1.0),
+      ('tablet-side', const Size(1280, 800), false, 'fr', 1.0),
       ('duo-open', const Size(669, 951), true, 'fr', 1.0),
       ('duo-side', const Size(951, 669), false, 'es', 1.0),
       if (every != null)
@@ -397,7 +401,37 @@ void main() {
     await closeHome(tester, model);
   });
 
-  for (final size in const [Size(412, 892), Size(320, 568)]) {
+  testWidgets('a tablet: Chat always beside the page, every bloom, New Bloom, and On Air where it is tall', (
+    tester,
+  ) async {
+    await phoneSetup();
+    final pc = gardenPc(live: true);
+    final model = await openHome(tester, pc, size: const Size(800, 1280));
+    final chat = tester.getRect(find.byType(ChatTab));
+    expect(chat.left, greaterThan(tester.getRect(find.byType(HomeTab)).right));
+    expect(find.byIcon(Icons.chat_bubble_rounded), findsNothing, reason: 'no Chat tab');
+    expect(find.byKey(const Key('chatPeek')), findsNothing);
+    expect(find.byType(BloomTile), findsNWidgets(model.blooms.length));
+    expect(find.text('Dropped Frames'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('newBloom')));
+    await settle(tester);
+    expect(tester.getRect(find.byType(KitSheet)).right, lessThanOrEqualTo(chat.left), reason: 'stays on its side');
+    await tester.enterText(find.byKey(const Key('newBloomName')), ' Rainy Day ');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('newBloomAdd')));
+    await settle(tester);
+    expect(pc.got.where((g) => g['do'] == 'bloom.new').single['data'], {'name': 'Rainy Day'});
+    await tester.tap(find.byIcon(Icons.person_rounded).last);
+    await settle(tester);
+    expect(find.byType(ChatTab), findsNothing);
+    await tester.tap(find.byKey(const Key('meLook')));
+    await settle(tester);
+    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThan(tester.getRect(find.byType(MeTab)).right));
+    expect(tester.takeException(), isNull);
+    await closeHome(tester, model);
+  });
+
+  for (final size in const [Size(412, 892), Size(320, 568), Size(1280, 800)]) {
     testWidgets('Pip\'s tour: a hello and every stop, ${size.width.round()} wide', (tester) async {
       await phoneSetup();
       final model = await openHome(tester, gardenPc(live: size.width < 400), size: size);
@@ -412,7 +446,7 @@ void main() {
         final light = tester.state<TourState>(find.byType(Tour)).spot;
         expect(
           light?.width,
-          greaterThan(const {'air', 'places'}.contains(stop.at) ? 80 : size.width * 0.8),
+          greaterThan(const {'air', 'places', 'nav'}.contains(stop.at) ? 80 : min(size.width, 500) * 0.8),
           reason: '${stop.title}: the light is on the whole part',
         );
         final bubble = tester.getRect(find.byKey(const Key('tourBubble')));

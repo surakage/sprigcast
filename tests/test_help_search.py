@@ -41,6 +41,9 @@ def test_the_window_shows_a_page_and_goes_there():
         def _set_mode(self, mode):
             self.opened.append(mode)
 
+        def open_sound(self):
+            self.opened.append("sound")
+
     host = Window()
     w = HelpWindow(host)
     w.search.setText("sound")

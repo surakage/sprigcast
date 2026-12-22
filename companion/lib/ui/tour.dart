@@ -1,7 +1,7 @@
 // Pip's tour (user 2026-12-22): a hello and up to ten stops over the real app, one light on each part. Shown once after the
 // first pairing, and again from Me > Help And Logs. Nothing behind it can be pressed while it runs.
 import 'dart:async';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
@@ -256,6 +256,19 @@ class TourState extends State<Tour> {
       // a part as tall as the screen: the words sit over its lower half
       final big = spot != null && max(spot.top, size.height - spot.bottom) < 190;
       final edge = MediaQuery.paddingOf(context);
+      // a wide screen lights one side of it: the words sit beside a tall part, else in line with it
+      const gap = 14.0;
+      final wide = min(440.0, size.width - gap * 2);
+      var left = (size.width - wide) / 2;
+      if (spot != null) {
+        final before = spot.left - gap * 2, after = size.width - spot.right - gap * 2;
+        left = !big || max(before, after) < wide
+            ? spot.center.dx - wide / 2
+            : after >= before
+            ? spot.right + gap
+            : spot.left - gap - wide;
+        left = left.clamp(gap, size.width - wide - gap);
+      }
       return Stack(
         children: [
           Positioned.fill(
@@ -272,25 +285,20 @@ class TourState extends State<Tour> {
             )
           else
             Positioned(
-              left: 14,
-              right: 14,
+              left: left,
+              width: wide,
               top: spot == null || big || above ? null : spot.bottom + 12,
               bottom: spot == null || big
                   ? 24 + edge.bottom
                   : above
                   ? size.height - spot.top + 12
                   : null,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: _Bubble(
-                    stop: _stops[at],
-                    at: at,
-                    count: _stops.length,
-                    onNext: () => _go(at + 1),
-                    onSkip: widget.onDone,
-                  ),
-                ),
+              child: _Bubble(
+                stop: _stops[at],
+                at: at,
+                count: _stops.length,
+                onNext: () => _go(at + 1),
+                onSkip: widget.onDone,
               ),
             ),
         ],

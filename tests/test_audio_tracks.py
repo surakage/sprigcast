@@ -172,7 +172,7 @@ def test_audio_page_has_tabs_and_bitrate_lives_with_each_encoder():
     QApplication.instance() or QApplication([])
     col = _collection()
     page = AudioPage(col, {})
-    assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == ["Devices", "Sounds", "Tracks"]
+    assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == ["Devices", "Sounds", "Ducking", "Tracks"]
     col.stream_encoder.audio_kbps = 128
     page.apply_to(col)
     assert col.stream_encoder.audio_kbps == 128  # the Audio page leaves the encoders alone
@@ -209,20 +209,14 @@ def test_sounds_tab_sets_volume_mono_balance_sync_and_who_hears_it():
     assert "volume_db" not in col.source("desktop").settings  # untouched rows stay as they were
 
 
-def test_settings_opens_on_audio_sounds_and_the_sound_card_has_a_way_there(monkeypatch):
+def test_the_sound_card_has_a_way_to_all_sounds():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6.QtWidgets")
-    import keyring
     from PySide6.QtWidgets import QApplication
 
-    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QApplication.instance() or QApplication([])
-    from sprigcast.app.settings_window import SettingsWindow
     from sprigcast.app.sound_card import SoundCard
 
-    w = SettingsWindow(_collection(), default_recordings_folder="x", encoder="NVENC", audio_devices={},
-                       tab="Audio/Sounds")
-    assert w.current_tab() == "Sound" and w.audio_page.tabs.tabText(w.audio_page.tabs.currentIndex()) == "Sounds"
     card = SoundCard(lambda *_: None, lambda _id: None)
     opened = []
     card.on_settings = lambda: opened.append(True)
@@ -309,7 +303,7 @@ def test_ducking_picks_under_the_sounds_change_only_what_was_picked():
     col = _collection()
     page = AudioPage(col, {})
     assert not page.duck_on.isChecked() and not page.duck_by.isEnabled()
-    assert page.duck_by.value() is None  # -14 dB (set under More…) is none of the three
+    assert page.duck_by.value() == -14.0  # not one of the usual picks: it takes the nearest one's place
     page.apply_to(col)
     assert not col.audio.ducking and col.audio.duck_amount_db == -14.0  # nothing picked: nothing changed
     page.duck_on.setChecked(True)
@@ -349,7 +343,7 @@ def test_tracks_name_the_sounds_on_each_as_ticked_in_sounds():
         return names + [n for tip in more for n in tip.split(", ")]
 
     assert "Song" in chips(1) and "Song" not in chips(2)  # music stays off VOD-safe
-    assert chips(4) == ["Nothing yet"]
+    assert chips(4) == ["Nothing Yet"]
     page.track_ticks["song"][3].setChecked(True)
     page.track_ticks["song"][0].setChecked(False)
     hear = page.sound_rows["mic-2"]["hear"]
@@ -362,7 +356,7 @@ def test_tracks_name_the_sounds_on_each_as_ticked_in_sounds():
     row = many.track_chips[0]
     from sprigcast.app.audio_page import CHIPS_SHOWN
 
-    assert row.itemAt(CHIPS_SHOWN).widget().text().endswith("more")  # the first few named, the rest counted
+    assert row.itemAt(CHIPS_SHOWN).widget().text().endswith("More")  # the first few named, the rest counted
 
 
 def test_devices_set_listen_through_windows_ducking_and_push_to_talk():
@@ -570,7 +564,7 @@ def test_sounds_tab_finds_by_name_and_type_and_shows_one_set_of_columns_at_a_tim
     col.source("desktop").settings["group"] = "Game"
     page = AudioPage(col, {})
     page.finish()
-    assert page.sound_count.text() == "3 sounds"
+    assert page.sound_count.text() == "3 Sounds"
     page.sound_find.setText("wave")
     assert [s for s in ("desktop", "mic", "mic-2") if page.sound_shown(s)] == ["mic-2"]
     assert page.sound_count.text() == "1 of 3"
@@ -580,7 +574,7 @@ def test_sounds_tab_finds_by_name_and_type_and_shows_one_set_of_columns_at_a_tim
     assert [s for s in ("desktop", "mic", "mic-2") if page.sound_shown(s)] == ["desktop"]
     assert "Game" in page.sound_type.text()
     page.sound_type_actions[""].trigger()
-    assert page.sound_count.text() == "3 sounds"
+    assert page.sound_count.text() == "3 Sounds"
     # Volume and sync first; Where it goes swaps the columns, so the table never runs off the side.
     mic = page.sound_rows["mic"]
     assert not mic["volume"].isHidden() and mic["hear"].isHidden()
@@ -688,8 +682,8 @@ def test_a_macs_desktop_sound_is_the_whole_mac_and_picked_by_default(monkeypatch
     page = AudioPage(_collection(), {"audio_output": []})
     combo = page.device_combos["desktop"]
     assert combo.isEnabled() and combo.currentData() == "default"
-    assert combo.currentText() == "Mac sound (all apps)"
-    assert "follows" in page.device_combos["mic"].currentText()
+    assert combo.currentText() == "Mac Sound (All Apps)"
+    assert "Follows" in page.device_combos["mic"].currentText()
 
 
 def test_tracks_chips_put_a_sound_on_a_track_and_take_it_off():

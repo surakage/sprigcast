@@ -19,7 +19,7 @@ def test_settings_closed_leaves_no_widgets_behind(monkeypatch):
 
     def open_close() -> None:
         s = SettingsWindow(load_collection(pathlib.Path(tempfile.mkdtemp()) / "scenes.json"), default_recordings_folder=tempfile.gettempdir(), encoder="x264",
-                           audio_devices={"audio_input": [], "audio_output": []}, tab="General")
+                           tab="General")
         s.show()
         s.ensure_all()
         app.processEvents()

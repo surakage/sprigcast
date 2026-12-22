@@ -10,6 +10,7 @@ import '../feel.dart';
 import '../api/client.dart' show ApiError;
 import '../golive/setup.dart' show GoPick, PlaceLogo;
 import '../log.dart';
+import 'kit.dart' show widest;
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -333,7 +334,7 @@ class DetailsSheetState extends State<DetailsSheet> {
     return SafeArea(
       top: false,
       child: Container(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: 560),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: widest),
         margin: EdgeInsets.fromLTRB(8, 0, 8, 8 + MediaQuery.viewInsetsOf(context).bottom),
         decoration: BoxDecoration(
           color: Canopy.card,

@@ -334,7 +334,7 @@ class TagBox(QWidget):
 
     def _show(self) -> None:
         used, limit = self._used(self.tags()), self._limit()
-        self.count.setText(f"{used}/{limit}")
+        self.count.setText(f"{used} / {limit}")
         full = used >= limit if self.service == "twitch" else used > limit - 3
         self.count.setStyleSheet(f"color: {theme.BAD if full else theme.TEXT_BRIGHT}; font-weight: 700;"
                                  " background: transparent;")

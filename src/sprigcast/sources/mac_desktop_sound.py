@@ -34,7 +34,7 @@ LOOK_S = 10.0  # how often SprigCast looks for programs it started since, to lea
 
 
 def split_settings(source) -> tuple:
-    """The apps Audio Split put in channels (audio/split.sync_desktop), as written on the desktop sound."""
+    """The apps App Split put in channels (audio/split.sync_desktop), as written on the desktop sound."""
     settings = getattr(source, "settings", None) or {}
     return (tuple(settings.get("split_apps") or ()), tuple(settings.get("split_pids") or ()))
 
@@ -128,7 +128,7 @@ def plays_no_sound(pid: int, name: str) -> bool:
 def left_out(source=None) -> list[int]:
     """SprigCast and every program it started (its page helper, sound players): their sound never goes back into
     the stream. A Mac echoed SprigCast's own listening about 0.4 s late (Maple, 0.6 build 5). With a source, the
-    apps Audio Split put in channels too (split_pids)."""
+    apps App Split put in channels too (split_pids)."""
     own = os.getpid()
     try:
         from sprigcast.core import processes
@@ -213,7 +213,7 @@ class EngineDevice:
     def text(self, helper: Path) -> str:
         now = time.monotonic()
         split = split_settings(self.source)
-        soon = split != self._split  # Audio Split moved an app: look at once, not in up to LOOK_S
+        soon = split != self._split  # App Split moved an app: look at once, not in up to LOOK_S
         if not self._looking and (soon or now - self._looked >= LOOK_S):
             self._split = split
             self._looking, self._looked = True, now

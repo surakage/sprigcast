@@ -51,7 +51,7 @@ def test_every_stop_says_where_it_is_and_the_estimate_counts_try_it_stops_longer
                                         "Make a sprig", "Fill your sprig", "Put it in your blooms",
                                         "Add an audio file", "On air and off air", "Make a reward",
                                         "Make a command", "Add a timed message", "Put an app in a channel"]
-    assert [s.inside for s in tries[-4:]] == ["rewards", "chat_bot/commands", "chat_bot/timed", "audio_split"]
+    assert [s.inside for s in tries[-4:]] == ["rewards", "chat_bot/commands", "chat_bot/timed", "sound/split"]
     n = len(tries)
     assert tour.minutes(every) == round(((len(every) - n) * tour.PLAIN_S + n * tour.TRY_S) / 60)
     assert all(s.text and s.title for s in every)
@@ -157,7 +157,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
     stops = tour.stops()
     titles = [s.title for s in stops]
     for title in ("Blooms, sprigs and leaves", "Leaves", "Place, Crop and Look", "Sprigs and plugins",
-                  "Chat and Activity", "Rewards", "Chat Bot", "Timed messages", "Audio Split", "Make a sprig",
+                  "Chat and Activity", "Rewards", "Chat Bot", "Timed messages", "App Split", "Make a sprig",
                   "Put it in your blooms", "Add an audio file", "On air and off air"):
         assert title in titles
     t = tour.Tour(window, stops)
