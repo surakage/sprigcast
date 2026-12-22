@@ -165,6 +165,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `phone.away` | phone.away {code, on}: Camera From Anywhere through the guest link (home network only); phone.cameras `away` {on, room, state}; the event `phone.away` (group "phone") when its state changes |
 | `phone.thumb` | phone.thumb: a small JPEG of a Phone leaf for the companion app's leaf cards |
 | `stream.marker` | stream.marker: a Twitch stream marker and/or a recording chapter, answering where it went |
+| `sprouts` | sprouts.list, sprouts.run and sprouts.stop: the streamer's own "when this happens, do these things"; the event `sprouts.changed` |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
