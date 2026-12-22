@@ -39,7 +39,7 @@ final ownChat = OwnChat();
 /// The chat of a phone-only stream: Twitch, Kick and YouTube lines in one list, newest last.
 class OwnChat extends ChangeNotifier {
   OwnChat({OpenSocket? socket, HttpClient Function()? http, ExtraEmotes? extras})
-    : _socket = socket ?? ((u) => IOWebSocketChannel.connect(u, pingInterval: const Duration(minutes: 4))),
+    : _socket = socket ?? ((u) => IOWebSocketChannel.connect(u, pingInterval: const Duration(seconds: 60))),
       _http = http ?? HttpClient.new,
       extras = extras ?? ExtraEmotes();
 
