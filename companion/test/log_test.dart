@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sprigcast_companion/log.dart';
@@ -25,6 +26,26 @@ void main() {
     expect(PhoneLog.unsent.length, PhoneLog.keepLines);
     expect(PhoneLog.unsent.last, endsWith('line ${PhoneLog.keepLines + 4}'));
     expect(PhoneLog.recent.length, PhoneLog.keepLines);
+  });
+
+  test('Send Logs takes everything the files hold, then the newest lines once', () async {
+    final dir = Directory.systemTemp.createTempSync('phone-log');
+    addTearDown(() {
+      PhoneLog.folder = null;
+      dir.deleteSync(recursive: true);
+    });
+    PhoneLog.add('newest one');
+    PhoneLog.add('newest two\nwith a second line');
+    expect(await PhoneLog.all(), hasLength(3), reason: 'no files: the lines in memory');
+    PhoneLog.folder = dir;
+    File('${dir.path}/companion.1.log').writeAsStringSync('oldest\n');
+    // the file already has the first of the newest lines, and half of the next
+    File('${dir.path}/companion.log').writeAsStringSync('old\n${PhoneLog.recent.first}\n2026-');
+    final all = await PhoneLog.all();
+    expect(all.take(2), ['oldest', 'old']);
+    expect(all.skip(2).join('\n'), PhoneLog.recent.join('\n'));
+    File('${dir.path}/companion.log').writeAsStringSync('old\n');
+    expect(await PhoneLog.all(), hasLength(5), reason: 'nothing written yet: both, in order');
   });
 
   test('sends new lines with phone.log only when the PC takes them', () async {

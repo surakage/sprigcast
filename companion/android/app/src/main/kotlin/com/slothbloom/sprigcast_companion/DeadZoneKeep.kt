@@ -80,7 +80,9 @@ class DeadZoneKeep(
     /** One of the stream's AAC frames (same clock as the picture: System.nanoTime in microseconds). */
     fun audio(bytes: ByteArray, ptsUs: Long) {
         synchronized(this) {
-            if (!started || audioTrack < 0 || ptsUs < firstUs || ptsUs <= lastAudioUs) return
+            // no sound before the first picture: its time would be counted from -1, the next sound's from the picture,
+            // and the muxer stops for good when time runs backwards (4 copies lost in the tester logs of 2026-12-20/21)
+            if (!started || audioTrack < 0 || firstUs < 0 || ptsUs < firstUs || ptsUs <= lastAudioUs) return
             lastAudioUs = ptsUs
             val info = MediaCodec.BufferInfo().apply { set(0, bytes.size, ptsUs - firstUs, MediaCodec.BUFFER_FLAG_KEY_FRAME) }
             try { muxer.writeSampleData(audioTrack, java.nio.ByteBuffer.wrap(bytes), info) } catch (e: Exception) { wrote(e, "sound") }
