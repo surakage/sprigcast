@@ -419,19 +419,25 @@ class EncoderForm(QGroupBox):
         self.steady_bitrate.setVisible(fam in ("nvenc", "amf", "x264") and self.rate_control.currentData() == "cbr")
         self.fine.setVisible(x)
         notes = {
-            "x264": "x264 encodes on the CPU. It looks great but competes with your game for CPU time.",
-            "mf": "Windows Media Foundation has few options of its own. Use NVENC, AMF or Quick Sync if you have them.",
-            "svtav1": "SVT-AV1 makes small AV1 files on the CPU. It's heavy: on a slower PC the recording can drop "
-                      "frames, so try a short one first.",
+            "x264": ("Runs on the CPU, beside your game",
+                     "x264 encodes on the CPU. It looks great but competes with your game for CPU time."),
+            "mf": ("A basic encoder with few options",
+                   "Windows Media Foundation has few options of its own. Use NVENC, AMF or Quick Sync if you have them."),
+            "svtav1": ("Heavy on the CPU: try a short one first",
+                       "SVT-AV1 makes small AV1 files on the CPU. It's heavy: on a slower PC the recording can drop "
+                       "frames, so try a short one first."),
         }
         if self.codec() == "prores_videotoolbox":
-            text = "ProRes is for editing: about 1 GB a minute at 1080p60. It's recorded as MOV or MKV."
+            text, more = ("For editing: about 1 GB a minute",
+                          "ProRes is for editing: about 1 GB a minute at 1080p60. It's recorded as MOV or MKV.")
         elif self.codec().startswith(("hevc", "av1")):
-            text = ("HEVC and AV1 make smaller files at the same quality. Most editors open them; some older "
-                    "players and phones can't play AV1.")
+            text, more = ("Smaller files. Old players can't play AV1.",
+                          "HEVC and AV1 make smaller files at the same quality. Most editors open them; some older "
+                          "players and phones can't play AV1.")
         else:
-            text = notes.get(fam, "")
+            text, more = notes.get(fam, ("", ""))
         self.note.setText(tr(text))
+        self.note.setToolTip(tr(more) if more else "")
         self._form.setRowVisible(self.note, bool(text))
 
     def values(self) -> EncoderSettings:

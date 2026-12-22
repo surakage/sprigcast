@@ -40,14 +40,14 @@ REPOT_DELETE = "advanced/remux_delete_mkv"
 
 def pick_pill(text: str):
     """A choice that is on or off, as mockup 36 shows them (Record: Horizontal / Vertical, Source Record's
-    sources): a small pill, lit green when on. Any number can be on."""
+    sources): a small pill, filled like every other pick when on. Any number can be on."""
     from PySide6.QtWidgets import QPushButton
 
     pill = QPushButton(text)
     pill.setCheckable(True)
     pill.setCursor(Qt.CursorShape.PointingHandCursor)
-    pill.setStyleSheet(theme.SMALL_PILL_STYLE + f"QPushButton:checked {{ background: {theme.SELECT_BG};"
-                       f" color: {theme.SELECT_TEXT}; border: 1px solid {theme.ACCENT}; }}")
+    pill.setStyleSheet(theme.SMALL_PILL_STYLE + f"QPushButton:checked {{ background: {theme.pick_fill()};"
+                       f" color: {theme.PICK_TEXT}; border: 1px solid {theme.FIELD_EDGE}; }}")
     return pill
 
 
@@ -160,7 +160,7 @@ class RecordingPage(QWidget):
             form.addRow(tt("Record"), shapes)
         self.size_box = QComboBox()
         for short, label in SIZE_LABELS.items():
-            self.size_box.addItem(tr(SIZE_SHORT[short]), short)
+            self.size_box.addItem(tt(SIZE_SHORT[short]), short)
             self.size_box.setItemData(self.size_box.count() - 1, tr(label), Qt.ItemDataRole.ToolTipRole)
         if self.size_box.findData(settings.short_side) < 0:
             self.size_box.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
@@ -182,7 +182,7 @@ class RecordingPage(QWidget):
         rate.addWidget(unit)
         rate.addStretch(1)
         form.addRow(tt("Video bitrate"), rate)
-        hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
+        hint = QLabel(tr("12000 for 1080p60, 20000 for fast games"))
         hint.setObjectName("recordHint")
         hint.setStyleSheet(f"color: {theme.TEXT}")  # crisp in both looks (user 2026-12-03: never faded)
         hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window

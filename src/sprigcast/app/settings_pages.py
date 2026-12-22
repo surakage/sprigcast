@@ -60,8 +60,10 @@ def _snug(combo: QComboBox) -> QComboBox:
     return combo
 
 
-def _note(text: str) -> QLabel:
+def _note(text: str, more: str = "") -> QLabel:
+    """One short line; `more`: the whole of it, on hover."""
     label = QLabel(tr(text))
+    label.setToolTip(tr(more) if more else "")
     label.setWordWrap(True)
     label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
     return label
@@ -152,7 +154,8 @@ class SimplePages:
             # (Lichen, build 19 Ubuntu) GNOME shows no tray icons on its own: say why the three do nothing
             for tick in (self.tray_show, self.tray_minimize, self.tray_close):
                 tick.setEnabled(False)
-            closes.layout().addWidget(_note("This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
+            closes.layout().addWidget(_note("No tray on this desktop",
+                                            "This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
                                             "then open Settings again."))
 
         self.language = _FitCombo()
@@ -346,12 +349,12 @@ class SimplePages:
         Clear My Data (keys, sign-ins, settings and files go, then SprigCast closes)."""
         from sprigcast.app.settings_window import CardColumns
 
-        def card(title: str, note: str, *buttons: QPushButton) -> QGroupBox:
+        def card(title: str, note: str, more: str, *buttons: QPushButton) -> QGroupBox:
             box = QGroupBox(tt(title))
             col = QVBoxLayout(box)
             col.setContentsMargins(0, 0, 0, 0)
             col.setSpacing(12)
-            col.addWidget(_note(note))
+            col.addWidget(_note(note, more))
             row = QHBoxLayout()
             row.setSpacing(10)
             for button in buttons:
@@ -377,10 +380,13 @@ class SimplePages:
         self.clear_data_button.setToolTip(tr("Delete everything SprigCast keeps on this PC."))
         self.clear_data_button.clicked.connect(lambda: self.on_clear_data and self.on_clear_data(self))
         page = CardColumns()
-        page.add(card("Backup", "Your settings in one file. Stream keys and passwords are never in it.",
+        page.add(card("Backup", "One file, without your stream keys",
+                      "Your settings in one file. Stream keys and passwords are never in it.",
                       self.export_button, self.import_settings_button))
-        page.add(card("From another app", "Bring your scenes over from OBS, Streamlabs or Meld.", self.import_button))
-        page.add(card("Your data", "Everything SprigCast keeps on this PC: gardens, keys, sign-ins and settings.",
+        page.add(card("From another app", "OBS, Streamlabs or Meld", "Bring your scenes over from OBS, Streamlabs or Meld.",
+                      self.import_button))
+        page.add(card("Your data", "Keys, sign-ins, gardens and settings",
+                      "Everything SprigCast keeps on this PC: gardens, keys, sign-ins and settings.",
                       self.clear_data_button))
         return page
 
@@ -595,7 +601,7 @@ class SimplePages:
         if channel_choice_shown():
             self.update_channel = QComboBox()
             for text, value in CHANNEL_NAMES:
-                self.update_channel.addItem(tr(text), value)
+                self.update_channel.addItem(tt(text), value)
             self.update_channel.setCurrentIndex(max(0, self.update_channel.findData(channel())))
             box.addWidget(SetRow("Get", _snug(self.update_channel)))
         shown, stamp = build_label(), build_stamp()
@@ -693,7 +699,7 @@ class SimplePages:
             rows.append(SetRow("Graphics card", _snug(self.graphics_card)))
         self.sleep_sources = QComboBox()
         for key, label in sw.SLEEP_CHOICES.items():
-            self.sleep_sources.addItem(tr(label), key)
+            self.sleep_sources.addItem(tt(label), key)
         self.sleep_sources.setCurrentIndex(max(0, self.sleep_sources.findData(sw.sleep_policy())))
         self.sleep_sources.setToolTip(tr("Paused sources use no memory or CPU and start again when their bloom is "
                                          "shown.\nA paused camera takes about a second to come back, unless it's set to "

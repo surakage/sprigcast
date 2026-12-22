@@ -5631,5 +5631,21 @@
  "Your setup as a plant: a leaf turns green once that part is ready. Press Set Up on one that isn't, and its page opens.": "Votre configuration comme une plante : une feuille devient verte quand cette partie est prête. Appuyez sur Configurer sur une autre et sa page s'ouvre.",
  "None of your plugins has a hotkey yet.": "Aucun de vos plugins n'a encore de raccourci.",
  "Sound files": "Fichiers son",
- "Lights": "Lumières"
+ "Lights": "Lumières",
+ "No tray on this desktop": "Pas de zone de notification ici",
+ "One file, without your stream keys": "Un fichier, sans vos clés de stream",
+ "OBS, Streamlabs or Meld": "OBS, Streamlabs ou Meld",
+ "Keys, sign-ins, gardens and settings": "Clés, connexions, jardins et réglages",
+ "Runs on the CPU, beside your game": "Utilise le CPU, avec votre jeu",
+ "A basic encoder with few options": "Un encodeur simple, avec peu d'options",
+ "Heavy on the CPU: try a short one first": "Lourd pour le CPU : essayez-en un court d'abord",
+ "For editing: about 1 GB a minute": "Pour le montage : environ 1 Go par minute",
+ "Smaller files. Old players can't play AV1.": "Fichiers plus petits. Les anciens lecteurs ne lisent pas l'AV1.",
+ "12000 for 1080p60, 20000 for fast games": "12000 pour 1080p60, 20000 pour les jeux rapides",
+ "Connect Account": "Connecter le compte",
+ "Not connected. Recommended: your stream key comes from your account by itself.": "Non connecté. Recommandé : votre clé de stream vient toute seule de votre compte.",
+ "Click a box and press keys. They only work in SprigCast here.": "Cliquez sur une case et appuyez sur des touches. Ici, elles ne marchent que dans SprigCast.",
+ "On this desktop they work only while SprigCast is the focused window.": "Sur ce bureau, elles ne marchent que si SprigCast est la fenêtre active.",
+ "Pause, cameras last": "Pause, caméras en dernier",
+ "Pause everything": "Tout mettre en pause"
 }

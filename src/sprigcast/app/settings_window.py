@@ -220,7 +220,7 @@ def window_style() -> str:
     return f"""
 #settingsWindow {{ background: {t.BG}; border: none; }}
 #settingsSide {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px; }}
-#settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; }}
+#settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; font-weight: 700; }}
 #settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px; border: none; }}
 #settingsNav::item:hover {{ background: {t.PANEL}; }}
 #settingsNav::item:selected {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; }}
@@ -272,6 +272,8 @@ AUDIO_KINDS = ("audio_input", "audio_output", "app_audio")
 # QSettings keys
 SAVE_STYLE = theme.PILL_STYLE + theme.SAVE_COLORS  # every Save is the same light green (user 2026-12-02)
 APPLY_STYLE = theme.PILL_STYLE + theme.APPLY_COLORS
+FOOT_STYLE = ("QPushButton { font-size: 15px; font-weight: 900; min-height: 24px; border-radius: 18px;"
+              " padding: 5px 20px; }")  # Close, Apply and Save: one size, bold
 
 CONFIRM_STREAM = "general/confirm_end_stream"
 CONFIRM_GO_LIVE = "general/confirm_go_live"  # off unless picked: Go live has always gone at once
@@ -320,8 +322,8 @@ def pending_video() -> dict[str, dict[str, Any]]:
 REOPEN_AT = "settings/reopen_at"  # the Settings page to open again after Apply reopened SprigCast for a new look
 SLEEP_SETTING = "general/sleep_sources"
 SLEEP_CHOICES = {
-    "not_cameras": "Pause (cameras after 30 s)",  # (a camera set to stay ready never pauses: the tooltip)
-    "all": "Pause everything (lowest memory)",
+    "not_cameras": "Pause, cameras last",  # (a camera set to stay ready never pauses: the tooltip)
+    "all": "Pause everything",
     "off": "Keep running",
 }
 
@@ -840,8 +842,8 @@ class SettingsWindow(SimplePages, QDialog):
         for button, style, slot in ((self.cancel_button, theme.REMOVE_PILL + theme.CANCEL_COLORS, self.reject),  # slate (user 2026-12-03)
                                     (self.apply_button, APPLY_STYLE, self.apply),
                                     (self.save_button, SAVE_STYLE, self._ok)):
-            button.setStyleSheet(style)
-            button.setMinimumWidth(96)
+            button.setStyleSheet(style + FOOT_STYLE)
+            button.setMinimumWidth(104)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
             button.clicked.connect(slot)

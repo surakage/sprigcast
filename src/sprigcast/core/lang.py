@@ -170,11 +170,11 @@ def title_case(text: str) -> str:
         core = word[lead:]
         bare = core.rstrip(".,:;!?…)\"'”’]>").lower()
         if (not core or not core[0].isalpha() or not core[0].islower() or any(ch.isdigit() for ch in core)
-                or bare in UNITS or (bare in SMALL_WORDS and i not in (first, last))):
+                or bare in UNITS or (bare in SMALL_WORDS and i not in (first, last) and "/" not in words[i - 1:i + 2])):
             out.append(word)
             continue
         out.append(word[:lead] + core[0].upper() + core[1:])
-    return " ".join(out)
+    return " ".join(out).replace("Auto-pilot", "Auto-Pilot")
 
 
 def tt(text: str, /, **values) -> str:

@@ -17,9 +17,9 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import pop_look, theme
 from sprigcast.app.card import FIELD_STYLE, SECTION_STYLE, section_title
-from sprigcast.app.hotkeys import heard_everywhere, sections, taken_by, to_pynput
+from sprigcast.app.hotkeys import SCENE_PREFIX, STATE_PREFIX, heard_everywhere, sections, taken_by, to_pynput
 from sprigcast.core.scene import SceneCollection
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 KEY_W = 190  # every key box the same width, so the column reads straight down
 
@@ -31,6 +31,17 @@ def _key_style() -> str:
             f" color: {theme.TEXT_BRIGHT}; font-size: {pop_look.BODY_PX}px; font-weight: 700;"
             f" placeholder-text-color: {theme.LABEL}; }}"
             f"QKeySequenceEdit QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
+
+
+def shown_name(action: str, label: str) -> str:
+    """A hotkey's words as the page shows them: our own in Title Case ("Mic: Mute / Unmute"), names people gave their
+    blooms, sounds and gardens as they wrote them."""
+    if action.startswith((SCENE_PREFIX, "garden:", "path:")):
+        return label
+    name, colon, what = label.rpartition(": ")
+    if action.startswith(STATE_PREFIX) and not action.endswith(":"):  # a sprig's own look, by its name
+        return label
+    return f"{name}{colon}{tt(what)}"
 
 
 class HotkeyRow(QWidget):
@@ -47,7 +58,7 @@ class HotkeyRow(QWidget):
         # One line, ending in "…" when it hasn't room (all of it on hover): a word-wrapped label is measured
         # again for its height on every layout, and each step of rows laid the whole page out again (PC
         # 2026-11-18, about 280 ms of the open while live).
-        name = Elided(label)
+        name = Elided(shown_name(action, label))
         name.setStyleSheet(pop_look.NAME)
         row.addWidget(name, 1)
         self.edit = QKeySequenceEdit(QKeySequence(combo))
@@ -55,7 +66,7 @@ class HotkeyRow(QWidget):
         self.edit.setFixedWidth(KEY_W)  # styled by the page (one style sheet for every row, see HotkeysPage)
         line = self.edit.findChild(QLineEdit)
         if line is not None:
-            line.setPlaceholderText(tr("Press keys…"))
+            line.setPlaceholderText(tt("Press keys…"))
             line.setAlignment(Qt.AlignmentFlag.AlignCenter)
         row.addWidget(self.edit)
         self.clear = theme.make_cross(QPushButton(), 34, styled=False)  # the page's one style sheet styles it
@@ -89,7 +100,7 @@ class HotkeysPage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(12)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Find an action…"))
+        self.search.setPlaceholderText(tt("Find an action…"))
         self.search.setClearButtonEnabled(True)
         self.search.setStyleSheet(FIELD_STYLE)
         self.search.setMinimumHeight(36)
@@ -101,8 +112,9 @@ class HotkeysPage(QWidget):
         layout.addLayout(top)
         # (accurate words: on a Wayland desktop without the system's shortcuts feature they don't reach games)
         intro = pop_look.text("Click a box and press keys. They work in games too." if heard_everywhere() else
-                              "Click a box and press keys. On this desktop they work only while SprigCast is the "
-                              "focused window.", pop_look.NOTE)
+                              "Click a box and press keys. They only work in SprigCast here.", pop_look.NOTE)
+        if not heard_everywhere():
+            intro.setToolTip(tr("On this desktop they work only while SprigCast is the focused window."))
         layout.addWidget(intro)
         self._kind = "all"
         self.nothing = pop_look.text("None of your plugins has a hotkey yet.", pop_look.NOTE)

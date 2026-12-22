@@ -43,7 +43,7 @@ def style() -> str:
 #settingsWindow QTabBar#trackBar::tab:only-one {{ margin-left: 4px; margin-right: 4px; }}
 #settingsWindow QTabBar#trackBar::tab:selected {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; font-weight: 800; }}
 #settingsWindow QFrame#setRow {{ background: {t.RAISED}; border: none; border-radius: 12px; }}
-#settingsWindow QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; font-weight: 700; background: transparent; }}
+#settingsWindow QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#setRowName:disabled {{ color: {t.LABEL}; }}
 #settingsWindow QPushButton#choiceTile, #settingsWindow QFrame#placeCard {{ background: {t.RAISED};
     border: 2px solid {t.RAISED}; border-radius: 14px; padding: 0px; min-height: 0px; }}
