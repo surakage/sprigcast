@@ -10,6 +10,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig  # noqa: E402
@@ -18,6 +19,12 @@ from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig  #
 @pytest.fixture
 def app():
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _nothing_held(monkeypatch):
+    """A double click made by another file's test leaves Qt's idea of the button down; a real one lets go."""
+    monkeypatch.setattr(QApplication, "mouseButtons", staticmethod(lambda: Qt.MouseButton.NoButton))
 
 
 def _garden() -> SceneCollection:
