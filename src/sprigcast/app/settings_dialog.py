@@ -763,6 +763,42 @@ TIPS = {  # (mockup 54) helper words as tooltips, not lines under the form
 }
 
 
+BUNDLED_FAMILIES = ("Pacifico", "Pixelify Sans", "Press Start 2P")  # ship with SprigCast (style.BUNDLED_FONTS)
+
+
+class FontBox(QComboBox):
+    """A plugin's Font list: SprigCast's own and the short list first, then a line, then every font installed on this
+    computer (system_fonts.installed), added once, the first time the list opens or the box gets focus to type in."""
+
+    def _all_fonts(self) -> None:
+        if getattr(self, "_filled", False):
+            return
+        self._filled = True
+        from sprigcast.core import system_fonts
+
+        shown = {str(self.itemData(i) or "").lower() for i in range(self.count())}
+        rest = [f for f in (*BUNDLED_FAMILIES, *system_fonts.installed()) if f.lower() not in shown]
+        if not rest:
+            return
+        picked, typed = self.currentIndex(), self.currentText()
+        self.blockSignals(True)
+        self.insertSeparator(self.count())
+        for family in sorted(dict.fromkeys(rest), key=str.lower):
+            self.addItem(family, family)
+        self.setCurrentIndex(picked)
+        if self.isEditable() and self.currentText() != typed:  # a name typed in, not one from the list
+            self.setEditText(typed)
+        self.blockSignals(False)
+
+    def showPopup(self) -> None:
+        self._all_fonts()
+        super().showPopup()
+
+    def focusInEvent(self, event) -> None:
+        self._all_fonts()
+        super().focusInEvent(event)
+
+
 class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
@@ -840,6 +876,17 @@ class SettingsDialog(CardDialog):
         if cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
+            # (Thyme 2026-12-22, Audio Visualizer's ready-made looks never showed) a carded plugin with no Style page
+            # gets its looks too: drawn tiles when it can draw them, buttons otherwise, on the first tab
+            if self.tile_key:
+                frame, self.look_tiles = look_tiles.tiles_card(
+                    self, cls, self.tile_key, settings.get(self.tile_key, defaults.get(self.tile_key)), self._use_look)
+                if self._stash is not None:
+                    self._stash.insertWidget(0, frame)
+                else:
+                    self.body.insertWidget(1, frame)
+            elif self.looks:
+                self._add_looks()
         else:
             self.styled = styled
             self.extras = None
@@ -2223,7 +2270,9 @@ class SettingsDialog(CardDialog):
             self.fields[key] = picker
             return picker
         if key == "font" and isinstance(default, str) and not default.lower().endswith((".ttf", ".otf")):
-            box = combo()  # a short list, typed names work too (a full font list is slow to open)
+            # (user 2026-12-22 "add all the fonts available to windows mac and linux") the short list, then every
+            # installed font A-Z, added the first time the list opens or the box is typed in (fast to show)
+            box = combo(cls=FontBox)
             box.setEditable(True)
             box.addItem(tr("SprigCast's own"), "")
             for family in style.FONTS[1:]:

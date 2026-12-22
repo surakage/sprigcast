@@ -144,3 +144,9 @@ def test_reads_less_often_when_the_next_ad_is_far(ad):
     assert not s.due(ad.READ_EVERY_S, 1000.0)  # 9,000 s to go: every 2 minutes
     assert s.due(ad.READ_FAR_S, 1000.0)
     assert s.due(ad.READ_EVERY_S, 9500.0)  # 500 s to go: every 30 s again
+
+
+def test_steps_list_each_setting_once(ad):
+    cls = ad.AdBreakSource
+    keys = [k for _title, step in cls.steps for k in step]
+    assert len(keys) == len(set(keys)) and set(keys) <= set(cls.defaults)

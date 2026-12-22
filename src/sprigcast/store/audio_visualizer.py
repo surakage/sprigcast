@@ -1,11 +1,13 @@
-"""Audio visualizer: bars, a wave, a circle or a line that move with a sound.
+"""Audio Visualizer: bars, a wave, a circle or a line that move with a sound.
 
-Add Audio visualizer (+ → Plugins → Audio visualizer): it gets a sprig of its own along the bottom of
+Add Audio Visualizer (+ → Plugins → Audio Visualizer): it gets a sprig of its own along the bottom of
 your bloom, in every shape. Move or resize it like anything else.
 
 Settings: Sound (everything viewers hear, or one sound: your mic, desktop, music, an app), Style
 (Bars, Wave, Circle, Line), Colour and Peak colour (the tips light up toward it), Bars (how many),
 Smoothing (0 snappy to 0.95 slow), Mirror (bass in the middle, the same both ways) and Sensitivity.
+Four ready-made looks (Bloom Ring, Canopy Bars, Night Wave, Sunset Line) set the shape and colours in one click.
+Right-click it on the canvas > Preview shows it moving to made-up music, quiet and loud, without any sound.
 
 It's light: it hears the sound SprigCast already mixes (no device is opened again), a small FFT
 (2048 samples) runs at most 30 times a second, and it only works while it's on air. Off air, or
@@ -36,10 +38,10 @@ from sprigcast.core import workers
 from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "audio_visualizer", "name": "Audio visualizer", "version": 5, "adds": "Source",
+PLUGIN = {"id": "audio_visualizer", "name": "Audio Visualizer", "version": 70, "adds": "Source",
           "works_with": "Any mic or sound in SprigCast",
           "about": "Bars, a wave, a circle or a line that move with your mic, music or the whole stream.",
-          "new": "Lighter: drawn by SprigCast's engine."}
+          "new": "Four ready-made looks to pick in one click, and right-click > Preview to see it move."}
 
 log = logging.getLogger(__name__)
 
@@ -414,12 +416,23 @@ class AudioVisualizerSource(Source):
     video_frame only hands over the last finished frame and, at most 30 times a second, asks a worker for
     the next one. The render thread spends microseconds here; a busy PC just gets a frame a little later."""
 
-    label = "Audio visualizer"
+    label = "Audio Visualizer"
     defaults = {"sound": listen.MIX, "style": "bars", "color": "#4fd88f", "peak_color": "#bff3d6",
                 "bars": 48, "smoothing": 0.6, "mirror": False, "sensitivity": 1.0}
     choices = {"sound": _sounds, "style": STYLES}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Sound", ("sound", "sensitivity", "smoothing")), ("Bars", ("style", "bars", "mirror")))
+    # (user 2026-12-22 "easy to setup") ready-made looks, one per shape so each shows as a picture tile (A-Z)
+    looks = {
+        "Bloom Ring": {"style": "circle", "color": "#ff5fa2", "peak_color": "#ffd6ea", "bars": 64, "mirror": False},
+        "Canopy Bars": {"style": "bars", "color": "#4fd88f", "peak_color": "#bff3d6", "bars": 48, "mirror": False},
+        "Night Wave": {"style": "wave", "color": "#4cc9f0", "peak_color": "#b388ff", "mirror": False},
+        "Sunset Line": {"style": "line", "color": "#ff8c42", "peak_color": "#ffd23f", "bars": 64, "mirror": True},
+    }
+    ranges = {"bars": (8, 128, 4, "")}
+    # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these
+    steps = (("Put It On Screen", ()), ("What It Shows", ("sound", "sensitivity", "smoothing")),
+             ("Pick A Look", ("style", "bars", "mirror", "color", "peak_color")))
     sleeps = True  # off air it stops listening and draws nothing
     own_sprig = (W, H)
     own_sprig_corner = "bottom_center"
@@ -437,6 +450,15 @@ class AudioVisualizerSource(Source):
         if mirror:
             bands, wave = mirrored(bands), mirrored(wave)
         return Painter().paint(look_now, bands, wave, s).copy()
+
+    @classmethod
+    def tile_sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """sample() as a picture for a ready-made look's tile (the tiles take Qt pictures, not raw pixels)."""
+        from PySide6.QtGui import QImage
+
+        pixels = np.ascontiguousarray(cls.sample(settings, detail))
+        h, w = pixels.shape[:2]
+        return QImage(pixels.data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -571,6 +593,8 @@ class AudioVisualizerSource(Source):
         """The engine's visualizer: the native engine's compositor takes its drawings from it directly
         (render/engine.py), and the render thread only calls :meth:`engine_tick`."""
         visual = self._visual
+        if self.__dict__.get("_moment") is not None:  # a right-click Preview plays: video_frame draws it
+            return None
         return visual if visual is not None and not visual.closed else None
 
     def engine_tick(self) -> None:
@@ -626,18 +650,51 @@ class AudioVisualizerSource(Source):
                 self._busy = False
 
 
+# Right-click > Preview (user 2026-12-22): made-up music, nothing listened to ---------------------------------------
+
+PREVIEWS = (("music", "Music Playing"), ("loud", "Loud Part"), ("quiet", "Quiet Part"))
+_LEVEL = {"music": 1.0, "loud": 1.35, "quiet": 0.35}
+
+
+def made_up(count: int, moment: str, gone: float) -> tuple[np.ndarray, np.ndarray]:
+    """Band heights and a wave that look like music, a little different each second."""
+    level = _LEVEL.get(moment, 1.0)
+    x = np.linspace(0.0, 1.0, count, dtype=np.float32)
+    phase = 0.4 + 1.7 * gone
+    bands = level * (0.25 + 0.65 * np.abs(np.sin(x * 9.0 + phase)) * (1.0 - 0.45 * x))
+    t = np.linspace(0.0, 6 * np.pi, 256)
+    wave = level * 0.7 * np.sin(t + phase) * np.hanning(256)
+    return np.clip(bands, 0.0, 1.0).astype(np.float32), np.clip(wave, -1.0, 1.0).astype(np.float32)
+
+
+def _moment(settings, moment, gone, detail, _size):
+    style, count, _, _, mirror = look(settings)
+    bands, wave = made_up(count, moment, float(gone))
+    if mirror:
+        bands, wave = mirrored(bands), mirrored(wave)
+    return Painter().paint(style, bands, wave, settings).copy()
+
+
+try:
+    from sprigcast.core import moments
+
+    moments.add(AudioVisualizerSource, PREVIEWS, _moment)
+except Exception:  # pragma: no cover (an older SprigCast without right-click previews)
+    log.debug("audio visualizer: no previews", exc_info=True)
+
+
 # For apps (Streamer.bot): change the look --------------------------------------------------------
 
 def _set(api, data):
     if data.get("source") is not None:
         source = api._source(data, "source")
         if source.kind != KIND:
-            raise ApiError("bad_request", f"{source.name} isn't an audio visualizer.")
+            raise ApiError("bad_request", f"{source.name} isn't an Audio Visualizer.")
         found = [source]
     else:
         found = [s for s in api.col.sources if s.kind == KIND]
         if not found:
-            raise ApiError("not_found", "Add an Audio visualizer first (+ → Plugins → Audio visualizer).")
+            raise ApiError("not_found", "Add an Audio Visualizer first (+ → Plugins → Audio Visualizer).")
     change: dict[str, Any] = {}
     if data.get("style") is not None:
         style = str(data["style"]).lower()

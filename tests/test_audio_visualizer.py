@@ -37,7 +37,7 @@ def viz(tmp_path):
 
     QApplication.instance() or QApplication([])
     plugin = next(p for p in plugin_store.catalog() if p.id == "audio_visualizer")
-    assert plugin.name == "Audio visualizer" and plugin.adds == "Source"
+    assert plugin.name == "Audio Visualizer" and plugin.adds == "Source"
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     yield sys.modules["sprigcast_plugin_audio_visualizer"]
     plugin_store.remove(tmp_path / "plugins", "audio_visualizer")
@@ -291,3 +291,32 @@ def test_drawing_stays_small_and_sleep_lets_it_all_go(viz):
     assert source._painter.held_bytes() == 0 and source._ready is None
     source.stop()
 
+
+
+def test_ready_made_looks_are_one_per_shape_and_show_as_tiles(viz):
+    from sprigcast.app import look_tiles
+
+    cls = viz.AudioVisualizerSource
+    assert sorted(cls.looks) == list(cls.looks)  # A-Z
+    assert {v["style"] for v in cls.looks.values()} == {k for k, _ in viz.STYLES}
+    assert look_tiles.look_key(cls.looks, cls.defaults, dict(cls.choices)) == "style"
+    for settings in cls.looks.values():
+        assert set(settings) <= set(cls.defaults)
+
+
+def test_right_click_previews_move_without_listening(viz):
+    cls = viz.AudioVisualizerSource
+    keys = [key for key, _label, _place in cls.simulations(dict(cls.defaults))]
+    assert keys == ["moment:music", "moment:loud", "moment:quiet"]
+    a = viz._moment(dict(cls.defaults), "music", 0, 1.0, None)
+    b = viz._moment(dict(cls.defaults), "music", 1, 1.0, None)
+    quiet = viz._moment(dict(cls.defaults), "quiet", 0, 1.0, None)
+    assert a.shape == (viz.H, viz.W, 4) and not np.array_equal(a, b)  # it moves from one second to the next
+    assert int(quiet[..., 3].astype(bool).sum()) < int(a[..., 3].astype(bool).sum())  # quiet bars are shorter
+    assert not listen.LISTENERS
+
+
+def test_steps_list_each_setting_once(viz):
+    cls = viz.AudioVisualizerSource
+    keys = [k for _title, step in cls.steps for k in step]
+    assert len(keys) == len(set(keys)) and set(keys) <= set(cls.defaults)
