@@ -646,7 +646,13 @@ test("phone room: no idle-off; it runs out PHONE_LIFE_MS after SprigCast was las
   assert.equal(object.ctx.alarmAt, object.ctx.store.get("until"));
   // a watch connect renews (at most once an hour)
   object.ctx.store.set("until", Date.now() + PHONE_LIFE_MS - RENEW_MS - 1000);
-  await watch(env);
+  const w = await watch(env);
+  // still watched when it runs out (the watch never reconnected): it lasts on instead of ending
+  object.ctx.store.set("until", Date.now() - 1);
+  await object.alarm();
+  assert.ok(object.ctx.store.get("until") > Date.now() + PHONE_LIFE_MS - 5000);
+  assert.equal(object.ctx.alarmAt, object.ctx.store.get("until"));
+  w.server.close(1000, "switch off");
   assert.ok(object.ctx.store.get("until") > Date.now() + PHONE_LIFE_MS - 5000);
   object.ctx.store.set("until", Date.now() - 1);
   const phone = await join(env, PHONE_ID, "guest");
@@ -657,6 +663,35 @@ test("phone room: no idle-off; it runs out PHONE_LIFE_MS after SprigCast was las
     { headers: { upgrade: "websocket" } }), env);
   assert.equal(late.status, 101); // refused with the reason
   assert.equal(object.ctx.sockets.filter((x) => x.tags.includes("watch") && !x.closed).length, 0);
+});
+
+test("phone room: the phone comes back on a new network while its old socket lingers", async () => {
+  const env = fakeEnv();
+  await makePhoneRoom(env);
+  const w = await watch(env);
+  const object = w.object;
+  const old = await join(env, PHONE_ID, "guest");
+  await say(object, old.server, { type: "name", name: "Pixel", pass: PHONE_PASS });
+  const host = await join(env, PHONE_ID, "host");
+  await say(object, host.server, { type: "key", key: PHONE_KEY });
+  assert.equal(old.server.last().type, "ready");
+  // Wi-Fi to mobile data: the old socket is still open here, and the phone joins again (it used to get 4409)
+  const again = await join(env, PHONE_ID, "guest");
+  assert.equal(again.server.closed, null);
+  await say(object, again.server, { type: "name", name: "Pixel", pass: PHONE_PASS });
+  assert.equal(again.server.last().type, "ready");
+  assert.equal(old.server.closed.code, 4409);
+  // the old socket's late close says nothing: the call goes on on the new one
+  const before = host.server.sent.length;
+  await object.webSocketClose(old.server);
+  assert.equal(host.server.sent.length, before);
+  assert.notEqual(object.ctx.store.get("state"), "left");
+  // a socket that never proves the pass isn't the phone: state says nobody until one does
+  const stranger = await join(env, PHONE_ID, "guest");
+  assert.equal(stranger.server.closed, null);
+  const state = await (await worker.fetch(new Request(`${BASE}/v1/rooms/${PHONE_ID}`,
+    { headers: { "x-host-key": PHONE_KEY } }), env)).json();
+  assert.equal(state.here, true); // the phone on its new socket
 });
 
 test("watch only works on phone rooms, and is rate limited like guests", async () => {

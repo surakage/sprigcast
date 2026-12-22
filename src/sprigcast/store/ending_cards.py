@@ -26,16 +26,16 @@ from typing import Any
 import numpy as np
 
 from sprigcast import community
-from sprigcast.core import cards, painted, showing
+from sprigcast.core import cards, moments, painted, showing
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ending_cards", "name": "Ending cards", "version": 1, "adds": "Source",
+PLUGIN = {"id": "ending_cards", "name": "Ending cards", "version": 2, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Break & End Guard's ending (ad, raid, offline)",
           "about": "Wrapping Up, the ad countdown, a Next Stop raid pop-up and See You Soon, in order, as you end.",
-          "new": "New: the ending told as one story on screen."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "ending_cards"
 W, H = 1920, 1080
@@ -330,3 +330,20 @@ class EndingCardsSource(Source):
                    self.size, self.detail)
             frame = self._card.picture(key, paint, card, self.size, bool(look.get("dim", True)), self.detail)
         return self._show.out(frame)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+PREVIEWS = (("start", "The Wrap Up"), ("ad", "Ad Break"), ("raid", "Raid Countdown"), ("sent", "Raid Sent"),
+            ("offline", "See You Soon"))
+
+
+def _moment(settings, moment, gone, detail, size):
+    seconds = {"ad": 60.0, "raid": 90.0, "sent": 1.0}.get(moment, 0.0)
+    now = {"step": "raid" if moment == "sent" else moment, "since": 0.0, "seconds": seconds,
+           "raid": community.SAMPLE_NAMES[4], "game": "Cozy Grove", "viewers": 128, "picture": ""}
+    clock = 5.0 if moment == "sent" else float(gone)
+    return paint(shown(now, clock, settings), size or (W, H), bool(settings.get("dim", True)), detail)
+
+
+moments.add(EndingCardsSource, PREVIEWS, _moment)

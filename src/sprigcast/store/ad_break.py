@@ -31,7 +31,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, family, painted
+from sprigcast.core import cards, family, moments, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
@@ -39,11 +39,11 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 9, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad break countdown", "version": 10, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "An ad that plays while your stream ends now says Ending in, not Back in."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "ad_break"
 H = cards.H
@@ -333,3 +333,21 @@ def _sample(cls, settings: dict[str, Any]):
 
 
 AdBreakSource.sample = classmethod(_sample)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+PREVIEWS = (("soon", "Ads Coming Soon"), ("playing", "Ads Playing"), ("last", "Last Seconds"))
+
+
+def _moment(settings, moment, gone, detail, _size):
+    if moment == "last":
+        left = max(0, LAST_S - gone)
+        return paint_fitted(card_words(settings, "during", left, 60.0), settings, True, detail)
+    if moment == "playing":
+        return paint_fitted(card_words(settings, "during", 60.0 - gone, 60.0), settings, False, detail)
+    lead = max(LAST_S + 15.0, float(lead_s(settings)))
+    return paint_fitted(card_words(settings, "before", lead - gone, lead), settings, False, detail)
+
+
+moments.add(AdBreakSource, PREVIEWS, _moment)

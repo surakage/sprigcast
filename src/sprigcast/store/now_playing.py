@@ -39,18 +39,18 @@ import numpy as np
 
 from sprigcast.audio import listen
 from sprigcast.control.native import ApiError, register_action, send_event
-from sprigcast.core import drawn, painted, style, workers
+from sprigcast.core import drawn, moments, painted, style, workers
 from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 11, "adds": "Source",
+PLUGIN = {"id": "now_playing", "name": "Now playing", "version": 12, "adds": "Source",
           "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
-          "new": "The card is the same size for every song, so its box on the canvas is the card."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "now_playing"
 W, H = 1100, 200  # the card's box (the card hugs the words, from the left); scale it on the canvas like anything else
@@ -1383,3 +1383,25 @@ def _get(api, data):
 
 
 register_action("nowplaying.get", "The song Now playing shows (while its card is on screen).", {}, _get)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, gone, detail, _size):
+    """A made-up song: no music app is asked."""
+    track = Track("A Very Long Song Title That Keeps On Going Through the Canopy", "SlothBloom and the Moss Choir",
+                  album="Canopy Days", length=204.0, position=71.0 + gone) if moment == "long" else \
+        Track("Leafy Afternoon", "SlothBloom", album="Canopy Days", length=204.0, position=71.0 + gone)
+    levels = np.full(64, 0.5, dtype=np.float32) if settings.get("sound_bars", True) else None
+    timed = bool(settings.get("show_time", True))
+    base, lay, words = still(track, settings, detail, timed)
+    if levels is not None and lay.bars is not None:
+        x = np.linspace(0.0, 1.0, lay.bar_count, dtype=np.float32)
+        levels = (0.3 + 0.6 * np.abs(np.sin(x * 7.0 + 0.6 + gone))).astype(np.float32)
+    else:
+        levels = None
+    return frame(base, lay, words, settings, detail, 0.0, track.position if timed else None, track.length, levels)
+
+
+moments.add(NowPlayingSource, (("song", "Song Playing"), ("long", "Long Song Name")), _moment)

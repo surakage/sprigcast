@@ -19,7 +19,7 @@ from __future__ import annotations
 import sys
 import threading
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QGridLayout,
@@ -339,8 +339,28 @@ class LightsWindow(CardDialog):
             line.addWidget(box, 1)
             self.rules_frame_box.addLayout(line)
             self.rule_boxes[key] = box
+        # (user 2026-12-22 "how to trigger the lights for blooms") every bloom's rule here too, one bloom at a time
+        self.bloom_row = QWidget()
+        line = QHBoxLayout(self.bloom_row)
+        line.setContentsMargins(0, 0, 0, 0)
+        self.bloom_box = combo(12)
+        self.bloom_box.setFixedWidth(210)
+        self.bloom_box.setToolTip(tr("A bloom, and what your lights do when it goes on air. ● has a rule"))
+        self.bloom_box.setAccessibleName(tr("Bloom"))
+        self.bloom_box.activated.connect(lambda _i: self._show_bloom_rule())
+        line.addWidget(self.bloom_box)
+        self.bloom_do = combo(14)
+        for value, label in RULE_CHOICES:
+            self.bloom_do.addItem(tr(label), value)
+        self.bloom_do.setAccessibleName(tr("What your lights do in this bloom"))
+        self.bloom_do.activated.connect(lambda _i: self._rule_picked(self.bloom_box.currentData(), self.bloom_do))
+        line.addWidget(self.bloom_do, 1)
+        self.rules_frame_box.addWidget(self.bloom_row)
+        self.rule_note = pop_look.text("", pop_look.NOTE)
+        self.rule_note.hide()
+        self.rules_frame_box.addWidget(self.rule_note)
         self.rules_frame_box.addWidget(pop_look.text(
-            tr("For a bloom: right-click it, then Lights. Hotkeys for each light are in Tools > Hotkeys."),
+            tr("Also by right-clicking a bloom, then Lights. Hotkeys for your lights are in Tools > Hotkeys."),
             pop_look.NOTE))
 
         self.viewers = ViewersPage(self)
@@ -404,7 +424,26 @@ class LightsWindow(CardDialog):
         self.show_page(self.page if items else "add")
         for key, box in self.rule_boxes.items():
             box.setCurrentIndex(max(0, box.findData(key_lights.rule(key) or "")))
+        self._fill_blooms()
         self.viewers.fill()
+
+    def _fill_blooms(self) -> None:
+        """The open garden's blooms, those with a rule marked; the one picked stays picked."""
+        blooms = key_lights.blooms()
+        picked = self.bloom_box.currentData()
+        self.bloom_box.clear()
+        for key, name in blooms:
+            self.bloom_box.addItem(literal(f"● {name}" if key_lights.rule(key) else name), key)
+        keys = [key for key, _name in blooms]
+        if picked not in keys:  # the first with a rule, else the first
+            picked = next((key for key in keys if key_lights.rule(key)), keys[0] if keys else None)
+        self.bloom_box.setCurrentIndex(self.bloom_box.findData(picked) if picked else -1)
+        self.bloom_row.setVisible(bool(blooms))
+        self._show_bloom_rule()
+
+    def _show_bloom_rule(self) -> None:
+        self.bloom_do.setCurrentIndex(max(0, self.bloom_do.findData(key_lights.rule(self.bloom_box.currentData())
+                                                                    or "")))
 
     def show_page(self, page: str) -> None:
         if key_lights.has_lights():
@@ -434,9 +473,13 @@ class LightsWindow(CardDialog):
 
     def _rule_picked(self, key: str, box) -> None:
         do = box.currentData() or None
-        if not key_lights.set_rule(key, do) and do == key_lights.USE:
-            box.setCurrentIndex(max(0, box.findData(key_lights.rule(key))))
-            self._say(tr("No light has answered yet, so there's nothing to keep. Check they're on, then try again."))
+        done = key_lights.set_rule(key, do) if key in (key_lights.LIVE, key_lights.END) \
+            else key_lights.set_bloom_rule(key, do)
+        if not done:
+            box.setCurrentIndex(max(0, box.findData(key_lights.rule(key) or "")))
+            self.rule_note.setText(tr("No light has answered yet, so there's nothing to keep. Check they're on, "
+                                      "then try again."))
+        self.rule_note.setVisible(not done)
 
     def _say(self, words: str) -> None:
         self.add_note.setText(words)
@@ -545,9 +588,15 @@ class LightsWindow(CardDialog):
                   tr("Paired, but it has no lights that dim yet."))
         key_lights.read_all()
 
+    def event(self, event) -> bool:
+        if event.type() == QEvent.Type.WindowActivate:
+            self._fill_blooms()  # a bloom added, renamed or removed since, or another garden
+            key_lights.read_all()  # what each is doing now (someone may have used Control Center)
+        return super().event(event)
+
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        key_lights.read_all()  # what each is doing now (someone may have used Control Center)
+        key_lights.read_all()
         self._fit_width()
 
 
@@ -712,6 +761,8 @@ class ViewersPage:
             self.white_note.setText(tr("White only (warm, cool, 4000K): {names}",
                                        names=", ".join(literal(n) for n in white)) if white else "")
             self.how.setText(tr("Viewers type !{word} purple, #ff8800 or warm. Not a color: points back.",
+                                word=s["word"]) if light_viewers.shows_color(s) else
+                             tr("Viewers type !{word} warm, cool or 4000K. Anything else: points back.",
                                 word=s["word"]))
             self.white_note.setVisible(bool(white))
         finally:
@@ -773,9 +824,10 @@ def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
             if not any(key_lights.known(x.id) for x in key_lights.lights()):
                 action.setEnabled(False)
                 action.setToolTip(tr("No light has answered yet: check they're on, in Tools > Lights"))
-        action.triggered.connect(lambda _=False, v=value: key_lights.set_rule(key, v))
+        action.triggered.connect(lambda _=False, v=value: key_lights.set_bloom_rule(key, v))
         group.append(action)
     menu.setToolTipsVisible(True)
+    menu.aboutToShow.connect(key_lights.read_all)  # "As They Are Now" is how they are now, whatever changed them
     menu.addSeparator()
     menu.addAction(tt("Open Lights…")).triggered.connect(
         lambda: QTimer.singleShot(0, window, lambda: open_lights(window)))

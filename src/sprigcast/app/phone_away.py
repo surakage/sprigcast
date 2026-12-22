@@ -29,6 +29,7 @@ import logging
 import os
 import random
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -207,6 +208,8 @@ class Watch(QObject):
         self.state = CONNECTING
         self.socket = None
         self._wait = FIRST_WAIT_S
+        self._up_at = 0.0  # when the room last said hello (the wait starts over only once a socket stays up)
+        self._pong_at = 0.0  # the room's last answer to a ping (none for two pings: the socket is dead)
         self._wanted = True
         self._retry = QTimer(self, singleShot=True)
         self._retry.timeout.connect(self._begin)
@@ -260,10 +263,14 @@ class Watch(QObject):
     def _connected(self, socket) -> None:
         if socket is self.socket:
             socket.sendTextMessage(json.dumps({"type": "key", "key": self.n.host_key}))  # first: never in the URL
+            self._pong_at = time.monotonic()
             self._ping.start()
 
     def _text(self, socket, text: str) -> None:
-        if socket is not self.socket or text == "pong":
+        if socket is not self.socket:
+            return
+        self._pong_at = time.monotonic()  # any word from the room: it's alive
+        if text == "pong":
             return
         try:
             message = json.loads(text)
@@ -271,7 +278,7 @@ class Watch(QObject):
             return
         kind = message.get("type") if isinstance(message, dict) else None
         if kind == "hello":
-            self._wait = FIRST_WAIT_S
+            self._up_at = time.monotonic()
             if self.state != IN_USE:
                 self._set(WATCHING)
             log.info("camera from anywhere %s: watching", guest.short(self.n.room))
@@ -284,6 +291,11 @@ class Watch(QObject):
         if socket is not self.socket:
             return  # one we already let go
         code = int(socket.closeCode()) if hasattr(socket, "closeCode") else 0
+        # a socket that stayed up a while starts the wait over; one cut soon after hello (some networks drop idle
+        # sockets fast) keeps doubling it, so it doesn't make the room again every 2 s all day
+        if self._up_at and time.monotonic() - self._up_at >= 2 * PING_S:
+            self._wait = FIRST_WAIT_S
+        self._up_at = 0.0
         self._stop_socket()
         if not self._wanted:
             return
@@ -306,8 +318,16 @@ class Watch(QObject):
         self._retry.start(int(wait * 1000))
 
     def _send_ping(self) -> None:
-        if self.socket is not None:
-            self.socket.sendTextMessage("ping")
+        socket = self.socket
+        if socket is None:
+            return
+        if self._pong_at and time.monotonic() - self._pong_at > 2 * PING_S + 5:
+            # no answer for two pings (after sleep or a network change a socket can look open for minutes):
+            # let it go and connect again, so a knock isn't missed
+            log.info("camera from anywhere %s: no answer from the room, connecting again", guest.short(self.n.room))
+            self._closed(socket)
+            return
+        socket.sendTextMessage("ping")
 
     def _stop_socket(self) -> None:
         self._ping.stop()
@@ -378,18 +398,25 @@ class Away(QObject):
         return list(self._store) if self._store is not None else saved_codes()
 
     def sync(self, codes) -> None:
-        """Watch each leaf whose switch is on; a switch for a leaf that's gone is turned off."""
+        """Watch each leaf of this garden whose switch is on. A leaf not here (another garden, or deleted and maybe
+        undone) is only not watched: its switch stays on, so the phone's room isn't ended. Only phone.away off, or
+        forgetting the phone, ends it."""
         codes = set(codes)
         for code in self._codes():
-            if code not in codes:
-                self.turn_off(code)
-            elif code not in self.watches:
+            if code in codes and code not in self.watches:
                 secret = self._load(code)
                 if secret is not None:
                     self._watch(code, secret)
         for code in list(self.watches):
             if code not in codes:
-                self.turn_off(code)
+                self._unwatch(code)
+
+    def _unwatch(self, code: str) -> None:
+        watch = self.watches.pop(code, None)
+        if watch is not None:
+            watch.stop()
+            watch.deleteLater()
+        self._leave(code)
 
     def _watch(self, code: str, secret: bytes) -> Watch:
         watch = Watch(code, secret, self.opener, self.server, self._factory, parent=self)
@@ -480,10 +507,17 @@ class Away(QObject):
 
         def read() -> None:
             out = {}
-            for code, n in rooms.items():
-                session = guest.Session(room=n.room, key=n.host_key, guest_url="", host_url="")
-                out[code] = guest.state(session, opener=opener, server=server)
-            QTimer.singleShot(0, self, lambda: self._calls_read(out))
+            try:
+                for code, n in rooms.items():
+                    session = guest.Session(room=n.room, key=n.host_key, guest_url="", host_url="")
+                    try:
+                        out[code] = guest.state(session, opener=opener, server=server)
+                    except Exception as exc:  # noqa: BLE001 (a bad reply from a proxy: read as no answer)
+                        log.info("camera from anywhere %s: status not read (%s)", guest.short(n.room),
+                                 type(exc).__name__)
+                        out[code] = {"status": 0}
+            finally:  # always: else _reading stays on and the leaf never goes back to its own page
+                QTimer.singleShot(0, self, lambda: self._calls_read(out))
 
         if self.opener is urllib.request.urlopen:
             threading.Thread(target=read, name="phone-away-read", daemon=True).start()
@@ -513,12 +547,24 @@ class Away(QObject):
 
 _away: Away | None = None
 
+# Told once when away() first makes it (the window wires its leaf and state signals then: before, a first switch-on
+# with no saved switches stayed unwired until the next edit, and a knock didn't switch the leaf).
+on_made: Callable[[Away], None] | None = None
+
 
 def away() -> Away:
     global _away
     if _away is None:
         _away = Away()
+        if on_made is not None:
+            on_made(_away)
     return _away
+
+
+def forget_phone(code: str) -> None:
+    """The phone was forgotten (its pairing removed): Camera From Anywhere for its leaf goes too, room and all."""
+    if _away is not None or load_secret(code) is not None:
+        away().turn_off(code)
 
 
 def leaf_url(settings: dict[str, Any]) -> str:

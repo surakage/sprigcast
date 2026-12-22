@@ -30,10 +30,10 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "name_tag", "name": "Name tag", "version": 3, "adds": "Source",
+PLUGIN = {"id": "name_tag", "name": "Name tag", "version": 4, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A lower third with your name and a short line, sliding in when its bloom comes on.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "name_tag"
 H = cards.H
@@ -97,6 +97,23 @@ class NameTagSource(Source):
     own_sprig_corner = "bottom_left"
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("show", "Slides In", "")]
+
+    def simulate(self, simulation: str) -> bool:
+        """The tag comes in, stays and leaves, as Show Again does."""
+        if simulation != "show":
+            return False
+        self._shown_at = time.monotonic()
+        return True
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        s = {**cls.defaults, **settings}
+        return paint_fitted(str(s.get("name") or "").strip() or "Your name", str(s.get("line") or "").strip(), s, STEPS,
+                            detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

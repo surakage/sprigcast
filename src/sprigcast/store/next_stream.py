@@ -20,15 +20,15 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "next_stream", "name": "Next stream", "version": 3, "adds": "Source",
+PLUGIN = {"id": "next_stream", "name": "Next stream", "version": 4, "adds": "Source",
           "works_with": "Works on its own",
           "about": "When you're on next (\"Friday 7 PM\", in 2 days), for your Starting and Ending blooms.",
-          "new": "Keeps its size when it's shown big, small or inside a sprig (it grew and squashed before)."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "next_stream"
 H = cards.H
@@ -109,6 +109,11 @@ class NextStreamSource(Source):
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
 
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The card two days ahead of the stream, whatever the day is now."""
+        return _moment({**cls.defaults, **settings}, "days", 0, detail, None)
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
@@ -145,3 +150,17 @@ class NextStreamSource(Source):
         if frame is not None:
             self._w = self._card.width(frame)
         return frame
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    now = datetime.now()
+    target = parse(settings.get("when", ""), now) or now.replace(hour=19, minute=0, second=0, microsecond=0)
+    seen = target - (timedelta(days=2) if moment == "days" else timedelta(hours=1))  # the day it's looked at
+    label = str(settings.get("label", "") or "").strip()
+    soon = soon_text(target, seen) if settings.get("show_soon", True) else ""
+    return paint_fitted(when_text(target), "  ·  ".join(w for w in (label, soon) if w), settings, detail)
+
+
+moments.add(NextStreamSource, (("days", "Days Away"), ("soon", "Almost Time")), _moment)

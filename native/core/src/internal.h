@@ -2,6 +2,7 @@
 #pragma once
 
 #include "base.h"
+#include "card_time.h"
 #include "move.h"
 
 #include <d3d11.h>

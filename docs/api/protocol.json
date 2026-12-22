@@ -7043,7 +7043,7 @@
     {
       "name": "plugins.simulate",
       "group": "app",
-      "about": "Show a made-up event on a plugin leaf, as its Simulate button does: {\"source\", \"simulation\": \"twitch:follow\"}. Nothing is sent to a platform or chat and no count changes.",
+      "about": "Show a made-up event on a plugin leaf, as right-click > Preview does: {\"source\", \"simulation\": \"twitch:follow\"}. Nothing is sent to a platform or chat and no count changes.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false
@@ -7051,7 +7051,7 @@
     {
       "name": "plugins.simulations",
       "group": "app",
-      "about": "The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button offers: {\"source\"} answers {\"simulations\": [{\"id\", \"label\", \"platform\"}]}.",
+      "about": "The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview offers: {\"source\"} answers {\"simulations\": [{\"id\", \"label\", \"platform\"}]}.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false

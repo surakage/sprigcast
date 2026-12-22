@@ -196,7 +196,8 @@ class OwnChat extends ChangeNotifier {
       }
     }
     if (changed) {
-      PhoneLog.add('own chat: watching ${viewers.entries.map((e) => '${e.key} ${e.value}').join(', ')}');
+      final counts = viewers.entries.map((e) => '${e.key} ${e.value}').join(', ');
+      PhoneLog.add('own chat: watching ${counts.isEmpty ? 'not known now' : counts}');
       notifyListeners();
     }
   }

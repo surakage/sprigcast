@@ -32,17 +32,17 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import cards, family, painted, showing
+from sprigcast.core import cards, family, moments, painted, showing
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "hydration", "name": "Hydration", "version": 7, "adds": "Source",
+PLUGIN = {"id": "hydration", "name": "Hydration", "version": 8, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A small \"Time for a sip\" card every so often while you're live, with a sip count.",
-          "new": "A new card starts at the same base size as the others. New card look: a header row, a water drop and your reminder line."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "hydration"
 H = cards.H
@@ -283,3 +283,13 @@ def _sample(cls, settings: dict[str, Any]):
 
 
 HydrationSource.sample = classmethod(_sample)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, _moment_id, _gone, detail, _size):
+    return paint_fitted(*words(settings, 3), settings, detail)
+
+
+moments.add(HydrationSource, (("sip", "Time to Sip"),), _moment)

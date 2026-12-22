@@ -18,6 +18,8 @@ Frames go in as NV12 bytes and come out as H.264 or HEVC Annex B packets. Synchr
 from __future__ import annotations
 
 import ctypes
+import logging
+import os
 import sys
 import threading
 from ctypes import (
@@ -53,6 +55,9 @@ def _api_version(api: tuple[int, int]) -> int:
 def _struct_version(ver: int, high_bit: bool = False, api: tuple[int, int] = (API_MAJOR, API_MINOR)) -> int:
     v = _api_version(api) | (ver << 16) | (0x7 << 28)
     return v | (1 << 31) if high_bit else v
+
+
+log = logging.getLogger(__name__)
 
 
 class GUID(Structure):
@@ -287,13 +292,85 @@ def _fn(index: int, *argtypes):
     return ctypes.WINFUNCTYPE(c_int, *argtypes)(pointer)
 
 
-def d3d11_device() -> c_void_p:
-    """A Direct3D 11 device on the default adapter (the device NVENC is opened on)."""
+NVIDIA_VENDOR = 0x10DE
+
+
+def _com(obj, index: int, restype, *argtypes):
+    """obj's COM method at vtable position index."""
+    vtable = ctypes.cast(obj, POINTER(POINTER(c_void_p))).contents
+    fn = ctypes.WINFUNCTYPE(restype, c_void_p, *argtypes)(vtable[index])
+    return lambda *args: fn(obj, *args)
+
+
+def nvidia_card(cards: list[dict], chosen: int = -1) -> int | None:
+    """The number of the NVIDIA card to open NVENC on (sprigcore.adapters order), or None: Windows' default will do.
+    Windows' default is the card the screen hangs off: on a laptop with two that is the Intel or AMD chip, which has
+    no NVENC. With several NVIDIA cards: the one chosen in Settings, else the one with the most memory."""
+    found = [(i, c) for i, c in enumerate(cards) if c.get("vendor_id") == NVIDIA_VENDOR and not c.get("software")]
+    if not found or os.environ.get("SPRIGCAST_NVENC_DEFAULT_CARD"):
+        return None
+    return max(found, key=lambda f: (f[0] == chosen, f[1].get("dedicated_mb", 0),
+                                     -f[0]))[0]
+
+
+def _find_nvidia_card() -> int | None:
+    try:
+        from sprigcast import sprigcore
+        from sprigcast.core import graphics_card
+
+        return nvidia_card(sprigcore.adapters() if sprigcore.available() else [], graphics_card.engine_adapter())
+    except Exception as exc:  # noqa: BLE001 - Windows' default, as before
+        log.info("NVENC: the graphics cards couldn't be listed (%s): Windows' default is used", exc)
+        return None
+
+
+def _adapter(index: int) -> c_void_p | None:
+    """The IDXGIAdapter1 with this number, a reference of the caller's; None when it can't be had."""
+    create = ctypes.WinDLL("dxgi.dll").CreateDXGIFactory1
+    create.restype, create.argtypes = c_int, [c_void_p, c_void_p]
+    iid = _guid(0x770AAE78, 0xF26F, 0x4DBA, (0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87))  # IDXGIFactory1
+    factory, adapter = c_void_p(), c_void_p()
+    if create(byref(iid), byref(factory)) < 0 or not factory:
+        return None
+    try:
+        hr = _com(factory, 12, c_int, c_uint32, c_void_p)(index, byref(adapter))  # EnumAdapters1
+        return adapter if hr >= 0 and adapter else None
+    finally:
+        _release(factory)
+
+
+def device_vendor(device: c_void_p) -> int | None:
+    """The maker of the card a Direct3D 11 device is on (its PCI vendor number); None when it can't be read."""
+    iid = _guid(0x54EC77FA, 0x1377, 0x44E6, (0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C))  # IDXGIDevice
+    dxgi, adapter = c_void_p(), c_void_p()
+    if _com(device, 0, c_int, c_void_p, c_void_p)(byref(iid), byref(dxgi)) < 0 or not dxgi:
+        return None
+    try:
+        if _com(dxgi, 7, c_int, c_void_p)(byref(adapter)) < 0 or not adapter:  # GetAdapter
+            return None
+        desc = (c_uint8 * 512)()  # DXGI_ADAPTER_DESC: 128 wide characters of name, then the vendor
+        if _com(adapter, 8, c_int, c_void_p)(byref(desc)) < 0:  # GetDesc
+            return None
+        return c_uint32.from_buffer(desc, 256).value
+    finally:
+        _release(adapter)
+        _release(dxgi)
+
+
+def d3d11_device(card: int | None = None) -> c_void_p:
+    """The Direct3D 11 device NVENC is opened on: the PC's NVIDIA card (nvidia_card), or card by its number."""
     d3d11 = ctypes.WinDLL("d3d11.dll")
     device, context, level = c_void_p(), c_void_p(), c_uint32()
-    D3D_DRIVER_TYPE_HARDWARE, D3D11_SDK_VERSION = 1, 7
-    hr = d3d11.D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, None, 0, None, 0, D3D11_SDK_VERSION,
-                                 byref(device), byref(level), byref(context))
+    D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_HARDWARE, D3D11_SDK_VERSION = 0, 1, 7
+    card = _find_nvidia_card() if card is None else card
+    adapter = _adapter(card) if card is not None else None
+    kind = D3D_DRIVER_TYPE_UNKNOWN if adapter else D3D_DRIVER_TYPE_HARDWARE  # a named card takes no kind
+    try:
+        hr = d3d11.D3D11CreateDevice(adapter, kind, None, 0, None, 0, D3D11_SDK_VERSION, byref(device), byref(level),
+                                     byref(context))
+    finally:
+        if adapter:
+            _release(adapter)
     if hr != 0:
         raise NvencError(f"D3D11CreateDevice failed (0x{hr & 0xFFFFFFFF:08x})")
     _release(context)

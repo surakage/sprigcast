@@ -210,7 +210,7 @@ int sc::source_nv12(sc_device &dev, uint64_t id, ID3D11Texture2D *picture, unsig
         return fail(SC_ERR_ARGUMENT, "source_nv12: no picture or id, or a size that isn't even");
     if (to_w % 2 || to_h % 2 || to_w > w || to_h > h || w > 2 * to_w || h > 2 * to_h)
         return fail(SC_ERR_ARGUMENT, "source_nv12: shrunk to at least half each way, and an even size");
-    std::lock_guard<std::mutex> lock(dev.lock);
+    const auto lock = card_turn(dev.lock);
     if (!can_read_nv12(dev)) return fail(SC_ERR_DEVICE, "this graphics card can't read NV12 textures in shaders");
     D3D11_TEXTURE2D_DESC desc;
     picture->GetDesc(&desc);
@@ -242,13 +242,13 @@ int upload_nv12(sc_device &dev, uint64_t id, const uint8_t *data, const sc_uploa
     const int w = how.width, h = how.height * 2 / 3, stride = how.stride;
     bool gpu;
     {
-        std::lock_guard<std::mutex> lock(dev.lock);
+        const auto lock = card_turn(dev.lock);
         gpu = can_read_nv12(dev);
     }
     if (gpu) {
         ComPtr<ID3D11Texture2D> staging;
         {
-            std::lock_guard<std::mutex> lock(dev.lock);
+            const auto lock = card_turn(dev.lock);
             Source &s = dev.comp.sources[id];
             // The next staging texture the card isn't still reading: tried without waiting. All three busy, this
             // picture is skipped and the last one stays up, instead of holding the frame until the card catches up.
@@ -282,9 +282,12 @@ int upload_nv12(sc_device &dev, uint64_t id, const uint8_t *data, const sc_uploa
             }
             if (FAILED(hr)) return fail_hr(SC_ERR_DEVICE, "Map (NV12 upload)", hr);
             auto *out = static_cast<uint8_t *>(m.pData);
-            for (int row = 0; row < h + h / 2; ++row)  // the CbCr plane follows the Y plane, same pitch
-                std::memcpy(out + static_cast<size_t>(row) * m.RowPitch, data + static_cast<size_t>(row) * stride,
-                            static_cast<size_t>(w));
+            {
+                CardTimer timer(card_time().copy_ms);
+                for (int row = 0; row < h + h / 2; ++row)  // the CbCr plane follows the Y plane, same pitch
+                    std::memcpy(out + static_cast<size_t>(row) * m.RowPitch, data + static_cast<size_t>(row) * stride,
+                                static_cast<size_t>(w));
+            }
             dev.context->Unmap(staging.Get(), 0);
             s.staged_at = sc::steady_s();
         }
