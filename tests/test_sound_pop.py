@@ -29,6 +29,7 @@ def _pop(sound):
 def test_typing_in_volume_and_balance_moves_them(app):
     pop, changes = _pop(Sound(id="mic", name="Mic", group="Voice", volume_db=-12, balance=-0.02))
     try:
+        pop._need_more()  # (Balance is under More)
         assert pop.values["volume"].text() == "-12 dB" and pop.values["balance"].text() == "-2"
         pop.values["volume"].setText("-6")
         pop.values["volume"].editingFinished.emit()
@@ -227,3 +228,29 @@ def test_a_sound_files_picture_is_read_short_or_long(tmp_path):
         parts = waveform.loud_parts(path, bars=10)
         assert len(parts) == 10 and max(parts[:4]) < 0.2 and min(parts[6:]) > 0.9
     assert waveform.loud_parts(str(tmp_path / "missing.wav")) == []
+
+
+def test_more_is_made_when_opened_and_never_makes_the_window_grow(app):
+    """The first window of a kind makes More to learn its height; the next ones wait until it's opened."""
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_pop import _HEIGHTS, SoundPop
+
+    _HEIGHTS.clear()
+    sound = Sound("mic", "Mic", group="Voice", volume_db=-6.0, balance=-0.2, mono=True, low_delay=False, apps="USB Mic")
+    tall = []
+    for again in (False, True, True):
+        pop = SoundPop(sound, lambda *_a: None, lambda _id: None)
+        pop.show()
+        app.processEvents()
+        assert pop._more_made is not again
+        before = pop.height()
+        pop.more.click()
+        app.processEvents()
+        assert pop._more_made and pop.height() == before and pop.tune.balance.isVisible()
+        assert pop.mono.isChecked() and pop.values["balance"].text() == "-20"
+        pop.back.click()
+        app.processEvents()
+        tall.append((before, pop.height()))
+        pop.close()
+        pop.deleteLater()
+    assert len({h for both in tall for h in both}) == 1

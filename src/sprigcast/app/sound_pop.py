@@ -273,6 +273,9 @@ class MoreBar(QAbstractButton):
                    p.fontMetrics().elidedText(self.holds, Qt.TextElideMode.ElideRight, int(room)))
 
 
+_HEIGHTS: dict[tuple, int] = {}  # how tall each kind of sound's window is with More made (SoundPop._need_more)
+
+
 class SoundPop(CardDialog):
     """modal(SoundPop(sound, on_change, on_filters, on_rename)): one sound's settings."""
 
@@ -315,7 +318,16 @@ class SoundPop(CardDialog):
         self.pages.setStyleSheet("#soundPages { background: transparent; }")
         self.body.addWidget(self.pages, 1)
         self._main_page(sound, on_filters, on_apps, on_blooms, plays_in, devices, on_device)
-        self._more_page(on_filters)
+        # More is made when it's first opened. Only the first window of a kind makes it at once, to learn how tall it
+        # is: the next ones keep that much room, so More never makes the window grow.
+        self._on_filters, self._more_made = on_filters, False
+        self._kind = (sound.can_monitor, sound.low_delay is not None, bool(sound.split), bool(sound.leaf_files),
+                      self.width(), self.font().toString())
+        self._tall = _HEIGHTS.get(self._kind, 0) if file_parts is None else 0
+        if self._tall:
+            self.pages.setMinimumHeight(self._tall)
+        else:
+            self._need_more()
         self._foot(on_remove, kept_by)
         if file_parts is not None:
             self._watch_file()
@@ -435,13 +447,31 @@ class SoundPop(CardDialog):
         right.addWidget(self.more)
         self.pages.addWidget(page)
 
+    def _need_more(self) -> None:
+        """Make More, once."""
+        if self._more_made:
+            return
+        self._more_made = True
+        self._more_page(self._on_filters)
+        if self.isVisible():  # (made after the window: it shows what the sound has now)
+            self._show_more(self.sound)
+            self._show_value("balance", force=True)
+
+    def __getattr__(self, name: str):
+        """A part of More asked for before More was opened: make it now."""
+        if name.startswith("_") or not self.__dict__.get("_kind") or self.__dict__.get("_more_made", True):
+            raise AttributeError(name)
+        self._need_more()
+        return object.__getattribute__(self, name)
+
     def _turn(self, to: int) -> None:
         # The window keeps its size: it is already tall enough for both pages, but the page behind asks for more once
         # it's hidden (its wrapped lines are then measured at their own width)
+        self._need_more()
         if to:
             self.pages.setFixedHeight(self.pages.height())
         else:
-            self.pages.setMinimumHeight(0)
+            self.pages.setMinimumHeight(self._tall)
             self.pages.setMaximumHeight(16777215)
         self.pages.setCurrentIndex(to)
         self.more.setChecked(False)
@@ -878,6 +908,8 @@ class SoundPop(CardDialog):
 
     def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         super().showEvent(event)
+        if self._more_made and self.file_parts is None:
+            _HEIGHTS[self._kind] = self.pages.height()
         self._hear(bool(self.sound.filters))
 
     def hideEvent(self, event) -> None:  # noqa: N802
@@ -1017,18 +1049,10 @@ class SoundPop(CardDialog):
         if self.change is not None:
             self.change.setVisible(not drop)
         self._show_type(sound.group)
-        self.mono.blockSignals(True)
-        self.mono.setChecked(sound.mono)
-        self.mono.blockSignals(False)
-        self.music.blockSignals(True)
-        self.music.setChecked(sound.music)
-        self.music.blockSignals(False)
-        self._music_fades(sound.music)
         self.mute.blockSignals(True)
         self.mute.setChecked(sound.muted)
         self.mute.blockSignals(False)
         self._mute(sound.muted)
-        self._show_leaf_files(sound)
         in_split = bool(sound.split)
         self.tune.hear_pick.setVisible(not in_split)
         self.split_row.setVisible(in_split)
@@ -1039,19 +1063,35 @@ class SoundPop(CardDialog):
             self.split_note.setText(tr("Set in App Split's {channel} channel: {heard}.", channel=sound.split,
                                        heard=heard))
         self.no_monitor.setVisible(not sound.can_monitor and not in_split)
-        self.low_delay_row.setVisible(sound.low_delay is not None and sound.can_monitor and not in_split)
         filtered = bool(sound.filters)  # nothing between them without filters: one meter says it all
         if self.before is not None:
             self.show_filtered(filtered)
         self.more.set_holds(["Playlist", "Plays in", "Fades", "Filters", "Goes to", "Delay"] if self.file_parts is not None
                             else ["Balance", "Mono", "Delay", "Goes to", "Type", "Ducking"]
-                            + (["Low Delay"] if not self.low_delay_row.isHidden() else []))
+                            + (["Low Delay"] if self._has_low_delay(sound) else []))
+        if self._more_made:
+            self._show_more(sound)
+        for key in self.values:
+            self._show_value(key, force=True)
+
+    def _show_more(self, sound: Sound) -> None:
+        self.mono.blockSignals(True)
+        self.mono.setChecked(sound.mono)
+        self.mono.blockSignals(False)
+        self.music.blockSignals(True)
+        self.music.setChecked(sound.music)
+        self.music.blockSignals(False)
+        self._music_fades(sound.music)
+        self._show_leaf_files(sound)
+        self.low_delay_row.setVisible(self._has_low_delay(sound))
         self.low_delay.blockSignals(True)
         self.low_delay.setChecked(bool(sound.low_delay))
         self.low_delay.blockSignals(False)
         self._low_delay_lights(sound.monitor)
-        for key in self.values:
-            self._show_value(key, force=True)
+
+    @staticmethod
+    def _has_low_delay(sound: Sound) -> bool:
+        return sound.low_delay is not None and sound.can_monitor and not sound.split
 
     def show_filtered(self, on: bool) -> None:
         """Before Filters and After Filters, or one Level when it has none."""
