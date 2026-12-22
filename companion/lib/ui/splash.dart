@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n.dart';
 import 'theme.dart';
 
 class Splash extends StatefulWidget {
@@ -59,7 +60,7 @@ class _SplashState extends State<Splash> {
     super.dispose();
   }
 
-  Widget _logo(BuildContext context, String picture, String name) {
+  Widget _logo(BuildContext context, String picture, String name, String line) {
     final most = MediaQuery.sizeOf(context).shortestSide;
     final size = (most * 0.5).clamp(120.0, 260.0);
     return Center(
@@ -78,6 +79,25 @@ class _SplashState extends State<Splash> {
               fontSize: size * 0.17,
               color: Canopy.bright,
               decoration: TextDecoration.none,
+            ),
+          ),
+          // each brand's own line, as on slothbloom.com (user 2026-12-22: "add a catch phrase below them")
+          Padding(
+            padding: EdgeInsets.fromLTRB(24, size * 0.04, 24, 0),
+            child: FittedBox(
+              fit: BoxFit.scaleDown, // always one line: a lone last word looks lost
+              child: Text(
+                line,
+                textScaler: TextScaler.noScaling,
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  fontWeight: FontWeight.w700,
+                  fontSize: (size * 0.08).clamp(14.0, 20.0),
+                  height: 1.35,
+                  color: Canopy.muted,
+                  decoration: TextDecoration.none,
+                ),
+              ),
             ),
           ),
         ],
@@ -109,8 +129,13 @@ class _SplashState extends State<Splash> {
                     child: AnimatedSwitcher(
                       duration: fade,
                       child: step == 0
-                          ? _logo(context, 'assets/brand/splash-slothbloom.webp', 'SlothBloom')
-                          : _logo(context, _sprigcast, 'SprigCast'),
+                          ? _logo(
+                              context,
+                              'assets/brand/splash-slothbloom.webp',
+                              'SlothBloom',
+                              t('Thoughtful software that grows with you.'),
+                            )
+                          : _logo(context, _sprigcast, 'SprigCast', t('One show, every shape.')),
                     ),
                   ),
                 ),

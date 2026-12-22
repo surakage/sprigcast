@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/splash.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -75,7 +76,13 @@ void main() {
   });
 
   final shots = Platform.environment['SHOTS'];
-  for (final (name, size) in const [('big', Size(412, 892)), ('small', Size(320, 568)), ('wide', Size(800, 360))]) {
+  for (final (name, size, lang) in const [
+    ('big', Size(412, 892), 'en'),
+    ('small', Size(320, 568), 'en'),
+    ('wide', Size(800, 360), 'en'),
+    ('small-fr', Size(320, 568), 'fr'),
+    ('small-es', Size(320, 568), 'es'),
+  ]) {
     for (final dark in const [true, false]) {
       testWidgets('fits $name ${dark ? 'dark' : 'light'}', (tester) async {
         await tester.runAsync(() async {
@@ -85,6 +92,8 @@ void main() {
             await loader.load();
           }
         });
+        appLang.value = lang;
+        addTearDown(() => appLang.value = 'en');
         await open(tester, size: size, dark: dark);
         for (final step in ['1slothbloom', '2sprigcast']) {
           await tester.runAsync(() async {

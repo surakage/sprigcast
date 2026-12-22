@@ -628,6 +628,7 @@ const es = <String, String>{
       'Un invitado por enlace. El streamer te ve y te oye; tú ves su directo para verle.',
   'One picture': 'Una foto',
   'One place less to send to': 'Un sitio menos al que enviar',
+  'One show, every shape.': 'Un show, todas las formas.',
   'Only emotes in chat': 'Solo emotes en el chat',
   'Only subscribers can chat': 'Solo los suscriptores pueden escribir',
   'Only you see it. Pick A Single App (your game) when you share.':
@@ -1124,6 +1125,7 @@ const es = <String, String>{
   'This scene was cut for being too classified.': 'Esta escena se cortó por ser demasiado secreta.',
   'This stopped working. Turn it off and on again here at home.':
       'Dejó de funcionar. Apágalo y vuelve a activarlo aquí en casa.',
+  'Thoughtful software that grows with you.': 'Software hecho con cariño que crece contigo.',
   'Tier {0}': 'Nivel {0}',
   'Time Live': 'Tiempo en directo',
   'Timed Messages': 'Mensajes programados',
