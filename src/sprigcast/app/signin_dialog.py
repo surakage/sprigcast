@@ -59,8 +59,9 @@ class SignInDialog(CardDialog):
     ``begin`` makes the Flow (service_signin.begin); ``open_url`` opens the browser (both on the UI thread)."""
 
     def __init__(self, service: str, parent: QWidget | None = None, begin=None, open_url=None,
-                 hint: str = "If the browser shows an error, cancel and paste the stream key instead."):
-        label = SERVICES[service].label
+                 hint: str = "If the browser shows an error, cancel and paste the stream key instead.",
+                 label: str = ""):
+        label = label or SERVICES[service].label
         super().__init__(f"Sign in to {label}", parent, width=440)  # a rounded card like every pop-up
         self.service = service
         self.fetched: service_signin.Fetched | None = None

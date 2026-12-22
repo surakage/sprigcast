@@ -366,6 +366,33 @@ def test_phone_camera_actions(tmp_path, monkeypatch):
         api.run("phone.cameraKey", {"source": "Mic"})  # not a Phone Camera leaf
 
 
+def test_a_phone_adds_its_own_leaf(tmp_path, monkeypatch):
+    """phone.addLeaf: a garden with no Phone Camera leaf gets one in the bloom on air; hidden while recording."""
+    _qt()
+    from sprigcast.app import phone_camera
+    from sprigcast.app.phone_server import PhoneServer
+
+    monkeypatch.setattr(phone_camera, "_server", PhoneServer(tmp_path))
+    host = FakeHost(_collection())
+    col = host.collection
+    api = NativeApi(host)
+    got = api.run("phone.addLeaf", {})
+    on_air = {s.name for s in col.scenes if s.id in col.active_scenes.values()}
+    assert got["kind"] == "camera" and got["visible"] and got["bloom"] in on_air
+    listed = api.run("phone.cameras", {})["cameras"]
+    assert [c["sourceId"] for c in listed] == [got["sourceId"]] and listed[0]["bloom"] == got["bloom"]
+    assert api.run("phone.cameraKey", {"source": got["sourceId"]})["key"]
+    host.rec = {"seconds": 3.0, "path": "", "paused": False}
+    second = api.run("phone.addLeaf", {"kind": "screen"})
+    assert second["kind"] == "screen" and not second["visible"]
+    items = [i for s in col.scenes for i in s.items if i.source == second["sourceId"]]
+    assert items and not any(i.visible for i in items)
+    third = api.run("phone.addLeaf", {})
+    assert third["name"] != got["name"]  # two leaves never share a name
+    with pytest.raises(ApiError):
+        api.run("phone.addLeaf", {"kind": "toaster"})
+
+
 def test_phone_tally_says_when_the_leaf_is_on_air(tmp_path, monkeypatch):
     """Briar's phone list (user "All" 2026-12-10): the phone shows On Air while its leaf shows in a bloom on air
     and SprigCast is live or recording; not while it only sits in a bloom off air or nothing is sent."""

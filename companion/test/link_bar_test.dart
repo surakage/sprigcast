@@ -22,6 +22,7 @@ import 'fit_test.dart' show loadFonts;
 
 void main() {
   final shots = Platform.environment['SHOTS'];
+  var down = false; // SprigCast is closed: nothing answers any more
   setUpAll(loadFonts);
   setUp(() => GoSetup.testAndroid = true);
   tearDown(() => GoSetup.testAndroid = null);
@@ -33,7 +34,7 @@ void main() {
     }
   }
 
-  Future<CompanionModel> open(WidgetTester tester, {required bool wifi, bool dark = true}) async {
+  Future<CompanionModel> open(WidgetTester tester, {required bool wifi, bool dark = true, bool? near}) async {
     FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id, 'firstRunSeen': 'yes'});
     for (final call in ['toggle', 'isEnabled']) {
       tester.binding.defaultBinaryMessenger.setMockMessageHandler(
@@ -48,11 +49,19 @@ void main() {
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     goSetup.setMode('pc');
+    down = false;
     final pc = FakeSprigCast();
     var home = true;
     final model = CompanionModel(
-      SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect)
-        ..homeNetwork = (() async => home),
+      SprigCastClient(
+          host: 'pc',
+          port: 4455,
+          key: 'k',
+          events: CompanionModel.wanted,
+          socket: (uri) => down ? (FakeSocket(pc)..hangUp(1006)) : pc.connect(uri),
+        )
+        ..homeNetwork = (() async => home)
+        ..nearPc = near == null ? null : (_) async => near,
     );
     await tester.pumpWidget(
       RepaintBoundary(
@@ -104,6 +113,25 @@ void main() {
     expect(model.link, Link.reconnecting);
     expect(find.textContaining("Can't reach SprigCast"), findsOneWidget);
     await shot(tester, 'on-wifi-pc-gone');
+    await close(tester, model);
+  });
+
+  testWidgets("on the PC's own Wi-Fi with SprigCast closed the line says to open it", (tester) async {
+    final model = await open(tester, wifi: true, near: true);
+    expect(find.text('Reconnecting to SprigCast…'), findsOneWidget); // a restart or a short drop: nothing to do yet
+    down = true;
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 3300)));
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.text('Open SprigCast on your PC. This phone reconnects by itself.'), findsOneWidget);
+    await shot(tester, 'pc-closed');
+    await close(tester, model);
+  });
+
+  testWidgets("on another Wi-Fi the line is calm: it reconnects back home", (tester) async {
+    final model = await open(tester, wifi: true, near: false);
+    expect(find.textContaining('different network than SprigCast'), findsOneWidget);
+    await shot(tester, 'other-wifi');
     await close(tester, model);
   });
 

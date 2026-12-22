@@ -128,19 +128,14 @@ class CameraSlot extends ChangeNotifier {
     keeper.save(l);
   }
 
-  /// The PC has a new home address (found again by its advert): the leaf link follows, unless a share runs now.
+  /// The PC has a new home address or port: the leaf link follows. A share running now tries there next.
   void moveTo(String host, int? phonePort) {
     final l = link;
-    final s = sender;
     if (l == null || l.url.host == host && (phonePort == null || l.url.port == phonePort)) return;
-    if (s != null && s.state != Sending.off && s.state != Sending.failed) return;
-    final moved = CameraLink(
-      url: l.url.replace(host: host, port: phonePort ?? l.url.port),
-      key: l.key,
-      fingerprint: l.fingerprint,
-    );
-    keeper.save(moved);
-    use(moved);
+    l.url = l.url.replace(host: host, port: phonePort ?? l.url.port);
+    keeper.save(l);
+    sender?.moved();
+    notifyListeners();
   }
 
   Future<void> forget() async {

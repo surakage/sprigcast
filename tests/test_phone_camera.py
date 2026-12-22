@@ -1037,7 +1037,7 @@ def test_the_pop_up_says_when_windows_firewall_keeps_phones_out(tmp_path, monkey
     with no word why. The pop-up says which, with the one-click fix; a phone that connects hides it."""
     from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app import firewall, phone_camera
+    from sprigcast.app import firewall, phone_camera, reach_note
 
     app = QApplication.instance() or QApplication([])
     srv = phone_server.PhoneServer(tmp_path)
@@ -1046,7 +1046,8 @@ def test_the_pop_up_says_when_windows_firewall_keeps_phones_out(tmp_path, monkey
     srv.use(["code1"])
     allowed = []
     monkeypatch.setattr(firewall, "allow", lambda ports: allowed.append(list(ports)) or True)
-    monkeypatch.setattr(phone_camera, "_look_after", lambda: firewall.Verdict(allowed=True))
+    monkeypatch.setattr(phone_server, "vpn_on", lambda: False)
+    monkeypatch.setattr(reach_note, "look_after", lambda: firewall.Verdict(allowed=True))
 
     class Grab:
         def __call__(self, source_id, back, raw, limit):
@@ -1059,24 +1060,30 @@ def test_the_pop_up_says_when_windows_firewall_keeps_phones_out(tmp_path, monkey
         dialog = phone_camera.PhoneDialog({"phone": "code1", "width": 1280, "height": 720}, None,
                                           source_id="browser-1", grab=Grab())
         dialog.show()
-        dialog._wall = firewall.Verdict(blocked=True)
-        dialog._show_wall(False)
+        dialog.reach.verdict = firewall.Verdict(blocked=True)
+        dialog.reach.refresh(False)
         app.processEvents()
-        assert dialog.wall.isVisible() and "Windows Firewall" in dialog.wall.text()
-        assert dialog.wall_fix.text() == "Allow phones"
+        assert dialog.reach.isVisible() and "Windows Firewall" in dialog.reach.words.text()
+        assert dialog.reach.fix.text() == "Allow phones"
         import os
         shots = os.environ.get("SPRIGCAST_SHOTS")
         if shots:
             dialog.grab().save(os.path.join(shots, "phone-firewall-note.png"))
-        dialog._show_wall(True)  # a phone got through: nothing to say
-        assert not dialog.wall.isVisible()
-        dialog._show_wall(False)
-        dialog.wall_fix.click()
+        dialog.reach.refresh(True)  # a phone got through: nothing to say
+        assert not dialog.reach.isVisible()
+        dialog.reach.refresh(False)
+        dialog.reach.fix.click()
         assert allowed and allowed[0][0] == srv.phone_port
-        assert not dialog.wall_fix.isVisible()
-        dialog._wall = firewall.Verdict(public=True, allowed=False)
-        dialog._show_wall(False)
-        assert "Public" in dialog.wall.text() and dialog.wall_fix.text() == "Open network settings"
+        assert not dialog.reach.fix.isVisible()
+        dialog.reach.verdict = firewall.Verdict(public=True, allowed=False)
+        dialog.reach.refresh(False)
+        assert "Public" in dialog.reach.words.text() and dialog.reach.fix.text() == "Open network settings"
+        dialog.reach.verdict, dialog.reach.vpn = firewall.Verdict(off=True), True
+        dialog.reach.refresh(False)  # the firewall is off (Red, 2026-12-22): a VPN here is worth a word
+        assert "VPN" in dialog.reach.words.text() and not dialog.reach.fix.isVisible()
+        dialog.reach.vpn = False
+        dialog.reach.refresh(False)
+        assert not dialog.reach.isVisible()
         dialog.accept()
     finally:
         srv.stop()

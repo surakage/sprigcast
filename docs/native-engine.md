@@ -414,7 +414,7 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   takes the same calls as Python's `Mixer`; `make_mixer` picks it with the switch on and logs "sound: mixed by the
   engine". Video and sound files go straight from their engine player into the mix. `SPRIGCAST_NO_NATIVE_MIXER=1`
   keeps Python's mixer.
-- **Push to talk** (`sc_mixer_push_set`, `sc_mixer_push_key`): Settings → Audio's push to talk or push to mute
+- **Push to talk** (`sc_mixer_push_set`, `sc_mixer_push_key`): Settings → Sound's push to talk or push to mute
   on the mic is worked per block in the mixer: the key listener (`app/hotkeys.PushKey`, pynput) only says down or
   up, and the mixer holds a let-go for "Let go after" (`audio.push_release_ms`) and glides each change over one
   block. Python's mixer does the same when it mixes.
@@ -559,6 +559,11 @@ what is ready. None of the decoding, packing, shrinking or resampling runs under
   (`sc_media_set_look`, `sc_media_look_get`), leaves them off (`sc_media_set_crop`) and holds its pictures back
   while the phone turns (`sc_media_set_hold`); Python decides when from those looks. A player that doesn't
   connect, or faults, hands decoding back to Python. `SPRIGCAST_NO_NATIVE_PHONE=1` decodes in Python.
+- **A big camera is shrunk by the graphics card** (Windows): an NV12 picture bigger than it shows (a 1440p capture
+  card shown at 1080p) goes up whole and is averaged down as it is repacked (`shader_repack.h`), instead of on the
+  camera's reading thread. Only while the engine alone takes the pictures, at most twice as big each way, not
+  mirrored and not held back; the software renderer keeps the CPU's way. `SPRIGCAST_NO_CAMERA_SHRINK_ON_CARD=1`
+  turns it off.
 - A camera's or phone's health (`sc_media_live_get`, Python `MediaPlayer.live_health()`): whether pictures and
   sound came in the last 2 s, pictures each second, how many came and how many were shown, a phone's sound
   waiting and its cushion, times it ran dry, and the lip sync, smoothed. Counted as they come, read when asked;
@@ -596,6 +601,10 @@ needs OpenGL 3.3, the same as the Python engine, and draws with the Python engin
 into `src/shader_gl.h` by `native/core/tools/make_gl_shaders.py` (`tests/test_native_gl.py` fails while the copy is
 out of date). Khronos' `glcorearb.h` is in `native/third_party/khronos`. The geometry both compositors share is in
 `src/compose_math.h`. `sprigcore.drawing_available()` says whether `Device` and `Canvas` work here.
+
+**One copy less for each stream picture** (Mac and Linux): a linked writer copies a finished frame straight from the
+pixel buffer it came back in; the engine makes a copy of its own only when Python takes the frame too.
+`SPRIGCAST_COPY_STREAM_PICTURES_TWICE=1` brings the old way back.
 
 **One trip for a Mac camera's picture** (next-level item 4): SprigCast's own Mac camera reader keeps the camera's
 NV12 picture (its CVPixelBuffer) instead of copying it into a buffer of its own; the player reads it where it is

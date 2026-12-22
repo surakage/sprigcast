@@ -112,12 +112,14 @@ class ActionDisc extends StatelessWidget {
                     const SizedBox(height: 6),
                     ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: size + 30),
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: labelColor ?? Canopy.text),
+                      // a longer word (Spanish, French) gets a little smaller on a small phone, never cut
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: labelColor ?? Canopy.text),
+                        ),
                       ),
                     ),
                   ],
@@ -139,11 +141,35 @@ class IconPick<T> extends StatelessWidget {
   final T value;
   final ValueChanged<T> onPick;
 
-  /// Short words beside each icon (off = icons only).
+  /// Short words beside each icon (off = icons only). When they don't all fit, only the picked one keeps its word:
+  /// an icon says more than half a word.
   final bool words;
 
+  static const _word = TextStyle(fontWeight: FontWeight.w800, fontSize: 14);
+
+  bool _fits(BuildContext context, double width) {
+    final each = (width - 11) / items.length - 3 - 21 - 6; // the edges, then the pick's own edge, icon and gap
+    final style = DefaultTextStyle.of(context).style.merge(_word);
+    for (final (_, _, name) in items) {
+      final text = TextPainter(
+        text: TextSpan(text: name, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final fits = text.width <= each;
+      text.dispose();
+      if (!fits) return false;
+    }
+    return true;
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => words
+      ? LayoutBuilder(builder: (context, box) => _row(context, all: _fits(context, box.maxWidth)))
+      : _row(context, all: false);
+
+  Widget _row(BuildContext context, {required bool all}) {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
@@ -155,6 +181,7 @@ class IconPick<T> extends StatelessWidget {
         children: [
           for (final (v, icon, name) in items)
             Expanded(
+              flex: words && !all && v == value ? 3 : 1,
               child: Semantics(
                 button: true,
                 selected: v == value,
@@ -177,18 +204,14 @@ class IconPick<T> extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(icon, size: 21, color: v == value ? Canopy.pickText : Canopy.bright),
-                          if (words) ...[
+                          if (all || (words && v == value)) ...[
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
                                 name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                  color: v == value ? Canopy.pickText : Canopy.bright,
-                                ),
+                                style: _word.copyWith(color: v == value ? Canopy.pickText : Canopy.bright),
                               ),
                             ),
                           ],

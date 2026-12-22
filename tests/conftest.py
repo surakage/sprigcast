@@ -208,6 +208,14 @@ def _chat_bot_fresh(monkeypatch):
     chat_ai._LEARN_FROM[0] = chat_ai._AUTO_FROM[0] = None
     chat_ai._LEARN_NOT_BEFORE[0] = -1e9
     chat_ai._AUTO_HEARD[0] = 0
+    chat_ai.join_reset()
+    chat_ai._VOICED.clear()
+    chat_ai._VOICING[0] = 0
+    from sprigcast import slothbloom_ai
+
+    slothbloom_ai._READ[0] = False
+    for kept in (slothbloom_ai._KEPT, slothbloom_ai.MONTH, slothbloom_ai._REST):
+        kept.clear()
     for kept in (chat_ai.LAST, chat_ai.AUTO, chat_ai._SAID):
         kept.clear()
     chat_ai.SPEC.clear()
@@ -220,6 +228,10 @@ def _chat_bot_fresh(monkeypatch):
     monkeypatch.setattr(chat_unfollows, "_path", lambda: None)
     chat_unfollows.reset()
     chat_bot._REFUSED.clear()
+    from sprigcast import sprouts
+
+    monkeypatch.setattr(sprouts, "_path", lambda name="": None)
+    sprouts.reset()
 
 
 @pytest.fixture(autouse=True)

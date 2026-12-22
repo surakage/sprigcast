@@ -16,7 +16,7 @@ group: Using SprigCast            # Start here, Using SprigCast or Help
 order: 5                          # place in the guide
 summary: One plain sentence.      # under 140 characters; search results show it
 keywords: audio, mic, mixer       # extra words people search for, comma-separated
-opens: settings:Audio             # optional: where the app's Go There button jumps
+opens: settings:Sound             # optional: where the app's Go There button jumps
 ---
 ```
 

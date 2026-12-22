@@ -437,6 +437,25 @@ def test_an_older_sign_in_names_its_chat_once(app, monkeypatch):
     assert chat_panel.saved_names() == {}
 
 
+def test_a_cleared_youtube_name_stays_off_after_signing_in_again(app, monkeypatch):
+    """(Maple, the Mac 2026-12-22) Clearing the YouTube name in Chat From didn't turn YouTube chat off: the next
+    start looked the signed-in channel up again, and so did signing in again. Now it stays off until you type one."""
+    from sprigcast.app import chat_panel
+    from sprigcast.output import service_signin, stream_details
+
+    QSettings().setValue(stream_details.ACCOUNT_SETTING.format("youtube"), "Sloth Bloom")
+    monkeypatch.setattr(stream_details, "access_token", lambda service: "tok")
+    monkeypatch.setattr(service_signin, "_youtube_channel", lambda token: {"title": "Sloth Bloom", "customUrl": "@slothbloom"})
+    service_signin._name_chat("youtube", "@slothbloom")  # a sign-in names it
+    assert chat_panel.saved_names() == {"youtube": "@slothbloom"}
+    chat_panel.save_names({})  # cleared in Chat From
+    assert not service_signin.name_chat_from_sign_in("youtube")  # the start-up look-up
+    service_signin._name_chat("youtube", "@slothbloom")  # signing in again
+    assert chat_panel.saved_names() == {}
+    chat_panel.save_names({"youtube": "@slothbloom"})  # typed again: on, and sign-ins name it as before
+    assert not QSettings().value(service_signin.CHAT_OFF.format("youtube"), False, type=bool)
+
+
 def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypatch):
     from PySide6.QtCore import QPoint
 

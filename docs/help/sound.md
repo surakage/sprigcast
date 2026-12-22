@@ -4,7 +4,7 @@ group: Using SprigCast
 order: 5
 summary: Sound belongs to the whole show, with tracks, filters and Mic first.
 keywords: audio, mic, microphone, mixer, filters, tracks, desktop sound
-opens: settings:Audio
+opens: settings:Sound
 ---
 
 Sound belongs to the whole show, not to one bloom. That way it never plays twice when both canvases are live.
@@ -29,4 +29,4 @@ Right-click a game or window capture and choose **Sound** to bring in that app's
 
 ## Settings
 
-**Settings → Audio** has tabs for Devices, Tracks, Sounds and Bitrate. There are five tracks, including a VOD-safe one, and each recording picks its tracks.
+**Settings → Sound** has tabs for Devices, Sounds and Tracks. There are five tracks, including a VOD-safe one, and each recording picks its tracks.

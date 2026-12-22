@@ -1259,11 +1259,18 @@ def test_an_encoder_opens_on_the_native_engines_device_while_it_draws(monkeypatc
     from sprigcast.render import gpu_share
 
     monkeypatch.setattr(sprigcore, "Engine", FakeEngine)
+    nvenc = [True]
+    monkeypatch.setattr(gpu_share, "_has_nvenc", lambda device: nvenc[0])
+    let_go = []
+    monkeypatch.setattr(gpu_share, "_release", lambda device: let_go.append(device.value))
     bridge = native_bridge.NativeCanvases(_collection())
     assert gpu_share.native_device() is None
     gpu_share.set_native(bridge)
     try:
-        assert gpu_share.native_device().value == 0x1234
+        assert gpu_share.native_device().value == 0x1234 and let_go == []
+        nvenc[0] = False  # drawing on the built-in chip: NVENC opens on the NVIDIA card instead
+        assert gpu_share.native_device() is None and let_go == [0x1234] and bridge.can_share
+        nvenc[0] = True
         gpu_share.native_give_up("a check")
         assert gpu_share.native_device() is None and not bridge.can_share
     finally:

@@ -49,6 +49,11 @@ String get awayNoPc => t(
   "SprigCast on your PC isn't answering yet. Make sure it's open and Camera From Anywhere is on for this phone. Still waiting…",
 );
 
+/// Away: SprigCast never came, so the camera, mic and screen-on stop instead of running until the battery is gone.
+String get awayGaveUp => t(
+  "SprigCast on your PC never answered, so the camera stopped to save your battery. Tap Send Again when it's open.",
+);
+
 /// User 2026-12-14: on the same Wi-Fi as the streamer's PC the blocked-network tips fit nothing. The PC's page hides
 /// its home address (a ".local" name this phone can't look up), so the call has to go out and back in through the
 /// router, which many home routers don't allow. Seen as: our public address is the PC's public address.
@@ -80,6 +85,7 @@ class GuestCall extends ChangeNotifier {
     this.iceWaitMs = 5000,
     String? pass,
     this.awayWaitS = 30,
+    this.awayGiveUpS = 600,
   }) : away = pass != null,
        _pass = pass ?? '',
        note = pass != null ? t('Not sending') : t('Not joined yet.'),
@@ -96,6 +102,9 @@ class GuestCall extends ChangeNotifier {
 
   /// Away: SprigCast's side hasn't opened after this long (PC off, SprigCast closed, or the switch off).
   final int awayWaitS;
+
+  /// Away: still nobody after this long, so the call stops (camera, mic and the screen kept on all cost battery).
+  final int awayGiveUpS;
 
   /// A call that was on and dropped (Wi-Fi blip, guest server hiccup) tries again for this long.
   final int retryS;
@@ -239,6 +248,12 @@ class GuestCall extends ChangeNotifier {
       if (_done || state != GuestState.waiting) return;
       PhoneLog.add('guest: SprigCast not here after $awayWaitS s, still waiting');
       _set(GuestState.waiting, awayNoPc);
+      _awayTimer = Timer(Duration(seconds: (awayGiveUpS - awayWaitS).clamp(0, awayGiveUpS)), () {
+        if (_done || state != GuestState.waiting) return;
+        PhoneLog.add('guest: SprigCast not here after $awayGiveUpS s, stopped');
+        leave();
+        _set(GuestState.ended, awayGaveUp);
+      });
     });
   }
 

@@ -146,15 +146,17 @@ def _reader(data: bytes):
 
 
 def _make_reader(data: bytes):
-    from PySide6.QtCore import QBuffer, QByteArray
+    """The bytes sit in a buffer Qt makes itself (QDataStream's), never a QBuffer made here: Qt asks a buffer made in
+    Python "is this overridden?" on every read, which waits for Python's lock while Qt holds its own picture lock. The
+    window's thread takes those two the other way round (a button with a picture in its style, measured), so a picture
+    read on a worker at that moment froze SprigCast for good (found 2026-12-22: 1 New Bloom test run in 8)."""
+    from PySide6.QtCore import QByteArray, QDataStream
     from PySide6.QtGui import QImageReader
 
-    buffer = QBuffer()
-    buffer.setData(QByteArray(data))
-    buffer.open(QBuffer.OpenModeFlag.ReadOnly)
-    reader = QImageReader(buffer)
+    stream = QDataStream(QByteArray(data))
+    reader = QImageReader(stream.device())
     reader.setAutoTransform(True)  # honour a photo's rotation tag
-    reader._buffer = buffer
+    reader._stream = stream  # it owns the buffer
     return reader
 
 

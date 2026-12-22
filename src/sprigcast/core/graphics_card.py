@@ -1,7 +1,7 @@
 """Which graphics card SprigCast draws on, when the PC has more than one (user 2026-12-01: "the ability to choose the
 gpu over the integrated gpu if both are available").
 
-Settings → General → This PC → Graphics card: Automatic, or one card by name. The row shows only on a PC with two
+Settings → Video → This PC → Graphics card: Automatic, or one card by name. The row shows only on a PC with two
 or more cards, and only where SprigCast can act on the choice:
 
 - Windows: the native engine draws on the chosen card. Automatic is Windows' high-performance card (the NVIDIA or
@@ -87,12 +87,17 @@ def windows_cards(adapters=None) -> list[Card]:
             adapters = sprigcore.adapters() if sprigcore.available() else []
         except Exception:
             adapters = []
-    found = []
+    found: list[Card] = []
+    names: dict[str, int] = {}  # two of the same card: "... (2)" tells the second apart, by name and in the setting
     for index, info in enumerate(adapters):
         if info.get("software"):
             continue
         built_in = info.get("vendor_id") in INTEGRATED_VENDORS or int(info.get("dedicated_mb", 0)) < 512
-        found.append(Card(info.get("name", f"Card {index + 1}"), info.get("name", ""), built_in, index=index))
+        name = info.get("name") or f"Card {index + 1}"
+        names[name] = names.get(name, 0) + 1
+        if names[name] > 1:
+            name = f"{name} ({names[name]})"
+        found.append(Card(name, name, built_in, index=index))
     return found
 
 
