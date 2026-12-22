@@ -3,23 +3,28 @@
 It is Settings → Stream's form for that one place (StreamPage, so every row, rule and save is the same), laid out
 as the mockup draws it: the logo, the name with a ▾ to switch places, Active and Twitch's Test only, a round ×;
 Connection (and Twitch's Enhanced Broadcasting) on the left, Picture on the right; Remove and Save at the foot.
+Twitch, YouTube and Kick have two pages (0.7): Details (title, category, tags: Stream Details' own fields, read only
+when that page is opened) and Stream, everything above. One Save keeps both; Details only sends what was changed.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSettings, Qt, QTimer
+import html
+
+from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import PILL_SHAPE, PRIMARY_PILL, CardDialog
-from sprigcast.app.stream_dialog import PAGE_STYLE, StreamPage
+from sprigcast.app.stream_dialog import CONNECTED_CHIP, PAGE_STYLE, Segment, StreamPage, _short_name
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import SceneCollection
 
 EXPERT = "settings/expert"  # (settings_window.EXPERT: the same Expert settings switch)
 WIDE, NARROW = 1040, 960  # Twitch has Enhanced Broadcasting too
+SERVER_LEAST = 220
 LABEL_W, FIELD_W, CANVAS_W, EXTRA_W = 96, 120, 232, 206  # the mockup's label column, number boxes and canvas switch
 
 
@@ -40,7 +45,8 @@ class PlaceDialog(CardDialog):
     """modal(PlaceDialog(collection, output_id)); accepted means saved into the collection (apply_to)."""
 
     def __init__(self, collection: SceneCollection, output_id: str | None, parent: QWidget | None = None,
-                 live_ids=(), other_paths_ids=()):
+                 live_ids=(), other_paths_ids=(), tab: str | None = None):
+        """tab: "details" or "stream"; None opens Details when you're signed in there and the place is ready."""
         width = _width(collection, output_id)
         super().__init__("Place", parent, width=width)
         self.collection = collection
@@ -60,7 +66,6 @@ class PlaceDialog(CardDialog):
             scroll = scroll.parentWidget()
         if scroll is not None:
             scroll.takeWidget()  # the card scrolls as a whole, when the screen is small
-        form.setStyleSheet(PAGE_STYLE)
         groups = form.layout()
         groups.setContentsMargins(0, 0, 0, 0)
 
@@ -80,6 +85,10 @@ class PlaceDialog(CardDialog):
         hero.insertSpacing(hero.indexOf(self.switch) + 1, 18)
         page.enabled_label.setText(tt("Active"))  # (v1-plan: the pop-up's Go live here is "Active")
         page.enabled_label.setWordWrap(False)
+        self.account = QLabel()  # Details: whose channel this is (Stream has it under Connection)
+        self.account.setStyleSheet(CONNECTED_CHIP)
+        self.account.hide()
+        hero.insertWidget(hero.indexOf(self.switch) + 1, self.account)
         hero.addStretch(1)
         close = theme.make_cross(QPushButton(), 32, red=True)
         close.setToolTip(tt("Close"))
@@ -91,16 +100,27 @@ class PlaceDialog(CardDialog):
         at = groups.indexOf(page._connection)
         for card in (page._connection, page.enhanced_box, page.video_box):
             groups.removeWidget(card)
-        columns = self._columns = QHBoxLayout()
+        self.stream_page = QWidget()
+        self.stream_page.setObjectName("placeStream")
+        columns = self._columns = QHBoxLayout(self.stream_page)
+        columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(14)
         left, right = self._left, self._right = QVBoxLayout(), QVBoxLayout()
         for column, cards in ((left, (page._connection, page.enhanced_box)), (right, (page.video_box,))):
             column.setSpacing(14)
             for card in cards:
-                column.addWidget(card)
-            column.addStretch(1)
+                column.addWidget(card, 1 if card is cards[-1] else 0)  # both columns end level
+                for i in range(card.layout().count(), 1, -1):  # the shorter card's parts share its spare height
+                    card.layout().insertStretch(i, 1)
             columns.addLayout(column, 1)  # two even columns, as the mockup
-        groups.insertLayout(at, columns)
+        self.tabs = Segment([("details", tt("Details")), ("stream", tt("Stream"))], self.show_tab)
+        self.details_page = QWidget()
+        self.details_page.setObjectName("placeDetails")
+        self._panes_box = QVBoxLayout(self.details_page)
+        self._panes_box.setContentsMargins(0, 0, 0, 0)
+        for i, widget in enumerate((self.tabs, self.details_page, self.stream_page)):
+            groups.insertWidget(at + i, widget)
+        form.setStyleSheet(PAGE_STYLE)  # (once everything has its place: each part is styled once)
         self._as_mockup(page, hero)
 
         # The foot: Remove (asks once) and Save
@@ -114,6 +134,12 @@ class PlaceDialog(CardDialog):
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setDefault(True)
         self.save_button.clicked.connect(self._save)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        foot.takeAt(foot.count() - 1)  # (the note is the stretch now)
+        foot.setSpacing(14)
+        foot.addWidget(self.note, 1)
         foot.addWidget(self.save_button)
         last = groups.itemAt(groups.count() - 1)
         if last is not None and last.spacerItem() is not None:  # no stretch under the foot: just as tall as needed
@@ -121,6 +147,11 @@ class PlaceDialog(CardDialog):
         self.body.setContentsMargins(20, 6, 16, 6)  # (a little more room for the two columns)
         self.body.addWidget(form)
         self.removed = False
+        self.jobs = None  # Details' web calls (stream_details_dialog.Jobs), made with its first page
+        self.panes: dict = {}
+        self.tab = "stream"
+        self._saving = self._kept = False
+        self.show_tab(tab or self._first_tab())
         # (user 2026-12-10: signing in to YouTube clipped Picture and Save) the form changes after it opens (the
         # account chip, Sign Out, a sign-in error): fit the card again whenever its rows ask for new room
         self._refit = QTimer(self, singleShot=True, interval=0)
@@ -158,7 +189,8 @@ class PlaceDialog(CardDialog):
         for button in page.canvas_seg.buttons.values():
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         # Left out, as in the mockup: the Service row and the helper lines (they stay in Settings → Stream).
-        for widget in (page.service, page.help, page.limits, page.video_note, page.enhanced_intro,
+        # (A place with no sign-in keeps where to find its key: its Connection card has the room.)
+        for widget in (page.service, page.limits, page.video_note, page.enhanced_intro,
                        page.enhanced_note):
             self._leave_out(widget)
         # Fields as wide as the mockup's, not stretched across the card.
@@ -180,7 +212,7 @@ class PlaceDialog(CardDialog):
         bold = QFontMetrics(heavy)
         for combo in (page.size_box, page.fps):
             texts = [combo.itemText(i) for i in range(combo.count())] + [combo.currentText(), "1920×1080"
-                     if combo is page.size_box else "60 fps"]
+                     if combo is page.size_box else "60"]
             widest = max(bold.horizontalAdvance(t) for t in texts)
             combo.setMinimumWidth(0)
             combo.setFixedWidth(widest + 70)  # its padding, the chevron and a small gap
@@ -240,21 +272,40 @@ class PlaceDialog(CardDialog):
         need = lambda: form.minimumSizeHint().width() + 36 + 6 + 12 + 40  # body, holder, scroll bar, shadow
         if most < mockup or need() > most:
             for combo, letters in ((self.page.size_box, 9), (self.page.fps, 6)):
+                if combo.minimumWidth() == combo.property("shortened"):
+                    continue  # (done: doing it again asks for another fit, and that one for the next, without end)
                 combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
                 combo.setMinimumContentsLength(letters)
                 combo.setMinimumWidth(0)  # (card.fit_width pinned the 12-letter minimum: the shorter one instead)
                 combo.setMinimumWidth(min(combo.minimumSizeHint().width(), combo.sizeHint().width()))  # (Qt keeps the old hint)
+                combo.setProperty("shortened", combo.minimumWidth())
             form.layout().activate()
-        if need() > most and self._right.indexOf(self.page.video_box) >= 0:
+        two = self._right.indexOf(self.page.video_box) >= 0
+        if two and need() > most:  # a shorter server box keeps two columns
+            was = self.page.server.minimumWidth()
+            self._server_width(max(SERVER_LEAST, was - (need() - most)))
+            if need() > most:
+                self._server_width(was)
+        if two and need() > most:
             # Still too wide (a half-screen window, a long language): one column, Picture under Connection.
             self._right.removeWidget(self.page.video_box)
             self._left.insertWidget(1, self.page.video_box)
+            self._left.setStretchFactor(self.page.enhanced_box, 0)
             self._columns.setStretch(0, 1)
             self._columns.setStretch(1, 0)
             form.layout().activate()
         width = max(min(mockup, most), min(need(), most))
         if width != self._card.width() + 40:
             self._card.setFixedWidth(width - 40)
+
+    def _server_width(self, width: int) -> None:
+        page = self.page
+        for field in (page.server, page.key):
+            field.setFixedWidth(width)
+        page.server.setToolTip(page.server.text())
+        page.server.setCursorPosition(0)  # a long address opens at its start
+        for part in (page.key_row, page._key_section, page._connection, self.stream_page, page.form_widget):
+            QCoreApplication.sendPostedEvents(part, QEvent.Type.LayoutRequest)  # their new least sizes now, not a turn later
 
     def _places_menu(self) -> None:
         menu = V1Menu("", self)
@@ -272,7 +323,89 @@ class PlaceDialog(CardDialog):
 
     def _show(self, output_id: str) -> None:
         self.page.select_output(output_id)
+        self.show_tab(self.tab)
         self._fit()
+
+    # Details | Stream ------------------------------------------------------------------------------------
+
+    def _service(self) -> str:
+        """The shown place's platform when it has stream details, else ""."""
+        from sprigcast.output import stream_details as sd
+
+        output = self.page._current()
+        return output.service if output is not None and output.service in sd.SERVICES else ""
+
+    def _first_tab(self) -> str:
+        from sprigcast.app.destinations import problem
+        from sprigcast.output import stream_details as sd
+        from sprigcast.output.keys import get_key
+
+        service, output = self._service(), self.page._current()
+        if not service or not sd.account(service):
+            return "stream"
+        return "stream" if problem(output, self.collection, lambda ref: bool(ref and get_key(ref))) else "details"
+
+    def show_tab(self, tab: str) -> None:
+        """Details reads its platform the first time it's shown (and again after another account signed in)."""
+        from sprigcast.output import stream_details as sd
+
+        service = self._service()
+        self.tab = tab if service else "stream"
+        self.page.help.setVisible(not service)
+        details = self.tab == "details"
+        self.tabs.setVisible(bool(service))
+        self.tabs.pick(self.tab)
+        self.stream_page.setVisible(not details)
+        self.details_page.setVisible(details)
+        name = sd.account(service) if details else ""
+        self.account.setText(f"✓&nbsp; <b>{html.escape(_short_name(name))}</b>")
+        self.account.setToolTip(tr("Signed in as {name}", name=name) if name else "")
+        self.account.setVisible(bool(name))
+        self.say("")
+        if not details:
+            return
+        for pane in self.panes.values():
+            pane.setVisible(pane.service == service)
+        pane = self.panes.get(service)
+        if pane is None:
+            from sprigcast.app.stream_details_dialog import Jobs, Pane, places_for
+
+            if self.jobs is None:
+                self.jobs = Jobs(self)
+            place = next(p for p in places_for(self.page.outputs) if p.service == service)
+            pane = self.panes[service] = Pane(service, self, place.key_ref, place.vertical_key_ref,
+                                              parent=self.details_page, wide=True)
+            self._panes_box.addWidget(pane)
+            pane.show()
+        if not pane.reading and (not pane.loaded or pane.shown_account != name):
+            pane.load()
+
+    # What Pane asks of the window it's in (StreamDetailsDialog has the same)
+
+    def open_accounts(self, _parent, _service: str) -> None:
+        self.show_tab("stream")  # this place's own Connection card signs in
+
+    def reload(self, _service: str) -> None:
+        """(Details reads again when it's shown: show_tab)"""
+
+    def say(self, text: str, warn: bool = False, good: bool = False) -> None:
+        """A line beside Save; "" says when changes here take effect."""
+        from sprigcast.output import stream_details as sd
+
+        if not text and self._service():
+            text = (tt("Saves straight to {name}", name=sd.LABELS[self._service()]) if self.tab == "details"
+                    else tt("Changes apply next time you go live"))
+        colour = theme.WARN if warn else theme.ACCENT if good else theme.MUTED
+        self.note.setStyleSheet(f"color: {colour}; background: transparent; font-weight: 600;")
+        self.note.setText(tr(text))
+
+    def refresh_save(self) -> None:
+        self.save_button.setEnabled(not self._saving)
+
+    def done(self, result: int) -> None:
+        if self.jobs is not None:
+            self.jobs.stop()
+        super().done(self.DialogCode.Accepted if self._kept else result)  # (the place was saved, its details weren't)
 
     def _remove(self) -> None:
         """First click asks ("Remove?"), the second takes the place (and its saved key) away and saves."""
@@ -287,5 +420,52 @@ class PlaceDialog(CardDialog):
         self._save()
 
     def _save(self) -> None:
-        if self.page.apply_to(self.collection):
+        """The place, then any details that were changed; it closes once the platform has them."""
+        if self._saving:
+            return
+        changed = [] if self.removed else [pane for pane in self.panes.values() if pane.changed()]
+        for pane in changed:
+            why = pane.gather()
+            if isinstance(why, str):
+                self._show_pane(pane)
+                self.say(why, warn=True)
+                return
+        if not self.page.apply_to(self.collection):
+            return
+        self._kept = True
+        self._send(changed)
+
+    def _show_pane(self, pane) -> None:
+        output = next((o for o in self.page.outputs if o.service == pane.service), None)
+        if output is not None and self._service() != pane.service:
+            self.page.select_output(output.id)
+        self.show_tab("details")
+
+    def _send(self, panes: list) -> None:
+        from sprigcast.output import stream_details as sd
+
+        self._saving = bool(panes)
+        self.refresh_save()
+        if not panes:
             self.accept()
+            return
+        pane, details = panes[0], panes[0].gather()
+        label = sd.LABELS[pane.service]
+
+        def sent(saved, error) -> None:
+            if error is None:
+                pane.saved(saved)
+                if not saved.note:
+                    self._send(panes[1:])
+                    return
+            self._saving = False
+            self.refresh_save()
+            self._show_pane(pane)
+            if isinstance(error, sd.NeedsSignIn):
+                pane.show_signed_out(str(error))
+            else:
+                self.say(saved.note if error is None else str(error) if isinstance(error, sd.DetailsError)
+                         else f"Couldn't save to {label}.", warn=True)
+
+        self.say(f"Saving to {label}…")
+        self.jobs.run(sd.save, pane.service, details, pane.thumb_path, pane.key_ref, done=sent)

@@ -598,6 +598,10 @@ class StreamPage(QWidget):
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(8)
         sl.addWidget(self.size_box)  # (snug to their choices, as every short drop-down: _fill_size_and_fps)
+        rate_label = QLabel(tt("FPS"))  # Size and FPS: two picks, each with its name
+        rate_label.setStyleSheet("font-weight: 600;")
+        sl.addSpacing(8)
+        sl.addWidget(rate_label)
         sl.addWidget(self.fps)
         sl.addStretch(1)
         self.size_box.setAccessibleName(tr("Resolution"))
@@ -1059,12 +1063,12 @@ class StreamPage(QWidget):
         self.size_box.setCurrentIndex(max(0, index))
         self.fps.clear()
         for rate in sorted({canvas.fps, 30} if canvas.fps > 30 else {canvas.fps}, reverse=True):
-            self.fps.addItem(f"{rate} fps", (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
+            self.fps.addItem(str(rate), (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
         self.fps.setCurrentIndex(max(0, self.fps.findData(fps or 0)))
         from sprigcast.app.card import snug_combo
 
         snug_combo(self.size_box, 120)  # snug to their choices, as every short drop-down (user 2026-12-10)
-        snug_combo(self.fps, 90)
+        snug_combo(self.fps, 72)
         self._loading = loading
 
     def _show_service(self, output: Output) -> None:

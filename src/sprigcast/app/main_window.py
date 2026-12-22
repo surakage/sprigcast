@@ -3304,18 +3304,18 @@ class MainWindow(QMainWindow):
         if output_id == "new":
             saved = self._open_settings("Stream", output_id=output_id)
         else:
-            saved = self._open_place(output_id)  # V1: the place's own pop-up over Live
+            saved = self._open_place(output_id, "stream" if added is not None else None)  # V1: the place's own pop-up over Live
         if added is not None and saved is not None:
             self._settle_new_place(added, saved)
 
-    def _open_place(self, output_id: str) -> bool:
+    def _open_place(self, output_id: str, tab: str | None = None) -> bool:
         """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved."""
         from sprigcast.app.modal import modal
         from sprigcast.app.place_dialog import PlaceDialog
 
         gardens = getattr(self, "gardens", None)
         dialog = PlaceDialog(self.collection, output_id, self, live_ids=self._sending_ids() if self.streaming else (),
-                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else ())
+                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab)
         if not modal(dialog):
             return False
         log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")

@@ -88,6 +88,9 @@ def test_twitch_reads_and_saves_title_category_and_tags(monkeypatch):
     details.category, details.category_id = "", ""
     sd.save("twitch", details)
     assert web.calls[-1]["body"]["game_id"] == "0"  # no category
+    details.language = "de"
+    sd.save("twitch", details)
+    assert web.calls[-1]["body"]["broadcaster_language"] == "de"  # (only a language that was changed is sent)
 
 
 def test_twitch_without_the_new_permission_asks_to_reconnect(monkeypatch):
@@ -606,12 +609,12 @@ def test_tag_box_keeps_each_places_limits():
     twitch = TagBox("twitch")
     twitch.box.setText("Cozy #Games!")
     twitch.box.returnPressed.emit()
-    assert twitch.tags() == ["CozyGames"] and twitch.count.text() == "1/10"
+    assert twitch.tags() == ["CozyGames"] and twitch.count.text() == "1 / 10"
     twitch.setText(", ".join(f"t{i}" for i in range(10)))
     assert len(twitch.tags()) == 10 and not twitch.box.isEnabled()  # full at 10
     youtube = TagBox("youtube")
     youtube.setText("cozy games, sloth facts")
-    assert youtube.tags() == ["cozy games", "sloth facts"] and youtube.count.text() == "26/500"
+    assert youtube.tags() == ["cozy games", "sloth facts"] and youtube.count.text() == "26 / 500"
     youtube.box.setText("x" * 480)
     youtube._take()
     assert len(youtube.tags()) == 2 and youtube.box.text()  # over 500: refused, the words stay to shorten

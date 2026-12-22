@@ -5725,5 +5725,9 @@
  "+{count} quiet": "+{count} en silencio",
  "Unmute {name}": "Activar el sonido de {name}",
  "{name}, muted": "{name}, silenciado",
- "It plays on your desktop, so its level doesn't show here": "Suena en tu escritorio, así que su nivel no se muestra aquí"
+ "It plays on your desktop, so its level doesn't show here": "Suena en tu escritorio, así que su nivel no se muestra aquí",
+ "Saves straight to {name}": "Se guarda directamente en {name}",
+ "Changes apply next time you go live": "Los cambios se aplican la próxima vez que entres en directo",
+ "FPS": "FPS",
+ "Nothing is scheduled on YouTube. A change saved here sets up your next stream.": "No hay nada programado en YouTube. Un cambio guardado aquí prepara tu próximo directo."
 }
