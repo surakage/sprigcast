@@ -12,6 +12,7 @@ import time
 import sys
 import threading
 import types
+import zlib
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal
@@ -793,8 +794,8 @@ class MainWindow(QMainWindow):
         self.last_bloom_id = self.selected_scene_id  # where a sprig's ← Back goes
         self.selected_sound_id: str | None = None  # a sound picked in Build's library
         self._leaf_clipboard: list = []  # (item, its source) pairs copied from the Leaves list (Ctrl+C)
-        self._undo: list[str] = []  # earlier collections as JSON, oldest first (Edit → Undo, Ctrl+Z)
-        self._redo: list[str] = []
+        self._undo: list[bytes] = []  # earlier collections (_packed), oldest first (Edit → Undo, Ctrl+Z)
+        self._redo: list[bytes] = []
         self._undo_current: str | None = collection.to_text()
         self._undo_at = 0.0
         # Hints and tips show for your first few sessions, then get out of the way.
@@ -5598,6 +5599,16 @@ class MainWindow(QMainWindow):
     UNDO_STEPS = 50
     UNDO_MERGE_S = 0.8  # changes this close together (a slider, nudging with arrows) are one step
 
+    @staticmethod
+    def _packed(text: str) -> bytes:
+        """A step kept small. Each is the whole garden as text, and a bloom switch or a plugin's change adds one too:
+        an unattended garden fills all 50 by itself (Oak 2026-12-22, looking into the 24/7 Mac's memory)."""
+        return zlib.compress(text.encode("utf-8", "surrogatepass"), 1)
+
+    @staticmethod
+    def _unpacked(step: bytes) -> str:
+        return zlib.decompress(step).decode("utf-8", "surrogatepass")
+
     def _remember_for_undo(self, now_json: str | None = None) -> None:
         now_json = now_json if now_json is not None else self.collection.to_text()
         if self._undo_current is None or now_json == self._undo_current:
@@ -5605,7 +5616,7 @@ class MainWindow(QMainWindow):
             return
         at = time.monotonic()
         if not (self._undo and at - self._undo_at < self.UNDO_MERGE_S):
-            self._undo.append(self._undo_current)
+            self._undo.append(self._packed(self._undo_current))
             del self._undo[:-self.UNDO_STEPS]
         self._undo_at = at
         self._undo_current = now_json
@@ -5615,16 +5626,16 @@ class MainWindow(QMainWindow):
         if not self._undo:
             self.statusBar().showMessage(tr("Nothing to undo."), 3000)
             return
-        self._redo.append(self._undo_current)
-        self._restore_state(self._undo.pop())
+        self._redo.append(self._packed(self._undo_current))
+        self._restore_state(self._unpacked(self._undo.pop()))
         self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
     def redo(self) -> None:
         if not self._redo:
             self.statusBar().showMessage(tr("Nothing to redo."), 3000)
             return
-        self._undo.append(self._undo_current)
-        self._restore_state(self._redo.pop())
+        self._undo.append(self._packed(self._undo_current))
+        self._restore_state(self._unpacked(self._redo.pop()))
 
     def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:
         """Put the whole collection back as it was (in place: everything holding it sees the change).
