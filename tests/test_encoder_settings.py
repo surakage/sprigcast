@@ -147,3 +147,32 @@ def test_vaapi_needs_a_graphics_device(monkeypatch):
     assert recorder.vaapi_device() == "/dev/dri/renderD129"
     monkeypatch.setattr(recorder.sys, "platform", "win32")
     assert recorder.vaapi_device() is None
+
+
+def test_a_laptop_with_two_chips_records_on_the_built_in_one(monkeypatch):
+    """The graphics card draws and streams; a recording or clip goes to the other chip's encoder."""
+    from sprigcast import sprigcore
+
+    working = {"h264_nvenc", "h264_qsv", "h264_amf", "hevc_nvenc"}
+    monkeypatch.setattr(recorder, "encoder_works", lambda codec: codec in working)
+    monkeypatch.setattr(recorder, "pick_codec", lambda: "h264_nvenc")
+    monkeypatch.setattr(recorder, "draws_only", lambda: False)
+    monkeypatch.delenv("SPRIGCAST_ONE_CHIP_ENCODES", raising=False)
+    nvidia, intel = "NVIDIA GeForce GTX 1070", "Intel(R) UHD Graphics 630"
+
+    def pair(card, screen):
+        monkeypatch.setattr(sprigcore, "HYBRID", (card, screen))
+        return recorder.resolve_codec(EncoderSettings()), recorder.resolve_codec(EncoderSettings(), streaming=True)
+
+    assert pair(nvidia, intel) == ("h264_qsv", "h264_nvenc")
+    assert recorder.resolve_codec(EncoderSettings(encoder="hevc_nvenc")) == "hevc_nvenc"  # picked by hand: kept
+    assert pair(nvidia, "AMD Radeon(TM) Graphics") == ("h264_amf", "h264_nvenc")
+    assert pair("AMD Radeon RX 7600M", "AMD Radeon(TM) Graphics")[0] == "h264_nvenc"  # one maker: not told apart
+    working.discard("h264_qsv")
+    assert pair(nvidia, intel)[0] == "h264_nvenc"  # the built-in chip can't
+    working.add("h264_qsv")
+    monkeypatch.setenv("SPRIGCAST_ONE_CHIP_ENCODES", "1")
+    assert pair(nvidia, intel)[0] == "h264_nvenc"
+    monkeypatch.delenv("SPRIGCAST_ONE_CHIP_ENCODES")
+    monkeypatch.setattr(sprigcore, "HYBRID", None)  # any other PC
+    assert recorder.resolve_codec(EncoderSettings()) == "h264_nvenc"

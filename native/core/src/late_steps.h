@@ -11,6 +11,8 @@
 // A step done for one source (a camera's or video's picture) also names the source that took most of its time, as
 // "[source N]" with the engine's id; SprigCast's log puts the source's name there (sprigcore.drain_log). The owner's
 // 0.7 build 2 stream had "uploading a video's picture 11.0 ms" with two cameras live and no word on which (Dew).
+// A step that sends pictures to the card also says how much of it was copying and how much waiting for another of the
+// engine's threads (card_time.h); what is left is the graphics driver's.
 // SPRIGCAST_NO_LATE_STEPS_LINE=1: no line (engine.cpp).
 #include <cinttypes>
 #include <cstdint>
@@ -20,6 +22,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "card_time.h"
 
 namespace sc {
 
@@ -32,6 +36,7 @@ struct LateSteps {
         const char *what;
         uint64_t id;  // the source it was done for, 0: none
         double ms;
+        double copy_ms, turn_ms;  // of it: copying bytes for the card, waiting for the engine's other threads
     };
     using Steps = std::vector<Step>;
 
@@ -41,10 +46,14 @@ struct LateSteps {
         what_ = nullptr;
         id_ = 0;
         step_at_ = now_ms;
+        card_ = card_time();
         woke_late_ = woke_late_ms;
     }
     void step(const char *what, double now_ms, uint64_t id = 0) {
-        if (what_) add(frame_, what_, id_, now_ms - step_at_);
+        const CardTime card = card_time();
+        if (what_)
+            add(frame_, {what_, id_, now_ms - step_at_, card.copy_ms - card_.copy_ms, card.turn_ms - card_.turn_ms});
+        card_ = card;
         what_ = what;
         id_ = id;
         step_at_ = now_ms;
@@ -59,7 +68,7 @@ struct LateSteps {
             late_ms_ += frame_ms;
             if (frame_ms > late_max_) late_max_ = frame_ms;
             late_woke_ += woke_late_;
-            for (const auto &s : frame_) add(minute_, s.what, s.id, s.ms);
+            for (const auto &s : frame_) add(minute_, s);
         }
         if (seconds - since_ < EVERY_S) return false;
         const bool say = late_ >= SAY_FROM;
@@ -75,14 +84,16 @@ struct LateSteps {
   private:
     static bool same(const char *a, const char *b) { return a == b || std::strcmp(a, b) == 0; }
 
-    static void add(Steps &steps, const char *what, uint64_t id, double ms) {
+    static void add(Steps &steps, const Step &one) {
         for (auto &s : steps) {
-            if (s.id == id && same(s.what, what)) {
-                s.ms += ms;
+            if (s.id == one.id && same(s.what, one.what)) {
+                s.ms += one.ms;
+                s.copy_ms += one.copy_ms;
+                s.turn_ms += one.turn_ms;
                 return;
             }
         }
-        steps.push_back({what, id, ms});
+        steps.push_back(one);
     }
 
     std::string make_line(double span) const {
@@ -91,6 +102,7 @@ struct LateSteps {
             double ms;
             uint64_t top_id;
             double top_ms;
+            double copy_ms, turn_ms;
         };
         std::vector<Total> sorted;  // each step over all its sources, with the source that took most of it
         for (const auto &s : minute_) {
@@ -98,10 +110,12 @@ struct LateSteps {
             for (auto &x : sorted)
                 if (same(x.what, s.what)) t = &x;
             if (!t) {
-                sorted.push_back({s.what, 0.0, 0, 0.0});
+                sorted.push_back({s.what, 0.0, 0, 0.0, 0.0, 0.0});
                 t = &sorted.back();
             }
             t->ms += s.ms;
+            t->copy_ms += s.copy_ms;
+            t->turn_ms += s.turn_ms;
             if (s.id && s.ms > t->top_ms) {
                 t->top_id = s.id;
                 t->top_ms = s.ms;
@@ -128,6 +142,13 @@ struct LateSteps {
                               t.top_id);
                 text += part;
             }
+            if (t.copy_ms > 0) {  // it sent pictures to the card
+                std::snprintf(part, sizeof part,
+                              " (%.1f ms copying, %.1f ms waiting for the engine's other threads, the rest the "
+                              "graphics driver)",
+                              t.copy_ms / n, t.turn_ms / n);
+                text += part;
+            }
             ++named;
         }
         return text;
@@ -136,6 +157,7 @@ struct LateSteps {
     Steps frame_, minute_;
     const char *what_ = nullptr;
     uint64_t id_ = 0;
+    CardTime card_;  // this thread's, as the step began
     double step_at_ = 0, woke_late_ = 0, since_ = -1;
     int frames_ = 0, late_ = 0;
     double late_ms_ = 0, late_max_ = 0, late_woke_ = 0;
