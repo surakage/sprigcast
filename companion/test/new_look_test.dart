@@ -4,6 +4,7 @@
 // To also save pictures:  SHOTS=/some/folder flutter test test/new_look_test.dart
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -22,11 +23,13 @@ import 'package:sprigcast_companion/golive/place_sheets.dart';
 import 'package:sprigcast_companion/golive/places_page.dart';
 import 'package:sprigcast_companion/golive/titles.dart';
 import 'package:sprigcast_companion/i18n.dart';
+import 'package:sprigcast_companion/ui/chat_tab.dart';
 import 'package:sprigcast_companion/ui/help_page.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/home_tab.dart';
 import 'package:sprigcast_companion/ui/kit.dart';
 import 'package:sprigcast_companion/ui/me_tab.dart';
+import 'package:sprigcast_companion/ui/panes.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/ui/tour.dart';
 import 'package:sprigcast_companion/ui/updates_page.dart';
@@ -34,6 +37,7 @@ import 'package:sprigcast_companion/whats_new.dart';
 
 import 'fake_sprigcast.dart';
 import 'fit_test.dart' show busyPc, loadFonts, shot;
+import 'spacing.dart';
 
 typedef Open = void Function(BuildContext context, CompanionModel m, Titles titles);
 
@@ -123,12 +127,26 @@ Future<CompanionModel> openHome(
   bool dark = true,
   int tab = 0,
   bool homeBar = false,
+  bool folds = false,
 }) async {
   tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2;
   // [homeBar]: an iPhone without a home button keeps 34 points at the bottom
   tester.view.padding = FakeViewPadding(top: 48, bottom: homeBar ? 68 : 0);
   tester.view.viewPadding = tester.view.padding;
+  if (folds) {
+    // lying flat: the fold is there, with nothing hidden by it
+    final across = size.width > size.height * 0.95;
+    tester.view.displayFeatures = [
+      ui.DisplayFeature(
+        bounds: across
+            ? Rect.fromLTWH(size.width, 0, 0, size.height * 2)
+            : Rect.fromLTWH(0, size.height, size.width * 2, 0),
+        type: ui.DisplayFeatureType.fold,
+        state: ui.DisplayFeatureState.postureFlat,
+      ),
+    ];
+  }
   addTearDown(tester.view.reset);
   for (final call in ['toggle', 'isEnabled']) {
     tester.binding.defaultBinaryMessenger.setMockMessageHandler(
@@ -189,10 +207,27 @@ Future<void> phoneSetup({bool phone = false}) async {
 
 void main() {
   final shots = Platform.environment['SHOTS'];
+  // every screen on every kind of device, in every language: EVERY=phone,little,duo,duo-open,...
+  final every = Platform.environment['EVERY'];
+  const everySize = [
+    ('phone', Size(412, 892)),
+    ('little', Size(320, 568)),
+    ('duo', Size(466, 678)),
+    ('duo-open', Size(669, 951)),
+    ('duo-side', Size(951, 669)),
+    ('fold', Size(344, 882)),
+    ('fold-open', Size(768, 840)),
+    ('flip-cover', Size(360, 400)),
+    ('ipad', Size(820, 1180)),
+    ('ipad-side', Size(1180, 820)),
+    ('tablet', Size(800, 1280)),
+    ('tablet-side', Size(1280, 800)),
+  ];
   setUpAll(() async {
     FlutterSecureStorage.setMockInitialValues({
       'whatsNewSeen': whatsNew.first.id,
       'firstRunSeen': 'yes',
+      'firstRunSeenPhone': 'yes',
       'buttonsMoved': 'yes',
     });
     // a real phone's battery and heat, so Home shows those rows
@@ -207,7 +242,9 @@ void main() {
   tearDownAll(() => pairAnotherPc = null);
 
   const status = PhoneStatus(battery: 86, charging: true, heatC: 34);
-  void push(BuildContext c, Widget page) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => page));
+  void alone(BuildContext c, Widget page) =>
+      Navigator.of(c, rootNavigator: true).pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
+  void push(BuildContext c, Widget page) => openPage<void>(c, page);
   void sheet(BuildContext c, Widget s) => showModalBottomSheet<void>(
     context: c,
     isScrollControlled: true,
@@ -252,7 +289,8 @@ void main() {
     ('look', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, const LookPage())),
     ('updates', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, UpdatesPage(model: m))),
     ('help', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, HelpPage(model: m))),
-    ('nopc', tab: 0, live: false, phone: true, open: (c, m, _) => push(c, const GoLivePage())),
+    ('nopc', tab: 0, live: false, phone: true, open: (c, m, _) => alone(c, const GoLivePage())),
+    ('nopc-me', tab: 0, live: false, phone: true, open: (c, m, _) => alone(c, const GoLivePage(startTab: 6))),
   ];
 
   for (final (name, :tab, :live, :phone, :open) in pages) {
@@ -265,6 +303,12 @@ void main() {
       ('small', const Size(320, 568), true, 'es', 1.3),
       ('homebar', const Size(375, 812), true, 'fr', 1.3),
       ('wide', const Size(800, 1280), true, 'en', 1.0),
+      ('duo-open', const Size(669, 951), true, 'fr', 1.0),
+      ('duo-side', const Size(951, 669), false, 'es', 1.0),
+      if (every != null)
+        for (final lang in ['en', 'es', 'fr'])
+          for (final (kind, size) in everySize)
+            if (every.split(',').contains(kind)) (kind, size, true, lang, 1.0),
     ]) {
       final label =
           '$name-$kind-${dark ? 'dark' : 'light'}${lang == 'en' ? '' : '-$lang'}${text == 1 ? '' : '-x$text'}';
@@ -282,12 +326,18 @@ void main() {
           dark: dark,
           tab: tab,
           homeBar: kind == 'homebar',
+          folds: kind.startsWith('fold') || kind.startsWith('duo'),
         );
         final titles = Titles(model.client.ask);
         if (open != null) {
           titles.load(['twitch', 'youtube']);
           await settle(tester);
-          open(tester.element(find.byType(Home)), model, titles);
+          // on an open fold pop-ups open in the side they belong to
+          final side = find.byType(Pane);
+          final from = side.evaluate().isEmpty
+              ? find.byType(Home)
+              : find.descendant(of: side.first, matching: find.byType(Scaffold)).first;
+          open(tester.element(from), model, titles);
           if (tapped != null) await tester.tap(find.byKey(Key(tapped!)));
           tapped = null;
           await settle(tester);
@@ -302,6 +352,12 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
           await shot(tester, '$shots/$label.png');
         }
+        // a long bloom name may end in "…" on its tile and in the Home header; nothing else may
+        final close = [
+          for (final c in crowded(tester))
+            if (!RegExp('^cut short: "(Gaming With|Just Chatting With|Art Stream:)').hasMatch(c)) c,
+        ];
+        if (text == 1) expect(close, isEmpty);
         if (kind == 'homebar') {
           for (final e in find.byType(KitSheet).evaluate()) {
             final panel = find.descendant(of: find.byWidget(e.widget), matching: find.byType(Container)).first;
@@ -315,6 +371,31 @@ void main() {
       });
     }
   }
+
+  testWidgets('an open fold is two phones: Me beside its page, a pop-up in its own side, Chat over both', (
+    tester,
+  ) async {
+    await phoneSetup();
+    final model = await openHome(tester, gardenPc(live: false), size: const Size(669, 951), folds: true);
+    const middle = 669 / 2;
+    await tester.tap(find.byKey(const Key('homeGo')));
+    await settle(tester);
+    expect(tester.getRect(find.byType(KitSheet)).right, lessThanOrEqualTo(middle), reason: 'Go Live stays on its side');
+    await tester.tap(find.text(t('Me')).last);
+    await settle(tester);
+    expect(find.byType(KitSheet), findsNothing);
+    expect(tester.getTopLeft(find.byType(PlacesPage)).dx, greaterThanOrEqualTo(middle));
+    await tester.tap(find.byKey(const Key('meLook')));
+    await settle(tester);
+    expect(find.byType(PlacesPage), findsNothing);
+    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThanOrEqualTo(middle));
+    expect(tester.getRect(find.byType(MeTab)).right, lessThanOrEqualTo(middle), reason: 'Me stays');
+    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
+    await settle(tester);
+    expect(tester.getSize(find.byType(ChatTab)).width, 669);
+    expect(tester.takeException(), isNull);
+    await closeHome(tester, model);
+  });
 
   for (final size in const [Size(412, 892), Size(320, 568)]) {
     testWidgets('Pip\'s tour: a hello and every stop, ${size.width.round()} wide', (tester) async {

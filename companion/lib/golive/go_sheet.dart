@@ -45,7 +45,7 @@ const anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, D
 /// null when it's on its way.
 Future<String?> goLiveOnPhone(BuildContext context, {GoSetup? setup, PhoneLive? live, CompanionModel? model}) async {
   final s = setup ?? goSetup, l = live ?? phoneLive;
-  final nav = Navigator.of(context);
+  final nav = Navigator.of(context), whole = Navigator.of(context, rootNavigator: true);
   final screen = !GoSetup.camerasOnly(s.source);
   final missing = await l.allow(s.source);
   if (missing != null) return missing;
@@ -69,11 +69,16 @@ Future<String?> goLiveOnPhone(BuildContext context, {GoSetup? setup, PhoneLive? 
   // thin strip (Hawthorn 2026-12-11); the stream is one landscape box either way
   SystemChrome.setPreferredOrientations(!screen || GoSetup.iPhone ? anyWay : const [DeviceOrientation.landscapeLeft]);
   if (!nav.mounted) return null;
-  nav.pushReplacement(
-    MaterialPageRoute(
-      builder: (_) => LiveScreen(live: l, setup: s, model: model),
-    ),
+  final page = MaterialPageRoute<void>(
+    builder: (_) => LiveScreen(live: l, setup: s, model: model),
   );
+  // from one side of an open fold: the live screen takes both
+  if (nav != whole) {
+    nav.pop();
+    whole.push(page);
+    return null;
+  }
+  nav.pushReplacement(page);
   return null;
 }
 
@@ -213,7 +218,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
       return (
         Icons.hourglass_bottom_rounded,
         t('Slow Upload'),
-        t('{0} of {1} Mbps', [up.toStringAsFixed(up >= 10 ? 0 : 1), need]),
+        t('{0} of {1} Mbps', [decimal(up, up >= 10 ? 0 : 1), need]),
         t('Fix'),
         () => showSlowUpload(context, goSetup, onGo: _go),
       );
@@ -608,7 +613,7 @@ Future<void> showSlowUpload(BuildContext context, GoSetup setup, {VoidCallback? 
                         runSpacing: 2,
                         children: [
                           Text(
-                            n.running ? t('Testing…') : t('You have {0} Mbps', [up.toStringAsFixed(up >= 10 ? 0 : 1)]),
+                            n.running ? t('Testing…') : t('You have {0} Mbps', [decimal(up, up >= 10 ? 0 : 1)]),
                             style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
                           ),
                           Text(

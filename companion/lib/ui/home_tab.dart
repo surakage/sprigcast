@@ -21,7 +21,7 @@ import '../i18n.dart';
 import '../log.dart';
 import 'chat_tab.dart' show PlatformMark;
 import 'details_sheet.dart';
-import 'form.dart' show bigScreen;
+import 'form.dart' show thisDevice;
 import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
 import 'my_buttons.dart';
@@ -62,10 +62,9 @@ class _Head extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              OneLine(
                 small,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                least: 0.75,
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
               ),
               OneLine(
@@ -216,7 +215,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final peek = widget.onChat != null && box.maxHeight >= 600 * (0.55 + 0.45 * scale);
           final rows = box.maxHeight > 900 && m.blooms.length > 3 ? 2 : 1;
           final gap = SizedBox(height: tight ? 6 : 10);
-          final fits = box.maxHeight >= least;
+          final cover = box.maxHeight < 400;
+          final fits = box.maxHeight >= least || cover && box.maxHeight >= least - 150;
           final view = _Preview(
             picture: connected ? picture : null,
             shape: _shape,
@@ -245,7 +245,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               children: [if (m.live || m.recording) _air(), if (connected) _places()],
             ),
             gap,
-            if (fits)
+            // a Flip's cover screen: no picture, so the blooms, mutes and buttons are all in sight
+            if (cover)
+              const SizedBox.shrink()
+            else if (fits)
               Flexible(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: wide * 9 / 16),
@@ -298,6 +301,9 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     if (n == 0 && !m.live && !pcPlaces.loaded) return const SizedBox.shrink();
     final bad = m.live && states.any((p) => p['state'] != 'live');
     final words = n == 1 ? t('1 Place') : t('{0} Places', [n]);
+    // live, the time is there too: with little room or long words only the number, so the bloom's name fits
+    final wide = MediaQuery.sizeOf(context).width;
+    final short = m.live && (_tight(context) || wide < 400 || wide < 480 && words.length > 9);
     return Semantics(
       key: tourKeys['places'],
       button: true,
@@ -306,7 +312,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
         key: const Key('homePlaces'),
         icon: Icons.circle,
         iconColor: bad ? Canopy.warn : (n == 0 ? Canopy.muted : const Color(0xFF1FC469)),
-        label: m.live && _tight(context) ? '$n' : words, // small and live: the room goes to the bloom's name
+        label: short ? '$n' : words,
         onTap: () => m.live ? showOnAir(context, m) : openPage(context, PlacesPage(model: m)),
       ),
     );
@@ -342,6 +348,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
                     blooms.length == 1 ? t('1 Bloom') : t('{0} Blooms', [blooms.length]),
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Canopy.muted),
                   ),
+                  const SizedBox(width: 5),
                   Icon(Icons.chevron_right_rounded, size: 19, color: Canopy.muted),
                 ],
               ],
@@ -1351,7 +1358,7 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
                     ),
                   KitRow(
                     title: t('Dropped Frames'),
-                    value: '${dropped.toStringAsFixed(1)}%',
+                    value: '${decimal(dropped)}%',
                     trailing: Icon(Icons.speed_rounded, size: 20, color: dropped >= 1 ? Canopy.warn : Canopy.muted),
                   ),
                 ],
@@ -1465,7 +1472,7 @@ class _PhoneHomeState extends State<PhoneHome> {
         children: [
           _Head(
             small: t('Ready To Go'),
-            big: bigScreen() ? t('This Tablet') : t('This Phone'),
+            big: thisDevice(),
             children: [
               KeyedSubtree(
                 key: _tour('change'),
@@ -1554,7 +1561,7 @@ class _PhoneHomeState extends State<PhoneHome> {
                       ? t('Testing…')
                       : up == null
                       ? t('Not Tested')
-                      : '${up.toStringAsFixed(up >= 10 ? 0 : 1)} Mbps',
+                      : '${decimal(up, up >= 10 ? 0 : 1)} Mbps',
                   trailing: _dot(up == null ? Canopy.muted : (up >= need ? good : Canopy.warn)),
                   onTap: () => showSlowUpload(context, s),
                 ),

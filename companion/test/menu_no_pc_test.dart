@@ -176,14 +176,15 @@ void main() {
     });
   }
 
-  testWidgets('Go Live On Phone with no PC has the menu', (tester) async {
+  testWidgets('Go Live On Phone with no PC has a Me tab with every row', (tester) async {
     Canopy.use(true);
     tester.view.physicalSize = const Size(320, 568) * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(const GoLivePage()));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('goMenu')));
+    expect(find.byKey(const Key('goMenu')), findsNothing);
+    await tester.tap(find.text(t('Me')));
     await tester.pumpAndSettle();
     noPcRows();
     expect(tester.takeException(), isNull);

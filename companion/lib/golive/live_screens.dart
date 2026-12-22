@@ -13,10 +13,13 @@ import '../api/model.dart';
 import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/chat_tab.dart' show PlatformMark;
 import '../ui/kit.dart';
+import '../ui/home.dart' show Shape;
 import '../ui/home_tab.dart' show PhoneHome;
 import '../ui/me_tab.dart';
 import 'go_sheet.dart';
 import '../ui/action_disc.dart' show raisedFill;
+import '../ui/panes.dart';
+import '../ui/tab_bar.dart';
 import '../ui/theme.dart';
 import '../ui/tour.dart';
 import '../log.dart';
@@ -25,16 +28,16 @@ import '../ui/form.dart';
 import 'own_chat.dart';
 import 'phone_details.dart';
 import 'phone_live.dart';
+import 'places_page.dart';
 import 'read_aloud.dart';
-import 'setup.dart';
 import '../i18n.dart';
 
 /// The bar at the top of a Go Live page: the logo, the page name and the violet menu (the Tip heart without a PC).
 class GoHeader extends StatelessWidget {
-  const GoHeader(this.title, {super.key, this.model, this.back = true, this.backBlocked, this.menuKey});
+  const GoHeader(this.title, {super.key, this.model, this.back = true, this.backBlocked, this.menu = true});
 
-  /// Pip's tour points at the menu here.
-  final Key? menuKey;
+  /// Off where the page has a Me tab.
+  final bool menu;
   final String title;
 
   /// A Back chevron at the top left whenever there is a page to go back to (user 2026-12-16 iPad: "there is no
@@ -96,26 +99,27 @@ class GoHeader extends StatelessWidget {
           ),
           // the menu shows with or without a linked PC (user 2026-12-19: phone-only streamers need Updates + Send Logs);
           // the Tip heart lives inside it
-          KeyedSubtree(
-            key: menuKey,
-            child: IconButton(
+          if (menu)
+            IconButton(
               key: const Key('goMenu'),
               tooltip: t('Menu'),
-              padding: EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               onPressed: () => openMe(context, model),
               icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
             ),
-          ),
         ],
       ),
     );
   }
 }
 
-/// The page for a phone that isn't linked to a PC: the same Home, on its own.
+/// The page for a phone that isn't linked to a PC: the same Home, with Me beside it. Chat, Deck and Share need a PC.
 class GoLivePage extends StatefulWidget {
-  const GoLivePage({super.key, this.model});
+  const GoLivePage({super.key, this.model, this.startTab = 0});
   final CompanionModel? model;
+
+  /// 0 is Home, 6 is Me (Home's own tab numbers).
+  final int startTab;
 
   @override
   State<GoLivePage> createState() => _GoLivePageState();
@@ -123,6 +127,11 @@ class GoLivePage extends StatefulWidget {
 
 class _GoLivePageState extends State<GoLivePage> {
   bool _touring = false;
+  late int _tab = widget.startTab;
+
+  /// Open fold: the page beside Me, and how many were shown.
+  Widget? _beside;
+  int _shown = 0;
 
   /// On its own (no PC, and no Home under it), so Pip's tour is this page's to show.
   late final bool _alone = widget.model == null && tourHosts == 0;
@@ -154,29 +163,105 @@ class _GoLivePageState extends State<GoLivePage> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      Scaffold(
-        body: SafeArea(
-          child: Column(
-            children: [
-              GoHeader(t('Go Live On Phone'), model: widget.model, menuKey: _alone ? tourKeys['menu'] : null),
-              Expanded(
-                child: PhoneHome(model: widget.model, guided: _alone),
+  Widget build(BuildContext context) {
+    final shape = Shape.of(MediaQuery.of(context));
+    final tablet = shape.form.tablet;
+    final tabs = [(0, t('Home'), Icons.home_rounded), (6, t('Me'), Icons.person_rounded)];
+    final keys = {if (_alone) 6: tourKeys['me']!};
+    void pick(int i) => setState(() => _tab = i);
+    // each side of an open fold is a phone of its own, so sizes come from in there
+    Widget part(int at) => Builder(
+      builder: (context) {
+        final slim = shape.short || small(context);
+        return Column(
+          children: [
+            // its Home has a top of its own; a bar only where there's a page to go back to
+            if (at == 0 && !Navigator.canPop(context))
+              const SizedBox.shrink()
+            else if (at == 0)
+              GoHeader(t('Go Live On Phone'), model: widget.model, menu: false)
+            else
+              Padding(
+                padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, 14, slim ? 2 : 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    t('Me'),
+                    maxLines: 1,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: slim ? 21 : 26, color: Canopy.bright),
+                  ),
+                ),
               ),
-            ],
+            Expanded(
+              child: at == 0 ? PhoneHome(model: widget.model, guided: _alone) : MeTab(model: widget.model),
+            ),
+          ],
+        );
+      },
+    );
+    final Widget page;
+    if (shape.form.foldOpen && shape.wide && widget.model == null) {
+      // Home beside its places, Me beside the page picked in it
+      final beside = (_tab == 6 ? _beside : null) ?? const PlacesPage();
+      final left = Pane(
+        name: 'tab-$_tab',
+        child: Scaffold(body: part(_tab)),
+      );
+      page = SideBySide(
+        hinge: shape.hinge,
+        left: _tab == 0
+            ? left
+            : OtherSide(
+                showing: beside.runtimeType,
+                show: (page) => setState(() {
+                  _beside = page;
+                  _shown++;
+                }),
+                child: left,
+              ),
+        right: Pane(name: 'beside-$_tab-$_shown', child: beside),
+      );
+    } else {
+      page = part(_tab);
+    }
+    return PopScope(
+      // Android's Back on Me goes to Home first
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) pick(0);
+      },
+      child: Stack(
+        children: [
+          Scaffold(
+            body: SafeArea(
+              bottom: false,
+              child: tablet
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TabRail(tabs: tabs, at: _tab, onPick: pick, big: true, keys: keys),
+                        Expanded(child: page),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        Expanded(child: page),
+                        BottomTabs(tabs: tabs, at: _tab, onPick: pick, short: shape.short, keys: keys),
+                      ],
+                    ),
+            ),
           ),
-        ),
+          if (_touring)
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: Tour(phone: true, tabs: false, onTab: pick, onDone: () => setState(() => _touring = false)),
+              ),
+            ),
+        ],
       ),
-      if (_touring)
-        Positioned.fill(
-          child: Material(
-            type: MaterialType.transparency,
-            child: Tour(phone: true, tabs: false, onTab: (_) {}, onDone: () => setState(() => _touring = false)),
-          ),
-        ),
-    ],
-  );
+    );
+  }
 }
 
 IconData sourceIcon(String source) => switch (source) {
@@ -527,10 +612,18 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
 
   /// The picture with everything over it (the phone layout; a tablet keeps it beside its Chat column).
   Widget _stage(bool sideways, {required bool chatOverlay}) {
+    final chat = chatOn && _hasChat && chatOverlay;
     return Stack(
       fit: StackFit.expand,
       children: [
-        _picture(),
+        // the words of a screen share stay between the chips and Chat
+        _picture(
+          room: MediaQuery.paddingOf(context).add(
+            sideways
+                ? EdgeInsets.fromLTRB(16, 60, 90, chat ? 140 : 16)
+                : EdgeInsets.fromLTRB(16, 104, 16, chat ? 308 : 172),
+          ),
+        ),
         _tapNote(),
         SafeArea(
           child: Padding(
@@ -549,8 +642,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Positioned(right: 0, top: 0, bottom: 0, child: _buttons(sideways))
                 else
                   Positioned(left: 0, right: 0, bottom: 66, child: _buttons(sideways)),
-                if (chatOn && _hasChat && chatOverlay)
-                  Positioned(left: 0, right: sideways ? 380 : 0, bottom: sideways ? 8 : 160, child: _chat(sideways)),
+                if (chat)
+                  Positioned(left: 0, right: sideways ? 380 : 0, bottom: sideways ? 8 : 170, child: _chat(sideways)),
                 Positioned(
                   left: 0,
                   right: sideways ? 90 : 70,
@@ -698,7 +791,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   /// The camera (or the Both picture) as it goes out; for Screen, a note (the phone shows the shared app itself).
-  Widget _picture() {
+  Widget _picture({EdgeInsetsGeometry room = const EdgeInsets.all(16)}) {
     if (widget.stand != null) return widget.stand!;
     if (live.textureId >= 0 && !live.faceOverlay) {
       // The preview is the stream's own landscape box (user 2026-12-10: a portrait 1080x1920 box blew it up when
@@ -741,7 +834,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     return Container(
       color: nightCanopy.bg, // the live screen stays dark in both looks, like a camera view
       alignment: Alignment.center,
-      padding: EdgeInsets.all(16),
+      padding: room,
       // a small picture box upright: the note shrinks to fit, never spills
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -901,7 +994,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Text(
                     dead
                         ? t('Lost Signal · Viewers See Back Soon')
-                        : t('{0} · {1} Mbps', [weak ? t('Weak') : t('Good'), (live.kbps / 1000).toStringAsFixed(1)]),
+                        : t('{0} · {1} Mbps', [weak ? t('Weak') : t('Good'), decimal(live.kbps / 1000)]),
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                   ),
                 ],
@@ -1623,8 +1716,8 @@ class StreamEnded extends StatelessWidget {
       (clock(Duration(seconds: seconds)), t('Time Live')),
       if (mostViewers != null) ('$mostViewers', t('Most Viewers')),
       if (chatLines != null) ('$chatLines', t('Chat Lines')),
-      ('${(dropped * 100 / frames).toStringAsFixed(1)}%', t('Frames Dropped')),
-      (t('{0} Mbps', [(avg / 1000).toStringAsFixed(1)]), t('Average Speed')),
+      ('${decimal(dropped * 100 / frames)}%', t('Frames Dropped')),
+      (t('{0} Mbps', [decimal(avg / 1000)]), t('Average Speed')),
       if (hottest > 0) ('${hottest.round()}°C', t('Hottest')),
     ];
     return Scaffold(

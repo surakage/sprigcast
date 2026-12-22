@@ -618,7 +618,8 @@ class OneLine extends StatelessWidget {
         final wide = painter.width;
         painter.dispose();
         final size = style.fontSize ?? 16;
-        final fit = wide <= box.maxWidth ? 1.0 : (box.maxWidth / wide).clamp(least, 1.0);
+        // a hair smaller than the sum says: letters don't shrink quite evenly, and one point over ends in "…"
+        final fit = wide <= box.maxWidth ? 1.0 : (box.maxWidth / wide * 0.98).clamp(least, 1.0);
         return Text(
           text,
           maxLines: 1,

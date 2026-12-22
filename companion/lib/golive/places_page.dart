@@ -104,18 +104,30 @@ class PlacesPage extends StatefulWidget {
 class _PlacesPageState extends State<PlacesPage> {
   CompanionModel? get m => widget.model;
   bool get pc => pcRuns(m);
-  late final titles = titlesFor(m);
+  late Titles titles = titlesFor(m);
 
   @override
   void initState() {
     super.initState();
     goSetup.addListener(_read);
+    if (pc && m!.link != Link.connected) m!.addListener(_connected);
     if (pc) {
       pcPlaces.load(m!).then((_) => _read());
     } else {
       netCheck.run();
       _read();
     }
+  }
+
+  /// Opened before the PC answered: its places and titles come in once it does.
+  void _connected() {
+    if (m!.link != Link.connected) return;
+    m!.removeListener(_connected);
+    setState(() {
+      titles.dispose();
+      titles = titlesFor(m);
+    });
+    pcPlaces.load(m!).then((_) => _read());
   }
 
   void _read() {
@@ -125,6 +137,7 @@ class _PlacesPageState extends State<PlacesPage> {
   @override
   void dispose() {
     goSetup.removeListener(_read);
+    m?.removeListener(_connected);
     titles.dispose();
     super.dispose();
   }

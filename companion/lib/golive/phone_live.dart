@@ -563,7 +563,7 @@ class PhoneLive extends ChangeNotifier {
       case 'stepdown':
         targetKbps = (e['kbps'] as num?)?.toInt() ?? targetKbps;
         final up = e['up'] == true;
-        final label = '${e['label'] ?? '${(targetKbps / 1000).toStringAsFixed(1)} Mbps'}';
+        final label = '${e['label'] ?? '${decimal(targetKbps / 1000)} Mbps'}';
         PhoneLog.add('go live: stepped ${up ? 'up' : 'down'} to $label (${e['why'] ?? 'slow upload'})');
         // user 2026-12-11: on mobile data it lowers the picture until the network settles, then climbs back
         _say(up ? t('Network Better · Back Up To {0}', [label]) : t('Network Slow · {0} Until It Recovers', [label]));

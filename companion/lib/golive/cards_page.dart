@@ -172,13 +172,15 @@ class _CardsPageState extends State<CardsPage> {
         return EvenPage(
           children: [
             // the three cards, as words with a line under the one shown
-            Row(
-              key: const Key('cardsPick'),
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (final (i, (_, name)) in cards.indexed)
-                  Flexible(
-                    child: Semantics(
+            // all three shrink together where they don't fit
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                key: const Key('cardsPick'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (i, (_, name)) in cards.indexed)
+                    Semantics(
                       button: true,
                       selected: i == at,
                       child: GestureDetector(
@@ -193,22 +195,19 @@ class _CardsPageState extends State<CardsPage> {
                               bottom: BorderSide(color: i == at ? Canopy.pick : Colors.transparent, width: 3),
                             ),
                           ),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              name,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 16.5,
-                                color: i == at ? Canopy.bright : Canopy.muted,
-                              ),
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16.5,
+                              color: i == at ? Canopy.bright : Canopy.muted,
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
             Column(
               children: [
