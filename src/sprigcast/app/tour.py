@@ -530,10 +530,11 @@ def _stops() -> list[Stop]:
              # (user 2026-12-20 "explain sprigs more") leaves never go straight into a bloom
              "A leaf never goes straight into a bloom: it goes in a sprig, and the sprig goes in the bloom. Each bloom "
              "has a sprig of its own for that, kept in the Nested Scenes folder."), _attr("library"), mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Next lights up once "
-             "it's made.") + " " + tr(
-             # (tour refresh 2026-12-16) New Bloom on every canvas + Start From, PRs 1916/1919
-             "A new bloom is made on every canvas; an empty one offers Start From Horizontal to copy your leaves over."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
+        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Pick what to "
+             "start from, switch on what goes in it, and press Create. Next lights up once it's made.") + " " + tr(
+             # (0.7) New Bloom's sheet makes the bloom, its sprig and its leaves
+             "Create also makes its sprig and puts your camera, game and chat in place. On Both, you get a Horizontal and "
+             "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
         Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
              "with a sprig of its own; that's where your leaves go. Right-click a leaf for more.") + " " + tr(

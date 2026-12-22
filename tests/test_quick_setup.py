@@ -30,12 +30,12 @@ def _col():
 
 
 def test_new_bloom_is_made_on_every_canvas_linked(tmp_path, monkeypatch):
-    from sprigcast.app import card as popups
+    from sprigcast.app import new_bloom
 
     col = _col()
     w = _window(tmp_path, monkeypatch, col)
     try:
-        monkeypatch.setattr(popups, "ask_text", lambda *a, **k: ("Starting Soon", True))
+        monkeypatch.setattr(new_bloom, "ask", lambda window: new_bloom.Choice("Starting Soon", [H, V]))
         w.build_canvas = V
         w._add_scene()
         made = [s for s in col.scenes if s.kind == "show" and s.name.startswith("Starting Soon")]

@@ -7677,41 +7677,90 @@ class MainWindow(QMainWindow):
         return f"{name} (Vertical)"
 
     def _add_scene(self) -> None:
-        canvas_id = self.build_canvas  # the Build tab you're on
-        title = f"New {canvas_id} {SHOW}"
-        enabled = [c.id for c in self.collection.canvases if c.enabled]
-        if len(enabled) > 1 and canvas_id in enabled:
-            title = f"New {SHOW}"
-        name, ok = popups.ask_text(self, tt(title), tt("Name"), primary="Add")
-        if not ok or not name.strip():
-            return
-        if len(enabled) > 1 and canvas_id in enabled:
-            self._add_bloom_everywhere(name, canvas_id, enabled)
-            return
-        linked = None
-        shows = [s for s in self.collection.scenes if s.kind == "show" and s.canvas != canvas_id]
-        if canvas_id != self.collection.canvases[0].id and shows:
-            link_options = ["(not linked)"] + [s.name for s in shows]
-            # Suggest the main-canvas bloom with the same name, if there is one.
-            guess = next((i + 1 for i, s in enumerate(shows) if s.name.lower() == name.strip().lower()), 0)
-            at = popups.ask_choice(self, title, "Link With", link_options, guess, "Add")
-            if at is None:
-                return
-            linked = shows[at - 1].id if at else None
-        folder = self.selected_folder_id
-        if folder is not None and all(f.id != folder for f in self.collection.folders_for(canvas_id)):
-            folder = None
-        twin = next((s for s in self.collection.scenes if s.id == linked), None) if linked else None
-        scene = Scene(id=self.collection.new_id("scene"),
-                      name=self._free_name(self._tall_name(name, canvas_id), "bloom", twin), canvas=canvas_id,
-                      linked_to=linked, folder=folder)
-        self.collection.scenes.append(scene)
-        self.collection.active_scenes.setdefault(canvas_id, scene.id)
-        self.selected_scene_id = scene.id
+        """New Bloom: the sheet (app/new_bloom.py), then the bloom, its sprig and its leaves in one step."""
+        from sprigcast.app import new_bloom
+
+        choice = new_bloom.ask(self)
+        if choice is not None:
+            self.make_bloom(choice)
+
+    def make_bloom(self, choice) -> Scene:
+        """The bloom New Bloom's sheet asks for, on each picked canvas (switched on first if it was off)."""
+        from sprigcast.app import new_bloom
+
+        self._exit_in_place()
+        turned_on = [c for c in self.collection.canvases if c.id in choice.canvases and not c.enabled]
+        for canvas in turned_on:
+            canvas.enabled = True
+        here = self.build_canvas if self.build_canvas in choice.canvases else choice.canvases[0]
+        bloom = self._new_blooms(choice.name, here, choice.canvases)
+        made = new_bloom.make_leaves(self.collection, self.collection.linked_with(bloom.id)[0]
+                                     if bloom.linked_to is None else self.collection.scene(bloom.linked_to), choice,
+                                     self._device_source_settings, self.source_sizes)
+        for config in made:
+            if config.kind == "camera":
+                self._pair_capture_card_sound(config)
+            elif config.kind == "game_capture":
+                from sprigcast.core.capture_sound import APP, set_capture_sound
+
+                set_capture_sound(self.collection, config, APP)  # the game's own sound, as + Add's Game Capture
+        for part, kind in new_bloom.PLUGINS.items():
+            if part in choice.parts:
+                self._plugin_in_bloom(kind, bloom)
+        first = self.collection.canvases[0].id
+        if bloom.canvas != first and len(choice.canvases) == 1:
+            # only on this side: it switches with the main canvas's bloom of that name, if there's one without a twin here
+            same = next((s for s in self.collection.scenes if s.kind == "show" and s.canvas == first and s.linked_to is None
+                         and s.name.lower() == choice.name.strip().lower()), None)
+            if same is not None and all(t.canvas != bloom.canvas for t in self.collection.linked_with(same.id)):
+                bloom.linked_to = same.id
+        if turned_on:
+            self._sync_canvas_choice()
+        if here != self.build_canvas:
+            self.canvas_tabs.setCurrentIndex(next(i for i, c in enumerate(self.collection.canvases) if c.id == here))
+        self.selected_scene_id = self.last_bloom_id = bloom.id
         self._changed()
         self._refresh_all()
+        self._show_part_editor()
+        self._refresh_audio()
+        return bloom
 
-    def _add_bloom_everywhere(self, name: str, canvas_id: str, canvases: list[str]) -> None:
+    def _plugin_in_bloom(self, kind: str, bloom: Scene) -> None:
+        """A plugin's sprig on a new bloom: the one the garden already has, else one made at its usual settings. The
+        plugin comes from the store first when it isn't added yet."""
+        from sprigcast import plugin_store
+
+        cls = source_class(kind)
+        if cls is None:
+            plugin = next((p for p in plugin_store.catalog() if p.id == kind), None)
+            if plugin is None or self.plugins_dir is None:
+                return
+            try:
+                error = plugin_store.install(self.plugins_dir, plugin, self.plugin_report)
+            except OSError as exc:
+                error = str(exc)
+            cls = source_class(kind)
+            if error is not None or cls is None:
+                self.statusBar().showMessage(tr("{name} couldn't be added: {why}", name=tt(plugin.name), why=error), 8000)
+                return
+            self._fill_more_menu()
+        kinds = {c.id: c.kind for c in self.collection.sources}
+        part = next((p for p in self.collection.parts() if p.items and all(kinds.get(i.source) == kind for i in p.items)),
+                    None)
+        if part is not None:
+            for show in self.collection.linked_with(bloom.id):
+                self._place_part_in(part, show)
+            return
+        label = str(getattr(cls, "label", kind))
+        config = SourceConfig(id=self.collection.new_source_id(kind), kind=kind, name=plugin_leaf_name(kind, label),
+                              settings=dict(getattr(cls, "defaults", {}) or {}))
+        self.collection.sources.append(config)
+        part = self.collection.own_sprig(bloom, config.id, tuple(cls.own_sprig), config.name,
+                                         getattr(cls, "own_sprig_corner", None), getattr(cls, "own_sprig_height", None),
+                                         getattr(cls, "own_sprig_band", None))
+        part.folder = self.collection.plugins_folder().id
+
+    def _new_blooms(self, name: str, canvas_id: str, canvases: list[str]) -> Scene:
         """(user 2026-12-16 "get live faster") New Bloom makes it on every canvas that's on, already linked, so a
         scene is made once, not once per canvas. What's in it is still set up on each canvas on its own. The
         bloom on the main canvas comes first; the others are linked to it ("Starting Soon (Vertical)")."""
@@ -7732,10 +7781,7 @@ class MainWindow(QMainWindow):
             main = main or bloom
             self.collection.active_scenes.setdefault(canvas, bloom.id)
             made[canvas] = bloom
-        self.selected_scene_id = made[canvas_id].id
-        self.last_bloom_id = made[canvas_id].id
-        self._changed()
-        self._refresh_all()
+        return made[canvas_id]
 
     def _plugin_bloom(self, scene: Scene | None) -> Scene | None:
         """Where a new plugin's sprig goes: the bloom being built. Blooms hold sprigs only, so + Add often runs
@@ -7830,15 +7876,19 @@ class MainWindow(QMainWindow):
             if any(self.collection.part_of(by_id[i.source]) is self.collection.main_part(part)
                    for i in twin.items if i.source in by_id) or self.collection.contains(part, twin.id):
                 continue
-            config = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
-                                  settings={"scene": part.id})
-            self.collection.sources.append(config)
-            item = SceneItem(source=config.id)
-            twin.items.append(item)
-            canvas = self.collection.canvas(self.collection.shape_for(part, twin.canvas).canvas)
-            self.collection.fit_start(item, twin, (canvas.width, canvas.height), 1.0)
-            self._hug_placed(config, part, twin)
+            self._place_part_in(part, twin)
         self._changed()
+
+    def _place_part_in(self, part: Scene, show: Scene) -> None:
+        """A sprig on top of this bloom, its layout for that canvas filling it, a plugin's card hugged."""
+        config = SourceConfig(id=self.collection.new_id("part-src"), kind=PART_KIND, name=part.name,
+                              settings={"scene": part.id})
+        self.collection.sources.append(config)
+        item = SceneItem(source=config.id)
+        show.items.append(item)
+        canvas = self.collection.canvas(self.collection.shape_for(part, show.canvas).canvas)
+        self.collection.fit_start(item, show, (canvas.width, canvas.height), 1.0)
+        self._hug_placed(config, part, show)
 
     def _pick_blooms_for(self, part_id: str) -> None:
         """Add to Blooms…: tick the blooms, one Add puts the sprig in each (and their twins)."""
@@ -9816,12 +9866,13 @@ class MainWindow(QMainWindow):
                                   max_fps=self._camera_max_fps(), canvas_size=self._camera_canvas_size())
             settings = dialog.settings()  # the mode it would suggest, without asking
             dialog.deleteLater()
-            name = short_name(settings["name"], "Camera")
         else:
             settings = self._camera_dialog()
             if settings is None:
                 return
-            name = ask_name(self, short_name(settings["name"], "Camera"), settings["name"])
+        name = short_name(settings["name"], "Capture Card" if is_capture_card(settings["name"]) else "Camera")
+        if device is None:
+            name = ask_name(self, name, settings["name"])
         config = SourceConfig(id=self.collection.new_source_id("camera"), kind="camera", name=name, settings=settings)
         self._add_item(config)
         self._pair_capture_card_sound(config)
