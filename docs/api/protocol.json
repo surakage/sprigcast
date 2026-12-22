@@ -3725,14 +3725,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.get",
@@ -3742,14 +3742,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.remove",
@@ -3765,14 +3765,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.reset",
@@ -3782,14 +3782,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.set",
@@ -3805,14 +3805,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.show",
@@ -3822,14 +3822,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "details.categories",
@@ -4035,7 +4035,7 @@
     {
       "name": "emotes.burst",
       "group": "emote",
-      "about": "Send a shower of one emote across the Emote wall.",
+      "about": "Send a shower of one emote across the Emote Wall.",
       "fields": [
         {
           "name": "emote",
@@ -4053,16 +4053,16 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Emote wall"
+      "plugin": "Emote Wall"
     },
     {
       "name": "emotes.clear",
       "group": "emote",
-      "about": "Take every emote off the Emote wall.",
+      "about": "Take every emote off the Emote Wall.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Emote wall"
+      "plugin": "Emote Wall"
     },
     {
       "name": "end.in",

@@ -53,8 +53,8 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Catch](#critter-catch)**: [`crittercatch.end`](#crittercatchend), [`crittercatch.get`](#crittercatchget), [`crittercatch.pause`](#crittercatchpause), [`crittercatch.resetMonth`](#crittercatchresetmonth), [`crittercatch.resume`](#crittercatchresume), [`crittercatch.spawn`](#crittercatchspawn)
-  - **[Death count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
-  - **[Emote wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
+  - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
@@ -3003,7 +3003,7 @@ Send a critter now (a random one, or the one named).
 {"id": "1", "do": "crittercatch.spawn"}
 ```
 
-### Death count
+### Death Count
 
 #### `deaths.add`
 
@@ -3012,7 +3012,7 @@ One more death (or amount more). The gravestone pops up with the new count.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `amount` | no | integer | how many (default 1) |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.add"}
@@ -3024,7 +3024,7 @@ The death count, without showing it. *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.get"}
@@ -3037,7 +3037,7 @@ One less death (or amount less), never below 0.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `amount` | no | integer | how many (default 1) |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.remove"}
@@ -3049,7 +3049,7 @@ Back to 0 deaths.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.reset"}
@@ -3062,7 +3062,7 @@ Set the death count to a number.
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `count` | yes | integer | the new count |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.set", "count": 1}
@@ -3074,17 +3074,17 @@ Pop the gravestone up with the count as it is.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | which Death count (default: all of them) (name or id) |
+| `source` | no | string | which Death Count (default: all of them) (name or id) |
 
 ```json
 {"id": "1", "do": "deaths.show"}
 ```
 
-### Emote wall
+### Emote Wall
 
 #### `emotes.burst`
 
-Send a shower of one emote across the Emote wall.
+Send a shower of one emote across the Emote Wall.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -3097,7 +3097,7 @@ Send a shower of one emote across the Emote wall.
 
 #### `emotes.clear`
 
-Take every emote off the Emote wall.
+Take every emote off the Emote Wall.
 
 ```json
 {"id": "1", "do": "emotes.clear"}
