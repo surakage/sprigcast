@@ -16,6 +16,7 @@ import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/pair_screen.dart';
+import 'ui/splash.dart';
 import 'ui/theme.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
@@ -120,7 +121,7 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: Canopy.theme(),
       navigatorKey: appNavigator,
-      home: Root(store: store),
+      home: Splash(child: Root(store: store)),
     );
   }
 }

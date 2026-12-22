@@ -94,3 +94,25 @@ def test_the_cards_fit_their_words():
     assert told.ok_button is not None and told.ok_button.geometry().right() < told.width()
     for card in (plain, long, closing, told):
         card.done()
+
+
+def test_the_splash_shows_slothbloom_then_sprigcast_and_waits_its_six_seconds():
+    # user 2026-12-22: "a splash screen showing the slothbloom logo for 3 secs then the sprigcast logo for 3 secs",
+    # with a catch phrase under each
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.starting import EACH_S, SplashCard
+
+    app = QApplication.instance() or QApplication([])
+    card = SplashCard(None)
+    card.show()
+    assert card._step == 0 and card._sloth is not None  # the SlothBloom logo ships with the app
+    card._began -= EACH_S + 0.1
+    card.tick()
+    assert card._step == 1
+    card.done()  # the window is up before the 6 s are over: the splash stays until then
+    assert card.isVisible() and card._closing
+    card._began -= EACH_S
+    card.tick()
+    app.processEvents()
+    assert not card.isVisible()

@@ -8,6 +8,8 @@ stylesheet, no fonts to load) so it costs nothing to show early.
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
@@ -101,10 +103,121 @@ class StartingCard(QWidget):
         self.deleteLater()
 
 
-def show_starting(mark: QIcon | None = None) -> StartingCard | None:
-    """Show the card at once (painted before the slow part begins); None if it can't be shown."""
+SPLASH_W, SPLASH_H = 460, 420
+EACH_S = 3.0  # user 2026-12-22: "the slothbloom logo for 3 secs then the sprigcast logo for 3 secs"
+
+
+class SplashCard(QWidget):
+    """The start-up splash: the SlothBloom logo, then SprigCast's, each with its catch phrase (user 2026-12-22),
+    with "Starting..." under it while SprigCast loads. Like the card it replaced it is painted by hand. The start
+    keeps the main thread busy, so it moves on at [tick] (start-up calls it between its steps; a synchronous
+    repaint, no event loop) and by its own timer once the window is up. A click closes it."""
+
+    def __init__(self, mark: QIcon | None = None):
+        super().__init__(None, Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setWindowTitle(tt("SprigCast"))
+        self.setFixedSize(SPLASH_W, SPLASH_H)
+        self._mark = mark
+        self._sloth = None
+        try:
+            from importlib import resources
+
+            from PySide6.QtGui import QPixmap
+
+            with resources.as_file(resources.files("sprigcast.data").joinpath("slothbloom.png")) as path:
+                pic = QPixmap(str(path))
+            self._sloth = pic if not pic.isNull() else None
+        except Exception:  # noqa: BLE001 - no picture: the name and phrase still show
+            self._sloth = None
+        self._began = time.monotonic()
+        self._step = 0
+        self._loading = True
+        self._closing = False
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.tick)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            self.move(screen.availableGeometry().center() - self.rect().center())
+
+    def _font(self, pixels: int, bold: bool = False) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(pixels)
+        font.setBold(bold)
+        return font
+
+    def tick(self) -> None:
+        """Move on to SprigCast's logo at 3 s, and close at 6 s once SprigCast is up."""
+        gone = time.monotonic() - self._began
+        step = 0 if gone < EACH_S else 1
+        if step != self._step:
+            self._step = step
+            self.repaint()  # painted now, even while start-up holds the main thread
+        if self._closing and gone >= 2 * EACH_S:
+            self._finish()
+
+    def done(self) -> None:
+        """SprigCast is up: the splash stays until its 6 s are over, then closes (at once past them)."""
+        self._loading = False
+        self._closing = True
+        self.update()
+        self.tick()
+        if self._closing:
+            self._timer.start(100)
+
+    def close_now(self) -> None:
+        """Gone at once (a question or an error needs the screen)."""
+        self._finish()
+
+    def _finish(self) -> None:
+        self._closing = False
+        self._timer.stop()
+        self.close()
+        self.deleteLater()
+
+    def mousePressEvent(self, _event) -> None:  # noqa: N802 (Qt naming)
+        self._finish()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        card = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(card, 22, 22)
+        p.fillPath(path, QColor(theme.SECTION))
+        p.setPen(QPen(QColor(theme.SECTION_EDGE), 1))
+        p.drawPath(path)
+        side = 190
+        box = QRectF((self.width() - side) / 2, 44, side, side)
+        if self._step == 0:
+            name, phrase = "SlothBloom", tr("Slow and steady, always growing.")
+            if self._sloth is not None:
+                p.drawPixmap(box, self._sloth, QRectF(self._sloth.rect()))
+        else:
+            name, phrase = "SprigCast", tr("One show, every shape.")
+            if self._mark is not None:
+                self._mark.paint(p, box.toRect())
+        p.setFont(self._font(30, True))
+        p.setPen(QColor(theme.TEXT_BRIGHT))
+        p.drawText(QRectF(20, 250, self.width() - 40, 40), Qt.AlignmentFlag.AlignCenter, name)
+        p.setFont(self._font(16, True))
+        p.setPen(QColor(theme.ACCENT))
+        p.drawText(QRectF(20, 292, self.width() - 40, 28), Qt.AlignmentFlag.AlignCenter, phrase)
+        if self._loading:
+            p.setFont(self._font(14))
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(QRectF(20, self.height() - 58, self.width() - 40, 24), Qt.AlignmentFlag.AlignCenter,
+                       tr("Starting") + "...")
+        p.end()
+
+
+def show_starting(mark: QIcon | None = None) -> SplashCard | None:
+    """Show the splash at once (painted before the slow part begins); None if it can't be shown."""
     try:
-        card = StartingCard(mark)
+        card = SplashCard(mark)
         card.show()
         card.repaint()
         QApplication.processEvents()  # nothing else is queued yet: this only puts the card on screen

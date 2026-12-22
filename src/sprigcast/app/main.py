@@ -466,11 +466,20 @@ def run() -> None:
 
         starting = show_starting(brand_mark())  # on screen now: a slow PC's start can take most of a minute
 
-    def stop_starting() -> None:
+    def stop_starting(now: bool = True) -> None:
+        """The splash goes: at once (a question or an error), or when its 6 s are over (the window is up)."""
         nonlocal starting
         if starting is not None:
-            starting.done()
+            if now and hasattr(starting, "close_now"):
+                starting.close_now()
+            else:
+                starting.done()
             starting = None
+
+    def tick_starting() -> None:
+        """Between start-up steps: the splash moves on to SprigCast's logo when its time comes."""
+        if starting is not None and hasattr(starting, "tick"):
+            starting.tick()
 
     from sprigcast.core.painted import brand_fonts
 
@@ -500,6 +509,7 @@ def run() -> None:
 
     control_server.open_early(app)  # Streamer.bot and friends sign in while SprigCast starts (answered once it's up)
     crashed = crash_report.check(config_dir(), logbook.crash_log())  # did the last run close cleanly?
+    tick_starting()
     from sprigcast.output.recorder import tidy_unfinished
 
     tidy_unfinished()  # a recording cut before its first frame holds only its header and can't be opened (row 119)
@@ -625,6 +635,7 @@ def run() -> None:
     except OSError as exc:
         logging.warning("could not save the path: %s", exc)
     garden_at = time.perf_counter() - began
+    tick_starting()
     loading()
     made = _pacing.watch_slow_step("making the window")  # says where it is if this takes over 5 s
     try:
@@ -632,6 +643,7 @@ def run() -> None:
     finally:
         made()
     window_at = time.perf_counter() - began
+    tick_starting()
     window._disk_free_gb(window._recordings_folder())  # measured now on a worker, ready for Garden check
     window.start_in_live()  # always opens on Live, not the screen it closed on
     try:
@@ -666,7 +678,7 @@ def run() -> None:
         window.show_minimized_drawn()  # drawn once first: opening it later shows it at once
     else:
         window.show()
-        stop_starting()  # the window takes its place
+        stop_starting(now=False)  # the window takes its place once the splash's 6 s are over
         from PySide6.QtCore import QTimer
 
         QTimer.singleShot(1500, window.first_run_optimizer)  # once: Optimize for this PC
