@@ -56,6 +56,16 @@ NO_INTERNET, TAKEN_OVER, PAIR_AGAIN = "no internet", "taken over", "pair again"
 STATES = (OFF, CONNECTING, WATCHING, IN_USE, NO_INTERNET, TAKEN_OVER, PAIR_AGAIN)
 
 
+def state_words(state: str) -> str:
+    """The switch's state for people ("" when it's off)."""
+    from sprigcast.core.lang import tr
+
+    return {CONNECTING: tr("getting ready"), WATCHING: tr("ready"), IN_USE: tr("sending from away"),
+            NO_INTERNET: tr("no internet here, trying again"),
+            TAKEN_OVER: tr("another SprigCast is using it"),
+            PAIR_AGAIN: tr("switch it off and on again")}.get(state, "")
+
+
 def b64u(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
