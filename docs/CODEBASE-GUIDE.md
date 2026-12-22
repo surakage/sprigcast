@@ -133,7 +133,7 @@ sprigcast/
 │   ├── core/             The garden's data model and shared helpers (no Qt here)
 │   ├── render/           The render thread, Python compositor, bridge to the C++ engine
 │   ├── sources/          Built-in leaf kinds (camera, capture, image, text, media, sound…)
-│   ├── audio/            Sound mixing, monitoring, Audio Split
+│   ├── audio/            Sound mixing, monitoring, App Split
 │   ├── output/           Recording, streaming, clips, virtual camera, sign-ins, stream keys
 │   ├── chat/             Reading chat and events from Twitch, YouTube, Kick
 │   ├── control/          The Control API for Stream Deck, Streamer.bot and other apps

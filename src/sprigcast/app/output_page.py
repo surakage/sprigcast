@@ -1226,14 +1226,14 @@ class RecordingTabs(QWidget):
         self.split.currentIndexChanged.connect(split_shown)
         self.split_hourly.toggled.connect(lambda on: self.split.setCurrentIndex(hourly if on else never))
         split_shown()
-        # Which tracks the file keeps, each its own in an editor (user 2026-12-14); also under Settings → Sound →
+        # Which tracks the file keeps, each its own in an editor (user 2026-12-14); also under Tools → Sound →
         # Tracks, "In recordings": the one changed is the one kept.
         from sprigcast.app.track_picker import TrackPicker
 
         self.record_tracks = TrackPicker(collection, rec.audio_tracks)  # any of them, track 1 too (user 2026-12-15)
         self._tracks_loaded = self.record_tracks.value()
         self.record_tracks.setToolTip(tr("Each track picked is its own track in the file, so an editor shows them "
-                                         "apart.\nWhat goes on each track is set in Settings → Sound → Tracks."))
+                                         "apart.\nWhat goes on each track is set in Tools → Sound → Tracks."))
         files_form.addRow(tt("Sound tracks"), self.record_tracks)
         apart = self._tracks_loaded if len(self._tracks_loaded) > 1 else [1, 3]
 
@@ -1479,7 +1479,7 @@ class RecordingTabs(QWidget):
         self.clip_tracks.setToolTip(tr("Which sound a clip keeps. Clips mix is everything clips hear as one track; "
                                        "each track picked is\nits own track in the file, so an editor shows them "
                                        "apart (game and mic only: pick those tracks).\nWhat goes on each track "
-                                       "is set in Settings → Sound → Tracks."))
+                                       "is set in Tools → Sound → Tracks."))
         self.clip_tracks.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         form.addRow(tt("Sound tracks"), _left(self.clip_tracks))
         form.addRow(tt("Save clips to"), self._clips_folder_row(collection))

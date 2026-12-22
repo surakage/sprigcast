@@ -172,7 +172,7 @@ def test_audio_page_has_tabs_and_bitrate_lives_with_each_encoder():
     QApplication.instance() or QApplication([])
     col = _collection()
     page = AudioPage(col, {})
-    assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == ["Devices", "Sounds", "Tracks"]
+    assert [page.tabs.tabText(i) for i in range(page.tabs.count())] == ["Devices", "Sounds", "Ducking", "Tracks"]
     col.stream_encoder.audio_kbps = 128
     page.apply_to(col)
     assert col.stream_encoder.audio_kbps == 128  # the Audio page leaves the encoders alone
@@ -209,20 +209,14 @@ def test_sounds_tab_sets_volume_mono_balance_sync_and_who_hears_it():
     assert "volume_db" not in col.source("desktop").settings  # untouched rows stay as they were
 
 
-def test_settings_opens_on_audio_sounds_and_the_sound_card_has_a_way_there(monkeypatch):
+def test_the_sound_card_has_a_way_to_all_sounds():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     pytest.importorskip("PySide6.QtWidgets")
-    import keyring
     from PySide6.QtWidgets import QApplication
 
-    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QApplication.instance() or QApplication([])
-    from sprigcast.app.settings_window import SettingsWindow
     from sprigcast.app.sound_card import SoundCard
 
-    w = SettingsWindow(_collection(), default_recordings_folder="x", encoder="NVENC", audio_devices={},
-                       tab="Audio/Sounds")
-    assert w.current_tab() == "Sound" and w.audio_page.tabs.tabText(w.audio_page.tabs.currentIndex()) == "Sounds"
     card = SoundCard(lambda *_: None, lambda _id: None)
     opened = []
     card.on_settings = lambda: opened.append(True)
@@ -309,7 +303,7 @@ def test_ducking_picks_under_the_sounds_change_only_what_was_picked():
     col = _collection()
     page = AudioPage(col, {})
     assert not page.duck_on.isChecked() and not page.duck_by.isEnabled()
-    assert page.duck_by.value() is None  # -14 dB (set under More…) is none of the three
+    assert page.duck_by.value() == -14.0  # not one of the usual picks: it takes the nearest one's place
     page.apply_to(col)
     assert not col.audio.ducking and col.audio.duck_amount_db == -14.0  # nothing picked: nothing changed
     page.duck_on.setChecked(True)

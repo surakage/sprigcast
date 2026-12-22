@@ -111,7 +111,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "tracks": {"type": "array", "items": "integer"},
     "list": {"type": "string", "values": ["bot_phrases", "bot_sales", "words", "sites"]},
     "ban": {"type": "string", "accepts": "ban id (automod.bans)"},
-    # Audio Split (audioSplit.*) and Leaf Record (leafRecord.*)
+    # App Split (audioSplit.*) and Leaf Record (leafRecord.*)
     "channel": {"type": "string", "values": ["Music", "SFX", "TTS", "Voice"]},
     "app": {"type": "string", "accepts": "the app's name, e.g. Spotify.exe"},
     "streamDb": {"type": "number"},
@@ -544,7 +544,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.modes.get": [("places", "object", "{twitch: {slow, followersOnly, subsOnly, emoteOnly, shield}}: only places "
                                             "an app may set")],
     "automod.bans": [("bans", "array", "{id, when, platform, user, rule, text, places, undone}, newest first")],
-    "audioSplit.get": [("on", "boolean", "Audio Split is on"),
+    "audioSplit.get": [("on", "boolean", "App Split is on"),
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
                        ("modes", "array", "stream, me, both")],

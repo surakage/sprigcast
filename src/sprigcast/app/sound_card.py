@@ -106,7 +106,7 @@ MUTED_CHIP_STYLE = CHIP_STYLE + f"QPushButton {{ background: {theme.LIVE}; color
 
 def auto_group(name: str, kind: str) -> str:
     """Where a sound goes until you move it: mics are Voice; names hint at the rest (audio/split.py, shared with
-    Tools > Audio Split so both put a sound in the same type)."""
+    Tools > Sound > App Split so both put a sound in the same type)."""
     from sprigcast.audio.split import auto_group as shared
 
     return shared(name, kind)
@@ -135,7 +135,7 @@ class Sound:
     low_delay: bool | None = None  # (creator list M3) heard straight from its capture while monitored; None: a sound
     #                                that can't (only mics and instruments can)
     leaf_files: tuple = ()  # (leaf id, leaf name, goes in) per leaf that records on its own (Leaf Record)
-    split: str | None = None  # the Audio Split channel that sets who hears it (Stream/Both/Me), while Split is on
+    split: str | None = None  # the App Split channel that sets who hears it (Stream/Both/Me), while Split is on
 
 
 def note_text(sound: Sound) -> str:
@@ -265,7 +265,7 @@ GOES_STYLE = (f"QPushButton#goesPill {{ background: {theme.RAISED}; color: {them
               " border-radius: 11px; min-height: 22px; max-height: 22px; padding: 0px 10px; font-weight: 600; }"
               f"QPushButton#goesPill:hover {{ background: {theme.RAISED_HOVER}; }}"
               f"QPushButton#goesPill:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
-              f"QPushButton#goesPill:disabled {{ color: {theme.EDGE_STRONG}; }}")  # as Settings → Sound's pills
+              f"QPushButton#goesPill:disabled {{ color: {theme.EDGE_STRONG}; }}")  # as Tools → Sound's pills
 
 
 def _muted_label(text: str) -> QLabel:
@@ -281,7 +281,7 @@ class SoundCard(QWidget):
                  on_mic_first: Callable[[bool], None] | None = None):
         super().__init__()
         self.on_change, self.on_filters = on_change, on_filters
-        self.on_settings: Callable[[], None] | None = None  # opens Settings → Sound → Sounds
+        self.on_settings: Callable[[], None] | None = None  # opens Tools → Sound → Sounds
         self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
         self.on_apps: Callable[[str], None] | None = None  # changes where a sound comes from (Source → Change)
         # a sound file's own settings for its one window (main_window._sound_file_parts): (parts, on_file) or None

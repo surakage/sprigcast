@@ -1,4 +1,4 @@
-"""P3 (creator list 2026-12-09): Tools > Loudness Meter, the stream's loudness against a Podcast or YouTube target.
+"""P3 (creator list 2026-12-09): Tools > Sound > Loudness, the stream's loudness against a Podcast or YouTube target.
 It listens to the mixer only while open."""
 
 import os
@@ -43,10 +43,11 @@ def test_the_meter_listens_only_while_open_and_reads_against_the_target(app):
     from sprigcast.app.loudness_window import TARGET_KEY, LoudnessWindow
 
     mixer = Mixer()
-    w = LoudnessWindow(mixer)
+    card = LoudnessWindow(mixer)
+    w = card.panel
     assert not mixer.taps, "nothing listens before it shows"
     assert w.note.text() == "Nothing heard yet"
-    w.show()
+    card.show()
     assert len(mixer.taps) == 1
     mixer.taps[0](_tone(0.2))  # about -14 LUFS
     w.read()
@@ -55,11 +56,11 @@ def test_the_meter_listens_only_while_open_and_reads_against_the_target(app):
     assert QSettings().value(TARGET_KEY) == "podcast" and "louder than Podcast" in w.note.text()
     w.reset_button.click()
     assert w.short_label.text() == "–"
-    w.close()
+    card.close()
     assert not mixer.taps, "closed: the mixer tap is gone"
 
 
-def test_tools_opens_one_meter(app, monkeypatch):
+def test_keep_open_has_one_meter(app, monkeypatch):
     from sprigcast.app import loudness_window
 
     from PySide6.QtWidgets import QWidget
@@ -69,5 +70,5 @@ def test_tools_opens_one_meter(app, monkeypatch):
 
     host = Window()
     monkeypatch.setattr(loudness_window.LoudnessWindow, "show", lambda self: None)
-    first = loudness_window.open_loudness(host)
-    assert loudness_window.open_loudness(host) is first
+    first = loudness_window.keep_open(host)
+    assert loudness_window.keep_open(host) is first

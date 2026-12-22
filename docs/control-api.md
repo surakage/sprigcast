@@ -300,13 +300,13 @@ for. The connection closes next. Look again in a second or two: it's often a res
 
 ### audio split
 
-Tools → Audio Split: four channels (Music, SFX, TTS, Voice), each holding the apps and devices you put in it. Every answer is what `audioSplit.get` says.
+Tools → Sound → App Split: four channels (Music, SFX, TTS, Voice), each holding the apps and devices you put in it. Every answer is what `audioSplit.get` says.
 
 | Action | What it does | Fields |
 | --- | --- | --- |
-| `audioSplit.get` | Whether Audio Split is `on`, and each channel's `name`, `on`, `mode` (`stream`, `me` or `both`), `mixed` (its sounds differ), `streamDb`, `headphoneDb`, `apps`, `devices` (`{device, soundId}`) and `soundIds`. | none |
-| `audioSplit.set` | Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was. | `on` (optional): true or false |
-| `audioSplit.toggle` | Turn Audio Split off if it's on, on if it's off. | none |
+| `audioSplit.get` | Whether App Split is `on`, and each channel's `name`, `on`, `mode` (`stream`, `me` or `both`), `mixed` (its sounds differ), `streamDb`, `headphoneDb`, `apps`, `devices` (`{device, soundId}`) and `soundIds`. | none |
+| `audioSplit.set` | Turn App Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was. | `on` (optional): true or false |
+| `audioSplit.toggle` | Turn App Split off if it's on, on if it's off. | none |
 | `audioSplit.setChannel` | Change one channel: `on`, who hears it (`mode`), its stream volume (its sounds move together, each keeping its own level) and its headphone volume. Send only what changes; at least one. | `channel`: Music, SFX, TTS or Voice, `on` (optional): true or false, `mode` (optional): stream, me or both, `streamDb` (optional): -60 to 26, `headphoneDb` (optional): -60 to 0, on top of the stream volume |
 | `audioSplit.addApp` | Put an app in a channel (out of any other): its sound plays there and only there. | `channel`: Music, SFX, TTS or Voice, `app`: the app's name, e.g. Spotify.exe |
 | `audioSplit.removeApp` | Take an app out of every channel: desktop sound has it again. `not_found` when it isn't in one. | `app`: the app's name |
@@ -462,7 +462,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `sound.micFirst` | Lower everything else while your mic talks (ducking). Answers `on`; `sounds.list` says `ducking` and the `sound.ducking` event says when it changes. | `on`: true or false |
 | `sound.monitor` | Who hears a sound: `off` (the stream only), `on` (the stream and your headphones) or `only` (your headphones, never the stream): Monitor Off / On / Only in SprigCast. `sounds.list` and `sound.changed` say each sound's `monitor`. Desktop audio can only be off. | `sound`: name or id, `mode`: off, on or only |
 | `sound.musicMode` | Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps. `sounds.list` says each sound's `musicMode`. | `sound`: name or id, `on`: true or false |
-| `sound.type` | Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). `Browser`, the type's old name, still works and means Web Pages. `not_found` when there's no such type. | `sound`: name or id, `type`: a type's name from `sounds.list` `soundTypes` |
+| `sound.type` | Put a sound in one of your Sound types, as the Sound card's Type does (App Split's channels and Live's main types follow it). `Browser`, the type's old name, still works and means Web Pages. `not_found` when there's no such type. | `sound`: name or id, `type`: a type's name from `sounds.list` `soundTypes` |
 | `sound.mute` | Mute or unmute a sound (no muted: toggle). | `sound`: name or id, `muted` (optional): true or false |
 | `sound.vodSafe` | Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it. | `sound`: name or id, `on` (optional): true or false |
 | `sound.volume` | Set a sound's volume in dB, or change it by some dB. | `sound`: name or id, `db` (optional): new volume, -100 to 26, `change` (optional): dB to add (negative to lower) |

@@ -204,8 +204,7 @@ def test_settings_general_has_the_feature_ticks(app):
     from sprigcast.app import features
     from sprigcast.app.settings_window import SettingsWindow
 
-    w = SettingsWindow(_places(), default_recordings_folder="C:/Videos/SprigCast", encoder="NVENC",
-                       audio_devices={"audio_input": ["USB Mic"]})
+    w = SettingsWindow(_places(), default_recordings_folder="C:/Videos/SprigCast", encoder="NVENC")
     try:
         w.ensure("General")
         assert set(w.feature_ticks) == {"clips", "camera"}

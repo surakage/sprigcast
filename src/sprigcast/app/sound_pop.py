@@ -367,7 +367,7 @@ class SoundPop(CardDialog):
         tune.hear_pick.setStyleSheet(monitor_pick())
         tune.hear_pick.setFixedHeight(36)
         box.addWidget(tune.hear_pick)
-        # In Audio Split: its channel's Stream / Both / Me sets this, so it's said here, with the way there
+        # In App Split: its channel's Stream / Both / Me sets this, so it's said here, with the way there
         self.split_row = QWidget()
         self.split_row.setStyleSheet("background: transparent;")
         split_box = QVBoxLayout(self.split_row)
@@ -379,7 +379,7 @@ class SoundPop(CardDialog):
         split_box.addWidget(self.split_note)
         from sprigcast.app.chat_bot_window import _pill
 
-        self.open_split = _pill("Open Audio Split", theme.RESET_COLORS, "Who hears it is set by its channel there",
+        self.open_split = _pill("Open App Split", theme.RESET_COLORS, "Who hears it is set by its channel there",
                                 small=True)
         self.open_split.clicked.connect(self._to_split)
         split_box.addWidget(self.open_split, 0, Qt.AlignmentFlag.AlignLeft)
@@ -659,7 +659,7 @@ class SoundPop(CardDialog):
             mode = "only" if sound.monitor == "only" else "on" if sound.monitor else "off"
             heard = {"off": tr("Stream only"), "on": tr("Stream and your headphones"),
                      "only": tr("Only your headphones")}[mode]
-            self.split_note.setText(tr("Set in Audio Split's {channel} channel: {heard}.", channel=sound.split,
+            self.split_note.setText(tr("Set in App Split's {channel} channel: {heard}.", channel=sound.split,
                                        heard=heard))
         self.no_monitor.setVisible(not sound.can_monitor and not in_split)
         self.low_delay_row.setVisible(sound.low_delay is not None and sound.can_monitor and not in_split)
@@ -696,7 +696,7 @@ class SoundPop(CardDialog):
         self._on_change(self.tune.sound_id, {"leaf_records": [i for i, b in self.leaf_buttons.items() if b.isChecked()]})
 
     def _to_split(self) -> None:
-        """Close this and open Tools → Audio Split, where its channel says who hears it."""
+        """Close this and open Tools → Sound → App Split, where its channel says who hears it."""
         from PySide6.QtCore import QTimer
 
         owner = self.parentWidget().window() if self.parentWidget() is not None else None

@@ -64,14 +64,20 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-TABS = ["My Setup", "General", "Look", "Stream", "Sound", "Video", "Recording", "Hotkeys", "Connections", "Updates"]
+TABS = ["My Setup", "General", "Look", "Stream", "Video", "Recording", "Hotkeys", "Connections", "Updates"]
 # Older names, and the windows that left Settings, land somewhere sensible ("Tab/Sub": a page's own tab).
 TAB_ALIASES = {"Output": "Stream/Quality", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
                "Advanced": "General", "Camera": "Video/Virtual Camera", "Plugins": "General",
                "Accounts": "Stream/Destinations",  # sign-in is on each place now (user, 2026-11-19)
                "General/This PC": "Video/This PC", "General/Updates": "Updates", "About": "Updates/About"}
-PAGE_ALIASES = {"Appearance": "Look", "Audio": "Sound", "Home": "My Setup"}  # pages renamed in 0.7, any tab of theirs
+PAGE_ALIASES = {"Appearance": "Look", "Home": "My Setup"}  # pages renamed in 0.7, any tab of theirs
 SUB_ALIASES = {"places": "destinations", "recording/recording": "recording/where"}
+
+
+def sound_page(tab: str) -> str:
+    """The Sound window's page for a name that used to be in Settings ("Audio/Sounds"): "" for any other."""
+    page, _, sub = TAB_ALIASES.get(tab, tab).partition("/")
+    return (sub or "devices").lower() if page in ("Sound", "Audio") else ""
 
 
 def where_is(tab: str) -> tuple[str, str]:
@@ -91,7 +97,6 @@ ABOUT = {  # one line about each page, for screen readers
     "Look": "How SprigCast looks: theme, text size and colors.",
     "Stream": "Where you go live, and how good it looks.",
     "Recording": "Where recordings and clips go, and how good they look.",
-    "Sound": "Devices, sounds and the tracks they go on.",
     "Video": "Your canvases, the virtual camera, and how much this PC carries.",
     "Hotkeys": "Keys for going live, blooms, sounds and plugins.",
     "Connections": "Let other apps control SprigCast, and pair the Twitch extension.",
@@ -156,7 +161,8 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
     ("Replay buffer", "Recording/Clips", False), ("Clips folder", "Recording/Clips", False),
     ("Sound devices", "Sound/Devices", False), ("Mic", "Sound/Devices", False), ("Desktop sound", "Sound/Devices", False),
-    ("Tracks", "Sound/Tracks", False), ("Advanced audio", "Sound/Sounds", False), ("Ducking", "Sound/Sounds", False),
+    ("Tracks", "Sound/Tracks", False), ("Advanced audio", "Sound/Sounds", False), ("Ducking", "Sound/Ducking", False),
+    ("App Split", "Sound/Split", False), ("Loudness", "Sound/Loudness", False),
     ("Volume", "Sound/Sounds", False), ("Balance", "Sound/Sounds", False),
     ("Push to talk", "Sound/Devices", False), ("Push to mute", "Sound/Devices", False),
     ("Listen through", "Sound/Devices", False), ("Monitoring device", "Sound/Devices", False),
@@ -648,7 +654,7 @@ SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
 SIDE_COMPACT = 76  # folded to its icon tiles on a narrow window
 NAV_ICON = 28
 RAIL_ROW = 54  # a page's row in the rail, on a window tall enough for all of them
-NAV_ICONS = {"My Setup": "sprig", "General": "home", "Look": "palette", "Stream": "live", "Sound": "mixer",
+NAV_ICONS = {"My Setup": "sprig", "General": "home", "Look": "palette", "Stream": "live",
              "Video": "monitor", "Recording": "record", "Hotkeys": "keyboard", "Connections": "plug", "Updates": "refresh"}
 FILL_AFTER_MS = 30  # the window shows first, then its page is made (fill_after_show)
 STAND_IN = "settingsStandIn"
@@ -677,7 +683,6 @@ class SettingsWindow(SimplePages, QDialog):
         *,
         default_recordings_folder: str,
         encoder: str,
-        audio_devices,  # {"audio_input": [...], "audio_output": [...]}, or a Future of that
         streaming: bool = False,
         recording: bool = False,
         live_places=None,  # while streaming: the ids of the places sending now (the others can be changed)
@@ -723,7 +728,6 @@ class SettingsWindow(SimplePages, QDialog):
             "Look": self._look_page,
             "Stream": lambda: self._stream_page(encoder),
             "Recording": lambda: self._recording_page(encoder),
-            "Sound": lambda: self._audio_page(_DeviceScan(audio_devices)),
             "Video": self._video_page,
             "Hotkeys": self._hotkeys_page,
             "Connections": lambda: self._connections_page(control),
@@ -735,9 +739,8 @@ class SettingsWindow(SimplePages, QDialog):
         self._saves: dict[tuple[str, str], Any] = {}  # (page, tab) made so far -> how it saves itself
         self.experts = Experts(self._expert)
         self._slices: list = []  # parts of pages still to make, one per tick (_slice)
-        self._audio_devices = audio_devices
         self._subs: dict[str, str] = {}  # page -> its own tab to open on once it's made
-        self.on_ducking = None  # passed on to the Audio page (the main window opens the Ducking window)
+        self.on_sound = None  # the main window's Sound window, over Settings: on_sound(settings, page)
         self.on_clear_data = None  # the main window's clear_all_data(parent)
         self.on_export_settings = self.on_import_settings = None  # the main window's: settings to and from a file
         self.on_tikfinity = None  # the main window's TikFinity window
@@ -939,6 +942,10 @@ class SettingsWindow(SimplePages, QDialog):
 
     def open_tab(self, tab: str) -> None:
         """Show a page, or one of its own tabs ("Audio/Sounds"). Older names are taken too."""
+        page = sound_page(tab)
+        if page:  # Sound has a window of its own (Tools → Sound)
+            self._open_sound(page)
+            return
         tab, sub = where_is(tab)
         if sub:
             self._subs[tab] = sub
@@ -949,6 +956,14 @@ class SettingsWindow(SimplePages, QDialog):
             self._show_row(row)  # already current: no change signalled
         else:
             self.tabs.setCurrentRow(row)
+
+    def _open_sound(self, page: str) -> None:
+        """Tools → Sound over Settings; My Setup then says what it set."""
+        if self.on_sound is None:
+            return
+        self.on_sound(self, page)
+        if "setup_page" in self.__dict__:
+            self.setup_page.refresh()
 
     def find(self, text: str) -> None:
         """Search: go to the page (and tab) that holds what was typed."""
@@ -968,7 +983,8 @@ class SettingsWindow(SimplePages, QDialog):
         if expert and not self.expert.isChecked():
             self.expert.setChecked(True)
         self.open_tab(where)
-        self._reveal(label)
+        if not sound_page(where):
+            self._reveal(label)
 
     def _reveal(self, label: str) -> QWidget | None:
         """Scroll the page to the row a search found and put the keyboard there. Dew's Ubuntu PC (build 30, row
@@ -1016,11 +1032,6 @@ class SettingsWindow(SimplePages, QDialog):
     def _show_sub(self, tab: str) -> None:
         sub = self._subs.pop(tab, "")
         if not sub:
-            return
-        if tab == "Sound":
-            page = self.__dict__.get("audio_page")
-            if page is not None:
-                page.show_tab(sub)
             return
         tabs = self._tabs_of.get(tab)
         if tabs is not None:
@@ -1075,7 +1086,7 @@ class SettingsWindow(SimplePages, QDialog):
     # Making pages ------------------------------------------------------------------
 
     _PAGE_OF = {"stream_page": "Stream", "stream_quality": "Stream", "stream_tabs": "Stream",
-                "recording_tabs": "Recording", "recording_page": "Recording", "audio_page": "Sound",
+                "recording_tabs": "Recording", "recording_page": "Recording",
                 "video_tabs": "Video", "camera_tab": "Video", "video_fields": "Video", "video_output": "Video",
                 "tier": "Video", "priority": "Video", "priority_row": "Video", "optimize_button": "Video",
                 "sleep_sources": "Video", "preview_live": "Video", "preview_live_on": "Video", "plugin_motion": "Video",
@@ -1129,11 +1140,9 @@ class SettingsWindow(SimplePages, QDialog):
 
         began = time.perf_counter()
         page = self._makers[name]()
-        if name == "Sound":
-            self.audio_page.on_ducking = lambda page: self.on_ducking and self.on_ducking(page)
         if hasattr(page, "set_expert"):
             page.set_expert(self._expert)
-        if name in ("My Setup", "Sound", "Hotkeys"):  # the others scroll each of their own tabs
+        if name in ("My Setup", "Hotkeys"):  # the others scroll each of their own tabs
             page = _scrolled(page)
 
         def put_in() -> None:
@@ -1628,23 +1637,6 @@ class SettingsWindow(SimplePages, QDialog):
                 o.enabled and o.service == "twitch" and o.enhanced for o in self.stream_page.outputs
             ))
 
-    def _audio_page(self, audio_devices) -> QWidget:
-        from sprigcast.app.audio_page import AudioPage
-
-        # The tab asked for (the Sound card's gear: Sounds) now, the others a tick apart (_slice)
-        first = self._subs.get("Sound") or "Devices"
-        main = self.parent()
-        levels = (lambda: main._last_levels) if hasattr(main, "_last_levels") else None  # the Devices meters
-        # Made inside its page from the start: put in afterwards, Qt went through every field again to hand it the
-        # page's look (51 ms of the Sound gear's first open on the PC, 2026-11-19).
-        page = _page()
-        self.audio_page = AudioPage(self.collection, audio_devices, recording=self.recording,
-                                    streaming=self.streaming, first=first, levels=levels, parent=page)
-        page.layout().insertWidget(0, self.audio_page)
-        for name in list(self.audio_page.later):
-            self._slice(lambda name=name: self.audio_page.build_tab(name, later=self._slice_first))
-        return page
-
     def _show_fps_warning(self, canvas_id: str, fps: int) -> None:
         """Under the frame rate: a short line when it's more than this PC can encode, the reasons on hover."""
         label = self._fps_warnings.get(canvas_id)
@@ -1998,8 +1990,6 @@ class SettingsWindow(SimplePages, QDialog):
             if not self.recording:
                 self.recording_page.apply_to(self.collection.recording, self.default_recordings_folder)
             self.recording_tabs.apply_to(self.collection)
-        if "Sound" in built:
-            self.audio_page.apply_to(self.collection, recording=self.recording)
         for save in list(self._saves.values()):  # the plain pages' tabs, those that were opened
             save()
         if "setup_page" in self.__dict__:

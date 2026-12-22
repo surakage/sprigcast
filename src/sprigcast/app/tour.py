@@ -1,8 +1,8 @@
 """The tour with Pip: a short walk through SprigCast that dims the window, lights up one spot at a time and says
-what it's for, in Live, Build, Settings, then the garden and path chip, the Tools menu (Rewards, Chat Bot, Audio Split) and Help. Thirteen stops ask the person
+what it's for, in Live, Build, Settings, then the garden and path chip, the Tools menu (Rewards, Chat Bot, Sound) and Help. Thirteen stops ask the person
 to do it themselves (make a bloom, open its sprig, add a camera, add a screen, make a sprig, fill it, put it in
 their blooms, add an audio file, put the bloom on air, make a reward, a command and a timed message, put an app
-in an Audio Split channel), so they finish with a basic scene and a working Chat Bot of their own. The Tools
+in an App Split channel), so they finish with a basic scene and a working Chat Bot of their own. The Tools
 stops are said inside the window itself (Stop.inside), opened for them as Settings is.
 
 Offered once, after the first start's set-up (main_window.first_run_optimizer); never started on its own again.
@@ -94,7 +94,7 @@ class Stop:
 TOOL_WINDOWS = {
     "chat_bot": ("sprigcast.app.chat_bot_window", "ChatBotWindow", "open_chat_bot"),
     "rewards": ("sprigcast.app.rewards_window", "RewardsWindow", "open_rewards"),
-    "audio_split": ("sprigcast.app.audio_split_window", "AudioSplitWindow", "open_audio_split"),
+    "sound": ("sprigcast.app.sound_window", "SoundWindow", "open_sound"),
 }
 
 
@@ -422,7 +422,7 @@ def _section_of(tip: str):
 
 
 def _first_strip(tour: Tour):
-    """Audio Split's first channel (Music)."""
+    """App Split's first channel (Music)."""
     tool = tour.tool_window()
     strips = list(getattr(tool, "strips", {}).values()) if tool is not None else []
     return _shown(strips[0]) if strips else None
@@ -464,7 +464,7 @@ def _own_rewards(tour: Tour) -> int:
 
 
 def _split_apps(tour: Tour) -> int:
-    """Apps and devices in Audio Split's channels (an app joins its channel's app sound, a device is a sound)."""
+    """Apps and devices in App Split's channels (an app joins its channel's app sound, a device is a sound)."""
     from sprigcast.audio import split
 
     return sum(len((s.settings or {}).get("apps") or []) if s.kind == "app_audio" else 1
@@ -627,11 +627,6 @@ def _stops() -> list[Stop]:
              _settings_tab("Video"), settings="Video/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
-        Stop(tr("Settings"), tr("Sound"), tr("Pick your mic and the sounds SprigCast hears.") + (
-             # (Rowan 2026-12-09) ASIO (PR 1555), Windows only: an audio interface's own driver
-             " " + tr("Musicians: your audio interface's ASIO inputs are in the mic list, for the lowest delay.")
-             if _on_windows() else ""),
-             _settings_tab("Sound"), settings="Sound"),
         Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
              computer=_computer()),
              _settings_tab("Video"), settings="Video/Canvases"),
@@ -647,8 +642,8 @@ def _stops() -> list[Stop]:
              # (user 2026-12-09, Instant Replay overhaul + Root's Save This Replay, PRs 1575/1576)
              + " " + tr("From the store, Instant Replay plays your last seconds back with one hotkey, and Save This "
                         "Replay keeps the moment in your Clips folder.")
-             # (P3) Tools > Loudness Meter
-             + " " + tr("Loudness Meter shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.")
+             # (P3) Tools > Sound > Loudness
+             + " " + tr("In Sound, Loudness shows how loud your stream sounds next to a Podcast or YouTube target, and what to turn up or down.")
              # (tour refresh 2026-12-16) Tools > Twitch Extension, PR 1901
              + " " + tr("Twitch Extension pairs SprigCast's Twitch extension with your channel.")
              # (tour 0.6.x) Word Bloom, PRs 2109-2144
@@ -693,16 +688,23 @@ def _stops() -> list[Stop]:
              _tool_button("Add a message"), inside="chat_bot/timed", work=_section_of("Add a message"), done=_grew(_timed_written, "timed"),
              can=_can_chat_bot, plain=tr("On Chat Bot's Timed Actions tab, the green + beside Messages adds a "
              "message: type the line and tick the places it goes to.")),
-        Stop(tr("Menus"), tr("Audio Split"), tr("{where} Tools also has Audio Split. Turn it on at the top. It has four "
-             "channels, Music, SFX, TTS and Voice: the + on each puts an app in it, like Spotify in Music or Discord in "
-             "Voice. Each channel picks Stream, Me or Both, and has a Stream slider and a Me slider for your headphones, "
-             "linked or apart. Playing an instrument? Low Delay lets you hear it with almost no wait. No extra drivers "
-             "needed.", where=_menus_at()),
-             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Audio Split…",)),
+        Stop(tr("Menus"), tr("Sound"), tr("{where} Tools has Sound, for everything you hear: your mic and desktop sound, "
+             "App Split, the loudness meter, ducking and tracks. Changes save by themselves.", where=_menus_at()),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Sound…",)),
+        Stop(tr("Menus"), tr("Mic and desktop sound"), tr("Pick your mic and the sounds SprigCast hears.") + (
+             # (Rowan 2026-12-09) ASIO (PR 1555), Windows only: an audio interface's own driver
+             " " + tr("Musicians: your audio interface's ASIO inputs are in the mic list, for the lowest delay.")
+             if _on_windows() else ""),
+             _tool_part("stack"), inside="sound/devices"),
+        Stop(tr("Menus"), tr("App Split"), tr("Turn App Split on at the top. It has four channels, Music, SFX, TTS and "
+             "Voice: the + on each puts an app in it, like Spotify in Music or Discord in Voice. Each channel picks "
+             "Stream, Me or Both, and has a Stream slider and a Me slider for your headphones, linked or apart. Playing "
+             "an instrument? Low Delay lets you hear it with almost no wait. No extra drivers needed."),
+             _tool_part("stack"), inside="sound/split"),
         Stop(tr("Menus"), tr("Put an app in a channel"), tr("Your turn. Press the + on Music and pick an app that "
              "plays music, like Spotify or your browser. It's now in Music: pick Stream, Both or Me, and move the "
              "Me slider to set how loud you hear it."),
-             _first_strip, inside="audio_split", done=_grew(_split_apps, "split apps")),
+             _first_strip, inside="sound/split", done=_grew(_split_apps, "split apps")),
         Stop(tr("Menus"), tr("Help"), tr("{where} Help has shortcuts, help on Discord, reporting a problem, and this tour "
              "again.", where=_menus_at())
              # (A3) Help > Search Help
@@ -1111,7 +1113,7 @@ class Tour(QObject):
             settings.reject()
             self._settings = None
 
-    # Tools window stops (Chat Bot, Rewards, Audio Split) ------------------------------------------------
+    # Tools window stops (Chat Bot, Rewards, Sound) ------------------------------------------------
 
     def tool_window(self, kind: str | None = None):
         """The Tools window open for this stop (or of `kind`), if it's up."""
@@ -1139,7 +1141,13 @@ class Tour(QObject):
         return found
 
     def _turn_to(self, tool, page: str) -> None:
-        """Chat Bot on the stop's tab (Commands, Timed Actions)."""
+        """Chat Bot on the stop's tab (Commands, Timed Actions), Sound on its page."""
+        from sprigcast.app.rail_window import RailWindow
+
+        if isinstance(tool, RailWindow):
+            if page:
+                tool.open_page(page)
+            return
         if not page or not hasattr(tool, "show_page"):
             return
         from sprigcast.app.chat_bot_window import PAGES
@@ -1162,7 +1170,7 @@ class Tour(QObject):
             self._show(Stop(stop.area, stop.title, stop.text, pip=stop.pip, done=stop.done))
             return
         # modal: opened a tick later, and the stop shown once it's up
-        QTimer.singleShot(0, self.window, (lambda: opener(page)) if kind == "chat_bot" and page else opener)
+        QTimer.singleShot(0, self.window, (lambda: opener(page)) if page else opener)
         QTimer.singleShot(150, self, lambda: self._when_tool_up(stop, 20))
 
     def _when_tool_up(self, stop: Stop, tries: int) -> None:

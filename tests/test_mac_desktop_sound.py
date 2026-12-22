@@ -250,7 +250,7 @@ def _helper_running(seen) -> bool:
 
 
 def test_apps_split_into_channels_are_left_out_of_desktop_sound_too(monkeypatch):
-    """Audio Split: Spotify put in Music plays there only, not in desktop sound as well (user 2026-12-14)."""
+    """App Split: Spotify put in Music plays there only, not in desktop sound as well (user 2026-12-14)."""
     from types import SimpleNamespace
 
     from sprigcast.core import processes

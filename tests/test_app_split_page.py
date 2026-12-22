@@ -1,6 +1,6 @@
-"""Tools → Audio Split (0.6): one strip per channel, every change applied at once (Bramble, on audio/split.py).
+"""Tools → Sound → App Split (0.6): one strip per channel, every change applied at once (Bramble, on audio/split.py).
 
-User 2026-12-15: Audio Split is for the apps on the computer only: Music, SFX, TTS and Voice, each empty until you
+User 2026-12-15: App Split is for the apps on the computer only: Music, SFX, TTS and Voice, each empty until you
 put something in it, and one switch for all of it. Mics, desktop sound, web pages and captures stay in Sound."""
 
 from __future__ import annotations
@@ -27,10 +27,10 @@ def _garden() -> SceneCollection:
 
 def _window(col, **kw):
     QApplication.instance() or QApplication([])
-    from sprigcast.app.audio_split_window import AudioSplitWindow
+    from sprigcast.app.app_split_page import AppSplitPage
 
     calls = []
-    window = AudioSplitWindow(col, None, changed=lambda: calls.append(1), **kw)
+    window = AppSplitPage(col, None, changed=lambda: calls.append(1), **kw)
     return window, calls
 
 
@@ -60,7 +60,7 @@ def test_one_switch_turns_audio_split_off_and_greys_the_strips():
         assert window.master.isChecked() and window.note.isHidden()
         window.master.setChecked(False)
         assert col.source("m").settings["muted"] is True and col.source("v").settings["muted"] is True
-        assert not col.source("mic").settings.get("muted")  # not Audio Split's
+        assert not col.source("mic").settings.get("muted")  # not App Split's
         assert all(not s.isEnabled() for s in window.strips.values()) and not window.note.isHidden() and calls
         window.master.setChecked(True)
         assert not col.source("m").settings.get("muted") and all(s.isEnabled() for s in window.strips.values())
@@ -200,7 +200,7 @@ def test_a_device_added_to_a_channel_has_an_x_that_takes_it_away():
 
 
 def test_web_pages_stay_out_of_audio_split():
-    """(user 2026-12-15) web pages bring their own sound: Sound handles them, not Audio Split."""
+    """(user 2026-12-15) web pages bring their own sound: Sound handles them, not App Split."""
     col = _garden()
     col.sources += [SourceConfig(id="guest", kind="browser", name="Guest",
                                  settings={"url": "x", "guest": "abc", "audio_to_mixer": True, "group": "Voice"})]

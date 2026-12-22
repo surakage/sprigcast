@@ -2,7 +2,7 @@
 
 The mixer runs on its own thread and the window can't be reached from there: a heads-up goes in a small queue the
 window empties each time sources report (app/main_window.py shows it as a note), and the mixer marks the last time
-each sound was heard so a sound's thread (Audio Split's desktop sound, sources/audio.py) can ask without the
+each sound was heard so a sound's thread (App Split's desktop sound, sources/audio.py) can ask without the
 mixer.
 """
 

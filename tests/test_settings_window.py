@@ -41,7 +41,7 @@ def _collection():
 def _window(col, **kw):
     from sprigcast.app.settings_window import SettingsWindow
 
-    args = dict(default_recordings_folder="C:/Videos/SprigCast", encoder="NVENC", audio_devices={"audio_input": ["USB Mic"]})
+    args = dict(default_recordings_folder="C:/Videos/SprigCast", encoder="NVENC")
     args.update(kw)
     return SettingsWindow(col, **args)
 
@@ -58,8 +58,6 @@ def test_tabs_and_apply_writes_everything(app):
 
     w.recording_page.canvas_boxes["vertical"].setChecked(False)
     w.recording_page.container.setCurrentIndex(w.recording_page.container.findData("mp4"))
-    combo = w.audio_page.device_combos["mic-1"]
-    combo.setCurrentIndex(combo.findData("USB Mic"))
     w.confirm_stream.setChecked(False)
     w.theme.setCurrentIndex(w.theme.findData("system"))
     enabled, width, height, fps = w.video_fields["horizontal"]
@@ -69,7 +67,6 @@ def test_tabs_and_apply_writes_everything(app):
     assert w.apply() and fired
 
     assert col.recording.canvases == ["horizontal"] and col.recording.container == "mp4"
-    assert col.sources[0].settings["device"] == "USB Mic" and col.sources[0].name == "Mic (USB Mic)"
     assert not confirm_enabled(CONFIRM_STREAM)
     assert QSettings().value("general/theme") == "system"
     assert (col.canvases[0].width, col.canvases[0].fps) == (1920, 60)  # canvas waits for a restart
@@ -328,7 +325,7 @@ def test_clip_length_shapes_and_ready_on_open(app):
 def test_settings_look_titles_pills_and_pages(app):
     from sprigcast.app.settings_window import ABOUT, TABS
 
-    assert TABS == ["My Setup", "General", "Look", "Stream", "Sound", "Video", "Recording", "Hotkeys", "Connections",
+    assert TABS == ["My Setup", "General", "Look", "Stream", "Video", "Recording", "Hotkeys", "Connections",
                     "Updates"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
@@ -352,7 +349,6 @@ def test_settings_look_titles_pills_and_pages(app):
     from sprigcast.core.lang import tt
 
     assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera", tt("This PC")]
-    assert tabs(w.audio_page.tabs) == ["Devices", "Sounds", "Tracks"]
     assert not w.findChildren(type(w.tabs), "settingsColour")
     w.close()
 
@@ -372,7 +368,7 @@ def test_search_jumps_to_the_page_and_turns_expert_on(app):
     assert w.current_tab() == "Video"
     from sprigcast.app.settings_window import SEARCH, TABS
 
-    assert all(where.partition("/")[0] in TABS for _l, where, _x in SEARCH)
+    assert all(where.partition("/")[0] in [*TABS, "Sound"] for _l, where, _x in SEARCH)  # (Sound: its own window)
 
 
 def test_this_pc_card_priority_sleep_and_preview(app):
@@ -593,18 +589,14 @@ def test_only_the_shown_page_is_made_before_the_window_opens(app, monkeypatch):
     real = settings_window.SettingsWindow.ensure
     monkeypatch.setattr(settings_window.SettingsWindow, "ensure",
                         lambda self, name: (name not in self._built and made.append((self, name)), real(self, name))[1])
-    w = _window(_collection(), tab="Audio/Sounds")  # (the page's name before 0.7)
+    w = _window(_collection(), tab="Appearance")  # (the page's name before 0.7)
     made[:] = [name for who, name in made if who is w]
-    assert made == ["Sound"] and w.current_tab() == "Sound"
-    ducked = []
-    w.on_ducking = ducked.append  # set after the page was made: still reaches it
-    w.audio_page._more_ducking()
-    assert ducked == [w.audio_page]
+    assert made == ["Look"] and w.current_tab() == "Look"
     for _ in range(len(TABS) * 3):  # the others wait for their tab: making them all held SprigCast up while live
         app.processEvents()
     made[:] = [entry if isinstance(entry, str) else entry[1] for entry in made
                if isinstance(entry, str) or entry[0] is w]
-    assert made == ["Sound"] and w._built == {"Sound"}
+    assert made == ["Look"] and w._built == {"Look"}
     w.tabs.setCurrentRow(TABS.index("Connections"))
     assert w.stack.currentIndex() == TABS.index("Connections")
     w.open_tab("Connections/Remote Control")
@@ -614,7 +606,6 @@ def test_only_the_shown_page_is_made_before_the_window_opens(app, monkeypatch):
 
 
 def test_apply_and_attributes_make_pages_not_made_yet(app):
-    from sprigcast.app.settings_window import TABS
 
     w = _window(_collection())
     assert w._built == {"General"}
@@ -623,20 +614,17 @@ def test_apply_and_attributes_make_pages_not_made_yet(app):
     assert w.confirm_stream is not None and w._built == {"General", "Stream"}  # General's own: nothing more made
 
 
-def test_the_audio_page_waits_for_its_device_scan_on_a_worker(app):
-    import threading
-    from concurrent.futures import Future
-
-    from sprigcast.app.settings_window import TABS
-
-    scan: Future = Future()
-    w = _window(_collection(), audio_devices=scan)
-    for _ in range(len(TABS) * 3):
-        app.processEvents()
-    assert w._built == {"General"}  # nothing else is made meanwhile
-    threading.Timer(0.05, lambda: scan.set_result({"audio_input": ["USB Mic"], "audio_output": []})).start()
-    w.tabs.setCurrentRow(TABS.index("Sound"))  # clicked before the scan is done: waits, the window drawing
-    assert "Sound" in w._built and w.current_tab() == "Sound"
+def test_sound_opens_its_own_window_from_settings(app):
+    """0.7: Sound is Tools → Sound. My Setup's leaf, search and the old names open it over Settings."""
+    w = _window(_collection())
+    asked = []
+    w.on_sound = lambda settings, page: asked.append((settings is w, page))
+    before = w.current_tab()
+    for where in ("Sound/Devices", "Audio/Sounds", "Audio", "Sound/Ducking"):
+        w.open_tab(where)
+    w.find("App Split")
+    assert asked == [(True, "devices"), (True, "sounds"), (True, "devices"), (True, "ducking"), (True, "split")]
+    assert w.current_tab() == before
 
 
 def test_general_ends_with_clear_all_my_data(app):

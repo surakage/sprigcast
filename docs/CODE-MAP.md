@@ -60,8 +60,10 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/accounts_page.py`](../src/sprigcast/app/accounts_page.py) [85] | Accounts: who is signed in to Twitch, YouTube and Kick, and signing out. |
 | [`app/activity_panel.py`](../src/sprigcast/app/activity_panel.py) [272] | Activity: the built-in tab beside Chat (Version 1). Follows, subs, gift subs, raids, cheers, Super Chats and memberships from the chats you read, newest first, each on a small card: the platform's logo, what it was, who and how much, and how long ago. Filter … |
 | [`app/android_screen_dialog.py`](../src/sprigcast/app/android_screen_dialog.py) [263] | The Phone Screen leaf's pop-up: which phone, how big, and how to switch on USB debugging. |
-| [`app/audio_page.py`](../src/sprigcast/app/audio_page.py) [1673] | Settings → Audio, in tabs: Devices, Sounds (which go on each track) and Tracks. |
-| [`app/audio_split_window.py`](../src/sprigcast/app/audio_split_window.py) [475] | Tools → Audio Split (0.6, user 2026-12-06): your sound split into channels the way Wave Link does it, with no virtual driver. |
+| [`app/audio_page.py`](../src/sprigcast/app/audio_page.py) [1673] | The pages of Tools → Sound that set your sounds up: Devices, All Sounds, Ducking and Tracks. |
+| [`app/app_split_page.py`](../src/sprigcast/app/app_split_page.py) [677] | Tools → Sound → App Split: your sound split into channels the way Wave Link does it, with no virtual driver. |
+| [`app/rail_window.py`](../src/sprigcast/app/rail_window.py) [244] | One window with its pages in a rail on the left (0.7): Sound, and the windows after it. Pages are made when first picked. |
+| [`app/sound_window.py`](../src/sprigcast/app/sound_window.py) [219] | Tools → Sound (0.7): devices, App Split, loudness, all sounds, ducking and tracks in one window that saves by itself. |
 | [`app/autostart.py`](../src/sprigcast/app/autostart.py) [159] | Start SprigCast when Windows starts, and start it minimised. |
 | [`app/badged.py`](../src/sprigcast/app/badged.py) [47] | A section card with a small badge at the right of its title: "Expert" on Video's Sent out at, the server's state on Connections' Remote control. |
 | [`app/between_blooms.py`](../src/sprigcast/app/between_blooms.py) [535] | Between Blooms (Version 1 mockups 20 and 21): transitions for particular switches, like a stinger into BRB. |
@@ -322,7 +324,7 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 
 | File | What it does |
 | --- | --- |
-| [`audio/__init__.py`](../src/sprigcast/audio/__init__.py) [5] | Sound: mixing every sound source into one track, its levels, monitoring on headphones, and Audio Split. |
+| [`audio/__init__.py`](../src/sprigcast/audio/__init__.py) [5] | Sound: mixing every sound source into one track, its levels, monitoring on headphones, and App Split. |
 | [`audio/default_device.py`](../src/sprigcast/audio/default_device.py) [111] | Which speakers and microphone Windows uses as the default right now. |
 | [`audio/listen.py`](../src/sprigcast/audio/listen.py) [73] | Let a plugin hear a sound SprigCast is already mixing, without opening the device again. |
 | [`audio/mixer.py`](../src/sprigcast/audio/mixer.py) [493] | Mixes every audio source into one 48 kHz stereo track and measures levels. |
@@ -330,7 +332,7 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 | [`audio/native_mixer.py`](../src/sprigcast/audio/native_mixer.py) [1172] | The engine's sound mixer driven like audio/mixer.py's Mixer (docs/native-engine.md "Sound"). |
 | [`audio/peek.py`](../src/sprigcast/audio/peek.py) [55] | Let the Filters window hear a sound as it comes in, before its filters, while the window is open. |
 | [`audio/preview.py`](../src/sprigcast/audio/preview.py) [173] | The Filters window's sound preview: a sound as it comes in, run through a draft of its filters. |
-| [`audio/split.py`](../src/sprigcast/audio/split.py) [289] | Audio Split (Tools > Audio Split, 0.6): sound split into channels the way Elgato Wave Link does it, with no virtual driver. |
+| [`audio/split.py`](../src/sprigcast/audio/split.py) [289] | App Split (Tools > App Split, 0.6): sound split into channels the way Elgato Wave Link does it, with no virtual driver. |
 
 ## output/ — recordings, streams, clips, virtual camera, sign-ins
 

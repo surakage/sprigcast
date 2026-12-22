@@ -1,7 +1,10 @@
-"""Tools > Loudness Meter (P3, creator list 2026-12-09): how loud the stream sounds in LUFS, against a target
+"""Tools > Sound > Loudness (P3, creator list 2026-12-09): how loud the stream sounds in LUFS, against a target
 ("Podcast -16" or "YouTube -14"), with a plain note on what to turn up or down.
 
-Light: the meter listens to the mixer's stream track only while this window is open (LoudnessMeter.attach on show,
+LoudnessPanel is the meter; the Sound window has it as a page, and Keep Open puts it in a small window of its own that
+stays beside the app while you talk.
+
+Light: the meter listens to the mixer's stream track only while it's showing (LoudnessMeter.attach on show,
 detach on hide), and the numbers are read once a second. Nothing runs while it's closed.
 """
 
@@ -21,7 +24,7 @@ from sprigcast.core.lang import tr, tt
 TARGET_KEY = "audio/loudness_target"
 READ_MS = 1000
 LOW, HIGH = -36.0, -6.0  # the bar's range in LUFS
-LEVEL_COLOURS = {"good": "#4fd08a", "warning": "#f0b44a", "idle": None}
+LEVEL_COLOURS = {"good": theme.ACCENT, "warning": theme.WARN, "idle": None}  # (each theme's own green and amber)
 
 
 def target() -> str:
@@ -77,25 +80,28 @@ class LoudnessBar(QWidget):
         p.end()
 
 
-class LoudnessWindow(CardDialog):
+class LoudnessPanel(QWidget):
     """The big short-term number, momentary and since-reset beside it, the bar, the target pick and the note."""
 
     def __init__(self, mixer, parent: QWidget | None = None, meter: LoudnessMeter | None = None):
-        super().__init__(tt("Loudness Meter"), parent, width=440)
-        self.add_close()
+        super().__init__(parent)
         self.mixer = mixer
         self.meter = meter or LoudnessMeter()
         from sprigcast.app.segmented import Segmented
 
-        self.body.addWidget(field_label("Target"))
+        box = self.body = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(14)
         self.target = Segmented([(key, tr(f"{TARGET_NAMES[key]} {TARGETS[key]:g}")) for key in ("podcast", "youtube")],
                                 target())
         self._key = target()
         self.target.picked.connect(self._target_picked)
         row = QHBoxLayout()
+        row.setSpacing(12)
+        row.addWidget(field_label("Target"))
         row.addWidget(self.target)
         row.addStretch(1)
-        self.body.addLayout(row)
+        box.addLayout(row)
 
         numbers = QHBoxLayout()
         numbers.setSpacing(18)
@@ -115,24 +121,22 @@ class LoudnessWindow(CardDialog):
         side.addWidget(self.momentary_label)
         side.addWidget(self.whole_label)
         numbers.addLayout(side)
-        self.body.addLayout(numbers)
+        box.addLayout(numbers)
         self.bar = LoudnessBar()
-        self.body.addWidget(self.bar)
+        box.addWidget(self.bar)
         self.note = pop_look.text("")
-        self.body.addWidget(self.note)
-        buttons = QHBoxLayout()
+        box.addWidget(self.note)
+        self.buttons = QHBoxLayout()
+        self.buttons.setSpacing(10)
         self.reset_button = QPushButton(tt("Start Over"))
         self.reset_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.RESET_COLORS)
         self.reset_button.setToolTip(tr("Clear the reading since the meter opened, and measure from now"))
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_button.setAutoDefault(False)
         self.reset_button.clicked.connect(self._reset)
-        buttons.addWidget(self.reset_button)
-        buttons.addStretch(1)
-        done = pop_look.button("Done", pop_look.GO_PILL)
-        done.clicked.connect(self.accept)
-        buttons.addWidget(done)
-        self.body.addLayout(buttons)
+        self.buttons.addWidget(self.reset_button)
+        self.buttons.addStretch(1)
+        box.addLayout(self.buttons)
         self._timer = QTimer(self, interval=READ_MS)
         self._timer.timeout.connect(self.read)
         self.read()
@@ -171,8 +175,21 @@ class LoudnessWindow(CardDialog):
         super().hideEvent(event)
 
 
-def open_loudness(window) -> LoudnessWindow:
-    """Tools > Loudness Meter: one window, left open beside the app while you talk (not modal)."""
+class LoudnessWindow(CardDialog):
+    """The meter in a small window of its own, left open beside the app while you talk (not modal)."""
+
+    def __init__(self, mixer, parent: QWidget | None = None, meter: LoudnessMeter | None = None):
+        super().__init__(tt("Loudness"), parent, width=440)
+        self.add_close()
+        self.panel = LoudnessPanel(mixer, meter=meter)
+        done = pop_look.button("Done", pop_look.GO_PILL)
+        done.clicked.connect(self.accept)
+        self.panel.buttons.addWidget(done)
+        self.body.addWidget(self.panel)
+
+
+def keep_open(window) -> LoudnessWindow:
+    """Sound > Loudness > Keep Open: one little window, over the app."""
     card = getattr(window, "_loudness_window", None)
     if card is None:
         engine = getattr(window, "engine", None)
