@@ -2463,7 +2463,7 @@ def _raffle_gate(command: dict, message, args: list[str], boss: bool) -> str | N
         answer = f"No raffle is open. Start one with !{command['name']} open."
     else:
         return None
-    say(answer, (message.platform,))
+    say(answer, (reply_place(message),))
     return answer
 
 
