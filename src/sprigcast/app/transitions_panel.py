@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QPushButton,
     QScrollArea,
     QSizeGrip,
@@ -80,6 +79,8 @@ FIELD_STYLE = (
     f"QSpinBox:focus {{ border-color: {theme.ACCENT}; }}"
     "QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: margin; width: 0px; height: 0px; border: none; }"
 )
+HINT_STYLE = f"color: {theme.LABEL}; font-weight: 700; font-size: 12px; background: transparent;"
+HINT_W = 296  # the pop-up's room for the picked kind's line
 CHOICE_WIDTH = 64  # a choice pill needs about this much room ("Stinger" plus padding)
 NARROW = 280  # below this width labels go above their settings
 
@@ -185,7 +186,7 @@ def chevron_pill(button: QPushButton) -> None:
     button.words = words
 
 
-def ms_box_width(box: QWidget, widest: str = "9999 ms") -> int:
+def ms_box_width(box: QWidget, widest: str = "9999") -> int:
     """A Version 1 number box just wide enough for its longest value in bold, with a 14 px gap each side."""
     bold = QFont(box.font())
     bold.setWeight(QFont.Weight.DemiBold)
@@ -847,6 +848,12 @@ class TransitionsPanel(QWidget):
         choices.setVisible(not compact and not bare)
         self.choices = choices
         root.addWidget(choices)
+        self.kind_hint: QLabel | None = None
+        if pop and not bare:  # what the picked kind does, in its own tooltip's words
+            self.kind_hint = QLabel("")
+            self.kind_hint.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            self.kind_hint.setStyleSheet(HINT_STYLE)
+            root.addWidget(self.kind_hint)
         self._reflow(3)
         self.kind_pick: QPushButton | None = None
         if compact:
@@ -891,15 +898,16 @@ class TransitionsPanel(QWidget):
         self.length.setSuffix(" ms")
         self.length.valueChanged.connect(self._edit)
         self.length_row: QWidget = self.length  # what the form holds for it (shown and hidden with its kind)
-        if pop:  # (V1 mockup) a short box at the right end of its row, its number at the right
-            self.length.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.length.setFixedWidth(self.length.fontMetrics().horizontalAdvance("5000 ms") + 56)
+        if pop:  # just the number in its box, "ms" beside it, every row starting on one line
             self.length.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+            self.length.setSuffix("")
             self.length_row = QWidget()
-            at_right = QHBoxLayout(self.length_row)
-            at_right.setContentsMargins(0, 0, 0, 0)
-            at_right.addStretch(1)
-            at_right.addWidget(self.length)
+            line = QHBoxLayout(self.length_row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(10)
+            line.addWidget(self.length)
+            line.addWidget(self._hint("ms"))
+            line.addStretch(1)
         form.addRow((tt("Duration") if compact or pop else tr("Length")), self.length_row)
         if compact:
             self.length.setStyleSheet(FIELD_STYLE.replace("padding: 6px 14px", f"padding: 9px {ChevronSpin.ARROWS}px 9px 14px")
@@ -911,11 +919,11 @@ class TransitionsPanel(QWidget):
             self.length.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
             self.length.setMinimumWidth(self.length.fontMetrics().horizontalAdvance("5000 ms")
                                         + ChevronSpin.ARROWS + 14 + 6)
-        if pop:  # (user 2026-12-02) the number at the right with a gap before the edge, the box sized for "#### ms"
+        if pop:
             self.length.setStyleSheet(f"QSpinBox {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
                                       f" border-radius: 16px; padding: 7px 14px; color: {theme.TEXT_BRIGHT};"
                                       " font-weight: 600; }")
-            self.length.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.length.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.length.setFixedWidth(ms_box_width(self.length))
 
         arrows = QWidget()
@@ -924,8 +932,7 @@ class TransitionsPanel(QWidget):
         row.setSpacing(4)
         self.directions = QButtonGroup(self)
         self.direction_buttons: dict[str, QPushButton] = {}
-        if pop:  # (V1 mockup 18) a dark strip of four chevrons at the right end, the picked one lit
-            row.addStretch(1)
+        if pop:  # (V1 mockup 18) a dark strip of four chevrons, the picked one lit
             strip = QFrame()
             strip.setObjectName("wayStrip")
             strip.setStyleSheet(
@@ -959,8 +966,7 @@ class TransitionsPanel(QWidget):
             else:
                 button.setStyleSheet(CHOICE_STYLE)
                 row.addWidget(button)
-        if not pop:
-            row.addStretch(1)
+        row.addStretch(1)
         self.way_row = arrows
         form.addRow(tt("Way"), arrows)
 
@@ -968,7 +974,16 @@ class TransitionsPanel(QWidget):
         self.easing = self._pick_pill(EASINGS, "How it speeds up and settles", self._set_easing)
         form.addRow(tt("Easing"), self.easing)
         self.unmatched = self._pick_pill(UNMATCHED, "What only one of the two blooms shows", self._set_unmatched)
-        form.addRow(tt("Others"), self.unmatched)
+        others: str | QWidget = tt("Others")
+        if pop:  # what it's about, small under its name
+            others = QWidget()
+            two = QVBoxLayout(others)
+            two.setContentsMargins(0, 0, 0, 0)
+            two.setSpacing(0)
+            self.others_label = QLabel(tt("Others"))
+            two.addWidget(self.others_label)
+            two.addWidget(self._hint(tt("Not in both")))
+        form.addRow(others, self.unmatched)
 
         self.softness = QSlider(Qt.Orientation.Horizontal)
         self.softness.setRange(0, 100)
@@ -979,7 +994,6 @@ class TransitionsPanel(QWidget):
         form.addRow(tt("Image"), self.wipe_image)
 
         self.clip = self._file_row(VIDEO_FILTER, tr("None yet") if pop else tr("Choose…"), self._set_clip)
-        self.clip.clearable = not pop  # (mockup: only the vertical clip has a ×, to use the same clip again)
         form.addRow(tt("Horizontal") if pop else tt("Clip"), self.clip)  # (V1 mockup: Horizontal and Vertical)
         self.tall_clip = self._file_row(VIDEO_FILTER, tr("Same clip"), self._set_tall_clip)
         self.tall_clip.setToolTip(tr("Its own clip for vertical canvases"))
@@ -998,16 +1012,20 @@ class TransitionsPanel(QWidget):
         self.cut_at.valueChanged.connect(self._edit)
         self.clip_length = QLabel("")
         self.clip_length.setStyleSheet(theme.MUTED_STYLE)
-        if pop:  # (mockup) a short box at the right, its number at the right, then "of 1.2 s"
-            self.cut_at.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if pop:  # just the number, then "ms", how long the clip is, and when to swap
+            self.cut_at.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.cut_at.setSuffix("")
             self.cut_at.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
             self.cut_at.setStyleSheet(f"QSpinBox {{ color: {theme.TEXT_BRIGHT}; font-weight: 600; padding: 7px 14px; }}")
             self.cut_at.setFixedWidth(ms_box_width(self.cut_at))
-            self.clip_length.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px;"
-                                           " background: transparent;")
-            cut_layout.addStretch(1)
+            self.clip_length.setStyleSheet(HINT_STYLE)
+            cut_layout.setSpacing(6)
             cut_layout.addWidget(self.cut_at)
+            cut_layout.addSpacing(4)
+            cut_layout.addWidget(self._hint("ms"))
             cut_layout.addWidget(self.clip_length)
+            cut_layout.addSpacing(6)
+            cut_layout.addWidget(self._hint(tt("While the clip covers the screen")), 1)
         else:
             cut_layout.addWidget(self.cut_at)
             cut_layout.addWidget(self.clip_length, 1)
@@ -1023,7 +1041,7 @@ class TransitionsPanel(QWidget):
         self.matte_only.setToolTip(tr("Swap through the matte without showing the picture half"))
         self.matte_only.toggled.connect(self._edit)
         self.matte_row: QWidget = self.matte
-        if pop:  # (mockup) the Matte pick and Hide picture side by side at the right
+        if pop:  # (mockup) the Matte pick and Hide picture side by side
             self.matte.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
             self.matte.setCursor(Qt.CursorShape.PointingHandCursor)
             chevron_pill(self.matte)  # the same chevron at the end as every other pick (user 2026-12-02)
@@ -1031,9 +1049,9 @@ class TransitionsPanel(QWidget):
             matte_layout = QHBoxLayout(self.matte_row)
             matte_layout.setContentsMargins(0, 0, 0, 0)
             matte_layout.setSpacing(10)
-            matte_layout.addStretch(1)
             matte_layout.addWidget(self.matte)
             matte_layout.addWidget(self.matte_only)
+            matte_layout.addStretch(1)
             form.addRow(tt("Matte"), self.matte_row)
         else:
             form.addRow(tt("Matte"), self.matte)
@@ -1047,7 +1065,7 @@ class TransitionsPanel(QWidget):
         self.volume.valueChanged.connect(self._edit)
         self.mute = LabeledSwitch(tt("Mute"))
         self.mute.toggled.connect(self._edit)
-        if pop:  # (mockup) a short slider at the right, its level in dB, then Mute
+        if pop:  # (mockup) a short slider, its level in dB, then Mute
             self.volume.setFixedWidth(150)
             self.volume_db = QLabel("")
             self.volume_db.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -1057,10 +1075,10 @@ class TransitionsPanel(QWidget):
             self.volume.valueChanged.connect(lambda v: self.volume_db.setText(f"{v:+d} dB".replace("-", "−")
                                                                              .replace("+", "") if v else "0 dB"))
             sound_layout.setSpacing(10)
-            sound_layout.addStretch(1)
             sound_layout.addWidget(self.volume)
             sound_layout.addWidget(self.volume_db)
             sound_layout.addWidget(self.mute)
+            sound_layout.addStretch(1)
         else:
             sound_layout.addWidget(self.volume, 1)
             sound_layout.addWidget(self.mute)
@@ -1120,17 +1138,27 @@ class TransitionsPanel(QWidget):
             root.addWidget(rules)
             self.rules_row = rules
             self.show_rule_count()
-        if pop:  # (V1 mockup) labels in the full ink and bold; each choice pill as wide as its words, at the right
+        if pop:  # (V1 mockup) labels in the full ink and bold, one column of them, every setting starting beside it
+            wide = 0
             for i in range(form.rowCount()):
                 item = form.itemAt(i, QFormLayout.ItemRole.LabelRole)
-                if item is not None and isinstance(item.widget(), QLabel):
-                    item.widget().setStyleSheet(f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
-                    field = form.itemAt(i, QFormLayout.ItemRole.FieldRole)
-                    if field is not None and field.widget() is not None:  # level with the middle of its field
-                        item.widget().setMinimumHeight(field.widget().sizeHint().height())
+                if item is None or item.widget() is None:
+                    continue
+                name = item.widget()
+                (name if isinstance(name, QLabel) else self.others_label).setStyleSheet(
+                    f"color: {theme.TEXT}; font-weight: 700; background: transparent;")
+                field = form.itemAt(i, QFormLayout.ItemRole.FieldRole)
+                if field is not None and field.widget() is not None:  # level with the middle of its field
+                    name.setMinimumHeight(field.widget().sizeHint().height())
+                name.ensurePolished()
+                wide = max(wide, name.sizeHint().width())
+            for i in range(form.rowCount()):
+                item = form.itemAt(i, QFormLayout.ItemRole.LabelRole)
+                if item is not None and item.widget() is not None:
+                    item.widget().setMinimumWidth(wide + 8)
             for pill in (self.easing, self.unmatched):
                 pill.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-                form.setAlignment(pill, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                form.setAlignment(pill, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             if self.rules_button is not None:
                 self.rules_count.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         root.addStretch(1)
@@ -1180,6 +1208,13 @@ class TransitionsPanel(QWidget):
             self.grid.addWidget(button, i // columns, i % columns)
         for c in range(4):
             self.grid.setColumnStretch(c, 1 if c < columns else 0)
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        """A few small quiet words beside or under a setting."""
+        hint = QLabel(text)
+        hint.setStyleSheet(HINT_STYLE)
+        return hint
 
     def _pick_pill(self, choices: list[tuple[str, str]], tip: str, chosen: Callable[[str], None]) -> QPushButton:
         """A pill with a little menu of choices (like Matte), the current one ticked."""
@@ -1251,7 +1286,7 @@ class TransitionsPanel(QWidget):
         clear = cross_button(tr("Clear"), 28)
         layout.addWidget(pick, 1)
         choose = None
-        if self.pop:  # (mockup) the file's name in a field, then Choose… (and × where a file can be let go)
+        if self.pop:  # (mockup) the file's name in a field, the × that lets it go, then Choose…
             layout.setSpacing(6)
             pick.setStyleSheet(
                 f"QPushButton {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px;"
@@ -1260,9 +1295,10 @@ class TransitionsPanel(QWidget):
             choose = QPushButton(tt("Choose…"))
             choose.setStyleSheet(theme.SMALL_PILL_STYLE + "QPushButton { font-weight: 700; }")
             choose.setCursor(Qt.CursorShape.PointingHandCursor)
-            layout.addWidget(choose)
             theme.make_cross(clear, 26)
         layout.addWidget(clear)
+        if choose is not None:  # the × right beside the name it clears
+            layout.addWidget(choose)
         row.pick, row.clear, row.empty = pick, clear, empty
 
         def browse() -> None:
@@ -1279,7 +1315,7 @@ class TransitionsPanel(QWidget):
     @staticmethod
     def _show_file(row: QWidget, path: str) -> None:
         row.pick.set_full(os.path.basename(path) if path else row.empty, path)
-        row.clear.setVisible(bool(path) and getattr(row, "clearable", True))
+        row.clear.setVisible(bool(path))
 
     # Loading and saving ----------------------------------------------------------------
 
@@ -1325,6 +1361,8 @@ class TransitionsPanel(QWidget):
         }
         if not self.pop:  # (the pop-up keeps it beside the Matte pick, as the mockup)
             rows[self.matte_only] = stinger and self.transition.stinger.matte != "none"
+        else:
+            self.matte_only.setEnabled(self.transition.stinger.matte != "none")  # only a matte clip has a picture half
         if self.compact:
             rows = {widget: False for widget in rows}
             rows[self.length_row] = kind in TIMED
@@ -1352,6 +1390,7 @@ class TransitionsPanel(QWidget):
         else:
             self.side_box.removeWidget(self.form_box)
             self.root_box.insertWidget(self._form_at, self.form_box)
+        self.form_box.layout().setVerticalSpacing(19 if side else 8)  # level with the choices beside it
         self.side.setVisible(side)
         if self.on_shape is not None:
             self.on_shape()
@@ -1402,7 +1441,7 @@ class TransitionsPanel(QWidget):
         rules = self.collection.transition_rules
         count = len(rules)
         if self.pop:  # (V1 mockup) "2 set"
-            self.rules_count.setText(tr("{count} set", count=count) if count else tr("None"))
+            self.rules_count.setText(tt("{count} set", count=count) if count else tr("None"))
             return
         if not self.compact:
             self.rules_count.setText((tr("{count} rule{value}", count=count, value='s' if count != 1 else '') if count else tr("None")))
@@ -1476,6 +1515,12 @@ class TransitionsPanel(QWidget):
         if self.kind_pick is not None:
             label = dict((k, name) for k, name, _tip in KINDS)[self.transition.kind]
             self.kind_pick.setText(tr(label))
+        if self.kind_hint is not None:
+            words = tt(dict((k, tip) for k, _name, tip in KINDS)[self.transition.kind])
+            # (wrapping only when it must: a wrapping label asks for a second line's room even with one)
+            self.kind_hint.ensurePolished()
+            self.kind_hint.setWordWrap(self.kind_hint.fontMetrics().horizontalAdvance(words) > HINT_W)
+            self.kind_hint.setText(words)
 
     def _pick(self, kind: str) -> None:
         self.transition.kind = kind
