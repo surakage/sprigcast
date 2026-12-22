@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../camera/camera_link.dart' show CameraLink;
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
 import '../golive/extra_emotes.dart' show withExtras;
@@ -231,7 +232,10 @@ class CompanionModel extends ChangeNotifier {
   /// The Camera (screen false) or Screen tab's leaf and sender, kept while this PC stays paired.
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
       _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
-        ..addListener(() => _sendPaused());
+        ..addListener(() {
+          _sendPaused();
+          _wantSecret(_codeOf(_slots[screen]?.link)); // linked (again) after phone.cameras said its switch is on
+        });
 
   /// Privacy Pause on a leaf this phone feeds (Root PR 1736: the leaf shows the Stand By card): phone.update
   /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
@@ -299,6 +303,16 @@ class CompanionModel extends ChangeNotifier {
       PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
     }
     link = next;
+    if (next == Link.unpaired) {
+      // the PC forgot this phone: its rooms' secrets are no use any more, so the Send From Anywhere button goes too
+      final known = {...away.keys};
+      away.clear();
+      _ownCodes().then((own) async {
+        for (final code in {...known, ...own}) {
+          await awayKeeper.forget(code).catchError((_) {});
+        }
+      });
+    }
     if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
     if (next != Link.connected) {
       _healthTimer?.cancel();
@@ -432,6 +446,7 @@ class CompanionModel extends ChangeNotifier {
   /// off forgets it.
   Future<void> readAway(Map<String, dynamic> cameras) async {
     if (!canAway) return;
+    final own = await _ownCodes();
     for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
       final code = '${c['code'] ?? ''}';
       final a = c['away'];
@@ -440,14 +455,45 @@ class CompanionModel extends ChangeNotifier {
       leafNames[code] = '${c['name'] ?? ''}';
       away[code] = (on: on, state: '${a['state'] ?? (on ? 'connecting' : 'off')}');
       final have = await awayKeeper.secret(code) != null;
-      if (on && !have && link == Link.connected) {
-        await setAway(code, true).catchError((_) {});
+      // only this phone's own leaf: every paired phone hears every leaf, and another phone's secret isn't ours to keep
+      if (on && !have && own.contains(code)) {
+        await _wantSecret(code);
       } else if (!on && have) {
         await awayKeeper.forget(code);
         PhoneLog.add('away: SprigCast turned Camera From Anywhere off for a leaf');
       }
     }
     notifyListeners();
+  }
+
+  static String _codeOf(CameraLink? link) => link?.url.pathSegments.lastOrNull ?? '';
+
+  /// The leaves this phone feeds: its Camera and Screen tabs' links, or the saved ones when a tab isn't open yet.
+  Future<Set<String>> _ownCodes() async {
+    final own = <String>{};
+    for (final screen in const [false, true]) {
+      final slot = _slots[screen];
+      try {
+        final saved = slot == null || slot.loading
+            ? await (slot?.keeper ?? CameraKeeper(screen ? 'screen' : 'camera')).load()
+            : slot.link;
+        own.add(_codeOf(saved));
+      } catch (_) {} // storage not answering: only the leaves already open count
+    }
+    return own..remove('');
+  }
+
+  /// Asks SprigCast for a leaf's secret when its switch is on and this phone has none (at home only).
+  final Set<String> _asking = {};
+  Future<void> _wantSecret(String code) async {
+    if (link != Link.connected || !canAway || away[code]?.on != true || !_asking.add(code)) return;
+    try {
+      if (await awayKeeper.secret(code) == null) await setAway(code, true);
+    } catch (_) {
+      // asked again with the next phone.cameras
+    } finally {
+      _asking.remove(code);
+    }
   }
 
   /// Turns Camera From Anywhere on or off for a leaf (home link only: the PC refuses it from anywhere else).

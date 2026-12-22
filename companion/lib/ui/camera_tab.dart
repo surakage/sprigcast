@@ -761,7 +761,10 @@ class _AwayRow extends StatelessWidget {
         ),
       );
     }
-    if (home || sending) return const SizedBox.shrink();
+    // not paired any more (or a pairing that never finished): nothing to send to
+    if (home || sending || model.link == Link.unpaired || model.link == Link.codeExpired) {
+      return const SizedBox.shrink();
+    }
     return FutureBuilder<AwayRoom?>(
       future: model.awayKeeper.room(code),
       builder: (context, snap) {

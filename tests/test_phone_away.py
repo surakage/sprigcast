@@ -214,11 +214,82 @@ def test_a_dropped_watch_tries_again_and_an_old_socket_is_ignored():
     away.close()
 
 
-def test_a_leaf_gone_turns_its_switch_off():
-    away, _ = _away()
+def test_a_leaf_not_in_this_garden_is_only_not_watched():
+    # another garden (or a leaf deleted and maybe undone): the room stays for the phone, the switch stays on
+    away, worker = _away()
     away.turn_on("abc123")
     away.sync(["other"])
-    assert away.state("abc123")["state"] == "off" and away._store == {}
+    assert "abc123" not in away.watches and "abc123" in away._store
+    assert not any(method == "DELETE" for method, *_ in worker.calls)
+    away.sync(["abc123"])  # back in its garden: watched again, same room
+    assert "abc123" in away.watches
+    away.turn_off("abc123")  # only the switch (or forgetting the phone) ends it
+    assert away._store == {}
+    away.close()
+
+
+def test_a_status_read_that_throws_still_lets_the_leaf_go_back(monkeypatch):
+    import http.client
+
+    away, _ = _away()
+    away.turn_on("abc123")
+    away._knocked("abc123", "Pixel")
+    monkeypatch.setattr(phone_away.guest, "state", lambda *a, **k: (_ for _ in ()).throw(http.client.BadStatusLine("x")))
+    away._read_calls()
+    assert _until(lambda: not away._reading)
+    away.close()
+
+
+def test_a_watch_cut_soon_after_hello_keeps_backing_off_and_a_silent_one_is_let_go():
+    away, _ = _away()
+    away.turn_on("abc123")
+    assert _until(lambda: _Socket.made)
+    watch = away.watches["abc123"]
+    def cut(sock):  # (the watch lets go of a socket's signals when it closes, so call it straight)
+        watch.socket = sock
+        watch._text(sock, '{"type":"hello"}')
+        sock.code = 1006
+        watch._closed(sock)
+        watch._retry.stop()
+
+    for _ in range(3):  # hello, then cut at once: the wait doubles instead of starting over at 2 s
+        cut(_Socket())
+    assert watch._wait > phone_away.FIRST_WAIT_S * 4
+    # a socket that stayed up a while starts it over
+    sock = _Socket()
+    watch.socket = sock
+    watch._text(sock, '{"type":"hello"}')
+    watch._up_at -= 3 * phone_away.PING_S
+    sock.code = 1006
+    watch._closed(sock)
+    watch._retry.stop()
+    assert watch._wait == phone_away.FIRST_WAIT_S * 2  # (doubled once by the retry just made)
+    # no answer for two pings: let go and tried again
+    sock = _Socket()
+    watch.socket = sock
+    watch._pong_at = time.monotonic() - 3 * phone_away.PING_S
+    watch._send_ping()
+    assert watch.socket is None and watch._retry.isActive() and "ping" not in sock.sent
+    away.close()
+
+
+def test_forgetting_the_phone_ends_camera_from_anywhere(monkeypatch):
+    away, worker = _away()
+    monkeypatch.setattr(phone_away, "_away", away)
+    away.turn_on("abc123")
+    phone_away.forget_phone("abc123")
+    assert away._store == {} and "abc123" not in away.watches
+    assert _until(lambda: any(method == "DELETE" for method, *_ in worker.calls))
+    away.close()
+
+
+def test_the_first_switch_on_tells_the_window(monkeypatch):
+    monkeypatch.setattr(phone_away, "_away", None)
+    told = []
+    monkeypatch.setattr(phone_away, "on_made", told.append)
+    made = phone_away.away()
+    assert told == [made] and phone_away.away() is made and len(told) == 1
+    made.close()
 
 
 def test_the_page_opens_the_call_only_while_it_is_on(monkeypatch):

@@ -715,6 +715,9 @@ class PhoneDialog(CardDialog):
 
     def _forget(self) -> None:
         server().forget(self.code)
+        from sprigcast.app import phone_away
+
+        phone_away.forget_phone(self.code)  # a forgotten phone can't send its camera from anywhere either
         self._look()
 
     def done(self, result: int) -> None:
