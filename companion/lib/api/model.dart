@@ -2,12 +2,14 @@
 // events instead of polling, and a single slow health check (every 5 s) only while live.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show ln10, log, pow;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../camera/camera_link.dart' show CameraLink, isHomeAddress;
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
@@ -61,6 +63,7 @@ class ChatLine {
     this.tier = '',
     this.money = '',
     this.reward = '',
+    this.who = '',
   });
 
   factory ChatLine.from(Map<String, dynamic> d) {
@@ -81,6 +84,7 @@ class ChatLine {
       badges: info.isNotEmpty
           ? [for (final b in info) ChatBadge('${b['id'] ?? ''}', '${b['title'] ?? b['id'] ?? ''}', '${b['url'] ?? ''}')]
           : [for (final n in names) ChatBadge(n, n)],
+      who: '${d['who'] ?? ''}',
     );
   }
 
@@ -104,6 +108,19 @@ class ChatLine {
   }
 
   final String platform, id, user, userId, text;
+
+  /// Whose line it is, from the PC: you, bot, listed (its Ignore List) or viewer; empty from an older PC and for a
+  /// phone's own chat.
+  final String who;
+
+  /// A viewer's own words: what Home's chat peek shows (user 2026-12-22), never yours, a bot's or an Ignore List one's.
+  bool get fromViewer {
+    if (isEvent || notice || text.trim().isEmpty) return false;
+    if (who.isNotEmpty) return who == 'viewer';
+    return !badges.any((b) => b.id == 'broadcaster' || b.id == 'owner') &&
+        !knownBots.contains(user.toLowerCase().replaceFirst('@', ''));
+  }
+
   final Color? color;
   final bool action, notice, first;
   final List<ChatPart> parts;
@@ -134,6 +151,7 @@ class ChatLine {
     tier: tier,
     money: money,
     reward: reward,
+    who: who,
   );
 
   static List<ChatPart> _cheerParts(Map<String, dynamic> d, List<ChatPart> parts) {
@@ -147,6 +165,31 @@ class ChatLine {
     return m == null ? null : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
   }
 }
+
+/// Well-known chat bots (the PC's ignored.py KNOWN_BOTS), for a PC that doesn't mark lines and for phone streams.
+const knownBots = {
+  'nightbot',
+  'streamelements',
+  'streamlabs',
+  'moobot',
+  'fossabot',
+  'sery_bot',
+  'wizebot',
+  'botrix',
+  'kickbot',
+  'soundalerts',
+  'kofistreambot',
+  'pokemoncommunitygame',
+  'commanderroot',
+  'streamer.bot',
+  'blerp',
+  'streamstickers',
+  'frostytoolsdotcom',
+  'own3d',
+  'lumiastream',
+  'tangiabot',
+  'creatisbot',
+};
 
 /// The chat line pinned on stream now (chat.pinned), and when it comes down by itself (null: until unpinned).
 class PinnedLine {
@@ -165,9 +208,19 @@ class Bloom {
 }
 
 class Sound {
-  Sound(this.id, this.name, this.muted);
+  Sound(this.id, this.name, this.muted, {this.kind = '', this.type = '', this.volumeDb = 0});
   final String id, name;
+
+  /// audio_input (a mic), audio_output (the PC's own sound), app_audio, media...; its Sound type (Voice, Music...).
+  final String kind, type;
   bool muted;
+  double volumeDb;
+
+  /// The slider's percent: 100 is the sound as it comes (0 dB), 50 half as strong (-6 dB).
+  int get percent => volumeDb <= -60 ? 0 : (100 * pow(10, volumeDb / 20)).round();
+  static double dbOf(num percent) => percent <= 0 ? -100 : (20 * log(percent / 100) / ln10).clamp(-60.0, 26.0);
+
+  bool get mic => kind == 'audio_input';
 }
 
 /// A video or sound file on the PC (media.list): what it's doing now (playing, paused, stopped, ended, unloaded).
@@ -588,7 +641,36 @@ class CompanionModel extends ChangeNotifier {
   Future<void> _loadInfo() async {
     final info = await client.ask('app.info');
     features = ((info['features'] as List?) ?? const []).map((f) => '$f').toSet();
+    pcVersion = '${info['version'] ?? ''}';
+    pcBuild = '${info['build'] ?? ''}';
+    shapes = ((info['shapes'] as List?) ?? const []).map((s) => '$s').toSet();
     notifyListeners();
+  }
+
+  /// The PC's SprigCast: its version ("0.7.0") and the name people see ("Beta 0.7"); the canvases that are on.
+  String pcVersion = '', pcBuild = '';
+  Set<String> shapes = {};
+
+  /// How long the PC takes to answer now, there and back; null when it doesn't. (Me > My PC asks while it's open.)
+  Future<Duration?> ping() async {
+    if (link != Link.connected) return null;
+    final from = Stopwatch()..start();
+    try {
+      await client.ask('record.status').timeout(const Duration(seconds: 3));
+      return from.elapsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The phone camera's own leaf code ('' when no camera leaf is set up yet).
+  Future<String> cameraCode() async {
+    final slot = _slots[false];
+    try {
+      return _codeOf(slot == null || slot.loading ? await (slot?.keeper ?? CameraKeeper('camera')).load() : slot.link);
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<void> _loadStream() async {
@@ -631,9 +713,41 @@ class CompanionModel extends ChangeNotifier {
     final s = await client.ask('sounds.list');
     sounds = ((s['sounds'] as List?) ?? const [])
         .whereType<Map>()
-        .map((m) => Sound('${m['id']}', '${m['name']}', m['muted'] == true))
+        .map(
+          (m) => Sound(
+            '${m['id']}',
+            '${m['name']}',
+            m['muted'] == true,
+            kind: '${m['kind'] ?? ''}',
+            type: '${m['type'] ?? ''}',
+            volumeDb: (m['volumeDb'] as num?)?.toDouble() ?? 0,
+          ),
+        )
         .toList();
     notifyListeners();
+  }
+
+  /// Each sound's level right now (peak 0 to 1), only while a sheet asks (watchLevels).
+  final levels = ValueNotifier<Map<String, double>>(const {});
+  int _levelWatchers = 0;
+
+  void watchLevels(bool on) {
+    _levelWatchers += on ? 1 : -1;
+    client.also('meters', _levelWatchers > 0);
+    if (_levelWatchers <= 0) levels.value = const {};
+  }
+
+  /// What viewers see now: a small picture of a canvas from the PC (screenshot.take, nothing saved there). Null when
+  /// it isn't drawing. Home asks every few seconds, only while it's on screen.
+  Future<Uint8List?> preview({String shape = 'horizontal', int width = 480}) async {
+    if (link != Link.connected) return null;
+    try {
+      final r = await client.ask('screenshot.take', {'shape': shape, 'width': width, 'save': false, 'data': true});
+      for (final s in ((r['shots'] as List?) ?? const []).whereType<Map>()) {
+        if (s['png'] is String) return base64Decode((s['png'] as String).split(',').last);
+      }
+    } catch (_) {}
+    return null;
   }
 
   Sound? sound(String id) => sounds.where((s) => s.id == id).firstOrNull;
@@ -836,6 +950,15 @@ class CompanionModel extends ChangeNotifier {
   }
 
   void _onEvent(ApiEvent e) {
+    if (e.name == 'meters') {
+      if (_levelWatchers <= 0) return;
+      levels.value = {
+        for (final l in ((e.data['levels'] as Map?) ?? const {}).entries)
+          if (l.value is Map && (l.value as Map)['peakDb'] is num)
+            '${l.key}': pow(10, ((l.value as Map)['peakDb'] as num) / 20).toDouble().clamp(0.0, 1.0),
+      };
+      return;
+    }
     switch (e.name) {
       case 'chat.received':
         chat.add(ChatLine.from(e.data));
@@ -869,6 +992,7 @@ class CompanionModel extends ChangeNotifier {
           return;
         }
         if (e.data.containsKey('muted')) known.muted = e.data['muted'] == true;
+        if (e.data['volumeDb'] case final num db) known.volumeDb = db.toDouble();
       case 'media.changed':
         final known = mediaFile('${e.data['id']}');
         if (known == null) {
@@ -906,7 +1030,7 @@ class CompanionModel extends ChangeNotifier {
         onAir[code] = on;
         // this phone's own leaf just went on air: one light buzz, like a camera's red tally light
         if (on && !was && _slots.values.any((s) => s.link?.url.pathSegments.lastOrNull == code)) {
-          HapticFeedback.mediumImpact();
+          Buzz.mediumImpact();
         }
         notifyListeners();
         return;

@@ -6,8 +6,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/net_check.dart';
+import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/pair_screen.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -15,7 +19,10 @@ import 'fit_test.dart' show loadFonts;
 
 void main() {
   final shots = Platform.environment['SHOTS'];
-  setUpAll(loadFonts);
+  setUpAll(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    return loadFonts();
+  });
   // no camera in tests: the scanner's channels answer nothing (the camera just never starts)
   setUp(() {
     final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -40,10 +47,30 @@ void main() {
     });
   }
 
-  for (final (dark, width) in [(true, 390.0), (false, 390.0), (true, 320.0)]) {
-    testWidgets('Type, Guest and Phone Only are buttons that work (${dark ? 'dark' : 'light'} $width)', (tester) async {
-      await tester.binding.setSurfaceSize(Size(width, 844));
+  for (final (dark, size, lang) in const [
+    (true, Size(412, 892), 'en'),
+    (false, Size(412, 892), 'en'),
+    (true, Size(320, 568), 'en'),
+    (false, Size(320, 568), 'es'),
+    (true, Size(320, 568), 'fr'),
+    (true, Size(800, 1280), 'en'),
+  ]) {
+    final name = '${dark ? 'dark' : 'light'}-${size.width.round()}-$lang';
+    testWidgets('setup asks one thing per screen, $name', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      appLang.value = lang;
+      GoSetup.testAndroid = true;
+      addTearDown(() {
+        appLang.value = 'en';
+        GoSetup.testAndroid = null;
+        tester.view.reset();
+      });
+      await goSetup.load();
+      goSetup.keys.clear();
+      goSetup.on.clear();
       Canopy.use(dark);
+      netCheck.show(network: 'wifi', mbps: 12);
       var guest = 0, live = 0;
       await tester.pumpWidget(
         RepaintBoundary(
@@ -56,34 +83,53 @@ void main() {
           ),
         ),
       );
-      // no camera in tests: let the scanner try (and show its own error) before it goes away, and load the logo
-      await tester.runAsync(() async {
-        await precacheImage(AssetImage(Canopy.logo), tester.element(find.byType(PairScreen)));
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      });
-      await tester.pump(const Duration(milliseconds: 300));
-      tester.takeException();
-      for (final k in ['typeInstead', 'joinAsGuest', 'goLiveOnPhone']) {
-        expect(
-          find.descendant(of: find.byKey(Key(k)), matching: find.byType(InkWell)),
-          findsOneWidget,
-          reason: k,
-        );
+      Future<void> look(String step) async {
+        await tester.runAsync(() async {
+          for (final e in find.byType(Image).evaluate()) {
+            await precacheImage((e.widget as Image).image, e);
+          }
+          // no camera in tests: let the scanner try and show its own words
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pump(const Duration(milliseconds: 300));
+        await shot(tester, shots, 'setup-$step-$name');
+        expect(tester.takeException(), isNull, reason: step);
       }
-      await shot(tester, shots, 'pair-buttons-scan-${dark ? 'dark' : 'light'}-${width.round()}');
-      await tester.tap(find.byKey(const Key('typeInstead')));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Scan The Code Instead'), findsOneWidget);
-      await tester.ensureVisible(find.byKey(const Key('goLiveOnPhone')));
+
+      await look('1how');
       await tester.tap(find.byKey(const Key('joinAsGuest')));
+      expect(guest, 1);
+
+      // the PC way: its code, scanned or typed
+      await tester.tap(find.byKey(const Key('withPc')));
+      await look('pc');
+      await tester.tap(find.byKey(const Key('typeInstead')));
+      await look('pctype');
+      expect(find.byType(TextField), findsNWidgets(2));
+      await tester.tap(find.byKey(const Key('setupBack')));
+      await tester.pump();
+
+      // the phone alone: places, what viewers see, ready
       await tester.tap(find.byKey(const Key('goLiveOnPhone')));
-      expect((guest, live), (1, 1));
-      for (final label in ["Join Someone's Stream As A Guest", 'Go Live From This Phone Only']) {
-        final text = find.text(label);
-        expect(tester.renderObject<RenderParagraph>(text).didExceedMaxLines, isFalse, reason: '$label fits at $width');
-      }
-      await shot(tester, shots, 'pair-buttons-type-${dark ? 'dark' : 'light'}-${width.round()}');
-      await tester.binding.setSurfaceSize(null);
+      await look('2places-none');
+      await tester.tap(find.byKey(const Key('setupNext')));
+      await tester.pump();
+      expect(find.text(t('Where Do You Stream?')), findsOneWidget, reason: 'needs a place first');
+      goSetup.keys.addAll({'twitch': 'k', 'kick': 'k'});
+      goSetup.on.add('twitch');
+      goSetup.setOn('kick', true);
+      await look('2places');
+      await tester.tap(find.byKey(const Key('setupNext')));
+      await look('3shows');
+      await tester.tap(find.byKey(const Key('show-screen')));
+      expect(goSetup.source, 'screen');
+      await tester.runAsync(() => tester.tap(find.byKey(const Key('setupNext'))));
+      netCheck.show(network: 'wifi', mbps: 12);
+      await look('4ready');
+      expect(live, 0);
+      await tester.tap(find.byKey(const Key('setupDone')));
+      expect(live, 1);
+      goSetup.setSource('camera');
     });
   }
 }

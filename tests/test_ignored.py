@@ -142,3 +142,24 @@ def test_chat_bot_leaderboard_leaves_ignored_out(monkeypatch):
                           "twitch:2": {"name": "Viewer", "points": 5, "earned": 5, "month": 5}}}
     monkeypatch.setattr(chat_bot, "_ledger", lambda: ledger)
     assert [row["name"] for row in chat_bot.leaders("month")] == ["Viewer"]
+
+
+def test_who_marks_each_line_for_the_phones_chat_peek():
+    # user 2026-12-22 ("does the chat ignore bot and your own accounts"): viewers only, whatever My Own Account says
+    def who(platform, user, badges=()):
+        m = ChatMessage(platform, user, "hi", badges=badges)
+        ignored.mark(m)
+        return ignored.who(m)
+
+    ignored.add("kickrelay", "kick")
+    assert who("twitch", "Suraruisuh") == "you"
+    assert who("youtube", "My Channel", ("owner",)) == "you"
+    assert who("twitch", "SlothBot") == "bot"
+    assert who("kick", "Nightbot") == "bot"
+    ignored.save({**ignored.load(), "known_bots": False})  # still a bot to the peek, though it counts for plugins
+    assert who("kick", "Nightbot") == "bot"
+    assert who("kick", "KickRelay") == "listed"
+    assert who("twitch", "CozyFern") == "viewer"
+    from sprigcast.chat import to_apps
+
+    assert to_apps.line(ChatMessage("twitch", "SlothBot", "hi"))["who"] == "bot"

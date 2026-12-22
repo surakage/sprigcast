@@ -1202,3 +1202,41 @@ def test_a_stream_nobody_reads_is_stopped_and_the_phone_tries_again_later(server
     ok = _stream_to(server, key, [b"\x47" * 188])
     assert b" 200 " in ok.split(b"\r\n")[0]
     engine.close()
+
+
+def test_a_call_from_anywhere_reads_sending_not_waiting(tmp_path, monkeypatch):
+    # user 2026-12-22 ("ease of use"): mid-call from anywhere the card said "Waiting for your phone"
+    import sys
+    import types
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import phone_camera, phone_server
+
+    QApplication.instance() or QApplication([])
+    srv = phone_server.PhoneServer(tmp_path)
+    monkeypatch.setattr(phone_camera, "_server", srv)
+    monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
+    srv.use(["code1"])
+    away = types.SimpleNamespace(in_use={}, state=lambda code: {"on": True, "room": "", "state": "watching"})
+    monkeypatch.setitem(sys.modules, "sprigcast.app.phone_away",
+                        types.SimpleNamespace(_away=away, away=lambda: away, state_words=lambda state: state))
+
+    class Grab:
+        def __call__(self, source_id, back, raw, limit):
+            back(None)
+
+        def stop(self):
+            pass
+
+    try:
+        dialog = phone_camera.PhoneDialog({"phone": "code1", "width": 1280, "height": 720}, None,
+                                          source_id="browser-1", grab=Grab())
+        dialog._look()
+        assert dialog.status.text() == "Waiting for your phone"
+        away.in_use["code1"] = 0
+        dialog._look()
+        assert dialog.status.text() == "Sending from anywhere"
+        dialog.accept()
+    finally:
+        srv.stop()

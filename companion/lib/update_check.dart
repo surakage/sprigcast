@@ -19,6 +19,7 @@ import 'package:in_app_update/in_app_update.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'feel.dart';
 import 'golive/phone_live.dart' show phoneLive;
 import 'log.dart';
 import 'ui/theme.dart';
@@ -71,7 +72,7 @@ Future<void> checkForUpdate(
   UpdateDays days = const UpdateDays(),
   DateTime Function() now = DateTime.now,
 }) async {
-  if (_checked) return;
+  if (_checked || !feel.tellUpdates) return;
   _checked = true;
   final look = _lookFor(platform, storeName, sources);
   if (look == null) {
@@ -172,7 +173,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   String? problem;
 
   Future<void> _go() async {
-    HapticFeedback.lightImpact();
+    Buzz.lightImpact();
     setState(() {
       going = true;
       problem = null;

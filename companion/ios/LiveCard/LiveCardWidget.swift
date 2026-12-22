@@ -114,13 +114,18 @@ private struct CardWords: View {
 private struct CardButtons: View {
   let state: LiveCardAttributes.ContentState
   var body: some View {
-    if #available(iOS 17.0, *) {
+    // no word, no button: the PC may have no mic, or no bloom to stand by with
+    if #available(iOS 17.0, *), !(state.muteWord + state.clipWord + state.standByWord).isEmpty {
       HStack(spacing: 8) {
-        Button(intent: LiveCardMuteIntent()) { Word(text: state.muteWord, on: state.muted) }
+        if !state.muteWord.isEmpty {
+          Button(intent: LiveCardMuteIntent()) { Word(text: state.muteWord, on: state.muted) }
+        }
         if !state.clipWord.isEmpty {
           Button(intent: LiveCardClipIntent()) { Word(text: state.clipWord, on: false) }
         }
-        Button(intent: LiveCardStandByIntent()) { Word(text: state.standByWord, on: state.standBy) }
+        if !state.standByWord.isEmpty {
+          Button(intent: LiveCardStandByIntent()) { Word(text: state.standByWord, on: state.standBy) }
+        }
       }
       .buttonStyle(.plain)
     }

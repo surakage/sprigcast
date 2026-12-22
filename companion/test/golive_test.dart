@@ -1,4 +1,4 @@
-// Go Live On Phone: the setup, keys, Ready Check, live screen, Hold to End and Stream Ended (Petal companion-ui-4).
+// Go Live On Phone: keys, the Go Live sheet, live screen, Hold to End and Stream Ended (Petal phone v2).
 // To also save pictures:  SHOTS=/some/folder flutter test test/golive_test.dart
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -11,16 +11,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/golive/go_sheet.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
-import 'package:sprigcast_companion/golive/read_aloud.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
-import 'package:sprigcast_companion/ui/action_disc.dart';
+import 'package:sprigcast_companion/ui/kit.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fake_sprigcast.dart';
 import 'fit_test.dart' show loadFonts;
+
+/// The Go Live sheet over a plain page, with this phone as the source.
+Future<void> openSheet(WidgetTester tester, PhoneLive live) async {
+  goSetup.mode = 'phone';
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: Canopy.theme(),
+      builder: fitTextToScreen,
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showKitSheet<void>(
+              context,
+              (_) => GoLiveSheet(live: live, status: const PhoneStatus(battery: 64, heatC: 33)),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+}
+
+/// Holds the green button until it goes.
+Future<void> hold(WidgetTester tester) async {
+  final finger = await tester.startGesture(tester.getCenter(find.byKey(const Key('goHold'))));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 900));
+  await finger.up();
+  await tester.pumpAndSettle();
+}
 
 void main() {
   final shots = Platform.environment['SHOTS'];
@@ -48,60 +81,6 @@ void main() {
     expect(none.quality.id, '360p30');
     expect(goQuality('nonsense').id, '720p30'); // new setups start at 720p 30
     expect(gbPerHour(3000, 1), closeTo(1.35, 0.01));
-  });
-
-  testWidgets('the network card suggests and uses the best settings', (tester) async {
-    tester.view.physicalSize = const Size(412, 915) * 3;
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
-    FlutterSecureStorage.setMockInitialValues({
-      'golive.key.twitch': 'live_1',
-      'golive.on.twitch': 'on',
-      'golive.quality': '1080p30',
-    });
-    final s = GoSetup();
-    await tester.runAsync(s.load);
-    final net = NetCheck(measure: () async => 12.0, kind: () async => 'mobile');
-    Canopy.use(true);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: Canopy.theme(),
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: RepaintBoundary(
-              key: const Key('netShot'),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: GoLiveSetup(setup: s, onNext: () {}, net: net),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    // the network test sits behind the violet Quality tile (user 2026-12-12 overhaul: one-page setup)
-    await tester.tap(find.byKey(const Key('goQuality')));
-    await tester.pumpAndSettle();
-    expect(find.text('Mobile Data'), findsOneWidget);
-    expect(find.text('12.0 Mbps up'), findsOneWidget);
-    expect(find.text('Best for 1 place: 720p 60 fps'), findsOneWidget);
-    expect(find.textContaining('GB an hour'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('netUseBest')));
-    await tester.pump();
-    expect(s.quality, '720p60');
-    expect(find.byKey(const Key('netUseBest')), findsNothing);
-    if (shots != null) {
-      await tester.runAsync(() async {
-        final png =
-            await (await tester
-                    .renderObject<RenderRepaintBoundary>(find.byKey(const Key('netShot')))
-                    .toImage(pixelRatio: 2))
-                .toByteData(format: ui.ImageByteFormat.png);
-        await File('$shots/golnet-mobile-dark-412.png').writeAsBytes(png!.buffer.asUint8List());
-      });
-    }
-    expect(tester.takeException(), isNull);
   });
 
   test('upload needed counts each place', () {
@@ -334,125 +313,6 @@ void main() {
         return s;
       }
 
-      testWidgets('setup and the key sheet, $name', (tester) async {
-        await size(tester);
-        final s = await tester.runAsync(setup);
-        netCheckForTest = NetCheck()..show(network: 'wifi', mbps: 12.4);
-        var next = 0;
-        await show(
-          tester,
-          Scaffold(
-            body: SafeArea(
-              child: Column(
-                children: [
-                  GoHeader('Go Live On Phone', model: pcModel()),
-                  Expanded(
-                    child: ListView(
-                      padding: w < 340
-                          ? const EdgeInsets.fromLTRB(10, 10, 10, 16)
-                          : const EdgeInsets.fromLTRB(16, 14, 16, 20),
-                      children: [
-                        ListenableBuilder(
-                          listenable: s!,
-                          builder: (context, _) => IconPick<String>(
-                            items: const [
-                              ('pc', Icons.desktop_windows_rounded, 'My PC'),
-                              ('phone', Icons.smartphone_rounded, 'This Phone'),
-                            ],
-                            value: s.mode,
-                            onPick: s.setMode,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        GoLiveSetup(setup: s, onNext: () => next++),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        expect(find.text('Both'), findsOneWidget);
-        expect(find.byKey(const Key('add-youtube')), findsOneWidget);
-        expect(find.byKey(const Key('add-kick')), findsOneWidget);
-        expect(find.text('720p · 30 fps · 3.0 Mbps'), findsOneWidget);
-        // Read Chat Aloud is a real switch on this first page (user 2026-12-12)
-        expect(find.byKey(const Key('readAloudSwitch')), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await shot(tester, 'golsetup');
-        final was = readAloud.on;
-        await tester.ensureVisible(find.byKey(const Key('readAloudSwitch')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('readAloudSwitch')));
-        await tester.pump();
-        expect(readAloud.on, !was);
-        await tester.pump(const Duration(milliseconds: 400));
-        await shot(tester, 'golsetup-readaloud');
-        await tester.tap(find.byKey(const Key('readAloudSwitch')));
-        await tester.pump();
-        expect(readAloud.on, was);
-
-        await tester.ensureVisible(find.byKey(const Key('source-both')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('source-both')));
-        await tester.pump();
-        expect(s.source, 'both');
-        await shot(tester, 'golboth');
-        await tester.tap(find.byKey(const Key('source-camera')));
-        await tester.pump(); // Camera adds the Stand By card in the Quality sheet
-
-        await tester.ensureVisible(find.byKey(const Key('goNext')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('goNext')));
-        expect(next, 1);
-
-        await tester.ensureVisible(find.byKey(const Key('add-youtube')));
-        await tester.pump();
-        await tester.tap(find.byKey(const Key('add-youtube')));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byKey(const Key('keyField')), 'abcd-efgh-ijkl-mnop');
-        await tester.pump();
-        expect(tester.takeException(), isNull);
-        await shot(tester, 'golkey');
-        await tester.tap(find.byKey(const Key('saveKey')));
-        await tester.pumpAndSettle();
-        expect(s.picked.map((p) => p.id), ['twitch', 'youtube']);
-        // the Quality sheet: the upload two places need
-        await tester.ensureVisible(find.byKey(const Key('goQuality')));
-        await tester.tap(find.byKey(const Key('goQuality')));
-        await tester.pumpAndSettle();
-        expect(find.text('3,000 kbps · Needs 8 Mbps Upload'), findsOneWidget);
-        // user 2026-12-15: lower picks for mobile, and the data an hour for every place's copy
-        expect(find.byKey(const Key('quality-480p30')), findsOneWidget);
-        expect(find.byKey(const Key('quality-360p30')), findsOneWidget);
-        expect(find.text('About 2.7 GB Data An Hour · 2 Places'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await shot(tester, 'golquality');
-        await tester.tap(find.byKey(const Key('quality-480p30')));
-        await tester.pump();
-        expect(s.quality, '480p30');
-        expect(find.text('1,500 kbps · Needs 4 Mbps Upload'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('quality-720p60')));
-        await tester.pump();
-        expect(find.byKey(const Key('camera60Note')), findsOneWidget); // honest: 60 only if the camera can
-        expect(tester.takeException(), isNull);
-        await shot(tester, 'golquality60');
-        await tester.tap(find.byKey(const Key('quality-720p30')));
-        await tester.pump();
-        // Long Stream: off at first, kept once picked
-        expect(s.longStream, isFalse);
-        await tester.ensureVisible(find.byKey(const Key('longStream')));
-        await tester.tap(find.byKey(const Key('longStream')));
-        await tester.pump();
-        expect(s.longStream, isTrue);
-        await tester.pump(const Duration(milliseconds: 400));
-        await shot(tester, 'gollongstream');
-        final kept = await tester.runAsync(() => const FlutterSecureStorage().read(key: 'golive.long'));
-        expect(kept, 'on');
-      });
-
       testWidgets('keys from my PC, $name', (tester) async {
         await size(tester);
         final s = await tester.runAsync(setup);
@@ -480,7 +340,7 @@ void main() {
                 padding: w < 340
                     ? const EdgeInsets.fromLTRB(10, 10, 10, 16)
                     : const EdgeInsets.fromLTRB(16, 14, 16, 20),
-                children: [GoLiveSetup(setup: s!, onNext: () {}, askPc: ask)],
+                children: [KeysFromPc(key: const Key('keysFromPc'), setup: s!, ask: ask)],
               ),
             ),
           ),
@@ -511,43 +371,6 @@ void main() {
         await tester.pump();
         expect(find.text('Not Sent'), findsOneWidget);
         await tester.pumpAndSettle(const Duration(seconds: 5));
-      });
-
-      testWidgets('no PC, no button, $name', (tester) async {
-        await size(tester);
-        final s = await tester.runAsync(setup);
-        await show(
-          tester,
-          Scaffold(
-            body: ListView(
-              children: [GoLiveSetup(setup: s!, onNext: () {})],
-            ),
-          ),
-        );
-        expect(find.byKey(const Key('keysFromPc')), findsNothing);
-        // a pasted Twitch key has no sign-in: the row says how to get Stream Details
-        expect(find.byKey(const Key('signInHint-twitch')), findsOneWidget);
-        s.keepSignIn('twitch', 'refresh-token');
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('signInHint-twitch')), findsNothing);
-      });
-
-      testWidgets('Ready Check, $name', (tester) async {
-        await size(tester);
-        final s = await tester.runAsync(setup);
-        final live = PhoneLive();
-        await show(tester, ReadyCheck(setup: s!, live: live, check: false, model: pcModel()));
-        tester
-            .state<ReadyCheckState>(find.byType(ReadyCheck))
-            .show(upload: 12.4, status: const PhoneStatus(battery: 64, heatC: 33));
-        await tester.pump();
-        expect(find.text('12.4 Mbps'), findsOneWidget);
-        expect(find.text('Twitch Key'), findsOneWidget);
-        expect(find.text('64% · Not Charging'), findsOneWidget);
-        expect(find.text('Go Live on Twitch'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await shot(tester, 'golcheck');
-        live.dispose();
       });
 
       for (final (what, source, weak, holding) in [
@@ -877,7 +700,9 @@ void main() {
         'golive.on.kick': 'on',
         'golive.source': 'screen',
       });
-      final s = GoSetup();
+      final s = goSetup;
+      s.keys.clear();
+      s.on.clear();
       await s.load();
       return s;
     });
@@ -889,14 +714,13 @@ void main() {
       return call.method == 'allow' ? {'camera': true, 'mic': true} : null;
     });
     final live = PhoneLive();
-    await show2(tester, ReadyCheck(setup: s!, live: live, check: false));
-    await tester.tap(find.byKey(const Key('goLive')));
-    await tester.pumpAndSettle();
+    await openSheet(tester, live);
+    await hold(tester);
     expect(find.text('Viewers See Your Whole Screen'), findsOneWidget);
     await tester.tap(find.byKey(const Key('screenWarningNo')));
     await tester.pumpAndSettle();
     expect(calls, ['allow']);
-    expect((live.live, s.screenWarned), (false, false));
+    expect((live.live, s!.screenWarned), (false, false));
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
     live.dispose();
   });
@@ -986,7 +810,7 @@ void main() {
   });
 
   testWidgets('every Go Live page that was pushed has a Back at the top (iPad has no system Back)', (tester) async {
-    final s = await tester.runAsync(() async {
+    await tester.runAsync(() async {
       FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
       final s = GoSetup();
       await s.load();
@@ -1001,7 +825,8 @@ void main() {
         home: const Scaffold(body: Text('home')),
       ),
     );
-    for (final page in <Widget>[ReadyCheck(setup: s!, live: live, check: false), const GoLivePage()]) {
+    {
+      const page = GoLivePage();
       nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('goBack')), findsOneWidget, reason: '${page.runtimeType}');
@@ -1019,9 +844,11 @@ void main() {
   });
 
   testWidgets('Go Live asks for the camera, then starts with the picked places', (tester) async {
-    final s = await tester.runAsync(() async {
+    await tester.runAsync(() async {
       FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
-      final s = GoSetup();
+      final s = goSetup;
+      s.keys.clear();
+      s.on.clear();
       await s.load();
       return s;
     });
@@ -1037,9 +864,8 @@ void main() {
       };
     });
     final live = PhoneLive();
-    await show2(tester, ReadyCheck(setup: s!, live: live, check: false));
-    await tester.tap(find.byKey(const Key('goLive')));
-    await tester.pumpAndSettle();
+    await openSheet(tester, live);
+    await hold(tester);
     expect(calls.map((c) => c.method), ['allow', 'start']);
     final start = calls[1].arguments as Map;
     expect(start['places'], [
@@ -1057,17 +883,17 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
   });
 
-  testWidgets('iPhone: Screen goes through the sheet, no Both; a closed sheet goes back to the Ready Check', (
-    tester,
-  ) async {
+  testWidgets('iPhone: Screen goes through the sheet, no Both; a closed sheet goes back to Go Live', (tester) async {
     GoSetup.testAndroid = false;
-    final s = await tester.runAsync(() async {
+    await tester.runAsync(() async {
       FlutterSecureStorage.setMockInitialValues({
         'golive.key.twitch': 'live_1',
         'golive.on.twitch': 'on',
         'golive.source': 'screen',
       });
-      final s = GoSetup();
+      final s = goSetup;
+      s.keys.clear();
+      s.on.clear();
       await s.load();
       return s;
     });
@@ -1088,11 +914,9 @@ void main() {
       return true;
     });
     final live = PhoneLive();
-    await show2(tester, ReadyCheck(setup: s!, live: live, check: false));
-    expect(find.text('Turn On in the Sheet'), findsOneWidget);
-    expect(find.text('Pop-ups'), findsNothing);
-    await tester.tap(find.byKey(const Key('goLive')));
-    await tester.pumpAndSettle();
+    await openSheet(tester, live);
+    expect(find.byKey(const Key('goPopups')), findsNothing);
+    await hold(tester);
     // the whole-screen warning first
     await tester.tap(find.byKey(const Key('screenWarningGo')));
     await tester.pumpAndSettle();
@@ -1100,13 +924,7 @@ void main() {
     expect(find.text('Your Screen Is Live'), findsOneWidget);
     live.onEvent({'type': 'ended', 'why': "Screen sharing didn't start.", 'cancelled': true});
     await tester.pumpAndSettle();
-    expect(find.text('Ready Check'), findsOneWidget);
-    // the header now always has the menu (no PC linked too), so the list may need a scroll on a short screen
-    await tester.scrollUntilVisible(
-      find.text("Screen sharing didn't start."),
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.byKey(const Key('goHold')), findsOneWidget); // back on the Go Live sheet, with the reason
     expect(find.text("Screen sharing didn't start."), findsOneWidget);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/phoneLive'), null);
     m.setMockMethodCallHandler(const MethodChannel('sprigcast/direct'), null);
@@ -1323,6 +1141,39 @@ void main() {
       });
     }
   }
+
+  testWidgets('a tap on Go Live does nothing: only a hold goes live', (tester) async {
+    goSetup.keys['twitch'] = 'k';
+    goSetup.on.add('twitch');
+    final live = PhoneLive();
+    await openSheet(tester, live);
+    await tester.tap(find.byKey(const Key('goHold')));
+    await tester.pumpAndSettle();
+    expect((live.live, live.starting), (false, false));
+    expect(find.byKey(const Key('goHold')), findsOneWidget);
+    live.dispose();
+  });
+
+  testWidgets('Slow Upload: the real reading, and a fix that fits it', (tester) async {
+    goSetup.keys.addAll({'twitch': 'k', 'youtube': 'k'});
+    goSetup.on
+      ..clear()
+      ..addAll({'twitch', 'youtube'});
+    goSetup.setQuality('1080p30');
+    netCheckForTest = NetCheck()..show(network: 'wifi', mbps: 5);
+    final live = PhoneLive();
+    await openSheet(tester, live);
+    expect(find.text('Slow Upload'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('goFix')));
+    await tester.pumpAndSettle();
+    expect(find.text('You have 5.0 Mbps'), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byKey(const Key('fixLighter')), matching: find.text('Use')));
+    await tester.pumpAndSettle();
+    expect(needsMbps(goQuality(goSetup.quality).kbps, 2), lessThanOrEqualTo(5));
+    expect(tester.takeException(), isNull);
+    goSetup.setQuality('720p30');
+    live.dispose();
+  });
 
   test('a warm phone says how many pictures a second it eased to', () {
     final live = PhoneLive()..live = true;

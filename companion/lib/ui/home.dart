@@ -1,5 +1,5 @@
-// The four tabs (user 2026-12-12 overhaul; phones get tabs, never one long page): Home, Chat, Deck, Share (Camera
-// and Screen in one tab, with a Camera / Screen pick at its top). The top bar shows the LIVE timer
+// The five tabs (Petal phone v2, user 2026-12-22): Home, Chat, Deck, Share (Camera and Screen in one tab) and Me (the
+// menu, as a page). The top of each tab shows the LIVE timer
 // (pink) or a REC pill (pink outline) on every tab, and the connection when it isn't steady.
 //
 // Wider screens (a Fold or Flip opened wide, a Surface Duo across both screens, tablets, phones turned sideways at
@@ -14,25 +14,26 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../api/client.dart';
 import '../api/finder.dart';
 import '../api/model.dart';
+import '../live_card.dart';
 import '../log.dart';
 import 'camera_tab.dart';
 import 'chat_bubble.dart';
 import 'chat_tab.dart';
 import 'deck_chat.dart' show DeckChatSize, deckChat;
 import 'deck_tab.dart';
-import 'first_run.dart';
-import 'live_tab.dart';
+import 'home_tab.dart';
+import 'kit.dart' show SmallButton, small;
+import 'me_tab.dart';
+import 'tour.dart';
+import 'updates_page.dart' show showWhatsNew;
 import '../whats_new.dart';
-import 'menu_sheet.dart';
-import '../golive/live_screens.dart' show goForget;
 import '../golive/phone_live.dart' show GoSetup, goSetup;
 import 'form.dart';
-import 'bot_tab.dart';
 import 'theme.dart';
-import 'action_disc.dart';
 import '../i18n.dart';
 
 class Home extends StatefulWidget {
@@ -56,8 +57,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     (t('Share'), Icons.cast_rounded),
     (t('Share'), Icons.cast_rounded),
     (t('Deck'), Icons.grid_view_rounded), // shown third, after Chat
-    ('Bot', Icons.smart_toy_rounded), // the Chat Bot (only when the PC offers chatbot.phone), after Deck
+    (t('Share'), Icons.cast_rounded), // 5 was the Chat Bot, now a page from Chat and Me
+    (t('Me'), Icons.person_rounded),
   ];
+  static const order = [0, 1, 4, 2, 6];
 
   /// What Share sends: the camera or the phone's screen.
   late bool shareScreen = widget.startTab == 3;
@@ -70,6 +73,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.initState();
     bubble = ChatBubbleFeed(widget.model)..start();
     widget.model.addListener(_botSeen);
+    liveCard.follow(widget.model);
+    tourWanted.addListener(_tour);
     WidgetsBinding.instance.addObserver(this);
     _startTick();
     _welcome();
@@ -119,6 +124,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void _botSeen() {
     final has = widget.model.chatBot != null;
     if (has != _hasBot && mounted) setState(() => _hasBot = has);
+    KeepAwake.want(KeepAwake.live, widget.model.live); // Look > Keep Screen On
   }
 
   /// Android: the share's notification or the "SprigCast Share" Quick Settings tile opens the Screen tab.
@@ -133,12 +139,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
-  /// First time on this phone: the three first-run cards (and no What's New on top: it's all new). After an update:
+  /// Pip's tour is on (over the tabs).
+  bool _touring = false;
+
+  void _tour() {
+    if (mounted) setState(() => _touring = true);
+  }
+
+  /// First time on this phone: Pip's tour (and no What's New on top: it's all new). After an update:
   /// the new notes once.
   Future<void> _welcome() async {
     if (await const FirstRunSeen().unseen()) {
       await const WhatsNewSeen().seen();
-      if (mounted) showFirstRun(context);
+      const FirstRunSeen().seen();
+      if (mounted) setState(() => _touring = true);
       return;
     }
     if (!await const WhatsNewSeen().unseen() || !mounted) return;
@@ -172,6 +186,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     tick?.cancel();
     bubble.dispose();
     widget.model.removeListener(_botSeen);
+    tourWanted.removeListener(_tour);
+    KeepAwake.want(KeepAwake.live, false);
+    liveCard.follow(null);
     super.dispose();
   }
 
@@ -179,7 +196,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final now = DateTime.now();
     // the PC's count of everyone watching, on every page (user 2026-12-15)
     if (m.live) {
-      return OnAirPill(label: t('LIVE {0}', [clock(now.difference(m.liveSince!))]), filled: true, viewers: m.viewers);
+      final time = clock(now.difference(m.liveSince!));
+      // small phones: pink already says live, so the page's name keeps its room
+      return OnAirPill(label: small(context) ? time : t('LIVE {0}', [time]), filled: true, viewers: m.viewers);
     }
     if (m.recording) {
       return OnAirPill(
@@ -190,43 +209,71 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return SizedBox.shrink();
   }
 
-  Widget _page(CompanionModel m, int tab) => switch (tab) {
-    0 => LiveTab(model: m),
-    1 => ChatTab(model: m),
-    2 || 3 => _share(m),
-    5 => BotTab(model: m),
-    _ => DeckTab(model: m),
+  /// Something is over the tabs (the tour's dark layer is not: it points at them).
+  bool get _covered => false;
+
+  Widget _page(CompanionModel m, int tab, {bool wide = false}) => switch (tab) {
+    0 => HomeTab(model: m, shown: !_covered, onChat: wide ? null : () => setState(() => this.tab = 1)),
+    1 => KeyedSubtree(
+      key: tourKeys['chat'],
+      child: ChatTab(model: m),
+    ),
+    2 || 3 => KeyedSubtree(key: tourKeys['share'], child: _share(m)),
+    6 => KeyedSubtree(
+      key: tourKeys['me'],
+      child: MeTab(model: m),
+    ),
+    _ => KeyedSubtree(
+      key: tourKeys['deck'],
+      child: DeckTab(model: m),
+    ),
   };
 
-  /// Share: Camera or Screen picked by icon at the top, then that share's own page.
-  Widget _share(CompanionModel m) => Column(
-    children: [
-      Padding(
-        padding: snug(context) ? const EdgeInsets.fromLTRB(10, 10, 10, 0) : const EdgeInsets.fromLTRB(14, 12, 14, 0),
-        child: IconPick<bool>(
-          key: const Key('sharePick'),
-          items: [
-            (false, Icons.videocam_rounded, t('Camera')),
-            (true, Icons.stay_current_portrait_rounded, t('Screen')),
-          ],
-          value: shareScreen,
-          onPick: (v) {
-            HapticFeedback.selectionClick();
-            setState(() => shareScreen = v);
-          },
-        ),
-      ),
-      Expanded(
-        child: shareScreen
-            ? CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble)
-            : CameraTab(key: const ValueKey('camera'), model: m),
-      ),
-    ],
-  );
+  /// Share: one page for the camera, one for the screen, picked like a camera app's modes.
+  Widget _share(CompanionModel m) {
+    final modes = Row(
+      key: const Key('sharePick'),
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (final (screen, label) in [(false, t('Camera')), (true, t('Screen'))])
+          Semantics(
+            button: true,
+            selected: shareScreen == screen,
+            child: InkWell(
+              key: Key(screen ? 'share-screen' : 'share-camera'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: () {
+                Buzz.selectionClick();
+                setState(() => shareScreen = screen);
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                decoration: BoxDecoration(
+                  color: shareScreen == screen ? Canopy.pick : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15.5,
+                    color: shareScreen == screen ? Canopy.pickText : Canopy.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    return shareScreen
+        ? CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble, modes: modes)
+        : CameraTab(key: const ValueKey('camera'), model: m, modes: modes);
+  }
 
   /// The tabs down the left side, for the sideways Deck.
   Widget _rail(List<int> shown, int at, {bool big = false}) {
     return Container(
+      key: tourKeys['nav'],
       width: big ? 92 : 76,
       decoration: BoxDecoration(
         color: Canopy.chrome,
@@ -260,12 +307,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         children: [
                           Icon(tabs[i].$2, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
                           if (big) const SizedBox(height: 3),
-                          Text(
-                            tabs[i].$1,
-                            style: TextStyle(
-                              fontSize: big ? 13 : 11,
-                              fontWeight: FontWeight.w800,
-                              color: i == at ? Canopy.pickText : Canopy.text,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              tabs[i].$1,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: big ? 13 : 11,
+                                fontWeight: FontWeight.w800,
+                                color: i == at ? Canopy.pickText : Canopy.text,
+                              ),
                             ),
                           ),
                         ],
@@ -283,6 +334,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// The tab bar: under the whole screen on a phone, under the left pane when wide.
   Widget _nav(List<int> shown, int at, bool short) {
     return Container(
+      key: tourKeys['nav'],
       decoration: BoxDecoration(
         color: Canopy.chrome,
         border: Border(top: BorderSide(color: Canopy.edge)),
@@ -324,12 +376,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               ),
                               if (!short) ...[
                                 SizedBox(height: 2),
-                                Text(
-                                  tabs[i].$1,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: i == at ? Canopy.pickText : Canopy.text,
+                                FittedBox(
+                                  fit: BoxFit.scaleDown, // a long word (Compartir) gets smaller, never two lines
+                                  child: Text(
+                                    tabs[i].$1,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: i == at ? Canopy.pickText : Canopy.text,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -364,8 +420,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final short = shape.short;
     // Chat has its own pane when wide, so the tabs leave it out.
     final shown = [
-      for (final i in const [0, 1, 4, 5, 2])
-        if ((!wide || i != 1) && (i != 5 || widget.model.chatBot != null)) i,
+      for (final i in order)
+        if (!wide || i != 1) i,
     ];
     final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
     // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height. A tablet always has its
@@ -379,28 +435,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       builder: (context, _) {
         // This Phone mode streams on its own and reads chat itself: no PC warning on Home or Chat (user 2026-12-17:
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
-        final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1);
-        final header = Container(
-          padding: short || snug(context) ? EdgeInsets.fromLTRB(12, 4, 4, 6) : EdgeInsets.fromLTRB(16, 8, 10, 10),
-          decoration: BoxDecoration(
-            color: Canopy.chrome,
-            border: Border(bottom: BorderSide(color: Canopy.edge)),
-          ),
-          child: Row(
-            children: [
-              Image.asset(
-                Canopy.logo,
-                width: short || snug(context) ? 24 : 30,
-                height: short || snug(context) ? 24 : 30,
-              ),
-              SizedBox(width: short || snug(context) ? 8 : 10),
-              // One line always. When the LIVE pill and buttons leave too little room (smallest phones, bigger
-              // text) the name is left out: the tab bar below already shows which tab is open.
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, room) => room.maxWidth < 64
-                      ? const SizedBox.shrink()
-                      : FittedBox(
+        final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
+        final slim = short || small(context);
+        // Home and Share have their own top (the bloom, the timer, the places; the picture); every other tab its name in big words
+        final header = at == 0 || at == 2
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, slim ? 10 : 14, slim ? 2 : 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, room) => FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
                           child: Row(
@@ -411,7 +457,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                 maxLines: 1,
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  fontSize: short ? 17 : 20,
+                                  fontSize: slim ? 21 : 26,
                                   color: Canopy.bright,
                                 ),
                               ),
@@ -424,39 +470,43 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             ],
                           ),
                         ),
-                ),
-              ),
-              // the Deck's chat over the keys, on or off (user 2026-12-17)
-              if (at == 4)
-                ListenableBuilder(
-                  listenable: deckChat,
-                  builder: (context, _) {
-                    final on = deckChat.size != DeckChatSize.off;
-                    return IconButton(
-                      key: const Key('deckChatButton'),
-                      tooltip: on ? t('Hide Chat') : t('Show Chat Over The Deck'),
-                      padding: EdgeInsets.symmetric(horizontal: 4),
-                      onPressed: deckChat.flip,
-                      icon: HeaderDisc(
-                        fill: on ? Canopy.chat.fill : Canopy.button,
-                        icon: on ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
-                        iconColor: on ? Canopy.chat.ink : Canopy.text,
                       ),
-                    );
-                  },
+                    ),
+                    _pill(m),
+                    // the Chat Bot's page, where the PC has it (it was a tab of its own before)
+                    if (at == 1 && m.chatBot != null) ...[
+                      const SizedBox(width: 8),
+                      SmallButton(
+                        key: const Key('chatBotButton'),
+                        icon: Icons.smart_toy_rounded,
+                        iconColor: Canopy.accent,
+                        label: 'Bot',
+                        onTap: () => openBot(context, m),
+                      ),
+                    ],
+                    // the Deck's chat over the keys, on or off (user 2026-12-17)
+                    if (at == 4)
+                      ListenableBuilder(
+                        listenable: deckChat,
+                        builder: (context, _) {
+                          final on = deckChat.size != DeckChatSize.off;
+                          return IconButton(
+                            key: const Key('deckChatButton'),
+                            tooltip: on ? t('Hide Chat') : t('Show Chat Over The Deck'),
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            onPressed: deckChat.flip,
+                            icon: HeaderDisc(
+                              fill: on ? Canopy.chat.fill : Canopy.button,
+                              icon: on ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded,
+                              iconColor: on ? Canopy.chat.ink : Canopy.text,
+                            ),
+                          );
+                        },
+                      ),
+                  ],
                 ),
-              _pill(m),
-              // the Tip heart lives in the menu now (overhaul): one button up here, one job
-              IconButton(
-                tooltip: t('Menu'),
-                padding: EdgeInsets.symmetric(horizontal: 4),
-                onPressed: () => showMenuSheet(context, m, widget.onForget),
-                icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
-              ),
-            ],
-          ),
-        );
-        return Scaffold(
+              );
+        final page = Scaffold(
           body: SafeArea(
             bottom: false,
             child: Column(
@@ -471,8 +521,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             _rail(shown, at, big: true),
                             Expanded(
                               child: wide
-                                  ? _TwoPanes(shape: shape, left: _page(m, at), right: _page(m, 1))
-                                  : _page(m, at),
+                                  ? _TwoPanes(
+                                      shape: shape,
+                                      left: _page(m, at, wide: wide),
+                                      right: _page(m, 1),
+                                    )
+                                  : _page(m, at, wide: wide),
                             ),
                           ],
                         )
@@ -481,7 +535,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           shape: shape,
                           left: Column(
                             children: [
-                              Expanded(child: _page(m, at)),
+                              Expanded(child: _page(m, at, wide: wide)),
                               _nav(shown, at, short),
                             ],
                           ),
@@ -492,15 +546,33 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _rail(shown, at),
-                            Expanded(child: _page(m, at)),
+                            Expanded(child: _page(m, at, wide: wide)),
                           ],
                         )
-                      : _page(m, at),
+                      : _page(m, at, wide: wide),
                 ),
               ],
             ),
           ),
           bottomNavigationBar: wide || rail ? null : _nav(shown, at, short),
+        );
+        if (!_touring) return page;
+        return Stack(
+          children: [
+            page,
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: Tour(
+                  onTab: (i) => setState(() => tab = i),
+                  onDone: () => setState(() {
+                    _touring = false;
+                    tab = 0;
+                  }),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );

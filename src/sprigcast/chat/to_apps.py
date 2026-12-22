@@ -95,12 +95,23 @@ def seen(name: str) -> dict[str, tuple[str, tuple[str, ...]]]:
     return {p: SEEN[(p, name)] for p in PLACES if (p, name) in SEEN}
 
 
+def _who(message: Any) -> str:
+    try:
+        from sprigcast import ignored
+
+        return ignored.who(message)
+    except Exception:  # noqa: BLE001 - a mark only: a broken list never stops chat
+        log.debug("chat: whose line it is couldn't be checked", exc_info=True)
+        return "viewer"
+
+
 def line(message: Any) -> dict[str, Any]:
     """A ChatMessage as apps get it (chat.received): plain text, no pictures."""
     return {"platform": message.platform, "id": message.id, "user": message.user, "userId": message.user_id,
             "text": message.text, "color": message.color, "badges": list(message.badges), "action": message.action,
             "notice": message.notice, "kind": message.kind, "amountText": message.amount, "time": round(message.at, 3),
             "first": "first" in message.badges, "parts": parts(message),
+            "who": _who(message),  # you, bot, listed (Ignore List) or viewer: the phone's chat peek shows viewers
             "room": getattr(message, "room", ""),  # YouTube: the live stream it came from (live twice: two chats)
             # (the Chat panel draws badges as words, so no pictures yet: url stays "" until it has them)
             "badgeInfo": [{"id": b, "title": BADGE_TITLES.get(b, b.replace("_", " ").title()), "url": ""}

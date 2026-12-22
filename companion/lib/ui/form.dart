@@ -86,6 +86,12 @@ String thisDevice() {
   return defaultTargetPlatform == TargetPlatform.iOS ? t('This iPad') : t('This Tablet');
 }
 
+/// "This Phone Only": the stream runs on this device with no PC.
+String thisDeviceOnly() {
+  if (!bigScreen()) return t('This Phone Only');
+  return defaultTargetPlatform == TargetPlatform.iOS ? t('This iPad Only') : t('This Tablet Only');
+}
+
 /// The app's resting turns: upright only on a phone (user 2026-12-10: only the Deck turns), every way on a tablet
 /// or an open foldable (user 2026-12-15: "we will do both landscape and portrait but in portrait make nothing
 /// overlap"). Pages that turn on their own (Deck, Go Live) call this when they let go.

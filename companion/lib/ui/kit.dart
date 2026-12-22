@@ -1,0 +1,1039 @@
+// The phone's shared pieces (Petal phone v2, user 2026-12-22): one job per screen, evenly spaced, nothing clipped and
+// no empty space. The layouts are Petal's; the colours, card edges and icons stay SprigCast's own.
+import 'dart:math';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../feel.dart';
+import '../i18n.dart';
+import 'theme.dart';
+
+/// A 320 x 568 phone (or bigger text): smaller tiles, one-line rows, sub-lines left out.
+bool small(BuildContext context) => snug(context) || MediaQuery.sizeOf(context).height < 640;
+
+/// The coloured square with an icon in front of a row: one colour per job, with a darker edge like every tile.
+class KitTile extends StatelessWidget {
+  const KitTile(this.icon, this.color, {super.key, this.size = 38});
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color.lerp(color, Colors.white, 0.14)!, color],
+      ),
+      borderRadius: BorderRadius.circular(size * 0.29),
+      border: Border.all(color: Color.lerp(color, Colors.black, 0.35)!, width: 1.5),
+    ),
+    child: Icon(
+      icon,
+      size: size * 0.56,
+      color: ThemeData.estimateBrightnessForColor(color) == Brightness.light && color.computeLuminance() > 0.42
+          ? const Color(0xFF14201A)
+          : Colors.white,
+    ),
+  );
+}
+
+/// A place's own logo, square with round corners.
+class PlaceLogo extends StatelessWidget {
+  const PlaceLogo(this.place, {super.key, this.size = 38});
+  final String place;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => const {'twitch', 'youtube', 'kick', 'tiktok'}.contains(place)
+      ? ClipRRect(
+          borderRadius: BorderRadius.circular(size * 0.26),
+          child: Image.asset('assets/brand/$place.png', width: size, height: size),
+        )
+      : KitTile(Icons.link_rounded, Canopy.apply.edge, size: size);
+}
+
+/// A page: its content spread evenly over the height; when it doesn't fit (bigger text) it scrolls instead.
+class EvenPage extends StatelessWidget {
+  const EvenPage({
+    super.key,
+    required this.children,
+    this.padding,
+    this.spread = MainAxisAlignment.spaceBetween,
+    this.bottom,
+  });
+  final List<Widget> children;
+
+  /// The page's main button: always in thumb reach, whatever scrolls above it.
+  final Widget? bottom;
+  final EdgeInsets? padding;
+  final MainAxisAlignment spread;
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, tight ? 10 : 16);
+    final page = LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: bottom == null ? pad : pad.copyWith(bottom: tight ? 6 : 10),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              minHeight: box.maxHeight.isFinite
+                  ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
+                      0,
+                      double.infinity,
+                    )
+                  : 0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisAlignment: spread,
+              children: [
+                for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 8 : 12), c],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (bottom == null) return _Grown(child: page);
+    return _Grown(
+      child: Column(
+        children: [
+          Expanded(child: page),
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: bottom),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A tablet gets the phone's page bigger, instead of the same rows with wide gaps around them.
+class _Grown extends StatelessWidget {
+  const _Grown({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      if (!box.hasBoundedHeight || !box.hasBoundedWidth) return child;
+      final by = min(box.maxWidth / 560, box.maxHeight / 860).clamp(1.0, 1.4);
+      if (by < 1.05) return child;
+      return FittedBox(
+        child: SizedBox(width: box.maxWidth / by, height: box.maxHeight / by, child: child),
+      );
+    },
+  );
+}
+
+/// The small words over a group of rows (left out on small phones: the rows say enough).
+class GroupLabel extends StatelessWidget {
+  const GroupLabel(this.text, {super.key, this.trailing});
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Canopy.muted),
+          ),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// A label with its card under it. On small phones only the card, unless [keep] says the words matter.
+class Group extends StatelessWidget {
+  const Group({super.key, this.label, this.keep = false, required this.child});
+  final String? label;
+  final bool keep;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [if (label != null && (keep || !small(context))) GroupLabel(label!), child],
+  );
+}
+
+/// Rows in one card with the app's card edge, a thin line between them.
+class ListCard extends StatelessWidget {
+  const ListCard({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Canopy.section,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: BorderSide(color: Canopy.sectionEdge, width: 1.5),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, c) in children.indexed) ...[
+          if (i > 0) Container(height: 1, margin: const EdgeInsets.symmetric(horizontal: 14), color: Canopy.edge),
+          c,
+        ],
+      ],
+    ),
+  );
+}
+
+/// One row: tile, title, a short line under it, a value and "›" (or [trailing]) at the end.
+class KitRow extends StatelessWidget {
+  const KitRow({
+    super.key,
+    this.leading,
+    required this.title,
+    this.sub,
+    this.subColor,
+    this.value,
+    this.trailing,
+    this.onTap,
+    this.big = false,
+    this.keepSub = false,
+    this.toggled,
+    this.titleColor,
+  });
+  final Widget? leading;
+  final String title;
+  final String? sub, value;
+  final Color? subColor, titleColor;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  /// A taller row (the first card of a page).
+  final bool big;
+
+  /// Show [sub] on small phones too.
+  final bool keepSub;
+
+  /// A switch row: what screen readers say.
+  final bool? toggled;
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    final line = sub != null && (!tight || keepSub || big) ? sub : null;
+    return Semantics(
+      button: onTap != null && toggled == null,
+      toggled: toggled,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: big ? (tight ? 62 : 70) : (tight ? 44 : 56)),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 3 : 7),
+            child: Row(
+              children: [
+                if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: big ? 18 : (tight ? 15 : 16.5),
+                          height: 1.2,
+                          color: titleColor ?? Canopy.bright,
+                        ),
+                      ),
+                      if (line != null)
+                        Text(
+                          line,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                            height: 1.25,
+                            color: subColor ?? Canopy.muted,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (value != null) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(90, 260)),
+                    child: Text(
+                      value!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
+                    ),
+                  ),
+                ],
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  trailing!,
+                ] else if (onTap != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, color: Canopy.muted, size: 24),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A row with the app's own switch at the end; the whole row flips it.
+class SwitchRow extends StatelessWidget {
+  const SwitchRow({
+    super.key,
+    this.leading,
+    required this.title,
+    this.sub,
+    required this.value,
+    required this.onChanged,
+    this.keepSub = false,
+  });
+  final Widget? leading;
+  final String title;
+  final String? sub;
+  final bool value, keepSub;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+    opacity: onChanged == null ? 0.55 : 1,
+    child: KitRow(
+      leading: leading,
+      title: title,
+      sub: sub,
+      keepSub: keepSub,
+      toggled: value,
+      trailing: CanopyToggle(value: value),
+      onTap: onChanged == null
+          ? null
+          : () {
+              Buzz.selectionClick();
+              onChanged!(!value);
+            },
+    ),
+  );
+}
+
+/// The page's main button, full width at the bottom.
+class BigButton extends StatelessWidget {
+  const BigButton({super.key, required this.label, this.icon, this.iconColor, required this.onTap, this.job, this.sub});
+  final String label;
+  final IconData? icon;
+  final Color? iconColor;
+  final VoidCallback? onTap;
+  final String? sub;
+
+  /// Its job's colour; null = the quiet raised button.
+  final Job? job;
+
+  @override
+  Widget build(BuildContext context) => _BigFace(
+    label: label,
+    icon: icon,
+    iconColor: iconColor,
+    job: job,
+    sub: sub,
+    off: onTap == null,
+    child: InkWell(borderRadius: BorderRadius.circular(999), onTap: onTap, child: const SizedBox.expand()),
+  );
+}
+
+class _BigFace extends StatelessWidget {
+  const _BigFace({
+    required this.label,
+    this.icon,
+    this.iconColor,
+    this.job,
+    this.sub,
+    this.off = false,
+    this.fill = 0,
+    this.child,
+  });
+  final String label;
+  final IconData? icon;
+  final Color? iconColor;
+  final Job? job;
+  final String? sub;
+  final bool off;
+  final double fill;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = job?.ink ?? Canopy.bright;
+    final tight = small(context);
+    return Opacity(
+      opacity: off ? 0.5 : 1,
+      child: Container(
+        height: (tight ? 50 : 58) * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: job?.fill ?? Canopy.button,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: job?.edge ?? Canopy.buttonEdge, width: 1.5),
+        ),
+        child: Stack(
+          children: [
+            if (fill > 0)
+              FractionallySizedBox(
+                widthFactor: fill.clamp(0, 1),
+                heightFactor: 1,
+                child: ColoredBox(color: (job?.edge ?? Canopy.pickEdge).withValues(alpha: 0.75)),
+              ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (icon != null) ...[
+                            Icon(icon, size: 22, color: iconColor ?? ink),
+                            const SizedBox(width: 8),
+                          ],
+                          Text(
+                            label,
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),
+                          ),
+                        ],
+                      ),
+                      if (sub != null)
+                        Text(
+                          sub!,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: ink.withValues(alpha: 0.8),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (child != null)
+              Positioned.fill(
+                child: Material(color: Colors.transparent, child: child),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A button that must be held ([hold], shown filling up) so nobody goes live by accident. Screen readers press it.
+class HoldButton extends StatefulWidget {
+  const HoldButton({
+    super.key,
+    required this.label,
+    this.icon,
+    required this.job,
+    required this.onHeld,
+    this.hold = const Duration(milliseconds: 800),
+  });
+  final String label;
+  final IconData? icon;
+  final Job job;
+  final VoidCallback? onHeld;
+  final Duration hold;
+
+  @override
+  State<HoldButton> createState() => _HoldButtonState();
+}
+
+class _HoldButtonState extends State<HoldButton> with SingleTickerProviderStateMixin {
+  late final AnimationController c = AnimationController(vsync: this, duration: widget.hold)
+    ..addStatusListener((s) {
+      if (s != AnimationStatus.completed) return;
+      Buzz.heavyImpact();
+      c.reset();
+      widget.onHeld?.call();
+    });
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  void _down(_) {
+    if (widget.onHeld == null) return;
+    Buzz.selectionClick();
+    c.forward();
+  }
+
+  void _up([_]) {
+    if (c.isAnimating) c.reverse();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: widget.label,
+    excludeSemantics: true,
+    onTap: widget.onHeld,
+    onLongPress: widget.onHeld,
+    child: Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: _down,
+      onPointerUp: _up,
+      onPointerCancel: _up,
+      child: AnimatedBuilder(
+        animation: c,
+        builder: (context, _) => _BigFace(
+          label: widget.label,
+          icon: widget.icon,
+          job: widget.job,
+          fill: c.value,
+          off: widget.onHeld == null,
+        ),
+      ),
+    ),
+  );
+}
+
+/// A small round-ended button: a quick pick or a row's own action.
+class SmallButton extends StatelessWidget {
+  const SmallButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.iconColor,
+    this.iconAfter = false,
+    this.job,
+    required this.onTap,
+  });
+  final String label;
+  final IconData? icon;
+  final Color? iconColor;
+  final bool iconAfter;
+  final Job? job;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = job?.ink ?? Canopy.bright;
+    final mark = icon == null ? null : Icon(icon, size: 19, color: iconColor ?? ink);
+    return Opacity(
+      opacity: onTap == null ? 0.55 : 1,
+      child: Material(
+        color: job?.fill ?? Canopy.button,
+        shape: StadiumBorder(side: BorderSide(color: job?.edge ?? Canopy.buttonEdge, width: 1.5)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (mark != null && !iconAfter) ...[mark, const SizedBox(width: 6)],
+                  Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: ink),
+                  ),
+                  if (mark != null && iconAfter) ...[const SizedBox(width: 2), mark],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Page dots: the page shown is a wider pill.
+class Dots extends StatelessWidget {
+  const Dots({super.key, required this.count, required this.at});
+  final int count, at;
+
+  @override
+  Widget build(BuildContext context) => count < 2
+      ? const SizedBox.shrink()
+      : Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 0; i < count; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: i == at ? 20 : 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: i == at ? Canopy.pick : Canopy.buttonEdge,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+          ],
+        );
+}
+
+/// A page opened from Me: back arrow, its name, then the page.
+class KitPage extends StatelessWidget {
+  const KitPage({super.key, required this.title, required this.child, this.action, this.bottom});
+  final String title;
+  final Widget child;
+  final Widget? action, bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(6, tight ? 2 : 8, 12, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    key: const Key('pageBack'),
+                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                    icon: Icon(Icons.arrow_back_rounded, color: Canopy.bright),
+                    onPressed: () => Navigator.maybePop(context),
+                  ),
+                  Expanded(
+                    child: OneLine(
+                      title,
+                      least: 0.7,
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 21 : 25, color: Canopy.bright),
+                    ),
+                  ),
+                  ?action,
+                ],
+              ),
+            ),
+            Expanded(child: child),
+            if (bottom != null)
+              Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Padding(padding: EdgeInsets.fromLTRB(18, 4, 18, tight ? 10 : 16), child: bottom),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens a page over the tabs.
+Future<T?> openPage<T>(BuildContext context, Widget page) =>
+    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+
+/// A choice, from the bottom of the screen: grab bar, title, Cancel or Done at the top right, then its content.
+Future<T?> showKitSheet<T>(BuildContext context, WidgetBuilder builder) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: builder(context),
+  ),
+);
+
+class KitSheet extends StatelessWidget {
+  const KitSheet({
+    super.key,
+    required this.title,
+    this.sub,
+    required this.children,
+    this.closeLabel,
+    this.leading,
+    this.bottom,
+    this.onClose,
+    this.head,
+  });
+  final String title;
+  final String? sub, closeLabel;
+  final Widget? leading, bottom;
+
+  /// In place of the Cancel / Done word at the top right (swiping down still closes the sheet).
+  final Widget? head;
+  final List<Widget> children;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    final side = tight ? 14.0 : 18.0;
+    return SafeArea(
+      top: false,
+      child: Container(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: 560),
+        decoration: BoxDecoration(
+          color: Canopy.panel,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+          border: Border(top: BorderSide(color: Canopy.sectionEdge, width: 1.5)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 5,
+                margin: const EdgeInsets.only(top: 10, bottom: 4),
+                decoration: BoxDecoration(color: Canopy.buttonEdge, borderRadius: BorderRadius.circular(3)),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(side, 2, 6, 2),
+              child: Row(
+                children: [
+                  if (leading != null) ...[leading!, const SizedBox(width: 12)],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        OneLine(
+                          title,
+                          least: 0.7,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: tight ? 19 : 22,
+                            color: Canopy.bright,
+                          ),
+                        ),
+                        if (sub != null)
+                          Text(
+                            sub!,
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (head != null)
+                    Padding(padding: const EdgeInsets.only(right: 12, top: 4, bottom: 4), child: head)
+                  else
+                    TextButton(
+                      key: const Key('sheetClose'),
+                      onPressed: onClose ?? () => Navigator.maybePop(context),
+                      child: Text(
+                        closeLabel ?? t('Cancel'),
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.muted),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(side, 6, side, bottom == null ? (tight ? 12 : 18) : 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 9 : 13), c],
+                  ],
+                ),
+              ),
+            ),
+            if (bottom != null) Padding(padding: EdgeInsets.fromLTRB(side, 8, side, tight ? 12 : 18), child: bottom),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Two to four picks side by side, all the same size ("Light | Balanced | Sharp"): the picked one is silver.
+class Picks<T> extends StatelessWidget {
+  const Picks({super.key, required this.items, required this.value, required this.onPick});
+  final List<(T, String)> items;
+  final T value;
+  final ValueChanged<T>? onPick;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: Canopy.button,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: Canopy.buttonEdge, width: 1.5),
+    ),
+    child: Row(
+      children: [
+        for (final (v, label) in items)
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: v == value,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onPick == null
+                    ? null
+                    : () {
+                        Buzz.selectionClick();
+                        onPick!(v);
+                      },
+                child: Container(
+                  height: small(context) ? 38 : 44,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: v == value ? Canopy.pick : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15.5,
+                        color: v == value ? Canopy.pickText : Canopy.text,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// The on/off pill: green (the "keep" job colour) with the knob right when on, the button colour when off.
+class CanopyToggle extends StatelessWidget {
+  const CanopyToggle({super.key, required this.value});
+  final bool value;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      width: 54,
+      height: 32,
+      padding: EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: value ? Canopy.save.fill : Canopy.button,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: value ? Canopy.save.edge : Canopy.buttonEdge, width: 1.5),
+      ),
+      child: AnimatedAlign(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          width: 23,
+          height: 23,
+          decoration: BoxDecoration(color: value ? Canopy.save.ink : Canopy.bright, shape: BoxShape.circle),
+        ),
+      ),
+    );
+  }
+}
+
+/// The dot at the end of a choice: filled when it's the one.
+class RadioDot extends StatelessWidget {
+  const RadioDot({super.key, required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    on ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+    size: 26,
+    color: on ? Canopy.accent : Canopy.muted,
+  );
+}
+
+/// A big choice: tile, title, what it does and how it is now. The picked one has the silver ring.
+class PickCard extends StatelessWidget {
+  const PickCard({
+    super.key,
+    this.leading,
+    required this.title,
+    this.badge,
+    required this.text,
+    this.note,
+    this.noteColor,
+    required this.picked,
+    required this.onTap,
+  });
+  final Widget? leading;
+  final String title, text;
+  final String? badge, note;
+  final Color? noteColor;
+  final bool picked;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: picked,
+    child: Material(
+      color: Canopy.section,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: picked ? Canopy.pickRing : Canopy.sectionEdge, width: picked ? 3 : 1.5),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: small(context) ? 9 : 14),
+          child: Row(
+            children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 14)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17.5, color: Canopy.bright),
+                          ),
+                        ),
+                        if (badge != null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Canopy.save.fill,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: Canopy.save.edge, width: 1.5),
+                            ),
+                            child: Text(
+                              badge!,
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: Canopy.save.ink),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      text,
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, height: 1.3, color: Canopy.muted),
+                    ),
+                    if (note != null)
+                      Text(
+                        note!,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                          height: 1.4,
+                          color: noteColor ?? Canopy.accent,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              RadioDot(on: picked),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A text box in the app's look; [bad] gives it the red edge.
+InputDecoration kitBox({Widget? suffix, Widget? prefix, String? hint, String? counter, bool bad = false}) {
+  OutlineInputBorder edge(Color c, double w) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(16),
+    borderSide: BorderSide(color: c, width: w),
+  );
+  return InputDecoration(
+    filled: true,
+    fillColor: Canopy.chrome,
+    hintText: hint,
+    hintStyle: TextStyle(color: Canopy.muted),
+    prefixIcon: prefix,
+    suffixIcon: suffix,
+    counterText: counter,
+    counterStyle: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    enabledBorder: edge(bad ? Canopy.bad : Canopy.sectionEdge, bad ? 2 : 1.5),
+    focusedBorder: edge(bad ? Canopy.bad : Canopy.accent, 2),
+  );
+}
+
+/// Pip with a few words, where a page has nothing to list.
+class PipNote extends StatelessWidget {
+  const PipNote({super.key, required this.pip, required this.title, this.text, this.action});
+  final String pip, title;
+  final String? text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Image.asset('assets/pip/$pip.png', height: small(context) ? 90 : 150),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: Canopy.bright),
+            ),
+            if (text != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                text!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, height: 1.35, color: Canopy.muted),
+              ),
+            ],
+            if (action != null) ...[const SizedBox(height: 18), action!],
+          ],
+        ),
+      ),
+    ),
+  );
+}

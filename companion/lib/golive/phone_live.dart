@@ -8,8 +8,8 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier, kIs
 import 'package:flutter/services.dart' show MethodCall, MethodChannel, MissingPluginException, PlatformException;
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../feel.dart';
 import '../log.dart';
 import 'card_picks.dart';
 import 'my_pictures.dart';
@@ -21,7 +21,19 @@ import '../i18n.dart';
 /// A place the phone can stream to. The servers are the same ones the PC app uses.
 class GoPlace {
   GoPlace(this.id, this.name, this.server);
-  final String id, name, server;
+  final String id, server;
+  String name;
+}
+
+/// My Own Place (user 2026-12-22): one more server of the streamer's own, rtmp or rtmps, with its key. SprigCast only
+/// sends there: no chat, title or category. Its name is the streamer's.
+final ownPlace = GoPlace('own', ownPlaceName, '');
+String get ownPlaceName => t('My Own Place');
+
+/// A server link My Own Place can send to: rtmp:// or rtmps://, a host, and no sign-in inside the link.
+bool goodServer(String link) {
+  final u = Uri.tryParse(link.trim());
+  return u != null && (u.scheme == 'rtmp' || u.scheme == 'rtmps') && u.host.isNotEmpty && u.userInfo.isEmpty;
 }
 
 final goPlaces = [
@@ -31,7 +43,8 @@ final goPlaces = [
   GoPlace('kick', 'Kick', 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/'),
 ];
 
-GoPlace goPlace(String id) => goPlaces.firstWhere((p) => p.id == id, orElse: () => goPlaces.first);
+GoPlace goPlace(String id) =>
+    id == ownPlace.id ? ownPlace : goPlaces.firstWhere((p) => p.id == id, orElse: () => goPlaces.first);
 
 /// A stream size and speed. The long side follows how the phone is held when you go live.
 class GoQuality {
@@ -200,7 +213,11 @@ class GoSetup extends ChangeNotifier {
       quality = all['golive.quality'] ?? goDefaultQuality;
       longStream = all['golive.long'] == 'on';
       keepDeadZones = all['golive.keepDeadZones'] != 'off';
-      for (final p in goPlaces) {
+      final own = (all['golive.own.name'] ?? '').trim();
+      ownPlace.name = own.isEmpty ? ownPlaceName : own;
+      sameTitle = all['golive.same'] != 'off';
+      sameCards = all['golive.cards.same'] == 'on';
+      for (final p in [...goPlaces, ownPlace]) {
         final k = all['golive.key.${p.id}'];
         if (k != null && k.isNotEmpty) keys[p.id] = k;
         final s = all['golive.server.${p.id}'];
@@ -359,9 +376,35 @@ class GoSetup extends ChangeNotifier {
   }
 
   List<GoPlace> get picked => [
-    for (final p in goPlaces)
+    for (final p in [...goPlaces, ownPlace])
       if (on.contains(p.id) && keys.containsKey(p.id)) p,
   ];
+
+  /// One title and category for every place, or each place its own (Places > Same On Every Place).
+  bool sameTitle = true;
+  void setSameTitle(bool on) {
+    _keep('golive.same', (sameTitle = on) ? null : 'off');
+    notifyListeners();
+  }
+
+  /// My Cards > Same On All Three: Privacy and Dead Zone use Stand By's own pictures and words.
+  bool sameCards = false;
+  void setSameCards(bool on) {
+    _keep('golive.cards.same', (sameCards = on) ? 'on' : null);
+    notifyListeners();
+  }
+
+  /// What a card really shows: its own picks, or Stand By's with Same On All Three.
+  CardPicks cardFor(CardPicks card) => sameCards && card != standBy ? card.following(standBy) : card;
+
+  /// My Own Place: its name, server link and key. An empty key takes it away.
+  void saveOwn({required String name, required String server, required String key}) {
+    final n = name.trim();
+    final taken = goPlaces.any((p) => p.name.toLowerCase() == n.toLowerCase());
+    ownPlace.name = n.isEmpty || taken ? ownPlaceName : n;
+    _keep('golive.own.name', n.isEmpty || taken ? null : n);
+    saveKey(ownPlace.id, key, server);
+  }
 
   String serverFor(String place) => servers[place] ?? goPlace(place).server;
 }
@@ -716,7 +759,7 @@ class PhoneLive extends ChangeNotifier {
       _away?.dispose();
       _away = AppLifecycleListener(onHide: () => appAway(true), onShow: () => appAway(false));
       // the phone never sleeps while live (user 2026-12-11: "The phone sleeps when live")
-      WakelockPlus.enable().catchError((_) {});
+      KeepAwake.want(KeepAwake.phoneLive, true, screen: !GoSetup.camerasOnly(setup.source));
       seconds = 0;
       dropped = 0;
       lighter = '';
@@ -804,7 +847,7 @@ class PhoneLive extends ChangeNotifier {
         p.state = 'failed';
       }
     }
-    WakelockPlus.disable().catchError((_) {});
+    KeepAwake.want(KeepAwake.phoneLive, false);
     paused = false;
     locked = false;
     awayPaused = false;
@@ -1039,7 +1082,7 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> _readyAwayCard() async {
     try {
-      final picks = _setup?.privacyCard;
+      final picks = _setup?.cardFor(_setup!.privacyCard);
       _awayStyle = _privacyStyle(picks, _awayStyle);
       _awayJoke = picks?.words(() => nextPrivacyJoke(last: _awayJoke)) ?? nextPrivacyJoke(last: _awayJoke);
       final card = await _pickedCard(picks, _awayStyle, _awayJoke, locked: false, micOn: !muted);
@@ -1059,7 +1102,7 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> _readyDeadZoneCard() async {
     try {
-      final picks = _setup?.deadCard;
+      final picks = _setup?.cardFor(_setup!.deadCard);
       _deadJoke = picks?.words(() => nextDeadZoneJoke(last: _deadJoke)) ?? nextDeadZoneJoke(last: _deadJoke);
       final card = await _pickedCard(
         picks,
@@ -1080,7 +1123,7 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> _readyLockCard() async {
     try {
-      final picks = _setup?.privacyCard;
+      final picks = _setup?.cardFor(_setup!.privacyCard);
       _lockStyle = _privacyStyle(picks, _lockStyle);
       _lockJoke = picks?.words(() => nextPrivacyJoke(last: _lockJoke)) ?? nextPrivacyJoke(last: _lockJoke);
       final card = await _pickedCard(picks, _lockStyle, _lockJoke, locked: true, micOn: false);
