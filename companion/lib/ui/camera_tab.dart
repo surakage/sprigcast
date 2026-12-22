@@ -18,7 +18,7 @@ import '../guest/away.dart';
 import 'scanner_error.dart';
 import 'chat_bubble.dart';
 import 'guest_screen.dart';
-import 'menu_sheet.dart' show CanopyToggle;
+import 'kit.dart' show CanopyToggle;
 import 'action_disc.dart';
 import 'theme.dart';
 import '../log.dart';
@@ -858,6 +858,18 @@ class _LeafRow extends StatelessWidget {
   }
 }
 
+/// Camera From Anywhere's state in words.
+String awayWords(String state) => switch (state) {
+  'off' => t('Off. Turn it on to send this camera when you are away from home Wi-Fi.'),
+  'connecting' => t('Getting ready…'),
+  'watching' => t('Ready. Off home Wi-Fi, tap Send From Anywhere here.'),
+  'in use' => t('In use now.'),
+  'no internet' => t("SprigCast can't reach the internet. It keeps trying."),
+  'taken over' => t('Another SprigCast is listening for this phone.'),
+  'pair again' => t('This stopped working. Turn it off and on again here at home.'),
+  _ => '',
+};
+
 /// Camera From Anywhere for this leaf (lib/guest/away.dart). At home: the switch, with what SprigCast's side is doing.
 /// Away from home Wi-Fi with the switch on: one button that sends this camera through its private guest room.
 class _AwayRow extends StatelessWidget {
@@ -866,16 +878,7 @@ class _AwayRow extends StatelessWidget {
   final String code;
   final bool sending, back;
 
-  static String stateWords(String state) => switch (state) {
-    'off' => t('Off. Turn it on to send this camera when you are away from home Wi-Fi.'),
-    'connecting' => t('Getting ready…'),
-    'watching' => t('Ready. Off home Wi-Fi, tap Send From Anywhere here.'),
-    'in use' => t('In use now.'),
-    'no internet' => t("SprigCast can't reach the internet. It keeps trying."),
-    'taken over' => t('Another SprigCast is listening for this phone.'),
-    'pair again' => t('This stopped working. Turn it off and on again here at home.'),
-    _ => '',
-  };
+  static String stateWords(String state) => awayWords(state);
 
   @override
   Widget build(BuildContext context) {

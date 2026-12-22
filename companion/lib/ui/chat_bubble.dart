@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/model.dart';
 import '../golive/own_chat.dart' show ownChat;
 import 'chat_tab.dart' show ChatTab;
-import 'menu_sheet.dart' show CanopyToggle;
+import 'kit.dart' show CanopyToggle;
 import 'theme.dart';
 import '../i18n.dart';
 

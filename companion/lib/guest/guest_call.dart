@@ -11,9 +11,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../feel.dart';
 import '../log.dart';
 import '../i18n.dart';
 
@@ -204,7 +204,7 @@ class GuestCall extends ChangeNotifier {
   }
 
   void _open() {
-    WakelockPlus.enable().catchError((_) {});
+    KeepAwake.want('guest', true);
     final ws = _socket(Uri.parse('wss://$guestHost/v1/room/$room?role=guest'));
     _ws = ws;
     if (!retrying) _set(GuestState.waiting, _waitingWords);
@@ -524,7 +524,7 @@ class GuestCall extends ChangeNotifier {
       _ws?.sink.close();
     } catch (_) {}
     _ws = null;
-    WakelockPlus.disable().catchError((_) {});
+    KeepAwake.want('guest', false);
   }
 
   /// Leaves the call; the camera stays on for the preview so the guest can join again.

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import 'chat_look.dart';
@@ -258,7 +259,7 @@ class _ChatTabState extends State<ChatTab> {
   // ---- long press: Reply, Copy, Read Aloud, Pin to Stream; Delete, Timeout, Ban (Petal chatpress) ----
 
   Future<void> _lineSheet(ChatLine line) async {
-    HapticFeedback.selectionClick();
+    Buzz.selectionClick();
     final mod = m.features.contains('chat.moderate') && line.userId.isNotEmpty;
     final pin = m.features.contains('chat.pin');
     final pinnedNow = m.pinned?.id == line.id && m.pinned?.platform == line.platform;

@@ -4,11 +4,12 @@
 // long press opens that key's settings. Keys show live state: the bloom on air, a muted mic, Go Live and Record with
 // their time. The panel sits beside the grid, or over it on small phones.
 import 'dart:async';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import '../deck/deck.dart';
@@ -16,6 +17,7 @@ import 'deck_chat.dart';
 import 'form.dart';
 import 'theme.dart';
 import '../log.dart';
+import 'my_buttons.dart';
 import '../i18n.dart';
 
 class DeckTab extends StatefulWidget {
@@ -23,7 +25,7 @@ class DeckTab extends StatefulWidget {
   final CompanionModel model;
   final DeckKeeper keeper;
 
-  /// Turn the phone sideways while the Deck shows (off in tests).
+  /// Let the phone turn sideways while the Deck shows (off in tests).
   final bool turn;
 
   @override
@@ -35,6 +37,11 @@ class _DeckTabState extends State<DeckTab> {
   bool loaded = false;
   final pager = PageController();
   int page = 0;
+
+  /// What each swipe shows: a page, and from which slot. Upright a page's 15 slots are 9 and then the other 6.
+  List<({int page, int from, int count})> _views = const [];
+  int _view = 0;
+
   Timer? _tick;
 
   /// The open panel: adding to a slot, or a key's settings. Null: closed.
@@ -56,7 +63,12 @@ class _DeckTabState extends State<DeckTab> {
       FormWatcher.holds++;
       // a tablet or an open foldable already has room either way: it keeps turning freely
       if (!bigScreen()) {
-        SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+        // upright by itself, sideways when the phone is turned (user 2026-12-22)
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
       }
     }
     deckChat.load();
@@ -68,6 +80,7 @@ class _DeckTabState extends State<DeckTab> {
         deck = starterDeck(m.blooms, m.sounds);
         await widget.keeper.save(deck);
       }
+      await _oldButtons(deck);
       if (mounted) {
         setState(() {
           pages = deck!;
@@ -94,23 +107,36 @@ class _DeckTabState extends State<DeckTab> {
     super.dispose();
   }
 
+  /// My Buttons' actions from older versions: once, as a page of their own.
+  Future<void> _oldButtons(List<DeckPage> deck) async {
+    const keeper = ButtonsKeeper();
+    if (await keeper.moved()) return;
+    final actions = [
+      for (final b in await keeper.load())
+        if (b.kind == 'hotkey') DeckKey(KeyKind.action, id: b.id, label: b.label),
+    ];
+    if (actions.isNotEmpty) {
+      deck.add(DeckPage(t('My Buttons'), actions));
+      await widget.keeper.save(deck);
+    }
+    await keeper.setMoved();
+  }
+
   Future<void> _save() async {
     setState(() {});
     _title();
     await widget.keeper.save(pages);
   }
 
-  /// The page name (and "Main → Sounds" mid-swipe) for the top bar.
+  /// The page name for the top, and the dots.
   void _title() {
+    if (_views.isEmpty) return;
     final scrolling = pager.hasClients && pager.position.isScrollingNotifier.value;
-    final at = scrolling ? (pager.page ?? page.toDouble()) : page.toDouble();
-    String name(int i) => i < pages.length ? pages[i].name : t('New Page');
-    final from = at.floor().clamp(0, pages.length);
-    final moving = (at - at.round()).abs() > 0.02 && from + 1 <= pages.length;
+    final at = (scrolling ? (pager.page ?? _view.toDouble()) : _view.toDouble()).round().clamp(0, _views.length);
     deckTitle.value = DeckTitle(
-      moving ? '${name(from)} › ${name(from + 1)}' : name(at.round().clamp(0, pages.length)),
-      dots: pages.length + 1,
-      at: at.round().clamp(0, pages.length),
+      at < _views.length ? pages[_views[at].page].name : t('New Page'),
+      dots: _views.length + 1,
+      at: at,
       onTap: page < pages.length ? _pageSettings : null,
     );
   }
@@ -266,7 +292,7 @@ class _DeckTabState extends State<DeckTab> {
 
   Future<void> _press(DeckKey k) async {
     if (m.link != Link.connected) return _say(t('Not connected to SprigCast.'));
-    HapticFeedback.lightImpact();
+    Buzz.lightImpact();
     if (k.holds && !await _hold(k)) return;
     switch (k.kind) {
       case KeyKind.live:
@@ -347,7 +373,7 @@ class _DeckTabState extends State<DeckTab> {
 
   void _open(int p, int slot, {required bool add}) {
     if (add && m.link != Link.connected) return _say(t('Connect to SprigCast to add buttons.'));
-    if (!add) HapticFeedback.selectionClick();
+    if (!add) Buzz.selectionClick();
     _hotkeys ??= m.client
         .ask('hotkey.list')
         .then(
@@ -478,70 +504,114 @@ class _DeckTabState extends State<DeckTab> {
     child: _pages(),
   );
 
-  Widget _pages() => PageView.builder(
-    controller: pager,
-    itemCount: pages.length + 1,
-    onPageChanged: (i) => setState(() {
-      page = i;
-      if (panel != null && panel!.page != i) panel = null;
-      _title();
-    }),
-    itemBuilder: (context, p) => Padding(
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-      child: p == pages.length
-          ? _NewPage(onTap: _newPage)
-          : LayoutBuilder(
-              builder: (context, box) {
-                const gap = 8.0;
-                // user 2026-12-11: a real portrait layout, 3 across x 5 down (5 across in portrait made tall, thin
-                // "warped" keys); 5 x 3 in landscape. Same keys in the same order, they just wrap differently.
-                final across = deckAcross(box.maxWidth, box.maxHeight);
-                final rows = keysPerPage ~/ across;
-                var w = (box.maxWidth - gap * (across - 1)) / across;
-                var h = (box.maxHeight - gap * (rows - 1)) / rows;
-                // never far from square: a key at most a little taller than wide, or 1.6x as wide as tall
-                h = min(h, w * 1.1);
-                w = min(w, h * 1.6);
-                return Center(
-                  child: SizedBox(
-                    width: w * across + gap * (across - 1),
-                    child: Wrap(
-                      spacing: gap,
-                      runSpacing: gap,
-                      children: [
-                        for (var i = 0; i < keysPerPage; i++)
-                          SizedBox(
-                            width: w,
-                            height: h,
-                            child: Container(
-                              // the slot being set up is outlined green
-                              foregroundDecoration: panel?.page == p && panel?.slot == i
-                                  ? BoxDecoration(
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(color: Canopy.save.fill, width: 3),
-                                    )
-                                  : null,
-                              child: pages[p].slots[i] == null
-                                  ? _EmptySlot(onTap: () => _open(p, i, add: true))
-                                  : _Key(
-                                      model: m,
-                                      deckKey: pages[p].slots[i]!,
-                                      onTap: () => _press(pages[p].slots[i]!),
-                                      onLongPress: () => _open(p, i, add: false),
-                                    ),
+  Widget _pages() => LayoutBuilder(
+    builder: (context, all) {
+      const gap = 8.0;
+      // user 2026-12-22: 3 x 3 upright; 5 x 3 when the phone is turned (and on wide screens). Same keys, same order.
+      final across = deckAcross(all.maxWidth, all.maxHeight);
+      final views = deckViews(pages, across);
+      if (views.length != _views.length || (views.isNotEmpty && views.first.count != _views.first.count)) {
+        _views = views;
+        _view = max(0, views.indexWhere((v) => v.page == page));
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (pager.hasClients && pager.page?.round() != _view && page < pages.length) pager.jumpToPage(_view);
+          _title();
+        });
+      }
+      _views = views;
+      final hint = across < keysAcross && all.maxHeight > 380;
+      return Column(
+        children: [
+          Expanded(
+            child: PageView.builder(
+              controller: pager,
+              itemCount: views.length + 1,
+              onPageChanged: (i) => setState(() {
+                _view = i;
+                page = i < views.length ? views[i].page : pages.length;
+                if (panel != null && panel!.page != page) panel = null;
+                _title();
+              }),
+              itemBuilder: (context, i) => Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: i == views.length
+                    ? _NewPage(onTap: _newPage)
+                    : LayoutBuilder(
+                        builder: (context, box) {
+                          final v = views[i];
+                          const rows = 3;
+                          var w = (box.maxWidth - gap * (across - 1)) / across;
+                          var h = (box.maxHeight - gap * (rows - 1)) / rows;
+                          // never far from square: a key a little taller than wide, or 1.6x as wide as tall
+                          h = min(h, w * 1.3);
+                          w = min(w, h * 1.6);
+                          return Align(
+                            alignment: across < keysAcross && v.count < 9 ? Alignment.topCenter : Alignment.center,
+                            child: SizedBox(
+                              width: w * across + gap * (across - 1),
+                              child: Wrap(
+                                spacing: gap,
+                                runSpacing: gap,
+                                children: [for (var k = v.from; k < v.from + v.count; k++) _slot(v.page, k, w, h)],
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                          );
+                        },
+                      ),
+              ),
+            ),
+          ),
+          if (hint)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                t('Swipe for more. Hold a button to change it.'),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _slot(int p, int i, double w, double h) => SizedBox(
+    width: w,
+    height: h,
+    child: Container(
+      // the slot being set up is outlined green
+      foregroundDecoration: panel?.page == p && panel?.slot == i
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Canopy.save.fill, width: 3),
+            )
+          : null,
+      child: pages[p].slots[i] == null
+          ? _EmptySlot(onTap: () => _open(p, i, add: true))
+          : _Key(
+              model: m,
+              deckKey: pages[p].slots[i]!,
+              onTap: () => _press(pages[p].slots[i]!),
+              onLongPress: () => _open(p, i, add: false),
             ),
     ),
   );
 }
 
-/// Keys across a Deck page [w] x [h]: 5 when it's wider than tall, 3 when it's taller (15 keys = 5 x 3 or 3 x 5).
+/// What each swipe shows with [across] keys in a row: a whole page of 15, or (upright) its first 9 and, once those are
+/// full or something sits there, the other 6.
+List<({int page, int from, int count})> deckViews(List<DeckPage> pages, int across) => [
+  for (final (p, d) in pages.indexed)
+    if (across >= keysAcross)
+      (page: p, from: 0, count: keysPerPage)
+    else ...[
+      (page: p, from: 0, count: 9),
+      if (d.slots.take(9).every((k) => k != null) || d.slots.skip(9).any((k) => k != null))
+        (page: p, from: 9, count: keysPerPage - 9),
+    ],
+];
+
+/// Keys across a Deck page [w] x [h]: 5 when it's wider than tall, 3 when it's taller.
 int deckAcross(double w, double h) => w >= h ? keysAcross : keysPerPage ~/ keysAcross;
 
 /// The top bar's words on the Deck: the page name (or "Main → Sounds" mid-swipe) and its dots.
@@ -1247,7 +1317,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
   late final hold = AnimationController(vsync: this, duration: const Duration(seconds: 1))
     ..addStatusListener((s) {
       if (s == AnimationStatus.completed && mounted) {
-        HapticFeedback.heavyImpact();
+        Buzz.heavyImpact();
         Navigator.pop(context, true);
       }
     });

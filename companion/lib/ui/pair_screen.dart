@@ -8,7 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../api/pairing.dart';
 import 'scanner_error.dart';
 import 'form.dart';
-import 'menu_sheet.dart';
+import 'me_tab.dart';
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -170,7 +170,7 @@ class _PairScreenState extends State<PairScreen> {
                 child: IconButton(
                   key: const Key('pairMenu'),
                   tooltip: t('Menu'),
-                  onPressed: () => showMenuSheet(context, null),
+                  onPressed: () => openMe(context, null),
                   icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
                 ),
               ),
