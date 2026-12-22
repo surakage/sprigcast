@@ -1282,6 +1282,7 @@ class Preview(QWidget):
     def _paint_size_chip(self, p: QPainter, rect: QRectF) -> None:
         """Build: the canvas's size in its corner, and how to leave a sprig that's open in place."""
         self._size_chip = QRectF()
+        self._canvas_rect = QRectF(rect)
         if not self.size_words or self.live_look or self.twin or not self.editable or self.show_title:
             return
         words = self.size_words + (f"  ·  {tr(self.subtitle)}" if self.inner is not None and self.subtitle else "")
@@ -1298,16 +1299,20 @@ class Preview(QWidget):
         xs, ys = [c.x() for c in corners], [c.y() for c in corners]
         bar = self._quick_bar()
         taken = [r for r in (bar[0] if bar else None, getattr(self, "_size_chip", None)) if r is not None and r.isValid()]
-        room = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+        # It stays on the canvas, never on the card round it (Petal README 13b: small screens)
+        canvas = getattr(self, "_canvas_rect", None) or QRectF(self.rect())
+        room = canvas.intersected(QRectF(self.rect())).adjusted(4, 4, -4, -4)
 
         def place(width: float, height: float) -> QPointF:
             left = max(room.left(), min(min(xs), room.right() - width))
+            right = max(room.left(), min(max(xs) - width - 10, room.right() - width))  # at the leaf's right edge
             spots = (min(ys) - height - 9, max(ys) + 9, min(ys) + 10, max(ys) - height - 10)
-            for top in spots:
-                spot = QRectF(left, top, width, height)
-                if room.contains(spot) and not any(spot.intersects(r) for r in taken):
-                    return spot.topLeft()
-            return QPointF(left, max(room.top(), min(spots[2], room.bottom() - height)))
+            for x in (left, right):
+                for top in spots:
+                    spot = QRectF(x, top, width, height)
+                    if room.contains(spot) and not any(spot.intersects(r) for r in taken):
+                        return spot.topLeft()
+            return QPointF(right, max(room.top(), min(spots[2], room.bottom() - height)))
 
         self._pill(p, words, place)
 

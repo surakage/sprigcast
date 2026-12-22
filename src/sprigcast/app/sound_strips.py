@@ -612,7 +612,7 @@ class Strip(QFrame):
             self.col.addLayout(self.buttons)
             self.col.setContentsMargins(STRIP_SIDE, 6 if self.compact else 10, STRIP_SIDE, 6 if self.compact else 10)
             self.col.setSpacing(2 if self.compact else 4)
-            self.tag.setVisible(not self.compact)
+            self.tag.setVisible(not self.compact and getattr(self, "tag_room", True))
         # by its slider the level keeps one width, so every slider in the grid is as long as the next
         self.db.setMinimumWidth(QFontMetrics(_bold(self.db.font(), 11)).horizontalAdvance("+12 dB0") + 18 if grid else 0)
         self.fader.set_across(on)
@@ -925,7 +925,7 @@ class SoundStrips(QFrame):
         find.setContentsMargins(0, 0, 0, 0)
         find.setSpacing(8)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Find a sound"))
+        self.search.setPlaceholderText(tt("Find a sound"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
         # Up to 172 wide; down to 110 in a half-screen window (Version 1), so Title Case pills keep their room.
@@ -1221,9 +1221,13 @@ class SoundStrips(QFrame):
             self.empty.setMinimumHeight(0)
             self.empty.setMaximumHeight(16777215)
         else:
+            # (Petal, Build screen check) at least a strip's height; taller when the canvas above leaves room, so
+            # the faders fill the card instead of the canvas card keeping empty bands (BuildStage._cap_card)
             high = SHORT_STRIP_H if self.short else STRIP_H
-            self.scroller.setFixedHeight(high + 6 + theme.SCROLL_GAP + 3)
-            self.empty.setFixedHeight(high)
+            self.scroller.setMinimumHeight(high + 6 + theme.SCROLL_GAP + 3)
+            self.scroller.setMaximumHeight(16777215)
+            self.empty.setMinimumHeight(high)
+            self.empty.setMaximumHeight(16777215)
 
     def _find_toggled(self, on: bool) -> None:
         if not self.icons:
@@ -1558,6 +1562,13 @@ class SoundStrips(QFrame):
                 strip._selected = None
             strip.show_sound(sound)
             strip.set_tag((tags or {}).get(sound.id, ""))
+        # (Petal, Build screen check: faders short with gaps round them) the where-it-plays line only takes room
+        # when some strip has one; then every strip keeps it, so they still line up
+        tagged = any(strip.tag_text for strip in self.strips.values())
+        for strip in self.strips.values():
+            strip.tag_room = tagged
+            if not strip.row_mode and not strip.compact and strip.tag.isHidden() == tagged:
+                strip.tag.setVisible(tagged)
         self.set_selected(self.selected)
         self._filter()
 

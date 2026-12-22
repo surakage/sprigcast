@@ -330,7 +330,7 @@ def test_a_short_window_keeps_sound_open_with_shorter_strips():
     strips.set_short(True)
     assert strips.is_open
     assert strips.strips["s0"].height() == sound_strips.SHORT_STRIP_H
-    assert strips.scroller.height() < sound_strips.STRIP_H
+    assert strips.scroller.minimumHeight() < sound_strips.STRIP_H  # (taller only when the card has room)
     strips.show_sound([Sound(id="s0", name="Mic"), Sound(id="s1", name="Desktop")], {})
     assert strips.strips["s1"].height() == sound_strips.SHORT_STRIP_H  # made while short
     strips.set_short(False)

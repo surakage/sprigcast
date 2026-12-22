@@ -231,6 +231,8 @@ class BuildStage(QWidget):
         self.card_row.setContentsMargins(0, 0, 0, 0)
         self.card_row.setSpacing(16)
         self.card_row.addWidget(self.card, 1)
+        self._aspect = 0.0  # the open canvas's height over its width (set_aspect)
+        self.card.installEventFilter(self)
         middle.addLayout(self.card_row, 1)
         self.below_card = middle  # Sound's strips go under the canvas
         self.sound_beside = False
@@ -323,6 +325,28 @@ class BuildStage(QWidget):
         self.card_slot.setContentsMargins(inner, inner, inner, inner)
         self._gaps()
 
+    def set_aspect(self, tall_over_wide: float) -> None:
+        """The open canvas's shape: the canvas card is never taller than that canvas at the card's width needs."""
+        self._aspect = tall_over_wide
+        self._cap_card()
+
+    def _cap_card(self) -> None:
+        """(Petal, Build screen check: empty bands above and below a 16:9 canvas while Sound was cramped) the card
+        stops at the height its canvas needs; Sound under it takes the rest. Beside a tall canvas it fills."""
+        most = 16777215
+        if self._aspect and not self.sound_beside and self.card.width() > 0:
+            margins = self.card_slot.contentsMargins()
+            inner = self.card.width() - margins.left() - margins.right()
+            most = max(160, round(inner * self._aspect) + margins.top() + margins.bottom() + 20)
+        if self.card.maximumHeight() != most:
+            self.card.setMaximumHeight(most)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.card and event.type() == QEvent.Type.Resize:
+            if event.size().width() != event.oldSize().width():
+                self._cap_card()
+        return super().eventFilter(watched, event)
+
     def set_sound_beside(self, sound: QWidget, on: bool, width: int = 0) -> None:
         """(user 2026-12-19 "in short windows move them to the side") Sound beside the canvas, `width` wide, or back
         under it."""
@@ -331,6 +355,7 @@ class BuildStage(QWidget):
                 sound.setFixedWidth(width)
             return
         self.sound_beside = on
+        self._cap_card()
         if on:
             self.below_card.removeWidget(sound)
             sound.setFixedWidth(width)

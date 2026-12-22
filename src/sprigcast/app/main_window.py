@@ -4229,6 +4229,10 @@ class MainWindow(QMainWindow):
         self.canvas_tabs.setVisible(several)
         if self.canvas_tabs.parentWidget() is not None and self.canvas_tabs.parentWidget() is not self:
             self.canvas_tabs.parentWidget().setVisible(several)
+        stage = getattr(self, "build_stage", None)
+        if stage is not None and hasattr(stage, "set_aspect"):
+            shown = next((c for c in self.collection.canvases if c.id == self.build_canvas), None)
+            stage.set_aspect(shown.height / shown.width if shown is not None and shown.width else 0.0)
         view = self._live_view()
         self.live_side.set_view(view, sum(c.enabled for c in self.collection.canvases) > 1)
         self.live_stage.set_blooms_wide(view == "both")
@@ -6302,11 +6306,28 @@ class MainWindow(QMainWindow):
             room -= layout.itemAt(0).sizeHint().height() if layout.itemAt(0).widget() is None else 0  # the title row
             want = rows_h <= room
             listed.setMaximumHeight(rows_h if want else 16777215)  # the words sit right under the last row
+            self._hug_leaves(card, rows_h, card.height() - room)
         else:
             listed.setMaximumHeight(16777215)
         for word in (self.on_top_word, self.at_back_word):
             if word.isHidden() == want:
                 word.setVisible(want)
+
+    def _hug_leaves(self, card: QWidget, rows_h: int, chrome: int) -> None:
+        """(Petal, Build screen check: a short list left the Sprigs card half empty while the inspector under it was
+        cut) until you drag the gap yourself, the list's card is as tall as its rows (at least three) and the
+        inspector gets the rest."""
+        split = self.build_stage.right_panel
+        if QSettings().value("build/leaves_split2") is not None or split.count() != 2:
+            return
+        listed = self.source_list
+        row = max((listed.sizeHintForRow(i) for i in range(min(listed.count(), 1))), default=0) or 44
+        need = chrome + max(rows_h, 3 * (row + 2 * listed.spacing()) + 2 * listed.frameWidth() + 4)
+        sizes = split.sizes()
+        total = sum(sizes)
+        need = max(card.minimumSizeHint().height(), min(need, total // 2))
+        if total > 0 and abs(sizes[0] - need) > 4:
+            split.setSizes([need, total - need])
 
     def _refresh_sprig_icons(self) -> None:
         """The Sprigs list's icons say what each sprig holds: kept right as leaves come and go (user's PC,
