@@ -1237,7 +1237,8 @@ class MainWindow(QMainWindow):
             self._fill_sprig_plus(menu)
         else:
             menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
-            menu.addAction(tt("New {SHOW} folder…", SHOW=SHOW)).triggered.connect(lambda: self._add_folder())
+            # (Petal README 13: the + follows the open tab) Blooms: New Bloom…, New Folder
+            menu.addAction(tt("New Folder")).triggered.connect(lambda: self._add_folder())
             menu.addSeparator()
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             menu.addAction(tt("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
@@ -1250,9 +1251,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.menu_look import V1Menu
 
         menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
-        menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
+        menu.addAction(tt("New Folder")).triggered.connect(lambda: self._add_folder(holds="part"))
         menu.addSeparator()
-        plugins = V1Menu(tr("Plugins"), menu)
+        plugins = V1Menu(tt("Plugin Sprig"), menu)  # (goes in the Plugins folder)
         menu.addMenu(plugins)
         self.more_menu = plugins
         plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
@@ -1737,6 +1738,9 @@ class MainWindow(QMainWindow):
 
     def _fill_bloom_add_menu(self, menu: QMenu, parts: list[Scene]) -> None:
         """+ Add in a bloom: its sprigs, by folder, and New sprig. Sources are added inside a sprig."""
+        scene = self._scene()
+        if scene is not None and hasattr(menu, "heading"):  # (Petal README 13b: "Add to Gaming")
+            menu.heading(tt("Add to {name}", name=scene.name))
         self._fill_sprig_picks(menu, parts)
         if menu.actions():
             menu.addSeparator()
@@ -1752,7 +1756,7 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None or scene.kind != "show":
             return
-        plugins = V1Menu(tt("Plugin"), menu)
+        plugins = V1Menu(tt("Plugin Sprig"), menu)
         plugins.menuAction().setProperty(NOTE, tr("Adds Its Own Sprig"))
         plugins.menuAction().setToolTip(tr("Makes the plugin's own sprig and puts it in this bloom in one step"))
         menu.addSeparator()
