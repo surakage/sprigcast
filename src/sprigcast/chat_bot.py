@@ -2533,7 +2533,7 @@ def tick(now: float | None = None) -> None:
                 newest = max(newest, line.at)
                 RUN.lines += 1
                 if ai_on:
-                    chat_ai.hear(line.message, line.at)  # Chat Summary and Chat Memory (in memory only)
+                    chat_ai.hear(line.message)  # Chat Summary and Chat Memory (in memory only; line.at is another clock)
                 # The Ignore List: no points; commands only from your own account.
                 ignored = getattr(line.message, "ignored", "")
                 if not ignored:

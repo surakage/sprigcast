@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -440,3 +441,14 @@ def test_the_tick_sums_up_a_chat_gone_quiet(bot, monkeypatch):
         chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"hi {i}"))
     chat_bot.tick(now=1900.0)
     assert made == [1]
+
+
+def test_lines_from_the_chat_feed_reach_the_summary(bot, monkeypatch):
+    """The feed stamps lines by another clock than the summary reads (up to 2026-12-22): every summary and !recap found
+    no lines in the last minutes, whatever chat said."""
+    from sprigcast.chat.feed import FEED
+
+    chat_bot.RUN.newest = time.monotonic() - 0.001
+    FEED.push(ChatMessage(platform="twitch", user="Fern", text="that boss is so hard"))
+    chat_bot.tick(time.monotonic())
+    assert chat_ai.transcript(30) == ["Fern: that boss is so hard"]
