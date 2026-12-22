@@ -109,23 +109,23 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("My setup", "My Setup", False),
     ("Theme", "Look/Theme", False), ("Text size", "Look/Theme", False), ("Colors", "Look/Theme", False),
     ("Color-Blind friendly", "Look/Theme", False), ("High contrast", "Look/Theme", False),
-    ("Spacing", "Look/Theme", True), ("Look preview", "Look/Preview", False),
+    ("Spacing", "Look/Theme", False), ("Look preview", "Look/Preview", False),
     ("Language", "General/Startup", False), ("Open SprigCast", "General/Startup", False),
     ("Start with Windows", "General/Startup", False), ("Start minimized", "General/Startup", False),
     ("System tray", "General/Startup", False), ("Keep running in the tray", "General/Startup", False),
-    ("Close to the tray", "General/Startup", False), ("Minimize to the tray", "General/Startup", True),
-    ("Features", "General/Startup", True),
+    ("Close to the tray", "General/Startup", False), ("Minimize to the tray", "General/Startup", False),
+    ("Features", "General/Startup", False),
     ("Before going live", "General/Going Live", False), ("Before ending the stream", "General/Going Live", False),
     ("Before stopping a recording", "General/Going Live", False), ("Ask me first", "General/Going Live", False),
     ("Keep recording after the stream", "General/Going Live", False), ("Record when I go live", "General/Going Live", False),
     ("Instant replay", "General/Going Live", False),
     ("Snapping", "General/Editing", False), ("Snap distance", "General/Editing", False),
-    ("Outside canvas", "General/Editing", True), ("Plugin samples", "General/Editing", True),
+    ("Outside canvas", "General/Editing", False), ("Plugin samples", "General/Editing", False),
     ("Projectors", "General/Editing", False), ("Always on top", "General/Editing", False),
     ("Reopen next time", "General/Editing", False), ("Hide the mouse pointer", "General/Editing", False),
     ("Hide SprigCast from capture", "General/Privacy", False), ("Privacy", "General/Privacy", False),
     ("Share logs", "General/Privacy", False), ("Keep logs", "General/Privacy", False),
-    ("Install ID", "General/Privacy", True),
+    ("Install ID", "General/Privacy", False),
     ("Backup", "General/Backup", False), ("Export settings", "General/Backup", False),
     ("Import settings", "General/Backup", False), ("Import from OBS", "General/Backup", False),
     ("Import from Streamlabs", "General/Backup", False), ("Import from Meld", "General/Backup", False),
@@ -140,16 +140,16 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Auto-pilot bitrate", "Stream/Destinations", False), ("Twitch Enhanced Broadcasting", "Stream/Destinations", False),
     ("Bandwidth test (Test only)", "Stream/Destinations", False), ("Ignore service recommendations", "Stream/Destinations", True),
     ("Stream encoder", "Stream/Quality", False), ("Stream quality", "Stream/Quality", False),
-    ("Stream delay", "Stream/Quality", True), ("Rate control", "Stream/Quality", True),
+    ("Stream delay", "Stream/Quality", False), ("Rate control", "Stream/Quality", True),
     ("Keyframe interval", "Stream/Quality", True), ("Preset", "Stream/Quality", True),
     ("B-frames", "Stream/Quality", True), ("Look-ahead", "Stream/Quality", True),
     ("Audio bitrate (stream)", "Stream/Quality", True),
     ("Recordings folder", "Recording/Where", False), ("File type", "Recording/Where", False),
-    ("Split every hour", "Recording/Where", False), ("Split files", "Recording/Where", True),
-    ("Tracks for each sound", "Recording/Where", False), ("Repot as MP4", "Recording/Where", True),
-    ("Space", "Recording/Where", True), ("Keep screenshots", "Recording/Where", True),
-    ("File names", "Recording/Where", True), ("Sound only", "Recording/Where", True),
-    ("Leaf record", "Recording/Where", True),
+    ("Split files", "Recording/Where", False),
+    ("Repot as MP4", "Recording/Where", False),
+    ("Space", "Recording/Where", False), ("Keep screenshots", "Recording/Where", False),
+    ("File names", "Recording/Where", True), ("Sound only", "Recording/Where", False),
+    ("Leaf record", "Recording/Where", False),
     ("Recording size", "Recording/Quality", False), ("Recording bitrate", "Recording/Quality", False),
     ("Same as stream", "Recording/Quality", False), ("Recording encoder", "Recording/Quality", False),
     ("Recording quality", "Recording/Quality", False), ("Audio bitrate (recordings)", "Recording/Quality", True),
@@ -223,7 +223,7 @@ def window_style() -> str:
 #settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; font-weight: 700; }}
 #settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px; border: none; }}
 #settingsNav::item:hover {{ background: {t.PANEL}; }}
-#settingsNav::item:selected {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; }}
+#settingsNav::item:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; }}
 #settingsSearch {{ padding-left: 8px; }}
 #expertLabel {{ color: {t.TEXT}; }}
 #settingsWindow QGroupBox {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px;
@@ -322,8 +322,8 @@ def pending_video() -> dict[str, dict[str, Any]]:
 REOPEN_AT = "settings/reopen_at"  # the Settings page to open again after Apply reopened SprigCast for a new look
 SLEEP_SETTING = "general/sleep_sources"
 SLEEP_CHOICES = {
-    "not_cameras": "Pause, cameras last",  # (a camera set to stay ready never pauses: the tooltip)
-    "all": "Pause everything",
+    "not_cameras": "Pause (cameras after 30 s)",  # (a camera set to stay ready never pauses: the tooltip)
+    "all": "Pause everything (lowest memory)",
     "off": "Keep running",
 }
 
@@ -1676,8 +1676,8 @@ class SettingsWindow(SimplePages, QDialog):
         return self.video_tabs
 
     def _canvases_part(self) -> QWidget:
-        """A card for each canvas: two sizes to pick from, its frame rate and whether it's used; Expert adds every
-        size and rate, and what's sent out."""
+        """A card for each canvas: two sizes to pick from, its every size, its frame rate and whether it's used;
+        Expert adds the rarer rates and what's sent out."""
         from sprigcast.app.settings_parts import ChoiceTile, tile_row
 
         pending = pending_video()
@@ -1719,7 +1719,7 @@ class SettingsWindow(SimplePages, QDialog):
                 tile.clicked.connect(lambda _=False, at=f"{w}x{h}", size=size: size.setCurrentIndex(size.findData(at)))
             row = tile_row(list(tiles.values()))
             box.addWidget(row)
-            size_row = SetRow("Size", size)  # every size: for experts, or while one that's no tile is in use
+            size_row = SetRow("Size", size)  # every size; the tiles are the two most people want
             box.addWidget(size_row)
             width, height = QSpinBox(card), QSpinBox(card)  # no sizes of your own: they only carry the picked size
             for number, value in ((width, values["width"]), (height, values["height"])):
@@ -1756,8 +1756,6 @@ class SettingsWindow(SimplePages, QDialog):
             enabled.setToolTip(tr("Off: this canvas stops rendering and leaves the window right away"))
             use_row = SetRow(tt("Use {value} canvas", value=name), enabled)
             box.addWidget(use_row)
-            if canvas is self.collection.canvases[0]:  # the main canvas is rarely off: shown when it is
-                self.experts.add(use_row, keep=lambda enabled=enabled: not enabled.isChecked())
             out = QComboBox()
             out.setToolTip(tr("What viewers and recordings get. Smaller is lighter on the encoder and upload.\n"
                            "Each place in Stream can still pick its own size."))
@@ -1801,7 +1799,6 @@ class SettingsWindow(SimplePages, QDialog):
             self.video_fields[canvas.id] = (enabled, width, height, fps)
             self.video_output[canvas.id] = (out, scaling)
             self.video_sizes[canvas.id] = size
-            self.experts.add(size_row, keep=lambda size=size, tiles=tiles: size.currentData() not in tiles)
             picked()
             fill()
 

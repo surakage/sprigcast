@@ -27,7 +27,7 @@ from sprigcast.app import autostart, priority, theme
 from sprigcast.app import message as msgbox
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.segmented import Segmented
-from sprigcast.app.settings_parts import ROW_GAP, PickBox, SetRow, rows_card
+from sprigcast.app.settings_parts import ROW_GAP, SetRow, rows_card
 from sprigcast.core import systems
 from sprigcast.core.lang import tr, tt
 
@@ -134,7 +134,6 @@ class SimplePages:
         closes = rows_card("When you close it",
                            SetRow("Keep running in the menu bar" if mac else "Keep running in the tray", self.tray_close),
                            SetRow("Show in the menu bar" if mac else "Show in the tray", self.tray_show), minimize_row)
-        self.experts.add(minimize_row, keep=self.tray_minimize.isChecked)
         kept = self._tray_kept = {}  # what the two were before the tray was switched off
 
         def tray_on(on: bool) -> None:
@@ -179,7 +178,6 @@ class SimplePages:
             page.add(card)
         page.add(language, wide=True)
         page.add(used, wide=True)
-        self.experts.add(used, keep=lambda: bool(features.off()))
         self._saves["General", "Startup"] = self._save_startup
         return page
 
@@ -282,7 +280,6 @@ class SimplePages:
         page = sw.CardColumns()
         for card in (snapping, popouts, drawn):
             page.add(card)
-        self.experts.add(drawn)
 
         def save() -> None:
             settings = QSettings()
@@ -329,7 +326,6 @@ class SimplePages:
         install_row = SetRow("Install ID", install)
         logs = rows_card("Logs", SetRow("Share logs", self.share_streams), SetRow("Keep for", _snug(self.keep_logs)),
                          install_row)
-        self.experts.add(install_row)
         page = CardColumns()
         page.add(on_screen)
         page.add(logs)
@@ -363,14 +359,14 @@ class SimplePages:
             col.addLayout(row)
             return box
 
-        self.export_button = _pill("Export", theme.APPLY_COLORS)
+        self.export_button = _pill("Export")
         self.export_button.setToolTip(tr("Saves the settings you have applied. Changes not applied yet aren't in it."))
         self.export_button.clicked.connect(lambda: self.on_export_settings and self.on_export_settings(self))
-        self.import_settings_button = _pill("Import", theme.APPLY_COLORS)
+        self.import_settings_button = _pill("Import")
         self.import_settings_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
         self.import_settings_button.setEnabled(not (self.streaming or self.recording))
         self.import_settings_button.clicked.connect(lambda: self.on_import_settings and self.on_import_settings(self))
-        self.import_button = _pill("Bring scenes over", theme.APPLY_COLORS)
+        self.import_button = _pill("Bring scenes over")
         self.import_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
         self.import_button.clicked.connect(lambda: self.on_import and self.on_import(self))
         self.clear_data_button = QPushButton(tt("Clear my data…"))
@@ -460,8 +456,7 @@ class SimplePages:
         self.spacing.setToolTip(tr("The room between and around things. Takes effect the next time SprigCast opens."))
         spacing_row = SetRow("Spacing", self.spacing)
         text = rows_card("Text", SetRow("Text size", self.text_size), spacing_row)
-        self.experts.add(spacing_row, keep=lambda: self.spacing.value() != "normal")
-        self.color_preset = PickBox(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
+        self.color_preset = Segmented(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
         self.color_preset.picked.connect(lambda _k: self._show_look())
         self.color_preset.picked.connect(lambda preset: [t.show_preset(preset) for t in self.theme_tiles.values()])
         colors = rows_card("Colors", SetRow("Colors", self.color_preset))
@@ -580,7 +575,7 @@ class SimplePages:
         box = QVBoxLayout(updates)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(ROW_GAP)
-        self.check_updates_button = _pill("Check now", theme.APPLY_COLORS)
+        self.check_updates_button = _pill("Check now")
         self.check_updates_button.setEnabled(self.check_updates is not None)
         self.check_updates_button.clicked.connect(lambda: self.check_updates and self.check_updates())
         self.update_state = QLabel()
@@ -662,7 +657,7 @@ class SimplePages:
 
         self.tier = _TierLabel(tr("Checking…"))
         self.tier.setObjectName("valueChip")
-        self.optimize_button = _pill("Optimize again", theme.TEST_COLORS)
+        self.optimize_button = _pill("Optimize again")
         self.optimize_button.setToolTip(tr("Check this PC and pick stream and recording settings that fit it"))
         self.optimize_button.setEnabled(not (self.streaming or self.recording))
         self.optimize_button.clicked.connect(self._optimize)

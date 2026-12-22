@@ -58,7 +58,6 @@ def _output_label(output: Output) -> str:
     return label
 
 
-EYE_SIZE = 32  # the round button beside a stream key that shows it
 CARD_TILE = 28  # a place card's logo tile
 PLACE_CARDS_STYLE = (
     f"#placeCards {{ background: transparent; border: none; outline: none; padding: 0px; }}"
@@ -499,27 +498,15 @@ class StreamPage(QWidget):
         self.key.textEdited.connect(self._edited)
         from sprigcast.app import icons
 
-        # The blue Information disc beside the box, as in Get Started: it shows the key, darker while it does
-        self.show_key = QPushButton()
-        self.show_key.setCheckable(True)
-        self.show_key.setAutoDefault(False)
-        self.show_key.setFixedSize(EYE_SIZE, EYE_SIZE)
-        info = theme.JOB_HUES["info"]
-        self.show_key.setStyleSheet(theme.color_disc(EYE_SIZE, info, checked=theme.shade(info, -0.25)))
-        self.show_key.setCursor(Qt.CursorShape.PointingHandCursor)
-
-        def reveal(on: bool) -> None:
-            self.key.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
-            word = tr("Hide the key") if on else tr("Show the key")
-            self.show_key.setToolTip(word)
-            self.show_key.setAccessibleName(word)
-            self.show_key.setIcon(icons.icon("eye-off" if on else "eye", "#ffffff", 16))
-
-        self.show_key.toggled.connect(reveal)
-        reveal(False)
-        key_row.setSpacing(8)
+        # V1: an eye inside the key box shows or hides it
+        eye = self.key.addAction(icons.icon("eye", theme.MUTED, 16), QLineEdit.ActionPosition.TrailingPosition)
+        eye.setCheckable(True)
+        eye.setToolTip(tr("Show"))
+        eye.toggled.connect(
+            lambda on: self.key.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
+        )
+        self.show_key = eye
         key_row.addWidget(self.key)
-        key_row.addWidget(self.show_key)
         key_row.addStretch(1)
         # YouTube and Kick: sign in to fetch the key; the place then says who it's signed in as.
         self.signin_row = QWidget()
@@ -1162,8 +1149,8 @@ class StreamPage(QWidget):
                 self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
             self.twitch_label.setStyleSheet(EXPIRED_CHIP if expired else CONNECTED_CHIP if account else "")
             self.twitch_label.setVisible(bool(account))
-            self.twitch_button.setText(tt("Connect Account"))
-            self.twitch_button.setToolTip(tr("Not connected. Recommended: your stream key comes from your account by itself."))
+            self.twitch_button.setText(tr("Connect Account (recommended)"))
+            self.twitch_button.setToolTip(tr("Not connected"))
             self.twitch_button.setStyleSheet(theme.REMOVE_PILL)
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))
