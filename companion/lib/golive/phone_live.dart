@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../log.dart';
+import 'card_picks.dart';
 import 'my_pictures.dart';
 import 'privacy_card.dart';
 import 'sign_in.dart';
@@ -151,43 +152,10 @@ class GoSetup extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The Stand By card a camera pause shows (stand_by.dart): a style id or Surprise Me, and its bottom line:
-  /// 'joke' (a new joke each pause), 'own' ([standByOwn]) or 'none'.
-  String standByStyle = surprise;
-  String standByLine = 'joke';
-  String standByOwn = '';
-
-  /// The streamer's own Stand By pictures (my_pictures.dart, style [myPicturesStyle]): file names in the app's own
-  /// folder, and how often a set changes while paused ('pause' = each pause, else seconds).
-  final List<String> myPictures = [];
-  String myPictureEvery = 'pause';
-
-  /// Adds picked pictures (already copied in) up to [myPicturesMost]; the first ones also pick My Pictures.
-  void addMyPictures(List<String> names) {
-    if (names.isEmpty) return;
-    myPictures.addAll(names.take(myPicturesMost - myPictures.length));
-    _keep('golive.standby.pictures', myPictures.join('\n'));
-    setStandBy(style: myPicturesStyle);
-  }
-
-  /// Drops one picture; with none left the card goes back to Surprise Me.
-  void removeMyPicture(String name) {
-    if (!myPictures.remove(name)) return;
-    unawaited(dropMyPicture(name));
-    _keep('golive.standby.pictures', myPictures.isEmpty ? null : myPictures.join('\n'));
-    if (myPictures.isEmpty && standByStyle == myPicturesStyle) {
-      setStandBy(style: surprise);
-    } else {
-      notifyListeners();
-    }
-  }
-
-  void setMyPictureEvery(String every) {
-    if (!myPictureEveryChoices.contains(every)) return;
-    myPictureEvery = every;
-    _keep('golive.standby.every', every);
-    notifyListeners();
-  }
+  /// The cards viewers can see, each with its own look, words and pictures (card_picks.dart).
+  late final standBy = CardPicks('standby', standByStyles, keep: _keep, changed: notifyListeners);
+  late final privacyCard = CardPicks('privacy', privacyStyles, keep: _keep, changed: notifyListeners);
+  late final deadCard = CardPicks('deadzone', deadZoneStyles, keep: _keep, changed: notifyListeners);
 
   /// The channel each place's chat is read from in a phone stream (own_chat.dart): filled by Sign In, or typed.
   final Map<String, String> chatNames = {};
@@ -255,19 +223,9 @@ class GoSetup extends ChangeNotifier {
       ytLatency = youtubeLatencies.contains(latency) ? latency : null;
       ytDvr = dvr == null ? null : dvr == 'on';
       title = all['golive.title'] ?? '';
-      final style = all['golive.standby.style'] ?? surprise;
-      myPictures
-        ..clear()
-        ..addAll((all['golive.standby.pictures'] ?? '').split('\n').where((n) => n.isNotEmpty).take(myPicturesMost));
-      final every = all['golive.standby.every'] ?? 'pause';
-      myPictureEvery = myPictureEveryChoices.contains(every) ? every : 'pause';
-      standByStyle =
-          style == surprise || standByStyles.contains(style) || (style == myPicturesStyle && myPictures.isNotEmpty)
-          ? style
-          : surprise;
-      final line = all['golive.standby.line'] ?? 'joke';
-      standByLine = ['joke', 'own', 'none'].contains(line) ? line : 'joke';
-      standByOwn = all['golive.standby.own'] ?? '';
+      for (final card in [standBy, privacyCard, deadCard]) {
+        card.load(all);
+      }
       screenWarned = all['golive.screen.warned'] == 'yes';
     } catch (_) {}
     loaded = true;
@@ -326,24 +284,6 @@ class GoSetup extends ChangeNotifier {
   void setTitle(String t) {
     title = t.trim();
     _keep('golive.title', title.isEmpty ? null : title);
-  }
-
-  /// The Stand By card's picks (any null = unchanged).
-  void setStandBy({String? style, String? line, String? own}) {
-    if (style != null) {
-      standByStyle = style;
-      _keep('golive.standby.style', style);
-    }
-    if (line != null) {
-      standByLine = line;
-      _keep('golive.standby.line', line);
-    }
-    if (own != null) {
-      final o = own.trim();
-      standByOwn = o.length > standByLineMost ? o.substring(0, standByLineMost) : o;
-      _keep('golive.standby.own', standByOwn.isEmpty ? null : standByOwn);
-    }
-    notifyListeners();
   }
 
   /// The channel to read [place]'s chat from in a phone stream ('' forgets it).
@@ -733,7 +673,9 @@ class PhoneLive extends ChangeNotifier {
       PhoneLog.add(
         'go live: start ${setup.source} ${setup.quality} ${upright ? 'upright' : 'sideways'}, '
         'places ${setup.picked.map((p) => p.id).join(', ')}, mic ${muted ? 'off' : 'on'}, '
-        'stand by ${setup.standByStyle} line ${setup.standByLine}',
+        'cards ${[
+          for (final c in [setup.standBy, setup.privacyCard, setup.deadCard]) '${c.id} ${c.style} line ${c.line}',
+        ].join(', ')}',
       );
       final youtube = await _youtubeReady(setup);
       places
@@ -993,15 +935,11 @@ class PhoneLive extends ChangeNotifier {
   Future<void> readyStandBy() {
     final setup = _setup;
     if (setup == null) return Future.value();
-    final mine = setup.standByStyle == myPicturesStyle && setup.myPictures.isNotEmpty;
-    final style = mine ? myPicturesStyle : pickStandByStyle(setup.standByStyle, last: cardStyle);
-    final line = switch (setup.standByLine) {
-      'own' => setup.standByOwn,
-      'none' => '',
-      _ => nextStandByJoke(last: cardLine),
-    };
-    if (!mine) return _drawCard(style, line);
-    _myLast = nextMyPicture(setup.myPictures, last: _myLast);
+    final picks = setup.standBy;
+    final line = picks.words(() => nextStandByJoke(last: cardLine));
+    if (!picks.mine) return _drawCard(pickStandByStyle(picks.style, last: cardStyle), line);
+    const style = myPicturesStyle;
+    _myLast = nextMyPicture(picks.pictures, last: _myLast);
     return _drawCard(style, line, picture: _myLast);
   }
 
@@ -1017,8 +955,8 @@ class PhoneLive extends ChangeNotifier {
     _myTurn?.cancel();
     _myTurn = null;
     final setup = _setup;
-    if (!on || setup == null || setup.standByStyle != myPicturesStyle || setup.myPictures.length < 2) return;
-    final every = int.tryParse(setup.myPictureEvery);
+    if (!on || setup == null || !setup.standBy.mine || setup.standBy.pictures.length < 2) return;
+    final every = int.tryParse(setup.standBy.every);
     if (every == null) return;
     _myTurn = Timer.periodic(myTurnTime(every), (t) {
       if (!live || !paused || awayPaused || locked) {
@@ -1065,11 +1003,46 @@ class PhoneLive extends ChangeNotifier {
   ({Uint8List rgba, int width, int height})? _awayCard;
   String _awayStyle = '', _lockStyle = '', _awayJoke = '', _lockJoke = '';
 
+  /// A Privacy or Dead Zone card from the streamer's picks. Their own picture carries the same true words as the drawn
+  /// cards (title and mic) unless they picked None; a picture that can't be read gives the drawn card instead, so
+  /// these never go out blank.
+  final Map<String, String> _pictureLast = {};
+  Future<({Uint8List rgba, int width, int height})> _pickedCard(
+    CardPicks? picks,
+    String style,
+    String line, {
+    required bool locked,
+    required bool micOn,
+    bool deadZone = false,
+  }) async {
+    if (picks != null && picks.mine) {
+      final name = _pictureLast[picks.id] = nextMyPicture(picks.pictures, last: _pictureLast[picks.id] ?? '');
+      final (title, _, mic) = privacyWords(locked: locked, micOn: micOn, deadZone: deadZone);
+      try {
+        return await myPictureRgba(
+          await myPicturePath(name),
+          line,
+          _cardW,
+          _cardH,
+          title: picks.bare ? '' : '$title · $mic',
+          mustRead: true,
+        );
+      } catch (_) {
+        PhoneLog.add('go live: own ${picks.id} picture not read, the drawn card shows instead');
+      }
+    }
+    return privacyRgba(style, line, _cardW, _cardH, locked: locked, micOn: micOn, deadZone: deadZone);
+  }
+
+  static String _privacyStyle(CardPicks? picks, String last) =>
+      picks != null && picks.styles.contains(picks.style) ? picks.style : pickPrivacyStyle(last: last);
+
   Future<void> _readyAwayCard() async {
     try {
-      _awayStyle = pickPrivacyStyle(last: _awayStyle);
-      _awayJoke = nextPrivacyJoke(last: _awayJoke);
-      final card = await privacyRgba(_awayStyle, _awayJoke, _cardW, _cardH, locked: false, micOn: !muted);
+      final picks = _setup?.privacyCard;
+      _awayStyle = _privacyStyle(picks, _awayStyle);
+      _awayJoke = picks?.words(() => nextPrivacyJoke(last: _awayJoke)) ?? nextPrivacyJoke(last: _awayJoke);
+      final card = await _pickedCard(picks, _awayStyle, _awayJoke, locked: false, micOn: !muted);
       _awayCard = card;
       if (GoSetup.iPhone) {
         await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
@@ -1082,16 +1055,16 @@ class PhoneLive extends ChangeNotifier {
 
   /// The Lost Signal card (user 2026-12-18, dead zones), handed to the phone ahead: the phone swaps it in by itself
   /// the moment its upload gets stuck, with no round trip through here.
-  String _deadJoke = '';
+  String _deadJoke = '', _deadStyle = '';
 
   Future<void> _readyDeadZoneCard() async {
     try {
-      _deadJoke = nextDeadZoneJoke(last: _deadJoke);
-      final card = await privacyRgba(
-        deadZoneStyles[0],
+      final picks = _setup?.deadCard;
+      _deadJoke = picks?.words(() => nextDeadZoneJoke(last: _deadJoke)) ?? nextDeadZoneJoke(last: _deadJoke);
+      final card = await _pickedCard(
+        picks,
+        _deadStyle = pickDeadZoneStyle(picks?.style ?? surprise, last: _deadStyle),
         _deadJoke,
-        _cardW,
-        _cardH,
         locked: false,
         micOn: !muted,
         deadZone: true,
@@ -1107,9 +1080,10 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> _readyLockCard() async {
     try {
-      _lockStyle = pickPrivacyStyle(last: _lockStyle);
-      _lockJoke = nextPrivacyJoke(last: _lockJoke);
-      final card = await privacyRgba(_lockStyle, _lockJoke, _cardW, _cardH, locked: true, micOn: false);
+      final picks = _setup?.privacyCard;
+      _lockStyle = _privacyStyle(picks, _lockStyle);
+      _lockJoke = picks?.words(() => nextPrivacyJoke(last: _lockJoke)) ?? nextPrivacyJoke(last: _lockJoke);
+      final card = await _pickedCard(picks, _lockStyle, _lockJoke, locked: true, micOn: false);
       _lockCard = card;
       await _ch.invokeMethod('lockCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
       PhoneLog.add('go live: lock card ready ($_lockStyle)');

@@ -44,6 +44,7 @@ List<WhatsNew> get whatsNew => [
   WhatsNew('2026-12-22', t('Easier To Use'), [
     t('Add your phone as a camera with one button, right from Share.'),
     t("Camera From Anywhere: send your camera when you're away from home, in one tap."),
+    t('Your own cards: use your pictures and words for Stand By, Privacy and Dead Zone.'),
     t('Share shows which leaf your camera or screen goes to.'),
     t("Reconnects faster when your Wi-Fi drops or your PC's address changes, and says what's wrong if it can't."),
     t('A tidier Home, Chat and menu.'),
