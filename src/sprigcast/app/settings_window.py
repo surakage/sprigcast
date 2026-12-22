@@ -1530,8 +1530,36 @@ class SettingsWindow(SimplePages, QDialog):
         self.place_grid.cards[to].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def add_place(self) -> None:
+        """Add Place: which one first (the everyday places, then every place), then its own page, filled in for it."""
+        from sprigcast.app import platform_logos
+        from sprigcast.output.stream import SERVICES, SHOW_ALL, TOP_SERVICES
+
+        self.open_tab("Stream/Destinations")
+        self.show_all_places()
+        button = self.place_grid.add_button
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        for key in (*TOP_SERVICES, "custom"):
+            label = SERVICES[key].label
+            icon = platform_logos.icon(key, 18, "RT" if key == "custom" else label[:2])
+            menu.addAction(icon, tr(label)).triggered.connect(lambda _=False, key=key: self._add_place_on(key))
+        menu.addSeparator()
+        menu.addAction(tt(SHOW_ALL)).triggered.connect(lambda: self._add_place_on(None))
+        menu.aboutToHide.connect(menu.deleteLater)  # (after the pick, which Qt hands on first)
+        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def _add_place_on(self, key: str | None) -> None:
+        if key is None:
+            from sprigcast.app.place_picker import pick_place
+
+            key = pick_place(self)
+            if not key:
+                return
+        page = self.stream_page
+        page.finish()  # (the form is made a part a tick when a card opens it: all of it now)
         self._show_place_form()
-        self.stream_page.add_output()
+        page.add_output()
+        page.service.setCurrentIndex(page._service_row(key))
 
     def _show_place_form(self) -> None:
         self.open_tab("Stream/Destinations")

@@ -461,7 +461,7 @@ class DbSlider(QWidget):
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(-120, 24)  # half dBs
         self.slider.setPageStep(6)
-        self.slider.setMinimumWidth(120)
+        self.slider.setMinimumWidth(104)
         self.slider.setMaximumWidth(300)  # takes the room its column has (mockup 31), within reason
         self.text = QLabel()
         self.text.setObjectName("audioDb")
@@ -721,7 +721,7 @@ class AudioPage(QWidget):
         warn_row.addWidget(self.duck_fix, 0, Qt.AlignmentFlag.AlignVCenter)
         self.duck_warn.hide()
         grid.addWidget(self.duck_warn, 3, 3, 1, 2, Qt.AlignmentFlag.AlignTop)
-        grid.setHorizontalSpacing(28)
+        grid.setHorizontalSpacing(20)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(4, 1)
         self.duck_by = self.duck_picks["duck_amount_db"]
@@ -1384,7 +1384,7 @@ class AudioPage(QWidget):
         balance.setObjectName("balance")
         balance.setRange(-100, 100)
         balance.setValue(round(float(st.get("balance", 0.0) or 0.0) * 100))
-        balance.setMinimumWidth(64)
+        balance.setMinimumWidth(56)
         balance.setMaximumWidth(150)
         balance.setToolTip(tr("Left / right"))
         side = QWidget()  # the slider and where it sits in words ("Center"), as mockup 31

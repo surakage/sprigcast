@@ -269,6 +269,34 @@ def test_stream_quality_tiles_set_every_place_the_same(app):
     w.close()
 
 
+def test_add_place_asks_which_one_then_opens_it_filled_in(app):
+    """(0.7) Never a blank "New place": the pick makes the place, a menu closed without one adds nothing."""
+    from sprigcast.app import settings_window as sw
+
+    col = _collection()
+    w = _window(col, tab="Stream/Destinations")
+    w.show()
+    app.processEvents()
+    picks = []
+
+    def pick(menu, _at):
+        if picks:
+            next(a for a in menu.actions() if a.text() == picks[0]).trigger()
+
+    real, sw.V1Menu.popup = sw.V1Menu.popup, pick
+    try:
+        w.place_grid.add_wanted.emit()
+        assert not w.stream_page.outputs and w.places_stack.currentIndex() == 0
+        picks.append("Kick")
+        w.place_grid.add_wanted.emit()
+        w._flush_slices()
+    finally:
+        sw.V1Menu.popup = real
+    assert [o.service for o in w.stream_page.outputs] == ["kick"] and w.places_stack.currentIndex() == 1
+    assert w.stream_page.hero.text() == "Kick"
+    w.close()
+
+
 def test_startup_options_are_saved(app):
     from sprigcast.app import autostart
 
