@@ -58,11 +58,11 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
   - **[First Five](#first-five)**: [`firstfive.get`](#firstfiveget), [`firstfive.reset`](#firstfivereset), [`firstfive.resetMonth`](#firstfiveresetmonth)
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
-  - **[Goal tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
+  - **[Goal Tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
   - **[Hide It](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
-  - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
+  - **[Instant Replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
   - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
   - **[Name tag](#name-tag)**: [`nametag.show`](#nametagshow)
@@ -3200,7 +3200,7 @@ Freeze a sprig or source until toggled again, or let it go if it's frozen.
 {"id": "1", "do": "freeze.toggle"}
 ```
 
-### Goal tracker
+### Goal Tracker
 
 #### `goal.add`
 
@@ -3376,15 +3376,15 @@ Put the next Hydration reminder off (10 minutes, or minutes).
 {"id": "1", "do": "hydrate.snooze"}
 ```
 
-### Instant replay
+### Instant Replay
 
 #### `replay.play`
 
-Play the last seconds back on stream (every Instant replay, or one).
+Play the last seconds back on stream (every Instant Replay, or one).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 | `seconds` | no | number | how far back, 1-120 |
 | `speed` | no | number | 1 normal, 0.5 slow motion (0.25-1) |
 
@@ -3398,7 +3398,7 @@ Save This Replay: the replay that just played (or the last seconds) as a file in
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 
 ```json
 {"id": "1", "do": "replay.save"}
@@ -3406,11 +3406,11 @@ Save This Replay: the replay that just played (or the last seconds) as a file in
 
 #### `replay.status`
 
-Each Instant replay: on air, seconds ready, playing, and chat's cooldown left. *(looks only)*
+Each Instant Replay: on air, seconds ready, playing, and chat's cooldown left. *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 
 ```json
 {"id": "1", "do": "replay.status"}
@@ -3422,7 +3422,7 @@ End a replay that's playing (it wipes out).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `source` | no | string | name or id of an Instant replay (default: all) |
+| `source` | no | string | name or id of an Instant Replay (default: all) |
 
 ```json
 {"id": "1", "do": "replay.stop"}

@@ -4756,7 +4756,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Goal tracker"
+      "plugin": "Goal Tracker"
     },
     {
       "name": "goal.get",
@@ -4765,7 +4765,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Goal tracker"
+      "plugin": "Goal Tracker"
     },
     {
       "name": "goal.set",
@@ -4798,7 +4798,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Goal tracker"
+      "plugin": "Goal Tracker"
     },
     {
       "name": "hang.start",
@@ -7825,12 +7825,12 @@
     {
       "name": "replay.play",
       "group": "replay",
-      "about": "Play the last seconds back on stream (every Instant replay, or one).",
+      "about": "Play the last seconds back on stream (every Instant Replay, or one).",
       "fields": [
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -7849,7 +7849,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "replay.save",
@@ -7859,31 +7859,31 @@
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "replay.status",
       "group": "replay",
-      "about": "Each Instant replay: on air, seconds ready, playing, and chat's cooldown left.",
+      "about": "Each Instant Replay: on air, seconds ready, playing, and chat's cooldown left.",
       "fields": [
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "replay.stop",
@@ -7893,14 +7893,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "reward.pause",
