@@ -4956,7 +4956,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hide.pixelate",
@@ -4999,7 +4999,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hide.show",
@@ -5030,7 +5030,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hide.toggle",
@@ -5072,7 +5072,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hotkey.list",
@@ -6893,7 +6893,7 @@
     {
       "name": "move.value",
       "group": "move",
-      "about": "Slide a setting the way the thing's Move value filter says (or back).",
+      "about": "Slide a setting the way the thing's Move Value filter says (or back).",
       "fields": [
         {
           "name": "source",

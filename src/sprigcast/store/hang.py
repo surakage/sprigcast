@@ -27,17 +27,18 @@ from sprigcast.core.lang import tr
 from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air_sources,
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
-PLUGIN = {"id": "hang", "name": "Hang", "version": 1, "adds": "Effect",
+PLUGIN = {"id": "hang", "name": "Hang", "version": 70, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
-          "about": "Flip a game sideways or hang it upside down for a viewer redeem, then it flips back by itself."}
+          "about": "Flip a game sideways or hang it upside down for a viewer redeem, then it flips back by itself.",
+          "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 
 USUAL = 30.0
-HOW = (("sideways", "Flip sideways"), ("upside_down", "Hang upside down"), ("both", "Both"))
+HOW = (("sideways", "Flip Sideways"), ("upside_down", "Hang Upside Down"), ("both", "Both"))
 NAMES = dict(HOW)
 
 register_filter("hang", "Hang", "video", [
     Field("how", "How", "upside_down", choices=HOW),
-    Field("seconds", "Flip back after", USUAL, 0.0, 600.0, 1.0, " s"),
+    Field("seconds", "Flip Back After", USUAL, 0.0, 600.0, 1.0, " s"),
 ])(None)
 
 
@@ -205,10 +206,10 @@ def _menu(api, place, add):
     if place is None or place.kind in SOUNDS:
         return
     if hanging(place):
-        add("Flip back", lambda: let_go(api, [place]))
+        add("Flip Back", lambda: let_go(api, [place]))
         return
-    add("Flip sideways", lambda: hang(api, [place], "sideways"))
-    add("Hang upside down", lambda: hang(api, [place], "upside_down"))
+    add("Flip Sideways", lambda: hang(api, [place], "sideways"))
+    add("Hang Upside Down", lambda: hang(api, [place], "upside_down"))
 
 
 register_place_menu(_menu)

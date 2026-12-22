@@ -28,16 +28,16 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air_sources,
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
-PLUGIN = {"id": "freeze", "name": "Freeze", "version": 3, "adds": "Effect",
+PLUGIN = {"id": "freeze", "name": "Freeze", "version": 70, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "about": "Freeze a sprig, game or camera on one frame for a set time, then it's live again. Great for redeems.",
-          "new": "Freezes only the one you right-click, not the same camera everywhere."}
+          "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 
 USUAL = 5.0
 _TIMERS: dict[str, int] = {}  # source id -> the newest freeze, so an older one's timer doesn't end a newer one
 
 register_filter("freeze", "Freeze", "video", [
-    Field("seconds", "Usual time", USUAL, 0.0, 600.0, 0.5, " s"),
+    Field("seconds", "Usual Time", USUAL, 0.0, 600.0, 0.5, " s"),
 ])(None)
 
 

@@ -60,7 +60,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Freeze](#freeze)**: [`freeze.start`](#freezestart), [`freeze.stop`](#freezestop), [`freeze.toggle`](#freezetoggle)
   - **[Goal tracker](#goal-tracker)**: [`goal.add`](#goaladd), [`goal.get`](#goalget), [`goal.set`](#goalset)
   - **[Hang](#hang)**: [`hang.start`](#hangstart), [`hang.stop`](#hangstop), [`hang.toggle`](#hangtoggle)
-  - **[Hide it](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
+  - **[Hide It](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
   - **[Instant replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
   - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
@@ -3284,7 +3284,7 @@ Flip a sprig or source until toggled again, or flip it back if it's hanging.
 {"id": "1", "do": "hang.toggle"}
 ```
 
-### Hide it
+### Hide It
 
 #### `hide.blackout`
 
@@ -3499,7 +3499,7 @@ Move something there if it's home, or back home if it's there (one key for both)
 
 #### `move.value`
 
-Slide a setting the way the thing's Move value filter says (or back).
+Slide a setting the way the thing's Move Value filter says (or back).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

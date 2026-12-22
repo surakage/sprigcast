@@ -774,7 +774,7 @@ def test_apps_hear_which_plugin_to_add_and_which_are_on(added):
     assert info.value.code == "plugin_missing" and "Barrel Roll" in info.value.message
     with pytest.raises(ApiError) as info:
         api.run("hide.blackout", {"source": "Cam"})
-    assert info.value.code == "plugin_missing" and "Hide it" in info.value.message
+    assert info.value.code == "plugin_missing" and "Hide It" in info.value.message
     with pytest.raises(ApiError) as info:
         api.run("nope.never", {})
     assert info.value.code == "unknown_action"
