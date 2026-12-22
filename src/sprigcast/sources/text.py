@@ -25,6 +25,7 @@ import time
 import weakref
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -83,6 +84,7 @@ SYSTEM_FONTS = {
     "linux": ["/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
               "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"],
 }
+OWN_FONTS = Path(__file__).resolve().parent.parent / "data" / "fonts"  # the ones SprigCast ships (Nunito)
 _missing: set[str] = set()  # names no font folder has: searched once, then skipped
 
 
@@ -97,7 +99,8 @@ def load_font(name: str, size: int) -> ImageFont.ImageFont:
         if not candidate or candidate in _missing:
             continue
         try:
-            return ImageFont.truetype(candidate, size)  # Pillow also looks in the Windows fonts folder
+            own = OWN_FONTS / candidate if candidate.startswith("Nunito-") else None  # the same on every system
+            return ImageFont.truetype(str(own) if own is not None and own.is_file() else candidate, size)  # Pillow also looks in the Windows fonts folder
         except OSError:
             _missing.add(candidate)
     return ImageFont.load_default(size)

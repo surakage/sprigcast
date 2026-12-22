@@ -40,18 +40,18 @@ class Template:
     key: str
     name: str
     colour: str  # its little picture's fill
-    small: bool  # a camera drawn in the picture's corner
+    small: str  # what's drawn in the picture's corner: "camera", "chat", or nothing
     parts: tuple[str, ...]  # what's on when it's picked
     title: str = ""  # its words and sloth: the starter kit's own name for it
 
 
 TEMPLATES = (
-    Template("blank", "Blank", "", False, ()),
-    Template("starting", "Starting Soon", "#2b5a43", False, ("alerts",), "Starting soon"),
-    Template("chatting", "Just Chatting", "#3b2d52", True, ("camera", "chat", "alerts")),
-    Template("gameplay", "Gameplay", "#20385c", True, ("camera", "game", "chat", "alerts")),
-    Template("brb", "Be Right Back", "#48371a", False, ("alerts",), "Be right back"),
-    Template("ending", "Ending", "#4a1e2d", False, (), "Ending"),
+    Template("blank", "Blank", "", "", ()),
+    Template("starting", "Starting Soon", "#2b5a43", "", ("alerts",), "Starting soon"),
+    Template("chatting", "Just Chatting", "#2aa596", "chat", ("camera", "chat", "alerts")),
+    Template("gameplay", "Gameplay", "#20385c", "camera", ("camera", "game", "chat", "alerts")),
+    Template("brb", "Be Right Back", "#48371a", "", ("alerts",), "Be right back"),
+    Template("ending", "Ending", "#4a1e2d", "", (), "Ending"),
 )
 BY_KEY = {t.key: t for t in TEMPLATES}
 
@@ -106,14 +106,14 @@ def boxes(template: str, on: set[str], tall: bool) -> list[tuple[str, Box]]:
                  "chat": (0.4, 0.56, 0.24, 0.4)}
         if tall:
             spots = {"screen": (0.2, 0.13, 0.6, 0.2), "game": (0.2, 0.13, 0.6, 0.2), "camera": (0.2, 0.13, 0.6, 0.2),
-                     "chat": (0.08, 0.48, 0.6, 0.13)}
+                     "chat": (0.15, 0.44, 0.7, 0.11)}
     else:
         corner = (0.736, 0.725, 0.25, 0.25)
         spots = {"screen": (0.014, 0.03, 0.28, 0.28), "game": corner, "camera": corner, "chat": (0.765, 0.24, 0.22, 0.46)}
         if tall:  # the camera in a band over the game, as a phone show is laid out
             band = main in ("game", "screen") and "camera" in on
-            other = (0.04, 0.24, 0.92, 0.24)
-            spots = {"screen": other, "game": other, "camera": (0.0, 0.11, 1.0, 0.29), "chat": (0.04, 0.5, 0.6, 0.24)}
+            other = (0.15, 0.24, 0.7, 0.24)
+            spots = {"screen": other, "game": other, "camera": (0.0, 0.11, 1.0, 0.29), "chat": (0.16, 0.5, 0.6, 0.24)}
             if main:
                 spots[main] = (0.0, 0.4, 1.0, 0.6) if band else WHOLE
     if main and not tall:
@@ -207,20 +207,18 @@ def make_leaves(collection: SceneCollection, bloom: Scene, choice: Choice,
             back = add("color", "Background", {"color": BACKGROUND, "width": canvas.width, "height": canvas.height}, "bg")
             layout.items.append(SceneItem(source=back.id))
         if template.title:
-            _title(collection, layout, canvas, template.title, pictures, add)
+            _title(collection, layout, canvas, template.title, pictures)
         for part, box in placed:
             layout.items.append(_item(sources[part], box, canvas, size_of(part, sources[part]), part == main or
                                       (tall and part == "camera")))
     return made
 
 
-def _title(collection, layout: Scene, canvas, name: str, pictures: dict, add) -> None:
+def _title(collection, layout: Scene, canvas, name: str, pictures: dict) -> None:
     """The starter kit's words and sloth for this screen."""
-    from sprigcast.app.starter import TITLES, _sloth_item
+    from sprigcast.app.starter import _sloth_item, title_item
 
-    words = TITLES[name]
-    title = add("text", words, {"text": words, "size": max(48, canvas.width // 18)})
-    layout.items.append(SceneItem(source=title.id, x=canvas.width * 0.08, y=canvas.height * 0.42))
+    layout.items.append(title_item(collection, name, canvas))
     layout.items.append(_sloth_item(collection, pictures, name, canvas))
 
 
@@ -310,12 +308,14 @@ class TemplateTile(QAbstractButton):
         if self.template.colour:
             inside = frame.adjusted(6, 6, -6, -6)
             colour = QColor(self.template.colour)
-            p.setBrush(colour.lighter(175) if light else colour.lighter(112))
+            p.setBrush(colour if self.template.small == "chat" else colour.lighter(175) if light else colour.lighter(112))
             p.drawRoundedRect(inside, 5, 5)
             if self.template.small:
-                w, h = inside.width() * 0.25, inside.height() * 0.4
-                p.setBrush(QColor("#2aa596"))
-                p.drawRoundedRect(QRectF(inside.right() - w - 4, inside.bottom() - h - 4, w, h), 3, 3)
+                chat = self.template.small == "chat"  # each where the bloom has it
+                w, h = inside.width() * (0.22 if chat else 0.25), inside.height() * (0.56 if chat else 0.4)
+                y = inside.top() + inside.height() * 0.2 if chat else inside.bottom() - h - 4
+                p.setBrush(QColor("#a6cf3f" if chat else "#2aa596"))
+                p.drawRoundedRect(QRectF(inside.right() - w - 4, y, w, h), 3, 3)
         p.setPen(QColor(theme.TEXT_BRIGHT))
         font = p.font()
         room = card.width() - 8

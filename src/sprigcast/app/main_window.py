@@ -2271,9 +2271,10 @@ class MainWindow(QMainWindow):
         group.addAction(act)
         act.triggered.connect(lambda _=False, v=value: self._set_capture_sound(capture_id, v))
 
-    def _pair_capture_card_sound(self, config) -> None:
+    def _pair_capture_card_sound(self, config, say: bool = True) -> None:
         """A capture card (Elgato HD60 X...) lists its sound as an input of its own: a new video capture takes it
-        along when one fits its name, the way OBS's device audio does. Right-click → Sound changes it."""
+        along when one fits its name, the way OBS's device audio does. Right-click → Sound changes it. say: point
+        there when none fits."""
         from sprigcast.core.capture_sound import INPUT, capture_sound, paired_input
 
         if config.id not in {s.id for s in self.collection.sources} or capture_sound(self.collection, config.id):
@@ -2289,7 +2290,7 @@ class MainWindow(QMainWindow):
                  "; ".join(inputs) or "none listed")
         if found:
             self._set_capture_sound(config.id, INPUT + found)
-        elif is_capture_card(device):
+        elif say and is_capture_card(device):
             self.statusBar().showMessage(tr("For this card's sound, right-click it and pick Sound."), 12000)
 
     def _set_capture_sound(self, capture_id: str, choice: str | None) -> None:
@@ -7704,7 +7705,7 @@ class MainWindow(QMainWindow):
                                      self._device_source_settings, self.source_sizes)
         for config in made:
             if config.kind == "camera":
-                self._pair_capture_card_sound(config)
+                self._pair_capture_card_sound(config, say=False)  # the new bloom is what to look at
             elif config.kind == "game_capture":
                 from sprigcast.core.capture_sound import APP, set_capture_sound
 
