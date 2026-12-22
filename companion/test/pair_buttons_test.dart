@@ -38,6 +38,12 @@ void main() {
   Future<void> shot(WidgetTester tester, String? shots, String name) async {
     if (shots == null) return;
     await tester.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(() async {
       final box = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
       final image = await box.toImage(pixelRatio: 3);
       final png = await image.toByteData(format: ui.ImageByteFormat.png);

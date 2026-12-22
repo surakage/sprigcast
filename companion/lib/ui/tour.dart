@@ -36,7 +36,7 @@ final tourWanted = ValueNotifier<int>(0);
 
 /// The parts of the app the tour points at.
 final tourKeys = <String, GlobalKey>{
-  for (final k in const ['preview', 'blooms', 'mutes', 'go', 'nav', 'chat', 'deck', 'share', 'me'])
+  for (final k in const ['air', 'preview', 'blooms', 'mutes', 'go', 'nav', 'chat', 'deck', 'share', 'me'])
     k: GlobalKey(debugLabel: 'tour-$k'),
 };
 
@@ -48,16 +48,25 @@ class TourStop {
   final String at, pip, title, text;
 }
 
-List<TourStop> get tourStops => [
+List<TourStop> tourStops({bool live = false}) => [
   TourStop(0, 'blooms', 'hello', t('Your Blooms'), t('Tap one to switch what viewers see. Swipe for more.')),
   TourStop(0, 'mutes', 'live', t('Mute In One Tap'), t('Hold a button to change its volume.')),
-  TourStop(
-    0,
-    'go',
-    'with-sloth',
-    t('Hold To Go Live'),
-    t('Pick your places first. Mute and Clip also wait on your lock screen.'),
-  ),
+  if (live)
+    TourStop(
+      0,
+      'air',
+      'with-sloth',
+      t("You're Live"),
+      t('Tap the time for your title, your places and Hold To End Stream.'),
+    )
+  else
+    TourStop(
+      0,
+      'go',
+      'with-sloth',
+      t('Hold To Go Live'),
+      t('Pick your places first. Mute and Clip also wait on your lock screen.'),
+    ),
   TourStop(
     1,
     'chat',
@@ -85,7 +94,10 @@ List<TourStop> get tourStops => [
 
 /// The tour over the tabs: [onTab] opens each stop's tab.
 class Tour extends StatefulWidget {
-  const Tour({super.key, required this.onTab, required this.onDone});
+  const Tour({super.key, this.live = false, required this.onTab, required this.onDone});
+
+  /// The PC is live as the tour starts: there's no Go Live button to point at then.
+  final bool live;
   final ValueChanged<int> onTab;
   final VoidCallback onDone;
 
@@ -97,6 +109,7 @@ class TourState extends State<Tour> {
   /// -1: the hello.
   int at = -1;
   Rect? _spot;
+  late final List<TourStop> _stops = tourStops(live: widget.live);
 
   /// Tests: where the light is.
   @visibleForTesting
@@ -119,19 +132,19 @@ class TourState extends State<Tour> {
 
   void _go(int i) {
     Buzz.selectionClick();
-    if (i >= tourStops.length) return widget.onDone();
+    if (i >= _stops.length) return widget.onDone();
     setState(() {
       at = i;
       _spot = null;
     });
-    if (i >= 0) widget.onTab(tourStops[i].tab);
+    if (i >= 0) widget.onTab(_stops[i].tab);
     WidgetsBinding.instance.addPostFrameCallback((_) => _find());
   }
 
   /// Where the part is now, in this layer's points.
   void _find() {
     if (!mounted || at < 0) return;
-    final box = tourKeys[tourStops[at].at]?.currentContext?.findRenderObject();
+    final box = tourKeys[_stops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return setState(() => _spot = null);
     final r = MatrixUtils.transformRect(box.getTransformTo(mine), Offset.zero & box.size);
@@ -177,9 +190,9 @@ class TourState extends State<Tour> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 440),
                   child: _Bubble(
-                    stop: tourStops[at],
+                    stop: _stops[at],
                     at: at,
-                    count: tourStops.length,
+                    count: _stops.length,
                     onNext: () => _go(at + 1),
                     onSkip: widget.onDone,
                   ),
@@ -194,7 +207,7 @@ class TourState extends State<Tour> {
   /// The part may still be moving into place (a new tab, a turned phone): follow it.
   void _settle() {
     if (!mounted || at < 0) return;
-    final box = tourKeys[tourStops[at].at]?.currentContext?.findRenderObject();
+    final box = tourKeys[_stops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return;
     final r = MatrixUtils.transformRect(

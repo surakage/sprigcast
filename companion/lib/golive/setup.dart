@@ -11,6 +11,7 @@ import '../feel.dart';
 import '../api/client.dart' show ApiError;
 import '../log.dart';
 import '../ui/kit.dart';
+import '../ui/scanner_error.dart';
 import '../ui/theme.dart';
 import 'phone_live.dart';
 import 'read_aloud.dart';
@@ -554,6 +555,10 @@ class _ScanKeyState extends State<_ScanKey> {
     return Scaffold(
       appBar: AppBar(title: Text(t('Scan The Key'))),
       body: MobileScanner(
+        errorBuilder: scannerErrorFor(
+          blocked: t('SprigCast may not use the camera. Paste the key instead.'),
+          none: t('No camera here. Paste the key instead.'),
+        ),
         onDetect: (capture) {
           final v = capture.barcodes.firstOrNull?.rawValue;
           if (done || v == null || v.isEmpty) return;

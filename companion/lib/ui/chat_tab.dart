@@ -1360,14 +1360,15 @@ class _Faded extends StatelessWidget {
         left: 0,
         right: 0,
         top: 0,
-        height: 26,
+        height: 40,
         child: IgnorePointer(
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0)],
+                colors: [Canopy.bg, Canopy.bg, Canopy.bg.withValues(alpha: 0)],
+                stops: const [0, 0.25, 1],
               ),
             ),
           ),

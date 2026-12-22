@@ -116,6 +116,7 @@ class _HelpPageState extends State<HelpPage> {
     return KitPage(
       title: t('Help And Logs'),
       child: EvenPage(
+        rows: roomyRows(context),
         children: [
           Group(
             label: t('Learn'),

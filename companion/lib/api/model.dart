@@ -936,7 +936,7 @@ class CompanionModel extends ChangeNotifier {
     try {
       if (features.contains('chat.status')) {
         final c = await client.ask('chat.status');
-        reading = readingFrom((c['places'] as List?) ?? const []);
+        reading = _places((c['places'] as List?) ?? const []);
         notifyListeners();
         return;
       }
@@ -969,7 +969,7 @@ class CompanionModel extends ChangeNotifier {
         final user = '${e.data['userId'] ?? ''}';
         chat.removeWhere((l) => !l.isEvent && l.platform == e.data['platform'] && (user.isEmpty || l.userId == user));
       case 'chat.status':
-        reading = readingFrom((e.data['places'] as List?) ?? const []);
+        reading = _places((e.data['places'] as List?) ?? const []);
       case 'chat.pinned':
         _pinned(e.data);
       case 'chat.unpinned':
@@ -1074,8 +1074,20 @@ class CompanionModel extends ChangeNotifier {
     return from.isEmpty ? const ['twitch', 'youtube', 'kick'] : from;
   }
 
-  /// Whether chat.send takes this place: TikTok (written through TikFinity) only on PCs that say so.
-  bool canSendTo(String platform) => platform != 'tiktok' || features.contains('chat.send.tiktok');
+  /// TikTok's own word in chat.status: whether Send TikTok Chat is on there (null: a PC that doesn't say).
+  bool? _tiktokSend;
+
+  Map<String, dynamic> _places(List places) {
+    _tiktokSend = null;
+    for (final p in places.whereType<Map>()) {
+      if (p['platform'] == 'tiktok') _tiktokSend = p['send'] == true;
+    }
+    return readingFrom(places);
+  }
+
+  /// Whether chat.send takes this place: TikTok only while the PC writes there (Tools, TikFinity, Send TikTok Chat).
+  bool canSendTo(String platform) =>
+      platform != 'tiktok' || (features.contains('chat.send.tiktok') && (_tiktokSend ?? true));
 
   /// Places Send To offers.
   List<String> get sendPlatforms => chatPlatforms.where(canSendTo).toList();

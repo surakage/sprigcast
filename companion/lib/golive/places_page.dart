@@ -48,6 +48,7 @@ class PcPlace {
 /// The PC's places, asked for when a page needs them (they change rarely, so nothing polls).
 class PcPlaces extends ChangeNotifier {
   List<PcPlace> list = [];
+
   bool loaded = false;
 
   Future<void> load(CompanionModel m) async {
@@ -219,7 +220,11 @@ class _PlacesPageState extends State<PlacesPage> {
         leading: PlaceLogo(p.service, size: logo),
         title: p.name,
         sub: !p.ready
-            ? (p.problem.isEmpty ? t('Finish setting it up on your PC') : p.problem)
+            ? (p.service == 'tiktok'
+                  ? t('Set it up on your PC') // (the phone has no TikTok sign-in or key)
+                  : p.problem.isEmpty
+                  ? t('Finish setting it up on your PC')
+                  : p.problem)
             : p.vertical
             ? t('Vertical')
             : t('Ready'),
@@ -266,6 +271,7 @@ class _PlacesPageState extends State<PlacesPage> {
           );
         }
         return EvenPage(
+          rows: roomyRows(context),
           children: [
             Group(
               label: pc ? t('Go Live On') : t('Go Live On · Up To 3 Plus 1'),
@@ -333,6 +339,25 @@ class _PlacesPageState extends State<PlacesPage> {
                               ? openPage(context, YouTubePage(titles: titles))
                               : showTitleSheet(context, titles, [p]),
                         ),
+                  ],
+                ),
+              ),
+            if (!pc && where.isEmpty)
+              Group(
+                label: t('Title And Category'),
+                child: ListCard(
+                  children: [
+                    KitRow(
+                      key: const Key('titleSignIn'),
+                      title: t('Stream Title'),
+                      sub: t('Sign in to a place to change it from here'),
+                      keepSub: true,
+                      onTap: () => showKeySheet(
+                        context,
+                        goSetup,
+                        goSetup.picked.where((p) => p.id != ownPlace.id).firstOrNull?.id ?? 'twitch',
+                      ),
+                    ),
                   ],
                 ),
               ),

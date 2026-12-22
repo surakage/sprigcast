@@ -136,6 +136,20 @@ def test_chat_status_says_how_each_chat_is_read(wired):
     assert len(sent) == count
 
 
+def test_tiktok_is_there_only_while_tikfinity_is_linked(wired, monkeypatch):
+    """User 2026-12-22: TikTok's chat shows on the phone when TikFinity is linked; writing there needs its own switch."""
+    from sprigcast.chat import tikfinity, tikfinity_send
+
+    hub, _, _ = wired
+    assert [p["platform"] for p in to_apps.status()] == ["twitch", "youtube", "kick"]
+    monkeypatch.setattr(tikfinity, "enabled", lambda: True)
+    monkeypatch.setattr(tikfinity_send, "wanted", lambda: False)
+    assert to_apps.status()[-1] == {"platform": "tiktok", "state": "connecting", "send": False}
+    hub.readers["tiktok"], hub.states["tiktok"] = object(), "live"
+    monkeypatch.setattr(tikfinity_send, "wanted", lambda: True)
+    assert to_apps.status()[-1] == {"platform": "tiktok", "state": "connected", "send": True}
+
+
 @pytest.fixture
 def moderated(wired, monkeypatch):
     from sprigcast.chat import moderation

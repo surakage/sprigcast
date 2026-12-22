@@ -58,44 +58,49 @@ class PlaceLogo extends StatelessWidget {
 
 /// A page: its content spread evenly over the height; when it doesn't fit (bigger text) it scrolls instead.
 class EvenPage extends StatelessWidget {
-  const EvenPage({
-    super.key,
-    required this.children,
-    this.padding,
-    this.spread = MainAxisAlignment.spaceBetween,
-    this.bottom,
-  });
+  const EvenPage({super.key, required this.children, this.padding, this.spread, this.bottom, this.rows, this.gap = 12});
   final List<Widget> children;
 
   /// The page's main button: always in thumb reach, whatever scrolls above it.
   final Widget? bottom;
   final EdgeInsets? padding;
-  final MainAxisAlignment spread;
+
+  /// How the space left over is shared out: the same everywhere, or between the parts on small phones.
+  final MainAxisAlignment? spread;
+
+  /// The least height of the rows on this page, where the usual one leaves holes (or doesn't fit).
+  final double? rows;
+
+  /// The least space between the parts (small phones: 8).
+  final double gap;
 
   @override
   Widget build(BuildContext context) {
     final tight = small(context);
     final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, tight ? 10 : 16);
-    final page = LayoutBuilder(
-      builder: (context, box) => SingleChildScrollView(
-        padding: bottom == null ? pad : pad.copyWith(bottom: tight ? 6 : 10),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 560,
-              minHeight: box.maxHeight.isFinite
-                  ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
-                      0,
-                      double.infinity,
-                    )
-                  : 0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: spread,
-              children: [
-                for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 8 : 12), c],
-              ],
+    final page = _Rows(
+      least: rows,
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          padding: bottom == null ? pad : pad.copyWith(bottom: tight ? 6 : 10),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 560,
+                minHeight: box.maxHeight.isFinite
+                    ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
+                        0,
+                        double.infinity,
+                      )
+                    : 0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisAlignment: spread ?? (tight ? MainAxisAlignment.spaceBetween : MainAxisAlignment.spaceEvenly),
+                children: [
+                  for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 8 : gap), c],
+                ],
+              ),
             ),
           ),
         ),
@@ -118,6 +123,20 @@ class EvenPage extends StatelessWidget {
     );
   }
 }
+
+/// The row height an [EvenPage] asks for.
+class _Rows extends InheritedWidget {
+  const _Rows({required this.least, required super.child});
+  final double? least;
+
+  static double? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Rows>()?.least;
+
+  @override
+  bool updateShouldNotify(_Rows old) => old.least != least;
+}
+
+/// Taller rows where the phone has the room for them: tall phones only.
+double? roomyRows(BuildContext context) => MediaQuery.sizeOf(context).height >= 780 ? 64 : null;
 
 /// A tablet gets the phone's page bigger, instead of the same rows with wide gaps around them.
 class _Grown extends StatelessWidget {
@@ -243,7 +262,7 @@ class KitRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: big ? (tight ? 62 : 70) : (tight ? 44 : 56)),
+          constraints: BoxConstraints(minHeight: big ? (tight ? 58 : 70) : (_Rows.of(context) ?? (tight ? 44 : 56))),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 3 : 7),
             child: Row(
@@ -699,15 +718,16 @@ class KitSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = small(context);
     final side = tight ? 14.0 : 18.0;
-    return SafeArea(
-      top: false,
-      child: Container(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: 560),
-        decoration: BoxDecoration(
-          color: Canopy.panel,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
-          border: Border(top: BorderSide(color: Canopy.sectionEdge, width: 1.5)),
-        ),
+    // the panel reaches the screen's edge; only what's on it stays clear of an iPhone's home bar
+    return Container(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: 560),
+      decoration: BoxDecoration(
+        color: Canopy.panel,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        border: Border(top: BorderSide(color: Canopy.sectionEdge, width: 1.5)),
+      ),
+      child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -731,7 +751,7 @@ class KitSheet extends StatelessWidget {
                       children: [
                         OneLine(
                           title,
-                          least: 0.7,
+                          least: 0.5,
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: tight ? 19 : 22,

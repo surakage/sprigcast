@@ -1,5 +1,7 @@
 // Pairing: scan the QR code SprigCast shows (or type the PC's address and the 6-digit code). The code is used
 // once; the phone gets its own key, which Remove in SprigCast's Settings → Connections cuts off at once.
+import 'dart:math' show min;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -211,7 +213,8 @@ class _PairScreenState extends State<PairScreen> {
       ],
     );
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       children: [
         _title(
           context,
@@ -261,7 +264,8 @@ class _PairScreenState extends State<PairScreen> {
     final showCamera = widget.camera && !kIsWeb && !typing;
     final message = note ?? widget.problem;
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: widget.camera && !kIsWeb
           ? BigButton(
               key: const Key('typeInstead'),
@@ -271,7 +275,7 @@ class _PairScreenState extends State<PairScreen> {
             )
           : null,
       children: [
-        _title(context, t('Connect To SprigCast'), t('On your PC, open Tools → Phone Companion. It shows a code.')),
+        _title(context, t('Connect To SprigCast'), t('On your PC, open Tools > Phone Companion. It shows a code.')),
         if (showCamera)
           ScanFrame(onDetect: _scanned)
         else
@@ -307,7 +311,8 @@ class _PairScreenState extends State<PairScreen> {
   Widget _places(BuildContext context) {
     final tight = small(context);
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: BigButton(
         key: const Key('setupNext'),
         label: t('Next'),
@@ -315,8 +320,12 @@ class _PairScreenState extends State<PairScreen> {
         onTap: goSetup.picked.isEmpty ? null : () => _to(_Ask.shows),
       ),
       children: [
-        Center(child: KitTile(Icons.sensors_rounded, Canopy.save.edge, size: tight ? 52 : 84)),
-        _title(context, t('Where Do You Stream?'), t('Pick up to three, plus one place of your own.')),
+        _title(
+          context,
+          top: KitTile(Icons.sensors_rounded, Canopy.save.edge, size: tight ? 52 : 84),
+          t('Where Do You Stream?'),
+          t('Pick up to three, plus one place of your own.'),
+        ),
         _Together([
           for (final p in [...goPlaces, ownPlace])
             Builder(
@@ -349,11 +358,16 @@ class _PairScreenState extends State<PairScreen> {
   Widget _shows(BuildContext context) {
     final tight = small(context);
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: BigButton(key: const Key('setupNext'), label: t('Next'), job: Canopy.save, onTap: () => _to(_Ask.ready)),
       children: [
-        Center(child: KitTile(Icons.videocam_rounded, Canopy.camera, size: tight ? 52 : 84)),
-        _title(context, t('What Do Viewers See?'), t('You can switch before each stream.')),
+        _title(
+          context,
+          top: KitTile(Icons.videocam_rounded, Canopy.camera, size: tight ? 52 : 84),
+          t('What Do Viewers See?'),
+          t('You can switch before each stream.'),
+        ),
         _Together([
           for (final (id, icon, title, text) in [
             ('camera', Icons.videocam_rounded, t('Camera'), t('You, front or back camera')),
@@ -380,7 +394,8 @@ class _PairScreenState extends State<PairScreen> {
     final up = netCheck.mbps;
     final q = goQuality(goSetup.quality);
     return EvenPage(
-      spread: MainAxisAlignment.spaceEvenly,
+      spread: MainAxisAlignment.center,
+      gap: 26,
       bottom: BigButton(key: const Key('setupDone'), label: t('Done'), job: Canopy.save, onTap: widget.onGoLive),
       children: [
         _title(
@@ -483,7 +498,9 @@ class ScanFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final side = small(context) ? 190.0 : 290.0;
+    final screen = MediaQuery.sizeOf(context);
+    // seven tenths of the screen, with the words and the button still in sight
+    final side = small(context) ? 190.0 : min(min(screen.width, 560) * 0.7, screen.height * 0.4);
     return Center(
       child: Container(
         width: side,

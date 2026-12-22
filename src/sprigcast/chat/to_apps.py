@@ -77,7 +77,21 @@ def state_of(platform: str) -> dict[str, Any]:
 
 
 def status() -> list[dict[str, Any]]:
-    return [state_of(p) for p in PLACES]
+    return [state_of(p) for p in PLACES] + tiktok()
+
+
+def tiktok() -> list[dict[str, Any]]:
+    """TikTok's chat, only while TikFinity is linked on this PC (Tools → TikFinity; Windows only). send: Send TikTok
+    Chat is on too, so an app offers TikTok to write in only then (the feature chat.send.tiktok says SprigCast can,
+    not that it's turned on). User 2026-12-22: "if tiktok is linked as tikfinity then show on the phone"."""
+    from sprigcast.chat import tikfinity, tikfinity_send
+
+    if not tikfinity.enabled():
+        return []
+    out = state_of("tiktok")
+    if out["state"] == "off":  # not read yet (TikFinity has no channel name to set)
+        out = {"platform": "tiktok", "state": "connecting"}
+    return [{**out, "send": tikfinity_send.ready()}]
 
 
 def find(platform: str, message_id: str) -> Any:

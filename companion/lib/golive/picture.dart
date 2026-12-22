@@ -123,6 +123,7 @@ class MorePicturePage extends StatelessWidget {
         final can60 = goQualities.any((g) => g.label == q.label && g.fps == 60);
         final need = needsMbps(q.kbps, setup.picked.length);
         return EvenPage(
+          rows: roomyRows(context),
           children: [
             Group(
               label: t('Size'),

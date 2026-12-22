@@ -82,6 +82,8 @@ class _MeTabState extends State<MeTab> {
         final phone = GoSetup.supported;
         final tile = small(context) ? 30.0 : 36.0;
         return EvenPage(
+          // every row in sight on a small phone
+          rows: small(context) ? 40 : null,
           children: [
             ListCard(
               children: [
@@ -124,7 +126,8 @@ class _MeTabState extends State<MeTab> {
                       onTap: () => showPictureSheet(context),
                     ),
                   ],
-                  if (m?.chatBot != null)
+                  // small phones have it one tap away in Chat's header, which leaves room here for every row
+                  if (m?.chatBot != null && !(small(context) && MediaQuery.sizeOf(context).width < 600))
                     KitRow(
                       key: const Key('meBot'),
                       leading: KitTile(Icons.smart_toy_rounded, Canopy.logs, size: tile),
@@ -245,6 +248,7 @@ class _MyPcPageState extends State<MyPcPage> {
             : (t('Slow|signal'), Canopy.bad);
         final away = m.away[_code];
         return EvenPage(
+          rows: roomyRows(context),
           children: [
             Column(
               children: [

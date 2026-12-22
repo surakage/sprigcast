@@ -543,8 +543,8 @@ class _DeckTabState extends State<DeckTab> {
                           const rows = 3;
                           var w = (box.maxWidth - gap * (across - 1)) / across;
                           var h = (box.maxHeight - gap * (rows - 1)) / rows;
-                          // never far from square: a key a little taller than wide, or 1.6x as wide as tall
-                          h = min(h, w * 1.3);
+                          // upright keys fill the page; never past 1.6x as tall as wide, or as wide as tall
+                          h = min(h, w * 1.6);
                           w = min(w, h * 1.6);
                           return Align(
                             alignment: across < keysAcross && v.count < 9 ? Alignment.topCenter : Alignment.center,

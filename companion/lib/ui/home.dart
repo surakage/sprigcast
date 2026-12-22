@@ -564,6 +564,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               child: Material(
                 type: MaterialType.transparency,
                 child: Tour(
+                  live: m.live,
                   onTab: (i) => setState(() => tab = i),
                   onDone: () => setState(() {
                     _touring = false;

@@ -25,6 +25,7 @@ import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/help_page.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/home_tab.dart';
+import 'package:sprigcast_companion/ui/kit.dart';
 import 'package:sprigcast_companion/ui/me_tab.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/ui/tour.dart';
@@ -49,6 +50,7 @@ FakeSprigCast gardenPc({required bool live}) {
       'phone.log',
       'chatbot.phone',
       'phone.addLeaf',
+      'phone.away',
     ],
   };
   if (!live) {
@@ -80,7 +82,7 @@ FakeSprigCast gardenPc({required bool live}) {
       {'id': 'o1', 'service': 'twitch', 'name': 'Twitch', 'shape': 'horizontal', 'on': true, 'ready': true},
       {'id': 'o2', 'service': 'youtube', 'name': 'YouTube', 'shape': 'horizontal', 'on': true, 'ready': true},
       {'id': 'o3', 'service': 'kick', 'name': 'Kick', 'shape': 'horizontal', 'on': false, 'ready': true},
-      {'id': 'o4', 'service': 'tiktok', 'name': 'TikTok', 'shape': 'vertical', 'on': false, 'ready': false},
+      {'id': 'o4', 'service': 'tiktok', 'name': 'TikTok', 'shape': 'vertical', 'on': true, 'ready': true},
     ],
   };
   pc.answers['details.get'] = {
@@ -108,6 +110,7 @@ FakeSprigCast gardenPc({required bool live}) {
     ],
   };
   pc.answers['phone.cameraKey'] = {'url': 'https://192.168.1.20:4456/phone/cam111', 'key': 'k'};
+  pc.answers['phone.away'] = {'on': true, 'state': 'watching'};
   pc.answers['hotkey.list'] = {'hotkeys': []};
   return pc;
 }
@@ -119,10 +122,12 @@ Future<CompanionModel> openHome(
   Size size = const Size(412, 892),
   bool dark = true,
   int tab = 0,
+  bool homeBar = false,
 }) async {
   tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2;
-  tester.view.padding = const FakeViewPadding(top: 48);
+  // [homeBar]: an iPhone without a home button keeps 34 points at the bottom
+  tester.view.padding = FakeViewPadding(top: 48, bottom: homeBar ? 68 : 0);
   tester.view.viewPadding = tester.view.padding;
   addTearDown(tester.view.reset);
   for (final call in ['toggle', 'isEnabled']) {
@@ -193,6 +198,9 @@ void main() {
     await loadFonts();
   });
 
+  pairAnotherPc = (_) {};
+  tearDownAll(() => pairAnotherPc = null);
+
   const status = PhoneStatus(battery: 86, charging: true, heatC: 34);
   void push(BuildContext c, Widget page) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => page));
   void sheet(BuildContext c, Widget s) => showModalBottomSheet<void>(
@@ -250,6 +258,7 @@ void main() {
       ('small', const Size(320, 568), false, 'fr', 1.0),
       if (shots != null) ('small', const Size(320, 568), false, 'en', 1.0), // for the style check
       ('small', const Size(320, 568), true, 'es', 1.3),
+      ('homebar', const Size(375, 812), true, 'fr', 1.3),
       ('wide', const Size(800, 1280), true, 'en', 1.0),
     ]) {
       final label =
@@ -267,6 +276,7 @@ void main() {
           size: size,
           dark: dark,
           tab: tab,
+          homeBar: kind == 'homebar',
         );
         final titles = Titles(model.client.ask);
         if (open != null) {
@@ -287,6 +297,12 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
           await shot(tester, '$shots/$label.png');
         }
+        if (kind == 'homebar') {
+          for (final e in find.byType(KitSheet).evaluate()) {
+            final panel = find.descendant(of: find.byWidget(e.widget), matching: find.byType(Container)).first;
+            expect(tester.getRect(panel).bottom, size.height, reason: 'the pop-up reaches the bottom edge');
+          }
+        }
         final problem = tester.takeException();
         expect(problem, isNull, reason: '${problem is FlutterError ? problem.toStringDeep() : problem}');
         await closeHome(tester, model);
@@ -298,17 +314,21 @@ void main() {
   for (final size in const [Size(412, 892), Size(320, 568)]) {
     testWidgets('Pip\'s tour: a hello and eight stops, ${size.width.round()} wide', (tester) async {
       await phoneSetup();
-      final model = await openHome(tester, gardenPc(live: true), size: size);
+      final model = await openHome(tester, gardenPc(live: size.width < 400), size: size);
       tourWanted.value++;
       await settle(tester);
       expect(find.text("Hi, I'm Pip!"), findsOneWidget);
       if (shots != null) await shot(tester, '$shots/tour-${size.width.round()}-0.png');
       await tester.tap(find.byKey(const Key('tourStart')));
-      for (final (i, stop) in tourStops.indexed) {
+      for (final (i, stop) in tourStops(live: size.width < 400).indexed) {
         await settle(tester);
         expect(find.text(stop.title), findsOneWidget);
         final light = tester.state<TourState>(find.byType(Tour)).spot;
-        expect(light?.width, greaterThan(size.width * 0.8), reason: '${stop.title}: the light is on the whole part');
+        expect(
+          light?.width,
+          greaterThan(stop.at == 'air' ? 80 : size.width * 0.8),
+          reason: '${stop.title}: the light is on the whole part',
+        );
         final bubble = tester.getRect(find.byKey(const Key('tourBubble')));
         expect(bubble.top, greaterThanOrEqualTo(0), reason: stop.title);
         expect(bubble.bottom, lessThanOrEqualTo(size.height), reason: stop.title);

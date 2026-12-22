@@ -281,6 +281,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     key: const Key('homeAir'),
     onTap: () => showOnAir(context, m),
     child: _Ticking(
+      key: tourKeys['air'],
       build: () => OnAirPill(
         label: m.live
             ? clock(DateTime.now().difference(m.liveSince!))
@@ -639,7 +640,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
 
 /// Builds again each second, only its own words.
 class _Ticking extends StatefulWidget {
-  const _Ticking({required this.build});
+  const _Ticking({super.key, required this.build});
   final Widget Function() build;
 
   @override

@@ -545,6 +545,7 @@ const es = <String, String>{
   'No YouTube stream is scheduled yet. Save makes one.': 'Aún no hay directo de YouTube programado. Guardar crea uno.',
   'No account needed.': 'No hace falta cuenta.',
   'No camera found.': 'No se encontró ninguna cámara.',
+  'No camera here. Paste the key instead.': 'No hay cámara aquí. Pega la clave.',
   'No camera here. Type the code instead.': 'No hay cámara. Escribe el código.',
   'No category': 'Sin categoría',
   'No chat is connected on the PC yet.': 'Aún no hay ningún chat conectado en el PC.',
@@ -612,8 +613,8 @@ const es = <String, String>{
   'On The Move · Back Soon': 'En movimiento · Vuelvo pronto',
   'On Vertical': 'En vertical',
   'On your PC, open Build in SprigCast and click a sprig.': 'En tu PC, abre Build en SprigCast y haz clic en un sprig.',
-  'On your PC, open Tools → Phone Companion. It shows a code.':
-      'En tu PC, abre Herramientas → Phone Companion. Muestra un código.',
+  'On your PC, open Tools > Phone Companion. It shows a code.':
+      'En tu PC, abre Herramientas > Phone Companion. Muestra un código.',
   'On {0}. They can\'t chat there until you unban them.':
       'En {0}. No puede escribir allí hasta que le quites el baneo.',
   'On · Connect Headphones': 'Activado · Conecta auriculares',
@@ -841,6 +842,7 @@ const es = <String, String>{
   'Server': 'Servidor',
   'Server Link': 'Enlace del servidor',
   'Server link and stream key': 'Enlace del servidor y clave',
+  'Set it up on your PC': 'Configúralo en tu PC',
   'Settings Live In Me': 'Los ajustes están en Yo',
   'Share': 'Compartir',
   'Share Settings': 'Ajustes de compartir',
@@ -885,6 +887,7 @@ const es = <String, String>{
   'Sign In to {0} on Your PC First: SprigCast > Settings > Accounts.':
       'Primero inicia sesión en {0} en tu PC: SprigCast > Ajustes > Cuentas.',
   'Sign Out Of {0}': 'Cerrar sesión de {0}',
+  'Sign in to a place to change it from here': 'Inicia sesión en un sitio para cambiarlo aquí',
   'Sign in to {0} under Places first.': 'Primero inicia sesión en {0} en Sitios.',
   'Sign-in stopped.': 'Se detuvo el inicio de sesión.',
   'Sign-in was declined on Twitch.': 'Se rechazó el inicio de sesión en Twitch.',
@@ -942,6 +945,7 @@ const es = <String, String>{
   'SprigCast hasn\'t answered for a minute, so sharing stopped. Tap Start to try again.':
       'SprigCast lleva un minuto sin responder, así que se dejó de compartir. Toca Iniciar para reintentar.',
   'SprigCast isn\'t showing this leaf right now. Waiting…': 'SprigCast no está mostrando esta leaf ahora. Esperando…',
+  'SprigCast may not use the camera. Paste the key instead.': 'SprigCast no puede usar la cámara. Pega la clave.',
   'SprigCast may not use the camera. Type the code instead.': 'SprigCast no puede usar la cámara. Escribe el código.',
   'SprigCast on your PC isn\'t answering yet. Make sure it\'s open and Camera From Anywhere is on for this phone. Still waiting…': 'SprigCast en tu PC aún no responde. Asegúrate de que esté abierto y de que Cámara Desde Donde Sea esté activada para este teléfono. Seguimos esperando…',
   'SprigCast on your PC never answered, so the camera stopped to save your battery. Tap Send Again when it\'s open.': 'SprigCast en tu PC no respondió, así que la cámara se detuvo para ahorrar batería. Toca Enviar de nuevo cuando esté abierto.',
@@ -1011,6 +1015,8 @@ const es = <String, String>{
   'Tap a place for its own key or to sign out.': 'Toca un sitio para su propia clave o cerrar sesión.',
   'Tap one to switch what viewers see. Swipe for more.':
       'Toca uno para cambiar lo que ve tu público. Desliza para ver más.',
+  'Tap the time for your title, your places and Hold To End Stream.':
+      'Toca el tiempo para ver tu título, tus sitios y Mantén para terminar.',
   'Tap to add it': 'Toca para añadirlo',
   'Tap to go back to SprigCast Companion. Your key is saved.':
       'Toca para volver a SprigCast Companion. Tu clave está guardada.',
@@ -1259,6 +1265,7 @@ const es = <String, String>{
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
+  'You\'re Live': 'Estás en directo',
   'You\'re Ready': 'Todo listo',
   'You\'re Up To Date': 'Estás al día',
   'You\'re away from home Wi-Fi. Send this camera to SprigCast from anywhere.':
@@ -1286,8 +1293,8 @@ const es = <String, String>{
   'Your Deck': 'Tu Deck',
   'Your Name': 'Tu nombre',
   'Your PC Didn\'t Answer. Check SprigCast Is Open.': 'Tu PC no respondió. Comprueba que SprigCast está abierto.',
-  'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools → Phone Companion: it says if Windows keeps phones out.': 'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas → Phone Companion: dice si Windows no deja entrar a los teléfonos.',
-  'Your PC is there, but SprigCast isn\'t answering. Open Tools → Phone Companion again and scan the new code.': 'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas → Phone Companion y escanea el código nuevo.',
+  'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.': 'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
+  'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.': 'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',
   'Your PC isn\'t connected. Tap My PC to stream from this phone instead.':
       'Tu PC no está conectado. Toca Mi PC para emitir desde este teléfono.',
   'Your Phone Is Hot': 'Tu teléfono está muy caliente',
@@ -1306,8 +1313,8 @@ const es = <String, String>{
       'Tu cámara va directa a SprigCast, más ligera para tu PC.',
   'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.': 'Tu cámara va a {0} en SprigCast por datos móviles o cualquier Wi-Fi. Si no conecta, prueba con tu punto de acceso u otra red.',
   'Your face bubble. Drag to move.': 'La burbuja de tu cara. Arrastra para mover.',
-  'Your friend opens Tools → Guest Link in SprigCast and shows you its code.':
-      'Tu amigo abre Herramientas → Enlace de invitado en SprigCast y te enseña su código.',
+  'Your friend opens Tools > Guest Link in SprigCast and shows you its code.':
+      'Tu amigo abre Herramientas > Enlace de invitado en SprigCast y te enseña su código.',
   'Your game or any app': 'Tu juego o cualquier app',
   'Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.': 'Tu iPhone no deja que esta app use tu red de casa. En Ajustes, abre esta app y activa Red local; luego vuelve a escanear el código.',
   'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can\'t be shared.': 'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para esta leaf en SprigCast. Apple Music no se puede compartir.',
