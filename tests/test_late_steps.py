@@ -32,6 +32,22 @@ int main() {
     for (int i = 0; i < 3700; ++i) frame(4, 1, i % 100 == 0);                // ~37 a minute, none late: quiet
     for (int i = 0; i < 3700; ++i) frame(4, 1, false);
     for (int i = 0; i < 3700; ++i) frame(i % 20 ? 4 : 3, i % 20 ? 1 : 15, i % 20 == 0);  // 1 in 20 late, read-back
+    for (int i = 0; i < 3700; ++i) frame(4, 1, false);
+    // Minute 6: two cameras' pictures uploaded each frame; the one with id 42 takes 9 of the 10 ms on late frames.
+    for (int i = 0; i < 3700; ++i) {
+        const bool late = i % 20 == 0;
+        l.begin(t, 0.0);
+        l.step("uploading a video's picture", t, 7);
+        t += 1;
+        l.step("uploading a video's picture", t, 42);
+        t += late ? 9 : 1;
+        l.step("drawing a canvas", t);
+        t += 3;
+        l.step("between frames", t);
+        const double took = late ? 13 : 5;
+        if (l.end(t, took, late, t / 1000.0)) std::printf("%s\n", l.line().c_str());
+        t += 16.7 - took > 0 ? 16.7 - took : 0;
+    }
     std::printf("end\n");
     return 0;
 }
@@ -54,7 +70,7 @@ def lines(tmp_path_factory) -> list[str]:
 def test_a_minute_with_many_late_frames_names_the_steps_that_took_their_time(lines):
     said = [line for line in lines if "frames ran late" in line]
     assert said, lines
-    last = said[-1]
+    last = said[1]
     assert "the frame thread woke 3.0 ms late for them on average" in last
     assert "most of it reading the canvases back for the previews 15.0 ms, drawing a canvas 3.0 ms" in last
     assert "18.0 ms each on average, longest 18.0 ms" in last
@@ -62,6 +78,28 @@ def test_a_minute_with_many_late_frames_names_the_steps_that_took_their_time(lin
 
 def test_a_quiet_minute_says_nothing_and_the_line_comes_once_a_minute(lines):
     said = [line for line in lines if "frames ran late" in line]
-    # Minute 1: 36 late (SAY_FROM is 30), said. Minute 2: none late, nothing. Minute 3: 1 in 20, said.
-    assert len(said) == 2, said
+    # Minute 1: 36 late (SAY_FROM is 30), said. Minute 2: none late, nothing. Minute 3: 1 in 20, said. Minute 6: said.
+    assert len(said) == 3, said
     assert said[0].startswith("engine: 36 of ") and "in the last 60 s" in said[0]
+
+
+def test_a_step_done_for_one_source_names_the_source_that_took_most_of_it(lines):
+    """Dew, the owner's 0.7 build 2 stream: "uploading a video's picture 11.0 ms" with two cameras live, and no word on
+    which one."""
+    last = [line for line in lines if "frames ran late" in line][-1]
+    assert "[source 42]" in last, last
+    assert "most of it uploading a video's picture 10.0 ms (90% of it [source 42]), drawing a canvas 3.0 ms" in last
+    assert "[source 7]" not in last
+
+
+def test_the_log_puts_the_sources_name_there(monkeypatch):
+    from types import SimpleNamespace
+
+    from sprigcast import sprigcore
+
+    garden = SimpleNamespace(sources=[SimpleNamespace(id="cam-2", name="Facecam MK.2")])
+    monkeypatch.setattr(sprigcore, "sources_named_by", garden)
+    said = f"uploading a video's picture 10.0 ms (90% of it [source {sprigcore.key('cam-2')}])"
+    assert sprigcore.named_sources(said) == "uploading a video's picture 10.0 ms (90% of it \"Facecam MK.2\")"
+    assert sprigcore.named_sources("x (90% of it [source 12345])") == "x (90% of it a source)"
+    assert sprigcore.named_sources("no source here") == "no source here"

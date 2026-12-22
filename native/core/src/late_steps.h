@@ -8,7 +8,12 @@
 // and a minute with SAY_FROM late frames or more ends with one line naming the steps that took their time, and how
 // late the frame thread woke for them (a PC busy elsewhere wakes it late; a slow step is the engine's own).
 // Light: a pointer, a clock reading and a short list per step; the line at most once a minute.
+// A step done for one source (a camera's or video's picture) also names the source that took most of its time, as
+// "[source N]" with the engine's id; SprigCast's log puts the source's name there (sprigcore.drain_log). The owner's
+// 0.7 build 2 stream had "uploading a video's picture 11.0 ms" with two cameras live and no word on which (Dew).
 // SPRIGCAST_NO_LATE_STEPS_LINE=1: no line (engine.cpp).
+#include <cinttypes>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,18 +28,25 @@ struct LateSteps {
     static constexpr int SAY_FROM = 30;  // late frames in a minute (0.8% at 60 fps): fewer, nothing said
     static constexpr int NAMED = 3;      // steps named in the line
 
-    using Steps = std::vector<std::pair<const char *, double>>;  // step -> ms
+    struct Step {
+        const char *what;
+        uint64_t id;  // the source it was done for, 0: none
+        double ms;
+    };
+    using Steps = std::vector<Step>;
 
     // One frame being drawn: begin(), step() at each step, end().
     void begin(double now_ms, double woke_late_ms) {
         frame_.clear();
         what_ = nullptr;
+        id_ = 0;
         step_at_ = now_ms;
         woke_late_ = woke_late_ms;
     }
-    void step(const char *what, double now_ms) {
-        if (what_) add(frame_, what_, now_ms - step_at_);
+    void step(const char *what, double now_ms, uint64_t id = 0) {
+        if (what_) add(frame_, what_, id_, now_ms - step_at_);
         what_ = what;
+        id_ = id;
         step_at_ = now_ms;
     }
     // Ends the frame; true when the minute is up and a line is ready (line()).
@@ -47,7 +59,7 @@ struct LateSteps {
             late_ms_ += frame_ms;
             if (frame_ms > late_max_) late_max_ = frame_ms;
             late_woke_ += woke_late_;
-            for (const auto &[what, ms] : frame_) add(minute_, what, ms);
+            for (const auto &s : frame_) add(minute_, s.what, s.id, s.ms);
         }
         if (seconds - since_ < EVERY_S) return false;
         const bool say = late_ >= SAY_FROM;
@@ -61,21 +73,43 @@ struct LateSteps {
     const std::string &line() const { return line_; }
 
   private:
-    static void add(Steps &steps, const char *what, double ms) {
+    static bool same(const char *a, const char *b) { return a == b || std::strcmp(a, b) == 0; }
+
+    static void add(Steps &steps, const char *what, uint64_t id, double ms) {
         for (auto &s : steps) {
-            if (s.first == what || std::strcmp(s.first, what) == 0) {
-                s.second += ms;
+            if (s.id == id && same(s.what, what)) {
+                s.ms += ms;
                 return;
             }
         }
-        steps.emplace_back(what, ms);
+        steps.push_back({what, id, ms});
     }
 
     std::string make_line(double span) const {
-        Steps sorted = minute_;
+        struct Total {
+            const char *what;
+            double ms;
+            uint64_t top_id;
+            double top_ms;
+        };
+        std::vector<Total> sorted;  // each step over all its sources, with the source that took most of it
+        for (const auto &s : minute_) {
+            Total *t = nullptr;
+            for (auto &x : sorted)
+                if (same(x.what, s.what)) t = &x;
+            if (!t) {
+                sorted.push_back({s.what, 0.0, 0, 0.0});
+                t = &sorted.back();
+            }
+            t->ms += s.ms;
+            if (s.id && s.ms > t->top_ms) {
+                t->top_id = s.id;
+                t->top_ms = s.ms;
+            }
+        }
         for (size_t i = 0; i < sorted.size(); ++i)  // (a few steps: a plain selection sort, biggest first)
             for (size_t j = i + 1; j < sorted.size(); ++j)
-                if (sorted[j].second > sorted[i].second) std::swap(sorted[i], sorted[j]);
+                if (sorted[j].ms > sorted[i].ms) std::swap(sorted[i], sorted[j]);
         const double n = late_ > 0 ? static_cast<double>(late_) : 1.0;
         char head[200];
         std::snprintf(head, sizeof head,
@@ -84,11 +118,16 @@ struct LateSteps {
                       late_, frames_, span, late_ms_ / n, late_max_, late_woke_ / n);
         std::string text = head;
         int named = 0;
-        for (const auto &[what, ms] : sorted) {
-            if (named == NAMED || ms / n < 0.05) break;
-            char part[120];
-            std::snprintf(part, sizeof part, "%s%s %.1f ms", named ? ", " : "; most of it ", what, ms / n);
+        for (const auto &t : sorted) {
+            if (named == NAMED || t.ms / n < 0.05) break;
+            char part[200];
+            std::snprintf(part, sizeof part, "%s%s %.1f ms", named ? ", " : "; most of it ", t.what, t.ms / n);
             text += part;
+            if (t.top_id && t.top_ms >= 0.5 * t.ms) {  // one source took at least half of it: named
+                std::snprintf(part, sizeof part, " (%.0f%% of it [source %" PRIu64 "])", 100.0 * t.top_ms / t.ms,
+                              t.top_id);
+                text += part;
+            }
             ++named;
         }
         return text;
@@ -96,6 +135,7 @@ struct LateSteps {
 
     Steps frame_, minute_;
     const char *what_ = nullptr;
+    uint64_t id_ = 0;
     double step_at_ = 0, woke_late_ = 0, since_ = -1;
     int frames_ = 0, late_ = 0;
     double late_ms_ = 0, late_max_ = 0, late_woke_ = 0;
