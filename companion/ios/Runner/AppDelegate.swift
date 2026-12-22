@@ -371,17 +371,6 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   }
 }
 
-/// What this device is, for the words on screen only ("This iPad"): an open iPhone Duo is as wide as a small iPad,
-/// so its size can't tell. Channel "sprigcast/device": isPad -> Bool.
-enum DeviceChannel {
-  static func register(messenger: FlutterBinaryMessenger) {
-    FlutterMethodChannel(name: "sprigcast/device", binaryMessenger: messenger).setMethodCallHandler { call, result in
-      guard call.method == "isPad" else { return result(FlutterMethodNotImplemented) }
-      result(UIDevice.current.userInterfaceIdiom == .pad)
-    }
-  }
-}
-
 /// "install" -> {from: "appstore"|"testflight"|"xcode", version, build, appId, storeUrl, testflightUrl}: where this
 /// copy came from, for the update check (user 2026-12-11). iOS apps can't update themselves: an App Store copy
 /// checks itunes.apple.com/lookup?bundleId=... (Dart) and the pop-up's Update opens [storeUrl] (the App Store
