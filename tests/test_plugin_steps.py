@@ -63,3 +63,21 @@ def test_a_plugin_without_steps_keeps_its_tabs():
     d = SettingsDialog("Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     assert not d.stepped
     d.close()
+
+
+def test_a_platform_step_is_greyed_with_sign_in_until_signed_in(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import accounts_page
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("break_guard").BreakGuardSource
+    monkeypatch.setattr(accounts_page, "signed_in_as", lambda service: "")
+    d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert len(d.sign_in_buttons) == 1
+    assert not d.rows["raid_to"].isEnabled() and d.rows["every"].isEnabled()
+    assert d.values()["raid_message"] == cls.defaults["raid_message"]  # the whole message, in its long box
+    monkeypatch.setattr(accounts_page, "signed_in_as", lambda service: "someone")
+    d2 = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not getattr(d2, "sign_in_buttons", []) and d2.rows["raid_to"].isEnabled()

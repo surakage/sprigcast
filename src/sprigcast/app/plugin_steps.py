@@ -144,6 +144,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             head.addWidget(toggle)
             rows.hide()
             dialog.more_toggle = toggle
+        platform = (getattr(cls, "step_platforms", None) or {}).get(title)
+        if platform and not more:
+            _needs_sign_in(dialog, platform, rows, head)
         box.addWidget(rows)
         dialog.step_cards[title] = frame
         column.addWidget(frame)
@@ -187,8 +190,8 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         line.addWidget(words)
         widget = holder
-    elif isinstance(widget, (QLineEdit, QPlainTextEdit)):  # words get the row's whole width, under the name
-        widget = _Wide(widget)
+    elif isinstance(widget, (QLineEdit, QPlainTextEdit)) or key in (getattr(dialog._cls, "bloom_keys", None) or ()):
+        widget = _Wide(widget)  # words and bloom pickers get the row's whole width, under the name (Petal)
     elif isinstance(widget, QComboBox):
         # (Petal) a pick shows whole ("Everything on Stream", "Finds a Break or BRB bloom"), up to a sensible width
         words = [widget.itemText(i) for i in range(widget.count())]
@@ -327,3 +330,38 @@ def _stick(dialog, holder, left) -> None:
 
     scroll.verticalScrollBar().valueChanged.connect(follow)
     dialog.preview_follow = follow
+
+
+PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok"}
+
+
+def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> None:
+    """(Petal, the plugin platforms rule) a step for one platform: greyed, with a green Sign In, while nobody is
+    signed in there. Sign In closes the pop-up (nothing saved) and opens Settings > Stream."""
+    from sprigcast.app.accounts_page import signed_in_as
+
+    if signed_in_as(platform):
+        return
+    from sprigcast.app.card import SMALL_SHAPE
+
+    name = PLATFORM_NAMES.get(platform, platform.title())
+    rows.setEnabled(False)
+    rows.setToolTip(tr("Sign in to {} to use this step").format(name))
+    button = QPushButton(tt("Sign In"))
+    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + SMALL_SHAPE)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.setToolTip(tr("Sign in to {} in Settings > Stream").format(name))
+    button.clicked.connect(lambda: _open_sign_in(dialog))
+    head.addWidget(button)
+    dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]
+
+
+def _open_sign_in(dialog) -> None:
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    opener = next((w._open_settings for w in QApplication.topLevelWidgets() if hasattr(w, "_open_settings")), None)
+    dialog.reject()
+    if opener is not None:
+        QTimer.singleShot(0, lambda: opener("Stream"))

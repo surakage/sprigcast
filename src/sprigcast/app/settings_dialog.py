@@ -841,6 +841,8 @@ class SettingsDialog(CardDialog):
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
         self.longest: dict[str, int] = dict(getattr(cls, "longest", None) or {})  # letters a box takes at most
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
+        # `long_text`: a plugin's words that run long (a chat message): the same 3-line box as Text, never cut off
+        self.long_text: tuple = tuple(getattr(cls, "long_text", None) or ())
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
@@ -2395,7 +2397,7 @@ class SettingsDialog(CardDialog):
             _snug_number(box, box.textFromValue(box.value()))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look", "messages", "effects", "exercises"):
+        if key in ("text", "css", "custom_look", "messages", "effects", "exercises") or key in self.long_text:
             edit = QPlainTextEdit(str(value))
             edit.setStyleSheet(FIELD_STYLE)
             edit.setFixedHeight(136 if key == "custom_look" else 110 if key in ("messages", "effects", "exercises") else 80)

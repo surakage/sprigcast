@@ -9689,7 +9689,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Chat word counter"
+      "plugin": "Chat Word Counter"
     },
     {
       "name": "wordcount.get",
@@ -9698,7 +9698,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Chat word counter"
+      "plugin": "Chat Word Counter"
     },
     {
       "name": "wordcount.reset",
@@ -9707,7 +9707,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Chat word counter"
+      "plugin": "Chat Word Counter"
     },
     {
       "name": "youtube.viewers",

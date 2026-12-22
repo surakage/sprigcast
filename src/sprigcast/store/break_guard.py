@@ -480,6 +480,8 @@ class BreakGuardSource(Source):
                                        "raid_category", "raid_clip", "raid_message", "viewer_raid_picks",
                                        "raid_pick_cost")),
              ("Pick a Look", ("label", "text", "card_times")))
+    step_platforms = {"Twitch Ads and Raids": "twitch"}  # greyed with Sign In until Twitch is signed in
+    long_text = ("end_message", "raid_message")  # whole chat messages show (Petal)
     # (user 2026-12-10 "remove tiktok from the list") no TikTok tab; its settings keep what was saved
     unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")
     shows_when = {"raid_pick_cost": ("viewer_raid_picks", (True,)), "no_ad_wait": ("end_ad", (True,)),
@@ -487,9 +489,9 @@ class BreakGuardSource(Source):
     units = {"every": "min", "warn": "min", "break_minutes": "min", "limit": "min", "end_warn": "min",
              "goodbye_minutes": "min"}
     bloom_keys = ("break_bloom", "back_to", "goodbye_bloom", "end_bloom", "start_bloom")
-    placeholders = {"break_bloom": "Finds a Break or BRB bloom", "back_to": "What was on before",
-                    "goodbye_bloom": "Finds a Just Chatting bloom", "end_bloom": "Finds an Ending bloom", "start_bloom": "Finds a Starting Soon bloom",
-                    "raid_to": "Twitch names, commas between"}
+    placeholders = {"break_bloom": "Finds a Break or BRB Bloom", "back_to": "What Was On Before",
+                    "goodbye_bloom": "Finds a Just Chatting Bloom", "end_bloom": "Finds an Ending Bloom", "start_bloom": "Finds a Starting Soon Bloom",
+                    "raid_to": "Twitch Names, Commas Between"}
     sleeps = True
     keeps_picture = True
     sharp = True
