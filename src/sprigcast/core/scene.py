@@ -702,8 +702,12 @@ _BY_ID: dict[int, tuple] = {}
 
 
 
-START_FILL_KINDS = ("browser", "display_capture", "game_capture", "slide_show")  # drawn to cover the screen
-START_OWN_KINDS = ("image", "media", "camera")  # pictures, videos, cameras and capture cards: their own size
+# (user 2026-12-22 "let it show the size it supposed to or what you set it, do not let it auto set to size anymore";
+# like OBS, a new leaf comes in at its real size: a window, screen or game at its pixels, a web page at the Width and
+# Height it was given, a picture at its file's size. Ours: centred, and shrunk only when it's bigger than the canvas.
+# Only a slide show is drawn to cover the canvas.)
+START_FILL_KINDS = ("slide_show",)
+START_OWN_KINDS = ("image", "media", "camera", "browser", "display_capture", "game_capture", "window_capture")
 
 
 def start_how(kind: str, settings: dict) -> str | None:
@@ -2178,7 +2182,7 @@ class SceneCollection(BaseModel):
             down = max(height * 0.05, canvas.height * PORTRAIT_TOP - top) if canvas.height > canvas.width \
                 else height * 0.05
             item.x, item.y = round((left + width * 0.05 - vx) / k, 2), round((top + down - vy) / k, 2)
-        else:  # (user 2026-12-16) pages fill the canvas, pictures come in at their own size, as from the + menu
+        else:  # (user 2026-12-22) everything at its own size, shrunk only to fit, as from the + menu
             config = next((s for s in self.sources if s.id == item.source), None)
             settings = config.settings if config is not None else {}
             size = _settings_size(kind, settings)

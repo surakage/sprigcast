@@ -8881,17 +8881,15 @@ class MainWindow(QMainWindow):
             self._refresh_properties()
 
     def _start_place(self, config, w: float, h: float, width: float, height: float) -> str:
-        """How a new leaf starts (user 2026-12-16 "web pages or leafs that should fill the canvas automatically
-        ... images and videos should be placed by the size it is originally", "same with video capture"):
-        "fill" the canvas (web pages, screens, games, slide shows, plugins drawn for the canvas), "own" (its own
-        size, shrunk only to fit the canvas: pictures, videos, cameras, capture cards and pages from a file), or
-        "share" (START_SHARE of it: windows and the rest)."""
+        """How a new leaf starts (user 2026-12-22, after OBS: "show the size it supposed to or what you set it, do not
+        let it auto set to size anymore"): "own", its real size (a web page's Width and Height), centred and shrunk
+        only to fit the canvas; "fill" only for slide shows and plugins drawn for the canvas."""
         how = start_how(config.kind, config.settings) if config is not None else None
         if how is not None:
             return how
         if self._overlay_kind(config) and abs(w / h - width / height) < 0.02:
-            return "fill"
-        return "share"
+            return "fill"  # a plugin drawn for the canvas: that is its size
+        return "own"  # (user 2026-12-22) its real size, never a made-up 2/3 of the canvas
 
     def _overlay_kind(self, config) -> bool:
         """A web page or a plugin: an overlay drawn for the canvas it's on, which starts filling it."""
