@@ -546,7 +546,7 @@ def test_the_card_shows_at_once_then_fills_and_saves(monkeypatch):
     assert calls[0][1].title == "New" and calls[0][1].category_id == "15"
     dialog.show_service("twitch")  # nobody signed in: a button, no web call
     assert dialog.panes["twitch"].signed_out.isVisibleTo(dialog)
-    assert dialog.panes["twitch"].sign_in.text() == "Sign in"
+    assert dialog.panes["twitch"].sign_in.text() == "Sign In"
     assert not dialog.save_button.isEnabled()
     dialog.done(0)
     dialog.deleteLater()

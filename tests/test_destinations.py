@@ -1362,3 +1362,21 @@ def test_the_places_window_settles(app, monkeypatch):
             assert not fits, (room, tab)
             assert dialog.width() <= room
         dialog.reject()
+
+
+def test_the_places_window_keeps_one_width_and_the_account_beside_the_name(app, monkeypatch):
+    from sprigcast.app import place_dialog
+    from sprigcast.output import stream_details as sd
+
+    _col, dialog = _details_place(monkeypatch, "Fern", sd.Details(title="Cozy"), [])
+    monkeypatch.setattr(place_dialog, "_room", lambda: 1400)
+    widths = set()
+    for tab in ("stream", "details", "stream"):
+        dialog.show_tab(tab)
+        for _ in range(20):
+            QApplication.processEvents()
+        widths.add(dialog._card.width() + 40)
+        assert dialog.account.isVisibleTo(dialog) and "Fern" in dialog.account.text(), tab
+        assert not dialog.page.signin_state.isVisibleTo(dialog) and not dialog.page.twitch_label.isVisibleTo(dialog)
+    assert widths == {place_dialog.WIDE}
+    dialog.reject()

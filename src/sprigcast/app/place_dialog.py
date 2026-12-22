@@ -18,12 +18,12 @@ from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QFormLayout, QHBoxLay
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import PILL_SHAPE, PRIMARY_PILL, CardDialog
-from sprigcast.app.stream_dialog import CONNECTED_CHIP, PAGE_STYLE, Segment, StreamPage, _short_name
+from sprigcast.app.stream_dialog import CONNECTED_CHIP, EXPIRED_CHIP, PAGE_STYLE, Segment, StreamPage, _short_name
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import SceneCollection
 
 EXPERT = "settings/expert"  # (settings_window.EXPERT: the same Expert settings switch)
-WIDE, NARROW = 1040, 960  # Twitch has Enhanced Broadcasting too
+WIDE = 1040  # every place and both pages, so switching never changes the window's width
 SERVER_LEAST = 220
 LABEL_W, FIELD_W, CANVAS_W, EXTRA_W = 96, 120, 232, 206  # the mockup's label column, number boxes and canvas switch
 
@@ -34,24 +34,18 @@ def _room() -> int:
     return screen.availableGeometry().width() - 24 if screen is not None else WIDE
 
 
-def _width(collection: SceneCollection, output_id: str | None, room: bool = True) -> int:
-    """The card's width: the mockup's, or the screen's when that's narrower (room=False: the mockup's)."""
-    output = next((o for o in collection.outputs if o.id == output_id), None)
-    want = WIDE if output is not None and output.service == "twitch" else NARROW
-    return max(640, min(want, _room())) if room else want
-
-
 class PlaceDialog(CardDialog):
     """modal(PlaceDialog(collection, output_id)); accepted means saved into the collection (apply_to)."""
 
     def __init__(self, collection: SceneCollection, output_id: str | None, parent: QWidget | None = None,
                  live_ids=(), other_paths_ids=(), tab: str | None = None):
         """tab: "details" or "stream"; None opens Details when you're signed in there and the place is ready."""
-        width = _width(collection, output_id)
+        width = max(640, min(WIDE, _room()))
         super().__init__("Place", parent, width=width)
         self.collection = collection
         self.heading.hide()  # the place's own logo and name head the card
         page = self.page = StreamPage(collection, parent=self)
+        page.chip_in_head = True
         page.hide()  # its list of places stays behind (the ▾ switches places); only the form is shown
         page.other_paths_ids = set(other_paths_ids)
         if live_ids:
@@ -85,8 +79,7 @@ class PlaceDialog(CardDialog):
         hero.insertSpacing(hero.indexOf(self.switch) + 1, 18)
         page.enabled_label.setText(tt("Active"))  # (v1-plan: the pop-up's Go live here is "Active")
         page.enabled_label.setWordWrap(False)
-        self.account = QLabel()  # Details: whose channel this is (Stream has it under Connection)
-        self.account.setStyleSheet(CONNECTED_CHIP)
+        self.account = QLabel()  # whose channel this is, on both pages
         self.account.hide()
         hero.insertWidget(hero.indexOf(self.switch) + 1, self.account)
         hero.addStretch(1)
@@ -146,6 +139,8 @@ class PlaceDialog(CardDialog):
             groups.takeAt(groups.count() - 1)
         self.body.setContentsMargins(20, 6, 16, 6)  # (a little more room for the two columns)
         self.body.addWidget(form)
+        page.server.textChanged.connect(page.server.setToolTip)  # a long address whole
+        page.server.setToolTip(page.server.text())
         self.removed = False
         self.jobs = None  # Details' web calls (stream_details_dialog.Jobs), made with its first page
         self.panes: dict = {}
@@ -266,11 +261,13 @@ class PlaceDialog(CardDialog):
     def _fit(self) -> None:
         """Wider than the mockup when a language needs it (French, Spanish), up to the screen; on a small screen
         (1024 wide) size and frame rate shorten ("1920×1080 (can…") rather than the card running off the edge."""
-        mockup = _width(self.collection, self.page._current().id if self.page._current() else None, room=False)
+        self._show_account()  # (signed in or out just now)
+        page = self.page  # rows start at the top; the account's line, when there is one, shares the spare height
+        page._connection.layout().setStretch(2, 0 if page.signin_row.isHidden() and page.twitch_row.isHidden() else 1)
         most = _room()
         form = self.page.form_widget
         need = lambda: form.minimumSizeHint().width() + 36 + 6 + 12 + 40  # body, holder, scroll bar, shadow
-        if most < mockup or need() > most:
+        if most < WIDE or need() > most:
             for combo, letters in ((self.page.size_box, 9), (self.page.fps, 6)):
                 if combo.minimumWidth() == combo.property("shortened"):
                     continue  # (done: doing it again asks for another fit, and that one for the next, without end)
@@ -281,9 +278,10 @@ class PlaceDialog(CardDialog):
                 combo.setProperty("shortened", combo.minimumWidth())
             form.layout().activate()
         two = self._right.indexOf(self.page.video_box) >= 0
-        if two and need() > most:  # a shorter server box keeps two columns
+        goal = min(WIDE, most)
+        if two and need() > goal:  # a shorter server box keeps two columns, and every place the same width
             was = self.page.server.minimumWidth()
-            self._server_width(max(SERVER_LEAST, was - (need() - most)))
+            self._server_width(max(SERVER_LEAST, was - (need() - goal)))
             if need() > most:
                 self._server_width(was)
         if two and need() > most:
@@ -294,7 +292,7 @@ class PlaceDialog(CardDialog):
             self._columns.setStretch(0, 1)
             self._columns.setStretch(1, 0)
             form.layout().activate()
-        width = max(min(mockup, most), min(need(), most))
+        width = max(goal, min(need(), most))
         if width != self._card.width() + 40:
             self._card.setFixedWidth(width - 40)
 
@@ -302,7 +300,6 @@ class PlaceDialog(CardDialog):
         page = self.page
         for field in (page.server, page.key):
             field.setFixedWidth(width)
-        page.server.setToolTip(page.server.text())
         page.server.setCursorPosition(0)  # a long address opens at its start
         for part in (page.key_row, page._key_section, page._connection, self.stream_page, page.form_widget):
             QCoreApplication.sendPostedEvents(part, QEvent.Type.LayoutRequest)  # their new least sizes now, not a turn later
@@ -357,10 +354,7 @@ class PlaceDialog(CardDialog):
         self.tabs.pick(self.tab)
         self.stream_page.setVisible(not details)
         self.details_page.setVisible(details)
-        name = sd.account(service) if details else ""
-        self.account.setText(f"✓&nbsp; <b>{html.escape(_short_name(name))}</b>")
-        self.account.setToolTip(tr("Signed in as {name}", name=name) if name else "")
-        self.account.setVisible(bool(name))
+        self._show_account()
         self.say("")
         if not details:
             return
@@ -377,8 +371,23 @@ class PlaceDialog(CardDialog):
                                               parent=self.details_page, wide=True)
             self._panes_box.addWidget(pane)
             pane.show()
-        if not pane.reading and (not pane.loaded or pane.shown_account != name):
+        if not pane.reading and (not pane.loaded or pane.shown_account != sd.account(service)):
             pane.load()
+
+    def _show_account(self) -> None:
+        """Whose account the place uses, in a chip beside its name: the same on Details and Stream."""
+        from sprigcast.output import stream_details as sd, twitch_auth
+
+        output = self.page._current()
+        service = (output.service if output is not None else "") or ""
+        name = sd.account(service) if service else ""
+        expired = bool(name) and service == "twitch" and twitch_auth.renew_refused()
+        self.account.setText(f"{'⚠' if expired else '✓'}&nbsp; <b>{html.escape(_short_name(name or ''))}</b>")
+        self.account.setToolTip(tr("Signed in as {name}", name=name) if name else "")
+        if self.account.property("expired") != expired:
+            self.account.setProperty("expired", expired)
+            self.account.setStyleSheet(EXPIRED_CHIP if expired else CONNECTED_CHIP)
+        self.account.setVisible(bool(name))
 
     # What Pane asks of the window it's in (StreamDetailsDialog has the same)
 
@@ -392,7 +401,7 @@ class PlaceDialog(CardDialog):
         """A line beside Save; "" says when changes here take effect."""
         from sprigcast.output import stream_details as sd
 
-        if not text and self._service():
+        if not text:
             text = (tt("Saves straight to {name}", name=sd.LABELS[self._service()]) if self.tab == "details"
                     else tt("Changes apply next time you go live"))
         colour = theme.WARN if warn else theme.ACCENT if good else theme.MUTED
