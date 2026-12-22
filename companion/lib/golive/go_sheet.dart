@@ -613,8 +613,8 @@ Future<void> showSlowUpload(BuildContext context, GoSetup setup, {VoidCallback? 
                           ),
                           Text(
                             places.length == 1
-                                ? t('1 place needs {0}', [need])
-                                : t('{0} places need {1}', [places.length, need]),
+                                ? t('1 place needs {0}', ['$need Mbps'])
+                                : t('{0} places need {1}', [places.length, '$need Mbps']),
                             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
                           ),
                         ],
