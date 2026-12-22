@@ -181,7 +181,7 @@ def test_one_quality_choice_hides_the_expert_rows(app):
     w.show()
     app.processEvents()
     f = w.stream_quality.stream_form
-    assert not w.expert.isChecked() and not f.quick.isVisible() and not f.quality.isVisible()  # the tiles say it
+    assert not w.expert.isChecked() and f.quick.isVisible() and not f.quality.isVisible()
     assert not f.rate_control.isVisible()
     assert not f.preset.isVisible() and not f.audio.isVisible() and f.quality.currentData() == "balanced"
     assert f.quick.value() == "balanced" and f.chip.text().startswith(("GPU", "CPU"))
@@ -325,8 +325,8 @@ def test_clip_length_shapes_and_ready_on_open(app):
 def test_settings_look_titles_pills_and_pages(app):
     from sprigcast.app.settings_window import ABOUT, TABS
 
-    assert TABS == ["My Setup", "General", "Look", "Stream", "Video", "Recording", "Hotkeys", "Connections",
-                    "Updates"]
+    assert TABS == ["My Setup", "General", "Look", "Stream", "Sound", "Video", "Recording", "Hotkeys",
+                    "Connections", "Updates"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
     assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Close", "Apply", "Save"]
@@ -359,8 +359,7 @@ def test_search_jumps_to_the_page_and_turns_expert_on(app):
     assert w.current_tab() == "Video" and w.video_tabs.currentIndex() == 1
     assert not w.expert.isChecked()
     w.find("stream delay")
-    assert w.expert.isChecked()  # an expert row: the switch goes on so it's there to find
-    w.expert.setChecked(False)
+    assert not w.expert.isChecked()  # everyone's row, as it always was
     assert w.current_tab() == "Stream" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Quality"
     w.find("Downscale filter")  # an expert row: the tick goes on so it's there to find
     assert w.current_tab() == "Video" and w.expert.isChecked() and w.video_tabs.currentIndex() == 0
@@ -1284,8 +1283,8 @@ def test_appearance_choices_are_told_apart_by_screen_readers(app):
         assert names == [f"{label} theme" for label in THEMES.values()] and len(set(names)) == len(names)
         for tile in w.theme_tiles.values():
             assert QAccessible.queryAccessibleInterface(tile).role() == QAccessible.Role.RadioButton
-        colors = QAccessible.queryAccessibleInterface(w.color_preset)
-        assert colors.role() == QAccessible.Role.ComboBox and w.color_preset.accessibleName() == "Colors"
+        for button in w.color_preset.buttons.values():
+            assert QAccessible.queryAccessibleInterface(button).role() == QAccessible.Role.RadioButton
     finally:
         w.close()
     pick = Segmented([(1, "One"), (2, "Two")], None)  # still: none lit for a value no button stands for
@@ -1544,4 +1543,20 @@ def test_the_clip_length_says_its_limit(app, tmp_path):
     out = os.environ.get("SC_SHOTS")
     if out:
         page.grab().save(os.path.join(out, "clip-length-limit.png"))
+    w.close()
+
+
+def test_sound_is_still_in_settings_and_each_card_opens_its_page(app):
+    w = _window(_collection())
+    asked = []
+    w.on_sound = lambda _settings, page: asked.append(page)
+    w.tabs.setCurrentRow([w.tabs.item(i).text() for i in range(w.tabs.count())].index("Sound"))
+    w.ensure("Sound")
+    from sprigcast.app.settings_apps import SoundCards
+    from sprigcast.app.sound_window import SoundWindow
+
+    cards = w.stack.currentWidget().findChild(SoundCards) or w.stack.currentWidget()
+    assert list(cards.cards) == [p[0] for p in SoundWindow.PAGES if len(p) == 3]
+    cards.cards["tracks"].clicked.emit("tracks")
+    assert asked == ["tracks"]
     w.close()

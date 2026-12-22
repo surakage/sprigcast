@@ -5682,5 +5682,12 @@
  "Shown on the Live screen even when quiet. Off: it waits under More.": "Affiché dans l'écran Live même quand il est silencieux. Désactivé : il attend sous Plus.",
  "Plays In": "Joue dans",
  "{n} Blooms": "{n} Blooms",
- "Drop a File Here": "Déposez un fichier ici"
+ "Drop a File Here": "Déposez un fichier ici",
+ "Your mic, desktop sound and apps, and how loud they are.": "Ton micro, le son du bureau et les applis, et leur volume.",
+ "Mic, desktop sound and push to talk": "Micro, son du bureau et appuyer pour parler",
+ "Apps in channels, each with its own volume": "Applis par canaux, chacune avec son volume",
+ "How loud viewers hear you": "À quel volume les spectateurs t'entendent",
+ "Volume, balance and delay of every sound": "Volume, balance et retard de chaque son",
+ "Lower other sounds while you talk": "Baisse les autres sons quand tu parles",
+ "What each recording track keeps": "Ce que garde chaque piste d'enregistrement"
 }

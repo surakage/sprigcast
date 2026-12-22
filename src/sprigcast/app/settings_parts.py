@@ -1,14 +1,12 @@
-"""The pieces every Settings page is made of (0.7): short tabs in one rounded track, cards of rows (a name on the
+"""The pieces every Settings page is made of (0.7): short tabs, cards of rows (a name on the
 left, its control on the right), tiles you pick, and rows only Expert shows."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QComboBox,
     QFormLayout,
     QFrame,
     QGroupBox,
@@ -17,7 +15,6 @@ from PySide6.QtWidgets import (
     QLayout,
     QPushButton,
     QSizePolicy,
-    QTabBar,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -36,12 +33,6 @@ def style() -> str:
     t = theme
     return f"""
 #settingsWindow QTabWidget::tab-bar {{ left: 0px; alignment: left; }}
-#settingsWindow QTabBar#trackBar::tab {{ margin: 4px 0px; padding: 6px 16px; border-radius: 11px; min-height: 18px;
-    color: {t.TEXT_BRIGHT}; font-weight: 700; }}
-#settingsWindow QTabBar#trackBar::tab:first {{ margin-left: 4px; }}
-#settingsWindow QTabBar#trackBar::tab:last {{ margin-right: 4px; }}
-#settingsWindow QTabBar#trackBar::tab:only-one {{ margin-left: 4px; margin-right: 4px; }}
-#settingsWindow QTabBar#trackBar::tab:selected {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; font-weight: 800; }}
 #settingsWindow QFrame#setRow {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px; }}
 #settingsWindow QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#setRowName:disabled {{ color: {t.LABEL}; }}
@@ -57,33 +48,11 @@ def style() -> str:
 """
 
 
-class TrackBar(QTabBar):
-    """A page's short tabs in one rounded track, the open one silver like every other "where you are"."""
-
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setObjectName("trackBar")
-        self.setDrawBase(False)
-        self.setExpanding(False)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        if self.count():
-            last = self.tabRect(self.count() - 1)
-            p = QPainter(self)
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(theme.SECTION_EDGE), 1))
-            p.setBrush(QColor(theme.FIELD))
-            box = QRectF(self.rect())
-            box.setRight(min(box.right(), last.right() + 1))
-            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 14, 14)
-            p.end()
-        super().paintEvent(event)
-
-
 def short_tabs(parent: QWidget | None = None) -> QTabWidget:
     tabs = QTabWidget(parent)
-    tabs.setTabBar(TrackBar(tabs))
+    tabs.tabBar().setDrawBase(False)
+    tabs.tabBar().setExpanding(False)
+    tabs.tabBar().setCursor(Qt.CursorShape.PointingHandCursor)
     return tabs
 
 
@@ -209,28 +178,6 @@ class Experts:
         self.widgets = [(w, keep) for w, keep in self.widgets if shiboken6.isValid(w)]
         for widget, keep in self.widgets:
             widget.setVisible(self.on or (keep is not None and keep()))
-
-
-class PickBox(QComboBox):
-    """A short drop-down that answers like the quick picks (value, set_value, picked)."""
-
-    picked = Signal(object)
-
-    def __init__(self, choices, value=None, parent: QWidget | None = None):
-        super().__init__(parent)
-        for key, label in choices:
-            self.addItem(tt(label), key)
-        self.set_value(value)
-        from sprigcast.app.card import snug_combo
-
-        snug_combo(self)
-        self.currentIndexChanged.connect(lambda _i: self.picked.emit(self.currentData()))
-
-    def value(self):
-        return self.currentData()
-
-    def set_value(self, value) -> None:
-        self.setCurrentIndex(max(0, self.findData(value)))
 
 
 class ChoiceTile(QPushButton):

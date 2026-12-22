@@ -5696,5 +5696,12 @@
  "Shown on the Live screen even when quiet. Off: it waits under More.": "Se ve en la pantalla Live aunque esté en silencio. Desactivado: espera en Más.",
  "Plays In": "Suena en",
  "{n} Blooms": "{n} Blooms",
- "Drop a File Here": "Suelta un archivo aquí"
+ "Drop a File Here": "Suelta un archivo aquí",
+ "Your mic, desktop sound and apps, and how loud they are.": "Tu micrófono, el sonido del escritorio y las apps, y qué tan alto suenan.",
+ "Mic, desktop sound and push to talk": "Micrófono, sonido del escritorio y pulsar para hablar",
+ "Apps in channels, each with its own volume": "Apps en canales, cada una con su volumen",
+ "How loud viewers hear you": "Qué tan alto te oyen los espectadores",
+ "Volume, balance and delay of every sound": "Volumen, balance y retardo de cada sonido",
+ "Lower other sounds while you talk": "Baja los demás sonidos mientras hablas",
+ "What each recording track keeps": "Qué guarda cada pista de la grabación"
 }

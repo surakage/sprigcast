@@ -26,8 +26,8 @@ OLD_NAMES = {"sounds": "sounds", "advanced audio": "sounds", "all sounds": "soun
 class SoundWindow(RailWindow):
     TITLE = "Sound"
     ICON = "mixer"
-    PAGES = (("devices", "Devices", "mic"), ("split", "App Split", "appsound"), ("loudness", "Loudness", "health"), RULE,
-             ("sounds", "All Sounds", "speaker"), ("ducking", "Ducking", "chat"), ("tracks", "Tracks", "layers"))
+    PAGES = (("devices", "Devices", "mic"), ("split", "App Split", "appsound"), ("loudness", "Loudness", "speaker"), RULE,
+             ("sounds", "All Sounds", "mixer"), ("ducking", "Ducking", "chat"), ("tracks", "Tracks", "layers"))
     PARTS = {"devices": "Devices", "sounds": "Sounds", "ducking": "Ducking", "tracks": "Tracks"}  # AudioPage's
 
     def __init__(self, collection, page: str = "devices", parent: QWidget | None = None, *, devices=None, levels=None,
