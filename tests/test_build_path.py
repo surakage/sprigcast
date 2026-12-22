@@ -32,9 +32,9 @@ def test_the_path_names_every_level():
 
     col = _collection()
     bloom, sprig, inner, spare = (col.scene(i) for i in ("b1", "p1", "p2", "p3"))
-    pick = ("next", "Pick a Leaf", False)
+    pick, sprig_next = ("next", "Pick a Leaf", False), ("next", "Pick a Sprig", False)
     assert crumbs_for(col, None, None, None) == []
-    assert _said(crumbs_for(col, bloom, None, None)) == [("bloom", "Gameplay", True), pick]
+    assert _said(crumbs_for(col, bloom, None, None)) == [("bloom", "Gameplay", True), sprig_next]
     assert _said(crumbs_for(col, bloom, bloom.items[0], None)) == [("bloom", "Gameplay", False), ("leaf", "Background", True)]
     # a sprig picked in the bloom: the next level opens it
     path = crumbs_for(col, bloom, bloom.items[1], None)
@@ -100,11 +100,12 @@ def test_the_path_follows_the_pick_and_goes_back_up(tmp_path, monkeypatch):
 
         w._pick_bloom("b1")
         w.source_list.setCurrentRow(-1)
-        assert on() == "Gameplay"
+        assert on() == "Gameplay" and w.build_stage.inside_title.text() == "Sprigs"  # a bloom holds sprigs
         w.source_list.setCurrentRow(0)  # the top one: the sprig
         assert on() == "Gameplay Sprig" and w._scene().id == "b1"
         bar.buttons[-1].click()  # Pick a Leaf: opens it
         assert w._scene().id == "p1" and on() == "Gameplay Sprig"
+        assert w.build_stage.inside_title.text() == "Leaves" and "leaf" in w.leaf_finder.field.placeholderText()
         w.source_list.setCurrentRow(1)  # the sprig inside it
         bar.buttons[-1].click()
         w.source_list.setCurrentRow(0)
@@ -115,7 +116,7 @@ def test_the_path_follows_the_pick_and_goes_back_up(tmp_path, monkeypatch):
         bar.buttons[1].click()
         assert w._scene().id == "p1"
         bar.buttons[0].click()
-        assert w._scene().id == "b1"
+        assert w._scene().id == "b1" and w.build_stage.inside_title.text() == "Sprigs"
     finally:
         w.close()
 

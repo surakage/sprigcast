@@ -188,6 +188,9 @@ def crumbs_for(collection, scene, item, bloom, look=lambda source: source.kind) 
     last = out[-1]
     out[-1] = Crumb(last.kind, last.name, last.id, last.tile, True)
     if last.kind != "leaf":
-        out.append(Crumb("next", tt("Pick a Leaf"), opens, PLUGIN_TILE, tip=tr("Open {name}", name=last.name) if opens else
-                         tr("Pick one in Leaves or on the canvas")))
+        if scene.kind == "show" and part is None:  # a bloom holds sprigs (user 2026-12-22); leaves go in those
+            out.append(Crumb("next", tt("Pick a Sprig"), "", layers, tip=tr("Pick one in Sprigs or on the canvas")))
+        else:
+            out.append(Crumb("next", tt("Pick a Leaf"), opens, PLUGIN_TILE, tip=tr("Open {name}", name=last.name) if opens
+                             else tr("Pick one in Leaves or on the canvas")))
     return out

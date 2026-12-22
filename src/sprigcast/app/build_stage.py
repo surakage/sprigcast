@@ -248,9 +248,8 @@ class BuildStage(QWidget):
         self.left.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(8)
-        title = heading(tr("Leaves"), 15)
-        title.setToolTip(tr("The sources in this bloom: camera, screen, text, sprigs..."))
-        top.addWidget(title)
+        self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
+        top.addWidget(self.inside_title)
         from sprigcast.app.live_stage import Elided
 
         # (Dew's sweep 14) a long sprig name ends in "…": it squashed the green + beside it

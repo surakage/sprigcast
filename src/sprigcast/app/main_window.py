@@ -1681,7 +1681,6 @@ class MainWindow(QMainWindow):
         add.setAccessibleName(tr("Add"))
         add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
-        add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
         # (Dew b19) fill the menu BEFORE Qt places it: QPushButton measures the menu as it opens, and an
         # empty menu was placed as if tiny, so the first open ran off the right edge. Connected before
         # setMenu so this runs ahead of Qt's own pressed -> popup slot.
@@ -6062,11 +6061,34 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._show_part_editor()
 
+    def _name_inside(self, bloom: bool) -> None:
+        """(user 2026-12-22 "when on blooms change leaves to sprigs, and when you on sprigs keep it leaves since leaves
+        are the actual sources that go into sprigs") The list on the right, by what it holds."""
+        if getattr(self, "_inside_bloom", None) is bloom:
+            return
+        self._inside_bloom = bloom
+        title = self.build_stage.inside_title
+        title.setText(tr("Sprigs") if bloom else tr("Leaves"))
+        title.setToolTip(tr("The sprigs in this bloom. Leaves (camera, screen, text) go inside a sprig.") if bloom else
+                         tr("The leaves in this sprig: camera, screen, text..."))
+        self.add_button.setToolTip(tr("Add a sprig or a plugin") if bloom else
+                                   tr("Add a camera, screen, window, image, text, sound or sprig"))
+        self.leaf_finder.field.setPlaceholderText(tr("Find a sprig") if bloom else tr("Find a leaf"))
+        self.no_match.setText(tr("No sprig here matches. Clear the search to see them all.") if bloom else
+                              tr("No leaf here matches. Clear the search to see them all."))
+        self.inside_empty.set_text(tr("Nothing here yet. Add a sprig.") if bloom else
+                                   tr("Nothing here yet. Add a camera, screen, text or sprig."))
+        self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
+                                    "which shapes show it.") if bloom else
+                                 tr("Click something on the canvas or in Leaves to move it, change its look, or see "
+                                    "which shapes show it."))
+
     def _refresh_build_bar(self) -> None:
         """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
         self._refresh_path()
+        self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
             self.build_stage.inside_note.setText("")
@@ -10417,9 +10439,12 @@ class MainWindow(QMainWindow):
                         reverse=True)
         if ask and len(picked) > 1:  # (user 2026-12-17) Shift/Ctrl picked several leaves: one pop-up for them all
             names = [self.collection.source(scene.items[i].source).name for i in sorted(picked, reverse=True)]
-            question = tr("Remove these {count} leaves?", count=len(names)) + "\n\n" + \
+            sprigs = scene.kind == "show"
+            question = (tr("Remove these {count} sprigs?", count=len(names)) if sprigs else
+                        tr("Remove these {count} leaves?", count=len(names))) + "\n\n" + \
                 "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{len(names) - 12}" if len(names) > 12 else "")
-            if msgbox.question(self, tr("Remove {count} Leaves", count=len(names)), question) \
+            if msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)) if sprigs else
+                               tr("Remove {count} Leaves", count=len(names)), question) \
                     != QMessageBox.StandardButton.Yes:
                 return
             for i in picked:
