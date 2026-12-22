@@ -19,6 +19,7 @@ import 'phone_live.dart';
 import 'read_aloud.dart';
 import 'sign_in.dart';
 import 'my_pictures.dart';
+import 'privacy_card.dart';
 import 'stand_by.dart';
 import '../i18n.dart';
 
@@ -402,6 +403,16 @@ class GoLiveSetup extends StatelessWidget {
               child: StandByPicker(setup: setup),
             ),
           ],
+          SizedBox(height: 12),
+          Section(
+            title: t('Privacy Card'),
+            child: CardPicker(setup: setup, deadZone: false),
+          ),
+          SizedBox(height: 12),
+          Section(
+            title: t('Lost Signal Card'),
+            child: CardPicker(setup: setup, deadZone: true),
+          ),
           SizedBox(height: 14),
           CanopyButton.job(Canopy.save, label: t('Done'), onTap: () => Navigator.pop(context)),
         ],
@@ -727,7 +738,7 @@ class _QualityLineState extends State<_QualityLine> {
               key: const Key('goQuality'),
               color: Canopy.menu,
               icon: Icons.tune_rounded,
-              tip: t('Quality And Stand By Card'),
+              tip: t('Quality And Cards'),
               onTap: widget.onQuality,
             ),
           ],
@@ -1539,6 +1550,217 @@ class _StandByPickerState extends State<StandByPicker> {
   }
 }
 
+/// The Privacy card (Privacy Break and Privacy Lock) or the Lost Signal card ([deadZone]): a look, or the streamer's
+/// own picture (user 2026-12-22: "add the option to change privacy, and the other cards with your own").
+class CardPicker extends StatefulWidget {
+  const CardPicker({super.key, required this.setup, required this.deadZone});
+  final GoSetup setup;
+  final bool deadZone;
+
+  @override
+  State<CardPicker> createState() => _CardPickerState();
+}
+
+class _CardPickerState extends State<CardPicker> {
+  String? _folder;
+  bool _picking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    myPicturesFolder().then((d) {
+      if (mounted) setState(() => _folder = d.path);
+    }, onError: (_) {});
+    widget.setup.addListener(_changed);
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.setup.removeListener(_changed);
+    super.dispose();
+  }
+
+  String get _picture => widget.deadZone ? widget.setup.deadZonePicture : widget.setup.privacyPicture;
+  String get _style => widget.deadZone ? widget.setup.deadZoneStyle : widget.setup.privacyStyle;
+
+  Future<void> _pick() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final names = await pickMyPictures(1);
+      if (names.isNotEmpty) widget.setup.setOwnCardPicture(names.first, deadZone: widget.deadZone);
+    } catch (e) {
+      PhoneLog.add('cards: photo picker failed (${e.runtimeType})');
+    }
+    if (mounted) setState(() => _picking = false);
+  }
+
+  void _choose(String style) =>
+      widget.deadZone ? widget.setup.setDeadZoneCard(style) : widget.setup.setPrivacyCard(style);
+
+  @override
+  Widget build(BuildContext context) {
+    final dead = widget.deadZone;
+    final mine = _style == myPicturesStyle && _picture.isNotEmpty;
+    final file = _picture.isEmpty || _folder == null ? null : File('$_folder/$_picture');
+    final styles = dead ? deadZoneStyles : [surprise, ...privacyStyles];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          dead
+              ? t('Viewers see this when your signal drops on the move. The stream comes back by itself.')
+              : t('Viewers see this when you lock the stream or leave the app.'),
+          style: TextStyle(color: Canopy.text, fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
+        SizedBox(height: 10),
+        SizedBox(
+          height: 96,
+          child: ListView(
+            key: Key(dead ? 'deadZoneStyles' : 'privacyStyles'),
+            scrollDirection: Axis.horizontal,
+            children: [
+              _MyPicturesThumb(
+                key: Key('${dead ? 'deadZone' : 'privacy'}-$myPicturesStyle'),
+                first: file,
+                on: mine,
+                busy: _picking,
+                label: t('My Picture'),
+                onTap: () => _picture.isEmpty ? _pick() : _choose(myPicturesStyle),
+              ),
+              for (final id in styles) ...[
+                SizedBox(width: 8),
+                _CardThumb(
+                  key: Key('${dead ? 'deadZone' : 'privacy'}-$id'),
+                  name: id == surprise ? standByNames[surprise]! : (dead ? deadZoneNames : privacyNames)[id] ?? id,
+                  shuffle: id == surprise,
+                  on: _style == id,
+                  draw: (c, w, h) => drawPrivacy(c, id, '', w, h, locked: !dead, micOn: false, deadZone: dead),
+                  onTap: () => _choose(id),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (mine) ...[
+          SizedBox(height: 8),
+          Text(
+            t('Your picture fills the stream, with "{0}" on it so viewers know.', [
+              ownCardLine(locked: !dead, micOn: false, deadZone: dead).split(' · ')[1],
+            ]),
+            style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: CanopyButton.job(
+                  Canopy.apply,
+                  key: Key('${dead ? 'deadZone' : 'privacy'}PictureChange'),
+                  label: t('Change Picture'),
+                  icon: Icons.add_photo_alternate_rounded,
+                  onTap: _picking ? null : _pick,
+                ),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: CanopyButton.job(
+                  Canopy.remove,
+                  key: Key('${dead ? 'deadZone' : 'privacy'}PictureRemove'),
+                  label: t('Remove'),
+                  icon: Icons.close_rounded,
+                  onTap: () => widget.setup.setOwnCardPicture('', deadZone: dead),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A Privacy or Lost Signal look: a small copy of the real card (drawn at 320 x 180), its name under it.
+class _CardThumb extends StatelessWidget {
+  const _CardThumb({
+    super.key,
+    required this.name,
+    required this.on,
+    required this.draw,
+    required this.onTap,
+    this.shuffle = false,
+  });
+  final String name;
+  final bool on, shuffle;
+  final void Function(Canvas c, double w, double h) draw;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: on,
+    label: name,
+    child: GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: SizedBox(
+        width: 112,
+        child: Column(
+          children: [
+            Container(
+              width: 112,
+              height: 63,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: on ? Canopy.pickEdge : Canopy.buttonEdge, width: on ? 3 : 1.5),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: shuffle
+                  ? Container(
+                      color: Canopy.button,
+                      alignment: Alignment.center,
+                      child: Icon(Icons.shuffle_rounded, size: 30, color: Canopy.bright),
+                    )
+                  : RepaintBoundary(
+                      child: FittedBox(
+                        fit: BoxFit.fill,
+                        child: SizedBox(width: 320, height: 180, child: CustomPaint(painter: _DrawPainter(name, draw))),
+                      ),
+                    ),
+            ),
+            SizedBox(height: 5),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: on ? Canopy.bright : Canopy.muted),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _DrawPainter extends CustomPainter {
+  _DrawPainter(this.id, this.draw);
+  final String id;
+  final void Function(Canvas c, double w, double h) draw;
+
+  @override
+  void paint(Canvas canvas, Size size) => draw(canvas, size.width, size.height);
+
+  @override
+  bool shouldRepaint(_DrawPainter old) => old.id != id;
+}
+
 /// One style: a small copy of the real card (drawn at 320 x 180 and scaled down), its name under it.
 class _StandByThumb extends StatelessWidget {
   const _StandByThumb({super.key, required this.style, required this.on, required this.onTap});
@@ -1602,16 +1824,24 @@ ImageProvider Function(File) myPictureImage = (f) => FileImage(f);
 
 /// My Pictures: the streamer's first own picture as the thumb, or a + to pick some (user 2026-12-19).
 class _MyPicturesThumb extends StatelessWidget {
-  const _MyPicturesThumb({super.key, required this.first, required this.on, required this.busy, required this.onTap});
+  const _MyPicturesThumb({
+    super.key,
+    required this.first,
+    required this.on,
+    required this.busy,
+    required this.onTap,
+    this.label,
+  });
   final File? first;
   final bool on, busy;
   final VoidCallback onTap;
+  final String? label;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     selected: on,
-    label: t('My Pictures'),
+    label: label ?? t('My Pictures'),
     child: GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
@@ -1648,7 +1878,7 @@ class _MyPicturesThumb extends StatelessWidget {
             ),
             SizedBox(height: 5),
             Text(
-              t('My Pictures'),
+              label ?? t('My Pictures'),
               maxLines: 1,
               overflow: TextOverflow.fade,
               softWrap: false,

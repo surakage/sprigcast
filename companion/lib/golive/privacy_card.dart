@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 
 import '../i18n.dart';
+import 'my_pictures.dart';
 
 /// What viewers see during Privacy Lock, and while the streamer is in another app (user 2026-12-15: "make it clear
 /// its not a broken stream but currently locked for privacy reason while still being funny"). Every card has a big
@@ -78,6 +79,25 @@ String nextPrivacyJoke({String last = ''}) {
 /// calm look, saying plainly that the signal dropped and the stream is coming back by itself.
 /// Its own art (signal bars with one left), not the privacy pictures: nothing on it hints at a privacy break.
 const deadZoneStyles = ['signal', 'signalNight'];
+Map<String, String> get deadZoneNames => {'signal': t('Day'), 'signalNight': t('Night')};
+
+/// User 2026-12-22 ("add the option to change privacy, and the other cards with your own"): the streamer's own
+/// picture for the Privacy and Lost Signal cards too. The plain words stay on it (a strip at the bottom), so viewers
+/// still know the stream is fine and coming back.
+String ownCardLine({required bool locked, required bool micOn, bool deadZone = false}) {
+  final (title, status, mic) = privacyWords(locked: locked, micOn: micOn, deadZone: deadZone);
+  final head = title.isEmpty ? '' : title[0] + title.substring(1).toLowerCase();
+  return '$head · $status · $mic';
+}
+
+Future<({Uint8List rgba, int width, int height})> ownCardRgba(
+  String path,
+  int w,
+  int h, {
+  required bool locked,
+  required bool micOn,
+  bool deadZone = false,
+}) => myPictureRgba(path, ownCardLine(locked: locked, micOn: micOn, deadZone: deadZone), w, h);
 
 List<String> get deadZoneJokes => [
   t('The signal took a scenic detour.'),

@@ -182,6 +182,43 @@ class GoSetup extends ChangeNotifier {
     }
   }
 
+  /// The Privacy card (Privacy Break and Privacy Lock): Surprise Me, one look, or the streamer's own picture
+  /// ([myPicturesStyle], [privacyPicture]). The Lost Signal card: Day, Night, or their own picture.
+  String privacyStyle = surprise;
+  String privacyPicture = '';
+  String deadZoneStyle = deadZoneStyles.first;
+  String deadZonePicture = '';
+
+  void setPrivacyCard(String style) {
+    if (style != surprise && !privacyStyles.contains(style) && !(style == myPicturesStyle && privacyPicture.isNotEmpty)) {
+      return;
+    }
+    _keep('golive.privacy.style', privacyStyle = style);
+    notifyListeners();
+  }
+
+  void setDeadZoneCard(String style) {
+    if (!deadZoneStyles.contains(style) && !(style == myPicturesStyle && deadZonePicture.isNotEmpty)) return;
+    _keep('golive.deadzone.style', deadZoneStyle = style);
+    notifyListeners();
+  }
+
+  /// A picked picture (already copied in) for the Privacy ([deadZone] false) or Lost Signal card; it's chosen too.
+  /// '' takes the picture away, back to Surprise Me (Privacy) or Day (Lost Signal).
+  void setOwnCardPicture(String name, {required bool deadZone}) {
+    final old = deadZone ? deadZonePicture : privacyPicture;
+    if (old.isNotEmpty && old != name) unawaited(dropMyPicture(old));
+    if (deadZone) {
+      deadZonePicture = name;
+      _keep('golive.deadzone.picture', name.isEmpty ? null : name);
+      setDeadZoneCard(name.isEmpty ? deadZoneStyles.first : myPicturesStyle);
+    } else {
+      privacyPicture = name;
+      _keep('golive.privacy.picture', name.isEmpty ? null : name);
+      setPrivacyCard(name.isEmpty ? surprise : myPicturesStyle);
+    }
+  }
+
   void setMyPictureEvery(String every) {
     if (!myPictureEveryChoices.contains(every)) return;
     myPictureEvery = every;
@@ -269,6 +306,17 @@ class GoSetup extends ChangeNotifier {
       standByLine = ['joke', 'own', 'none'].contains(line) ? line : 'joke';
       standByOwn = all['golive.standby.own'] ?? '';
       screenWarned = all['golive.screen.warned'] == 'yes';
+      privacyPicture = all['golive.privacy.picture'] ?? '';
+      deadZonePicture = all['golive.deadzone.picture'] ?? '';
+      final privacy = all['golive.privacy.style'] ?? surprise;
+      privacyStyle = privacy == surprise || privacyStyles.contains(privacy) ||
+              (privacy == myPicturesStyle && privacyPicture.isNotEmpty)
+          ? privacy
+          : surprise;
+      final dead = all['golive.deadzone.style'] ?? deadZoneStyles.first;
+      deadZoneStyle = deadZoneStyles.contains(dead) || (dead == myPicturesStyle && deadZonePicture.isNotEmpty)
+          ? dead
+          : deadZoneStyles.first;
     } catch (_) {}
     loaded = true;
     notifyListeners();
@@ -1067,9 +1115,9 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> _readyAwayCard() async {
     try {
-      _awayStyle = pickPrivacyStyle(last: _awayStyle);
+      _awayStyle = _privacyLook(_awayStyle);
       _awayJoke = nextPrivacyJoke(last: _awayJoke);
-      final card = await privacyRgba(_awayStyle, _awayJoke, _cardW, _cardH, locked: false, micOn: !muted);
+      final card = await _privacyCard(_awayStyle, _awayJoke, locked: false, micOn: !muted);
       _awayCard = card;
       if (GoSetup.iPhone) {
         await _ch.invokeMethod('standByAway', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
@@ -1087,19 +1135,45 @@ class PhoneLive extends ChangeNotifier {
   Future<void> _readyDeadZoneCard() async {
     try {
       _deadJoke = nextDeadZoneJoke(last: _deadJoke);
-      final card = await privacyRgba(
-        deadZoneStyles[0],
-        _deadJoke,
-        _cardW,
-        _cardH,
-        locked: false,
-        micOn: !muted,
-        deadZone: true,
-      );
+      final setup = _setup;
+      final own = setup != null && setup.deadZoneStyle == myPicturesStyle && setup.deadZonePicture.isNotEmpty;
+      final card = own
+          ? await ownCardRgba(await myPicturePath(setup!.deadZonePicture), _cardW, _cardH,
+              locked: false, micOn: !muted, deadZone: true)
+          : await privacyRgba(
+              setup != null && deadZoneStyles.contains(setup.deadZoneStyle) ? setup.deadZoneStyle : deadZoneStyles[0],
+              _deadJoke,
+              _cardW,
+              _cardH,
+              locked: false,
+              micOn: !muted,
+              deadZone: true,
+            );
       await _ch.invokeMethod('deadZoneCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
     } catch (e) {
       PhoneLog.add('go live: dead zone card not handed over: $e'); // an older phone build or the iPhone (for now)
     }
+  }
+
+  /// The streamer's Privacy card pick: Surprise Me (a new look, not [last]), one look, or their own picture.
+  String _privacyLook(String last) {
+    final setup = _setup;
+    final pick = setup?.privacyStyle ?? surprise;
+    if (pick == myPicturesStyle && (setup?.privacyPicture ?? '').isNotEmpty) return myPicturesStyle;
+    return privacyStyles.contains(pick) ? pick : pickPrivacyStyle(last: last);
+  }
+
+  Future<({Uint8List rgba, int width, int height})> _privacyCard(
+    String style,
+    String joke, {
+    required bool locked,
+    required bool micOn,
+  }) async {
+    final picture = _setup?.privacyPicture ?? '';
+    if (style == myPicturesStyle && picture.isNotEmpty) {
+      return ownCardRgba(await myPicturePath(picture), _cardW, _cardH, locked: locked, micOn: micOn);
+    }
+    return privacyRgba(style, joke, _cardW, _cardH, locked: locked, micOn: micOn);
   }
 
   /// The Privacy Lock card, handed to the phone ahead ("lockCard") so a lock from the notification shows it too.
@@ -1107,9 +1181,9 @@ class PhoneLive extends ChangeNotifier {
 
   Future<void> _readyLockCard() async {
     try {
-      _lockStyle = pickPrivacyStyle(last: _lockStyle);
+      _lockStyle = _privacyLook(_lockStyle);
       _lockJoke = nextPrivacyJoke(last: _lockJoke);
-      final card = await privacyRgba(_lockStyle, _lockJoke, _cardW, _cardH, locked: true, micOn: false);
+      final card = await _privacyCard(_lockStyle, _lockJoke, locked: true, micOn: false);
       _lockCard = card;
       await _ch.invokeMethod('lockCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
       PhoneLog.add('go live: lock card ready ($_lockStyle)');

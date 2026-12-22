@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/my_pictures.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/golive/privacy_card.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/stand_by.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -125,6 +126,37 @@ void main() {
     final third = GoSetup();
     await third.load();
     expect(third.standByStyle, surprise);
+  });
+
+  test('the Privacy and Lost Signal cards: a chosen look or an own picture, kept, with the plain words', () async {
+    // user 2026-12-22: "add the option to change privacy, and the other cards with your own"
+    final s = GoSetup();
+    await s.load();
+    expect((s.privacyStyle, s.deadZoneStyle), (surprise, 'signal'));
+    s.setPrivacyCard('vault');
+    s.setDeadZoneCard('signalNight');
+    s.setPrivacyCard(myPicturesStyle); // no picture yet: ignored
+    expect((s.privacyStyle, s.deadZoneStyle), ('vault', 'signalNight'));
+    File('${folder.path}/priv.png').writeAsBytesSync(await photo(800, 600, 0));
+    File('${folder.path}/dead.png').writeAsBytesSync(await photo(800, 600, 1));
+    s.setOwnCardPicture('priv.png', deadZone: false);
+    s.setOwnCardPicture('dead.png', deadZone: true);
+    expect((s.privacyStyle, s.deadZoneStyle), (myPicturesStyle, myPicturesStyle));
+
+    final again = GoSetup();
+    await again.load();
+    expect((again.privacyStyle, again.privacyPicture), (myPicturesStyle, 'priv.png'));
+    expect((again.deadZoneStyle, again.deadZonePicture), (myPicturesStyle, 'dead.png'));
+
+    expect(ownCardLine(locked: true, micOn: false), contains('Stream Is Fine'));
+    expect(ownCardLine(locked: false, micOn: false, deadZone: true), contains('Back Soon'));
+    final card = await ownCardRgba('${folder.path}/dead.png', 320, 180, locked: false, micOn: true, deadZone: true);
+    expect((card.width, card.height, card.rgba.length), (320, 180, 320 * 180 * 4));
+
+    again.setOwnCardPicture('', deadZone: true); // Remove: back to Day, the copy deleted
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect((again.deadZoneStyle, again.deadZonePicture), ('signal', ''));
+    expect(File('${folder.path}/dead.png').existsSync(), isFalse);
   });
 
   test('pausing shows own pictures; a set changes on its timer while paused', () async {

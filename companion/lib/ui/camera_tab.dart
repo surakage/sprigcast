@@ -804,11 +804,7 @@ class _AwayRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  // mobile data or no network: surely away. On some Wi-Fi that can't reach the PC it may be home with
-                  // SprigCast closed, where sending from anywhere can't work: say both
-                  model.link == Link.needsWifi
-                      ? t("You're away from home Wi-Fi. Send this camera to SprigCast from anywhere.")
-                      : t("Can't reach SprigCast on this Wi-Fi. At home? Open SprigCast on your PC. Away? Send this camera from anywhere."),
+                  t("You're away from home Wi-Fi. Send this camera to SprigCast from anywhere."),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w700),
                 ),

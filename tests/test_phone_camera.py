@@ -1204,40 +1204,23 @@ def test_a_stream_nobody_reads_is_stopped_and_the_phone_tries_again_later(server
     engine.close()
 
 
-def test_the_phone_card_has_camera_from_anywhere_and_says_when_it_sends_from_afar(tmp_path, monkeypatch):
-    # user 2026-12-22 ("ease of use and simple interface"): the switch on the PC too, and a call from anywhere
-    # reads "Sending from anywhere", not "Waiting for your phone" (with a firewall warning beside it)
+def test_a_call_from_anywhere_reads_sending_not_waiting(tmp_path, monkeypatch):
+    # user 2026-12-22 ("ease of use"): mid-call from anywhere the card said "Waiting for your phone"
     import sys
+    import types
 
     from PySide6.QtWidgets import QApplication
 
-    from sprigcast.app import firewall, phone_away, phone_camera, phone_server
+    from sprigcast.app import phone_camera, phone_server
 
     app = QApplication.instance() or QApplication([])
     srv = phone_server.PhoneServer(tmp_path)
     monkeypatch.setattr(phone_camera, "_server", srv)
     monkeypatch.setattr(phone_server, "lan_address", lambda: "192.168.1.20")
-    monkeypatch.setattr(phone_camera, "_look_after", lambda: firewall.Verdict(allowed=True))
     srv.use(["code1"])
-    monkeypatch.setattr(srv, "paired", lambda code: True)
-
-    class FakeAway:
-        def __init__(self):
-            self.on, self.now = False, "off"
-
-        def state(self, code):
-            return {"on": self.on, "state": self.now if self.on else "off"}
-
-        def turn_on(self, code):
-            self.on, self.now = True, "watching"
-
-        def turn_off(self, code):
-            self.on = False
-
-    fake = FakeAway()
-    monkeypatch.setitem(sys.modules, "sprigcast.app.phone_away", phone_away)
-    monkeypatch.setattr(phone_away, "_away", fake)
-    monkeypatch.setattr(phone_away, "away", lambda: fake)
+    away = types.SimpleNamespace(in_use={}, state=lambda code: {"on": True, "room": "", "state": "watching"})
+    fake = types.SimpleNamespace(_away=away, state_words=lambda state: state)
+    monkeypatch.setitem(sys.modules, "sprigcast.app.phone_away", fake)
 
     class Grab:
         def __call__(self, source_id, back, raw, limit):
@@ -1249,19 +1232,12 @@ def test_the_phone_card_has_camera_from_anywhere_and_says_when_it_sends_from_afa
     try:
         dialog = phone_camera.PhoneDialog({"phone": "code1", "width": 1280, "height": 720}, None,
                                           source_id="browser-1", grab=Grab())
-        dialog.show()
+        dialog._look()
+        assert dialog.status.text() == "Waiting for your phone"
+        away.in_use["code1"] = 0
         dialog._look()
         app.processEvents()
-        assert dialog.away.isVisible() and not dialog.away.isChecked()
-        assert "only on your home Wi-Fi" in dialog.away_words.text()
-        dialog.away.click()  # on, from the PC
-        assert fake.on and dialog.away.isChecked() and "Ready" in dialog.away_words.text()
-        fake.now = "in use"
-        dialog._wall = firewall.Verdict(blocked=True)
-        dialog._look()
-        assert dialog.status.text() == "Sending from anywhere" and not dialog.wall.isVisible()
-        dialog.away.click()  # off again
-        assert not fake.on
+        assert dialog.status.text() == "Sending from anywhere"
         dialog.accept()
     finally:
         srv.stop()

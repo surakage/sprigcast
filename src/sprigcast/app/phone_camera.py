@@ -11,7 +11,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog, combo, field_label, section
@@ -502,20 +502,6 @@ class PhoneDialog(CardDialog):
         shapes.addStretch(1)
         state.addLayout(shapes)
         state.addWidget(self.shape)
-        # Camera From Anywhere (app/phone_away.py): the same switch as the phone's, here too; the phone picks up
-        # its pass the next time it's home. Phone Camera leaves only, once a phone is linked.
-        self.away = QCheckBox(tr("Camera From Anywhere"))
-        self.away.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.away.setToolTip(tr("Lets this phone send its camera here over mobile data or any Wi-Fi, "
-                                "not only your home Wi-Fi"))
-        self.away.toggled.connect(self._set_away)
-        self.away.hide()
-        state.addWidget(self.away)
-        self.away_words = QLabel()
-        self.away_words.setWordWrap(True)
-        self.away_words.setStyleSheet(f"color: {theme.LABEL}; background: transparent; font-size: 12px;")
-        self.away_words.hide()
-        state.addWidget(self.away_words)
         state.addWidget(self.forget, 0, Qt.AlignmentFlag.AlignLeft)
         self.note = QLabel(tr("Use the same Wi-Fi as this PC. The first time, your phone warns that the connection "
                            "isn't private: tap Show details (or Advanced), then visit the page."))
@@ -627,52 +613,14 @@ class PhoneDialog(CardDialog):
         if self.isVisible():
             self.adjustSize()
 
-    def _away_state(self) -> dict | None:
-        """Camera From Anywhere for this leaf ({on, state}), or None where it doesn't apply (a Screen leaf, or the
-        feature not loaded and never switched on)."""
-        if self.screen:
-            return None
+    def _far(self) -> bool:
+        """The phone is sending from anywhere now (app/phone_away.py): it isn't on the home link then."""
         away = sys.modules.get("sprigcast.app.phone_away")
-        if away is None or away._away is None:
-            return {"on": False, "state": "off"}
-        return away._away.state(self.code)
-
-    def _show_away(self, paired: bool) -> bool:
-        """The switch and its words; True while the phone's camera comes in from anywhere."""
-        a = self._away_state()
-        self.away.setVisible(a is not None and paired)
-        if a is None:
-            self.away_words.hide()
-            return False
-        self.away.blockSignals(True)
-        self.away.setChecked(bool(a["on"]))
-        self.away.blockSignals(False)
-        words = {
-            "off": tr("Off: the phone sends only on your home Wi-Fi."),
-            "connecting": tr("Getting ready…"),
-            "watching": tr("Ready: away from home, tap Send From Anywhere in the app."),
-            "in use": tr("The phone is sending from anywhere now."),
-            "no internet": tr("This PC can't reach the internet. It keeps trying."),
-            "taken over": tr("Another SprigCast is listening for this phone."),
-            "pair again": tr("This stopped working. Turn it off and on again."),
-        }.get(str(a["state"]), "")
-        self.away_words.setText(words)
-        self.away_words.setVisible(self.away.isVisibleTo(self) and bool(words))
-        return a["state"] == "in use"
-
-    def _set_away(self, on: bool) -> None:
-        from sprigcast.app import phone_away
-
-        away = phone_away.away()
-        if on:
-            away.turn_on(self.code)
-        else:
-            away.turn_off(self.code)
-        self._look()
+        return not self.screen and away is not None and away._away is not None and self.code in away._away.in_use
 
     def _look(self) -> None:
         srv = server()
-        far = self._show_away(srv.paired(self.code))  # a call from anywhere: the phone isn't on the home link
+        far = self._far()  # user 2026-12-22: it said "Waiting for your phone" (and a firewall note) mid-call
         on = srv.connected(self.code) or far
         self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
