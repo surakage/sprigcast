@@ -54,17 +54,18 @@ final class RTMPPublisher {
   /// [server] e.g. rtmps://a.rtmps.youtube.com:443/live2, [key] the stream key. [bytesPerSecond] sets how much
   /// may wait in the network before pictures are dropped (about 2 s of the stream).
   init?(name: String, server: String, key: String, bytesPerSecond: Int, queue: DispatchQueue) {
-    var text = server.trimmingCharacters(in: .whitespaces)
+    var text = server.trimmingCharacters(in: .whitespacesAndNewlines)
     while text.hasSuffix("/") { text.removeLast() }
     guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "rtmp" || scheme == "rtmps",
-      url.host != nil, !key.isEmpty
+      url.host != nil, (1...65_535).contains(url.port ?? 1935), !key.isEmpty
     else { return nil }
     self.name = name
     self.url = url
     self.key = key
     self.queue = queue
     self.limit = max(400_000, bytesPerSecond * 2)
-    app = String(url.path.drop(while: { $0 == "/" }))
+    // a streamer's own server may carry its sign-in in the link (rtmp://host/app?token=...): it's part of the app
+    app = String(url.path.drop(while: { $0 == "/" })) + (url.query.map { "?\($0)" } ?? "")
     tcUrl = text
   }
 
@@ -124,6 +125,12 @@ final class RTMPPublisher {
       }
     }
     c.start(queue: queue)
+    // a server that takes the connection and then says nothing (not a streaming server, or a stuck one) would leave
+    // the place at "Connecting" for good
+    queue.asyncAfter(deadline: .now() + 20) { [weak self] in
+      guard let self, c === self.connection, !self.publishing else { return }
+      self.lost("no answer in 20 s (after \(self.step))")
+    }
   }
 
   /// The connection broke or the place turned us away: try again later (or give up on a refused key).
