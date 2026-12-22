@@ -5719,5 +5719,11 @@
  "How loud viewers hear you": "Qué tan alto te oyen los espectadores",
  "Volume, balance and delay of every sound": "Volumen, balance y retardo de cada sonido",
  "Lower other sounds while you talk": "Baja los demás sonidos mientras hablas",
- "What each recording track keeps": "Qué guarda cada pista de la grabación"
+ "What each recording track keeps": "Qué guarda cada pista de la grabación",
+ "{count} playing": "{count} sonando",
+ "{count} of {total} playing": "{count} de {total} sonando",
+ "+{count} quiet": "+{count} en silencio",
+ "Unmute {name}": "Activar el sonido de {name}",
+ "{name}, muted": "{name}, silenciado",
+ "It plays on your desktop, so its level doesn't show here": "Suena en tu escritorio, así que su nivel no se muestra aquí"
 }

@@ -720,7 +720,7 @@ def side_card() -> QFrame:
     return card
 
 
-PLACES_HEIGHT = 4 * 44 + 3 * 8  # four destinations; more scroll inside the card
+PLACES_HEIGHT = 4 * 40 + 3 * 6  # four destinations; more scroll inside the card
 
 
 class _ToldLayout(QVBoxLayout):
@@ -747,6 +747,7 @@ class FitScroll(QScrollArea):
         super().__init__()
         self.cap = cap  # never taller than this either: past it, the content scrolls
         self.cap_rows: tuple[QVBoxLayout, int] | None = None  # or: this many rows of this layout
+        self.fills = False  # True: its content takes all the room there is (Sound's tiles)
         self._wheel = 0  # a touchpad's part notches, until they add up to one row
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -786,7 +787,7 @@ class FitScroll(QScrollArea):
         cap = self._cap()
         if cap is not None:
             height = min(height, cap)
-        self.setMaximumHeight(max(1, height))  # never taller than the content
+        self.setMaximumHeight(QWIDGETSIZE_MAX if self.fills else max(1, height))  # never taller than the content
         self.updateGeometry()
         self._bar()
 
@@ -1302,7 +1303,7 @@ class LiveSide(QWidget):
         self._drag: tuple[str, object] | None = None  # (place id, where the press was)
         self.places = QVBoxLayout(places_box)
         self.places.setContentsMargins(0, 0, 0, 0)
-        self.places.setSpacing(8)
+        self.places.setSpacing(6)
         self.places_scroll = FitScroll(places_box, cap=PLACES_HEIGHT)
         where.addWidget(self.places_scroll)
         # (V1: no "All stream settings…" link in Edit: each place's gear and Settings → Stream reach everything)
@@ -1332,8 +1333,11 @@ class LiveSide(QWidget):
         # A long sound list (Edit shows all of them) scrolls inside its card instead of pushing the
         # panels below (Chat, Transitions) off the bottom of the window.
         # A short list sits at the top, its title level with Blooms and Transitions; a long one fills the card.
-        sound_card.layout().addWidget(FitScroll(self.sound), 1, Qt.AlignmentFlag.AlignTop)
+        self.sound_scroll = FitScroll(self.sound)
+        sound_card.layout().addWidget(self.sound_scroll, 1, Qt.AlignmentFlag.AlignTop)
+        self.sound.on_fills = self._sound_fills
         self.sound_card = sound_card  # LiveStage shows it under the canvas, beside Blooms and Transitions
+        self._sound_fills(True)
 
         # Panels you choose for Live (chat, activity feed...) go in panel_slot, above (app/panels.py).
         self.stats = QLabel("")
@@ -1344,6 +1348,14 @@ class LiveSide(QWidget):
 
     # The buttons ------------------------------------------------------------------------
 
+
+    def _sound_fills(self, fills: bool) -> None:
+        """Sound's tiles share the whole card; Edit's list keeps its own height, at the top."""
+        self.sound_scroll.fills = fills
+        self.sound_scroll.setSizePolicy(QSizePolicy.Policy.Preferred,
+                                        QSizePolicy.Policy.Expanding if fills else QSizePolicy.Policy.Maximum)
+        self.sound_card.layout().setAlignment(self.sound_scroll, Qt.AlignmentFlag(0) if fills else Qt.AlignmentFlag.AlignTop)
+        self.sound_scroll._fit()
 
     def set_last_stream(self, record) -> None:
         """ "Last stream: smooth", or "bumpy · 12 drops" (app/health.HealthRecord; None hides it)."""
@@ -1629,8 +1641,10 @@ class LiveSide(QWidget):
         if not self.editing:
             box = _PlaceButton()
             # The row's height in the style sheet too: the app's QPushButton min-height would win at polish.
-            box.setStyleSheet("QPushButton { background: transparent; border: none; padding: 0; text-align: left;"
-                              " min-height: 44px; max-height: 44px; }")
+            box.setObjectName("placeRow")  # a raised row with the card's edge, as the sounds beside it
+            box.setStyleSheet(f"#placeRow {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
+                              " border-radius: 12px; padding: 0; text-align: left; min-height: 38px; max-height: 38px; }"
+                              f"#placeRow:hover {{ background: {theme.RAISED_HOVER}; }}")
             box.setCursor(Qt.CursorShape.PointingHandCursor)
             box.setToolTip(tr("Open this place's settings"))
             box.clicked.connect(lambda _=False, pid=place.id: self.on_destination(pid))
@@ -1644,7 +1658,7 @@ class LiveSide(QWidget):
             box.setToolTip(tr("Drag to reorder"))
         box.owner = self  # a press and a pull starts dragging it (_PlaceDrag)
         outer = QVBoxLayout(box)
-        outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (0, 0, 0, 0)))
+        outer.setContentsMargins(*((6, 8, 8, 8) if self.editing else (8, 0, 8, 0)))
         outer.setSpacing(10 if self.editing else 6)
         line = QHBoxLayout()
         line.setSpacing(5 if self.editing else 12)
@@ -1655,7 +1669,7 @@ class LiveSide(QWidget):
             grip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             line.addWidget(grip)
         tile = QLabel()
-        logo = 26 if self.editing else 32  # (Dew's sweep 45) Edit's one line: room for the name beside the tools
+        logo = 26 if self.editing else 28  # (Dew's sweep 45) Edit's one line: room for the name beside the tools
         tile.setFixedSize(logo, logo)
         tile.setPixmap(platform_logos.tile(place.service, logo, place.name[:2], theme.RAISED_HOVER, theme.TEXT,
                                            ratio=max(2.0, self.devicePixelRatioF())))
@@ -1688,7 +1702,7 @@ class LiveSide(QWidget):
         switch.setVisible(not self.editing)  # Edit arranges places; on and off is the everyday view's
         # One line high in Edit too: the tools on a second line made each place twice as tall, and the card showed
         # under two of them. A QPushButton sizes to its text, not its layout: give it the row's height.
-        box.setFixedHeight(50 if self.editing else 44)
+        box.setFixedHeight(50 if self.editing else 40)
         self.place_rows[place.id] = (tile, name, note, switch)
         box.setProperty("place_id", place.id)
         if self.editing:
