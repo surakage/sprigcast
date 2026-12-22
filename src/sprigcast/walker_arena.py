@@ -22,12 +22,15 @@ import random
 from dataclasses import dataclass, field
 from typing import Any
 
+from sprigcast import walker_fight
+
 DUEL_ASK_S = 30.0  # the challenged walker has this long to !accept
-FIGHT_S = 4.4  # one royale round: run in, trade a few blows, one goes down
-DUEL_S = 7.0  # a duel: the same, longer
+FIGHT_S = 7.2  # one royale round: run in, trade a few blows, one goes down
+DUEL_S = 9.4  # a duel: the same, longer
 RUN_S = 0.9  # of each, running up to each other
-DOWN_S = 1.3  # of each, after the last blow
+DOWN_S = 2.1  # of each, after the last blow: down, and gone in a cloud of dust (walker_fight)
 DONE_S = 6.0  # the winner's banner stays this long
+APART_S = 0.9  # a royale round's knock-outs come one after another, not all in the same moment
 COOLDOWN_S = 60.0  # one challenge per viewer this often
 CHANGE_S = 3.0  # +N / -N floaters show this long
 STAKE_DEFAULT = 100  # Most Stake
@@ -280,25 +283,30 @@ def tick(arena: Arena, now: float, say, rnd=random, quiet_start: bool = False) -
                               took=f" and {won} {_points_word()}" if won else ""))
 
 
-def _bout(a: str, b: str, hearts: int, seconds: float, rnd) -> dict[str, Any]:
+def _bout(a: str, b: str, hearts: int, seconds: float, rnd, early: float = 0.0) -> dict[str, Any]:
     """How a pair's fight goes, settled as it starts (an even chance each) so the picture can play it: `blows` are
-    [when, who swings, "hit" or "miss"], and `loser` is out of hearts at the last one."""
+    [when, who swings, "hit" or "miss"], and `loser` is out of hearts at the last one,
+    the winner's `finish`ing move, `early` seconds before
+    there'd be no more time for it."""
     loser = a if rnd.random() < 0.5 else b
     winner = b if loser == a else a
     swings = [[winner, "hit"]] * (hearts - 1) + [[loser, "hit"]] * rnd.randrange(hearts)
     swings += [[rnd.choice((a, b)), "miss"] for _ in range(rnd.randrange(2))]
     rnd.shuffle(swings)
     swings.append([winner, "hit"])
-    first, last = RUN_S + 0.5, seconds - DOWN_S
-    gap = (last - first) / max(1, len(swings) - 1)
-    return {"a": a, "b": b, "loser": loser, "hearts": hearts,
-            "blows": [[round(last - gap * (len(swings) - 1 - i), 2), who, how] for i, (who, how) in enumerate(swings)]}
+    first, last = RUN_S + 0.5, seconds - DOWN_S - early
+    before = last - walker_fight.CHARGE_S - 0.35  # the last swing before the finishing move's wind-up
+    gap = (before - first) / max(1, len(swings) - 2)
+    whens = [first + gap * i for i in range(len(swings) - 1)] + [last]
+    return {"a": a, "b": b, "loser": loser, "hearts": hearts, "finish": rnd.choice(walker_fight.FINISHES),
+            "blows": [[round(at, 2), who, how] for at, (who, how) in zip(whens, swings, strict=True)]}
 
 
 def _next_round(arena: Arena, now: float, rnd) -> None:
     order = list(arena.fighters)
     rnd.shuffle(order)
     arena.pairs = [(order[i], order[i + 1]) for i in range(0, len(order) - 1, 2)]  # an odd one out waits a round
-    arena.bouts = [_bout(a, b, 2, FIGHT_S, rnd) for a, b in arena.pairs]
+    apart = APART_S / max(1, len(arena.pairs) - 1)
+    arena.bouts = [_bout(a, b, 2, FIGHT_S, rnd, apart * i) for i, (a, b) in enumerate(arena.pairs)]
     arena.round += 1
     arena._phase("fight", now, FIGHT_S)

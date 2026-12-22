@@ -137,7 +137,7 @@ def quad(c, r, z, col, leg, leg_c, foot_c, xs=.24, ys=(-.36, .36), foot=(.10, .1
     for s in (-1, 1):
         for y, ph in ((ys[0], 0), (ys[1], .5)):
             fz = foot[2] * .5
-            c.leg(s, b, (s * xs, y, -z + leg[0] + foot[2] * .7 + fz), leg[0], leg[1], leg_c, foot, foot_c, phase=ph, toe=foot[1] * .22, foot_z=fz)
+            c.leg(s, b, (s * xs, y, -z + leg[0] + foot[2] * .7 + fz), leg[0], leg[1], leg_c, foot, foot_c, phase=ph, toe=foot[1] * .22, foot_z=fz, hind=ph == .5)
     return b
 
 

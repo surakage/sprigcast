@@ -190,7 +190,7 @@ def test_battle_royale_from_a_mod_last_walker_standing_takes_the_pot(cw, arena):
     assert "last walker standing" in cw.said[-1] and "80 Leaves" in cw.said[-1]
 
 
-def test_the_knocked_out_and_the_winner_stay_where_they_are_until_its_over(cw, arena, monkeypatch):
+def test_the_knocked_out_are_gone_until_its_over_and_the_winner_stays_put(cw, arena, monkeypatch):
     """(streamer 2026-12-22: the defeated slid across the screen once the winner was decided)"""
     monkeypatch.setattr(drawn, "wanted", lambda: True)
     clock = [100.0]
@@ -211,7 +211,12 @@ def test_the_knocked_out_and_the_winner_stay_where_they_are_until_its_over(cw, a
             x = source.crowd.walkers[key].x
             assert where.setdefault(key, x) == x
     assert seen_done and len(where) == 6 and not cw.arena(clock[0])["mode"]
-    assert all(source.crowd.walkers[k].state in ("idle", "walk") for k in where)
+    back = [source.crowd.walkers[k] for k in where]
+    assert sum(w.x < 0 or w.x > cw.W for w in back) == 5  # they stroll back in from the sides
+    for _ in range(300):
+        clock[0] += 0.1
+        source.video_frame()
+    assert all(0 < w.x < cw.W for w in back)
 
 
 def test_too_few_for_a_royale(cw, arena):
@@ -225,6 +230,7 @@ def test_too_few_for_a_royale(cw, arena):
 
 
 def test_walkers_come_from_chat_only_while_live_and_are_drawn(cw, monkeypatch):
+    monkeypatch.setattr(cw.critter_rig, "ready", cw.critter_rig.strip)  # (its moves there at once)
     monkeypatch.setattr(drawn, "wanted", lambda: True)
     source = create_source("chat_walkers", "w", {})
     clock = [100.0]
@@ -237,7 +243,7 @@ def test_walkers_come_from_chat_only_while_live_and_are_drawn(cw, monkeypatch):
     FEED.push(ChatMessage("twitch", "Fern", "hello again", user_id="1"))
     clock[0] += 1
     frame = source.video_frame()
-    assert isinstance(frame, drawn.Drawn) and len(frame.items()) == 3  # critter, name, bubble
+    assert isinstance(frame, drawn.Drawn) and len(frame.items()) == 4  # its shadow, critter, name, bubble
     api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="chat_walkers")]))
     assert cw._get(api, {})["walkers"][0]["name"] == "Fern"
     cw._clear(api, {})
@@ -369,7 +375,7 @@ def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):
 
 
 def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
-    """(user 2026-12-08, mockup 173; boxing 2026-12-22) the pair meets and trades blows, the loser lies gray, points
+    """(user 2026-12-08, mockup 173; boxing 2026-12-22) the pair meets and trades blows, the loser goes to dust, points
     float up."""
     monkeypatch.setattr(cw, "crown_holder", lambda now=None: "")
     monkeypatch.setattr(drawn, "wanted", lambda: False)
@@ -382,7 +388,7 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
              "pairs": [["twitch:1", "twitch:2"]], "names": {"twitch:1": "Fern", "twitch:2": "Hoot"}, "winner": "",
              "bouts": [{"a": "twitch:1", "b": "twitch:2", "loser": "twitch:2", "hearts": 3,
                         "blows": [[1.5, "twitch:1", "hit"], [2.5, "twitch:2", "hit"], [3.5, "twitch:1", "hit"],
-                                  [4.5, "twitch:1", "hit"]]}],
+                                  [5.5, "twitch:1", "hit"]], "finish": "slam"}],
              "round": 1, "pot": 0, "stake": 50, "left_s": 1.0, "phase_s": 1.55, "changes": []}
     assert cw.face_off(crowd, fight, s) == {"twitch:1", "twitch:2"}
     assert a.x < b.x and b.x - a.x < 400  # they meet in the middle, facing each other
@@ -395,11 +401,40 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
     assert cw._fight_moves(done, [a, b], 11.0)[1] == {"twitch:2"}
     assert cw.face_off(crowd, {"mode": ""}, s) == set()  # over: everyone walks again
     does = {t: {k: v["do"] for k, v in cw._fight_moves({**fight, "phase_s": t}, [a, b], 10.0)[0].items()}
-            for t in (1.55, 2.55, 5.5)}
+            for t in (1.55, 2.55, 4.6, 5.8, 6.9)}
     assert does == {1.55: {"twitch:1": "punch", "twitch:2": "hit"}, 2.55: {"twitch:1": "hit", "twitch:2": "punch"},
-                    5.5: {"twitch:1": "cheer", "twitch:2": "ko"}}
+                    4.6: {"twitch:1": "jump", "twitch:2": "hit"}, 5.8: {"twitch:1": "jump", "twitch:2": "ko"},
+                    6.9: {"twitch:1": "cheer", "twitch:2": "ko"}}
     hearts = cw._fight_moves({**fight, "phase_s": 3.6}, [a, b], 10.0)[0]
     assert hearts["twitch:1"]["hearts"] == 2 and hearts["twitch:2"]["hearts"] == 1
+
+
+def test_the_defeated_is_dust_before_the_fight_is_over_and_the_winner_winds_up_first():
+    """(streamer 2026-12-22: the defeated dissolve, "the finishing move to win should be cooler to know they about to
+    win")"""
+    from sprigcast import walker_arena, walker_fight
+
+    seen = set()
+    for seed in range(60):
+        for hearts, seconds, early in ((3, walker_arena.DUEL_S, 0), (2, walker_arena.FIGHT_S, walker_arena.APART_S)):
+            bout = walker_arena._bout("a", "b", hearts, seconds, random.Random(seed), early)
+            end, loser = bout["blows"][-1][0], bout["loser"]
+            winner = "b" if loser == "a" else "a"
+            seen.add(bout["finish"])
+            assert bout["blows"][-2][0] < end - walker_fight.CHARGE_S  # the last trade is done before the wind-up
+            assert walker_fight.dust_at(bout, end + 0.3) is None and walker_fight.dust_at(bout, seconds) == 1
+            wind_up = walker_fight.moves(winner, bout, end - 0.7, 5.0)
+            assert wind_up["glow"] > 0.4 and walker_fight.moves(loser, bout, end - 0.7, 5.0)["dizzy"]
+            last = None
+            for i in range(int(seconds * 60)):  # nobody jumps from one place to another between two pictures
+                at = [walker_fight.moves(k, bout, i / 60, i / 60) for k in "ab"]
+                if last is not None:
+                    assert all(abs(x["dx"] - y["dx"]) < 0.3 and abs(x["lift"] - y["lift"]) < 0.32
+                               for x, y in zip(at, last, strict=True)), (seed, bout["finish"], i / 60 - end)
+                last = at
+            over = walker_fight.moves(winner, bout, seconds, seconds)
+            assert over["do"] == "cheer" and over["dx"] == over["lift"] == 0
+    assert seen == set(walker_fight.FINISHES)
 
 
 def test_a_fight_is_settled_as_it_starts_and_ends_on_the_knock_out():

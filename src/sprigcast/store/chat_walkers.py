@@ -48,7 +48,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_models, critter_rig, extension_link, walker_arena
+from sprigcast import community, critter_models, critter_rig, extension_link, walker_arena, walker_fight
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -59,7 +59,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 29, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 30, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -256,9 +256,9 @@ def step(w: Walker, now: float, dt: float, width: float, rnd=random) -> None:
     if w.state == "walk":
         w.x += w.heading * SPEED * dt
         half = SPRITE / 2
-        if w.x < half:
+        if w.x < half and w.heading < 0:  # (one coming in from outside just keeps walking)
             w.x, w.heading = half, 1.0
-        elif w.x > width - half:
+        elif w.x > width - half and w.heading > 0:
             w.x, w.heading = width - half, -1.0
 
 
@@ -518,10 +518,11 @@ def arena(now: float | None = None) -> dict[str, Any]:
 
 
 def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random) -> None:
-    """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out nap."""
+    """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out rest."""
     a = walker_arena.ARENA
     before = (a.phase, a.round)
     lying = _lying({"mode": a.mode, "out": a.out, "winner": a.winner})
+    winner = a.winner
     house = [(w.key, w.name) for w in crowd.walkers.values() if w.key.startswith(HOUSE)]
     viewers = walker_arena.house_join(a, house, now)  # a royale the garden opened: its house walkers step in
     if viewers >= 0 and len(a.fighters) >= 2:
@@ -530,9 +531,15 @@ def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random)
         log.info("chat walkers: Battle Royale with %d viewers and %d house walkers", viewers,
                  len(a.fighters) - viewers)
     walker_arena.tick(a, now, lambda line: _say(settings, line), rnd, quiet_start=viewers >= 0)
-    if lying and not a.mode:  # over: they get up where they lay, and stand a moment before they stroll on
-        for w in (crowd.walkers[key] for key in lying if key in crowd.walkers):
-            w.state, w.started, w.until = "idle", now, now + rnd.uniform(0.8, 2.5)
+    if lying and not a.mode:  # over: the winner stands a moment; who was blown away strolls back in from the side
+        for w in (crowd.walkers[key] for key in sorted(lying) if key in crowd.walkers):
+            if w.key == winner:
+                w.state, w.started, w.until = "idle", now, now + rnd.uniform(0.8, 2.5)
+                continue
+            left = rnd.random() < 0.5
+            far = SPRITE * number(settings, "size", 100, 40, 250) / 100 + rnd.uniform(0, 260)
+            w.x, w.heading = (-far, 1.0) if left else (W + far, -1.0)
+            w.state, w.started, w.until = "walk", now, now + (far + rnd.uniform(200, 700)) / SPEED
     if (a.phase, a.round) == before or not a.mode:
         return
     for key in a.out:
@@ -580,15 +587,9 @@ class _Pictures:
         self.sprites: dict[tuple, Any] = {}
         self.words: dict[tuple, Any] = {}
 
-    def sprite(self, num: int, glimmer: bool, side: int, right: bool, gray: bool = False):
-        key = (num, glimmer, side, right, gray)
+    def sprite(self, num: int, glimmer: bool, side: int, right: bool):
+        key = (num, glimmer, side, right)
         made = self.sprites.get(key)
-        if made is None and gray:  # knocked out of a duel or royale: gray and dimmed (mockup 173)
-            plain = self.sprite(num, glimmer, side, right)
-            if plain is None:
-                return None
-            made = self.sprites[key] = _grayed(plain)
-            return made
         if made is None:
             from PySide6.QtCore import Qt
             from PySide6.QtGui import QImage
@@ -670,22 +671,6 @@ def _paint_words(text: str, size: int, bubble: bool, colours: tuple[str, str]):
         p.fillPath(path, text_colour)
     p.end()
     return image
-
-
-def _grayed(image):
-    """A gray, darker copy of a sprite (the mockup's grayscale(1) brightness(.6))."""
-    import numpy as np
-    from PySide6.QtGui import QImage
-
-    src = image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
-    a = np.frombuffer(src.constBits(), np.uint8).reshape(src.height(), src.bytesPerLine())[:, : src.width() * 4]
-    a = a.reshape(src.height(), src.width(), 4).astype(np.float32)
-    y = (a[..., 0] * 0.299 + a[..., 1] * 0.587 + a[..., 2] * 0.114) * 0.6
-    out = np.empty_like(a, dtype=np.uint8)
-    out[..., 0] = out[..., 1] = out[..., 2] = np.clip(y, 0, 255).astype(np.uint8)
-    out[..., 3] = a[..., 3].astype(np.uint8)
-    made = QImage(out.tobytes(), src.width(), src.height(), src.width() * 4, QImage.Format.Format_RGBA8888_Premultiplied)
-    return made.copy()
 
 
 PICTURES = _Pictures()
@@ -1007,27 +992,27 @@ def _crown_picture(side: int):
     return image
 
 
-def _strip(num: int, glimmer: bool, side: int, right: bool, action: str, gray: bool = False):
+def _strip(num: int, glimmer: bool, side: int, right: bool, action: str):
     """An action's frames, or None while they're still being painted (only the engine's own frames don't wait)."""
     kind = find(str(num))
     name = kind.name.lower() if kind else ""
     get = critter_rig.ready if drawn.wanted() else critter_rig.strip
-    return get(name, glimmer, side, right, action, gray)
+    return get(name, glimmer, side, right, action)
 
 
 def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: float, x: float, floor: float,
-         lift: float = 0.0, gray: bool = False, thin: float = 1.0) -> tuple[float, float, float]:
+         lift: float = 0.0, thin: float = 1.0) -> tuple[float, float, float]:
     """Draw a critter doing something, its shadow under it. Where the top of its head is, and its height standing.
     at: how far through the action's poses; thin: how much of its width shows (turning round)."""
-    made = _strip(num, glimmer, side, right, action, gray)
+    made = _strip(num, glimmer, side, right, action)
     if made is None and action != "idle":  # its moves are still being painted (a moment): standing, meanwhile
         made, at = _strip(num, glimmer, side, right, "idle"), 0.0
     if made is None:
         kind = find(str(num))
         filmed = kind is not None and critter_models.info(kind.name.lower()) is not None
-        still = None if filmed else PICTURES.sprite(num, glimmer, side, right, gray=gray)  # (a 3D one is never flat first)
+        still = None if filmed else PICTURES.sprite(num, glimmer, side, right)  # (a 3D one is never flat first)
         if still is not None:
-            d.image(f"walker:{num}:{int(glimmer)}:{side}:{int(right)}:{int(gray)}", still, x - still.width() / 2,
+            d.image(f"walker:{num}:{int(glimmer)}:{side}:{int(right)}", still, x - still.width() / 2,
                     floor - lift - still.height(), still.width(), still.height())
         return x, floor - lift - side, float(side)
     frame = made.at(at)
@@ -1046,8 +1031,8 @@ def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: fl
 def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: int, height: int,
                   squeeze: float = 1.0, fight: dict | None = None):
     """The walkers on a width x height picture, along its bottom; squeeze maps their x (laid out 1920 wide).
-    fight: arena() while a duel or Battle Royale runs: fighters box (walker_arena._bout), hearts over them, the
-    knocked out lie where they fell, points won or lost float up, and a banner says what's on."""
+    fight: arena() while a duel or Battle Royale runs: fighters box (walker_fight), hearts over them, the knocked
+    out crumble into dust, points won or lost float up, and a banner says what's on."""
     side = int(SPRITE * number(settings, "size", 100, 40, 250) / 100)
     colours = (str(settings.get("text_color") or "#f2f7f3"), str(settings.get("card_color") or "#151c19e0"))
     floor = height - FLOOR
@@ -1056,28 +1041,41 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
     fight = fight if fight and fight.get("mode") else None
     acts, knocked = _fight_moves(fight, walkers, now) if fight else ({}, {})
     spots: dict[str, tuple[float, float]] = {}  # key: (x, top of the name tag), for the points floaters
-    fallen = set(knocked) | {k for k, act in acts.items() if act["do"] == "ko" and act["frame"] >= 4}
+    dust = _dusting(d, fight, walkers, side) if fight else {}  # who's crumbling, and how far gone
     xs = _places(walkers, fight, squeeze)
-    up = [w for w in walkers if w.key not in fallen]  # (the fallen's names lie lower, out of the way)
+    up = [w for w in walkers if w.key not in knocked and acts.get(w.key, {}).get("do") != "ko"]
     rows = _name_rows(up, settings, side, colours, xs) if settings.get("names", True) else {}
-    # the latest chatter on top; the knocked out behind everyone, whoever is fighting in front
-    for w in sorted(walkers, key=lambda v: (v.key in acts, v.key not in knocked, v.seen)):
+    # the latest chatter on top, whoever is fighting in front, a finishing move before all of them
+    for w in sorted(walkers, key=lambda v: (v.key in acts, acts.get(v.key, {}).get("glow", 0) > 0, v.seen)):
         x = xs[w.key]
         right = w.heading > 0
+        if w.key in knocked:  # blown away: not back until it's over
+            spots[w.key] = (x, floor - side)
+            continue
+        if w.key in dust:
+            _paint_dust(d, w, side, x + (1 if right else -1) * acts[w.key]["dx"] * side, floor, dust[w.key])
+            spots[w.key] = (x, floor - side)
+            continue
         action, frame, lift = pose(w, now)
         lift *= side / SPRITE
         act = acts.get(w.key)
         if act is not None:
-            action, frame, lift = act["do"], act["frame"], 0.0
-        elif w.key in knocked:
-            action, frame, lift = "ko", 6.0, 0.0
-        gray = w.key in knocked
-        right, thin = _turning(w, right, now) if act is None and not gray else (right, 1.0)
-        head_x, head_y, tall = _put(d, w.num, w.glimmer, side, right, action, frame, x, floor, lift, gray, thin)
+            action, frame, lift, thin = act["do"], act["frame"], act.get("lift", 0.0) * side, act.get("thin", 1.0)
+            way = 1 if right else -1
+            _paint_charge(d, act, side, x + way * act.get("dx", 0.0) * side, floor - lift, now)
+            if act.get("trail"):
+                _paint_trail(d, w, fight, act["reach"], side, right, x, floor, now)
+            x += way * act.get("dx", 0.0) * side
+            right = right != act.get("flip", False)
+        else:
+            right, thin = _turning(w, right, now)
+        head_x, head_y, tall = _put(d, w.num, w.glimmer, side, right, action, frame, x, floor, lift, thin)
+        if act is not None and act.get("dizzy"):
+            _dizzy(d, side, head_x, head_y, now)
         down = action == "ko"
-        if action == "jump" and frame >= 6:
+        if action == "jump" and frame >= 6 and act is None:
             _puff(d, side, x, floor, (now - w.started) % EMOTE_S["jump"] / 0.28 - JUMP_AT[5] / 0.28)
-        elif action == "sleep" and frame >= 2:
+        elif action == "sleep" and frame >= 2 and act is None:
             _snore(d, side, x + (side * 0.2 if right else -side * 0.2), floor - tall * 0.85, now)
         if wears_crown(w, holder) and not down:  # (user 2026-12-08) the Fan Crown holder's critter wears a crown
             crown = _crown_picture(side)
@@ -1088,14 +1086,10 @@ def paint_walkers(walkers: list, settings: dict[str, Any], now: float, width: in
             y -= _hearts(d, side, x, y, act["hearts"], act["of"])
         elif wears_crown(w, holder) and not down:
             y -= _crown_picture(side).height() * 0.55
-        if settings.get("names", True):
+        if settings.get("names", True) and not down:
             tag = PICTURES.label(w.name[:25], max(12, side // 5), False, colours)
-            y -= tag.height() * (1 + (0 if down else rows.get(w.key, 0)))  # a row up when a neighbour's is in the way
-            at = x + ((-0.45 if right else 0.45) * side if w.key in fallen else 0.0)  # over it, where it fell
-            d.save()
-            d.opacity(0.55 if gray else 1.0)
-            d.image(f"walker-name:{w.name}:{side}:{colours}", tag, at - tag.width() / 2, y, tag.width(), tag.height())
-            d.restore()
+            y -= tag.height() * (1 + rows.get(w.key, 0))  # a row up when a neighbour's is in the way
+            d.image(f"walker-name:{w.name}:{side}:{colours}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
         if w.bubble and now < w.bubble_until:
             bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
             y -= bubble.height() + 4
@@ -1182,6 +1176,7 @@ def _name_rows(walkers: list, settings: dict[str, Any], side: int, colours: tupl
 
 
 RUN_SPEED = 620.0  # canvas pixels a second, running up to a fight
+GAP = 0.62  # between two fighters, in walkers
 WORDS = ("BONK!", "POW!", "BOP!", "WHAM!", "THWACK!", "BIFF!")
 
 
@@ -1200,7 +1195,7 @@ def face_off(crowd: Crowd, fight: dict, settings: dict[str, Any], dt: float | No
         middle = W / 2 - room / 2 + room * (i + 0.5) / len(pairs)
         spot = _PLACES.setdefault((fight.get("round"), a.key, b.key), (middle, a.x <= b.x))
         middle, a_left = spot
-        gap = side * (0.62 + _half(a.num) + _half(b.num))  # an arm's length between them
+        gap = side * (GAP + _half(a.num) + _half(b.num))  # an arm's length between them
         for w, left in ((a, a_left), (b, not a_left)):
             goal = middle - gap / 2 if left else middle + gap / 2
             go = abs(goal - w.x) if dt is None else max(RUN_SPEED, abs(goal - w.x) * 3) * dt
@@ -1213,13 +1208,27 @@ def face_off(crowd: Crowd, fight: dict, settings: dict[str, Any], dt: float | No
         held |= {a.key, b.key}
     if len(_PLACES) > 64:
         _PLACES.clear()
+    if pairs:  # the odd one out this round watches from beside the ring, not in the middle of someone's fight
+        for w in (crowd.walkers.get(k) for k in fight.get("fighters") or ()):
+            if w is None or w.key in held:
+                continue
+            side_of = -1 if w.x < W / 2 else 1
+            goal = min(W - side, max(side, W / 2 + side_of * (room / 2 + side * 0.9)))
+            go = abs(goal - w.x) if dt is None else max(RUN_SPEED, abs(goal - w.x) * 3) * dt
+            if abs(goal - w.x) <= go:
+                w.x, w.heading, w.state = goal, float(-side_of), "idle"
+            else:
+                w.heading, w.state = 1.0 if goal > w.x else -1.0, "run"
+                w.x += go * w.heading
+            held.add(w.key)
     if fight.get("phase") == "ask":  # a duel waiting for !accept: the challenger stands ready
         held |= set(fight.get("fighters") or ())
     return held
 
 
 def _lying(fight: dict) -> set[str]:
-    """Who stays right where they are until the duel or royale is over: the knocked out, and the winner cheering."""
+    """Who stays right where they are until the duel or royale is over: the knocked out (gone, and
+    back when it's over) and the winner cheering."""
     if not fight.get("mode"):
         return set()
     return set(fight.get("out") or ()) | ({fight["winner"]} if fight.get("winner") else set())
@@ -1245,27 +1254,6 @@ def _watch(w: Walker, held: set[str], crowd: Crowd, now: float, rnd=random) -> N
         w.state, w.started, w.until = "jump", now, now + EMOTE_S["jump"]
 
 
-def _boxing(key: str, bout: dict, t: float, now: float) -> dict[str, Any]:
-    """What a fighter does t seconds into its fight: {do, frame, hearts, of}."""
-    mine, end = key == bout["loser"], bout["blows"][-1][0]
-    hearts = bout["hearts"] - sum(1 for at, who, how in bout["blows"] if how == "hit" and who != key and at <= t)
-    do, frame = "guard", (now * 8 + (0 if key == bout["a"] else 2)) % 4
-    if t >= end and mine:
-        do, frame = "ko", min(6.0, (t - end) / 0.09)
-    elif t >= end + 0.45:
-        do, frame = "cheer", (t - end) * 12 % 8
-    else:
-        for at, who, how in bout["blows"]:
-            d = t - at
-            if who == key and -0.34 <= d < 0.34:
-                do, frame = "punch", 0 if d < -0.12 else 1 if d < -0.02 else 2 if d < 0.10 else 3 if d < 0.2 else 4
-            elif who != key and how == "hit" and 0 <= d < 0.42:
-                do, frame = "hit", d / 0.14
-            elif who != key and how == "miss" and -0.12 <= d < 0.33:
-                do, frame = "dodge", (d + 0.12) / 0.15
-    return {"do": do, "frame": frame, "hearts": max(0, hearts), "of": bout["hearts"]}
-
-
 def _fight_moves(fight: dict, walkers: list, now: float) -> tuple[dict, set]:
     """({key: what each fighter is doing}, {who's knocked out}) for this frame."""
     acts: dict[str, dict[str, Any]] = {}
@@ -1273,13 +1261,15 @@ def _fight_moves(fight: dict, walkers: list, now: float) -> tuple[dict, set]:
     running = {w.key for w in walkers if w.state == "run"}
     bounce = {"do": "guard", "frame": now * 8 % 4, "hearts": None, "of": 0}
     if fight.get("phase") == "fight":
+        kinds = {w.key: w.num for w in walkers}
         for bout in fight.get("bouts") or ():
+            reach = GAP + sum(_half(kinds[key]) for key in (bout["a"], bout["b"]) if key in kinds)
             for key in (bout["a"], bout["b"]):
-                acts[key] = _boxing(key, bout, t, now)
+                acts[key] = {**walker_fight.moves(key, bout, t, now, reach), "reach": reach}
                 if key in running and t < bout["blows"][0][0] - 0.35:
                     acts[key].update(do="run", frame=now * 15 % 8)
         for key in fight.get("fighters") or ():  # the odd one out this round warms up
-            acts.setdefault(key, bounce)
+            acts.setdefault(key, {**bounce, "do": "run", "frame": now * 15 % 8} if key in running else bounce)
     elif fight.get("phase") == "ask":
         for key in (fight.get("fighters") or ())[:1]:
             acts[key] = bounce
@@ -1351,7 +1341,7 @@ def _heart_picture(size: int, full: bool):
 
 
 def _paint_fight(d, fight: dict, walkers: list, xs: dict, spots: dict, side: int, floor: float, width: int) -> None:
-    """The flash, word and dust of each blow, stars round the knocked out, the winner's confetti, the points
+    """The flash, word and dust of each blow, the winner's confetti, the points
     floaters and the banner."""
     from sprigcast import walker_arena
 
@@ -1361,7 +1351,7 @@ def _paint_fight(d, fight: dict, walkers: list, xs: dict, spots: dict, side: int
         for bout in fight.get("bouts") or ():
             a, b = where.get(bout["a"]), where.get(bout["b"])
             if a is not None and b is not None:
-                _paint_blows(d, bout, a, b, xs, t, side, floor)
+                _paint_blows(d, bout, a, b, xs, t, side, floor, len(fight["bouts"]) <= 2)
     elif fight.get("phase") == "done" and fight.get("winner") in where:
         _confetti(d, xs[fight["winner"]], floor, side, t, fight["winner"])
     word = _points_word()
@@ -1382,14 +1372,16 @@ def _paint_fight(d, fight: dict, walkers: list, xs: dict, spots: dict, side: int
         d.restore()
     words = _banner_words(fight, word)
     banner = _banner_picture(*words, max(14, side // 5))
-    top = max(8.0, min(spots.values(), key=lambda s: s[1])[1] - banner.height() - side * 0.6) if spots else 8.0
+    top = max(8.0, floor - side * 2.75 - banner.height())  # over the names, still while they leap about
     d.image(f"walker-banner:{'|'.join(words)}:{side}", banner, (width - banner.width()) / 2, top, banner.width(),
             banner.height())
 
 
-def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: int, floor: float) -> None:
+def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: int, floor: float,
+                 big: bool = True) -> None:
+    """big: few enough fights at once for the words to have room."""
     last = bout["blows"][-1][0]
-    for i, (at, who, how) in enumerate(bout["blows"]):
+    for i, (at, who, how) in enumerate(bout["blows"][:-1]):
         age = t - at
         if not 0 <= age < 0.55:
             continue
@@ -1397,35 +1389,135 @@ def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: 
         way = 1 if other.x > hitter.x else -1
         x = xs[other.key] - way * side * _half(other.num) * 0.8
         if how == "hit" and age < 0.22:
-            star = _spark_picture(side)
-            k = (1.5 if at == last else 1.0) * (0.8 + 2.2 * age)
-            d.save()
-            d.opacity(1 - age / 0.24)
-            d.image(f"walker-spark:{side}", star, x - star.width() * k / 2, floor - side * 0.5 - star.height() * k / 2,
-                    star.width() * k, star.height() * k)
-            d.restore()
-        text = "K.O.!" if at == last else "MISS!" if how == "miss" else WORDS[(i * 5 + len(a.name) + len(b.name)) % len(WORDS)]
-        word = _word_picture(text, max(14, int(side * (0.42 if at == last else 0.28))))
-        k = 0.6 + min(1.0, age / 0.1) * 0.4
+            _burst(d, f"walker-spark:{side}", _spark_picture(side), x, floor - side * 0.5, 0.8 + 2.2 * age, 1 - age / 0.24)
+        text = "MISS!" if how == "miss" else WORDS[(i * 5 + len(a.name) + len(b.name)) % len(WORDS)]
+        _shout(d, text, max(14, int(side * 0.28)), x, floor - side * 0.95 - age * side * 0.35, -9 * way, age, 0.55)
+    loser, winner = (a, b) if bout["loser"] == a.key else (b, a)
+    way = 1 if loser.x > winner.x else -1
+    age = t - last
+    if -walker_fight.CHARGE_S + 0.1 <= age < -0.25 and big:  # everyone sees it coming
+        _shout(d, "FINAL BLOW!", max(14, int(side * 0.26)), xs[winner.key] - way * side * 0.3, floor - side * 1.95, -6 * way,
+               age + walker_fight.CHARGE_S - 0.1, walker_fight.CHARGE_S - 0.35)
+    if age < 0:
+        return
+    x = xs[loser.key] - way * side * _half(loser.num) * 0.5
+    if age < 0.30:  # a white flash, a great star, a ring racing out along the ground
+        p = age / 0.30
+        flash = _glow_picture(side, (255, 255, 255))
+        _burst(d, f"walker-flash:{side}", flash, x, floor - side * 0.5, 1.5 + 0.8 * p, (1 - p) ** 1.5)
+        _burst(d, f"walker-spark:{side}", _spark_picture(side), x, floor - side * 0.5, 2.2 + 2.4 * p, 1 - p)
+    if age < 0.50:
+        p = 1 - (1 - age / 0.50) ** 2
+        ring = _ring_picture(side)
+        wide = side * (0.6 + 3.2 * p)
         d.save()
-        d.opacity(1.0 if age < 0.38 else (0.55 - age) / 0.17)
-        d.translate(x, floor - side * 0.95 - age * side * 0.35)
-        d.rotate(-9 * way)
-        d.image(f"walker-word:{text}:{side}", word, -word.width() * k / 2, -word.height() * k / 2, word.width() * k,
-                word.height() * k)
+        d.opacity(1 - p)
+        d.image(f"walker-ring:{side}", ring, x - wide / 2, floor - wide * 0.13, wide, wide * 0.26)
         d.restore()
-    loser = a if bout["loser"] == a.key else b
-    down = t - last - 0.27
-    if down > 0:  # it lands in a puff of dust, and sees stars
-        back = -1 if loser.heading > 0 else 1
-        x = xs[loser.key] + back * side * 0.45
-        _puff(d, side, x, floor, down / 0.4)
-        star = _spark_picture(side)
-        n = star.width() * 0.42
-        for i in range(3):
-            turn = down * 5 + i * math.tau / 3
-            d.image(f"walker-spark:{side}", star, x + back * side * 0.35 + math.cos(turn) * side * 0.24 - n / 2,
-                    floor - side * 0.72 + math.sin(turn) * side * 0.08 - n / 2, n, n)
+        _puff(d, int(side * 1.5), x, floor, age / 0.50)
+    if age < 1.3:
+        _shout(d, "K.O.!", max(18, int(side * (0.62 if big else 0.40))), x, floor - side * (1.75 + 0.12 * min(1.0, age)), -8 * way, age, 1.3)
+    landed = age - walker_fight.FALL_S * 0.86
+    if landed > 0:
+        back = walker_fight.moves(loser.key, bout, t, 0.0)["dx"]
+        _puff(d, side, xs[loser.key] - way * side * (back - 0.45), floor, landed / 0.4)
+
+
+def _burst(d, key: str, picture, x: float, y: float, k: float, seen: float) -> None:
+    d.save()
+    d.opacity(max(0.0, seen))
+    d.image(key, picture, x - picture.width() * k / 2, y - picture.height() * k / 2, picture.width() * k,
+            picture.height() * k)
+    d.restore()
+
+
+def _shout(d, text: str, size: int, x: float, y: float, tilt: float, age: float, lasts: float) -> None:
+    """A comic word that pops up, stays, and fades."""
+    word = _word_picture(text, size)
+    k = 0.5 + 0.5 * min(1.0, age / 0.1) + 0.18 * max(0.0, 1 - abs(age - 0.12) / 0.07)
+    d.save()
+    d.opacity(min(1.0, max(0.0, (lasts - age) / 0.18)))
+    d.translate(x, y)
+    d.rotate(tilt)
+    d.image(f"walker-word:{text}:{size}", word, -word.width() * k / 2, -word.height() * k / 2, word.width() * k,
+            word.height() * k)
+    d.restore()
+
+
+def _dusting(d, fight: dict, walkers: list, side: int) -> dict[str, float]:
+    """{who's crumbling into dust: how far gone, 0..1}. The dust is made while they still fight, so it's there in time."""
+    out: dict[str, float] = {}
+    if fight.get("phase") != "fight":
+        return out
+    t = float(fight.get("phase_s") or 0.0)
+    where = {w.key: w for w in walkers}
+    for bout in fight.get("bouts") or ():
+        w = where.get(bout["loser"])
+        gone = walker_fight.dust_at(bout, t)
+        if gone is not None:
+            out[bout["loser"]] = gone
+        elif w is not None and t > bout["blows"][-1][0] - 2 * walker_fight.CHARGE_S and w.state != "run":
+            _strip(w.num, w.glimmer, side, w.heading > 0, "dust")
+    return out
+
+
+def _paint_dust(d, w: Walker, side: int, x: float, floor: float, gone: float) -> None:
+    made = _strip(w.num, w.glimmer, side, w.heading > 0, "dust")
+    if made is None or gone >= 1:
+        return
+    d.image(made.key, made.image, x - made.ax * made.grow, floor - made.ay * made.grow, made.w * made.grow,
+            made.h * made.grow, src=made.crop(min(made.frames - 1, int(gone * made.frames))))
+
+
+def _paint_charge(d, act: dict, side: int, x: float, foot: float, now: float) -> None:
+    """The winner gathering itself: a golden glow that beats, and sparks rising into it."""
+    glow = act.get("glow", 0.0)
+    if glow <= 0:
+        return
+    beat = 1 + 0.10 * math.sin(now * 26)
+    _burst(d, f"walker-aura:{side}", _glow_picture(side, (255, 200, 60)), x, foot - side * 0.5, (1.0 + 0.45 * glow) * beat,
+           0.95 * glow)
+    if act["do"] != "jump" or act.get("lift"):
+        return
+    size = max(3, side * 0.075)
+    for i in range(9):
+        p = (now * 1.9 + i * 0.37) % 1.0
+        turn = i * 2.4
+        d.save()
+        d.opacity(glow * math.sin(math.pi * p))
+        d.image("walker-ember", drawn.disc((255, 236, 150, 255), 16), x + math.cos(turn) * side * (0.85 - 0.45 * p) - size / 2,
+                foot - side * (0.05 + 1.25 * p) - size / 2, size, size)
+        d.restore()
+
+
+def _paint_trail(d, w: Walker, fight: dict, reach: float, side: int, right: bool, x: float, floor: float, now: float) -> None:
+    """Fading pictures of where a finishing move just was."""
+    bout = next((b for b in fight.get("bouts") or () if w.key in (b["a"], b["b"])), None)
+    if bout is None:
+        return
+    t, way = float(fight.get("phase_s") or 0.0), 1 if right else -1
+    for i in (3, 2, 1):
+        was = walker_fight.moves(w.key, bout, t - 0.035 * i, now - 0.035 * i, reach)
+        if not was["trail"]:
+            continue
+        made = _strip(w.num, w.glimmer, side, right != was["flip"], was["do"])
+        if made is None:
+            continue
+        d.save()
+        d.opacity(0.42 - 0.11 * i)
+        d.image(made.key, made.image, x + way * was["dx"] * side - made.ax * was["thin"],
+                floor - was["lift"] * side - made.ay, made.w * was["thin"], made.h, src=made.crop(made.at(was["frame"])))
+        d.restore()
+
+
+def _dizzy(d, side: int, x: float, y: float, now: float) -> None:
+    """Three stars going round a head that's had enough."""
+    star = _spark_picture(side)
+    n = star.width() * 0.42
+    for i in range(3):
+        turn = now * 5 + i * math.tau / 3
+        d.image(f"walker-spark:{side}", star, x + math.cos(turn) * side * 0.30 - n / 2,
+                y + math.sin(turn) * side * 0.09 - n / 2, n, n)
 
 
 CONFETTI = ((255, 90, 103, 255), (255, 216, 74, 255), (79, 216, 143, 255), (110, 197, 255, 255), (200, 140, 255, 255))
@@ -1528,6 +1620,48 @@ def _banner_picture(title: str, accent: str, middle: str, tail: str, size: int):
         _FIGHT_PICTURES.clear()
     _FIGHT_PICTURES[key] = image
     return image
+
+
+def _glow_picture(side: int, rgb: tuple[int, int, int]):
+    """A soft round light, twice a walker wide."""
+    key = ("glow", side, rgb)
+    made = _FIGHT_PICTURES.get(key)
+    if made is None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor, QImage, QPainter, QRadialGradient
+
+        n = max(16, int(side * 1.5))
+        made = QImage(n, n, QImage.Format.Format_RGBA8888_Premultiplied)
+        made.fill(Qt.GlobalColor.transparent)
+        p = QPainter(made)
+        glow = QRadialGradient(n / 2, n / 2, n / 2)
+        for at, seen in ((0.0, 235), (0.45, 150), (0.75, 45), (1.0, 0)):
+            glow.setColorAt(at, QColor(*rgb, seen))
+        p.fillRect(0, 0, n, n, glow)
+        p.end()
+        _FIGHT_PICTURES[key] = made
+    return made
+
+
+def _ring_picture(side: int):
+    """The shock ring along the ground (drawn flattened)."""
+    key = ("ring", side)
+    made = _FIGHT_PICTURES.get(key)
+    if made is None:
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QColor, QImage, QPainter, QPen
+
+        n = max(32, int(side * 2))
+        made = QImage(n, n, QImage.Format.Format_RGBA8888_Premultiplied)
+        made.fill(Qt.GlobalColor.transparent)
+        p = QPainter(made)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for thick, colour in ((0.13, QColor(255, 205, 80, 120)), (0.055, QColor(255, 250, 225, 255))):
+            p.setPen(QPen(colour, n * thick))
+            p.drawEllipse(QRectF(n * 0.08, n * 0.08, n * 0.84, n * 0.84))
+        p.end()
+        _FIGHT_PICTURES[key] = made
+    return made
 
 
 def _spark_picture(side: int):

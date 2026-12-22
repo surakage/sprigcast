@@ -39,6 +39,7 @@ scripts are in `tools/critter_art/models/`:
 
 Each critter is a function (`critters.py`, `wood.py`, `water.py`, `bugs.py`, `beasts.py`, `sky.py`, `things.py`, `folk.py`) built
 from the shapes in `parts.py` and `forms.py`; `moves.py` puts it into a pose. A critter only ever moves what it has:
-one without arms waves with an ear, a wing, a leaf or its eye stalks. The paint is flat, like a hand-coloured cartoon
+one without arms waves with an ear, a wing, a leaf or its eye stalks. `models/anatomy.py`
+says which real animal each critter is, and so what its paws, claws, hooves and legs are like. The paint is flat, like a hand-coloured cartoon
 frame (`kit.cel`: the colour, one shadow tone, an ink line round every shape), with no shine except in the eyes. Asleep,
 legs fold and heads sink; snails and tortoises draw into their shells (`Critter.tuck`).

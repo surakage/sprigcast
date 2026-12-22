@@ -29,6 +29,7 @@ def bramblet():
         for z in (.0, -.06):
             line(head, [(s * .22, -.44, .24 + z), (s * .46, -.46, .26 + z * 1.6)], .008, "#2e1a12", 6)
         c.leg(s, b, (s * .19, -.04, -.40), .04, .12, fur, (.13, .17, .08), dark, foot_z=.02)
+        c.arm(s, b, (s * .28, -.12, .28), .32, [.076, .068, .060], lambda p: mix(dark, fur, step(-.26, -.16, p.z)), "nub", dark, .76, rest=(-.12, -.60, .52))
     t = c.bone("tail", b, (.27, .20, -.26), (0, 0, -.35))
     ps = [(0, 0, 0), (.26, .06, -.02), (.46, .06, .16), (.42, .04, .42), (.22, .02, .46), (.18, .02, .32)]
     limb(t, ps, [.055, .055, .052, .048, .042, .032], "#5fae48", n=50, seg=14)
@@ -94,8 +95,10 @@ def hedgewyrm():
     for s in (-1, 1):
         antenna(c, head, s, (s * .11, .02, .23), .26, "#7a5236", None, .028, .30, .06, .7)
     for s in (-1, 1):
-        for y, ph in ((-.14, 0), (.36, .5)):
-            c.leg(s, b, (s * .14, y, -.18), .20, .065, "#8a5a36", (.075, .095, .055), "#7a4a26", phase=ph, toe=.02, foot_z=.03)
+        for y, z in ((-.56, .34), (-.54, .16), (-.42, -.04)):  # three pairs of short pointed true legs in front
+            limb(b, [(s * .13, y + .10, z), (s * .17, y - .03, z - .02), (s * .15, y - .10, z - .07)], [.046, .038, .014], "#4a7a30", n=10, seg=10, w=.011)
+        for y, ph in ((.12, 0), (.32, .35), (.52, .7)):  # and stubby sucker feet behind
+            c.leg(s, b, (s * .13, y, -.20), .22, .072, "#5fae48", (.080, .080, .045), "#3d8a35", phase=ph, toe=.0, foot_z=.03)
     crawler(c, names[2:], .05)
     c.crown = ("head", (0, 0, .48))
     return c
@@ -143,7 +146,7 @@ def petalskirt():
     b = c.b["hips"]
     b.location.z = .60
     pink, skin = "#f58fbb", "#fff0ea"
-    soft(b, (0, 0, .30), (.17, .15, .20), skin, det=5)
+    soft(b, (0, 0, .30), (.115, .105, .24), "#6fb84e", det=5)
     skirt = c.bone("skirt", b, (0, 0, .24))
     for layer, (n, L, a0, col) in enumerate(((11, .42, .75, "#d9669a"), (10, .36, .95, pink))):
         for k in range(n):
@@ -162,11 +165,10 @@ def petalskirt():
     c.sway(hair, .08, .08, 0, .6)
     for s in (-1, 1):
         w = c.bone(f"armb{s}", b, (s * .14, 0, .42), (0, -s * .75, 0))
-        limb(w, [(0, 0, 0), (s * .03, -.03, -.17), (s * .02, -.06, -.32)], [.050, .046, .046], skin, n=12, seg=14, w=.012)
-        soft(w, (s * .02, -.065, -.34), (.058, .055, .062), skin, det=3, w=.012)
+        leaf(w, (0, -.02, .02), (math.pi + .12, 0, 0), (.105, .030, .40), lambda p: mix("#7ccf58", "#4f9d40", step(.014, .005, abs(p.x))), .75, cup=.03, w=.012)
         c.wavers.append((w, (0, -s, 0), .85, s))
         c.sway(w, .05, s * .10)
-        c.leg(s, b, (s * .11, 0, .04), .50, .048, "#6fb84e", (.10, .15, .065), "#5fae48", toe=.05, foot_z=.04)
+        c.leg(s, b, (s * .11, 0, .04), .50, .042, "#6fb84e", (.085, .15, .050), "#5fae48", toe=.05, foot_z=.04)
     c.crown = ("head", (0, 0, .84))
     return c
 
@@ -206,8 +208,18 @@ def florabelle():
             bones["hips"].rotation_euler.x += .05 * math.sin(step_ * math.tau)
             bones["neck"].rotation_euler.x += .09 * math.cos(step_ * math.tau)
     c.creeps = creeps
+    from water import _bird_feet
+    _bird_feet(c, b, .17, .06, -.24, .07, "#3a3040", k=1.0, web=True)
     c.crown = ("head", (0, 0, .36))
     return c
+
+
+def _six(b, x, y, z, long, c="#3a261c", r=.030, spread=.12):
+    """Six thin jointed legs tucked under a flying insect."""
+    for s in (-1, 1):
+        for k in range(3):
+            at = (s * x, y + k * spread, z)
+            limb(b, [at, (at[0] + s * long * .45, at[1] - .03, at[2] - long * .30), (at[0] + s * long * .30, at[1] - .02, at[2] - long)], [r, r * .85, r * .45], c, n=12, seg=8, w=.010)
 
 
 def _beewing(c, b, s, at, size=(.17, .05, .34), tilt=.55, amount=.9):
@@ -230,6 +242,7 @@ def pollipuff():
     c.mouth(b, -.510, -.095, .090)
     for s in (-1, 1):
         _beewing(c, b, s, (s * .22, .06, .40))
+    _six(b, .14, -.16, -.44, .24, r=.034, spread=.15)
     c.crown = ("hips", (0, 0, .78))
     return c
 
@@ -257,6 +270,7 @@ def hummbud():
     for x, y, col in ((-.12, -.05, "#ff9ec2"), (.02, -.09, "#8fd0ff"), (.14, -.03, "#ffb1d4"), (.02, .08, "#fff0a0")):
         soft(k, (x, y, .14), (.078, .078, .075), col, det=3, w=.010)
     c.sway(k, .10, .10, 0, .8)
+    _six(b, .30, -.20, -.30, .24, r=.032, spread=.14)
     c.crown = ("hips", (0, 0, .72))
     return c
 
@@ -297,7 +311,9 @@ def hiveheart():
     for s in (-1, 1):
         antenna(c, head, s, (s * .20, 0, .44), .20, dark, dark, .020, .55, .08, .0, .038)
         _beewing(c, b, s, (s * .22, .22, .42), (.17, .05, .36), 1.15)
-        c.leg(s, b, (s * .14, -.04, -.42), .03, .09, dark, (.10, .14, .07), dark, foot_z=.02)
+        c.leg(s, b, (s * .14, -.04, -.42), .04, .055, dark, (.060, .110, .045), dark, toe=.05, foot_z=.04)
+        limb(b, [(s * .26, -.16, .30), (s * .42, -.26, .20), (s * .44, -.27, .34 if s > 0 else .06)], [.044, .040, .026], dark, n=14, seg=12, w=.012)
+        limb(b, [(s * .27, -.17, .10), (s * .40, -.28, .02), (s * .30, -.36, -.08)], [.042, .038, .024], dark, n=14, seg=12, w=.012)
     st = c.bone("staff", b, (.44, -.22, .20))
     limb(st, [(0, 0, -.62), (0, 0, .26)], [.024, .024], "#a9672f", n=6, seg=10, w=.011)
     outline_shape(st, (0, 0, .36), [(math.sin(q * math.pi / 3) * .115, math.cos(q * math.pi / 3) * .115) for q in range(6)], .08, "#ffb52e", w=.012)
@@ -328,7 +344,7 @@ def dandelet():
     _fox_head(c, head)
     for s in (-1, 1):
         ear(c, head, s, (s * .27, .02, .52), (.16, .085, .25), lambda p: mix(fur, "#8a4f1c", step(.36, .40, p.z)), "#a8642a", .28, .88, wave=.5)
-        c.leg(s, b, (s * .17, -.05, -.26), .06, .11, fur, (.125, .17, .085), pale, foot_z=.03)
+    c.sit(b, .12, .10, .42, .075, fur, pale, y=-.24, haunch=.155, hx=.25)
     t = c.bone("tail", b, (.12, .24, -.18))
     limb(t, [(0, 0, 0), (.24, .08, .0), (.40, .08, .18), (.40, .06, .42)], [.065, .070, .062, .040], fur, n=26)
     puff(c, t, (.41, .04, .66), .30, lag=.8)
@@ -388,7 +404,10 @@ def inchrose():
         return mix(green, "#5fae48", step(.6, .95, math.sin((p.y * 1.0 + p.z * .6) * 42)))
     body = c.bone("body", b, (0, 0, 0))
     limb(body, [(0, .86, .12), (0, .62, .12), (0, .38, .36), (0, .14, .52), (0, -.12, .36), (0, -.32, .13), (0, -.50, .14)], [.10, .125, .13, .135, .13, .13, .13], ringed, n=90, seg=26)
-    for y in (.80, .66, -.34, -.46):
+    for y in (-.30, -.40, -.50):
+        for s in (-1, 1):
+            limb(body, [(s * .07, y, .10), (s * .14, y - .02, .05), (s * .11, y - .05, .012)], [.026, .021, .010], "#3f7a2c", n=8, seg=8, w=.009)
+    for y in (.80, .66):
         for s in (-1, 1):
             soft(body, (s * .08, y, .035), (.045, .045, .035), "#5fae48", det=3, w=.010)
     neck = c.bone("neck", b, (0, -.48, .14))
@@ -479,6 +498,7 @@ def monarose():
     soft(head, (0, 0, .13), (.20, .19, .19), lambda p: cheeks(mix("#b03050", "#ffd9c8", step(E, -E, oval(p.x, p.z, 0, .11, .155, .125) * .12) * (p.y < 0)), p, .12, .07, .04), det=5)
     c.eyes2(head, .080, -.165, .14, .062, yaw=.32, iris="#8a2a4a", lines="#4a0f24")
     c.mouth(head, -.190, .06, .045)
+    _six(b, .06, -.07, .06, .20, "#4a0f24", .020, .05)
     c.crown = ("head", (0, 0, .62))
     return c
 
@@ -576,8 +596,8 @@ def glowgrub():
         g = c.bone(f"seg{k}", b, (0, -.38 + k * .235, -.035 * k + .02))
         names.append(f"seg{k}")
         soft(g, (0, 0, 0), (r, r * .82, r), lambda p, r=r: mix("#ffb868", "#ffe6ad", step(-r * .3, r * .6, p.z)), det=5, emit=.10)
-        for s in (-1, 1):
-            c.leg(s, g, (s * r * .55, 0, -r * .75), .04, .042, "#e39d4e", (.05, .06, .035), "#c98343", phase=k * .2, toe=.01, foot_z=.01)
+        for s in (-1, 1) if k <= 3 else ():  # a grub's six legs are all at the front
+            c.leg(s, g, (s * r * .55, -.03, -r * .75), .05, .034, "#a5642b", (.036, .055, .028), "#8a4f22", phase=k * .3, toe=.02, foot_z=.01)
     c.head = "head"
     head = c.bone("head", b, (0, -.48, .20))
     soft(head, (0, 0, 0), (.36, .33, .33), lambda p: cheeks(mix("#ffc27a", "#ffe6ad", step(-.25, .15, p.z)), p, .25, -.07, .075, "#ff8f86"), det=6)
@@ -645,6 +665,7 @@ def embermoth():
     soft(head, (0, 0, .14), (.215, .20, .195), lambda p: cheeks(lin(red), p, .14, .07, .045, "#ffb08a"), det=5)
     c.eyes2(head, .088, -.170, .155, .070, yaw=.34, iris="#7a2a14", lines="#4a1a0a")
     c.mouth(head, -.200, .065, .05)
+    _six(b, .10, -.12, .02, .20, "#7a2a14", .024, .06)
     c.crown = ("head", (0, 0, .62))
     return c
 

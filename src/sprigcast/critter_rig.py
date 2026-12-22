@@ -108,6 +108,7 @@ class Strip:
     heads: list[tuple[float, float]]  # each frame's top of the head: right of its feet, above them
     half: float  # half its body's width
     tall: float  # its height, standing
+    grow: float = 1.0  # drawn this many times the size it's kept at (dust, for big walkers)
 
     def crop(self, frame: int) -> tuple[float, float, float, float]:
         across = self.image.width() // self.w
@@ -740,18 +741,21 @@ def _arm_move(p, r: Rig, part: str, to: tuple[float, float]) -> None:
     _about(p, sx, sy, turn)
 
 
-def strip(name: str, glimmer: bool, side: int, right: bool, action: str, gray: bool = False) -> Strip | None:
+def strip(name: str, glimmer: bool, side: int, right: bool, action: str) -> Strip | None:
     """An action's frames, the critter `side` pixels tall, painted once and kept."""
-    key = (name, glimmer, side, right, action, gray)
+    key = (name, glimmer, side, right, action)
     with _LOCK:
         kept = _STRIPS.get(key)
         if kept is not None:
             _STRIPS.move_to_end(key)
             return kept
         r = rig(name)
-    if r is None or action not in ACTIONS:
+    if r is None or (action not in ACTIONS and action != "dust"):
         return None
-    made = _modelled(r, glimmer, side, right, action, gray) or _painted(r, glimmer, side, right, action, gray)
+    if action == "dust":
+        made = _dusted(name, glimmer, side, right)
+    else:
+        made = _modelled(r, glimmer, side, right, action) or _painted(r, glimmer, side, right, action)
     with _LOCK:
         _STRIPS[key] = made
         MADE[0] += 1
@@ -772,15 +776,15 @@ def half(name: str) -> float:
     return min(0.8, r.half / r.full)
 
 
-def ready(name: str, glimmer: bool, side: int, right: bool, action: str, gray: bool = False) -> Strip | None:
+def ready(name: str, glimmer: bool, side: int, right: bool, action: str) -> Strip | None:
     """strip(), painted on a thread of its own: None until it's there (a few tenths of a second), so no frame waits for it."""
-    key = (name, glimmer, side, right, action, gray)
+    key = (name, glimmer, side, right, action)
     with _LOCK:
         kept = _STRIPS.get(key)
         if kept is not None:
             _STRIPS.move_to_end(key)
             return kept
-        if key in _WANTED or action not in ACTIONS:
+        if key in _WANTED or (action not in ACTIONS and action != "dust"):
             return None
         _WANTED.add(key)
         _QUEUE.put(key)
@@ -827,7 +831,7 @@ def _stops(fill) -> list[tuple]:
     return out
 
 
-def _modelled(r: Rig, glimmer: bool, side: int, right: bool, action: str, gray: bool) -> Strip | None:
+def _modelled(r: Rig, glimmer: bool, side: int, right: bool, action: str) -> Strip | None:
     """The move from the critter's 3D film (critter_models), or None when it has none. It stands as tall as its
     drawing does."""
     from PySide6.QtCore import Qt
@@ -858,19 +862,17 @@ def _modelled(r: Rig, glimmer: bool, side: int, right: bool, action: str, gray: 
         grid[i] = np.frombuffer(image.constBits(), np.uint8).reshape(h, w, 4)
     if not right:
         grid = grid[:, :, ::-1]
-    if gray:
-        grid = _grayed(grid)
     grid = np.ascontiguousarray(grid.reshape(rows, across, h, w, 4).transpose(0, 2, 1, 3, 4).reshape(rows * h, across * w, 4))
     image = QImage(grid.data, across * w, rows * h, across * w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
     sx, sy = w / (x1 - x0), h / (y1 - y0)
     foot_x, foot_y = (known["foot"][0] - x0) * sx, (known["foot"][1] - y0) * sy
     way = 1 if right else -1
-    return Strip(f"critter:{r.name}:{int(glimmer)}:{side}:{int(right)}:{action}:{int(gray)}", image, n, w, h,
+    return Strip(f"critter:{r.name}:{int(glimmer)}:{side}:{int(right)}:{action}", image, n, w, h,
                  foot_x if right else w - foot_x, foot_y, [(x * sx * way, y * sy) for x, y in heads],
                  known["half"] * sx, known["tall"] * sy)
 
 
-def _painted(r: Rig, glimmer: bool, side: int, right: bool, action: str, gray: bool) -> Strip:
+def _painted(r: Rig, glimmer: bool, side: int, right: bool, action: str) -> Strip:
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage, QPainter
 
@@ -906,8 +908,6 @@ def _painted(r: Rig, glimmer: bool, side: int, right: bool, action: str, gray: b
     y0, y1 = max(0, int(rows[0]) - 1), min(high, int(rows[-1]) + 2)
     x0, x1 = max(0, int(cols[0]) - 1), min(wide, int(cols[-1]) + 2)
     cut = whole[:, y0:y1, x0:x1]
-    if gray:
-        cut = _grayed(cut)
     n, h, w, _ = cut.shape
     across = max(1, min(n, ACROSS // w))
     rows = math.ceil(n / across)
@@ -915,14 +915,74 @@ def _painted(r: Rig, glimmer: bool, side: int, right: bool, action: str, gray: b
     grid[:n] = cut
     grid = np.ascontiguousarray(grid.reshape(rows, across, h, w, 4).transpose(0, 2, 1, 3, 4).reshape(rows * h, across * w, 4))
     image = QImage(grid.data, across * w, rows * h, across * w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
-    return Strip(f"critter:{r.name}:{int(glimmer)}:{side}:{int(right)}:{action}:{int(gray)}", image, n, w, h,
+    return Strip(f"critter:{r.name}:{int(glimmer)}:{side}:{int(right)}:{action}", image, n, w, h,
                  wide / 2 - x0, high - foot - y0, [_head(r, pose, scale, right) for pose in shown],
                  r.half * scale, size * scale)
 
 
-def _grayed(pixels: np.ndarray) -> np.ndarray:
-    light = (pixels[..., 0] * 0.11 + pixels[..., 1] * 0.59 + pixels[..., 2] * 0.30).astype(np.uint8)
-    out = pixels.copy()
-    for channel in range(3):
-        out[..., channel] = light
-    return out
+DUST_FRAMES = 26
+DUST_SIDE = 96  # a bigger walker's dust is kept at this size and drawn larger: it's only specks
+
+
+def _dusted(name: str, glimmer: bool, side: int, right: bool) -> Strip | None:
+    """(user 2026-12-22: the defeated "dissolve off screen ... particle dust") a knocked out critter crumbling: from
+    its far side on, speck by speck lets go, lifts, drifts away on the wind and fades. The last picture is empty."""
+    from PySide6.QtGui import QImage
+
+    small = min(side, DUST_SIDE)
+    down = strip(name, glimmer, small, right, "ko")
+    if down is None:
+        return None
+    x, y, w, h = (int(v) for v in down.crop(down.frames - 1))
+    whole = np.frombuffer(down.image.constBits(), np.uint8).reshape(down.image.height(), down.image.bytesPerLine() // 4, 4)
+    lying = whole[y:y + h, x:x + w]
+    if not right:  # worked out facing right, the wind blowing left (away from who knocked it out)
+        lying = lying[:, ::-1]
+    foot = down.ax if right else w - down.ax
+    speck = max(2, round(small / 26))
+    away, over = int(small * 1.25), int(small * 1.0)  # room for the dust to blow into
+    wide, high = w + away, h + over
+    rows, cols = np.mgrid[0:h:speck, 0:w:speck]
+    rows, cols = rows.ravel(), cols.ravel()
+    padded = np.zeros((h + speck, w + speck, 4), np.uint8)
+    padded[:h, :w] = lying
+    inside = np.arange(speck)
+    specks = padded[rows[:, None, None] + inside[None, :, None], cols[:, None, None] + inside[None, None, :]]
+    solid = specks[..., 3].max(axis=(1, 2)) > 8
+    rows, cols, specks = rows[solid], cols[solid], specks[solid].astype(np.float32)
+    rnd = np.random.default_rng(len(name) * 97 + small)
+    one, two, three = rnd.random((3, len(rows)))
+    from_edge = (cols - cols.min()) / max(1, np.ptp(cols))
+    from_top = (rows - rows.min()) / max(1, np.ptp(rows))
+    life = 0.34 + 0.12 * three
+    start = (0.62 * from_edge + 0.16 * from_top + 0.22 * one) * (0.98 - life)
+    ash = np.array([118, 140, 156], np.float32) / 255  # (blue, green, red)
+    n, across = DUST_FRAMES, max(1, min(DUST_FRAMES, ACROSS // wide))
+    lines = math.ceil(n / across)
+    grid = np.zeros((lines * across, high, wide, 4), np.uint8)
+    for i in range(n):
+        u = np.clip((i / (n - 1) - start) / life, 0, 1)
+        kept = u < 1
+        u = u[kept]
+        left = cols[kept] + away - small * (0.12 * u + (0.75 + 0.5 * two[kept]) * u * u)
+        top = rows[kept] + over - small * ((0.10 + 0.45 * one[kept]) * u + 0.25 * u * u) + \
+            small * 0.05 * np.sin(u * 7 + two[kept] * 6) * u
+        paint = specks[kept].copy()
+        gone = (0.4 * u)[:, None, None, None]
+        paint[..., :3] = paint[..., :3] * (1 - gone) + paint[..., 3:] * ash * gone
+        paint *= ((1 - u) ** 0.45)[:, None, None, None]
+        edge = np.maximum(1, np.ceil(speck * (1 - 0.5 * u)))  # it wears away as it goes
+        shown = (inside[None, :, None] < edge[:, None, None]) & (inside[None, None, :] < edge[:, None, None])
+        ys = np.broadcast_to(top.astype(int)[:, None, None] + inside[None, :, None], shown.shape)
+        xs = np.broadcast_to(left.astype(int)[:, None, None] + inside[None, None, :], shown.shape)
+        shown = shown & (ys >= 0) & (ys < high) & (xs >= 0) & (xs < wide)
+        grid[i][ys[shown], xs[shown]] = paint[shown].astype(np.uint8)
+    if not right:
+        grid = grid[:, :, ::-1]
+    grid = np.ascontiguousarray(grid.reshape(lines, across, high, wide, 4).transpose(0, 2, 1, 3, 4)
+                                .reshape(lines * high, across * wide, 4))
+    image = QImage(grid.data, across * wide, lines * high, across * wide * 4,
+                   QImage.Format.Format_ARGB32_Premultiplied).copy()
+    grow, foot = side / small, foot + away
+    return Strip(f"critter:{name}:{int(glimmer)}:{side}:{int(right)}:dust", image, n, wide, high,
+                 foot if right else wide - foot, down.ay + over, [(0.0, 0.0)] * n, down.half, down.tall, grow)

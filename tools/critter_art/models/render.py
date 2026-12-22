@@ -47,6 +47,7 @@ def _tail(c):
 
 
 def build(name):
+    cast.WHO[0] = name
     c = cast.ALL[name]()
     _tail(c)
     c.rest = {o: (o.location.copy(), o.rotation_euler.copy()) for o in c.b.values()}

@@ -228,8 +228,7 @@ def steamtabby():
     head = c.bone("head", b, (0, -.03, .42))
     _cat_head(c, head, fur, pale, "#5a8a3a", 1.0, inner="#ffb8a0", lines="#4a2410", nose="#4a2410",
               paint=lambda p, k: mix(k, dark, max(step(.020, .008, abs(p.x) - .02 - .10 * max(0, p.z - .52)) * step(.48, .52, p.z), step(.020, .010, abs(p.z - .30 - .10 * abs(p.x))) * step(.34, .38, abs(p.x)))))
-    for s in (-1, 1):
-        c.leg(s, b, (s * .18, -.05, -.34), .04, .115, fur, (.13, .18, .085), dark, foot_z=.03)
+    c.sit(b, .125, .08, .48, .080, lambda p: mix(fur, dark, step(.022, .010, abs((p.z + .1) % .15 - .075))), pale, hx=.27)
     t = c.bone("tail", b, (.20, .22, -.24), (0, 0, -.2))
     limb(t, [(0, 0, 0), (.22, .06, -.02), (.36, .06, .14), (.42, .04, .32)], [.08, .085, .080, .075], lambda p: mix(fur, dark, step(.03, .015, abs(p.z % .14 - .07)) * step(.0, .05, p.z)), n=30)
     o = bone("whistle", t, (.47, .04, .46))
@@ -270,6 +269,7 @@ def _mouse(c, bodycol, k=1.0):
         for z in (.0, -.055):
             line(head, [(s * .18, -.42, .20 + z), (s * .40, -.44, .22 + z * 1.6)], .008, "#33282a", 6)
         c.leg(s, b, (s * .17, -.05, -.30), .04, .10, fur, (.115, .165, .075), pink, foot_z=.03)
+        c.arm(s, b, (s * .23, -.17, .20), .26, [.058, .050, .044], fur, "nub", pink, .62, cuff=.90, rest=(-.18, -.62, .42))
     t = c.bone("tail", b, (.16, .24, -.24), (0, 0, -.2))
     limb(t, [(0, 0, 0), (.22, .04, -.02), (.32, .04, .12), (.46, .02, .26)], [.034, .032, .028, .020], pink, n=24, seg=10)
     c.sway(t, .04, .08, .28, .8)
@@ -304,28 +304,32 @@ def fortunouse():
 
 
 def _beetle(c, plant):
+    """A real beetle's build: head, collar and two shut wing cases with a seam, low on six short jointed legs."""
+    c.side_yaw, c.front_yaw = 1.05, .66
     b = c.b["hips"]
-    b.location.z = .48
-    green, dark = "#3fa86f", "#1f5a42"
+    b.location.z = .47
+    green, dark, vein = "#3fa86f", "#1f5a42", "#a5e07a"
 
     def col(p):
-        k = mix("#2c8558", green, step(-.35, .15, p.z))
-        if p.y < 0:
-            k = mix(k, dark, step(.014, .005, abs(p.x)))
-            for z0 in (-.18, .0, .18):
-                k = mix(k, "#a5e07a", step(.014, .005, abs(p.z - z0 - .55 * abs(p.x))) * step(.42, .38, abs(p.x)))
+        k = mix(dark, mix("#2c8558", green, step(-.05, .30, p.z)), step(-.13, -.10, p.z))
+        if p.z > -.10:
+            k = mix(k, dark, step(.022, .010, abs(p.x)))
+            u = (p.y + .55 * abs(p.x) + 1) % .20 - .10  # veins, as on a fern
+            k = mix(k, vein, step(.016, .006, abs(u)) * step(.05, .07, abs(p.x)) * step(.02, .10, p.z))
         return k
-    soft(b, (0, 0, 0), (.58, .50, .46), col, pear(.06), det=6, coat=.7, rough=.25)
+    soft(b, (0, .16, 0), (.47, .56, .40), col, lambda n, p: Vector((p.x * (1 + .06 * n.y), p.y, max(p.z, -.24))), det=6)
+    soft(b, (0, -.30, .02), (.36, .22, .29), lambda p: mix(dark, "#2f7a55", step(.0, .2, p.z)), det=5)
     c.head = "head"
-    head = c.bone("head", b, (0, -.30, .36))
-    soft(head, (0, 0, .06), (.33, .28, .24), lambda p: cheeks(lin(dark), p, .21, -.0, .055, "#5fc48f", .7), det=6, coat=.6)
-    c.eyes2(head, .130, -.215, .075, .088, yaw=.34, iris="#2f7a55", lines="#c9f0d6")
-    c.mouth(head, -.275, -.055, .065, c="#c9f0d6")
-    drop = c.bone("dew", b, (.36, -.36, .18))
-    soft(drop, (0, 0, 0), (.040, .030, .045), "#d8f4ff", lambda n, p: Vector((p.x * (1 - .7 * max(0, n.z)), p.y, p.z * (1 + .7 * max(0, n.z)))), det=4, w=.009, coat=1)
+    head = c.bone("head", b, (0, -.50, .10))
+    soft(head, (0, 0, .06), (.32, .27, .27), lambda p: cheeks(lin("#2a6b4e"), p, .21, -.0, .055, "#5fc48f", .7), det=6)
+    c.eyes2(head, .130, -.205, .075, .092, yaw=.38, iris="#2f7a55", lines="#c9f0d6")
+    c.mouth(head, -.265, -.055, .065, c="#c9f0d6")
+    drop = c.bone("dew", b, (.30, -.10, .30))
+    soft(drop, (0, 0, 0), (.045, .035, .050), "#d8f4ff", lambda n, p: Vector((p.x * (1 - .7 * max(0, n.z)), p.y, p.z * (1 + .7 * max(0, n.z)))), det=4, w=.009, coat=1)
     for s in (-1, 1):
-        for y, ph in ((-.24, 0), (.24, .5)):
-            c.leg(s, b, (s * .42, y, -.28), .10, .085, dark, (.115, .15, .065), dark, phase=ph, toe=.05, foot_z=.03)
+        antenna(c, head, s, (s * .14, -.10, .26), .16, dark, dark, .018, .55, .10, .3, .030)
+        for y, dy, ph in ((-.34, -.12, 0), (.04, .02, .5), (.42, .14, 0)):
+            c.bug_leg(s, b, (s * .34, y, -.14), .24, .33, dy, .046, dark, ph)
     plant(head)
     c.sway(head, .03, .03, 0, .4)
     c.crown = ("head", (0, 0, .92))
@@ -574,7 +578,7 @@ def _cricket(c, green, pale, dark, back):
         c.sway(a, .10, s * .05, 0, .6)
         c.wavers.append((a, (0, s, 0), .5, s))
         for y, ph in ((-.24, 0), (.02, .4)):
-            c.leg(s, b, (s * .17, y, -.10), .28, .046, dark, (.055, .085, .040), dark, phase=ph, toe=.03, foot_z=.03)
+            c.bug_leg(s, b, (s * .15, y, -.08), .22, .44, -.06 if ph == 0 else .06, .038, dark, ph)
         q = c.bone(f"thigh{s}", b, (s * .22, .26, .02))
         limb(q, [(0, 0, 0), (s * .06, .16, .16), (s * .07, .30, .28)], [.115, .095, .055], green, n=16, seg=16)
         limb(q, [(s * .07, .30, .28), (s * .08, .38, -.08), (s * .08, .36, -.47)], [.048, .040, .036], dark, n=16, seg=12)

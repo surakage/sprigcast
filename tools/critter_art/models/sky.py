@@ -2,6 +2,7 @@
 from forms import *
 from critters import _brows, _dots, _nose, _scarf
 from water import _bird_feet
+from parts import _fan
 
 
 def _frog(c, skin, pale, spots=None, glow_=None):
@@ -24,7 +25,10 @@ def _frog(c, skin, pale, spots=None, glow_=None):
         c.eye(b, (s * .30, -.255, .475), .145, s, .12, "#3f5a1c", lines="#1f3a18")
         soft(b, (s * .50, .08, -.30), (.22, .30, .20), skin, det=5)
         c.leg(s, b, (s * .52, -.10, -.40), .03, .09, skin, (.17, .24, .065), mix(skin, "#1f3a18", .25), toe=.10, foot_z=.02)
-        limb(b, [(s * .30, -.40, -.10), (s * .33, -.50, -.30), (s * .30, -.52, -.47)], [.080, .070, .066], skin, n=12, seg=14)
+        limb(b, [(s * .30, -.40, -.10), (s * .33, -.50, -.30), (s * .30, -.52, -.47)], [.080, .070, .060], skin, n=12, seg=14)
+        t = bone("toes", b, (s * .30, -.52, -.50))
+        t.rotation_euler = (0, 0, s * .35)
+        _fan(t, 4, .17, .030, .80, skin, -.005, tip=.038)
     c.mouth(b, -.530, .135, .20, curve=.06)
     lamp = c.bone("lamp", b, (0, -.30, .46))
     soft(lamp, (0, 0, .03), (.075, .07, .07), glow_ or "#ffe14d", det=4, emit=1.0, w=.011)
@@ -58,7 +62,7 @@ def _owl_face(c, b, white, iris, brow, k=1.0, z=.16, y=-.44, heart=True):
     for s in (-1, 1):
         soft(b, (s * .21 * k, y, z), (.235 * k, .10, .25 * k), white, det=5)
         c.eye(b, (s * .205 * k, y - .075, z + .005), .150 * k, s, .22, iris, lines="#2a2142", pupil=.52)
-        line(b, [(s * .06 * k, y - .10, z + .27 * k), (s * .21 * k, y - .06, z + .31 * k), (s * .40 * k, y + .05, z + .27 * k)], .030 * k, brow)
+        line(b, [(s * .06 * k, y - .10, z + .27 * k), (s * .21 * k, y - .06, z + .31 * k), (s * .40 * k, y + .05, z + .27 * k)], .030 * k, brow)["brow"] = s
     soft(b, (0, y - .15, z - .12 * k), (.062 * k, .075, .085 * k), "#ffc14d", lambda n, p: Vector((p.x * (1 + .5 * n.z), p.y, p.z)), det=4)
 
 
@@ -83,7 +87,7 @@ def moonhoot():
         for k in range(3):
             soft(w, (s * (.07 - .015 * k), .05 * k, -.26 - .09 * k), (.085, .20, .36 - .03 * k), p2, lambda n, p: Vector((p.x, p.y + .10 * max(0, -n.z), p.z)), det=5)
         c.wings.append((w, s, 1.7))
-    _bird_feet(c, b, .17, -.08, -.66, .08)
+    _bird_feet(c, b, .17, -.08, -.66, .08, owl=True)
     c.crown = ("hips", (0, 0, .92))
     return c
 
@@ -106,7 +110,7 @@ def eclipsowl():
     for s in (-1, 1):
         ear(c, b, s, (s * .24, .02, .42), (.12, .08, .19), p2, None, .42, .88, sway=.08)
         wing(c, b, s, (s * .30, .06, .12), pts, .045, night, .65, .15, n=4)
-    _bird_feet(c, b, .13, -.06, -.50, .08, k=.9)
+    _bird_feet(c, b, .13, -.06, -.50, .08, k=.9, owl=True)
     c.crown = ("hips", (0, 0, .78))
     return c
 
@@ -132,7 +136,11 @@ def dozebat():
         # its wings, folded round it like a blanket; one opens to wave
         w = c.bone(f"wing{s}", b, (s * .44, -.02, .20))
         soft(w, (s * .02, -.06, -.36), (.10, .34, .46), p2, lambda n, p: Vector((p.x, p.y, p.z - .06 * max(0, -n.z))), det=5)
-        c.wings.append((w, s, 1.2))
+        folded = [o for o in w.children_recursive if o.type == "MESH"]
+        pts = [(0, .10), (.22, .30), (.50, .38), (.80, .20), (.78, -.10), (.64, -.04), (.54, -.24), (.40, -.12), (.27, -.30), (.13, -.16), (0, -.20)]
+        flat(w, (-s * .10, .0, .02), pts, .035, lambda p: mix(p2, "#a06ec4", step(.03, .012, min(abs(p.z - .75 * (abs(p.x) - .30) - .14), abs(p.z + .20 * abs(p.x) - .22)))), s, n=4)
+        c.unfold[s] = (folded, [o for o in w.children_recursive if o.type == "MESH" and o not in folded])
+        c.wings.append((w, s, .12))
         c.leg(s, b, (s * .14, -.04, -.70), .03, .08, p2, (.12, .16, .070), "#3f2459", toe=.05, foot_z=.02)
     c.crown = ("hips", (0, 0, .92))
     return c
@@ -150,7 +158,9 @@ def _bat(c, p1, wingpaint, ears, z=.94, belly="#c9a0e6"):
         ears(s, b)
         wing(c, b, s, (s * .28, .08, .06), pts, .04, wingpaint, .60, .15, n=4)
         q = c.bone(f"leg{s}", b, (s * .11, 0, -.33))
-        limb(q, [(0, 0, 0), (0, 0, -.13)], [.040, .038], "#5d3a80", n=5, seg=10, w=.012)
+        limb(q, [(0, 0, 0), (0, 0, -.13)], [.034, .030], "#5d3a80", n=5, seg=10, w=.012)
+        for a in (-.5, 0, .5):  # hooked toes to hang by
+            limb(q, [(0, 0, -.12), (math.sin(a) * .05, -.05, -.155), (math.sin(a) * .075, -.075, -.20)], [.020, .017, .007], "#2a1638", n=8, seg=8, w=.009)
         c.legs.append((q, c.bone(f"foot{s}", q, (0, 0, -.13)), 0.0 if s > 0 else .5))
     c.crown = ("hips", (0, 0, .78))
     return b
@@ -296,8 +306,7 @@ def dusklet():
     head = c.bone("head", b, (0, -.03, .42))
     _cat_head(c, head, lambda p: fade(p, .12), "#f6d9e0", "#7a3a8a", inner="#ffb86a")
     soft(head, (0, -.30, .60), (.060, .040, .060), "#ffb13d", det=4, emit=.6, w=.010)
-    for s in (-1, 1):
-        c.leg(s, b, (s * .18, -.05, -.32), .04, .115, low, (.13, .18, .085), "#5a357f", foot_z=.03)
+    c.sit(b, .125, .10, .46, .080, low, "#5a357f", hx=.27)
     t = c.bone("tail", b, (.20, .24, -.22), (0, 0, -.2))
     limb(t, [(0, 0, 0), (.24, .08, .0), (.40, .06, .20), (.36, .02, .50)], [.08, .11, .115, .04], lambda p: mix(low, "#5a357f", step(.1, .4, p.z)), n=30)
     c.sway(t, .05, .08, .22, .8)
@@ -503,12 +512,7 @@ def harmonicrane():
         w = c.bone(f"wing{s}", b, (s * .24, -.06, .12), (0, -s * .10, 0))
         soft(w, (s * .02, .12, -.08), (.05, .32, .17), lambda p: mix(white, "#c9cde0", step(.02, .008, abs((p.z + .4) % .11 - .055))), lambda n, p: Vector((p.x, p.y, p.z * (1 - .4 * max(0, n.y)))), det=5)
         c.wings.append((w, s, 1.3))
-        k = c.bone(f"leg{s}", b, (s * .11, .02, -.24))
-        limb(k, [(0, 0, 0), (0, .03, -.27), (0, 0, -.54)], [.040, .034, .032], "#ff9a3d", n=10, seg=10, w=.012)
-        f = c.bone(f"foot{s}", k, (0, 0, -.56))
-        for q in (-.055, 0, .055):
-            limb(f, [(q * .5, 0, 0), (q * 1.5, -.13, -.01)], [.030, .028], "#ff9a3d", n=5, seg=10, w=.011)
-        c.legs.append((k, f, 0.0 if s > 0 else .5))
+    _bird_feet(c, b, .11, .02, -.24, .54, "#ff9a3d", k=.95)
     c.crown = ("head", (0, 0, .28))
     return c
 

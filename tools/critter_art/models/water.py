@@ -28,12 +28,15 @@ def rillnewt():
     crest.rotation_euler = (0, 0, math.pi / 2)
     flat(crest, (0, 0, 0), [(-.45, .02), (-.30, .20), (0, .12), (.28, .26), (.58, .22), (.62, .0), (.30, -.03), (0, -.02)], .03, fin)
     c.sway(t, .08, 0, .30, .8)
-    for s in (-1, 1):
-        for k, (y, L) in enumerate(((-.28, .34), (.22, .28))):
-            f = c.bone(f"fin{s}{k}", b, (s * .16, y, -.02), (0, -s * .25, 0))
-            leaf(f, (0, 0, 0), (-.5, s * 1.75, 0), (.10, .03, L), fin, .3)
-            c.sway(f, .10, s * .22, 0, k)
-            c.wavers.append((f, (0, -s, 0), 1.0 if k == 0 else .3, s))
+    for s in (-1, 1):  # a newt's four short legs, out to the sides: four toes in front, five behind
+        for k, y in enumerate((-.22, .22)):
+            f = c.bone(f"limb{s}{k}", b, (s * .15, y, -.06), (0, -s * .25, 0))
+            limb(f, [(0, 0, 0), (s * .15, -.03, -.05), (s * .17, -.06, -.20)], [.070, .060, .050], blue, n=14, seg=14)
+            t_ = bone("toes", f, (s * .17, -.06, -.20))
+            t_.rotation_euler = (0, 0, s * .5)
+            parts_fan(t_, 4 + k, .15, .024, .75, light, -.02, tip=.028)
+            c.sway(f, .10, s * .12, 0, k)
+            c.wavers.append((f, (0, -s, 0), 1.3 if k == 0 else .3, s))
     c.crown = ("head", (0, 0, .44))
     return c
 
@@ -86,13 +89,22 @@ def cascadrake():
     return c
 
 
-def _bird_feet(c, b, x, y, z, long, col="#ffb13d", k=1.0):
+from parts import _fan as parts_fan
+
+
+def _bird_feet(c, b, x, y, z, long, col="#ffb13d", k=1.0, owl=False, web=False):
+    """Three toes in front and one behind, each with a claw. An owl swings its outer toe back; a swan's are webbed."""
     for s in (-1, 1):
         q = c.bone(f"leg{s}", b, (s * x, y, z))
         limb(q, [(0, 0, 0), (0, 0, -long)], [.042 * k, .038 * k], col, n=5, seg=10, w=.012)
         f = c.bone(f"foot{s}", q, (0, 0, -long - .02))
-        for a in (-.055, 0, .055):
-            limb(f, [(a * .5 * k, 0, 0), (a * 1.4 * k, -.11 * k, -.005)], [.032 * k, .030 * k], col, n=5, seg=10, w=.012)
+        toes = [(-s * .42, .15), (s * .25, .15), (s * 1.75, .12), (math.pi, .09)] if owl else [(-.62, .14), (0, .165), (.62, .14), (math.pi, .085)]
+        if web:
+            soft(f, (0, -.085 * k, -.012), (.095 * k, .085 * k, .014), mix(col, "#ffffff", .18), lambda n, p: Vector((p.x * (1 - .7 * max(0, n.y)), p.y, p.z)), det=4, w=.012)
+        for a, L in toes:
+            u, v = math.sin(a), -math.cos(a)
+            limb(f, [(0, 0, 0), (u * L * .6 * k, v * L * .6 * k, .004), (u * L * k, v * L * k, -.006)], [.032 * k, .029 * k, .025 * k], col, n=6, seg=10, w=.012)
+            limb(f, [(u * L * k, v * L * k, -.004), (u * (L + .05) * k, v * (L + .05) * k, -.018)], [.018 * k, .006 * k], "#4a3a34", n=4, seg=8, w=.008)
         c.legs.append((q, f, 0.0 if s > 0 else .5))
 
 

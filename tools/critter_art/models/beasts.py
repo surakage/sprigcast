@@ -472,7 +472,7 @@ def _mole(c, z=.50, w=.62, h=.46):
     c.eyes2(b, .27, -.475, .17, .085, yaw=.36, iris="#2a1a2a", bead=True, lines="#f0dfe6")
     c.mouth(b, -.560, -.155, .085)
     for s in (-1, 1):
-        c.arm(s, b, (s * w * .78, -.18, .02), .34, [.105, .098, .092], pink, "hand", pink, 1.30, rest=(.24, -.42, .86))
+        c.arm(s, b, (s * w * .78, -.18, .02), .34, [.105, .098, .092], pink, "hand", pink, 1.15, rest=(.34, -.62, .45))
         c.leg(s, b, (s * .24, -.06, -h * .86), .02, .10, pink, (.14, .18, .070), pink, toe=.07, foot_z=.02)
     return b
 
@@ -769,7 +769,7 @@ def _otter(c, stern=False, w=1.0):
     c.eyes2(head, .165, -.345, .39, .100, yaw=.36, iris="#4a2c1a", lines="#2e1a12")
     if stern:
         for s in (-1, 1):
-            line(head, [(s * .07, -.42, .50), (s * .16, -.40, .545), (s * .28, -.34, .59)], .024, "#2e1a12")
+            line(head, [(s * .07, -.42, .50), (s * .16, -.40, .545), (s * .28, -.34, .59)], .024, "#2e1a12")["brow"] = s
     _nose(head, (0, -.515, .245), (.075, .052, .050))
     c.mouth(head, -.505, .155, .085, cat=True)
     for s in (-1, 1):
@@ -856,7 +856,7 @@ def raftotter():
     return c
 
 
-def _crab(c, body=(.36, .28, .22), z=.46, red="#f0563a", dark="#c23a28", legs=3, reach=.34, eyes_up=.24):
+def _crab(c, body=(.36, .28, .22), z=.46, red="#f0563a", dark="#c23a28", legs=4, reach=.36, eyes_up=.24):
     b = c.b["hips"]
     b.location.z = z
     soft(b, (0, 0, 0), body, lambda p: cheeks(mix(dark, red, step(-body[2] * .7, 0, p.z)), p, body[0] * .62, -.02, .065, "#ffb08a"), squarish(2.3), det=6, coat=.4)

@@ -46,8 +46,20 @@ def test_every_action_paints_and_is_kept(name):
         assert len(s.heads) == s.frames and all(_frame(s, i)[..., 3].max() > 200 for i in range(s.frames)), action
     made = cr.MADE[0]
     assert cr.strip(name, False, 48, True, "wave") is cr.strip(name, False, 48, True, "wave") and cr.MADE[0] == made
-    lying = _frame(cr.strip(name, False, 48, True, "ko", True), -1)
-    assert np.array_equal(lying[..., 0], lying[..., 1]) and np.array_equal(lying[..., 1], lying[..., 2])  # gray
+
+
+@pytest.mark.parametrize("side", [48, 180])
+def test_the_knocked_out_crumbles_away_to_nothing(side):
+    """(streamer 2026-12-22: "dissolve off screen ... particle dust")"""
+    for right in (True, False):
+        dust = cr.strip("cinderpup", False, side, right, "dust")
+        solid = [int((_frame(dust, i)[..., 3] > 0).sum()) for i in range(dust.frames)]
+        middle = [np.flatnonzero(_frame(dust, i)[..., 3].max(axis=0) > 0).mean() for i in (0, 16)]
+        lying = _frame(cr.strip("cinderpup", False, min(side, cr.DUST_SIDE), right, "ko"), -1)
+        assert solid[0] == int((lying[..., 3] > 0).sum()) or solid[0] > 0.97 * (lying[..., 3] > 8).sum()  # whole at first
+        assert solid[-1] == 0 and solid[8] > 0  # nothing left at last
+        assert middle[1] < middle[0] if right else middle[1] > middle[0]  # blown away from who hit it
+        assert dust.w * dust.h * 4 * dust.frames < 9e6  # small to keep, however big the walkers
 
 
 def test_both_ways_are_mirror_pictures_and_a_glimmer_has_its_colours():

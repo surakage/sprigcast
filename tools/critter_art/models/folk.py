@@ -30,8 +30,8 @@ def kelpup():
     _dog_face(c, head, kelp, pale, "#0f3020", 1.02, "#5a7a1c")
     for s in (-1, 1):
         floppy(c, head, s, (s * .30, .03, .52), (.135, .06, .32), lambda p: mix(deep, "#6fbf5f", step(.015, .05, abs(p.x))), .10, .9)
-        c.leg(s, b, (s * .19, -.05, -.34), .04, .125, kelp, (.14, .19, .09), deep, foot_z=.03)
         soft(b, (s * .30, -.235, -.02), (.052, .035, .052), "#e0b83c", det=3, w=.011)
+    c.sit(b, .13, .10, .48, .085, kelp, deep, hx=.28)
     sh = bone("shell", head, (.13, -.04, .60))
     soft(sh, (0, 0, 0), (.095, .06, .080), lambda p: mix("#fff0e0", "#e3b59a", step(.3, .8, math.sin(math.atan2(p.x, p.z + .08) * 12))), det=4, w=.011)
     t = c.bone("tail", b, (.20, .22, -.20), (0, 0, -.2))
@@ -283,13 +283,19 @@ def wishburst():
     return c
 
 
-def _spider(c, k, col, dark, legs, glasses=False):
+def _spider(c, k, col, dark, down, glasses=False):
+    """Two halves, as a spider has: head and legs in front, the big round back behind. Eight legs fan out all round."""
     b = c.b["hips"]
-    soft(b, (0, .04, 0), (.42 * k, .40 * k, .38 * k), lambda p: mix(mix(dark, col, step(-.3, .1, p.z)), "#6f7fd9", step(.010, .004, abs(abs(p.x) - .16 * k - .05 * k * math.sin(p.z * 8))) * .6 * (p.y < 0)), woolly(50, .02), det=6)
-    head = c.bone("head", b, (0, -.20 * k, .30 * k))
+    soft(b, (0, .27 * k, .06 * k), (.39 * k, .42 * k, .37 * k), lambda p: mix(mix(dark, col, step(-.3, .1, p.z)), "#6f7fd9", step(.012, .005, abs(abs(p.x) - .13 * k - .05 * k * math.sin(p.y * 9))) * .7 * (p.z > .06 * k)), woolly(50, .02), det=6)
+    soft(b, (0, -.12 * k, -.02 * k), (.27 * k, .27 * k, .21 * k), dark, det=5)
+    head = c.bone("head", b, (0, -.24 * k, .20 * k))
     c.head = "head"
     soft(head, (0, 0, .02), (.31 * k, .27 * k, .27 * k), lambda p: cheeks(lin(col), p, .21 * k, -.07 * k, .055 * k, "#ff8fb0", .8), det=6)
     c.eyes2(head, .125 * k, -.225 * k, .055 * k, .092 * k, yaw=.34, iris="#5a6ad0", lines="#e3e8ff")
+    for s in (-1, 1):  # its small eyes, above the big ones
+        for x, z, r in ((.055, .185, .026), (.135, .200, .020)):
+            soft(head, (s * x * k, -.245 * k + x * .45 * k, z * k), (r * k,) * 3, "#0d0f26", det=3, w=0)
+            soft(head, (s * x * k - .006, -.268 * k + x * .45 * k, z * k + .010), (.007 * k,) * 3, "#ffffff", det=2, w=0)
     c.mouth(head, -.262 * k, -.085 * k, .062 * k, c="#e3e8ff")
     if glasses:
         for s in (-1, 1):
@@ -298,12 +304,17 @@ def _spider(c, k, col, dark, legs, glasses=False):
             ring(o, (0, 0, 0), .118 * k, .118 * k, .014, "#ffc93a", n=32, w=.008)
         limb(head, [(-.03, -.318 * k, .06 * k), (.03, -.318 * k, .06 * k)], [.013, .013], "#ffc93a", n=3, seg=8, w=.007)
     for s in (-1, 1):
-        for i, (y, out, up, down) in enumerate(legs):
-            q = c.bone(f"limb{s}{i}", b, (s * .30 * k, y, .02))
-            limb(q, [(0, 0, 0), (s * out * .5, y * .3, up), (s * out * .9, y * .6, up * .4), (s * out, y * .7, down)], [.050 * k, .046 * k, .040 * k, .030 * k], dark, n=26, seg=12, w=.013)
-            c.legs.append((q, c.bone(f"tip{s}{i}", q, (s * out, y * .7, down)), (0 if s > 0 else .5) + (i % 2) * .5))
+        for i, (deg, out) in enumerate(((56, .74), (82, .68), (110, .70), (140, .80))):
+            a = math.radians(deg)
+            u, v = s * math.sin(a), -math.cos(a)
+            q = c.bone(f"limb{s}{i}", b, (u * .20 * k, -.12 * k + v * .20 * k, .0))
+            out *= k
+            tip = (u * (out - .20 * k), v * (out - .20 * k), down + .03)
+            limb(q, [(0, 0, 0), (tip[0] * .40, tip[1] * .40, .25 * k), (tip[0] * .78, tip[1] * .78, .10 * k), tip], [.046 * k, .044 * k, .036 * k, .018 * k], lambda p: mix(dark, "#6f7fd9", .55 * step(.02, .01, abs(math.hypot(p.x, p.y) - out * .40) - .02)), n=28, seg=12, w=.013)
+            c.legs.append((q, c.bone(f"tip{s}{i}", q, tip), (0 if s > 0 else .5) + (i % 2) * .5))
+            c.sideways.append(q)
             if i == 0:
-                c.wavers.append((q, (0, -s, 0), .75, s))
+                c.wavers.append((q, (0, -s, s * .45), .95, s))
     return b, head
 
 
@@ -311,7 +322,7 @@ def inkspin():
     c = Critter(1.30, .62, "#0a0e26")
     b = c.b["hips"]
     b.location.z = .44
-    _spider(c, .92, "#3a4699", "#252e6a", ((-.24, .30, .20, -.40), (-.06, .36, .22, -.40), (.12, .36, .20, -.40), (.26, .28, .16, -.40)))
+    _spider(c, .92, "#3a4699", "#252e6a", -.40)
     limb(b, [(0, .06, .30), (0, .06, .74)], [.008, .008], "#dfe6ff", n=6, seg=6, w=.004)
     c.crown = ("head", (0, 0, .46))
     return c
@@ -321,9 +332,9 @@ def scriptula():
     c = Critter(1.45, .84, "#0a0e26")
     b = c.b["hips"]
     b.location.z = .58
-    _spider(c, 1.12, "#3a4699", "#252e6a", ((-.28, .44, .30, -.54), (-.08, .50, .32, -.54), (.14, .50, .28, -.54), (.30, .40, .22, -.54)), True)
+    _spider(c, 1.12, "#3a4699", "#252e6a", -.54, True)
     q = c.b["limb10"]
-    o = c.bone("quill", q, (.30, -.10, .28), (0, .55, 0))
+    o = c.bone("quill", q, (.17, -.20, .30), (0, .45, 0))
     limb(o, [(0, 0, -.16), (0, 0, .50)], [.012, .012], "#d9d0be", n=5, seg=8, w=.008)
     leaf(o, (0, 0, .02), (0, 0, 0), (.095, .02, .56), lambda p: mix("#ffffff", "#c9cfe6", step(.010, .004, abs(p.x))), .6, w=.011)
     c.sway(o, .05, .08, 0, .5)
@@ -393,13 +404,8 @@ def chimecaller():
         w = c.bone(f"wing{s}", b, (s * .29, -.02, .12), (0, -s * .12, 0))
         soft(w, (s * .04, .10, -.12), (.070, .30, .19), lambda p: mix("#5a9fd6", blue, step(.0, .012, abs((p.y + .4) % .13 - .065))), lambda n, p: Vector((p.x, p.y, p.z * (1 - .4 * max(0, n.y)))), det=5)
         c.wings.append((w, s, 1.4))
-        q = c.bone(f"leg{s}", b, (s * .13, 0, -.26))
-        limb(q, [(0, 0, 0), (0, 0, -.44)], [.040, .036], "#ffa83a", n=6, seg=12)
-        f = c.bone(f"foot{s}", q, (0, 0, -.48))
-        for a in (-.45, 0, .45):
-            soft(f, (math.sin(a) * .09, -.07 * math.cos(a) - .02, 0), (.034, .085, .030), "#ffa83a", det=3, w=.010)
-        c.legs.append((q, f, 0.0 if s > 0 else .5))
     limb(b, [(0, .40, .08), (0, .58, .16)], [.06, .03], blue, n=4, seg=12)
+    _bird_feet(c, b, .13, 0, -.26, .45, "#ffa83a")
     _chimes(c, b, (0, .80, .18), 5, .44, .26).rotation_euler.z = math.pi / 2
     c.crown = ("head", (0, 0, .62))
     return c
@@ -609,9 +615,9 @@ def letterwing():
 
 
 def umbrellama():
-    c = Critter(1.92, .66, "#4a3524")
+    c = Critter(2.06, .66, "#4a3524")
     b = c.b["hips"]
-    b.location.z = .44
+    b.location.z = .60
     wool = "#fff4dc"
     soft(b, (0, .02, 0), (.44, .42, .32), lambda p: mix("#dccfae", wool, step(-.3, -.02, p.z)), woolly(44, .06), det=6)
     neck = c.bone("neck", b, (0, -.12, .20))
@@ -626,7 +632,7 @@ def umbrellama():
     for s in (-1, 1):
         ear(c, head, s, (s * .15, .04, .17), (.050, .035, .10), "#fbe9cc", "#ffc3c9", .55, .4, wave=.7)
         for y, ph in ((-.15, 0), (.20, .5)):
-            c.leg(s, b, (s * .19, y, -.24), .06, .075, "#fbe9cc", (.090, .11, .070), "#7a5a40", phase=ph, toe=.03, foot_z=.03)
+            c.leg(s, b, (s * .19, y, -.24), .22, .070, "#fbe9cc", (.090, .11, .070), "#7a5a40", phase=ph, toe=.03, foot_z=.03)
     um = c.bone("umbrella", neck, (0, .10, .30))
     limb(um, [(0, 0, -.12), (0, 0, .62)], [.018, .018], "#a9672f", n=6, seg=8, w=.010)
 
@@ -896,8 +902,7 @@ def yarnling():
         o.rotation_euler = rot
         limb(o, [(0, 0, -L), (0, 0, L)], [.018, .022], "#e0b070", n=6, seg=10, w=.011)
         soft(o, (0, 0, L + .02), (.050,) * 3, tip, det=3, w=.011)
-    for s in (-1, 1):
-        c.leg(s, b, (s * .18, -.08, -.34), .02, .11, "#ff8fb8", (.125, .165, .095), _yarn, foot_z=.03)
+    c.sit(b, .13, .08, .46, .080, _yarn, _yarn, y=-.29, hx=.28)
     t = c.bone("tail", b, (.24, .16, -.30), (0, 0, -.1))
     limb(t, [(0, 0, 0), (.20, .02, -.04), (.38, .02, .06), (.42, .02, .24), (.30, .02, .30), (.24, .02, .19), (.32, .02, .15)], [.040, .036, .034, .032, .030, .028, .024], "#ff6f9f", n=60, seg=10)
     c.sway(t, .04, .10, .08, .8)
@@ -953,8 +958,7 @@ def keykit():
     head = c.bone("head", b, (0, -.03, .42))
     _cat_head(c, head, fur, "#ffffff", "#d99a1c", 1.0, inner="#ffc3cf", lines="#33282a", nose="#ff8fa0",
               paint=lambda p, k: mix(k, grey, step(.020, .008, abs(abs(p.x) - .07)) * step(.48, .52, p.z)))
-    for s in (-1, 1):
-        c.leg(s, b, (s * .18, -.05, -.34), .04, .115, fur, (.13, .18, .085), fur, foot_z=.03)
+    c.sit(b, .125, .08, .48, .080, fur, fur, hx=.27)
     t = c.bone("tail", b, (.20, .20, -.26), (0, 0, -.2))
     gold = "#ffc93a"
     limb(t, [(0, 0, 0), (.22, .04, .0), (.32, .04, .16), (.33, .04, .62)], [.060, .058, .050, .044], gold, n=36, seg=14, rough=.25)

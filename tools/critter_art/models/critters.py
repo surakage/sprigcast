@@ -117,7 +117,8 @@ def woolly(n, amount, then=None):
 
 def _brows(par, x, y, z, w=.09, tilt=.0, c="#3a2027", r=.017):
     for s in (-1, 1):
-        line(par, [(s * (x - w), y - .02, z - tilt), (s * x, y, z + .02), (s * (x + w), y + .045, z - .015 + tilt)], r, c)
+        o = line(par, [(s * (x - w), y - .02, z - tilt), (s * x, y, z + .02), (s * (x + w), y + .045, z - .015 + tilt)], r, c)
+        o["brow"] = s
 
 
 def _nose(par, loc, r=(.08, .055, .058), c="#1d141c"):
@@ -342,7 +343,7 @@ def cinderpup():
         soft(e, (s * .10, -.02, -.28), (.19, .13, .36), lambda p: mix(dark, hot, step(-.40, -.50, p.z)), lambda n, p: Vector((p.x * (1 - .35 * max(0, n.z)), p.y, p.z)))
         c.sway(e, .08, s * .14)
         c.wavers.append((e, (0, -s, 0), .85, s))
-        c.leg(s, b, (s * .23, -.10, -.20), .10, .15, fur, (.165, .22, .095), fur, toe=.09, foot_z=.02)
+    c.sit(b, .16, .10, .40, .105, fur, pale, y=-.30, haunch=.21, hx=.36, foot=(.115, .14, .085))
     t = c.bone("tail", b, (.06, .30, -.08))
     limb(t, [(0, 0, 0), (.22, .14, .02), (.42, .14, .20), (.48, .10, .42)], [.11, .115, .10, .07], fur, n=30)
     soft(t, (.49, .09, .52), (.105, .10, .12), lambda p: mix(hot, "#ffd257", step(.56, .46, p.z)), emit=.7)
@@ -430,19 +431,15 @@ def hootlet():
     for s in (-1, 1):
         soft(b, (s * .22, -.44, .16), (.225, .10, .225), "#f4efff", det=5)
         c.eye(b, (s * .215, -.515, .165), .165, s, .22, "#6a55b8", lines="#2a2142", pupil=.52)
-        line(b, [(s * .10, -.52, .47), (s * .22, -.49, .505), (s * .39, -.41, .435)], .034, "#3d3168")
+        line(b, [(s * .10, -.52, .47), (s * .22, -.49, .505), (s * .39, -.41, .435)], .034, "#3d3168")["brow"] = s
         e = c.bone(f"tuft{s}", b, (s * .36, .0, .46), (0, s * .45, 0))
         soft(e, (0, 0, .10), (.13, .09, .24), p2, lambda n, p: Vector((p.x * (1 - .75 * max(0, n.z)), p.y * (1 - .6 * max(0, n.z)), p.z)))
         c.sway(e, .12, s * .10)
         w = c.bone(f"wing{s}", b, (s * .56, .02, .14), (0, -s * .10, 0))
         soft(w, (s * .06, .0, -.22), (.10, .24, .34), p2, lambda n, p: Vector((p.x, p.y + .10 * max(0, -n.z), p.z)))
         c.wings.append((w, s, 1.9))
-        k = c.bone(f"leg{s}", b, (s * .17, -.06, -.52))
-        limb(k, [(0, 0, 0), (0, 0, -.09)], [.05, .045], "#ffc14d", n=5, seg=10, w=.012)
-        f = c.bone(f"foot{s}", k, (0, 0, -.11))
-        for q in (-.055, 0, .055):
-            limb(f, [(q * .5, 0, 0), (q * 1.4, -.12, -.005)], [.036, .034], "#ffc14d", n=5, seg=10, w=.012)
-        c.legs.append((k, f, 0.0 if s > 0 else .5))
+    from water import _bird_feet
+    _bird_feet(c, b, .17, -.06, -.52, .09, "#ffc14d", owl=True)
     soft(b, (0, -.60, .05), (.065, .075, .085), "#ffc14d", lambda n, p: Vector((p.x * (1 + .5 * n.z), p.y, p.z)), det=4)
     c.crown = ("hips", (0, 0, .62))
     return c

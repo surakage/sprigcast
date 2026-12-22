@@ -42,7 +42,7 @@ def pose(c, action, i, run):
         o.location, o.rotation_euler, o.scale = loc, rot, (1, 1, 1)
     side = action in SIDE
     H = c.tall
-    yaw = c.side_yaw if side or action == "sleep" and c.tuck else c.front_yaw
+    yaw = c.side_yaw if side or action == "sleep" and c.tuck else .85 if action == "sleep" and c.poses_ else c.front_yaw
     if action == "dance" and i >= 16:  # the spin, really turning
         yaw += min(1.0, (i - 16 + .5) / 15) * math.tau
     b["place"].location = (P["along"] * ART, 0, P["lift"] * ART)
@@ -100,14 +100,44 @@ def pose(c, action, i, run):
         show(smile, not laugh)
         if wide is not smile:
             show(wide, laugh)
+    if c.brows is None:
+        c.brows = [o for o in bpy.data.objects if o.get("brow") == 1]
+    show(c.brows, not side)  # going past, the far brow would stick out beyond its face
     # legs
     step, stride, tuck = P["step"], P["stride"], P["tuck"]
-    for leg, foot, phase in c.legs:
-        if step is not None and stride:
+    legs = c.legs
+    if c.poses_:
+        lies = action == "sleep" and i > 0  # curled up like a loaf, paws tucked under its chest
+        up = step is not None or lies
+        show(c.poses_[0], not up)
+        show(c.poses_[1], up)
+        if up:  # off its haunches: body level, head up, along on all fours
+            legs, level = c.stands, 1.12
+            b["hips"].rotation_euler.x += level
+            b["hips"].location.z += c.up_high - rest[b["hips"]][0].z + .03
+            for name in (c.head, "tail"):
+                if name in b:
+                    b[name].rotation_euler.x -= level * (.98 if name != "tail" else .75)
+            if lies:
+                b["hips"].location.z -= .25
+                b["hips"].rotation_euler.x += .25
+                b[c.head].location.z -= .14
+                for leg, foot, _p in legs:
+                    leg.location.z -= .25
+                    leg.scale.z = .54
+                    foot.scale.z = 1 / .54
+            b[c.head].location.z += .10
+            b[c.head].location.y += -.10
+    for leg, foot, phase in legs:
+        if step is not None and stride and leg in c.sideways:
+            a = (step + phase) * math.tau
+            leg.rotation_euler.z += (1 if leg.location.x > 0 else -1) * .38 * stride * math.sin(a)
+            leg.location.z += .05 * max(0.0, math.cos(a)) * stride
+        elif step is not None and stride:
             a = (step + phase) * math.tau
             up = max(0.0, math.cos(a)) * stride
             leg.rotation_euler.x += -.72 * stride * math.sin(a) + (0 if not c.creeps else 0)
-            foot.rotation_euler.x += .45 * stride * math.sin(a) - .35 * up
+            foot.rotation_euler.x += .72 * stride * math.sin(a) if c.kind == "web" else .45 * stride * math.sin(a) - .35 * up
             leg.location.z += .09 * up
         elif tuck:
             leg.location.z += .10 * max(0.0, tuck)
@@ -125,12 +155,21 @@ def pose(c, action, i, run):
             if action == "wave" and which < 0:
                 v = 0.0
             o.rotation_euler = [a + q * (amount * v + swing * abs(amount) * .9 * (v > .3)) for a, q in zip(o.rotation_euler, axis, strict=True)]
+        if c.poses_ and side and step is None:  # boxing: the near paw jabs, the far one keeps guard
+            near, far = (o for o, _a, _n, _s in sorted((w for w in c.wavers if w[0].name.startswith("leg")), key=lambda w: w[3]))
+            jab = max(0.0, min(1.0, (front[0] - .25) / .40)) if action == "punch" else .35
+            near.rotation_euler.x = -1.75 * jab
+            far.rotation_euler.x = -.9
     for w, s, amount in c.wings:
         v = {1: raised, -1: other}[s] if front or back else 0.0
         flap = (front[0] - .50) * 3.0 if action == "wave" and s > 0 else 0.0
         if step is not None or action in ("jump", "dance", "cheer"):
             flap += .35 * beat
         w.rotation_euler.y -= s * (amount * v + .5 * flap)
+        if s in c.unfold:
+            folded, wide = c.unfold[s]
+            show(folded, v < .3)
+            show(wide, v >= .3)
     bpy.context.view_layer.update()
     if c.arms:
         _arms(c, action, i, P, side)
@@ -149,13 +188,14 @@ def _asleep(c, k, beat):
         if not c.settle:
             b["shell"].location.z -= c.low * k
         return
-    if c.legs and not c.creeps:
+    if c.legs and not c.creeps and not c.poses_:
         z = b["hips"].location.z
         high = max(leg.location.z + z for leg, _f, _p in c.legs)
         down = (.62 if high > .30 else .40) * k
-        for leg, _f, _p in c.legs:
+        for leg, foot, _p in c.legs:
             leg.scale.z = 1 - down
-        b["hips"].location.z -= high * down
+            foot.scale.z = 1 / (1 - down)  # (its paws stay as thick as they are)
+        b["hips"].location.z -= (high - .05) * down
     if c.head:
         b[c.head].rotation_euler.x += (.17 + .02 * beat) * k
         b[c.head].location.z -= .03 * k
@@ -198,7 +238,7 @@ def _arms(c, action, i, P, side):
                 pole = Vector((.4 * (1 if x > 0 else -1), .1, -1))
                 look = "fist" if action in ("guard", "punch", "hit", "dodge") else "open" if up > .55 else "relax"
         reachv = wrist - shoulder
-        most = L * (3.0 if action == "punch" and s == lead else 1.35)
+        most = L * (1.55 if action == "punch" and s == lead else 1.35)  # (it steps in to land one: no rubber arms)
         if reachv.length > most:
             wrist = shoulder + reachv.normalized() * most
             reachv = wrist - shoulder
@@ -223,7 +263,7 @@ def _arms(c, action, i, P, side):
         z = -down
         y = -(palm - down * palm.dot(down)).normalized()
         x = y.cross(z)
-        k = 1.0 + (P["fist"] - 1.0) * .55 if look == "fist" and s == lead else 1.0
+        k = 1.0 + (P.get("fist", 1.0) - 1.0) * .55 if look == "fist" and s == lead else 1.0
         m = Matrix((x, y, z)).transposed().to_4x4()
         a["hand"].matrix_world = Matrix.Translation(wrist) @ m @ Matrix.Scale(k, 4)
         seen = {id(o) for o in a["looks"][look]}

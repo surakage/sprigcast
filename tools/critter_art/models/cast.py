@@ -1,5 +1,6 @@
 """Every modelled critter by name."""
 import importlib
+from parts import WHO
 ALL = {}
 for name in ("critters", "wood", "water", "bugs", "beasts", "sky", "things", "folk"):
     try:
