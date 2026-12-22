@@ -683,7 +683,7 @@ def test_a_macs_desktop_sound_is_the_whole_mac_and_picked_by_default(monkeypatch
     combo = page.device_combos["desktop"]
     assert combo.isEnabled() and combo.currentData() == "default"
     assert combo.currentText() == "Mac Sound (All Apps)"
-    assert "follows" in page.device_combos["mic"].currentText()
+    assert "Follows" in page.device_combos["mic"].currentText()
 
 
 def test_tracks_chips_put_a_sound_on_a_track_and_take_it_off():
