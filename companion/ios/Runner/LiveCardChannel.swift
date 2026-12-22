@@ -5,7 +5,8 @@
 //   show {title, line, staleLine, startedAt (ms since 1970), muted, standBy, muteWord, clipWord, standByWord,
 //         staleAfter? (seconds, default 90)} -> Bool   starts the card, or changes the one that's up. The first
 //         one must come while the app is on screen (iOS). Send it again on each change and at least once every
-//         [staleAfter]: an older card says only [staleLine] (no timer, [title] or [line]). clipWord "" = no Clip.
+//         [staleAfter]: an older card says only [staleLine] (no timer, [title] or [line]). A button with no
+//         word is left out.
 //   end -> nil
 // Dart gets "press" {name: mute|clip|standBy}: do it, then send "show" with the new state.
 //
