@@ -23,7 +23,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 
-HIDE_POINTER = "projector/hide_pointer"  # Settings → General → Projectors (full-screen ones)
+HIDE_POINTER = "projector/hide_pointer"  # Settings → General → Editing (full-screen ones)
 ON_TOP = "projector/on_top"
 
 
@@ -39,7 +39,7 @@ def on_top() -> bool:
     return QSettings().value(ON_TOP, False, type=bool)
 
 
-REOPEN = "projector/reopen"  # Settings → General → Projectors → Reopen them next time
+REOPEN = "projector/reopen"  # Settings → General → Editing → Reopen them next time
 OPEN_LIST = "projector/open"  # the pop-outs that were open when SprigCast closed (JSON), kept only with REOPEN on
 
 

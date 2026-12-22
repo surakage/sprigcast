@@ -110,13 +110,15 @@ def window(app, tmp_path):
     w.close()
 
 
-def test_hotkeys_and_plugins_open_their_own_windows(window, monkeypatch):
+def test_hotkeys_open_in_settings_and_plugins_in_their_own_window(window, monkeypatch):
+    from sprigcast.app import main_window as mw
+
     opened = []
-    monkeypatch.setattr(window, "open_hotkeys", lambda: opened.append("hotkeys"))
+    monkeypatch.setattr(mw, "modal", lambda w: opened.append(w.current_tab()))
     monkeypatch.setattr(window, "open_plugin_store", lambda: opened.append("plugins"))
-    window._open_settings("Hotkeys")
+    window.open_hotkeys()
     window._open_settings("Plugins")
-    assert opened == ["hotkeys", "plugins"]
+    assert opened == ["Hotkeys", "plugins"]
     tools = window._tools_menu
     assert tools.title() == "&Tools"
     assert {"Hotkeys…", "Plugin Store…"} <= {a.text() for a in tools.actions()}
