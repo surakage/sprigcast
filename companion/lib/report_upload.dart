@@ -51,7 +51,8 @@ Future<String> _post(Uint8List zip, Map<String, String> headers) async {
     request.add(zip);
     final response = await request.close().timeout(const Duration(seconds: 30));
     final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 30));
-    if (response.statusCode != 200) throw HttpException('the report inbox said ${response.statusCode}');
+    // the inbox answers 201 Created for a new report (tester log 2026-12-21: sent, but the phone said it failed)
+    if (response.statusCode < 200 || response.statusCode > 299) throw HttpException('the report inbox said ${response.statusCode}');
     final id = '${(jsonDecode(body) as Map)['id'] ?? ''}';
     if (!reportIdShape.hasMatch(id)) throw const HttpException('the report inbox gave no number');
     return id;

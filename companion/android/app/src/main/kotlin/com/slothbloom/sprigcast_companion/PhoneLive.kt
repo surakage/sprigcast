@@ -1424,7 +1424,10 @@ object PhoneLive {
                 val behind = outs.maxOfOrNull { it.behindMs() } ?: 0
                 // user 2026-12-11 (mobile data, dead zones): step down a rung as soon as the upload backs up (not
                 // only once frames are lost), in rungs that also lower the picture (720p -> 480p -> 360p), and climb
-                // back one rung at a time once the network has been calm for 15 s
+                // back one rung at a time once the network has been calm for 15 s. Never while the camera is paused
+                // or the dead zone card shows: those send 150-250 kbps whatever the rung, so "calm" proves nothing,
+                // and the camera came back straight at 3 Mbps into the same weak upload (tester log 2026-12-21: most
+                // of 48 dead zones started seconds after the camera came back on a rung climbed while paused)
                 // dead zone with signal bars but nothing leaving: a place stuck this long reconnects
                 for (o in outs) if (o.state == "live" && o.behindMs() > RtmpOut.STALL_MS) o.kick("upload stuck ${o.behindMs() / 1000} s")
                 val placesDown = outs.any { it.state == "retrying" || it.state == "connecting" }
@@ -1443,7 +1446,7 @@ object PhoneLive {
                     }
                     lastUpNs = 0L
                     stepTo(rung + 1, now, if (dropped > lastDropped) "frames dropped" else "upload ${behind} ms behind", behind)
-                } else if (!struggling && !placesDown && rung > 0 && behind < 300 &&
+                } else if (!struggling && !placesDown && rung > 0 && behind < 300 && gl?.paused != true && !deadZone &&
                     now - calmSinceNs > climbWaitS * 1_000_000_000L && now - lastStepNs > climbWaitS * 1_000_000_000L) {
                     lastUpNs = now
                     stepTo(rung - 1, now, "network calm", behind)
