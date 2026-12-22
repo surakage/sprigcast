@@ -27,7 +27,8 @@ Light: each picture is shrunk once and kept; names and bubbles are drawn once; w
 a list the engine draws (no picture painted in Python); nothing at all is drawn without walkers, and off air no
 walker comes.
 
-Apps: {"do": "walkers.get"} (who's walking), {"do": "walkers.test", "count": 10} (made-up walkers, even off air),
+Apps: {"do": "walkers.house", "count": 8} (house walkers), {"do": "walkers.royale"} (a Battle Royale now),
+{"do": "walkers.get"} (who's walking), {"do": "walkers.test", "count": 10} (made-up walkers, even off air),
 {"do": "walkers.clear"}.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
@@ -58,7 +59,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 23, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 25, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -220,8 +221,19 @@ class Walker:
 
 
 def _settled(w: Walker, now: float, rnd=random) -> None:
-    """The walker's next plain state once an emote, a walk or a rest is over."""
-    if w.state in ("walk", "idle") and now < w.until:
+    """The walker's next plain state once an emote, a walk or a rest is over. A house walker mostly rests (sits,
+    naps, now and then a short stroll), so a hill of them costs little to draw (Maple, Intel Mac 2026-12-21)."""
+    if w.state in ("walk", "idle", "sleep") and now < w.until:
+        return
+    if w.key.startswith(HOUSE):
+        if w.state == "walk":
+            nap = rnd.random() < 0.3
+            w.state, w.until = ("sleep", now + rnd.uniform(25.0, 60.0)) if nap else ("idle", now + rnd.uniform(12.0, 35.0))
+        else:
+            w.state, w.until = "walk", now + rnd.uniform(1.5, 4.0)
+            if rnd.random() < 0.5:
+                w.heading = -w.heading
+        w.started = now
         return
     if w.state == "walk" and rnd.random() < 0.4:
         w.state, w.until = "idle", now + rnd.uniform(1.5, 5.0)
@@ -234,7 +246,7 @@ def _settled(w: Walker, now: float, rnd=random) -> None:
 
 def step(w: Walker, now: float, dt: float, width: float, rnd=random) -> None:
     """Moves one walker on by dt seconds: walking turns at the edges."""
-    if w.state in EMOTES:
+    if w.state in EMOTES and not (w.state == "sleep" and w.key.startswith(HOUSE)):
         if now < w.until:
             return  # an emote stays put
         w.state, w.until = "walk", 0.0
@@ -267,10 +279,24 @@ def pose(w: Walker, now: float) -> tuple[float, float, bool]:
     return lift, turn, right
 
 
+HOUSE = walker_arena.HOUSE
+HOUSE_MOST = 30
+# the garden's own walkers (user 2026-12-20, for the 24/7 stream: "test walkers so the screen looks busy"). Each is
+# marked "(house)" so nobody takes one for a viewer.
+HOUSE_NAMES = ("Moss", "Pebble", "Clover", "Acorn", "Thistle", "Puddle", "Bracken", "Nettle", "Sorrel", "Tansy",
+               "Burdock", "Yarrow", "Sedge", "Lichen", "Hazel", "Rowan", "Bramble", "Conker", "Mallow", "Teasel",
+               "Dock", "Vetch", "Campion", "Fescue", "Marram", "Samphire", "Borage", "Comfrey", "Tormentil", "Woodruff")
+
+
+def house_name(i: int) -> str:
+    return f"{HOUSE_NAMES[i % len(HOUSE_NAMES)]} (house)"
+
+
 class Crowd:
     """The walkers on stream and what chat asked of them. Used on the render thread only."""
 
     def __init__(self):
+        self.royale_at: float | None = None  # when the garden next opens a Battle Royale on its own
         self.walkers: dict[str, Walker] = {}
         self.seen_at: float | None = None  # chat lines up to here are done
         self.version = -1
@@ -283,8 +309,8 @@ class Crowd:
         w = self.walkers.get(key)
         if w is None:
             most = int(number(settings, "most_walkers", 25, 1, 100))
-            while len(self.walkers) >= most:
-                del self.walkers[min(self.walkers, key=lambda k: self.walkers[k].seen)]
+            while len(self.walkers) >= most:  # a house walker makes room first, then whoever was quiet longest
+                del self.walkers[min(self.walkers, key=lambda k: (not k.startswith(HOUSE), self.walkers[k].seen))]
             num, glimmer = PICKS.of(key, name, rnd)
             edge = rnd.random() < 0.5
             w = Walker(key, name, num, glimmer, x=SPRITE / 2 if edge else W - SPRITE / 2,
@@ -313,6 +339,51 @@ class Crowd:
             heard(self, key, message.user, message.text, now, settings, boss=boss,
                   ignored=getattr(message, "ignored", ""))
         self.seen_at = newest
+
+    def keep_house(self, count: int, now: float, settings: dict[str, Any], rnd=random) -> None:
+        """Keep `count` house walkers on the hill (fewer when viewers fill it: the hill is theirs first). They
+        never go quiet, and none of them is anyone's pick."""
+        most = int(number(settings, "most_walkers", 25, 1, 100))
+        viewers = sum(1 for k in self.walkers if not k.startswith(HOUSE))
+        count = max(0, min(int(count), HOUSE_MOST, most - viewers))
+        have = sorted((k for k in self.walkers if k.startswith(HOUSE)), key=lambda k: int(k[len(HOUSE):]))
+        fighting = set(walker_arena.ARENA.names) if walker_arena.ARENA.busy() else set()
+        for key in have[count:]:
+            if key not in fighting:  # one in a Battle Royale stays to the end
+                del self.walkers[key]
+        commons = [k for k in village() if k.rarity == "common"] or village()
+        i = 0
+        while sum(1 for k in self.walkers if k.startswith(HOUSE)) < count and i < HOUSE_MOST:
+            key = f"{HOUSE}{i}"
+            if key not in self.walkers and commons:
+                edge = rnd.random() < 0.5
+                self.walkers[key] = Walker(key, house_name(i), commons[(i * 7 + 3) % len(commons)].num, False,
+                                           x=rnd.uniform(SPRITE, W - SPRITE), heading=1.0 if edge else -1.0, seen=now,
+                                           until=now + rnd.uniform(3.0, 8.0), started=now)
+            i += 1
+        for key, w in self.walkers.items():
+            if key.startswith(HOUSE):
+                w.seen = now
+
+    def house_royale(self, settings: dict[str, Any], now: float, live: bool, rnd=random) -> str:
+        """Battle Royale Every: while live, the garden opens one itself at a random moment between the two times
+        (entry 0). What it did, for tests."""
+        if not settings.get("house_royale", False) or not live:
+            self.royale_at = None
+            return "off"
+        low = number(settings, "house_royale_min", 20, 1, 720)
+        high = max(low, number(settings, "house_royale_max", 45, 1, 720))
+        if self.royale_at is None:
+            self.royale_at = now + rnd.uniform(low, high) * 60
+            return "set"
+        if now < self.royale_at:
+            return "waiting"
+        self.royale_at = now + rnd.uniform(low, high) * 60
+        done = walker_arena.open_royale(walker_arena.ARENA, 0, now, settings, lambda line: _say(settings, line),
+                                        house=True)
+        if done == "open":
+            log.info("chat walkers: the garden opened a Battle Royale on its own")
+        return done
 
     def tidy(self, settings: dict[str, Any], now: float) -> None:
         idle_s = number(settings, "idle_minutes", 10, 1, 240) * 60
@@ -429,9 +500,16 @@ def arena(now: float | None = None) -> dict[str, Any]:
 
 def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random) -> None:
     """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out nap."""
-    before = (walker_arena.ARENA.phase, walker_arena.ARENA.round)
-    walker_arena.tick(walker_arena.ARENA, now, lambda line: _say(settings, line), rnd)
     a = walker_arena.ARENA
+    before = (a.phase, a.round)
+    house = [(w.key, w.name) for w in crowd.walkers.values() if w.key.startswith(HOUSE)]
+    viewers = walker_arena.house_join(a, house, now)  # a royale the garden opened: its house walkers step in
+    if viewers >= 0 and len(a.fighters) >= 2:
+        _say(settings, walker_arena.HOUSE_ALONE if viewers == 0 else
+             walker_arena.HOUSE_TOO.format(count=len(a.fighters)))
+        log.info("chat walkers: Battle Royale with %d viewers and %d house walkers", viewers,
+                 len(a.fighters) - viewers)
+    walker_arena.tick(a, now, lambda line: _say(settings, line), rnd, quiet_start=viewers >= 0)
     if (a.phase, a.round) == before or not a.mode:
         return
     for key in a.out:
@@ -589,6 +667,7 @@ def _grayed(image):
 
 PICTURES = _Pictures()
 _ASKED: list[tuple[str, int]] = []  # ("test", n) / ("clear", 0) from apps, done on the next frame
+_HOUSE: list[int | None] = [None]  # house walkers asked for by an app (walkers.house), until SprigCast closes
 _SHOWN: list[dict] = []  # who's walking, for walkers.get (written on the render thread)
 
 
@@ -598,12 +677,14 @@ class ChatWalkersSource(Source):
     defaults = {"most_walkers": 25, "idle_minutes": 10, "size": 100, "bubbles": True, "names": True,
                 "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
-                "win_bonus": walker_arena.BONUS_DEFAULT, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
+                "win_bonus": walker_arena.BONUS_DEFAULT, "house_walkers": 0, "house_royale": False,
+                "house_royale_min": 20, "house_royale_max": 45, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
     cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
              ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "win_bonus",
                       "chat_replies")),
+             ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Twitch Extension", ()))  # Hide Chat Bots and Also Hide, and where it pairs
     # (user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") the code box and
     # Connect / Disconnect are gone from here: the extension pairs in Tools → Twitch Extension only
@@ -612,10 +693,15 @@ class ChatWalkersSource(Source):
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
               "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s"),
               "win_bonus": (0, 100000, 10, ""),
+              "house_walkers": (0, HOUSE_MOST, 1, ""), "house_royale_min": (1, 720, 1, "min"),
+              "house_royale_max": (1, 720, 1, "min"),
               "bubble_letters": (5, 200, 5, "letters")}
-    labels = {"royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time", "win_bonus": "Win Bonus",
+    labels = {"house_walkers": "House Walkers on the Hill", "house_royale": "Battle Royale on Its Own",
+              "house_royale_min": "At the Soonest Every", "house_royale_max": "At the Latest Every",
+              "royale": "Battle Royale", "duel_max_stake": "Most Stake", "royale_join_s": "Join Time", "win_bonus": "Win Bonus",
               "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide"}
-    shows_when = {"duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,)),
+    shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
+                  "duel_max_stake": ("duels", (True,)), "royale_join_s": ("royale", (True,)),
                   "bubble_letters": ("bubbles", (True,))}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
@@ -692,6 +778,7 @@ class ChatWalkersSource(Source):
         super().__init__(source_id, settings)
         self.crowd = Crowd()
         self._empty_sent = False
+        self._still = None  # what a hill where nothing moves looked like when last drawn
         self._drew_at = 0.0
         self.status = "waiting for chat (while you're live)"
         if not self.follows:
@@ -718,6 +805,11 @@ class ChatWalkersSource(Source):
             what, count = _ASKED.pop(0)
             if what == "clear":
                 self.crowd.clear()
+            elif what == "house":
+                _HOUSE[0] = count
+            elif what == "royale":
+                walker_arena.open_royale(walker_arena.ARENA, count, now, self.settings,
+                                         lambda line: _say(self.settings, line), house=True)
             else:
                 rnd = random.Random()
                 for i in range(count):
@@ -757,6 +849,10 @@ class ChatWalkersSource(Source):
         self._extension_picks(now)
         live = output_since("stream") is not None
         self.crowd.read_chat(settings, now, live)
+        asked = _HOUSE[0]
+        self.crowd.keep_house(int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if asked is None else asked,
+                              now, settings)
+        self.crowd.house_royale(settings, now, live)
         settle_arena(self.crowd, settings, now)
         self.crowd.tidy(settings, now)
         walkers = list(self.crowd.walkers.values())
@@ -775,6 +871,10 @@ class ChatWalkersSource(Source):
         for w in walkers:
             if w.key not in held:  # a duel's or round's fighters stand and face each other
                 step(w, now, dt, W)
+        still = _still_key(walkers, fight, now)
+        if still is not None and still == self._still:
+            return None  # nothing on the hill moved: the last picture stays (no drawing, no upload)
+        self._still = still
         return paint_walkers(walkers, settings, now, width, height, squeeze, fight)
 
     def _follow(self, now: float):
@@ -795,7 +895,24 @@ class ChatWalkersSource(Source):
             self._empty_sent = True
             return painted.clear_frame(TALL_W, TALL_H)
         self._empty_sent = False
-        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W, arena(now))
+        fight = arena(now)
+        still = _still_key(walkers, fight, now)
+        if still is not None and still == self._still:
+            return None  # the leader's hill didn't move: the last picture stays
+        self._still = still
+        return paint_walkers(walkers, leader.settings, now, TALL_W, TALL_H, TALL_W / W, fight)
+
+
+STILL_STATES = ("idle", "sleep")
+
+
+def _still_key(walkers: list, fight: dict, now: float) -> tuple | None:
+    """When nothing on the hill moves (every walker sitting or asleep, no bubble, no duel or royale): what it looks
+    like, so an unchanged hill isn't drawn again. None while anything moves."""
+    if fight.get("mode") or any(w.state not in STILL_STATES or (w.bubble and now < w.bubble_until) for w in walkers):
+        return None
+    return tuple((w.key, w.name, w.num, w.glimmer, round(w.x), w.heading > 0, w.state) for w in walkers) + \
+        (crown_holder(now),)
 
 
 _CROWN_HOLDER: list = [0.0, -1.0, ""]  # [next look (time.monotonic()), file time, holder key or name]
@@ -1208,6 +1325,33 @@ def _clear(api, data):
     return {}
 
 
+def _house(api, data):
+    _need(api)
+    try:
+        count = max(0, min(HOUSE_MOST, int(data.get("count", 0))))
+    except (TypeError, ValueError):
+        raise ApiError("bad_request", "count is how many house walkers to keep (0 to 30).") from None
+    _ASKED.append(("house", count))
+    return {"house": count}
+
+
+def _royale(api, data):
+    _need(api)
+    if walker_arena.ARENA.busy():
+        raise ApiError("busy", "A duel or Battle Royale is already on.")
+    try:
+        entry = max(0, int(data.get("entry", 0) or 0))
+    except (TypeError, ValueError):
+        entry = 0
+    _ASKED.append(("royale", entry))
+    return {"opened": True, "entry": entry}
+
+
+register_action("walkers.house", "Keep this many house walkers on the hill (the garden's own, marked \"(house)\"; "
+                "0 for none), until SprigCast closes. The House Walkers setting is the saved one.",
+                {"count": "how many (0 to 30)"}, _house)
+register_action("walkers.royale", "Open a Battle Royale now. House walkers join when the join time is up, so it "
+                "runs even if no viewer joins.", {"entry": "?points to get in (default 0)"}, _royale)
 register_action("walkers.get", "Who's walking now, and as which critter.", {}, _get)
 register_action("walkers.test", "Made-up walkers come in (even off air), to see how it looks.",
                 {"count": "?how many (default 10)"}, _test)

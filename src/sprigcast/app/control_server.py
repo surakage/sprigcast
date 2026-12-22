@@ -1296,7 +1296,11 @@ class ControlServer(QObject):
         return f"{said!r} ({what}, by its own word)" if said else what
 
     def _pump(self, socket: QWebSocket, steps: Iterator[Step]) -> None:
-        with asking(self._who(socket)):
+        try:
+            peer = socket.peerAddress().toString()  # (phone.away is only answered on the home network)
+        except (RuntimeError, AttributeError):  # the socket went (or a test's stand-in has no address)
+            peer = ""
+        with asking(self._who(socket), peer=peer):
             self._pump_steps(socket, steps)
 
     def _pump_steps(self, socket: QWebSocket, steps: Iterator[Step]) -> None:

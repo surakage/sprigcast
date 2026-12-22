@@ -1049,3 +1049,29 @@ def test_a_word_duel_works_with_no_level_on(plugin, monkeypatch):
     plugin.tick(settings, 4.0)
     plugin.tick(settings, 70.0)
     assert purse == {"twitch:1": 30, "twitch:2": 70} and plugin.GAME.state == "stopped"
+
+
+def test_the_logbook_has_a_line_for_each_level_start_and_end_without_names(plugin, caplog):
+    import logging
+
+    settings = dict(plugin.WordBloomSource.defaults)
+    with caplog.at_level(logging.INFO):
+        plugin.tick(settings, 0.0)
+        level = plugin.GAME.level
+        word = [w for w in level.rows if w != level.root][0]
+        plugin.GAME.guess(word, "youtube:9", "Fernbeetle", "youtube", 1.0, settings)
+        plugin.GAME.guess(level.rows[-1] if level.rows[-1] not in (word, level.root) else level.rows[1], "youtube:9",
+                          "Fernbeetle", "youtube", 2.0, settings)
+        plugin._finish(plugin.GAME.end_level(50.0, settings), settings, 50.0)
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("word bloom: level")]
+    assert "starts" in said[0] and f"{len(level.rows)} words" in said[0]
+    assert "over after 50 s" in said[-1] and "players youtube 1" in said[-1] and "most words by one player 2" in said[-1]
+    assert not any("Fernbeetle" in line or word in line for line in said)
+
+
+def test_wordbloom_get_says_when_the_clock_waits_for_a_quiet_chat(plugin):
+    settings = {**plugin.WordBloomSource.defaults, "idle_pause": True, "idle_s": 30}
+    plugin.tick(settings, 0.0)
+    assert plugin._answer()["idlePaused"] is False and plugin._answer()["state"] == "playing"
+    plugin.GAME.tick(40.0, settings)
+    assert plugin.GAME.idle and plugin._answer()["idlePaused"] is True

@@ -5,7 +5,7 @@ Kept in plugins-data/chat-bot-extras.json (small; written only when something in
 
     {"streams": 12,                                             # streams counted so far (Go Lives)
      "viewers": {"twitch:123": {"last": 12, "streak": 4}},      # regulars: the stream they last chatted on
-     "quotes": [{"text": "...", "by": "Fern", "at": "2026-12-16"}],
+     "quotes": [],                                              # moved to the quote book (chat_quotes.py)
      "last_stats": {...}}                                       # the last stream's command stats
 
 The raffle's entries and this stream's stats live in memory only (a raffle never outlives the app).
@@ -16,7 +16,6 @@ from __future__ import annotations
 import logging
 import random
 import threading
-import time
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -69,6 +68,7 @@ class _Stream:
     def __init__(self):
         self.seen: set[str] = set()  # viewers who chatted this stream
         self.entries: dict[str, tuple[str, str]] = {}  # raffle: viewer key -> (name, platform)
+        self.raffle_open = False  # !join only counts while a moderator's "!raffle open" has opened one
         self.commands: dict[str, dict[str, int]] = {}  # command -> {platform: uses}
         self.timers: dict[str, int] = {}
         self.typo: dict[str, float] = {}  # viewer -> when they were last told "Did you mean"
@@ -244,33 +244,27 @@ def streak_of(key: str) -> int:
 # Quotes and the raffle -----------------------------------------------------------------------------------------
 
 def quote(args: list[str]) -> str:
-    """{quote}: a random quote, or quote #n with a number after the command."""
-    with _LOCK:
-        quotes = _load()["quotes"]
-        if not quotes:
-            return "No quotes yet. Mods can add one with !addquote."
-        wanted = str(args[0]).lstrip("#") if args else ""
-        if wanted.isdigit():
-            n = int(wanted)
-            if not 1 <= n <= len(quotes):
-                return f"There's no quote #{n} (there are {len(quotes)})."
-        else:
-            n = random.randint(1, len(quotes))
-        row = quotes[n - 1]
-        return f"#{n}: \"{row['text']}\" ({row.get('at', '')})".replace(" ()", "")
+    """{quote}: now the quote book's (chat_quotes)."""
+    from sprigcast import chat_quotes
+
+    return chat_quotes.pick(args)
 
 
-def add_quote(args: list[str], by: str) -> str:
-    text = " ".join(str(a) for a in args).strip()[:QUOTE_MAX]
-    if not text:
-        return "Say the quote after the command."
+def add_quote(args: list[str], by: str, platform: str = "", game: str = "") -> str:
+    from sprigcast import chat_quotes
+
+    return chat_quotes.chat_add(args, by, platform, game)
+
+
+def raffle_open() -> bool:
+    return STREAM.raffle_open
+
+
+def open_raffle() -> None:
+    """A moderator's "!raffle open": entries start from nobody, and !join counts until the draw."""
     with _LOCK:
-        quotes = _load()["quotes"]
-        if len(quotes) >= QUOTES_MAX:
-            return f"The quote book is full ({QUOTES_MAX})."
-        quotes.append({"text": text, "by": by, "at": time.strftime("%Y-%m-%d")})
-        _save()
-        return f"Quote #{len(quotes)} added."
+        STREAM.entries.clear()
+        STREAM.raffle_open = True
 
 
 def join(key: str, name: str, platform: str) -> str:
@@ -289,6 +283,7 @@ def draw() -> str:
             return "nobody yet (type !join)"
         name, platform = random.choice(list(STREAM.entries.values()))
         STREAM.entries.clear()
+        STREAM.raffle_open = False
         return f"{name} on {PLACE_NAMES.get(platform, platform)}"
 
 

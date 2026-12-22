@@ -183,3 +183,49 @@ def test_a_filter_is_picked_by_its_leaf_then_its_name(window, monkeypatch):
     window._apply_command()
     also = _saved("lurk")["also"][0]
     assert also["kind"] == "filter" and also["target"] == "Cam / Prism" and also["back_s"] == 20
+
+
+def test_the_editor_is_four_tabs_and_keeps_every_field(window):
+    """(user 2026-12-20 "organize and make our own branded version") Reply / When / Who / Waits / Actions."""
+    from sprigcast.app.chat_bot_window import EDIT_TABS
+
+    assert [k for k, _w in EDIT_TABS] == ["reply", "when", "who", "waits", "does"]
+    assert window.edit_stack.count() == 5
+    window.pick("lurk")
+    window.edit_tabs.group.button(2).click()
+    assert window.edit_stack.currentIndex() == 2 and window.only_users.isVisibleTo(window.edit_stack)
+
+
+def test_only_these_viewers_saves_and_shows_again(window):
+    window.pick("lurk")
+    window.only_users.setText("Penny, @kick:Ivy  moss")
+    window._apply_command()
+    assert _saved("lurk")["users"] == ["penny", "kick:ivy", "moss"]
+    window.pick("hug")
+    assert window.only_users.text() == ""
+    window.pick("lurk")
+    assert window.only_users.text() == "penny, kick:ivy, moss"
+
+
+def test_the_speaker_tile_makes_a_sound_command(window, monkeypatch):
+    window.pick("hug")
+    monkeypatch.setattr(window, "ask_target", lambda kind: "Airhorn" if kind == "sound" else "")
+    window._quick_sound()
+    assert window.action.currentData() == "sound"
+    window._apply_command()
+    assert _saved("hug")["also"][0]["kind"] == "sound" and _saved("hug")["also"][0]["target"] == "Airhorn"
+
+
+def test_walk_ons_rows_save_whole_ones(window):
+    window.show_page([k for k, _w in __import__("sprigcast.app.chat_bot_window", fromlist=["PAGES"]).PAGES]
+                     .index("walkons"))
+    window.walk_on.setChecked(True)
+    window._add_walk_row({"user": "Penny", "platform": "kick", "sound": "Airhorn"})
+    window._add_walk_row({"user": "", "platform": "", "sound": "Airhorn"})  # no name yet: not kept
+    window._keep_settings()
+    walk = chat_bot.load()["walk_ons"]
+    assert walk["enabled"] is True
+    assert walk["items"] == [{"user": "penny", "platform": "kick", "sound": "Airhorn"}]
+    window._fill_walk_ons()
+    lines = window._walk_lines()
+    assert len(lines) == 1 and lines[0].sound.currentData() == "Airhorn" and lines[0].place.currentData() == "kick"

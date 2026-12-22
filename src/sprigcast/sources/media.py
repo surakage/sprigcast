@@ -326,6 +326,7 @@ class MediaSource(Source):
         elif not self.has_video and fade_seconds(settings, "in") > 0:
             self._fade_in_at = time.monotonic()
         self._native = self._open_native()  # the engine's own player (sprigcore.MediaPlayer), or None: this one
+        self._crossfade: CrossfadeTail | None = None  # the track going out while a list crossfades
         self._fault_logged = False
 
     # The native engine's player ----------------------------------------------------------------------
@@ -342,6 +343,53 @@ class MediaSource(Source):
         except Exception as exc:  # noqa: BLE001 (any refusal: the Python player plays it)
             log.warning("media %s: the engine's player isn't available (%s); playing it in Python", self.id, exc)
             return None
+
+    # A playlist's crossfade (user 2026-12-20 via Maple, the 24/7 stream: "clean changes" from one track to the next):
+    # the next file opens on a second engine player and becomes this leaf's player, fading in, while the old player
+    # plays on as a sound of its own in the mix (a CrossfadeTail, added by app/playlists.py) and fades out. Equal power
+    # (sine/cosine), so the loudness holds steady through the change. The engine's mixer still reads both players
+    # itself. Sound files on the engine's player only; elsewhere the list changes file as before.
+
+    def crossfade_to(self, path: str, seconds: float) -> CrossfadeTail | None:
+        """Start `path` on its own player and fade over to it: the tail to mix until it's done, or None when it can't
+        be done here (then the list changes file the usual way)."""
+        if (self._native is None or self.has_video or seconds <= 0 or not is_sound_file(path)
+                or self._sync().state_name != "playing"):
+            return None
+        try:
+            player = sprigcore.MediaPlayer(playing=True)
+            player.set_options(False, bool(self.settings.get("clear_on_end")), restarts_on_show(self.settings),
+                               clamp_speed(self.settings.get("speed", 1.0)))
+            player.set_decode(bool(self.settings.get("hw_decode")))
+            player.set_file(str(path), False, True)
+            player.control(sprigcore.MEDIA_START, 1)
+        except Exception as exc:  # noqa: BLE001 (any refusal: the list changes file the usual way)
+            log.info("media %s: no crossfade (%s)", self.id, exc)
+            return None
+        self._end_crossfade()
+        tail = CrossfadeTail(self, self._native, time.monotonic(), float(seconds))
+        self._crossfade = tail
+        self._native = player
+        self.settings = {**self.settings, "path": str(path), "loop": False}  # so the settings that follow are no change
+        self._sync()
+        return tail
+
+    def crossfading(self) -> bool:
+        tail = self._crossfade
+        return tail is not None and not tail.finished()
+
+    def _crossfade_in(self) -> float:
+        """This leaf's share while the next track fades in (1 once it's in)."""
+        tail = self._crossfade
+        if tail is None:
+            return 1.0
+        return tail.levels(time.monotonic())[0]
+
+    def _end_crossfade(self) -> None:
+        """The track going out stops now (Next, Previous, pause, stop): its player closes once the mix lets go."""
+        tail, self._crossfade = self._crossfade, None
+        if tail is not None:
+            tail.end()
 
     def _send_options(self, player) -> None:
         s = self.settings
@@ -423,7 +471,7 @@ class MediaSource(Source):
     def gain(self) -> float:
         if self.settings.get("muted"):
             return 0.0
-        return float(10 ** (float(self.settings.get("volume_db", 0.0)) / 20)) * self._fade_level()
+        return float(10 ** (float(self.settings.get("volume_db", 0.0)) / 20)) * self._fade_level() * self._crossfade_in()
 
     def _fade_level(self) -> float:
         """0 to 1: how far in a fade in (or out) the sound is now. Read by the mix each block, so a fade costs
@@ -510,6 +558,7 @@ class MediaSource(Source):
 
     def stop(self) -> None:
         self._cancel_fade()  # a pause or stop still fading out doesn't land on a closed player
+        self._end_crossfade()
         if self._native is not None:
             return self._control(sprigcore.MEDIA_CLOSE)
         self._parked = False
@@ -563,6 +612,8 @@ class MediaSource(Source):
 
     def update(self, settings: dict[str, Any]) -> None:
         new_file = settings.get("path") != self.settings.get("path")
+        if new_file:
+            self._end_crossfade()  # another file picked (Next, Previous, by hand): the change is at once
         reopen = bool(settings.get("hw_decode")) != bool(self.settings.get("hw_decode"))
         super().update(settings)
         if self._native is not None and reopen:
@@ -665,6 +716,7 @@ class MediaSource(Source):
         self._fade_out_then(self._pause_now)
 
     def _pause_now(self) -> None:
+        self._end_crossfade()  # the track going out stops at once; the one coming in pauses
         if self._native is not None:
             return self._control(sprigcore.MEDIA_PAUSE)
         with self._lock:
@@ -681,6 +733,7 @@ class MediaSource(Source):
             self.play()
 
     def restart(self) -> None:
+        self._end_crossfade()
         self._fade_in()
         if self._native is not None:
             return self._control(sprigcore.MEDIA_RESTART, ensure=True)
@@ -1134,3 +1187,66 @@ class MediaSource(Source):
             self._audio.append((t, samples))
             self._audio_s += len(samples) / SAMPLE_RATE
         return True
+
+
+class CrossfadeTail:
+    """The track going out in a playlist's crossfade: the leaf's old player, mixed as a sound of its own (mixer
+    add_extra) with the leaf's volume, mute, tracks and filters, fading out over `seconds`. Done once faded (or ended
+    early): then app/playlists.py takes it out of the mix and closes it."""
+
+    def __init__(self, owner: MediaSource, player, began: float, seconds: float):
+        self.owner = owner
+        self.player = player
+        self.began = began
+        self.seconds = max(float(seconds), 0.001)
+        self.id = f"{owner.id}:crossfade"
+        self._ended = False
+        self._closed = False
+        self.audio_chain = None  # Python-only filters stay with the leaf (their state is one sound's); the engine's run
+
+    def __getattr__(self, name: str):  # settings, kind, name, asleep, audio_chain...: the leaf's own
+        if name in ("owner", "player"):
+            raise AttributeError(name)
+        return getattr(self.owner, name)
+
+    def levels(self, now: float) -> tuple[float, float]:
+        """(coming in, going out), equal power."""
+        t = (now - self.began) / self.seconds
+        if self._ended or t >= 1.0:
+            return 1.0, 0.0
+        t = max(t, 0.0)
+        return math.sin(t * math.pi / 2), math.cos(t * math.pi / 2)
+
+    def finished(self, now: float | None = None) -> bool:
+        return self._ended or (time.monotonic() if now is None else now) - self.began >= self.seconds
+
+    def end(self) -> None:
+        self._ended = True
+
+    @property
+    def gain(self) -> float:
+        settings = self.owner.settings
+        if settings.get("muted"):
+            return 0.0
+        return float(10 ** (float(settings.get("volume_db", 0.0)) / 20)) * self.levels(time.monotonic())[1]
+
+    def native_sound(self):
+        return None if self._closed else self.player
+
+    def sound_kept(self) -> None:
+        pass
+
+    def read_block(self, count: int) -> np.ndarray:
+        if self._closed or self.finished():
+            return np.zeros((count, 2), dtype=np.float32)
+        return self.player.read_audio(count, bool(getattr(self.owner, "asleep", False)))
+
+    def close(self) -> None:
+        """Out of the mix first (remove_extra), then this: the engine's mixer lets go of the player as it closes."""
+        if not self._closed:
+            self._closed = True
+            self._ended = True
+            try:
+                self.player.close()
+            except Exception:
+                log.debug("media %s: the faded-out player didn't close", self.owner.id, exc_info=True)

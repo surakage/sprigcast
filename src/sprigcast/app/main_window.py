@@ -1289,6 +1289,9 @@ class MainWindow(QMainWindow):
         from sprigcast import reward_blooms
 
         reward_blooms.start()  # Tools > Rewards > Show In: rewards on only in the blooms picked
+        from sprigcast import key_lights
+
+        key_lights.start(self)  # Tools > Lights (0.7): nothing runs until a light is added
         self._chat_to_apps()
 
     def _chat_to_apps(self) -> None:
@@ -2464,6 +2467,12 @@ class MainWindow(QMainWindow):
                 if sum(c.enabled for c in self.collection.canvases) > 1:
                     link = menu.addMenu(icons.icon("link"), tr("Link With"))
                     self._fill_link_menu(link, scene)
+                from sprigcast import key_lights
+
+                if key_lights.has_lights():  # (user 2026-12-20) only for a streamer who added a light
+                    from sprigcast.app.lights_window import fill_bloom_menu
+
+                    fill_bloom_menu(menu.addMenu(tt("Lights")), scene.id, self)
             else:
                 part = self.collection.main_part(scene)
                 self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
@@ -4555,8 +4564,13 @@ class MainWindow(QMainWindow):
 
         if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
             entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
+        # (user 2026-12-19, 0.7) free AI for chat in its own section, beside the Chat Bot rather than inside it
+        entry(tools_menu, "star", tt("AI…")).triggered.connect(lambda: self.open_ai())
         entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
         entry(tools_menu, "speaker", tt("Loudness Meter…")).triggered.connect(lambda: self.open_loudness())
+        # (0.7, user 2026-12-20) Elgato Key Lights the way Control Center does them; the only place lights show
+        # until one is added
+        entry(tools_menu, "bulb", tt("Lights…")).triggered.connect(lambda: self.open_lights())
         tools_menu.addSeparator()
         entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
         self._tools_menu = tools_menu
@@ -6515,7 +6529,9 @@ class MainWindow(QMainWindow):
             return
         from sprigcast.app import phone_camera
 
-        if phone_camera.sync(self.collection):
+        changed = phone_camera.sync(self.collection)
+        changed = self._sync_phones_away() or changed
+        if changed:
             QTimer.singleShot(0, self, self._changed)  # a leaf's address moved to the port it got
         has_phone = any(c.kind == "browser" and c.settings.get("phone") for c in self.collection.sources)
         server = getattr(phone_camera, "_server", None)
@@ -6547,6 +6563,51 @@ class MainWindow(QMainWindow):
                 timer.start()
             elif not has_phone:
                 timer.stop()
+
+    def _sync_phones_away(self) -> bool:
+        """Camera From Anywhere (app/phone_away.py): a watch for each Phone Camera leaf with the switch on, and no
+        leaf left showing a call that's over (or from before SprigCast closed). True when a leaf changed."""
+        from sprigcast.app import phone_away
+
+        if phone_away._away is None:
+            if getattr(self, "_away_looked", False):
+                return False
+            self._away_looked = True  # the saved switches are read once; phone.away makes it after that
+            try:
+                if not phone_away.saved_codes():
+                    return self._drop_away_flags(set())
+            except Exception:  # noqa: BLE001 (a settings file that can't be read: no switch on)
+                log.warning("camera from anywhere: saved switches couldn't be read", exc_info=True)
+                return False
+        away = phone_away.away()
+        if not getattr(self, "_away_wired", False):
+            self._away_wired = True
+            away.leaf_changed.connect(lambda code: self._phone_away_leaf(code))
+            away.state_changed.connect(lambda code: self._tell_phone_apps("phone.away", {"code": code,
+                                                                                          **away.state(code)}))
+            from sprigcast.app import phone_camera
+
+            away.is_home = lambda code: bool(phone_camera.server().connected(code))
+        away.sync(c.settings["phone"] for c in self.collection.sources
+                  if c.kind == "browser" and c.settings.get("phone") and c.settings.get("phone_kind") != "screen")
+        return self._drop_away_flags(set(away.in_use))
+
+    def _drop_away_flags(self, in_use: set[str]) -> bool:
+        from sprigcast.app.phone_away import LEAF_KEY
+
+        changed = False
+        for config in self.collection.sources:
+            code = config.kind == "browser" and config.settings.get("phone")
+            if code and bool(config.settings.get(LEAF_KEY)) != (code in in_use):
+                settings = {k: v for k, v in config.settings.items() if k != LEAF_KEY}
+                config.settings = {**settings, LEAF_KEY: True} if code in in_use else settings
+                changed = True
+        return changed
+
+    def _phone_away_leaf(self, code: str) -> None:
+        """A call from anywhere began or ended: the leaf shows the guest link's host page, or its own page again."""
+        if self._sync_phones_away():
+            self._changed()
 
     def _phone_tally(self) -> None:
         """phone.tally when a Phone leaf goes on or off air (showing in a bloom on air while live or recording),
@@ -8522,6 +8583,8 @@ class MainWindow(QMainWindow):
         if msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
             return
         self.collection.scenes = [s for s in self.collection.scenes if s.id != scene.id]
+        if "sprigcast.key_lights" in sys.modules:  # its Lights rule goes with it (a new bloom may get its id)
+            sys.modules["sprigcast.key_lights"].forget_bloom(scene.id)
         for other in self.collection.scenes:
             if other.linked_to == scene.id:
                 other.linked_to = None
@@ -9646,16 +9709,17 @@ class MainWindow(QMainWindow):
             abs(area[3] - canvas.height) < 0.5
         return None if whole else area
 
-    def _fit_item(self, checked: bool = False, size: tuple[int, int] | None = None) -> None:
-        """Scale the selected item to fit what shows of its canvas and centre it (a turned one by its turned box)."""
-        scene, item = self._scene(), self._item()
+    def _fit_item(self, checked: bool = False, size: tuple[int, int] | None = None, where=None) -> None:
+        """Scale the selected item to fit what shows of its canvas and centre it (a turned one by its turned box).
+        where: (layout, item, size) to act on instead (_card_place)."""
+        scene, item = (where[0], where[1]) if where else (self._scene(), self._item())
         if scene is None or item is None:
             return
-        size = size or self.source_sizes.get(item.source)
+        size = size or (where[2] if where else self.source_sizes.get(item.source))
         if not size or not size[0] or not size[1]:
             self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
-        ox, oy, cw, ch = self._shown_area(scene)
+        ox, oy, cw, ch = where[3] if where else self._shown_area(scene)
         w, h = item.cropped_size(size)
         if not w or not h:
             return
@@ -9692,14 +9756,35 @@ class MainWindow(QMainWindow):
         if item.locked:  # said, not silent: Fit and Fill on a locked leaf looked broken (Mike, 12-16)
             self.statusBar().showMessage(tr("This leaf is locked. Unlock it (the lock in the quick bar) to move it."), 5000)
             return
+        # (user 2026-12-21 "fit and fill grows the leaf, center does nothing and align does nothing"; "the toolbar
+        # works normally just not for this") a plugin's card fills its own sprig, cut to hug it, so these worked in
+        # that cut: nothing moved, or it grew by the hug's air every press. They work on the whole canvas the open
+        # sprig shows; the hug follows the card, so it moves in its blooms too (hug_cards).
+        where = self._card_place(item)
         if action == "fit":
-            self._fit_item()
+            self._fit_item(where=where)
         elif action == "fill":
-            self._fill_item()
+            self._fill_item(where=where)
         elif action == "center":
-            self._center_item()
+            self._center_item(where=where)
         elif action.startswith("align:"):
-            self._align_item(action[6:])
+            self._align_item(action[6:], where=where)
+
+    def _card_place(self, item: SceneItem):
+        """A plugin card alone in its own sprig, cut to hug it (own_sprig, HUG): (its layout, the card, its size, the
+        whole canvas (x, y, w, h)), for the quick bar to place it on. None for any other leaf."""
+        from sprigcast.core.scene import HUG
+
+        scene = self._scene()
+        if scene is None or scene.kind != "part" or len(scene.items) != 1 or scene.items[0] is not item:
+            return None
+        sprigs = {s.id for s in self.collection.shapes(self.collection.main_part(scene))} | {scene.id}
+        if not any(c.kind == PART_KIND and c.settings.get(HUG) and c.settings.get("scene") in sprigs
+                   for c in self.collection.sources):
+            return None
+        size = self.source_sizes.get(item.source)
+        canvas = self.collection.canvas(scene.canvas)
+        return (scene, item, size, (0.0, 0.0, float(canvas.width), float(canvas.height))) if size else None
 
     def _center_on(self, item: SceneItem, size, ox: float, oy: float, cw: float, ch: float) -> None:
         """Move the item so its box (turned as it is) sits in the middle of the area."""
@@ -9719,16 +9804,17 @@ class MainWindow(QMainWindow):
         self._changed()
         self._refresh_properties()
 
-    def _edit_item(self, change) -> None:
-        """Apply `change(item, canvas size, source size)` to the selected item, then save and redraw."""
-        scene, item = self._scene(), self._item()
+    def _edit_item(self, change, where=None) -> None:
+        """Apply `change(item, canvas size, source size)` to the selected item (or where's: _card_place), then save
+        and redraw."""
+        scene, item = (where[0], where[1]) if where else (self._scene(), self._item())
         if scene is None or item is None:
             return
-        size = self.source_sizes.get(item.source)
+        size = where[2] if where else self.source_sizes.get(item.source)
         if not size or not size[0] or not size[1]:
             self.statusBar().showMessage(tr("That source has no picture yet. Try again in a second."), 4000)
             return
-        ox, oy, cw, ch = self._shown_area(scene)
+        ox, oy, cw, ch = where[3] if where else self._shown_area(scene)
         change(item, (cw, ch), size, (ox, oy))
         self._changed()
         self._refresh_properties()
@@ -9742,21 +9828,21 @@ class MainWindow(QMainWindow):
             item.scale_y = None if abs(canvas[1] / ch - item.scale) < 1e-6 else canvas[1] / ch
         self._edit_item(change)
 
-    def _fill_item(self) -> None:
+    def _fill_item(self, where=None) -> None:
         """Cover the whole canvas, keeping the shape: what sticks out is cropped evenly off both sides
         (a 4:3 or 5:3 camera on a 16:9 canvas: no empty strips, nothing squashed)."""
         def change(item, canvas, size, at):
             item.rotation, item.scale_y, item.bounds = 0.0, None, "off"
             item.x, item.y = at
             item.crop, item.scale = cover(size, (round(canvas[0]), round(canvas[1])))
-        self._edit_item(change)
+        self._edit_item(change, where)
 
-    def _center_item(self) -> None:
+    def _center_item(self, where=None) -> None:
         def change(item, canvas, size, at):
             self._center_on(item, size, at[0], at[1], canvas[0], canvas[1])
-        self._edit_item(change)
+        self._edit_item(change, where)
 
-    def _align_item(self, side: str) -> None:
+    def _align_item(self, side: str, where=None) -> None:
         """Move the selected leaf flush to a side of what shows (left, right, top, bottom), or to its middle across
         (h_middle) or down (v_middle), keeping its size (user 2026-12-16: placement easy to use)."""
         def change(item, canvas, size, at):
@@ -9779,7 +9865,7 @@ class MainWindow(QMainWindow):
             elif side == "v_middle":
                 item.y += oy + (ch - (max(ys) - min(ys))) / 2 - min(ys)
             item.x, item.y = round(item.x, 2), round(item.y, 2)
-        self._edit_item(change)
+        self._edit_item(change, where)
 
     PLACE_FIELDS = ("x", "y", "scale", "scale_y", "rotation", "crop", "align", "bounds", "bounds_size",
                     "bounds_align", "flip_x", "flip_y")
@@ -12670,6 +12756,13 @@ class MainWindow(QMainWindow):
 
         open_chat_bot(self, page=page)
 
+    def open_ai(self, page: str = "replies") -> None:
+        """Tools → AI (0.7): free AI replies, Chat Summary and Chat Memory (app/ai_window.py on sprigcast/chat_ai.py).
+        Help's "Go There" for docs/help/ai.md opens it too."""
+        from sprigcast.app.ai_window import open_ai
+
+        open_ai(self, page=page)
+
     def open_audio_split(self) -> None:
         """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""
         from sprigcast.app.audio_split_window import open_audio_split
@@ -12711,6 +12804,12 @@ class MainWindow(QMainWindow):
             tikfinity_send.sync()
         except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)
             log.exception("tiktok send: couldn't start")
+
+    def open_lights(self):
+        """Tools → Lights (0.7): Wi-Fi lights on/off, brightness and temperature."""
+        from sprigcast.app.lights_window import open_lights
+
+        return open_lights(self)
 
     def open_loudness(self) -> None:
         """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
@@ -14363,6 +14462,10 @@ class MainWindow(QMainWindow):
             self._screenshot(background=True)
         elif action.startswith("plugin:"):
             plugin_hooks.run_hotkey(self.api, action, self._hotkey_note)
+        elif action.startswith("light:"):
+            from sprigcast import key_lights
+
+            return key_lights.run_hotkey(action)
         elif action.startswith(GAME_PREFIX):
             self._game_grab(action[len(GAME_PREFIX):])
         elif action.startswith(STAND_BY_PREFIX):

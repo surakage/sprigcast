@@ -57,6 +57,23 @@ These three are off until you turn them on.
 - **First-time hello:** a viewer's very first line in your chat gets one hello, such as "Welcome to the stream, {user}!". Each viewer gets it once ever for each account you're signed in with, and only while you're live.
 - **Thank-yous:** follows, subs, resubs, gifts, raids and cheers each get a thank-you line with words you choose. Leave a kind empty to skip it. You can use {user}, {amount} (gifts, months, raiders) and {what} (a cheer's bits, Kicks or Super Chat). During a burst of follows, it thanks once every few seconds instead of for every one.
 
+## Raffles
+
+Add the ready-made **!join** and **!raffle** commands. A moderator types `!raffle open`, and the bot announces "A raffle is open! Type !join to enter." Until then, `!join` does nothing. `!raffle` draws a winner from everyone who joined on any platform and closes the raffle again. Since `!join` only works during a raffle, it's left out of `!commands` and the Twitch extension's command list.
+
+## Quotes
+
+Add the ready-made **!quote**, **!addquote**, **!editquote** and **!subquote** commands. Quotes are kept in a quote book on your computer.
+
+- `!quote` shows a random quote.
+- `!quote 12` shows quote #12.
+- `!quote cake` shows a random quote with "cake" in it.
+- `!addquote` followed by the words saves a new quote (moderators). It keeps who added it, the game you were playing and the day.
+- `!editquote 12` followed by the new words changes quote #12 (moderators).
+- `!subquote 12` deletes quote #12 (moderators). The other quotes keep their numbers: #13 stays #13.
+
+To read, search, change or delete any quote, open **Chat Bot > Quotes**. Back Up there saves a copy of the whole book. The book holds up to 50,000 quotes. Quotes saved before this update move into the book by themselves.
+
 ## Points games
 
 With **Points** on, the **Games** tab lets viewers play with their points in chat. Turn on **Games On**, then each game you want:
@@ -69,7 +86,24 @@ With **Points** on, the **Games** tab lets viewers play with their points in cha
 
 A bet can be a number, `all`, `half` or a percent like `25%`, between your Smallest and Biggest Bet. Each viewer can play once per Wait Between Plays, and with Only While Live on the games open only while you stream. Points move only when a game ends, so nobody loses more than they still have.
 
-Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**.
+Plugins can give Chat Bot points too: First Five claims, Roll Call check-ins, Fan Crown captures and Critter Catch catches each have a **Chat Bot Points** box, and Chat Walkers' duel and Battle Royale winners get its **Win Bonus**. Chat Walkers can also keep **House Walkers on the Hill**: the garden's own walkers, each marked "(house)", so a quiet stream still looks alive; a viewer's walker takes a house walker's place when the hill is full. With **Battle Royale on Its Own** on, a royale opens by itself at a random moment between the two times you set, while you're live. Viewers type `!join` as usual; when the join time is up the house walkers step in, and if nobody joined they battle it out alone. A house walker never gets or takes points; a viewer who wins gets the Win Bonus.
+
+## Sound commands, walk-ons and viewers' own commands
+
+- **Sound commands:** give a command **Also Does → Play a Sound** and pick the sound. `!airhorn` then plays it, with the command's own cooldowns.
+- **Only These Viewers:** list one or more names on a command, like `penny`, and only they can use it. When anyone else types `!penny`, nothing happens and there's no "Did you mean". Write `kick:penny` to allow that name on Kick only. Pair it with a sound for a viewer's own sound command.
+- **Walk-on sounds:** set a sound for a viewer, and it plays the first time they chat in each stream. You can set one for any platform, or one per platform (a sound set for their platform wins). It only plays while you're live.
+
+## Levels and titles
+
+Turn on **Levels** and viewers earn XP beside their points, and level up in chat. XP comes from chatting (once a minute at most, so spamming doesn't help), from watching (each time Points pay out to the people who chatted lately), from playing points games and from plugin thank-yous like First Five and Roll Call. Each amount can be changed or set to 0.
+
+- Twitch, YouTube and Kick each keep their own levels, under the account you're signed in with there, just like points.
+- Bots, your own bot and your own account never earn XP.
+- When someone levels up, the bot says so in their chat. At set levels they get a **title** (Seedling, Sprout, Bloom, Grove Keeper and Ancient Sloth to start; change them as you like), and the bot then puts it before their name wherever it names them: "Hello Sprout Fern!".
+- `!level` shows their level and how far they are to the next one. `!level @name` shows someone else's. A command of your own called `!level` wins.
+- **Each place has its own tab** (Twitch, YouTube, Kick): turn levels on or off there and write its own level-up message. The XP rates and titles are shared by all three.
+- **VIP at a level (Twitch tab only, off until you pick a level):** reaching that level makes the viewer a VIP of your channel, once, so VIP is something they work for. Kick's API has no way to give VIP or OG, and YouTube has no VIP role, so there the title is the reward.
 
 ## Word Bloom
 

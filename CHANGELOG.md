@@ -5,6 +5,68 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 "Tested" means tried on a real Windows PC. Everything else passed the automated tests but still needs a try.
 
+## Beta 0.7 (not released yet)
+
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183).
+
+### Added
+
+- Tools > Lights: control Wi-Fi lights (Elgato, Hue, LIFX, Govee, Nanoleaf, WiZ, Yeelight) from SprigCast, with
+  viewer colours through !light and rewards, Control API lights.set/lights.color/lights.list, a Stream Deck Light
+  key and phone Deck light keys (#2149).
+- Tools > AI: free AI replies in chat, a chat summary and chat memory (#2102, #2103). It can also use your own AI
+  account (OpenAI, Anthropic, Gemini, Groq, OpenRouter or Mistral), with the key kept in the system's credential
+  store (#2168, #2170).
+- Chat Bot: levels and titles (XP, Twitch VIP at a set level, settings per place), walk-on sounds, and commands
+  only named viewers can use, with a Levels tab and a five-tab command editor (#2165, #2167).
+- Auto Mod: follow floods. Bursts of follows are held back from alerts, goals and thank-yous, with optional Twitch
+  Shield Mode and removal of new accounts, set on a Follow Floods card (#2169, #2171).
+- Camera From Anywhere: a paired phone's camera reaches its own leaf through the guest link when the phone is off
+  home Wi-Fi (#2161, #2162, #2163, #2164).
+- YouTube chat reads every live stream on the channel (up to 4), and replies go to the video the line came
+  from (#2157).
+- YouTube: a Latency pick (Normal, Low, Ultra Low) on the stream SprigCast makes or edits (#2146).
+- Playlists: a Crossfade setting, so the next track fades in over the last one (#2148).
+- Alerts v16: media layouts for GIFs and videos, moving scenes, text styles, Outline Size, text shadow and Exact
+  Bits (#2154).
+- Chat Walkers v24: house walkers, and a Battle Royale that opens on its own while live (#2155).
+- Pip tour: new stops for audio files, Chat Bot and other 0.6 features, and hands-on steps for sprigs, nested
+  blooms, rewards, commands, timed messages and Audio Split (#2158, #2160).
+- Control API: media.set, chat rooms for chat.send, and every plugin action in the guide (#2159).
+- Chat Bot: a quote book behind !quote, !quote #, !addquote and !subquote #, with a Quotes tab and the Control API
+  action chatbot.quotes (#2180, #2181).
+
+### Changed
+
+- Break & End Guard v22 and v23: the card stays up for the last 30 seconds before a break, the Goodbye bloom and
+  the end; the raid is timed inside the end ad, and the raid card shows the whole name and game (#2151, #2153).
+- Word Bloom v14 writes a logbook line as each level starts and ends (#2144).
+- Chat Walkers v25: house walkers mostly rest, and a still hill isn't drawn again, which is lighter on older Mac
+  graphics (#2179).
+- Alerts settings open without a ~0.45 s hold: sub-tab pages are made one at a time after opening (#2178).
+- Find Lights asks on every network adapter and falls back to checking Elgato's port on the local network (#2182).
+
+### Fixed
+
+- Chat Bot: the raffle's !join only works while a raffle is open, and situational commands are left out of the
+  command lists (#2156).
+- Update notes leave out plain "Mac:", "Windows:" and "Linux:" lines on the other systems (#2152).
+- Chat Bot: Ready-Made samples change nothing (no saved quotes, no raffle), Levels shows the right XP totals, and
+  the raffle presets say to type !raffle open first (#2177).
+- The Lights window no longer cuts off on the right (#2182).
+- Linux: the Alerts Text tab shows whole, the free part of Tools > AI fades when Test is off, the TikTok tab shows
+  only on Windows, the Lights window uses Linux words, and Pip is off the Sprigs list (#2183).
+
+## Beta 0.6.1 (2026-12-20)
+
+A small fix on top of Beta 0.6, which went to testers first.
+
+### Fixed
+
+- Mac: ending a stream to YouTube, Kick or Facebook sends the last of the stream before closing, instead of
+  cutting it off (#2142).
+- Chat: a custom place on a youtube.com, twitch.tv or kick.com server counts as that place for chat (#2142).
+
 ## Beta 0.6 (2026-12-20)
 
 The Version 1 look on every window, your phone as a full companion (camera, screen, chat, a Stream Deck and its

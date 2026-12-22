@@ -44,6 +44,11 @@ List<String> get guestTips => [
   t("Use your phone's hotspot."),
 ];
 
+/// Away: the phone is in its room but SprigCast's side hasn't come.
+String get awayNoPc => t(
+  "SprigCast on your PC isn't answering yet. Make sure it's open and Camera From Anywhere is on for this phone. Still waiting…",
+);
+
 /// User 2026-12-14: on the same Wi-Fi as the streamer's PC the blocked-network tips fit nothing. The PC's page hides
 /// its home address (a ".local" name this phone can't look up), so the call has to go out and back in through the
 /// router, which many home routers don't allow. Seen as: our public address is the PC's public address.
@@ -73,12 +78,24 @@ class GuestCall extends ChangeNotifier {
     this.connectS = 20,
     this.retryS = 30,
     this.iceWaitMs = 5000,
-  }) : _socket = socket ?? WebSocketChannel.connect,
+    String? pass,
+    this.awayWaitS = 30,
+  }) : away = pass != null,
+       _pass = pass ?? '',
+       note = pass != null ? t('Not sending') : t('Not joined yet.'),
+       _socket = socket ?? WebSocketChannel.connect,
        _peer = peer ?? createPeerConnection,
        _media = media ?? navigator.mediaDevices.getUserMedia;
 
   final String room;
   final int connectS;
+
+  /// Camera From Anywhere (lib/guest/away.dart): this phone's own private room, joined with the pass the PC gave it
+  /// at home. No Let In, and the other end is SprigCast itself, which opens its side when the phone knocks.
+  final bool away;
+
+  /// Away: SprigCast's side hasn't opened after this long (PC off, SprigCast closed, or the switch off).
+  final int awayWaitS;
 
   /// A call that was on and dropped (Wi-Fi blip, guest server hiccup) tries again for this long.
   final int retryS;
@@ -90,7 +107,7 @@ class GuestCall extends ChangeNotifier {
   final MediaMaker _media;
 
   GuestState state = GuestState.idle;
-  String note = t('Not joined yet.');
+  String note;
   bool back = false; // front camera first: a guest shows their face
   bool mic = true;
   bool tips = false; // show the network tips (a blocked network)
@@ -109,10 +126,14 @@ class GuestCall extends ChangeNotifier {
   RTCPeerConnection? _pc;
   WebSocketChannel? _ws;
   StreamSubscription? _sub;
-  Timer? _ping, _connectTimer, _retryTimer, _iceTimer;
+  Timer? _ping, _connectTimer, _retryTimer, _iceTimer, _awayTimer;
   bool _done = false;
 
   String _name = '';
+
+  /// This link's pass, once the streamer let this phone in: a drop comes straight back in, with nobody at the PC to
+  /// press Let In again. Kept in memory for this link only, never logged.
+  String _pass;
   String _stun = 'stun:stun.cloudflare.com:3478';
   bool _wasLive = false; // the call was on once: a drop is a blip, not a blocked network
   DateTime? _lostAt; // first drop of this blip
@@ -177,7 +198,8 @@ class GuestCall extends ChangeNotifier {
     WakelockPlus.enable().catchError((_) {});
     final ws = _socket(Uri.parse('wss://$guestHost/v1/room/$room?role=guest'));
     _ws = ws;
-    if (!retrying) _set(GuestState.waiting, t('Waiting for the streamer…'));
+    if (!retrying) _set(GuestState.waiting, _waitingWords);
+    _waitForPc();
     _sub = ws.stream.listen(
       (m) => _message(m),
       onDone: () {
@@ -191,12 +213,32 @@ class GuestCall extends ChangeNotifier {
       onError: (e) => PhoneLog.add('guest: guest server error: ${e.runtimeType}'),
     );
     try {
-      ws.sink.add(jsonEncode({'type': 'name', 'name': _name}));
+      ws.sink.add(
+        jsonEncode({
+          'type': 'name',
+          'name': _name,
+          if (_pass.isNotEmpty) 'pass': _pass,
+          if (away) 'device': defaultTargetPlatform.name,
+        }),
+      );
     } catch (_) {}
     _ping = Timer.periodic(const Duration(seconds: 30), (_) {
       try {
         ws.sink.add('ping');
       } catch (_) {}
+    });
+  }
+
+  String get _waitingWords => away ? t('Waiting for SprigCast on your PC…') : t('Waiting for the streamer…');
+
+  /// Away: say so when SprigCast's side doesn't open (keeps waiting: it comes the moment SprigCast does).
+  void _waitForPc() {
+    _awayTimer?.cancel();
+    if (!away) return;
+    _awayTimer = Timer(Duration(seconds: awayWaitS), () {
+      if (_done || state != GuestState.waiting) return;
+      PhoneLog.add('guest: SprigCast not here after $awayWaitS s, still waiting');
+      _set(GuestState.waiting, awayNoPc);
     });
   }
 
@@ -261,13 +303,27 @@ class GuestCall extends ChangeNotifier {
         _done = true;
         _drop();
         _set(GuestState.ended, _sentence('${data['why'] ?? t('This guest link has ended.')}'));
+      case 'asking':
+        // a knock: the streamer has to press Let In (also after a drop when the pass is no good, so nothing here
+        // keeps counting down)
+        PhoneLog.add('guest: asking to be let in');
+        _lostAt = null;
+        _tries = 0;
+        _set(GuestState.waiting, t('Asking the streamer to let you in…'));
+      case 'admitted':
+        PhoneLog.add('guest: let in');
+        // a phone room hands no pass back: this phone already has its own
+        if (data['pass'] != null) _pass = '${data['pass']}';
+        if (!retrying) _set(GuestState.waiting, _waitingWords);
       case 'left':
         PhoneLog.add('guest: the streamer\'s page left');
         _back();
         await _closePeer();
-        _set(GuestState.waiting, t('The streamer stepped away. Waiting for them…'));
+        _waitForPc();
+        _set(GuestState.waiting, away ? _waitingWords : t('The streamer stepped away. Waiting for them…'));
       case 'ready':
         PhoneLog.add('guest: streamer\'s page is here, calling');
+        _awayTimer?.cancel();
         _stun = '${data['stun'] ?? _stun}';
         await _offer(_stun);
       case 'answer':
@@ -336,7 +392,7 @@ class GuestCall extends ChangeNotifier {
             'guest: on; phone sent ${_counts(_ours)}; PC sent ${_counts(_theirs)} ($_theirHidden hidden as .local)',
           );
         }
-        _set(GuestState.live, t("You're on. The streamer can see and hear you."));
+        _set(GuestState.live, away ? t('Live in SprigCast') : t("You're on. The streamer can see and hear you."));
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateFailed) {
         _wasLive ? _reoffer() : _blocked();
       } else if (s == RTCIceConnectionState.RTCIceConnectionStateDisconnected && state == GuestState.live) {
@@ -445,6 +501,7 @@ class GuestCall extends ChangeNotifier {
 
   void _drop() {
     _ping?.cancel();
+    _awayTimer?.cancel();
     _closePeer();
     _sub?.cancel();
     _sub = null;
@@ -462,7 +519,7 @@ class GuestCall extends ChangeNotifier {
     _retryTimer?.cancel();
     _iceTimer?.cancel();
     _drop();
-    _set(GuestState.ended, t('You left.'));
+    _set(GuestState.ended, away ? t('Stopped.') : t('You left.'));
   }
 
   @override

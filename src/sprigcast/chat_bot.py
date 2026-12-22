@@ -49,7 +49,7 @@ import time
 import urllib.parse
 from typing import Any, Callable
 
-from sprigcast import chat_extras, chat_games, chat_sap, chat_unfollows
+from sprigcast import chat_ai, chat_extras, chat_games, chat_levels, chat_sap, chat_unfollows
 from sprigcast.chat import moderation as _moderation
 
 log = logging.getLogger(__name__)
@@ -98,8 +98,10 @@ FILLS = (
     ("{bloom}", "The bloom on air"),
     ("{recording}", "Whether you're recording: yes or no"),
     ("{streak}", "How many streams in a row the viewer has chatted on"),
-    ("{quote}", "A random quote (or #n with a number after the command)"),
+    ("{quote}", "A random quote (#n for that one, or words to find one with them)"),
     ("{addquote}", "Adds the words after the command as a quote"),
+    ("{editquote}", "Changes a quote: its number, then the new words"),
+    ("{subquote}", "Deletes the quote with the number after the command"),
     ("{join}", "Puts the viewer in the raffle (says how many are in)"),
     ("{raffle}", "Draws the raffle's winner from every place"),
     ("{time}", "Your local time"),
@@ -188,6 +190,8 @@ PRESETS = (
     ("raffle", "And the winner is... {raffle}! 🎉", "moderators", "Fun", None, ""),
     ("quote", "{quote}", "everyone", "Fun", None, ""),
     ("addquote", "{addquote}", "moderators", "Fun", None, ""),
+    ("editquote", "{editquote}", "moderators", "Fun", None, ""),
+    ("subquote", "{subquote}", "moderators", "Fun", None, ""),
     ("lurk", "{user} is lurking now. Enjoy the stream! 👀", "everyone", "Chat Basics", None, ""),
     ("unlurk", "{user} is back from lurking. Welcome back! 👋", "everyone", "Chat Basics", None, ""),
     ("hydrate", "Water break! {user} says grab a drink 💧", "everyone", "Chat Basics", None, ""),
@@ -207,6 +211,16 @@ PRESETS = (
     ("raidwelcome", "Welcome raiders from {target}'s channel! Thanks for the raid, {target} 🎉", "moderators",
      "Mod Tools", None, ""),
 )
+# A line the Ready-Made list shows under a preset that needs more than the command itself.
+PRESET_NOTES = {
+    "join": "Works only while a raffle is open: a moderator types !raffle open first.",
+    "raffle": "Moderators type !raffle open to start one, then !raffle to draw a winner (that closes it).",
+    "addquote": "Moderators type !addquote and the words to save a quote; !quote shows one.",
+    "quote": "!quote shows a random quote, !quote 12 shows #12, !quote and a word finds one with it.",
+    "editquote": "Moderators type !editquote, the number, then the new words, like !editquote 12 Cake is great.",
+    "subquote": "Moderators type !subquote and the number to delete it (numbers never shift). Change or read "
+                "every quote in Chat Bot > Quotes.",
+}
 
 
 def preset(name: str) -> dict:
@@ -257,10 +271,11 @@ def defaults() -> dict[str, Any]:
     return {"enabled": True, "bot": {}, "commands": [], "saps": [], "typo_help": True,
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "first": {"enabled": False, "text": FIRST_TEXT},
+            "walk_ons": {"enabled": False, "items": []},
             "thanks": {"enabled": False, **THANKS_TEXT},
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
-            "points": dict(POINT_DEFAULTS), "games": chat_games.clean({})}
+            "points": dict(POINT_DEFAULTS), "games": chat_games.clean({}), "levels": chat_levels.defaults()}
 
 
 def _word(name: Any) -> str:
@@ -319,7 +334,33 @@ def _command(raw: dict) -> dict:
             "blooms": [str(b).strip()[:80] for b in raw.get("blooms") or [] if str(b).strip()][:50],
             "says": _says_of(raw.get("says")),
             "says_cooldown_s": _int(raw.get("says_cooldown_s"), SAYS_COOLDOWN_S, 0, 3600),
+            "users": _users_of(raw.get("users")),
             **_also_of(raw, name)}
+
+
+USERS_MAX = 25
+
+
+def _users_of(raw: Any) -> list[str]:
+    """(user 2026-12-20 "user specific commands, like i set !penny and that username only can use it") the only
+    viewers a command answers: names, or "kick:name" for one place only. Empty = everyone its Who allows."""
+    names = []
+    for item in raw if isinstance(raw, (list, tuple)) else str(raw or "").replace(",", " ").split():
+        name = str(item).strip().lstrip("@").lower()[:60]
+        if name and name not in names:
+            names.append(name)
+    return names[:USERS_MAX]
+
+
+def user_allowed(command: dict, message) -> bool:
+    """Is this viewer one the command answers (its Only These Viewers list, by name or platform:name)?"""
+    users = command.get("users") or ()
+    if not users:
+        return True
+    name = str(getattr(message, "user", "") or "").lower()
+    uid = str(getattr(message, "user_id", "") or "").lower()
+    mine = {name, uid, f"{message.platform}:{name}", f"{message.platform}:{uid}"} - {"", f"{message.platform}:"}
+    return bool(mine & set(users))
 
 
 def plain_words(text: str) -> str:
@@ -430,6 +471,7 @@ def clean(data: dict) -> dict:
     first = data.get("first") if isinstance(data.get("first"), dict) else {}
     out["first"] = {"enabled": bool(first.get("enabled", False)),
                     "text": chat_sap.convert(str(first.get("text") or "").strip())[:REPLY_MAX] or FIRST_TEXT}
+    out["walk_ons"] = _walk_ons(data.get("walk_ons"))
     thanks = data.get("thanks") if isinstance(data.get("thanks"), dict) else {}
     out["thanks"] = {"enabled": bool(thanks.get("enabled", False)),
                      **{k: str(thanks.get(k, THANKS_TEXT[k]) or "").strip()[:REPLY_MAX] for k in THANKS_KINDS}}
@@ -447,6 +489,9 @@ def clean(data: dict) -> dict:
                 raise ValueError(f"!{word} is a points game; rename !{used[word]}.")
             if word in points_words:
                 raise ValueError(f"!{word} is both a points game and a points command.")
+    taken_words = set(used) | {out["points"][k] for k in ("points_word", "top_word", "give_word")}
+    taken_words |= set(chat_games.words(out["games"]))
+    out["levels"] = chat_levels.clean(data.get("levels"), lambda word: word not in taken_words)
     return out
 
 
@@ -572,6 +617,12 @@ def plugin_words(api=None) -> dict[str, str]:
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
         if kind == "chat_walkers" and settings.get("royale"):
             words["royale"] = name  # not "join": the ready-made !join raffle keeps it (Walkers hears it only mid-royale)
+    try:  # Tools > Lights' viewer colours (!light purple), while they're on
+        from sprigcast import light_viewers
+
+        words.update(light_viewers.chat_words())
+    except Exception:  # noqa: BLE001
+        log.debug("chat bot: the lights' word couldn't be read", exc_info=True)
     return words
 
 
@@ -1000,15 +1051,42 @@ def youtube_budget() -> dict[str, Any]:
             "gameLimit": YOUTUBE_GAME_LINES_A_DAY, "quotaGone": b["gone"]}
 
 
+def reply_place(message) -> str:
+    """Where a reply to `message` goes: its place, and on YouTube the live stream it was written in
+    ("youtube@<video>"; Maple 2026-12-20: horizontal and vertical are two broadcasts with a chat each)."""
+    platform = str(getattr(message, "platform", "") or "")
+    room = str(getattr(message, "room", "") or "")
+    return f"youtube@{room}" if platform == "youtube" and room else platform
+
+
+def youtube_rooms() -> list[str]:
+    """Every live YouTube stream whose chat is read now (the first is the one /live shows)."""
+    hub = _HUB[0]
+    reader = getattr(hub, "readers", {}).get("youtube") if hub is not None else None
+    videos = [str(v) for v in (getattr(reader, "videos", None) or []) if v]
+    if not videos:
+        video = _channel("youtube")
+        videos = [video] if video else []
+    return videos
+
+
+def _targets(place: str) -> list[tuple[str, str]]:
+    """(platform, channel) a line for `place` goes to: "youtube@<video>" that stream's chat, plain "youtube" every
+    live stream's (each line counted against the day's YouTube budget), the others their one channel."""
+    platform, _, room = place.partition("@")
+    if platform == "youtube":
+        rooms = [room] if room else youtube_rooms()
+        return [("youtube", r) for r in rooms]
+    channel = _channel(platform)
+    return [(platform, channel)] if channel else []
+
+
 def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
     """Send on each place (a helper thread). what ("timer:<id>", "command:<name>"): whose line, so a refusal shows on
     its row."""
     from sprigcast.chat import moderation
 
-    for platform in places:
-        channel = _channel(platform)
-        if not channel:
-            continue
+    for platform, channel in [t for place in places for t in _targets(place)]:
         parts = parts_for(text, platform)
         if platform == "youtube" and (held := _youtube_may_send(what, len(parts))):
             if held != "game":
@@ -1079,7 +1157,8 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
         return
     from sprigcast.core import workers
 
-    workers.run(_send_now, text, tuple(p for p in places if p in SAY_PLACES), as_bot, what, name="chat-bot")
+    workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
+                name="chat-bot")
 
 
 # Points and leaderboards ------------------------------------------------------------------------------------
@@ -1112,7 +1191,8 @@ _OWNERS: dict[str, Any] = {"at": -1e9, "now": None}
 
 def _row(v: dict) -> dict:
     return {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
-            "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12)}
+            "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12),
+            "xp": _int(v.get("xp"), 0, 0, 10 ** 12), "vip": bool(v.get("vip", False))}
 
 
 def _signed_in(platform: str) -> str:
@@ -1256,6 +1336,107 @@ def add_points(key: str, amount: int, name: str = "") -> int:
         return row["points"]
 
 
+# Levels (chat_levels): XP beside the points, in the same rows --------------------------------------------------
+
+def _not_a_viewer(key: str) -> bool:
+    """Bots and your own accounts never level up (user 2026-12-20 "ignore bots and ur own accounts")."""
+    platform, _, who = key.partition(":")
+    names = {n.lower() for n in bot_names()} | {(_channel(platform) or "").lower()}
+    row = _ledger()["viewers"].get(key) or {}
+    return who.lower() in names or str(row.get("name", "")).lower() in names
+
+
+def xp_of(key: str) -> int:
+    row = _ledger()["viewers"].get(key)
+    return int(row.get("xp", 0)) if row else 0
+
+
+def level_of(key: str, data: dict | None = None) -> int:
+    setting = (data or load())["levels"]
+    return chat_levels.level_of(xp_of(key), setting) if setting["enabled"] else 0
+
+
+def add_xp(key: str, amount: int, name: str = "", why: str = "chat", data: dict | None = None) -> int:
+    """Give XP (levels on, their place counted, not a bot or you). Says a level-up in their chat, and (Twitch) makes
+    them a VIP at vip_level once. The level now (0 for none given)."""
+    data = load() if data is None else data
+    setting = data["levels"]
+    platform = key.split(":", 1)[0]
+    if amount <= 0 or not setting["enabled"] or platform not in setting["places"] or not _owned(key):
+        return 0
+    if _not_a_viewer(key) or _TRYING.on:
+        return 0
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].setdefault(key, {"name": name or key.split(":", 1)[-1], "points": 0, "earned": 0,
+                                                    "month": 0, "xp": 0, "vip": False})
+        if name:
+            row["name"] = name[:40]
+        before = chat_levels.level_of(row.get("xp", 0), setting)
+        row["xp"] = int(row.get("xp", 0)) + int(amount)
+        after = chat_levels.level_of(row["xp"], setting)
+        shown = row["name"]
+        place = setting["platforms"][platform]
+        vip_level = place.get("vip_level", 0)
+        vip = bool(vip_level) and after >= vip_level and not row.get("vip")
+        if vip:
+            row["vip"] = True  # asked once: a refused VIP (no free slot) isn't asked again each level
+    if after > before:
+        log.info("chat bot: a viewer reached level %d on %s (%s)", after, platform, why)  # no names
+        if place["announce"]:
+            title = chat_levels.new_title(before, after, setting)
+            text = place["title_text"] if title else place["text"]
+            words = (text.replace("{user}", chat_levels.named(shown, after, setting)).replace("{name}", shown)
+                     .replace("{level}", str(after)).replace("{title}", title))
+            say(words, (platform,))
+        save_points()
+    if vip:
+        _make_vip(key.split(":", 1)[1])
+    return after
+
+
+def _make_vip(user_id: str) -> None:
+    """Twitch only: Kick's public API has no VIP or OG call, YouTube has no VIP role. A helper thread."""
+    from sprigcast.core import workers
+
+    def job() -> None:
+        from sprigcast.output import twitch_auth
+
+        try:
+            twitch_auth.helix_send("POST", lambda uid: f"/channels/vips?broadcaster_id={uid}&user_id="
+                                   f"{urllib.parse.quote(user_id)}", None, scope=twitch_auth.VIPS_SCOPE)
+            log.info("chat bot: a viewer's level made them a VIP")
+        except twitch_auth.TwitchAuthError as exc:  # no free VIP slot, a moderator already, or the sign-in is old
+            log.info("chat bot: level VIP not given (%s)", str(exc)[:120])
+
+    if user_id.isdigit():
+        workers.run(job, name="chat-bot")
+
+
+def _named(message, data: dict | None = None) -> str:
+    """How the bot names someone: their title first ("Sprout Fern") once they've reached one."""
+    user = str(getattr(message, "user", "") or "")
+    data = load() if data is None else data
+    setting = data["levels"]
+    if not user or not setting["enabled"] or not setting["titles_in_replies"]:
+        return user
+    return chat_levels.named(user, chat_levels.level_of(xp_of(viewer_key(message)), setting), setting)
+
+
+def _level_command(word: str, args: list[str], message, data: dict) -> str | None:
+    setting = data["levels"]
+    if not setting["enabled"] or word != setting["level_word"] or message.platform not in setting["places"]:
+        return None
+    if _find(word, data) is not None:
+        return None  # a command of yours with that name wins
+    key = _find_viewer(message.platform, args[0]) if args else viewer_key(message)
+    row = _ledger()["viewers"].get(key or "")
+    if not row:
+        return f"No XP yet for {args[0].lstrip('@')}." if args else f"{message.user}, chat to earn XP!"
+    got = chat_levels.progress(row.get("xp", 0), setting)
+    who = chat_levels.named(row["name"], got["level"], setting)
+    return f"{who} is level {got['level']} ({got['into']:,}/{got['next']:,} XP to the next)."
+
+
 def reward(key: str, amount: Any, name: str = "", why: str = "a plugin") -> int:
     """A store plugin's thank-you in Chat Bot points (user 2026-12-17: First Five, Roll Call, Fan Crown, Critter
     Catch, Chat Walkers): only while Points are on and the viewer's place is one Points count on. Saved now. What
@@ -1270,6 +1451,9 @@ def reward(key: str, amount: Any, name: str = "", why: str = "a plugin") -> int:
     add_points(key, amount, name)
     save_points()
     log.info("chat bot: %s gave points", why)
+    data = load()
+    if data["levels"]["per_reward"]:
+        add_xp(key, data["levels"]["per_reward"], name, why, data)
     return amount
 
 
@@ -1400,8 +1584,11 @@ def _games_command(word: str, args: list[str], message, data: dict, now: float,
     boss = bool(set(getattr(message, "badges", ()) or ()) & MODS)
     # heard() says the answer it gets back, so play() itself stays quiet here: saying it in both places posted every
     # game result twice (user 2026-12-19, !roulette and !slots)
-    return chat_games.play(game, args, key, message.user, message.platform, boss, data["games"], _bank(), now,
-                           _live_since() is not None, lambda text: None, find)
+    answer = chat_games.play(game, args, key, _named(message, data), message.platform, boss, data["games"], _bank(),
+                             now, _live_since() is not None, lambda text: None, find)
+    if answer and data["levels"]["per_game"]:
+        add_xp(key, data["levels"]["per_game"], message.user, "a game", data)
+    return answer
 
 
 def _games_tick(now: float) -> None:
@@ -1412,8 +1599,9 @@ def _games_tick(now: float) -> None:
 
 def _earn(now: float) -> None:
     """Points for the viewers who chatted lately, every `every_min` minutes while live."""
-    points = load()["points"]
-    if not points["enabled"] or not _viewers_live():
+    data = load()
+    points, levels = data["points"], data["levels"]
+    if not (points["enabled"] or levels["enabled"]) or not _viewers_live():
         RUN.earn_at = None
         return
     every = points["every_min"] * 60.0
@@ -1429,9 +1617,14 @@ def _earn(now: float) -> None:
         if at < recent:
             del RUN.active[key]
             continue
-        if points["amount"]:
+        if points["enabled"] and points["amount"]:
             add_points(key, points["amount"], name)
             given += 1
+    for key, (name, at) in list(RUN.watching.items()):
+        if at < recent:
+            del RUN.watching[key]
+        elif levels["enabled"] and levels["per_watch"]:
+            add_xp(key, levels["per_watch"], name, "watching", data)
     save_points()
     if given:
         log.info("chat bot: points for %d viewers", given)
@@ -1451,6 +1644,9 @@ class _Run:
         self.info: dict[str, dict[str, str]] = {}  # place -> {"game", "title", "viewers"} as last read
         self.info_at = -1e9
         self.active: dict[str, tuple[str, float]] = {}  # viewer -> (name, last chatted): who earns points
+        self.watching: dict[str, tuple[str, float]] = {}  # the same for XP (levels on without points too)
+        self.xp_at: dict[str, float] = {}  # viewer -> when a chat line last gave XP
+        self.walked: set[str] = set()  # viewers whose walk-on sound played this stream
         self.earn_at: float | None = None
         self.stream_since: float | None = None  # the stream per-stream things belong to
         self.kept: dict[tuple[str, ...], int] = {}  # {random:a-b:keep}: (command, viewer, range) -> number
@@ -1505,13 +1701,14 @@ def commands_for(platform: str, data: dict | None = None) -> list[str]:
     """{commands}: what viewers can type on a place: your commands that are on there, the points words, and the
     plugins' own (A to Z, no doubles)."""
     data = load() if data is None else data
-    words = {c["name"] for c in data["commands"] if c["enabled"] and platform in c["places"]}
+    words = {c["name"] for c in data["commands"] if c["enabled"] and platform in c["places"]
+             and not situational(c, platform)}
     points = data["points"]
     if points["enabled"] and platform in points["places"]:
         words |= {points["points_word"], points["top_word"]}
         words |= {w for w in chat_games.words(data["games"]) if w != "accept"}
     try:
-        words |= set(plugin_words())
+        words |= set(plugin_words()) - SITUATIONAL  # Chat Walkers' !accept and !royale only mean something mid-game
     except Exception:  # noqa: BLE001 (no window yet: yours only)
         pass
     return sorted(words)
@@ -1556,6 +1753,7 @@ def _new_stream_check() -> bool:
             return False  # looked at again each second, so a real place joining later still counts it
         RUN.stream_since = since
         RUN.kept.clear()
+        RUN.walked.clear()
         return True
     return False
 
@@ -1576,7 +1774,7 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
             n = int(key)
             return args[n - 1] if 1 <= n <= len(args) else ""
         if key == "user":
-            return user
+            return _named(message, data) if message is not None else user
         if key in ("target", "touser"):
             return args[0].lstrip("@") if args else user
         if key in ("args", "query"):
@@ -1596,7 +1794,15 @@ def fill_words(template: str, platform: str, message=None, args=(), count: int =
         if key == "addquote":
             if _TRYING.on:  # Test Chat changes nothing
                 return "Quote added."
-            return chat_extras.add_quote(args, user) if message is not None else ""
+            return chat_extras.add_quote(args, user, platform, _info(platform, "game")) if message is not None else ""
+        if key in ("editquote", "subquote", "delquote"):
+            from sprigcast import chat_quotes
+
+            if _TRYING.on or message is None:
+                number = (args or [""])[0].lstrip("#")
+                number = number if number.isdigit() else "12"  # a preview sample may hold a name, not a number
+                return f"Quote #{number} {'changed' if key == 'editquote' else 'deleted'}."
+            return chat_quotes.chat_edit(list(args)) if key == "editquote" else chat_quotes.chat_delete(list(args))
         if key == "join":
             if _TRYING.on:
                 return str(len(chat_extras.STREAM.entries) + 1)
@@ -1658,6 +1864,18 @@ def fill(reply: str, message, args: list[str], count: int, command: str = "") ->
     return fill_words(reply, message.platform, message, args, count, command=command)
 
 
+def dry_fill(reply: str, message, args: list[str], count: int, command: str = "") -> str:
+    """fill() for a preview (Ready-Made samples, the replies editor): like Test Chat, nothing changes. No quote is
+    saved, nobody joins, no raffle is drawn or closed, no points or XP (Dew, 0.7 test build 1: opening Ready-Made
+    saved a real quote from the !addquote sample)."""
+    before = getattr(_TRYING, "on", False)
+    _TRYING.on = True
+    try:
+        return fill(reply, message, args, count, command)
+    finally:
+        _TRYING.on = before
+
+
 def _find(word: str, data: dict) -> dict | None:
     for command in data["commands"]:
         if word == command["name"] or word in command["aliases"]:
@@ -1689,12 +1907,99 @@ def heard(message, now: float | None = None, taken: dict[str, str] | None = None
     if getattr(message, "notice", False):
         return ""
     data = load()
-    if not data["enabled"]:
+    if not data["enabled"]:  # Tools > AI is its own section: it answers even with the Chat Bot off
+        if not chat_ai.on() or getattr(message, "ignored", "") not in ("", "own"):
+            return ""
+        if text.lstrip().lower().split()[:1] == ["!recap"]:
+            return _ai_recap(message, now)
+        return "" if text.lstrip().startswith("!") else _ai_reply(text, message, data, now)
+    if text.lstrip().startswith("!"):
+        return _bang(text, message, data, now, taken)
+    if "!" in text:  # a command used anywhere in the line ("gg !lurk")
+        answer = _bang(text, message, data, now, taken)
+        if answer:
+            return answer
+    found = _says(text, message, data, now)
+    return _answer(found, message, data, now, taken) if found else _ai_reply(text, message, data, now)
+
+
+def _ai_reply(text: str, message, data: dict, now: float) -> str:
+    """Free AI replies (chat_ai, off until turned on): a plain line that talks to the bot gets the model's short
+    answer, from a helper thread. "" here: the answer comes later, or not at all (busy, cooldown, no runner)."""
+    setting = chat_ai.load()  # its own section, Tools > AI
+    if not setting["enabled"] or not chat_ai.allowed(setting) or message.platform not in setting["places"]:
         return ""
-    if "!" not in text:
-        found = _says(text, message, data, now)
-        return _answer(found, message, data, now, taken) if found else ""
-    return _bang(text, message, data, now, taken)
+    if getattr(message, "ignored", "") or not _rank_ok(setting.get("who", "everyone"), message.badges):
+        return ""
+    user = str(getattr(message, "user", "")).lower()
+    bots = bot_names()
+    if user in bots | {(_channel(message.platform) or "").lower()}:
+        return ""
+    names = set(setting.get("names") or ()) | bots
+    if not names or not chat_ai.addressed(text, names) or not chat_ai.GATE.take(viewer_key(message), now,
+                                                                                 setting["cooldown_s"]):
+        return ""
+    from sprigcast.core import workers
+
+    bot = bot_account(message.platform) or next(iter(setting.get("names") or ()), "the bot")
+    system = chat_ai.persona_for(setting, bot, _channel(message.platform) or "") + chat_ai.notes_for(
+        f"{message.platform}:{user}")
+    asked = f"{message.user} says: {text}"
+    platform, who = message.platform, message.user
+
+    def job() -> None:
+        try:
+            words = chat_ai.tidy(chat_ai.ask(setting, system, asked), setting["max_words"],
+                                 CHAT_LIMITS.get(platform, REPLY_MAX))
+            if words:
+                if not words.lower().startswith(who.lower()):
+                    words = f"@{who} {words}"
+                _send_now(words[:CHAT_LIMITS.get(platform, REPLY_MAX)], (platform,), True)
+                log.info("chat bot: AI reply sent on %s", platform)  # no words or names
+        except chat_ai.AIError as exc:
+            log.info("chat bot: no AI reply (%s)", exc)
+        finally:
+            chat_ai.GATE.done()
+
+    workers.run(job, name="chat-ai")
+    return ""
+
+
+_RECAP_LAST = [-1e9]
+
+
+def _ai_recap(message, now: float) -> str:
+    """!recap (Tools > AI, off until turned on): the model sums up recent chat for a viewer who just came in, from
+    a helper thread, once per its cooldown for the whole chat."""
+    setting = chat_ai.load()
+    recap = setting["recap"]
+    if not (setting["enabled"] and recap["enabled"] and chat_ai.allowed(setting)) or message.platform not in setting["places"]:
+        return ""
+    if getattr(message, "ignored", "") not in ("", "own") or not _rank_ok(recap["who"], message.badges):
+        return ""
+    if now - _RECAP_LAST[0] < recap["cooldown_s"]:
+        return ""
+    _RECAP_LAST[0] = now
+    from sprigcast.core import workers
+
+    platform, channel = message.platform, _channel(message.platform) or ""
+
+    def job() -> None:
+        line = chat_ai.recap_line(CHAT_LIMITS.get(platform, REPLY_MAX), channel)
+        if line:
+            _send_now(line, (platform,), True)
+            log.info("chat bot: recap sent on %s", platform)
+
+    workers.run(job, name="chat-ai")
+    return ""
+
+
+def _ai_learn() -> None:
+    """Chat Memory: the model reads the newest chat for notes worth keeping, on a helper thread."""
+    from sprigcast.core import workers
+
+    channel = next((c for c in (_channel(p) for p in PLACES) if c), "")
+    workers.run(chat_ai.learn, channel, name="chat-ai")
 
 
 def _says(text: str, message, data: dict, now: float):
@@ -1726,22 +2031,61 @@ def says_command(text: str, data: dict, platform: str) -> dict | None:
 
 def _bang(text: str, message, data: dict, now: float, taken) -> str:
     parts = text[1:].split() if text.startswith("!") else []
+    if parts and parts[0].lower() == "recap" and _find("recap", data) is None:
+        return _ai_recap(message, now)  # Tools > AI's !recap (a command of yours named recap wins)
     if parts:
         answer = _points_command(parts[0].lower(), parts[1:], message, data)
+        if answer is None:
+            answer = _level_command(parts[0].lower(), parts[1:], message, data)
         if answer is None:
             answer = _games_command(parts[0].lower(), parts[1:], message, data, now, taken)
         if answer is not None:
             if answer:
-                say(answer, (message.platform,))
+                say(answer, (reply_place(message),))
             return answer
     found = _match(text, data)
     if found is None:
         taken = plugin_words() if taken is None else taken
         answer = _typo(text, message, data, taken, now)
         if answer:
-            say(answer, (message.platform,))
+            say(answer, (reply_place(message),))
         return answer
     return _answer(found, message, data, now, taken)
+
+
+RAFFLE_OPEN_WORDS = ("open", "start")
+RAFFLE_OPENED = "🎟️ A raffle is open! Type !{join} to enter."
+
+
+def _raffle_gate(command: dict, message, args: list[str], boss: bool) -> str | None:
+    """(Maple, 24/7 stream 2026-12-20) the raffle only while one is open: !join says nothing until a moderator's
+    "!raffle open" (which announces it), and !raffle with nobody in and none open says how to start one. None: go
+    on as usual."""
+    reply = words_for(command, message.platform)
+    if "{join}" in reply and not chat_extras.raffle_open():
+        return ""
+    if "{raffle}" not in reply or not boss:
+        return None
+    if args and str(args[0]).lower() in RAFFLE_OPEN_WORDS:
+        chat_extras.open_raffle()
+        join = next((c["name"] for c in load()["commands"] if c["enabled"] and "{join}" in words_for(
+            c, message.platform)), "join")
+        answer = RAFFLE_OPENED.replace("{join}", join)
+    elif not chat_extras.raffle_open() and not chat_extras.STREAM.entries:
+        answer = f"No raffle is open. Start one with !{command['name']} open."
+    else:
+        return None
+    say(answer, (message.platform,))
+    return answer
+
+
+SITUATIONAL = {"accept", "decline", "join", "royale", "skip"}  # only while a game runs, or moderators': not listed
+
+
+def situational(command: dict, platform: str = "twitch") -> bool:
+    """A command that only answers while something is running (the raffle's !join): left out of the lists viewers
+    see; the game says it when it starts."""
+    return "{join}" in words_for(command, platform)
 
 
 def _answer(found, message, data: dict, now: float, taken) -> str:
@@ -1755,8 +2099,13 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
         return ""  # the plugin answers its own command
     if not _rank_ok(command["who"], badges):
         return ""
+    if not user_allowed(command, message):
+        return ""  # Only These Viewers: someone else's command does nothing, not even an answer
     if not chat_extras.in_blooms(command.get("blooms") or []):
         return ""  # Works In: not in the bloom on air
+    raffle = _raffle_gate(command, message, args, boss)
+    if raffle is not None:
+        return raffle
     viewer = (command["name"], f"{message.platform}:{getattr(message, 'user_id', '') or message.user.lower()}")
     if not boss:
         if now - RUN.used.get(command["name"], -1e9) < command["cooldown_s"]:
@@ -1767,7 +2116,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
     if cost and not spend(viewer_key(message), cost):
         unit = data["points"]["name"]
         answer = f"{message.user}, !{command['name']} costs {cost:,} {unit} (you have {points_of(viewer_key(message)):,})."
-        say(answer, (message.platform,))
+        say(answer, (reply_place(message),))
         return answer
     RUN.used[command["name"]] = RUN.viewer[viewer] = now
     chat_extras.used(command["name"], message.platform)
@@ -1786,7 +2135,7 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
             said = fill_words(reply, message.platform, message, args, count, slow=True, command=name)
             said = str(said or "").strip()[:REPLY_MAX]
             if said:
-                _send_now(said, (message.platform,), as_bot, f"command:{name}")
+                _send_now(said, (reply_place(message),), as_bot, f"command:{name}")
 
         if not _act(command, message, args, as_bot, then=later):
             workers.run(later, name="chat-bot")
@@ -1794,8 +2143,8 @@ def _answer(found, message, data: dict, now: float, taken) -> str:
     answer = fill(reply, message, args, command["count"], command["name"])
     what = f"command:{command['name']}"
     if not _act(command, message, args, as_bot,
-                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (message.platform,), as_bot, what)):
-        say(answer, (message.platform,), as_bot=as_bot, what=what)
+                then=lambda: _send_now(str(answer or "").strip()[:REPLY_MAX], (reply_place(message),), as_bot, what)):
+        say(answer, (reply_place(message),), as_bot=as_bot, what=what)
     return answer
 
 
@@ -1809,8 +2158,11 @@ def _typo(text: str, message, data: dict, taken: dict, now: float) -> str:
     if not word or word in taken or (points["enabled"] and word in (points["points_word"], points["top_word"],
                                                                      points["give_word"])):
         return ""
-    known = [w for c in data["commands"] if c["enabled"] and message.platform in c["places"]
-             and _rank_ok(c["who"], getattr(message, "badges", ()) or ()) for w in (c["name"], *c["aliases"])]
+    mine = [c for c in data["commands"] if c["enabled"] and message.platform in c["places"]
+            and _rank_ok(c["who"], getattr(message, "badges", ()) or ())]
+    if any(word in (c["name"], *c["aliases"]) for c in mine):
+        return ""  # someone else's own command (Only These Viewers): no typo help either
+    known = [w for c in mine if user_allowed(c, message) for w in (c["name"], *c["aliases"])]
     guess = chat_extras.did_you_mean(word, known)
     if not guess or not chat_extras.may_tell(viewer_key(message), now):
         return ""
@@ -1871,14 +2223,14 @@ def _act(command: dict, message, args: list[str], as_bot: bool, then=None, now: 
                 log.info("chat bot: !%s's %s didn't work (%s)", command["name"], item["kind"], exc)
                 said = str(exc) if isinstance(exc, ValueError) or type(exc).__name__ == "ActionError" else ""
                 if said:
-                    _send_now(said[:REPLY_MAX], (message.platform,), as_bot)
+                    _send_now(said[:REPLY_MAX], (reply_place(message),), as_bot)
                 return
             if extra:
                 extras.append(str(extra))
         if then is not None:
             then()
         for extra in extras:
-            _send_now(extra[:REPLY_MAX], (message.platform,), as_bot)
+            _send_now(extra[:REPLY_MAX], (reply_place(message),), as_bot)
 
     workers.run(run, name="chat-bot")
     return True
@@ -2107,13 +2459,20 @@ def _asked(key: str, platform: str, message, args) -> str:
 
 def _chatted(message, now: float) -> None:
     """A chat line: its viewer counts as watching (for points), and earns per_message while live."""
-    points = load()["points"]
-    if not points["enabled"] or message.platform not in points["places"] or not _viewers_live():
+    data = load()
+    points, levels = data["points"], data["levels"]
+    if not _viewers_live():
         return
     key = viewer_key(message)
-    RUN.active[key] = (message.user, now)
-    if points["per_message"]:
-        add_points(key, points["per_message"], message.user)
+    if points["enabled"] and message.platform in points["places"]:
+        RUN.active[key] = (message.user, now)
+        if points["per_message"]:
+            add_points(key, points["per_message"], message.user)
+    if levels["enabled"] and message.platform in levels["places"]:
+        RUN.watching[key] = (message.user, now)
+        if levels["per_message"] and now - RUN.xp_at.get(key, -1e9) >= levels["message_gap_s"]:
+            RUN.xp_at[key] = now
+            add_xp(key, levels["per_message"], message.user, "chat", data)
 
 
 def tick(now: float | None = None) -> None:
@@ -2127,17 +2486,22 @@ def tick(now: float | None = None) -> None:
             RUN.newest = max((line.at for line in lines), default=0.0)
         else:
             newest, taken = RUN.newest, None
-            says = any(c.get("says") for c in load()["commands"])  # a plain line may be a Says phrase
+            data_now = load()  # a plain line may be a Says phrase, or talk to the AI replies
+            ai_on = chat_ai.on()
+            says = any(c.get("says") for c in data_now["commands"]) or ai_on
             for line in lines:
                 if line.at <= RUN.newest or line.message.notice:
                     continue
                 newest = max(newest, line.at)
                 RUN.lines += 1
+                if ai_on:
+                    chat_ai.hear(line.message, line.at)  # Chat Summary and Chat Memory (in memory only)
                 # The Ignore List: no points; commands only from your own account.
                 ignored = getattr(line.message, "ignored", "")
                 if not ignored:
                     _chatted(line.message, now)
                     _first_time(line.message)
+                    _walk_on(line.message)
                     _welcome_back(line.message)
                 if ("!" in line.message.text or says) and ignored in ("", "own"):
                     taken = plugin_words() if taken is None else taken
@@ -2146,6 +2510,14 @@ def tick(now: float | None = None) -> None:
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
             RUN.newest = newest
+            if ai_on and chat_ai.learn_wanted():
+                _ai_learn()
+    from sprigcast.events import EVENTS
+
+    if EVENTS.gate is not None:
+        from sprigcast.chat import follow_flood
+
+        follow_flood.one().tick()  # a quiet flood ends (Shield Mode off again)
     if _new_stream_check():
         chat_extras.went_live()
         _went_live()
@@ -2154,6 +2526,68 @@ def tick(now: float | None = None) -> None:
     _earn(now)
     _games_tick(now)
     chat_unfollows.tick(now)
+
+
+WALK_ONS_MAX = 200
+
+
+def _walk_ons(raw: Any) -> dict[str, Any]:
+    """Walk-on sounds (user 2026-12-20): {"enabled", "items": [{"user", "platform" ("" = any), "sound"}]}: a sound
+    (a media leaf, by name) plays on that viewer's first chat line of each stream."""
+    raw = raw if isinstance(raw, dict) else {}
+    items, seen = [], set()
+    for item in raw.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        user = str(item.get("user") or "").strip().lstrip("@").lower()[:60]
+        platform = item.get("platform") if item.get("platform") in PLACES else ""
+        sound = str(item.get("sound") or "").strip()[:120]
+        if user and sound and (platform, user) not in seen:
+            seen.add((platform, user))
+            items.append({"user": user, "platform": platform, "sound": sound})
+    return {"enabled": bool(raw.get("enabled", False)), "items": items[:WALK_ONS_MAX]}
+
+
+def walk_on_for(message, data: dict) -> str:
+    """The walk-on sound for this viewer ("" for none): one for their place first, then one for any place."""
+    setting = data.get("walk_ons") or {}
+    if not setting.get("enabled"):
+        return ""
+    name = str(getattr(message, "user", "") or "").lower()
+    uid = str(getattr(message, "user_id", "") or "").lower()
+    found = ""
+    for item in setting["items"]:
+        if item["user"] in (name, uid) and item["platform"] in ("", message.platform):
+            if item["platform"]:
+                return item["sound"]
+            found = found or item["sound"]
+    return found
+
+
+def _walk_on(message) -> None:
+    """A viewer's first line this stream: their walk-on sound, once, while viewers can see you're live."""
+    data = load()
+    if not data["enabled"] or not _viewers_live() or getattr(message, "notice", False):
+        return
+    key = viewer_key(message)
+    if key in RUN.walked:
+        return
+    sound = walk_on_for(message, data)
+    if not sound:
+        return
+    RUN.walked.add(key)
+    from sprigcast.core import workers
+
+    def job() -> None:
+        from sprigcast import chat_actions
+
+        try:
+            chat_actions.sound(message, [], target=sound)
+            log.info("chat bot: walk-on sound on %s", message.platform)  # no names
+        except Exception as exc:  # noqa: BLE001 (no such sound leaf, the window busy)
+            log.info("chat bot: walk-on sound didn't play (%s)", exc)
+
+    workers.run(job, name="chat-bot")
 
 
 def _first_time(message) -> None:
@@ -2174,7 +2608,7 @@ def _first_time(message) -> None:
     if not chat_extras.first_time(owner, key, known):
         return
     log.info("chat bot: first-time hello on %s", message.platform)  # no names
-    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+    say(fill_words(setting["text"], message.platform, message, data=data), (reply_place(message),))
 
 
 def _thanks_words(event) -> str:
@@ -2228,7 +2662,7 @@ def _welcome_back(message) -> None:
     setting = data["streak"]
     if not data["enabled"] or not setting["enabled"] or streak < setting["min"]:
         return
-    say(fill_words(setting["text"], message.platform, message, data=data), (message.platform,))
+    say(fill_words(setting["text"], message.platform, message, data=data), (reply_place(message),))
 
 
 def _went_live() -> None:
@@ -2249,7 +2683,10 @@ def _went_live() -> None:
 def wanted(_collection=None) -> bool:
     """Your chats are read for the bot while it's on with a command or a timed message."""
     data = load()
-    return data["enabled"] and (data["points"]["enabled"] or any(c["enabled"] for c in data["commands"])
+    if chat_ai.on():
+        return True  # Tools > AI reads chat to answer, sum up and learn
+    return data["enabled"] and (data["points"]["enabled"] or data["levels"]["enabled"] or data["walk_ons"]["enabled"]
+                                or any(c["enabled"] for c in data["commands"])
                                 or (data["timed"]["enabled"] and any(i["enabled"] for i in data["timed"]["items"])))
 
 
@@ -2276,8 +2713,14 @@ def start(hub=None, on_wanted: Callable[[], None] | None = None) -> None:
     plugin_hooks.register_event_watcher(_no_event, wants=wanted)
     from sprigcast.events import EVENTS
 
+    from sprigcast.chat import follow_flood
+
+    EVENTS.gate = follow_flood.one().allow  # follow floods reach no alert, goal or thank-you
     EVENTS.listen(_thanked)  # thank-yous for follows, subs, raids... (off until you turn them on)
     thanks_wanted()
+    from sprigcast.core import workers
+
+    workers.run(chat_ai.can_run, name="chat-ai")  # Tools > AI: can this computer run a model (graphics names)
     if _TIMER[0] is None:
         try:
             from PySide6.QtCore import QTimer
@@ -2379,6 +2822,8 @@ def _try_line(text: str, platform: str, who: str, user: str) -> dict[str, Any]:
         out["why"] = f"{name} isn't on {PLACE_NAMES[platform]}."
     elif not _rank_ok(command["who"], message.badges):
         out["why"] = f"Only {command['who'].title()} can use {name}."
+    elif not user_allowed(command, message):
+        out["why"] = f"Only {', '.join(command['users'])} can use {name}."
     elif not chat_extras.in_blooms(command.get("blooms") or []):
         out["why"] = f"{name} only works in: {', '.join(command['blooms'])}."
     if out["why"]:

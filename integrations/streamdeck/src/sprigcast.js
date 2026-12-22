@@ -52,6 +52,7 @@ function freshState() {
 		garden: null, path: null, transition: null, deaths: null, timer: null, countdown: null,
 		ducking: null, // true or false once SprigCast says (sound.ducking); null: an older SprigCast that doesn't
 		features: [], // app.info's features: keys that need a newer SprigCast say so instead of failing
+		lights: {}, // Tools > Lights (0.7): light id -> {name, on, color}; none until a light is added there
 	};
 }
 
@@ -345,10 +346,11 @@ export class SprigCast extends EventEmitter {
 		// Each step on its own: one that fails (an older SprigCast, a plugin not added) leaves the rest.
 		const st = this.state;
 		const ask = (action) => this.run(action).catch(() => null);
-		const [current, sounds, stream, record, clips, camera, gardens, paths, transition, media, sprigs, deaths, timer, countdown, info] =
+		const [current, sounds, stream, record, clips, camera, gardens, paths, transition, media, sprigs, deaths, timer, countdown, info, lights] =
 			await Promise.all(["bloom.current", "sounds.list", "stream.status", "record.status", "clips.status",
 				"camera.status", "gardens.list", "paths.list", "transition.get", "media.list", "sprigs.list", "deaths.get", "timer.get",
-				"countdown.get", "app.info"].map(ask));
+				"countdown.get", "app.info", "lights.list"].map(ask));
+		this.setLights(lights?.lights);
 		st.features = Array.isArray(info?.features) ? info.features : [];
 		for (const [shape, bloom] of Object.entries(current?.onAir ?? {})) st.onAir[shape] = bloom?.name ?? null;
 		for (const s of sounds?.sounds ?? []) {
@@ -372,6 +374,21 @@ export class SprigCast extends EventEmitter {
 		st.deaths = typeof deaths?.count === "number" ? deaths.count : null;
 		this.setTimer(timer);
 		this.setCountdown(countdown);
+	}
+
+	/** Lights as SprigCast last said (lights.list, or a lights.* answer's states): by id. */
+	setLights(list) {
+		if (!Array.isArray(list)) return;
+		for (const l of list) {
+			if (l?.id) this.state.lights[l.id] = { name: l.name ?? l.id, on: Boolean(l.on), color: l.color ?? "", colors: Boolean(l.colors) };
+		}
+	}
+
+	/** Whether a Light key's light is on: one light by id or name, or (none or "*") any of them. */
+	lightOn(which) {
+		const all = Object.entries(this.state.lights);
+		const picked = !which || which === "*" ? all : all.filter(([id, l]) => id === which || l.name === which);
+		return picked.some(([, l]) => l.on);
 	}
 
 	/** True when this SprigCast lists the feature in app.info (sound.monitor, app.optimize...). */

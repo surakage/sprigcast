@@ -16,13 +16,17 @@ stream):
     finds one with "just chatting", "chatting" or "goodbye" in its name; none found or 0: nothing changes), so you
     can say your goodbyes. At the limit, with Switch to ending on, your Ending bloom goes on air (put
     the Random clip player there and your clips play). Then, with Go offline on:
-        an ad at the end    a Twitch ad of Ad length; while it runs your Ending bloom stays on
+        an ad at the end    a Twitch ad of Ad length; while it runs your Ending bloom stays on, and the raid
+                            happens within it
                             (Twitch won't run one: not Affiliate yet, or ads cooling down: No-ad wait, 90 s, instead)
         a raid              SprigCast looks for someone live: your Raid box (Twitch names, commas between) first,
                             then channels you follow (Raid followed), then your own category (Raid category).
                             The first list with anyone live wins, and from it the channel with the fewest viewers
-                            (a random one if tied). The card says "Next stop: Name" while SprigCast waits 90 s
-                            for Twitch's raid countdown. Nobody live anywhere: no raid
+                            (a random one if tied). The raid starts inside the ad (or No-ad wait), 100 s before
+                            it runs out, so the stream ends as the ad does once Twitch's 90 s raid countdown is
+                            through (a shorter one: the stream ends 95 s after the raid starts). The card shows
+                            the name with its game, "Raid in 1:25" and Next Stop on top. Nobody live anywhere: no
+                            raid, and the stream ends as the ad does
                             Viewer raid picks on: viewers add channels to the Raid box for the night with a
                             "Suggest a raid" channel point reward SprigCast makes (Raid pick cost, 500)
         offline             every place ends at the same moment (Stop recording too, off: a recording stops
@@ -67,6 +71,7 @@ import logging
 import math
 import threading
 import time
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -85,16 +90,21 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 21, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 23, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "A stream limit under 30 minutes is kept as set (it was quietly made 30)."}
+          "new": "The raid now happens during the ending's ad, so your stream ends right as the ad does. The raid "
+                 "card shows the whole name and game, with the countdown on its top line."}
 
 KIND = "break_guard"
 H = cards.H
 W = 560
 ASK_AGAIN_S = 30 * 60.0  # a break not taken is asked about again this much later
 RAID_WAIT_S = 95.0  # Twitch's raid countdown is 90 s: the stream ends just after the raid goes through
+# (user 2026-12-20 "the raiding should be timed with the ads, so the stream ends when the break timer ends") the raid
+# starts inside the ending's ad (or No-ad wait), early enough that every place ends as that timer runs out:
+# RAID_LEAD_S before it, the extra seconds for asking Twitch who's live
+RAID_LEAD_S = RAID_WAIT_S + 5.0
 # The "break soon" and "ending" cards show for FLASH_S at a few moments, not the whole warning (user 2026-12-08:
 # "it should show for a few seconds ... so it does not just stay on screen all the time").
 FLASH_S = 10.0
@@ -107,12 +117,21 @@ def card_moments(warn: float) -> list[float]:
     return [warn, warn * 0.75, warn * 0.5, warn * 0.25]
 
 
-def flashing(s: dict[str, Any], left: float, warn: float, since: float | None, now: float) -> bool:
+# (user 2026-12-20 "show the timer fully when 30 seconds remain so i can know when it is about to end, right now i
+# am talking and it switch on me without warning") the card stays up for the last LAST_S before every switch
+LAST_S = 30.0
+
+
+def flashing(s: dict[str, Any], left: float, warn: float, since: float | None, now: float,
+             switches: tuple[float, ...] = (0.0,)) -> bool:
     """Is the card on now? left: seconds to the break or the end; since: when the warning came (a late one, after
-    the limit moved, still shows first)."""
+    the limit moved, still shows first); switches: how many seconds before the end a bloom changes (0, and the
+    Goodbye bloom's minutes before the limit): the card shows the whole last LAST_S before each."""
     if s.get("card_times") == "always":
         return True
     if since is not None and now - since < FLASH_S:
+        return True
+    if any(0.0 <= left - switch <= LAST_S for switch in switches):
         return True
     return any(mark - FLASH_S < left <= mark for mark in card_moments(warn))
 
@@ -215,6 +234,7 @@ class Guard:
         self.ended = False
         self.finish_step: str | None = None
         self.finish_at: float | None = None
+        self.finish_by: float | None = None  # when the ending's ad (or No-ad wait) runs out: offline then
         self.raiding = ""  # who the raid goes to, for the card ("Next stop: …")
         self.raiding_game = ""
         self.picks: list[str] = []  # tonight's raid suggestions from viewers (channel point reward)
@@ -229,7 +249,7 @@ class Guard:
                 self.stream = live_since
                 self.break_until, self.warned, self.end_warned, self.ended = None, False, False, False
                 self.goodbye_said = False
-                self.finish_step = self.finish_at = None
+                self.finish_step = self.finish_at = self.finish_by = None
                 self.raiding = self.raiding_game = ""
                 self.picks, self.pickers = [], set()
                 first, limit = first_break_s(s), limit_s(s)
@@ -279,6 +299,24 @@ class Guard:
             self.finish_step = step
             self.finish_at = None if seconds is None else now + seconds
 
+    def finish_within(self, step: str, seconds: float, now: float) -> None:
+        """The ending's ad (or No-ad wait) of `seconds`: the raid starts RAID_LEAD_S before it runs out, so the
+        stream ends with it (a short one: the raid starts now and the stream ends once it goes through)."""
+        with self.lock:
+            if self.finish_step == "stopped":
+                return
+            self.finish_step, self.finish_by = step, now + seconds
+            self.finish_at = now + max(0.0, seconds - RAID_LEAD_S)
+
+    def ending_left(self, now: float) -> float:
+        """Seconds until the ending's ad (or No-ad wait) runs out (0 once it has): with no raid, offline then."""
+        with self.lock:
+            return 0.0 if self.finish_by is None else max(0.0, self.finish_by - now)
+
+    def raid_wait(self, now: float) -> float:
+        """Seconds from a raid starting now until every place ends: the ad's end, never before Twitch's countdown."""
+        return max(RAID_WAIT_S, self.ending_left(now))
+
     def stop_finish(self) -> bool:
         with self.lock:
             going = self.finish_step not in (None, "stopped")
@@ -307,7 +345,7 @@ class Guard:
                     self.end_at = max(self.end_at, now) + seconds
                     self.end_warned = self.ended = self.goodbye_said = False
                     if self.finish_step != "stopped":
-                        self.finish_step = self.finish_at = None
+                        self.finish_step = self.finish_at = self.finish_by = None
             elif self.next_break is not None:
                 self.next_break, self.warned = max(self.next_break, now) + seconds, False
 
@@ -318,7 +356,7 @@ class Guard:
             if self.stream is None or self.ended or self.finish_step not in (None, "stopped"):
                 return False
             self.end_at, self.end_warned, self.ended, self.goodbye_said = now, True, False, True
-            self.finish_step = self.finish_at = None
+            self.finish_step = self.finish_at = self.finish_by = None
             self.break_until = None  # a break running is over: the ending wins
             return True
 
@@ -330,7 +368,7 @@ class Guard:
             self.end_at = now + seconds
             self.end_warned = self.ended = self.goodbye_said = False
             if self.finish_step != "stopped":
-                self.finish_step = self.finish_at = None
+                self.finish_step = self.finish_at = self.finish_by = None
             return True
 
     def card(self, s: dict[str, Any], now: float) -> tuple[str, float | None] | None:
@@ -347,7 +385,8 @@ class Guard:
                 return ("soon", left) if flashing(s, left, warn_s(s), self.warned_at, now) else None
             if self.end_warned and not self.ended and self.end_at is not None and s.get("show_end_in", True):
                 left = max(0.0, self.end_at - now)
-                return ("end", left) if flashing(s, left, end_warn_s(s), self.end_warned_at, now) else None
+                switches = (0.0, goodbye_s(s)) if goodbye_s(s) and not self.goodbye_said else (0.0,)
+                return ("end", left) if flashing(s, left, end_warn_s(s), self.end_warned_at, now, switches) else None
             return None
 
     def answer(self, now: float) -> dict[str, Any]:
@@ -373,22 +412,25 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
         return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup", eyebrow="Ending",
                            chip="Last Minute" if left <= 60 else "Soon",
                            share=max(0.0, min(1.0, left / (60.0 if left <= 60 else 300.0))))
-    if what == "raid":
-        game = GUARD.raiding_game
-        return cards.Words(f"Next stop: {GUARD.raiding}", f"{game} · raid in {shown}" if game else f"Raid in {shown}",
-                           badge="cup", eyebrow="Raid", chip="Next Stop", mark=GUARD.raiding or "")
+    if what == "raid":  # (user 2026-12-20, a cut-off raid card) the countdown on the top line, the game on its own
+        return cards.Words(GUARD.raiding, GUARD.raiding_game or "Thanks for hanging out", badge="cup",
+                           eyebrow=f"Raid in {shown}", chip="Next Stop", mark=GUARD.raiding or "",
+                           tight=True)
     return cards.Words(f"Break in {shown}", "Quick break coming", badge="cup", eyebrow="Break", chip="Soon",
                        share=max(0.0, min(1.0, left / 300.0)))
 
 
 def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1.0):
     look = cards.look_of(settings)
+    raid = words.eyebrow.startswith("Raid")
+    if raid and not cards._eyebrow_shown(words, look):  # a look without the top line: the countdown under the name
+        words = replace(words, small=f"{words.small} · {words.eyebrow.lower()}")
     if family.wanted(look):  # (173) the mockup's card: a ring timer, the time, the line, a bar
-        accent = {"Ending": family.RED, "Raid": family.TWITCH}.get(words.eyebrow, family.AMBER if words.chip == "Soon"
-                                                                     else family.LEAF)
+        soon = family.AMBER if words.chip == "Soon" else family.LEAF
+        accent = family.TWITCH if raid else family.RED if words.eyebrow == "Ending" else soon
         share = words.vine if words.vine is not None else words.share if words.share is not None else 1.0
         head, _, clock = words.big.rpartition(" ")
-        timed = ":" in clock and words.eyebrow != "Raid"
+        timed = ":" in clock and not raid
         small = words.small if words.eyebrow != "Break" or words.chip == "Soon" else (words.small or "Be right back")
         if timed and words.chip == "Soon":
             small = f"{head} · {words.small}" if words.small else head
@@ -399,7 +441,7 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1
     states = [card_words(settings, what, 1.0, 1.0) for what in ("soon", "break", "end")]
     shows = [settings.get(k, BreakGuardSource.defaults[k]) for k in ("warn", "end_warn", "break_minutes")]
     hours = max(float(v or 0) for v in shows) >= 60  # a clock that can read 1:00:00
-    width = cards.card_width(cards.steady(words, states, own=words.eyebrow != "Raid",
+    width = cards.card_width(cards.steady(words, states, own=not raid,
                                           widest="0:00:00" if hours else "00:00"), look)
     return cards.paint(width, words, detail=detail, look=look)
 
@@ -646,17 +688,17 @@ def begin_ending(api, settings: dict[str, Any]) -> None:
     _chat(settings, "end_message")
     _event(api, "end.changed", {"step": "start", "seconds": 0})
     if not settings.get("end_ad", True) or not _twitch_live(api):
-        GUARD.finish("wait", no_ad_wait_s(settings), now)
+        GUARD.finish_within("wait", no_ad_wait_s(settings), now)
         _event(api, "end.changed", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
         return
     GUARD.finish("starting", None, now)
 
     def after(ran) -> None:
         if ran:
-            GUARD.finish("ad", float(ran), time.monotonic())
+            GUARD.finish_within("ad", float(ran), time.monotonic())
             _event(api, "end.changed", {"step": "ad", "seconds": ran})
         else:
-            GUARD.finish("wait", no_ad_wait_s(settings), time.monotonic())
+            GUARD.finish_within("wait", no_ad_wait_s(settings), time.monotonic())
             _event(api, "end.changed", {"step": "wait", "seconds": round(no_ad_wait_s(settings))})
 
     run_ad(api, settings, "end", after)
@@ -671,12 +713,12 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
     """Find someone to raid (Raid box, then live channels you follow, then your category: the fewest viewers on
     the first list with anyone live), raid them, and put their name on the card while Twitch counts down."""
     if not _twitch_live(api):
-        GUARD.finish("offline", 0.0, time.monotonic())
+        GUARD.finish("offline", GUARD.ending_left(time.monotonic()), time.monotonic())
         return
     names = list(dict.fromkeys(raid_names(settings) + list(GUARD.picks)))
     followed, category = bool(settings.get("raid_followed", True)), bool(settings.get("raid_category", True))
     if not (names or followed or category):
-        GUARD.finish("offline", 0.0, time.monotonic())
+        GUARD.finish("offline", GUARD.ending_left(time.monotonic()), time.monotonic())
         return
     GUARD.finish("raiding", None, time.monotonic())
 
@@ -698,14 +740,14 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
             _note_later(api, tr("Raids from your follows need one more permission"),
                         "Connect Twitch again once in Settings → Stream so the raid can look at channels you follow.")
         if went:
-            log.info("break guard: raiding a channel from the %s list; offline in %d s", target.get("list"),
-                     RAID_WAIT_S)
+            wait = GUARD.raid_wait(time.monotonic())
+            log.info("break guard: raiding a channel from the %s list; offline in %d s", target.get("list"), wait)
             with GUARD.lock:
                 GUARD.raiding, GUARD.raiding_game = went, str(target.get("game") or "")
             _chat(settings, "raid_message", name=went, login=str(target.get("login") or went).lower(),
                   game=str(target.get("game") or ""), viewers=int(target.get("viewers") or 0))
             _note_later(api, tr("Raiding {value}", value=went), "Every place ends once the raid goes through.")
-            GUARD.finish("raid", RAID_WAIT_S, time.monotonic())
+            GUARD.finish("raid", wait, time.monotonic())
             if settings.get("raid_clip", True) and target.get("id"):
                 try:
                     clip = twitch_auth.raid_clip(str(target["id"]))
@@ -720,13 +762,13 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                               .get("profile_image_url") or "")
             except Exception as exc:  # noqa: BLE001 (the card shows without it)
                 log.info("break guard: no picture of the raided channel: %s", _twitch_reason(exc))
-            _event(api, "end.changed", {"step": "raid", "seconds": round(RAID_WAIT_S), "raid": went,
+            _event(api, "end.changed", {"step": "raid", "seconds": round(wait), "raid": went,
                                         "raidLogin": str(target.get("login") or ""),
                                         "list": str(target.get("list") or ""), "game": str(target.get("game") or ""),
                                         "viewers": int(target.get("viewers") or 0), "picture": picture})
         else:
             log.info("break guard: no raid (nobody live on the raid lists, or Twitch said no)")
-            GUARD.finish("offline", 0.0, time.monotonic())
+            GUARD.finish("offline", GUARD.ending_left(time.monotonic()), time.monotonic())
 
     _off_thread(job, "raid")
 

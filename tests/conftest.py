@@ -196,6 +196,17 @@ def _chat_bot_fresh(monkeypatch):
     from sprigcast import chat_extras
 
     monkeypatch.setattr(chat_extras, "_path", lambda: None)
+    from sprigcast import chat_ai
+
+    monkeypatch.setattr(chat_ai, "_path", lambda: None)  # Tools > AI: no settings or memory file, nothing heard
+    monkeypatch.setattr(chat_ai, "_memory_path", lambda: None)
+    chat_ai._DATA.clear()
+    chat_ai._MEM.clear()
+    chat_ai._MEM_READ[0] = False
+    chat_ai.RECENT.clear()
+    chat_ai._UNLEARNED[0] = 0
+    chat_ai.SPEC.clear()
+    chat_bot._RECAP_LAST[0] = -1e9
     # A window left by an earlier test streams nowhere: timed messages would go nowhere (tests that care set it)
     monkeypatch.setattr(chat_extras, "live_places", lambda: None)
     chat_extras.reset()
@@ -391,3 +402,13 @@ def _no_ui_burst_left_over():
     if theme is not None and getattr(theme, "_usual_switch", None) is not None:
         sys.setswitchinterval(theme._usual_switch)
         theme._usual_switch = None
+
+
+@pytest.fixture(autouse=True)
+def _a_fresh_quote_book():
+    """The Chat Bot's quote book (chat_quotes.py) is a SQLite file: each test gets an empty one in memory."""
+    from sprigcast import chat_quotes
+
+    chat_quotes.use(":memory:")
+    yield
+    chat_quotes.close()

@@ -16,6 +16,17 @@ YOUTUBE_CLIENT_ID = "497399863565-mmjhhrvqkdqvhvucg38orn04sa0cnobp.apps.googleus
 KICK_CLIENT_ID = "01M7JQPKVG11WQPN9YZDNZV8KW"
 TIKTOK_CLIENT_KEY = "sbawt54wjm8n6ozbud"  # sandbox; the production key once TikTok approves the app
 
+# SlothBloom membership (Ko-fi tiers -> Discord roles -> paid extras). Client ID of the "SprigCast" Discord app
+# (public); set its secrets with
+#   npx wrangler secret put DISCORD_CLIENT_SECRET
+#   npx wrangler secret put PASS_SECRET          (any long random text; the AI and Harvest Workers get the same one)
+DISCORD_CLIENT_ID = "1584379315246731380"
+DISCORD_GUILD_ID = "1573863014447321240"  # the SprigCast Discord
+DISCORD_INVITE = "https://discord.gg/fgMD33XrhM"
+# Discord role id -> features ("ai", "harvest", "harvest_plus"), one role per Ko-fi tier.
+# SlothBloom AI, Harvest, Harvest Plus, SlothBloom AI + Harvest, SlothBloom AI + Harvest Plus
+MEMBER_ROLES = '{"1584369776090812496": ["ai"], "1584369958429790442": ["harvest"], "1584369914293264444": ["harvest_plus"], "1584370317193642074": ["ai", "harvest"], "1584370451092873226": ["ai", "harvest_plus"]}'
+
 # At most 10 sign-ins a minute from one address.
 [[ratelimits]]
 name = "LIMITER"

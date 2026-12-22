@@ -66,6 +66,8 @@ class Events:
         self._wants: set[str] = set()
         self.version = 0  # moves on every event; reading an int needs no lock
         self.on_want_changed: Callable[[], None] | None = None  # the app looks again whether to run the links
+        # Asked first about every event: False keeps it from every plugin (a follow flood: chat/follow_flood.py)
+        self.gate: Callable[[StreamEvent], bool] | None = None
 
     # Who wants events ------------------------------------------------------------------------------------------
 
@@ -97,6 +99,8 @@ class Events:
             self._seen.append(event.id)
         if not event.at:
             event = StreamEvent(**{**asdict(event), "at": time.monotonic()})
+        if self.gate is not None and not self.gate(event):
+            return False
         with self._lock:
             self._recent.append(event)
             self.version += 1

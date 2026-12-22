@@ -186,6 +186,7 @@ def test_raffle_draws_from_every_place_and_quotes_add_up(sent, monkeypatch):
     for command in added["commands"]:
         command.update(cooldown_s=0, viewer_cooldown_s=0)
     chat_bot.save(added, taken={})
+    chat_bot.heard(msg("!raffle open", badges=("moderator",)), taken={})  # !join counts only while one is open
     chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
     chat_bot.heard(msg("!join", platform="kick", user="Moss", user_id="k1"), taken={})
     assert sent[-1] == "Moss is in the raffle! (1 in so far) 🎟️"
@@ -364,3 +365,24 @@ def test_a_custom_place_on_a_chat_places_own_server_counts_as_that_place():
     assert chat_extras.place_of(P(service="custom", server="rtmps://x.global-contribute.live-video.net/app")) == "custom"
     assert chat_extras.place_of(P(service="custom", server="rtmp://notyoutube.com.evil.example/live")) == "custom"
     assert chat_extras.place_of(P(service="kick", server="")) == "kick"
+
+
+def test_ready_made_samples_change_nothing(monkeypatch):
+    """Dew, 0.7 test build 1: opening Ready-Made saved a real quote from the !addquote sample. A preview never
+    saves a quote, joins, or draws or closes a raffle."""
+    from sprigcast import chat_bot, chat_extras
+    from sprigcast.chat import ChatMessage
+
+    def refuse(*a, **k):
+        raise AssertionError("a preview changed something")
+
+    for name in ("add_quote", "join", "draw"):
+        monkeypatch.setattr(chat_extras, name, refuse)
+    message = ChatMessage(platform="twitch", user="Moplet", text="!x Fern")
+    for name, reply, *_ in chat_bot.PRESETS:
+        chat_bot.dry_fill(reply, message, ["Fern"], 1, name)
+    assert set(chat_bot.PRESET_NOTES) <= {p[0] for p in chat_bot.PRESETS}
+    assert "!raffle open" in chat_bot.PRESET_NOTES["join"]
+    # Dew, 0.7 build 2: the sample's "Fern" isn't a quote number
+    assert chat_bot.dry_fill("{subquote}", message, ["Fern"], 1, "subquote") == "Quote #12 deleted."
+    assert chat_bot.dry_fill("{editquote}", message, ["#7", "new"], 1, "editquote") == "Quote #7 changed."

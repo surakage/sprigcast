@@ -880,7 +880,8 @@ def add_font_file(picked: Path | str, folder: Path | None = None) -> Path:
 
 
 BUNDLED_FONTS = {"pixelify sans": "PixelifySans-Bold.ttf",  # data/fonts, SIL Open Font License (unmodified files)
-                 "press start 2p": "PressStart2P-Regular.ttf"}
+                 "press start 2p": "PressStart2P-Regular.ttf",
+                 "pacifico": "Pacifico-Regular.ttf"}  # (user 2026-12-20) the alert scenes' titles
 
 
 @lru_cache(maxsize=4)

@@ -49,6 +49,10 @@ def base_service(service: str) -> str:
 TITLE_MAX = {"twitch": 140, "youtube": 100, "kick": 100}
 DESCRIPTION_MAX = 5000
 PRIVACY = ("public", "unlisted", "private")
+# YouTube's stream latency (liveBroadcast contentDetails.latencyPreference; user 2026-12-20 via Maple: "Low"). Low
+# and Ultra low bring viewers closer to live and chat; Ultra low turns off captions and anything above 1080p there.
+LATENCY = ("normal", "low", "ultraLow")
+LATENCY_NAMES = {"normal": "Normal latency", "low": "Low latency", "ultraLow": "Ultra low latency"}
 # YouTube's categories a video can be put in (the same everywhere). YouTube picks the game itself from what's
 # played: its API has no way to name the game, so Gaming is as close as an app gets.
 YOUTUBE_CATEGORIES = {"1": "Film & Animation", "2": "Autos & Vehicles", "10": "Music", "15": "Pets & Animals",
@@ -101,6 +105,9 @@ class Details:
     unread: bool = False  # Kick sent nothing back, so what's typed is all there is (tags are always sent)
     note: str = ""  # what didn't go through although the rest did (the thumbnail), or where these came from
     youtube_privacy: str = ""  # YouTube: what the waiting stream has there, when it isn't the choice shown
+    latency: str = "normal"  # YouTube: LATENCY, your last saved choice (chosen_latency)
+    waiting_setup: dict = field(default_factory=dict)  # YouTube: the waiting stream's contentDetails and status, as
+    # read (an update of its latency has to send the rest back); {} = not read, so its latency is left alone
 
 
 PRIVACY_SETTING = "youtube/privacy"  # QSettings: the YouTube privacy you last saved with ("public" until then)
@@ -117,6 +124,31 @@ def chosen_privacy() -> str:
     except Exception:  # noqa: BLE001
         value = "public"
     return value if value in PRIVACY else "public"
+
+
+LATENCY_SETTING = "youtube/latency"  # QSettings: the YouTube latency you last saved with ("normal" until then)
+
+
+def chosen_latency() -> str:
+    """The latency a YouTube stream SprigCast makes or edits gets: the one you last saved with, Normal until then."""
+    try:
+        from PySide6.QtCore import QSettings
+
+        value = str(QSettings().value(LATENCY_SETTING, "normal") or "normal")
+    except Exception:  # noqa: BLE001
+        value = "normal"
+    return value if value in LATENCY else "normal"
+
+
+def remember_latency(value: str) -> None:
+    if value not in LATENCY:
+        return
+    try:
+        from PySide6.QtCore import QSettings
+
+        QSettings().setValue(LATENCY_SETTING, value)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def remember_privacy(value: str) -> None:
@@ -593,7 +625,7 @@ def _youtube_load(stream_key: str | None = None, vertical_key: str | None = None
             from_last = True
         chosen = chosen_privacy()
         if found is None:
-            return Details(privacy=chosen, vertical_key_name=vertical_name)
+            return Details(privacy=chosen, vertical_key_name=vertical_name, latency=chosen_latency())
         snippet, status = found.get("snippet") or {}, found.get("status") or {}
         try:  # the category sits on the stream's video
             video = (_yt(token, "GET", f"videos?part=snippet&id={found.get('id', '')}").get("items") or [{}])[0]
@@ -613,7 +645,9 @@ def _youtube_load(stream_key: str | None = None, vertical_key: str | None = None
                        video_category=str((video.get("snippet") or {}).get("categoryId") or ""),
                        tags=list((video.get("snippet") or {}).get("tags") or []),
                        old_tags=list((video.get("snippet") or {}).get("tags") or []),
-                       vertical_key_name=vertical_name)
+                       vertical_key_name=vertical_name, latency=chosen_latency(),
+                       waiting_setup={} if from_last else {"contentDetails": found.get("contentDetails") or {},
+                                                           "status": status})
 
     return _with_token("youtube", call)
 
@@ -637,6 +671,29 @@ def _soon() -> str:
     return (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
+def _youtube_set_latency(token: str, broadcast_id: str, latency: str, found: dict) -> None:
+    """A waiting stream gets your latency (YouTube only takes it before the stream starts). An update of
+    contentDetails replaces all of it, so the stream's own other settings (as read: found) go back as they were."""
+    details = dict(found.get("contentDetails") or {})
+    if not details or details.get("latencyPreference") == latency:
+        return  # gone, or already so: no call spent
+    if (found.get("status") or {}).get("lifeCycleStatus") not in ("created", "ready", "testing"):
+        log.info("stream details: youtube keeps this stream's latency (it has started)")
+        return
+    keep = ("enableAutoStart", "enableAutoStop", "enableDvr", "enableEmbed", "recordFromStart", "enableClosedCaptions",
+            "closedCaptionsType", "projection", "monitorStream", "enableContentEncryption")
+    body = {k: details[k] for k in keep if k in details}
+    if latency == "ultraLow":  # YouTube refuses Ultra low with captions on
+        body["enableClosedCaptions"] = False
+        body.pop("closedCaptionsType", None)
+    body["latencyPreference"] = latency
+    try:
+        _yt(token, "PUT", "liveBroadcasts?part=contentDetails", {"id": broadcast_id, "contentDetails": body})
+        log.info("stream details: youtube stream set to %s", LATENCY_NAMES[latency])
+    except DetailsError as exc:  # the rest is saved; the latency stays as YouTube has it
+        log.info("stream details: youtube latency not changed: %s", exc)
+
+
 def _youtube_save(details: Details, thumbnail: bytes | None, stream_key: str | None) -> None:
     """Save, then the thumbnail. Fills in broadcast_id (made when there was none) and note."""
     title = details.title.strip()[:TITLE_MAX["youtube"]]
@@ -644,6 +701,8 @@ def _youtube_save(details: Details, thumbnail: bytes | None, stream_key: str | N
         raise DetailsError("YouTube needs a title.")
     privacy = details.privacy if details.privacy in PRIVACY else "public"
     remember_privacy(privacy)  # the next stream starts from it
+    latency = details.latency if details.latency in LATENCY else chosen_latency()
+    remember_latency(latency)
     snippet = {"title": title, "description": details.description[:DESCRIPTION_MAX],
                "scheduledStartTime": details.starts or _soon()}
 
@@ -667,11 +726,15 @@ def _youtube_save(details: Details, thumbnail: bytes | None, stream_key: str | N
             stream_id = _youtube_stream_id(token, stream_key)
             made = _yt(token, "POST", "liveBroadcasts?part=snippet,status,contentDetails",
                        {"snippet": snippet, "status": {"privacyStatus": privacy},
-                        "contentDetails": {"enableAutoStart": True, "enableAutoStop": True}})
+                        "contentDetails": {"enableAutoStart": True, "enableAutoStop": True,
+                                           "latencyPreference": latency}})
             broadcast_id = details.broadcast_id = made["id"]
             details.starts = (made.get("snippet") or {}).get("scheduledStartTime") or snippet["scheduledStartTime"]
             _yt(token, "POST", f"liveBroadcasts/bind?id={broadcast_id}&part=id&streamId={stream_id}")
-            log.info("stream details: youtube made a stream waiting on the SprigCast key")
+            log.info("stream details: youtube made a stream waiting on the SprigCast key (%s)", LATENCY_NAMES[latency])
+            return
+        if details.waiting_setup:
+            _youtube_set_latency(token, broadcast_id, latency, details.waiting_setup)
 
     _with_token("youtube", call)
     missed = []

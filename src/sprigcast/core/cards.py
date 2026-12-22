@@ -132,6 +132,9 @@ class Words:
     mark: str = ""
     chip_colour: str = ""
     share: float | None = None  # (173) the family card's ring and bar: time left, 0..1 (no vine drawn)
+    # (user 2026-12-20, a cut-off raid card) words that must be read whole (a raid's name and game): a long one
+    # steps further down (TIGHT_BIG / TIGHT_SMALL px) before anything is cut with "…"
+    tight: bool = False
 
 
 EYEBROW = 0.7  # the top line's size, a share of the small words'
@@ -223,7 +226,8 @@ def steady(words: Words, states: list[Words], own: bool = True, widest: str = "0
     state with the widest clock it can show in it (widest, digits as 0: "00:00", or "0:00:00" for a card that can
     count hours), so a Break card is as wide as its Ending card and the box on the canvas never jumps, not even as
     the clock goes from 15:00 to 9:59 (Dew, 0.6 test build 2). A longer state (a raid's name) is drawn smaller."""
-    clock = re.search(r"\d[\d:]*", words.big) or re.search(r"\d[\d:]*", words.small)
+    clock = (re.search(r"\d[\d:]*", words.big) or re.search(r"\d[\d:]*", words.small)
+             or re.search(r"\d[\d:]*", words.eyebrow))  # (a raid's countdown is on its top line)
     if clock is not None and len(clock.group(0)) < len(widest):
         clock = re.match(r".*", widest)
     shown = ([words] if own else []) + states
@@ -695,6 +699,7 @@ def _stripe(p, shape, x: float, y: float, h: float, accent: str) -> None:
 
 
 SMALL_LEAST = 0.7  # a long small line steps down to this share of its size before it's cut with "…"
+TIGHT_BIG, TIGHT_SMALL = 26, 14  # Words.tight: the least sizes before a long name or line is cut
 
 
 def _fit_small(text: str, font, room: float, least: float | None = None):
@@ -749,12 +754,14 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     room = max(10.0, width - words_left - _words_right(look, art))
     big_m = QFontMetricsF(big)
     text = big_text(words.big, look)
+    floor = TIGHT_BIG if words.tight else 40
+    least = TIGHT_SMALL if words.tight else None
     if big_m.horizontalAdvance(text) > room:  # a long Done text: smaller, then cut with "…"
-        big.setPixelSize(max(40, int(big.pixelSize() * room / big_m.horizontalAdvance(text))))
+        big.setPixelSize(max(floor, int(big.pixelSize() * room / big_m.horizontalAdvance(text))))
         _snug(big, look)
         # A font isn't exactly as wide as its size says: step down until it fits, so "Starting now" isn't cut to
         # "Starting no…" by a pixel (PC check 2026-11-19). Only at the smallest size is it cut.
-        while big.pixelSize() > 40 and QFontMetricsF(big).horizontalAdvance(text) > room:
+        while big.pixelSize() > floor and QFontMetricsF(big).horizontalAdvance(text) > room:
             big.setPixelSize(big.pixelSize() - 1)
             _snug(big, look)
         big_m = QFontMetricsF(big)
@@ -762,7 +769,7 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     small_m = QFontMetricsF(small)
     line = ""
     if words.small:  # (user 2026-12-10 "all message should be shown") a step smaller before anything is cut
-        line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room)
+        line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room, least)
     # Lines from the top: [small] big [vine] or big [small], centred as a block in the card.
     on_top = words.small_on_top if not look.small_position else look.small_position == "top"
     small_h = small_m.capHeight() if line else 0.0
@@ -786,7 +793,7 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     head = (HEAD_TOP + eye_h + HEAD_GAP) if eye_h else 0.0
     if eye_h:  # (173) with a header row: the body's words a step smaller, closer, with air under them
         gap = min(gap, 14.0 * max(0.6, min(1.0, look.scale)))
-        big.setPixelSize(max(40, round(big.pixelSize() * 0.84)))
+        big.setPixelSize(max(min(40, big.pixelSize()), round(big.pixelSize() * 0.84)))
         _snug(big, look)
         big_m = QFontMetricsF(big)
         cap, big_h = big_height()
@@ -795,20 +802,20 @@ def paint(width: int, words: Words, text_colour: str | None = None, card_colour:
     inside = h - 2 * frame - 12 - head - air  # inside the frame, a little air top and bottom
     if gaps and big_h + small_h + vine_h + gaps * gap > inside:  # too tall for the frame: closer lines first,
         gap = max(10.0, (inside - big_h - small_h - vine_h) / gaps)
-    while big_h + small_h + vine_h + gaps * gap > inside and big.pixelSize() > 40:  # then the big words smaller
-        big.setPixelSize(max(40, int(big.pixelSize() * 0.94)))
+    while big_h + small_h + vine_h + gaps * gap > inside and big.pixelSize() > floor:  # then the big words smaller
+        big.setPixelSize(max(floor, int(big.pixelSize() * 0.94)))
         _snug(big, look)
         big_m = QFontMetricsF(big)
         cap, big_h = big_height()
         if line and small.pixelSize() > 18:  # (173) the small line shrinks with them, so it never outgrows the big
             small.setPixelSize(max(18, int(small.pixelSize() * 0.94)))
             small_m = QFontMetricsF(small)
-            line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room)
+            line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room, least)
             small_h = small_m.capHeight()
     if line and small_m.capHeight() > cap * 0.8 and small.pixelSize() > 18:  # (173) small stays a step under big
         small.setPixelSize(max(18, int(small.pixelSize() * cap * 0.8 / small_m.capHeight())))
         small_m = QFontMetricsF(small)
-        line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room)
+        line, small, small_m = _fit_small(cased(words.small, look.small_case), small, room, least)
         small_h = small_m.capHeight()
     rest = (small_h + gap if line else 0.0) + (vine_h + gap if vine_h else 0.0)
     big_w = big_m.horizontalAdvance(even(text)) if any(c.isdigit() for c in text) else big_m.horizontalAdvance(text)

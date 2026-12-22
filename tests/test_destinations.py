@@ -732,8 +732,8 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Phone Companion…",
                             "Guest Link…", "Twitch Extension…",
                             *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else []),
-                            "Chat Bot…",
-                            "Audio Split…", "Loudness Meter…",
+                            "Chat Bot…", "AI…",
+                            "Audio Split…", "Loudness Meter…", "Lights…",
                             "Check for Updates…"]
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]

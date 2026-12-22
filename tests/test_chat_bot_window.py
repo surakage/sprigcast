@@ -352,6 +352,29 @@ def test_the_games_tab_saves_the_points_games(window):
     assert games["words"]["slots"] == "spin" and not games["on"]["pot"]
 
 
+def test_the_levels_tab_shares_rates_and_titles_and_has_a_tab_per_place(window):
+    """(user 2026-12-20, 0.7) Levels: XP rate and titles shared, each place on its own tab, VIP only on Twitch."""
+    from sprigcast.app.chat_bot_window import LEVEL_TABS
+
+    window.show_page(_page("levels"))
+    for i, (key, _words) in enumerate(LEVEL_TABS):  # each tab shows its own place's page
+        window.level_tabs.chip(key).click()
+        assert window.level_stack.currentIndex() == i
+    assert window.level_places["twitch"].vip is not None
+    assert window.level_places["kick"].vip is None and window.level_places["youtube"].vip is None
+    window.levels_on.setChecked(True)
+    window.level_rates["per_message"].setValue(7)
+    window._add_title_row({"level": 3, "title": "Leaf"})
+    window.level_places["twitch"].vip.setValue(25)
+    window.level_places["kick"].on.setChecked(False)
+    window._keep_settings()
+    levels = chat_bot.load()["levels"]
+    assert levels["enabled"] and levels["per_message"] == 7
+    assert {"level": 3, "title": "Leaf"} in levels["titles"]
+    assert levels["platforms"]["twitch"]["vip_level"] == 25
+    assert not levels["platforms"]["kick"]["enabled"] and "vip_level" not in levels["platforms"]["kick"]
+
+
 def test_the_tabs_sit_on_two_rows_and_still_pick_their_page(window):
     """(user 2026-12-20 "have this in two lines offset so it does not clip or get too long") every tab is on one
     of the two rows, once, and a click on either row shows its own page."""

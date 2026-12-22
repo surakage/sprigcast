@@ -1809,6 +1809,9 @@ class Engine:
 
     def _sync_sources(self, compositor) -> None:
         """Create, update and remove source instances so they match the collection."""
+        from sprigcast import sprigcore
+
+        sprigcore.sources_named_by = self._collection  # the engine's late-frame line names sources from here
         wanted = {s.id: s for s in self._collection.sources_in_use()}
         for source_id in list(self._sources):
             gone = source_id not in wanted or self._sources[source_id].kind != wanted[source_id].kind

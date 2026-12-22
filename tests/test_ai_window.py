@@ -1,0 +1,163 @@
+"""Tools → AI (0.7 groundwork, user 2026-12-19): its own section on sprigcast/chat_ai.py, greyed with why on a
+computer that can't run a model, settings kept as you change them, Test / Sum Up on a worker, and the Memory tab."""
+
+import pytest
+
+chat_ai = pytest.importorskip("sprigcast.chat_ai")
+
+
+@pytest.fixture
+def window(monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
+    chat_ai._DATA.clear()
+    chat_ai._MEM.clear()
+    chat_ai._MEM_READ[0] = False
+    monkeypatch.setattr(chat_ai, "can_run", lambda fresh=False: {"ok": True, "why": "", "how": "graphics",
+                                                                  "notes": ["Keep to a small model."]})
+    chat_ai.SPEC.clear()
+
+    def run(job, back):
+        try:
+            back(job(), None)
+        except Exception as exc:  # noqa: BLE001
+            back(None, exc)
+
+    from sprigcast.app.ai_window import AIWindow
+
+    w = AIWindow(None, run=run)
+    yield w
+    w._keep_later.stop()
+    w.deleteLater()
+    chat_ai.SPEC.clear()
+
+
+def test_settings_are_kept_as_you_change_them(window):
+    assert window.spec_note.isHidden() and window.spec_notes.text() == "Keep to a small model."
+    window.ai_on.setChecked(True)
+    window.names.setText("sprout, Sproutbot")
+    window.cooldown.setValue(90)
+    window.recap_on.setChecked(True)
+    assert window._keep()
+    kept = chat_ai.load()
+    assert kept["enabled"] and kept["names"] == ["sprout", "sproutbot"] and kept["cooldown_s"] == 90
+    assert kept["recap"]["enabled"]
+
+
+def test_a_computer_that_cant_run_a_model_greys_only_the_free_part(window):
+    """(user 2026-12-20) My Own Account runs on the service, not this computer: it stays usable."""
+    window._spec_known({"ok": False, "why": "AI replies need at least 8 GB of memory.", "notes": []}, None)
+    assert "8 GB" in window.spec_note.text() and not window.spec_note.isHidden()
+    assert not window.local_box.isEnabled() and window.own_box.isEnabled() and window.pages.isEnabled()
+    # (Lichen, 0.7 build 1) the free part looks faded and Test waits, until My Own Account is picked
+    assert window.local_box.graphicsEffect() is not None and not window.test_button.isEnabled()
+    window.use.group.button(1).click()
+    assert window.test_button.isEnabled()
+    window.use.group.button(0).click()
+    assert not window.test_button.isEnabled()
+
+
+def test_my_own_account_keeps_the_service_model_and_key(window, monkeypatch):
+    """(user 2026-12-20 "if they already have an account for the known AI ... like openai") the key goes to the
+    password store (chat_ai.set_key), never into chat-ai.json; the service and its model are kept."""
+    keys = {}
+    monkeypatch.setattr(chat_ai, "set_key", lambda p, key: keys.__setitem__(p, key) if key else keys.pop(p, None))
+    monkeypatch.setattr(chat_ai, "has_key", lambda p: p in keys)
+    window.use.group.button(1).click()
+    assert window.own_box.isVisibleTo(window) and not window.local_box.isVisibleTo(window)
+    window.service.setCurrentIndex(window.service.findData("anthropic"))
+    window.key.setText("sk-test-123")
+    window._keep_key()
+    assert keys == {"anthropic": "sk-test-123"} and window.key.text() == ""
+    assert "saved" in window.key.placeholderText().lower() and not window.forget_key.isHidden()
+    window.own_model.setCurrentText("claude-haiku-5-5")
+    window.ai_on.setChecked(True)
+    assert window._keep()
+    kept = chat_ai.load()
+    assert kept["provider"] == "anthropic" and kept["accounts"]["anthropic"]["model"] == "claude-haiku-5-5"
+    assert "sk-test-123" not in str(kept)
+    window._forget_key()
+    assert keys == {} and window.forget_key.isHidden()
+    window.use.group.button(0).click()
+    window._keep()
+    assert chat_ai.load()["provider"] == "local"
+
+
+def test_test_and_find_models_answer_in_the_window(window, monkeypatch):
+    monkeypatch.setattr(chat_ai, "test", lambda setting, bot, channel: {"ok": True, "reply": "Hi chat!", "why": "",
+                                                                        "ms": 900})
+    window._test()
+    assert "Hi chat!" in window.test_words.text() and window.steps.isHidden()
+    monkeypatch.setattr(chat_ai, "models", lambda url: ["qwen2.5:0.5b", "llama3.2:1b"])
+    window._find_models()
+    assert window.model.count() == 2 and window.model.currentText() == "llama3.2:1b"
+    monkeypatch.setattr(chat_ai, "models", lambda url: (_ for _ in ()).throw(chat_ai.AIError("No AI runner answered")))
+    window._find_models()
+    assert "No AI runner" in window.note.text()
+
+
+def test_sum_up_chat_shows_the_points(window, monkeypatch):
+    monkeypatch.setattr(chat_ai, "summarize", lambda minutes, bot, channel: {
+        "ok": True, "summary": "- Talked about the boss fight\n- Asked about the next stream", "why": "", "lines": 42})
+    window.show_page(1)
+    window._sum_up()
+    assert "•  Talked about the boss fight" in window.summary.text() and "42" in window.summary_count.text()
+
+
+def test_memory_is_locked_and_can_only_be_backed_up_or_cleared(window, monkeypatch, tmp_path):
+    """(user 2026-12-19) no note rows to edit: the file's size, Back Up… and Clear Memory."""
+    import json
+
+    window.show_page(2)
+    assert window.memory_size.text().startswith("Empty") and not window.clear_memory.isEnabled()
+    chat_ai.remember("Our community is called the Sprouts")
+    chat_ai.remember("Running joke: the cat steals the cam")
+    window.fill_memory()
+    assert window.memory_size.text().startswith("2 notes") and window.back_up.isEnabled()
+    assert not hasattr(window, "new_note")  # nothing to type into
+    copy = tmp_path / "backup.jsonl"
+    from PySide6.QtWidgets import QFileDialog
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(copy), ""))
+    window._back_up()
+    lines = [json.loads(line) for line in copy.read_text(encoding="utf-8").splitlines()]
+    assert [n["text"] for n in lines] == ["Our community is called the Sprouts", "Running joke: the cat steals the cam"]
+    monkeypatch.setattr("sprigcast.app.message.confirm", lambda *a, **k: True)
+    window._clear_memory()
+    assert chat_ai.memory() == [] and "Cleared 2 notes" in window.note.text()
+
+
+def test_read_the_setup_guide_opens_over_the_ai_window(window):
+    """(user 2026-12-21, 0.7 build 1 "pressing read setup guide does nothing it blinks") the AI window is modal: the
+    guide belongs to it, so it opens on top and takes clicks, on the AI page, without a Go There back to itself."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QMainWindow
+
+    from sprigcast.app.ai_window import AIWindow
+
+    main = QMainWindow()
+    main.show()
+    card = AIWindow(main, run=lambda job, back: back(job(), None))
+    seen = {}
+
+    def press():
+        card._open_guide()
+        QApplication.processEvents()
+        guide = card._help_window
+        page = guide.page()
+        seen.update(parent=guide.parent(), shown=guide.isVisible(), title=page.title if page else "",
+                    go=guide.go.isVisible())
+        guide.close()
+        card.reject()
+
+    QTimer.singleShot(0, press)
+    card.exec()
+    assert seen["parent"] is card and seen["shown"]
+    assert seen["title"] == "AI for your chat" and not seen["go"]
+    assert getattr(main, "_help_window", None) is None
+    card._keep_later.stop()
+    main.close()

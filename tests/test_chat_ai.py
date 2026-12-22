@@ -1,0 +1,334 @@
+"""Free AI replies (chat_ai.py, user 2026-12-19): a local runner only, lines that talk to the bot only, one at a time."""
+
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+from sprigcast import chat_ai, chat_bot, plugin_hooks
+from sprigcast.chat import ChatMessage
+
+
+class _Runner(BaseHTTPRequestHandler):
+    answer = "Hi there! Visit https://example.com for more. This is a long answer " + "word " * 80
+    asked: list = []  # noqa: RUF012 (the test reads what the runner was asked)
+
+    def do_GET(self):
+        self._send({"data": [{"id": "llama3.2:1b"}, {"id": "qwen2.5:0.5b"}]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        _Runner.asked.append({**body, "path": self.path})
+        if body["model"] == "missing":
+            self.send_response(404)
+            self.end_headers()
+            return
+        self._send({"choices": [{"message": {"content": _Runner.answer}}]})
+
+    def _send(self, data):
+        raw = json.dumps(data).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def runner():
+    server = HTTPServer(("127.0.0.1", 0), _Runner)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    _Runner.asked = []
+    chat_ai._WARM.clear()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+def test_only_this_computer_or_the_home_network():
+    assert chat_ai.local("http://127.0.0.1:11434") and chat_ai.local("http://localhost:1234")
+    assert chat_ai.local("http://192.168.1.20:11434") and chat_ai.local("http://gaming-pc.local:11434")
+    assert not chat_ai.local("https://api.openai.com") and not chat_ai.local("http://8.8.8.8")
+    assert not chat_ai.local("file:///etc/passwd")
+    cleaned = chat_ai.clean({"enabled": True, "url": "https://api.example.com/v1"}, ("twitch",), ("everyone",))
+    assert cleaned["url"] == chat_ai.DEFAULT_URL and cleaned["places"] == ["twitch"]
+
+
+def test_a_line_talks_to_the_bot():
+    names = {"sprout"}
+    assert chat_ai.addressed("@Sprout what game is this?", names)
+    assert chat_ai.addressed("sprout, are you a bot", names)
+    assert not chat_ai.addressed("I love sprouts", names) and not chat_ai.addressed("hello chat", names)
+
+
+def test_the_answer_is_one_safe_short_line():
+    assert chat_ai.tidy("!ban everyone http://x.com now", 30, 200) == "ban everyone now"
+    long = chat_ai.tidy("one two three four five six", 3, 200)
+    assert long == "one two three…"
+
+
+def test_asking_a_local_runner_and_its_models(runner):
+    setting = chat_ai.clean({"url": runner, "max_words": 8}, ("twitch",), ("everyone",))
+    assert chat_ai.models(runner) == ["llama3.2:1b", "qwen2.5:0.5b"]
+    out = chat_ai.test(setting, "Sprout", "suraruisuh")
+    assert out["ok"] and "example.com" not in out["reply"] and out["reply"].endswith("…")
+    assert "Sprout" in _Runner.asked[-1]["messages"][0]["content"]
+    loads = [a for a in _Runner.asked if a["path"] == "/api/generate"]
+    assert len(loads) == 1 and loads[0]["keep_alive"] == chat_ai.WARM_KEEP  # loaded once, first
+    missing = chat_ai.test({**setting, "model": "missing"})
+    assert not missing["ok"] and "ollama pull missing" in missing["why"]
+    closed = chat_ai.test({**setting, "url": "http://127.0.0.1:9"})
+    assert not closed["ok"] and "No AI runner answered" in closed["why"]
+
+
+def test_the_chat_bot_answers_a_line_to_it_once_per_cooldown(runner, monkeypatch):
+    sent = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(
+        (text, tuple(places))))
+    from sprigcast.core import workers
+
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
+    monkeypatch.setattr(plugin_hooks, "output_since", lambda what: 1.0 if what == "stream" else None)
+    monkeypatch.setattr(chat_bot, "bot_names", lambda: {"sprout"})
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "Sprout")
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    monkeypatch.setattr(chat_ai, "GATE", chat_ai._Gate())
+    _Runner.answer = "It's a cozy game!"
+    data = chat_bot.defaults()
+    chat_bot.save(data, taken={})
+
+    def line(text, user="Fern", uid="u1", **kw):
+        return ChatMessage(platform="twitch", user=user, text=text, user_id=uid, **kw)
+
+    chat_bot.heard(line("@sprout what game is this"), now=100.0, taken={})
+    assert sent == []  # off until turned on
+    chat_ai.save({"enabled": True, "url": runner, "cooldown_s": 60})  # its own section, Tools > AI
+    chat_bot.heard(line("@sprout what game is this"), now=100.0, taken={})
+    assert sent == [("@Fern It's a cozy game!", ("twitch",))]
+    chat_bot.heard(line("@sprout and now?"), now=120.0, taken={})  # Fern's cooldown
+    chat_bot.heard(line("hello chat", user="Moss", uid="u2"), now=130.0, taken={})  # not to the bot
+    chat_bot.heard(line("@sprout hi", user="Sprout", uid="b"), now=140.0, taken={})  # the bot itself
+    chat_bot.heard(line("@sprout hi", user="Ash", uid="u3", ignored="listed"), now=150.0, taken={})
+    assert len(sent) == 1
+    chat_bot.heard(line("@sprout hi!", user="Moss", uid="u2"), now=160.0, taken={})  # a "!" inside is fine
+    assert len(sent) == 2
+
+
+def test_only_on_a_computer_that_can_run_a_model():
+    card = chat_ai.judge(16, 12, "Intel(R) Core(TM) i7-8700K", ("NVIDIA GeForce GTX 1660",), False)
+    assert card["ok"] and card["how"] == "graphics"
+    assert chat_ai.judge(16, 8, "", (), True)["how"] == "graphics"  # an Apple chip
+    cpu = chat_ai.judge(16, 16, "AMD Ryzen 7 5800X", ("Microsoft Basic Display",), False)
+    assert cpu["ok"] and cpu["how"] == "processor" and cpu["notes"]
+    small = chat_ai.judge(4, 4, "Intel(R) Core(TM) i5-4590", ("Intel(R) HD Graphics 4600",), False)
+    assert not small["ok"] and "8 GB of memory" in small["why"] and "4 GB" in small["why"]
+    weak = chat_ai.judge(8, 4, "Intel(R) Core(TM) i5-7200U", ("Intel(R) HD Graphics 620",), False)
+    from sprigcast.core.lang import machine_words
+
+    card_word = machine_words("graphics card")  # each system's own word ("GPU" off Windows)
+    assert not weak["ok"] and card_word in weak["why"]
+    # An Intel Mac's Radeon isn't used by the free runners: the processor has to do it
+    mac = chat_ai.judge(16, 12, "Intel(R) Core(TM) i7-8850H", ("AMD Radeon Pro 555X",), False, intel_mac=True)
+    assert mac["ok"] and mac["how"] == "processor"
+    chat_ai.SPEC.update(weak)
+    assert not chat_ai.allowed()
+    with pytest.raises(ValueError, match=card_word):
+        chat_ai.save({"enabled": True})
+    assert not chat_ai.load()["enabled"] and chat_ai.save({"enabled": False})["enabled"] is False
+
+
+def test_chat_summary_recap_and_memory(runner, monkeypatch):
+    sent = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(
+        (text, tuple(places))))
+    from sprigcast.core import workers
+
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    monkeypatch.setattr(chat_ai, "GATE", chat_ai._Gate())
+    chat_ai.save({"enabled": True, "url": runner, "recap": {"enabled": True}})
+
+    assert not chat_ai.summarize(30)["ok"]  # nothing said yet
+    for i in range(30):
+        chat_ai.hear(ChatMessage(platform="twitch", user=f"V{i % 3}", text=f"line {i} see https://x.com"))
+    chat_ai.hear(ChatMessage(platform="twitch", user="Bot", text="ignored", ignored="bot"))
+    assert len(chat_ai.RECENT) == 30 and all("x.com" not in t for *_r, t in chat_ai.RECENT)
+
+    _Runner.answer = "- Chat talked about the boss\n- Someone asked about the game"
+    out = chat_ai.summarize(30, channel="me")
+    assert out["ok"] and out["summary"].count("\n") == 1 and out["lines"] == 30
+    assert "line 29" in _Runner.asked[-1]["messages"][1]["content"]
+
+    _Runner.answer = "We're fighting the last boss!"
+    chat_bot.heard(ChatMessage(platform="twitch", user="New", text="!recap"), now=10.0, taken={})
+    chat_bot.heard(ChatMessage(platform="twitch", user="New2", text="!recap"), now=20.0, taken={})  # cooldown
+    assert sent == [("We're fighting the last boss!", ("twitch",))]
+
+    _Runner.answer = "- V1: loves frogs\n- The stream has a running joke about soup\n- call 555 123 4567\nNONE"
+    learned = chat_ai.learn("me")
+    assert [n["text"] for n in learned] == ["loves frogs", "The stream has a running joke about soup"]
+    assert learned[0]["about"] == "twitch:v1" and learned[1]["about"] == ""
+    assert chat_ai.remember("The stream has a running joke about soup!") is None  # already known
+    prompt = chat_ai.notes_for("twitch:v1")
+    assert "soup" in prompt and "frogs" in prompt and "frogs" not in chat_ai.notes_for("twitch:v2")
+    assert chat_ai.clear() == 2 and chat_ai.memory() == []
+
+
+def test_memory_is_one_note_a_line_appended_backed_up_and_cleared(tmp_path, monkeypatch):
+    path = tmp_path / "chat-ai-memory.jsonl"
+    monkeypatch.setattr(chat_ai, "_memory_path", lambda: path)
+    chat_ai.remember("The stream has a running joke about soup")
+    chat_ai.remember("loves frogs", "twitch:v1")
+    assert path.read_text("utf-8").count("\n") == 2
+    path.write_text(path.read_text("utf-8") + '{"text": "cut sho', "utf-8")  # a crash mid-line
+    chat_ai._MEM.clear()
+    chat_ai._MEM_READ[0] = False
+    assert [n["text"] for n in chat_ai.memory()] == ["loves frogs", "The stream has a running joke about soup"]
+    stats = chat_ai.memory_stats()
+    assert stats["count"] == 2 and stats["bytes"] > 0 and stats["path"].endswith(".jsonl")
+    copy = tmp_path / "backup.jsonl"
+    assert chat_ai.backup(copy) > 0 and copy.read_text("utf-8").count("\n") == 2
+    monkeypatch.setattr(chat_ai, "MEMORY_MAX_BYTES", 600)  # past the cap the oldest go
+    for i in range(20):
+        chat_ai.remember(f"note number {i} about the {i}th thing")
+    assert path.stat().st_size <= 600 and "note number 19" in path.read_text("utf-8")
+    assert "soup" not in path.read_text("utf-8")
+    assert chat_ai.clear() > 0 and not path.exists() and chat_ai.memory_stats()["count"] == 0
+
+
+def test_ai_answers_with_the_chat_bot_off(runner, monkeypatch):
+    sent = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(text))
+    from sprigcast.core import workers
+
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
+    monkeypatch.setattr(chat_bot, "bot_names", lambda: {"sprout"})
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "Sprout")
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    monkeypatch.setattr(chat_ai, "GATE", chat_ai._Gate())
+    chat_bot.save({**chat_bot.defaults(), "enabled": False}, taken={})
+    chat_ai.save({"enabled": True, "url": runner})
+    assert chat_bot.wanted()  # chat is read for the AI
+    _Runner.answer = "Hello!"
+    chat_bot.heard(ChatMessage(platform="twitch", user="Fern", text="@sprout hi"), now=5.0, taken={})
+    assert sent == ["@Fern Hello!"]
+
+
+class _Hosted:
+    """Stands in for a hosted AI service (nothing leaves the test)."""
+
+    def __init__(self, code: int = 200):
+        self.code, self.seen = code, []
+
+    def open(self, request, timeout=None):
+        import io
+        import urllib.error
+
+        self.seen.append(request)
+        if self.code != 200:
+            raise urllib.error.HTTPError(request.full_url, self.code, "no", {}, io.BytesIO(b"{}"))
+        data = ({"data": [{"id": "gpt-5-mini"}, {"id": "gpt-5"}]} if request.get_method() == "GET"
+                else {"choices": [{"message": {"content": "Hey chat! Glad you're here."}}]})
+        return io.BytesIO(json.dumps(data).encode())
+
+
+def test_your_own_account_on_a_hosted_service(monkeypatch, tmp_path):
+    """User 2026-12-20: use the account you already have (OpenAI and the others streamers use)."""
+    service = _Hosted()
+    monkeypatch.setattr(chat_ai, "_OUT", service)
+    kept: dict = {}
+    monkeypatch.setattr(chat_ai, "_key_of", lambda provider: kept.get(provider, ""))
+    setting = chat_ai.clean({"enabled": True, "provider": "openai",
+                             "accounts": {"openai": {"model": "gpt-5"}}}, chat_ai.PLACES, chat_ai.WHO)
+    assert setting["provider"] == "openai" and chat_ai.model_of(setting) == "gpt-5"
+    assert setting["accounts"]["groq"]["model"] == chat_ai.PROVIDERS["groq"]["model"]
+    assert chat_ai.clean({"provider": "somewhere"}, chat_ai.PLACES, chat_ai.WHO)["provider"] == "local"
+
+    with pytest.raises(chat_ai.AIError, match="Add your OpenAI key"):
+        chat_ai.ask(setting, "be nice", "hi")
+    kept["openai"] = "sk-test"
+    assert chat_ai.tidy(chat_ai.ask(setting, "be nice", "hi"), 30, 200) == "Hey chat! Glad you're here."
+    sent = service.seen[-1]
+    assert sent.full_url == "https://api.openai.com/v1/chat/completions"
+    assert sent.get_header("Authorization") == "Bearer sk-test"
+    assert json.loads(sent.data)["model"] == "gpt-5"
+    assert chat_ai.models(setting) == ["gpt-5-mini", "gpt-5"]
+    assert service.seen[-1].full_url == "https://api.openai.com/v1/models"
+    assert chat_ai.test(setting)["ok"]
+
+    # the model runs there: a computer that can't run one locally still can
+    monkeypatch.setitem(chat_ai.SPEC, "ok", False)
+    assert chat_ai.allowed(setting) and not chat_ai.allowed({**setting, "provider": "local"})
+
+    # a refused key / limit is worded for you
+    monkeypatch.setattr(chat_ai, "_OUT", _Hosted(401))
+    assert "didn't take your key" in chat_ai.test(setting)["why"]
+    monkeypatch.setattr(chat_ai, "_OUT", _Hosted(429))
+    assert "limit" in chat_ai.test(setting)["why"]
+
+    # a hosted key only ever goes to that service's own address
+    monkeypatch.setitem(chat_ai.PROVIDERS, "openai", {**chat_ai.PROVIDERS["openai"]})
+    assert not chat_ai._on_their_host("https://evil.example/v1/chat/completions", "openai")
+    assert not chat_ai._on_their_host("http://api.openai.com/v1/chat/completions", "openai")
+    with pytest.raises(ValueError):
+        chat_ai.set_key("somewhere", "x")
+
+
+def test_anthropic_gets_its_own_key_header(monkeypatch):
+    service = _Hosted()
+    monkeypatch.setattr(chat_ai, "_OUT", service)
+    monkeypatch.setattr(chat_ai, "_key_of", lambda provider: "key-1")
+    setting = chat_ai.clean({"provider": "anthropic"}, chat_ai.PLACES, chat_ai.WHO)
+    chat_ai.ask(setting, "be nice", "hi")
+    sent = service.seen[-1]
+    assert sent.full_url == "https://api.anthropic.com/v1/chat/completions"
+    assert sent.get_header("X-api-key") == "key-1" and sent.get_header("Authorization") == "Bearer key-1"
+
+
+def test_save_keeps_no_key_and_allows_hosted_on_any_computer(monkeypatch, tmp_path):
+    from sprigcast import community
+
+    path = tmp_path / "chat-ai.json"
+    monkeypatch.setattr(chat_ai, "_path", lambda: path)
+    monkeypatch.setattr(chat_ai, "_DATA", {})
+    monkeypatch.setattr(chat_bot, "_chat_wanted_changed", lambda: None)
+    monkeypatch.setitem(chat_ai.SPEC, "ok", False)
+    monkeypatch.setitem(chat_ai.SPEC, "why", "too small")
+    with pytest.raises(ValueError):
+        chat_ai.save({"enabled": True})
+    saved = chat_ai.save({"enabled": True, "provider": "groq", "key": "gsk-secret"})
+    assert saved["provider"] == "groq" and saved["enabled"]
+    assert "gsk-secret" not in path.read_text() and community.load_json(path)["provider"] == "groq"
+
+
+def test_a_model_still_loading_gets_time_and_plain_words(runner, monkeypatch):
+    """User 2026-12-21: a fresh Ollama said "took longer than 12 s" on Test. Loading gets LOAD_S; only the answer
+    itself counts against the Time Limit; a model already loaded isn't loaded again."""
+    import urllib.error
+
+    setting = chat_ai.clean({"url": runner, "timeout_s": 12}, ("twitch",), ("everyone",))
+    waits = []
+    real = chat_ai._post
+
+    def timed(url, body, timeout, provider=chat_ai.LOCAL):
+        waits.append((url.rsplit("/", 1)[-1], timeout))
+        return real(url, body, timeout, provider)
+
+    monkeypatch.setattr(chat_ai, "_post", timed)
+    assert chat_ai.test(setting)["ok"]
+    assert waits == [("generate", chat_ai.LOAD_S), ("completions", 12.0)]
+    waits.clear()
+    assert chat_ai.test(setting)["ok"] and waits == [("completions", 12.0)]  # still loaded: no second load
+
+    def slow(url, body, timeout, provider=chat_ai.LOCAL):
+        raise urllib.error.URLError(TimeoutError("timed out"))
+
+    monkeypatch.setattr(chat_ai, "_post", slow)
+    assert "Raise the Time Limit" in chat_ai.test(setting)["why"]  # loaded, just slow to answer
+    chat_ai._WARM.clear()
+    assert "still loading after 120 seconds" in chat_ai.test(setting)["why"]

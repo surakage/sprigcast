@@ -372,6 +372,32 @@ def test_media_controls_and_events():
     assert _ok(api, "sound.mute", sound="Music")["muted"] is True  # media sound is in the Sound card
 
 
+def test_media_set_changes_how_a_sound_file_plays():
+    """(user 2026-12-20 "make sure api is up to date") the sound file window's Plays, Back On Air, fades and a
+    playlist's Crossfade and Loop the List, from an app."""
+    from sprigcast.core.scene import SourceConfig
+
+    api, host = _api()
+    songs = ["a.mp3", "b.mp3"]
+    host.collection.sources.append(SourceConfig(id="m1", kind="media", name="Lofi",
+                                                settings={"path": "a.mp3", "playlist": songs}))
+    host.collection.sources.append(SourceConfig(id="m2", kind="media", name="Intro", settings={"path": "intro.mp4"}))
+    host.collection.sources.append(SourceConfig(id="m3", kind="media", name="Ding", settings={"path": "ding.wav"}))
+    got = _ok(api, "media.status", media="Lofi")
+    assert got["crossfade"] == 0.0 and got["loopList"] is True and got["plays"] == "bloom"
+    assert got["backOnAir"] == "restart" and got["fadeIn"] == 0.0
+    got = _ok(api, "media.set", media="Lofi", crossfade=4, plays="open", backOnAir="resume", fadeIn=1.5,
+              fadeOut=99, loopList=False)
+    assert (got["crossfade"], got["plays"], got["backOnAir"], got["fadeIn"], got["fadeOut"], got["loopList"]) == \
+        (4.0, "open", "resume", 1.5, 10.0, False)
+    settings = next(s for s in host.collection.sources if s.id == "m1").settings
+    assert settings["crossfade_s"] == 4.0 and settings["play_on_start"] is True and "sources" in host.commits
+    assert _fails(api, "media.set", media="Intro", fadeIn=1) == "bad_request"  # a video
+    assert _fails(api, "media.set", media="Ding", crossfade=3) == "bad_request"  # no playlist
+    assert _fails(api, "media.set", media="Ding", plays="later") == "bad_request"
+    assert "crossfade" not in _ok(api, "media.status", media="Ding")
+
+
 def test_app_info_lists_only_the_shapes_that_are_on():
     api, _ = _api()
     api.col.canvas("vertical").enabled = False
@@ -658,3 +684,16 @@ def test_an_event_sent_from_another_thread_goes_out_on_the_window_thread():
     worker.join()
     assert _wait(app, lambda: heard)
     assert heard == [("ad.ended", True)]
+
+
+def test_chat_send_can_answer_in_one_youtube_streams_chat(monkeypatch):
+    """A channel live twice on YouTube (horizontal and vertical) has a chat for each: room picks one."""
+    from sprigcast import chat_bot
+
+    api, _host = _api()
+    said = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places, as_bot=True, what="": said.append(places))
+    assert _ok(api, "chat.send", text="hi", platform="youtube", room="BBBBBBBBBBB")["sent"] == ["youtube@BBBBBBBBBBB"]
+    assert _ok(api, "chat.send", text="hi", platform="youtube")["sent"] == ["youtube"]
+    assert _fails(api, "chat.send", text="hi", platform="twitch", room="BBBBBBBBBBB") == "bad_request"
+    assert said == [("youtube@BBBBBBBBBBB",), ("youtube",)]

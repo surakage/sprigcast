@@ -68,6 +68,13 @@ class DeadZoneKeep(
 
     fun seconds(): Int = ((System.nanoTime() - startNs) / 1_000_000_000L).toInt()
 
+    /** The first sample the muxer refused (once it refuses one it stops, and the copy can't close). */
+    private var writeError: String? = null
+
+    private fun wrote(e: Exception, what: String) {
+        if (writeError == null) writeError = "$what: ${e.javaClass.simpleName}"
+    }
+
     fun tooLong(): Boolean = System.nanoTime() - startNs > MAX_NS
 
     /** One of the stream's AAC frames (same clock as the picture: System.nanoTime in microseconds). */
@@ -76,7 +83,7 @@ class DeadZoneKeep(
             if (!started || audioTrack < 0 || ptsUs < firstUs || ptsUs <= lastAudioUs) return
             lastAudioUs = ptsUs
             val info = MediaCodec.BufferInfo().apply { set(0, bytes.size, ptsUs - firstUs, MediaCodec.BUFFER_FLAG_KEY_FRAME) }
-            try { muxer.writeSampleData(audioTrack, java.nio.ByteBuffer.wrap(bytes), info) } catch (_: Exception) {}
+            try { muxer.writeSampleData(audioTrack, java.nio.ByteBuffer.wrap(bytes), info) } catch (e: Exception) { wrote(e, "sound") }
         }
     }
 
@@ -108,7 +115,7 @@ class DeadZoneKeep(
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
                             val out = MediaCodec.BufferInfo().apply { set(info.offset, info.size, info.presentationTimeUs - firstUs, info.flags) }
-                            try { muxer.writeSampleData(videoTrack, buffer, out) } catch (_: Exception) {}
+                            try { muxer.writeSampleData(videoTrack, buffer, out) } catch (e: Exception) { wrote(e, "picture") }
                         }
                     }
                 }
@@ -128,9 +135,15 @@ class DeadZoneKeep(
         try { codec.release() } catch (_: Exception) {}
         surface.release()
         val had = synchronized(this) { started && firstUs >= 0 }
-        try { if (started) muxer.stop() } catch (e: Exception) { AppLog.w(TAG, "dead zone copy not closed: $e") }
+        // a copy whose muxer won't close has no index: no player opens it, so it isn't kept (tester log 2026-12-21:
+        // "not closed" and then "saved")
+        var closed = true
+        try { if (started) muxer.stop() } catch (e: Exception) {
+            closed = false
+            AppLog.w(TAG, "dead zone copy not closed, not kept: $e${if (writeError != null) " (first write error: $writeError)" else ""}")
+        }
         try { muxer.release() } catch (_: Exception) {}
-        if (!had || file.length() < 1024) {
+        if (!had || !closed || file.length() < 1024) {
             file.delete()
             return null
         }

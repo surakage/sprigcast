@@ -5,8 +5,15 @@
 // those for a new access token. It keeps nothing: no logs of codes or tokens, no storage. The IP is read
 // only for the rate limit. It also serves SprigCast's home page, privacy policy and terms (pages.js), which
 // Google's sign-in verification needs on SprigCast's own domain.
+//
+// SlothBloom membership (paid extras bought on Ko-fi): the app signs in with Discord through /v1/token like the
+// others, then posts that Discord token to /v1/membership. The Worker looks up the member's roles in the
+// SprigCast Discord (Ko-fi's bot gives and takes back one role per tier), turns them into features with
+// MEMBER_ROLES, and hands back a signed pass (pass.js) that the paid Workers check. It keeps nothing here
+// either: Ko-fi and Discord stay the only record of who pays.
 
 import { servePage } from "./pages.js";
+import { makePass } from "./pass.js";
 
 const SERVICES = {
   youtube: {
@@ -31,7 +38,63 @@ const SERVICES = {
     // Login Kit for Desktop: http://127.0.0.1:*/callback is registered (any port)
     redirect: /^http:\/\/127\.0\.0\.1:\d{2,5}\/callback$/,
   },
+  discord: {
+    token: "https://discord.com/api/oauth2/token",
+    id: (env) => env.DISCORD_CLIENT_ID,
+    secret: (env) => env.DISCORD_CLIENT_SECRET,
+    redirect: /^http:\/\/127\.0\.0\.1:51588\/callback$/, // Discord wants the exact address registered
+  },
 };
+
+const DISCORD_API = "https://discord.com/api/v10";
+const PASS_LIFE = 24 * 60 * 60; // the app checks again once a day, so a lapsed tier stops within a day
+const FEATURES = new Set(["ai", "harvest", "harvest_plus"]);
+
+// MEMBER_ROLES is JSON: {"<Discord role id>": ["ai"], ...}. Unknown feature names are dropped.
+export function rolesToFeatures(roles, table) {
+  let map = {};
+  try {
+    map = typeof table === "string" ? JSON.parse(table) : table || {};
+  } catch {
+    map = {};
+  }
+  const found = new Set();
+  for (const role of roles || []) for (const feature of map[role] || []) if (FEATURES.has(feature)) found.add(feature);
+  if (found.has("harvest_plus")) found.add("harvest"); // Plus is Harvest with stills
+  return [...found].sort();
+}
+
+async function membership(fields, env) {
+  const token = fields.access_token;
+  if (typeof token !== "string" || !token || token.length > MAX_FIELD) return json({ error: "invalid_request" }, 400);
+  if (!env.DISCORD_GUILD_ID || !env.PASS_SECRET) {
+    return json({ error: "not_set_up", error_description: "Memberships aren't set up yet." }, 503);
+  }
+  const reply = await fetch(`${DISCORD_API}/users/@me/guilds/${env.DISCORD_GUILD_ID}/member`, {
+    headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+  });
+  if (reply.status === 401) return json({ error: "signed_out", error_description: "Sign in with Discord again." }, 401);
+  if (reply.status === 404) {
+    // Signed in, but not in the SprigCast Discord: Ko-fi adds members to it when they link Discord there.
+    return json({ member: false, features: [], join: env.DISCORD_INVITE || "" });
+  }
+  if (!reply.ok) return json({ error: "discord_busy", error_description: "Discord didn't answer. Try again soon." }, 502);
+  let member;
+  try {
+    member = await reply.json();
+  } catch {
+    return json({ error: "discord_busy" }, 502);
+  }
+  const sub = member.user && member.user.id;
+  if (typeof sub !== "string" || !sub) return json({ error: "discord_busy" }, 502);
+  const features = rolesToFeatures(member.roles, env.MEMBER_ROLES);
+  const out = { member: true, features };
+  if (features.length) {
+    out.expires_in = PASS_LIFE;
+    out.pass = await makePass(env.PASS_SECRET, sub, features, Math.floor(Date.now() / 1000) + PASS_LIFE);
+  }
+  return json(out);
+}
 
 const MAX_FIELD = 2048;
 
@@ -55,7 +118,7 @@ export default {
     if (url.pathname === "/v1/health") return json({ ok: true });
     const shown = servePage(request, url.pathname); // the home page, privacy policy and terms
     if (shown) return shown;
-    if (url.pathname !== "/v1/token") return json({ error: "not_found" }, 404);
+    if (url.pathname !== "/v1/token" && url.pathname !== "/v1/membership") return json({ error: "not_found" }, 404);
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -69,6 +132,7 @@ export default {
     } catch {
       return json({ error: "invalid_request" }, 400);
     }
+    if (url.pathname === "/v1/membership") return membership(fields, env);
     const service = SERVICES[fields.service];
     if (!service) return json({ error: "invalid_request", error_description: "Unknown service." }, 400);
     const refresh = fields.grant_type === "refresh_token";

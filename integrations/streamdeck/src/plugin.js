@@ -58,6 +58,13 @@ async function listFor(event, payload = {}) {
 		getItems: async () => bloomItems(payload.bloom),
 		getActions: async () => (await sprigcast.run("app.actions")).actions.map((a) => a.do),
 		getExpressions: async () => (await sprigcast.run("pngtuber.expressions")).expressions,
+		// Tools > Lights: "All lights" first, then each by its id (the list shows its name)
+		getLights: async () => {
+			const lights = (await sprigcast.run("lights.list")).lights;
+			sprigcast.setLights(lights);
+			return [{ label: "All lights", value: "*", group: "Lights" },
+				...lights.map((l) => ({ label: l.name, value: l.id, group: "Lights" }))];
+		},
 		// A place's key keeps its id; the list shows its name ("Twitch (horizontal)").
 		getPlaces: async () => (await sprigcast.run("places.list")).places
 			.map((p) => ({ label: p.fullName ?? `${p.name ?? p.service ?? p.id} (${p.shape})`, value: p.id })),
@@ -129,6 +136,8 @@ function sendStatus() {
 /** What a failed press says on the key: what to do, when SprigCast says why. */
 function errorWord(error) {
 	if (error?.code === "plugin_missing") return "Add\nplugin";
+	if (error?.code === "no_lights") return "Add a\nlight";
+	if (error?.code === "white_only") return "White\nonly";
 	if (error?.code === "unknown_action") return "Update\nSprigCast";
 	if (error?.code === "doctor_warnings") return "Check\nSprigCast";
 	return sprigcast.ready ? "Didn't\nwork" : "Not\nconnected";
@@ -679,6 +688,40 @@ class CountdownKey extends SprigCastAction {
 	}
 }
 
+/** What a Light key's Press does: [action, fields, word after]. */
+const LIGHT_JOBS = {
+	toggle: ["lights.set", { on: "toggle" }, ""], on: ["lights.set", { on: true }, "On"], off: ["lights.set", { on: false }, "Off"],
+	brighter: ["lights.set", { step: "brighter" }, "Brighter"], dimmer: ["lights.set", { step: "dimmer" }, "Dimmer"],
+	warmer: ["lights.set", { step: "warmer" }, "Warmer"], cooler: ["lights.set", { step: "cooler" }, "Cooler"],
+	color: ["lights.color", null, ""],
+};
+
+class LightKey extends SprigCastAction {
+	// Tools > Lights (0.7): on, off, brighter, warmer, or a color (red, #ff8800, warm) on one light or all.
+	// Lit while the light (any of them, for All lights) is on.
+	constructor() { super("light"); this.okAfterPress = true; }
+	async press(s, action) {
+		const job = LIGHT_JOBS[s.mode] ?? LIGHT_JOBS.toggle;
+		const light = s.light && s.light !== "*" ? { light: s.light } : {};
+		const fields = job[1] ?? { color: String(s.color ?? "").trim() || "white" };
+		let result;
+		try {
+			result = await sprigcast.run(job[0], { ...light, ...fields });
+		} catch (error) {
+			// lights.* exist only once a light is added in Tools > Lights
+			if (error?.code === "unknown_action") throw Object.assign(new Error("No lights in SprigCast"), { code: "no_lights" });
+			if (error?.code === "not_allowed") throw Object.assign(new Error(error.message), { code: "white_only" });
+			throw error;
+		}
+		sprigcast.setLights(result?.states);
+		await this.paint(action, s);
+		const word = job[2] || (s.mode === "color" ? String(s.color ?? "").slice(0, 10) : "");
+		return { word };
+	}
+	said(result) { return result?.word ?? ""; }
+	paint(action, s) { return action.setState(sprigcast.lightOn(s?.light) ? 1 : 0); }
+}
+
 /** The SprigCast key's plugin jobs: [action, fields, word after, pictures]. */
 const APP_JOBS = {
 	"break": ["break.start", {}, "Break", "break"],
@@ -792,7 +835,7 @@ const actions = [new ShowBloom(), new MuteSound(), new SoundVolume(), new Toggle
 	new ClipsKey(), new SaveClip(), new CameraKey(), new Screenshot(), new MediaKey(), new FilterKey(),
 	new TransitionKey(), new GardenKey(), new PathKey(), new SprigStateAction(), new DeathCount(), new Pngtuber(),
 	new TimerKey(), new TimerReset(), new TimerAdd(), new ReplayKey(), new FreezeKey(),
-	new RunAction(), new TeleprompterKey(), new CountdownKey(), new AppKey()];
+	new RunAction(), new TeleprompterKey(), new CountdownKey(), new AppKey(), new LightKey()];
 for (const action of actions) streamDeck.actions.registerAction(action);
 
 sprigcast.on("changed", () => all.forEach((a) => a.repaintAll().catch(() => {})));

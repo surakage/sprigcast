@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
 import '../golive/extra_emotes.dart' show withExtras;
+import '../guest/away.dart';
 import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
@@ -177,6 +178,26 @@ class MediaFile {
   bool get playing => state == 'playing';
 }
 
+/// A Wi-Fi light from the PC's Tools > Lights (lights.list, SprigCast 0.7): on or off, and its color ("" = white).
+/// [colors]: it shows colors (an Elgato Key Light is white only).
+class LightInfo {
+  LightInfo(this.id, this.name, {this.on = false, this.color = '', this.colors = false});
+  final String id, name;
+  bool on;
+  String color;
+  final bool colors;
+
+  static LightInfo? from(Object? j) => j is Map && j['id'] != null
+      ? LightInfo(
+          '${j['id']}',
+          '${j['name'] ?? j['id']}',
+          on: j['on'] == true,
+          color: '${j['color'] ?? ''}',
+          colors: j['colors'] == true,
+        )
+      : null;
+}
+
 class Health {
   const Health({this.places = const [], this.droppedPercent = 0, this.reconnecting = false});
   final List<Map<String, dynamic>> places;
@@ -244,6 +265,7 @@ class CompanionModel extends ChangeNotifier {
     'phone.health',
     'phone.usb',
     'phone.tally',
+    'phone.away',
   ];
 
   Link link = Link.connecting;
@@ -256,6 +278,9 @@ class CompanionModel extends ChangeNotifier {
 
   /// Videos and sound files the Deck can play and pause (media.list; Root 2026-12-19).
   List<MediaFile> media = [];
+
+  /// The PC's lights (none until one is added in Tools > Lights there).
+  List<LightInfo> lights = [];
   final List<ChatLine> chat = [];
   Map<String, dynamic> reading = {};
 
@@ -293,6 +318,7 @@ class CompanionModel extends ChangeNotifier {
         _loadChat(),
         loadSounds(),
         loadMedia(),
+        loadLights(),
       ].map((f) => f.catchError((_) {})),
     );
     await _refreshPins().catchError((_) {});
@@ -393,6 +419,52 @@ class CompanionModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Camera From Anywhere per phone leaf, by leaf code (phone.cameras "away": {on, room, state}; Root's state words:
+  /// off, connecting, watching, in use, no internet, taken over, pair again). Only from PCs with phone.away.
+  final Map<String, ({bool on, String state})> away = {};
+  AwayKeeper awayKeeper = AwayKeeper();
+  final Map<String, String> leafNames = {};
+
+  bool get canAway => features.contains('phone.away');
+
+  /// Learns each leaf's switch from phone.cameras, and keeps this phone's secret in step: a switch that's on with no
+  /// secret here (a reinstall) asks for it again at home (the PC hands back the same one); a switch the PC turned
+  /// off forgets it.
+  Future<void> readAway(Map<String, dynamic> cameras) async {
+    if (!canAway) return;
+    for (final c in ((cameras['cameras'] as List?) ?? const []).whereType<Map>()) {
+      final code = '${c['code'] ?? ''}';
+      final a = c['away'];
+      if (code.isEmpty || a is! Map) continue;
+      final on = a['on'] == true;
+      leafNames[code] = '${c['name'] ?? ''}';
+      away[code] = (on: on, state: '${a['state'] ?? (on ? 'connecting' : 'off')}');
+      final have = await awayKeeper.secret(code) != null;
+      if (on && !have && link == Link.connected) {
+        await setAway(code, true).catchError((_) {});
+      } else if (!on && have) {
+        await awayKeeper.forget(code);
+        PhoneLog.add('away: SprigCast turned Camera From Anywhere off for a leaf');
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Turns Camera From Anywhere on or off for a leaf (home link only: the PC refuses it from anywhere else).
+  Future<void> setAway(String code, bool on) async {
+    final got = await client.ask('phone.away', {'code': code, 'on': on});
+    final isOn = got['on'] == true;
+    final secret = '${got['secret'] ?? ''}';
+    if (isOn && AwayRoom.fromSecret(secret) != null) {
+      await awayKeeper.save(code, secret, leaf: leafNames[code] ?? '');
+    } else if (!isOn) {
+      await awayKeeper.forget(code);
+    }
+    away[code] = (on: isOn, state: '${got['state'] ?? (isOn ? 'connecting' : 'off')}');
+    PhoneLog.add('away: Camera From Anywhere ${isOn ? 'on' : 'off'} for a leaf');
+    notifyListeners();
+  }
+
   /// The leaf's picture from the PC (null: not drawing, or an older PC). Never more often than every 10 s per leaf.
   Future<Uint8List?> thumb(String code, {int maxSide = 160}) async {
     if (code.isEmpty || !features.contains('phone.thumb')) return null;
@@ -419,6 +491,7 @@ class CompanionModel extends ChangeNotifier {
     final got = await client.ask('phone.cameras');
     _learnPcId('${got['pcId'] ?? ''}');
     _readTally(got);
+    await readAway(got);
     // a phone is on the USB cable (Root PR 1617): move this link over to it (Android; a quick try, Wi-Fi if not)
     if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
@@ -495,6 +568,38 @@ class CompanionModel extends ChangeNotifier {
 
   MediaFile? mediaFile(String id) => media.where((f) => f.id == id).firstOrNull;
 
+  /// lights.list (SprigCast 0.7, and only once a light is added there): none on an older PC or with no lights.
+  Future<void> loadLights() async {
+    try {
+      final r = await client.ask('lights.list');
+      lights = ((r['lights'] as List?) ?? const []).map(LightInfo.from).whereType<LightInfo>().toList();
+    } on ApiError {
+      lights = [];
+    }
+    notifyListeners();
+  }
+
+  /// A lights.* answer's states: those lights as they are now.
+  void setLights(Object? states) {
+    if (states is! List) return;
+    for (final s in states.map(LightInfo.from).whereType<LightInfo>()) {
+      final known = light(s.id);
+      if (known == null) {
+        lights = [...lights, s];
+      } else {
+        known
+          ..on = s.on
+          ..color = s.color;
+      }
+    }
+    notifyListeners();
+  }
+
+  LightInfo? light(String id) => lights.where((l) => l.id == id).firstOrNull;
+
+  /// A Light key's light is on: that one, or (All Lights, "*") any of them.
+  bool lightOn(String id) => id == '*' ? lights.any((l) => l.on) : (light(id)?.on ?? false);
+
   /// The PC's Chat Bot as the phone's Chat Bot card shows it (chatbot.list; null: this PC has no "chatbot.phone").
   ChatBot? chatBot;
 
@@ -508,7 +613,7 @@ class CompanionModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// How the phone lays out the Bot tab (order, hidden, colours, up to 5 shown on the Chat page); kept on the phone.
+  /// How the phone lays out the Bot tab (order, hidden, colors, up to 5 shown on the Chat page); kept on the phone.
   BotLayout botLayout = BotLayout();
 
   void saveBotLayout(BotLayout layout) {
@@ -724,6 +829,16 @@ class CompanionModel extends ChangeNotifier {
         }
         notifyListeners();
         return;
+      case 'phone.away':
+        // Camera From Anywhere changed for a leaf (Root PR 2163): its state, or the switch turned in SprigCast
+        final code = '${e.data['code'] ?? ''}';
+        if (code.isEmpty) return;
+        readAway({
+          'cameras': [
+            {'code': code, 'name': leafNames[code] ?? '', 'away': e.data},
+          ],
+        }).catchError((_) {});
+        return;
       case 'phone.usb':
         // a phone was just plugged in and linked by cable (Root PR 1617; the PC looks every 5 s): try moving over.
         // It may be another phone; then the quick try misses and Wi-Fi stays (at most once a minute).
@@ -909,7 +1024,7 @@ class ChatBot {
 }
 
 /// The phone's own layout of the Bot tab: key order (by command name; new commands go at the end), hidden keys,
-/// a colour per key, and up to [mostQuick] commands shown above the chat box.
+/// a color per key, and up to [mostQuick] commands shown above the chat box.
 class BotLayout {
   BotLayout({List<String>? order, Set<String>? hidden, List<String>? quick, Map<String, int>? colors})
     : order = order ?? [],
