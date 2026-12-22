@@ -912,6 +912,7 @@ def _scroller(inner: QWidget) -> QScrollArea:
 # Widgets made with a page that waits for its tab (ChatBotWindow.__getattr__ makes the page when one is asked for)
 _PAGE_OF = {**dict.fromkeys(("bot_on", "bot_rows", "account", "sign_in", "sign_out", "open_page", "code_card",
                              "code_words", "code_hint", "sign_note", "typo_help", "streak_on", "streak_text",
+                             "streak_ai", "first_ai", "thanks_ai",
                              "first_on", "first_text", "thanks_on", "thanks_text", "thanks_box"), "account"),
             **dict.fromkeys(("timed_on", "every", "min_lines", "shuffle", "skip_used", "pause_breaks", "timed_rows",
                              "no_timed"), "timed"),
@@ -1189,6 +1190,11 @@ class ChatBotWindow(CardDialog):
                                      "streams in a row, the bot says this")
         self.streak_on.toggled.connect(self._settings_changed)
         self.streak_on.toggled.connect(lambda on: self.streak_text.setVisible(on))
+        self.streak_ai = QLabel()
+        self.streak_ai.setWordWrap(True)
+        self.streak_ai.setStyleSheet(QUIET)
+        self.streak_ai.hide()
+        box.addWidget(self.streak_ai)
         self.streak_text = _line(_bot().STREAK_TEXT)
         self.streak_text.setMaxLength(_bot().REPLY_MAX)
         self.streak_text.setToolTip(tr("{user} is their name, {streak} how many streams in a row"))
@@ -1199,6 +1205,11 @@ class ChatBotWindow(CardDialog):
                                     "this once")
         self.first_on.toggled.connect(self._settings_changed)
         self.first_on.toggled.connect(lambda on: self.first_text.setVisible(on))
+        self.first_ai = QLabel()
+        self.first_ai.setWordWrap(True)
+        self.first_ai.setStyleSheet(QUIET)
+        self.first_ai.hide()
+        box.addWidget(self.first_ai)
         self.first_text = _line(_bot().FIRST_TEXT)
         self.first_text.setMaxLength(_bot().REPLY_MAX)
         self.first_text.setToolTip(tr("{user} is their name"))
@@ -1208,6 +1219,11 @@ class ChatBotWindow(CardDialog):
                                      "and cheers. Leave a line empty to skip that one.")
         self.thanks_on.toggled.connect(self._settings_changed)
         self.thanks_on.toggled.connect(lambda on: self.thanks_box.setVisible(on))
+        self.thanks_ai = QLabel()
+        self.thanks_ai.setWordWrap(True)
+        self.thanks_ai.setStyleSheet(QUIET)
+        self.thanks_ai.hide()
+        box.addWidget(self.thanks_ai)
         self.thanks_box = QWidget()
         self.thanks_box.setStyleSheet("background: transparent;")
         grid = QGridLayout(self.thanks_box)
@@ -2206,6 +2222,10 @@ class ChatBotWindow(CardDialog):
             mine = levels["platforms"][place]
             parts.on.setChecked(mine["enabled"])
             parts.announce.setChecked(mine["announce"])
+            taken = place in _bot().ai_took("levels")  # Tools > AI sends them there, once
+            parts.announce.setEnabled(not taken)
+            parts.announce.setToolTip(tr("The AI sends this here (Tools → AI), starting from your words.") if taken else
+                                      tr("The bot says so in this chat when someone levels up"))
             parts.text.setText(mine["text"])
             parts.title_text.setText(mine["title_text"])
             for edit in (parts.text, parts.title_text):
@@ -2541,6 +2561,21 @@ class ChatBotWindow(CardDialog):
         for edit in (self.streak_text, self.first_text, *self.thanks_text.values()):
             edit.setCursorPosition(0)  # (Lichen, Ubuntu build 21) a long line shows its start, not "elcome back"
         self.thanks_box.setVisible(self.thanks_on.isChecked())
+        self._show_taken()
+
+    def _show_taken(self) -> None:
+        """(user 2026-12-22 "main thing is to not have overlaps") what Tools > AI took over says so here, and its
+        switch waits. The words stay yours to change: the AI starts from them, and they go out when it can't answer."""
+        for kind, switch, note, words in (("back", self.streak_on, self.streak_ai, self.streak_text),
+                                          ("first", self.first_on, self.first_ai, self.first_text),
+                                          ("thanks", self.thanks_on, self.thanks_ai, self.thanks_box)):
+            places = _bot().ai_took(kind)
+            switch.setEnabled(not _bot().ai_took_all(kind))
+            note.setText(tr("The AI sends this on {places} (Tools → AI), starting from your words.",
+                            places=", ".join(_bot().PLACE_NAMES.get(p, "TikTok") for p in places)))
+            note.setVisible(bool(places))
+            if places:
+                words.show()
 
     def _fill_timed_settings(self) -> None:
         timed = self.data["timed"]

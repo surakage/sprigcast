@@ -12,7 +12,7 @@ opens: tool:ai
 It does five things:
 
 - **AI Replies:** answers people who talk to your bot, like "@sproutbot what game is this?".
-- **Works with your Chat Bot:** hellos, thank-yous, level-ups and shoutouts come out different each time, and answers know a viewer's level, title, points and streak. The different wording is off unless you turn it on.
+- **Works with your Chat Bot:** hellos, thank-yous, level-ups and shoutouts come out different each time, and answers know a viewer's level, title, points and streak. The AI only sends those if you turn it on, and then the Chat Bot stops sending its own.
 - **Join In:** now and then the bot answers a viewer or asks chat a question by itself, to keep the conversation going. Off unless you turn it on.
 - **Chat Summary:** sums up what chat said in the last 10, 30 or 60 minutes, just for you. An optional `!recap` lets viewers who just came in ask what's going on.
 - **Chat Memory:** learns short notes from your chat, such as running jokes, what your regulars like and facts about your stream, so replies feel like they know your community. Only the bot writes them; you can back them up or clear them.
@@ -21,34 +21,34 @@ It does five things:
 
 This is only for the free model on your own computer. With [your own AI account](#use-your-own-ai-account) or [SlothBloom AI](#slothbloom-ai-already-set-up) the model runs somewhere else, so any computer can use it.
 
-SprigCast checks when it opens. If this computer can't run a model next to your stream, the free model in **Tools → AI** is greyed out and says why. You need at least 8 GB of memory, and either:
+SprigCast checks when it opens. If this computer can't run a model next to your stream, the free model in **Tools → AI** is greyed out and says why. You can still use a model on another computer at home. You need at least 8 GB of memory, and either:
 
 - a graphics card (NVIDIA GeForce or RTX, AMD Radeon RX, Intel Arc) or a Mac with an Apple chip, or
 - a newer processor with 8 or more threads and 16 GB of memory. The model then runs on the processor, so keep to the smallest model.
 
 ## What it answers
 
-- Only lines that talk to the bot: its name with an @ anywhere in the line, or its name as the first word ("sproutbot, are you real?"). Your bot account's name always counts, and you can add other names.
+- Only lines that talk to the bot: its name with an @ anywhere in the line, or its name as the first word ("sproutbot, are you real?"). Your bot account's name always counts, and you can add other names. With no bot account and no names, it answers to `@bot`.
 - One reply at a time. Each viewer gets at most one AI reply per cooldown (30 seconds unless you change it). If the bot is still thinking, new questions are skipped instead of piling up.
 - Never for bots, accounts on your Ignore List or your own account. To try it in chat, ask from another account, or use **Test**.
 - Replies are one short line, with links removed. They never start with "!" or "/", so the bot can't run a command or a mod action by accident.
-- A reply that takes longer than the time limit (12 seconds unless you change it) is dropped quietly.
+- A reply that takes longer than the time limit (30 seconds unless you change it) is dropped quietly.
 - The first question after the model has been idle for a few minutes loads it into memory first, which can take up to 2 minutes on a slower computer. That load doesn't count against the time limit. With Ollama, SprigCast asks it to keep the model loaded for 30 minutes after that.
 
-Chat Bot commands, Says phrases and points games still answer first. The AI only answers a line nothing else did. It works even with the Chat Bot turned off.
+Chat Bot commands, Says phrases and points games still answer first. The AI only answers a line nothing else did, so nobody gets two answers. If someone's first line of the stream is to the bot, their hello and the answer come as one message. It works even with the Chat Bot turned off.
 
 ## With your Chat Bot
 
 Open **Tools → AI → Chat Bot**. Two switches make the AI and the Chat Bot work side by side.
 
-**In Its Own Words** makes these Chat Bot messages different each time. Pick which ones:
+**Take Over From the Chat Bot** makes the AI send these messages, different each time. Each message has one sender: the AI for the ones you pick, the Chat Bot for the rest, never both. Pick which ones:
 
 - **First-Time Hellos** and **Welcome Backs**. The AI sees what the viewer just wrote, so the hello can fit it. If that same line asks the bot something, the hello and the answer come as one message.
 - **Thank-Yous** for follows, subs, gifts, raids and cheers.
 - **Level-Ups** and new titles.
 - **Shoutouts**: `!so` and any other command that gives a shoutout.
 
-It only words messages that are turned on in the Chat Bot. Timed messages and your other commands always go out as you wrote them.
+For what the AI took over, the Chat Bot's own switch is greyed out and says so. You still change the words there: the AI starts from them, and they go out when it can't answer. Where you left a place out under **Places**, the Chat Bot keeps sending its own. Level-ups need **Levels** on in the Chat Bot, and shoutouts need a `!so` command. Timed messages and your other commands always come from the Chat Bot, as you wrote them.
 
 How it does it depends on your AI:
 
@@ -67,7 +67,7 @@ Turn on **Join In by Itself** and the bot now and then says something without be
 - **Asks Chat Questions:** it asks everyone something easy to answer about what chat is talking about.
 - **How Often** sets about how long it waits: 5, 10, 20 or 30 minutes. The exact moment is random, so it doesn't feel like a timer.
 
-It never answers every message. It waits until viewers said at least 3 new lines, so it doesn't talk to an empty chat, and it's told to stay quiet when a line is private, sad or an argument. It never picks bots, accounts on your Ignore List or your own account. With SlothBloom AI, each one counts as a reply, and it stops when a fifth of the month's replies are left, so viewers who ask still get answers.
+It never answers every message. It waits until viewers said at least 3 new lines, so it doesn't talk to an empty chat, and it's told to stay quiet when a line is private, sad or an argument. It never picks bots, accounts on your Ignore List or your own account. It also leaves alone lines the Chat Bot already answered or said hello to, and waits at least 45 seconds after anything else the bot said. With SlothBloom AI, each one counts as a reply, and it stops when a fifth of the month's replies are left, so viewers who ask still get answers.
 
 ## Chat Summary and !recap
 
@@ -92,12 +92,12 @@ The notes and your settings stay in SprigCast's own folder on this computer. Cha
 
 ## Set it up (about 10 minutes)
 
-1. **Install a free AI runner.** The easiest is **Ollama**: download it from ollama.com for Windows, Mac or Linux, install it, and leave it running (it sits in the tray or menu bar). LM Studio and llama.cpp's server work too.
-2. **Download a small model.** Open a terminal (Command Prompt on PC, Terminal on Mac or Linux) and type:
-   `ollama pull llama3.2:1b`
-   That's about 1.3 GB, one time. Smaller choices are `qwen2.5:0.5b` (about 0.4 GB, fastest, simplest answers) and `gemma3:1b` (about 0.8 GB).
-3. **Point SprigCast at it.** In **Tools → AI**, the address starts as `http://127.0.0.1:11434`, which is Ollama on this computer. For LM Studio use `http://127.0.0.1:1234`. For a runner on another computer at home, use that computer's address, such as `http://192.168.1.20:11434`. Then pick the model.
-4. **Press Test.** The bot asks the model to say hi and shows the answer and how long it took. If it says "No AI runner answered", the runner isn't open. If it says to pull the model, go back to step 2.
+Open **Tools → AI**. The steps are listed there and tick off by themselves as you do them.
+
+1. **Install a free AI runner.** The easiest is **Ollama**: press **Get Ollama**, install it, and leave it running (it sits in the tray or menu bar). LM Studio and llama.cpp's server work too.
+2. **Download a small model.** Press **Download**. Ollama fetches the model shown under **Model**, which starts as `llama3.2:1b` (about 1.3 GB, one time). To pick another one, type its name there first: `qwen2.5:0.5b` (about 0.4 GB, fastest, simplest answers) or `gemma3:1b` (about 0.8 GB). If you stop the download, it goes on from there next time. In other runners, download a model in the runner itself.
+3. **Check the address** only if you use something else. It starts as `http://127.0.0.1:11434`, which is Ollama on this computer. For LM Studio use `http://127.0.0.1:1234`. For a runner on another computer at home, use that computer's address, such as `http://192.168.1.20:11434`.
+4. **Press Test.** The bot asks the model to say hi and shows the answer and how long it took. If something is missing, it says what.
 5. **Give it a personality** in the Persona box if you like. `{bot}` is the bot's name and `{channel}` is yours. Keep it short, and ask for one sentence.
 6. Turn **AI Replies** on. Replies, summaries and memory all need it. The line under the switch shows the name to use in chat, or what's missing.
 
@@ -130,7 +130,7 @@ SlothBloom AI is Claude, ready to use on any computer, with no key and nothing t
 2. In **Tools → AI**, pick **SlothBloom AI** and press **Sign In With Discord**. Use the same Discord account.
 3. Press **Test**.
 
-Each month includes 5,000 replies, 200 summaries and 400 memory notes. A `!recap`, a Join In message or a Chat Bot message in the AI's own words counts as a reply. Those last two stop when a fifth of the month's replies are left, so viewers who ask still get answers. **Tools → AI** shows what's left, and it starts over on the 1st. When something runs out, the bot goes quiet for that part until then. SlothBloom AI can also pause for everyone if it reaches its own monthly spending limit; the window says so, and the other two choices keep working.
+Each month includes 5,000 replies, 200 summaries and 400 memory notes. A `!recap`, a Join In message or a message it took over from the Chat Bot counts as a reply. Those last two stop when a fifth of the month's replies are left, so viewers who ask still get answers. **Tools → AI** shows what's left, and it starts over on the 1st. When something runs out, the bot goes quiet for that part until then. SlothBloom AI can also pause for everyone if it reaches its own monthly spending limit; the window says so, and the other two choices keep working.
 
 What goes where: the lines the AI answers, recent chat for summaries, your Persona, matching memory notes and, with **Knows Your Viewers** on, that viewer's level, title, points and streak go to Anthropic through SlothBloom. SlothBloom keeps your Discord user id and counts of what you used, never chat words or viewers' names. SprigCast only sees which SprigCast Discord roles you have. Your sign-in is kept in your system's password store, and **Sign Out** removes it from this computer.
 
@@ -142,7 +142,7 @@ It can, so here is what to expect.
 - **On older computers without a strong graphics chip**, including Intel Macs, the model runs on the processor. Each answer can take 3 to 10 seconds of heavy processor use. If you stream with the processor's own encoder (x264), that can drop frames while it thinks. Use your graphics card's encoder (NVENC, AMF, Quick Sync or VideoToolbox), pick `qwen2.5:0.5b`, and keep the cooldown long.
 - **With your own AI account or SlothBloom AI**, the model runs somewhere else, so your computer does almost no work.
 - **Memory:** the model takes about its download size in memory while loaded. Ollama lets it go after a few idle minutes.
-- **A runner on another computer at home** works too: put that computer's address in step 3, and your streaming computer does no AI work at all. Tools → AI still needs this computer to pass the check above.
+- **A runner on another computer at home** works too: put that computer's address in step 3, and your streaming computer does no AI work at all. It works even if this computer doesn't pass the check above.
 
 SprigCast's own work is tiny: one short request per answer, on a helper thread, so the window never waits for it.
 

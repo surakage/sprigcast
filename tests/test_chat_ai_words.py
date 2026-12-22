@@ -211,6 +211,67 @@ def test_the_hello_still_goes_out_when_the_answer_fails_or_is_skipped(stage):
     assert sent == ["Welcome to the stream, Fern! 🌱", "Welcome to the stream, Mossy! 🌱"]
 
 
+def test_a_free_model_answers_after_your_hello(stage):
+    sent, asked, answers = stage
+    turn_on("local")
+    answers += ["It's a bug hunt tonight."]
+    _tick_with(line("@sproutbot what's going on", badges=("first",)))
+    assert sent == ["Welcome to the stream, Fern! 🌱 It's a bug hunt tonight."] and len(asked) == 1
+
+
+# One owner per message (user 2026-12-22 "main thing is to not have overlaps") ------------------------------------
+
+def test_hi_bot_gets_one_message_even_when_the_chat_bot_keeps_its_hellos(stage):
+    sent, _asked, answers = stage
+    turn_on("openai", voice={"enabled": False})
+    answers += ["Welcome in, happy you're here!"]
+    _tick_with(line("hi @sproutbot", badges=("first",)))
+    assert sent == ["@Fern Welcome in, happy you're here!"]
+
+
+@pytest.mark.parametrize("chat_bot_on", [True, False])
+@pytest.mark.parametrize("ai_on", [True, False])
+def test_every_message_has_one_sender(stage, chat_bot_on, ai_on):
+    sent, _asked, _answers = stage  # (the model says nothing: your words go out)
+    data = chat_bot.load()
+    for key in ("first", "thanks", "streak"):
+        data[key]["enabled"] = chat_bot_on
+    for place in data["levels"]["platforms"].values():
+        place["announce"] = chat_bot_on
+    chat_bot.save(data, {})
+    turn_on("openai", voice={"enabled": ai_on})
+    one = [1] if chat_bot_on or ai_on else [0]
+    counts = []
+    for moment in (lambda: _tick_with(line("good evening all", badges=("first",))),
+                   lambda: chat_bot._thanked(StreamEvent("follow", "twitch", "Mossy")),
+                   lambda: chat_bot.add_xp("twitch:9", chat_levels.total(3, data["levels"]), "Pebble")):
+        sent.clear()
+        moment()
+        counts.append(len(sent))
+    assert counts == one * 3
+    sent.clear()
+    chat_bot.heard(line("!so Rowan", "Moplet", "1", ("moderator",)), taken={})
+    assert len(sent) == 1
+
+
+def test_the_chat_bot_keeps_what_the_ai_did_not_take(stage):
+    turn_on("openai", places=["twitch"], voice={"enabled": True, "thanks": False})
+    assert chat_bot.ai_took("first") == ("twitch",) and not chat_bot.ai_took_all("first")  # Kick is still its own
+    assert chat_bot.ai_took("thanks") == ()
+    turn_on("openai", places=list(chat_bot.SAY_PLACES))
+    assert chat_bot.ai_took_all("first")
+
+
+def test_join_in_leaves_what_the_chat_bot_answered(stage, monkeypatch):
+    monkeypatch.setattr(chat_ai.random, "random", lambda: 0.0)
+    turn_on("openai", join={"enabled": True, "asks": False})
+    _tick_with(line("hey everyone good evening", badges=("first",)))  # got a hello
+    _tick_with(line("gg that was close !discord", "Mossy", "8"))  # got the command's answer
+    assert chat_ai.join_pick(time.monotonic(), set(), {"sproutbot"}) is None
+    _tick_with(line("that boss looks really hard", "Pebble", "9"))
+    assert chat_ai.join_pick(time.monotonic(), set(), {"sproutbot"})[2] == "Pebble"
+
+
 def test_what_the_ai_said_is_not_a_command_from_you(stage):
     sent, _asked, _answers = stage
     chat_ai.said("Try !discord for that")

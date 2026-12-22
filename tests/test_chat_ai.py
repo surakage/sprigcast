@@ -82,7 +82,7 @@ def test_asking_a_local_runner_and_its_models(runner):
     loads = [a for a in _Runner.asked if a["path"] == "/api/generate"]
     assert len(loads) == 1 and loads[0]["keep_alive"] == chat_ai.WARM_KEEP  # loaded once, first
     missing = chat_ai.test({**setting, "model": "missing"})
-    assert not missing["ok"] and "ollama pull missing" in missing["why"]
+    assert not missing["ok"] and "doesn't have the model missing" in missing["why"]
     closed = chat_ai.test({**setting, "url": "http://127.0.0.1:9"})
     assert not closed["ok"] and "No AI runner answered" in closed["why"]
 

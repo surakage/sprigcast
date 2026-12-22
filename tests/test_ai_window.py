@@ -21,6 +21,11 @@ def window(monkeypatch, tmp_path):
                                                                   "notes": ["Keep to a small model."]})
     chat_ai.SPEC.clear()
 
+    def closed(where, timeout=6.0):
+        raise chat_ai.AIError("No AI runner answered there. Is Ollama (or your runner) open?")
+
+    monkeypatch.setattr(chat_ai, "models", closed)
+
     def run(job, back):
         try:
             back(job(), None)
@@ -32,6 +37,7 @@ def window(monkeypatch, tmp_path):
     w = AIWindow(None, run=run)
     yield w
     w._keep_later.stop()
+    w._look_again.stop()
     w.deleteLater()
     chat_ai.SPEC.clear()
 
@@ -52,9 +58,9 @@ def test_a_computer_that_cant_run_a_model_greys_only_the_free_part(window):
     """(user 2026-12-20) My Own Account runs on the service, not this computer: it stays usable."""
     window._spec_known({"ok": False, "why": "AI replies need at least 8 GB of memory.", "notes": []}, None)
     assert "8 GB" in window.spec_note.text() and not window.spec_note.isHidden()
-    assert not window.local_box.isEnabled() and window.own_box.isEnabled() and window.pages.isEnabled()
+    assert not window.steps.isEnabled() and window.url.isEnabled() and window.own_box.isEnabled() and window.pages.isEnabled()
     # (Lichen, 0.7 build 1) the free part looks faded and Test waits, until My Own Account is picked
-    assert window.local_box.graphicsEffect() is not None and not window.test_button.isEnabled()
+    assert window.steps.graphicsEffect() is not None and not window.test_button.isEnabled()
     window.use.group.button(1).click()
     assert window.test_button.isEnabled()
     window.use.group.button(0).click()
@@ -141,7 +147,7 @@ def test_read_the_setup_guide_opens_over_the_ai_window(window):
 
     main = QMainWindow()
     main.show()
-    card = AIWindow(main, run=lambda job, back: back(job(), None))
+    card = AIWindow(main, run=lambda job, back: None)
     seen = {}
 
     def press():
@@ -171,7 +177,7 @@ def test_the_window_says_whether_chat_gets_answers(window, monkeypatch):
     assert window.state_words.text().startswith("Off")
     window.ai_on.setChecked(True)
     window._keep()
-    assert "Also Answers To" in window.state_words.text()
+    assert "@bot" in window.state_words.text()  # with no names at all, there's still one to ask with
     window.names.setText("sprout")
     window._keep()
     assert "@sprout" in window.state_words.text()
@@ -230,7 +236,8 @@ def test_the_chat_bot_page_keeps_its_switches(window):
     assert not window.voice_on.isChecked() and not window.voice["first"].isEnabled() and window.knows.isChecked()
     window.voice_on.setChecked(True)
     window.voice["levels"].setChecked(False)
-    assert window.voice["first"].isEnabled() and "nothing to word" in window.voice_off["first"].text()
+    assert window.voice["first"].isEnabled() and "Turn on Levels" in window.voice_off["levels"].text()
+    assert "Never both" in window.voice_how.text()
     assert window._keep()
     kept = chat_ai.load()["voice"]
     assert kept["enabled"] and kept["first"] and not kept["levels"]
@@ -243,3 +250,59 @@ def test_show_an_example_never_goes_to_chat(window, monkeypatch):
     monkeypatch.setattr(chat_ai, "own_words", lambda setting, system, words, who: "")
     window._example()
     assert "as written" in window.example_words.text()
+
+
+def test_the_setup_steps_tick_off_by_themselves(window, monkeypatch):
+    """(user 2026-12-22 "no point of having someone set it up and then nothing happens") the window looks for Ollama
+    itself, picks a model that's there, and downloads one when there's none."""
+    first, second, _third = window.step_words
+    assert first.text().startswith("1.") and not window.download.isEnabled() and not window.get_ollama.isHidden()
+    has: list[str] = []
+    monkeypatch.setattr(chat_ai, "models", lambda where, timeout=6.0: list(has))
+    window._look_for_runner()
+    assert first.text().startswith("✓") and second.text().startswith("2.") and window.download.isEnabled()
+    asked = []
+
+    def pull(setting, heard, stop):
+        asked.append(setting["model"])
+        heard(0.5)
+        has.append("llama3.2:1b")
+
+    monkeypatch.setattr(chat_ai, "pull", pull)
+    window._download()
+    assert asked == ["llama3.2:1b"] and second.text().startswith("✓") and window.download.isHidden()
+    assert window.pulling.isHidden() and "Press Test" in window.note.text()
+    monkeypatch.setattr(chat_ai, "test", lambda *a: {"ok": True, "reply": "Hi!", "why": "", "ms": 5})
+    window._test()
+    assert "Turn on AI Replies" in window.note.text()
+
+
+def test_a_download_that_fails_says_why(window, monkeypatch):
+    def pull(setting, heard, stop):
+        raise chat_ai.AIError("There isn't enough free disk space for this model.")
+
+    monkeypatch.setattr(chat_ai, "pull", pull)
+    window._download()
+    assert "disk space" in window.note.text() and window._stop_pull is None and window.pulling.isHidden()
+
+
+@pytest.mark.parametrize("picked, there, now", [("llama3.2:1b", ["llama3.2:latest"], "llama3.2:latest"),
+                                                ("llama3.2:1b", ["qwen3:4b", "llama3.2:3b"], "llama3.2:3b"),
+                                                ("llama3.2:1b", ["gemma3:1b"], "gemma3:1b"),
+                                                ("mistral", ["gemma3:1b", "mistral:latest"], "mistral:latest")])
+def test_a_model_that_is_not_there_is_never_left_picked(window, monkeypatch, picked, there, now):
+    window.model.setCurrentText(picked)
+    monkeypatch.setattr(chat_ai, "models", lambda where, timeout=6.0: there)
+    window._look_for_runner()
+    assert window.model.currentText() == now and window._keep() and chat_ai.load()["model"] == now
+
+
+def test_an_address_is_kept_the_way_it_is_called(window):
+    window.url.setText("192.168.1.20:11434/v1")
+    window._address_changed()
+    assert window.url.text() == "http://192.168.1.20:11434"
+    window._spec_known({"ok": False, "why": "Too old.", "notes": []}, None)
+    assert window.test_button.isEnabled()  # another computer runs it
+    window.url.setText("https://example.com")
+    window._address_changed()
+    assert "home network" in window.note.text() and window.url.text() == "https://example.com"

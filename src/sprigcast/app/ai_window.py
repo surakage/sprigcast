@@ -1,9 +1,11 @@
 """Tools → AI (0.7 groundwork, user 2026-12-19 "AI is 0.7, lay the groundwork now"): its own section, not inside the
 Chat Bot, on Fir's sprigcast/chat_ai.py.
 
-Four tabs:
+Five tabs:
 - AI Replies: the free runner on this computer (address, model, Test) beside how the bot answers (persona, names,
-  who, places, waits). The setup steps from docs/help/ai.md sit on top until a Test worked.
+  who, places, waits). The setup steps sit on top until a Test worked; they tick off by themselves, and Download has
+  Ollama fetch the model, so nobody needs a terminal.
+- Chat Bot: which of the Chat Bot's messages the AI sends instead (one sender each, never both).
 - Join In (user 2026-12-22): the bot now and then answers a viewer or asks chat a question by itself.
 - Chat Summary: sum up the last 10, 30 or 60 minutes of chat, just for you, and the !recap switch for viewers.
 - Memory: one locked file only the AI reads and writes (user 2026-12-19): how much it holds, Back Up… and Clear
@@ -59,13 +61,15 @@ log = logging.getLogger(__name__)
 
 PAGES = (("replies", "AI Replies"), ("bot", "Chat Bot"), ("join", "Join In"), ("summary", "Chat Summary"), ("memory", "Memory"))
 SUMMARY_MINUTES = ((10, "10 min"), (30, "30 min"), (60, "60 min"))
-SETUP_STEPS = (
-    "Install Ollama (free) from ollama.com and leave it open.",
-    "Download a small model: in a terminal type  ollama pull llama3.2:1b",
-    "Pick the model here and press Test.",
+SETUP_STEPS = (  # what to do, and the same once it's done
+    ("Install Ollama (free) and leave it open.", "Ollama is open."),
+    ("Download a small model (about 1.3 GB, one time).", "The model is here."),
+    ("Press Test, then turn on AI Replies.", "Press Test, then turn on AI Replies."),
 )
+OLLAMA_PAGE = "https://ollama.com/download"
+LOOK_EVERY_MS = 4000  # while the steps are showing: is Ollama open yet, and has it a model
 WIDTH = 940
-# In Its Own Words: (chat_ai.VOICE kind, words, tip, an example of the message, who's in it)
+# Take Over From the Chat Bot: (chat_ai.VOICE kind, words, tip, an example of the message, who's in it)
 VOICE_ROWS = (
     ("first", "First-Time Hellos", "Someone's very first line in your chat", "Welcome to the stream, Fern! 🌱", ("Fern",)),
     ("back", "Welcome Backs", "A regular's first line of a stream", "Welcome back Fern, 5 streams in a row! 🔥", ("Fern",)),
@@ -147,12 +151,24 @@ class AIWindow(CardDialog):
         self._keep_later.setSingleShot(True)
         self._keep_later.setInterval(500)
         self._keep_later.timeout.connect(self._keep)
+        self.runner: list[str] | None = None  # the models the free runner has; None: nobody answered there
+        self._looking = self._tested = False
+        self._stop_pull: Any = None
+        self._share: float | None = None  # how much of the model is downloaded (written by the helper thread)
+        self._look_again = QTimer(self)
+        self._look_again.setInterval(LOOK_EVERY_MS)
+        self._look_again.timeout.connect(self._look_for_runner)
+        self._pull_shown = QTimer(self)
+        self._pull_shown.setInterval(500)
+        self._pull_shown.timeout.connect(self._show_pull)
 
         self.fill()
         self._show_state()
         self._show_use()
         self.show_page(next((i for i, (key, _w) in enumerate(PAGES) if key == page), 0))
         self.run(lambda: _ai().can_run(), self._spec_known)
+        self._look_for_runner()
+        self._look_again.start()
 
     # Pages --------------------------------------------------------------------------------------------------
 
@@ -183,8 +199,26 @@ class AIWindow(CardDialog):
         steps = QVBoxLayout(self.steps)
         steps.setContentsMargins(0, 0, 0, 0)
         steps.setSpacing(4)
-        for n, words in enumerate(SETUP_STEPS, 1):
-            steps.addWidget(_words_label(f"{n}.  " + tr(words)))
+        self.step_words = [_words_label() for _step in SETUP_STEPS]
+        self.get_ollama = _pill("Get Ollama", theme.INFO_COLORS, "Opens ollama.com", small=True)
+        self.get_ollama.clicked.connect(self._open_ollama)
+        self.download = _pill("Download", theme.APPLY_COLORS, "Ollama downloads the model picked below", small=True)
+        self.download.clicked.connect(self._download)
+        for label, button in zip(self.step_words, (self.get_ollama, self.download, None)):
+            line = QHBoxLayout()
+            line.setSpacing(10)
+            line.addWidget(label, 1)
+            if button is not None:
+                line.addWidget(button)
+            steps.addLayout(line)
+        self.pulling = QProgressBar()
+        self.pulling.setTextVisible(False)
+        self.pulling.setFixedHeight(8)
+        self.pulling.setAccessibleName(tt("Download"))
+        self.pulling.setStyleSheet(f"QProgressBar {{ background: {theme.FIELD}; border: none; border-radius: 4px; }}"
+                                   f"QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 4px; }}")
+        self.pulling.hide()
+        steps.addWidget(self.pulling)
         guide = _pill("Read the Setup Guide", theme.INFO_COLORS, "How to set up free AI, and what it costs your "
                       "stream", small=True)
         guide.clicked.connect(self._open_guide)
@@ -193,7 +227,7 @@ class AIWindow(CardDialog):
         self.url = _line(_ai().DEFAULT_URL)
         self.url.setToolTip(tr("Ollama on this computer is http://127.0.0.1:11434, LM Studio http://127.0.0.1:1234. "
                                "Another computer at home works too."))
-        self.url.editingFinished.connect(self._changed)
+        self.url.editingFinished.connect(self._address_changed)
         box.addLayout(_column("Address", self.url, fill=True))
         self.model = combo(12)
         self.model.setEditable(True)
@@ -206,6 +240,7 @@ class AIWindow(CardDialog):
         self.spec_notes = _words_label(css=QUIET)
         self.spec_notes.hide()
         box.addWidget(self.spec_notes)
+        box.addStretch(1)  # with the steps gone, the rest stays together at the top
         box = outer
         test_row = QHBoxLayout()
         test_row.setSpacing(10)
@@ -253,7 +288,7 @@ class AIWindow(CardDialog):
         self.cooldown.setToolTip(tr("Seconds before the same viewer gets another AI reply"))
         self.cooldown.valueChanged.connect(self._changed)
         waits.addLayout(_column("Each Viewer Waits", self.cooldown, unit="sec"))
-        self.timeout = _number(12, *_ai().TIMEOUT_S)
+        self.timeout = _number(30, *_ai().TIMEOUT_S)
         self.timeout.setToolTip(tr("A reply slower than this is dropped quietly"))
         self.timeout.valueChanged.connect(self._changed)
         waits.addLayout(_column("Time Limit", self.timeout, unit="sec"))
@@ -441,6 +476,8 @@ class AIWindow(CardDialog):
         self.local_box.setVisible(not own and not member)
         if hasattr(self, "test_button"):
             self._show_blocked()
+            self._look_for_runner()
+            self._show_steps()
         name = _ai().PROVIDERS[self._provider()]["name"]
         if own:
             self.where_note.setText("🔑  " + tr("Uses your {service} account.", service=name))
@@ -535,7 +572,8 @@ class AIWindow(CardDialog):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
         frame, box = section(tt("Works With Your Chat Bot"), 12)
-        self.voice_on = _switch_row(box, "In Its Own Words", "The AI makes each of these Chat Bot messages different")
+        self.voice_on = _switch_row(box, "Take Over From the Chat Bot", "The AI sends the messages you pick, and the "
+                                    "Chat Bot stops sending its own")
         self.voice_how = _words_label()
         box.addWidget(self.voice_how)
         self.knows = _switch_row(box, "Knows Your Viewers", "Uses levels, titles, points, streaks, your game, title and "
@@ -568,16 +606,18 @@ class AIWindow(CardDialog):
         from sprigcast import chat_bot
 
         on, bot = self.voice_on.isChecked(), chat_bot.load()
-        ready = {"first": bot["first"]["enabled"], "back": bot["streak"]["enabled"], "thanks": bot["thanks"]["enabled"],
-                 "levels": bot["levels"]["enabled"],
-                 "shoutouts": any(c["enabled"] and chat_bot._shout_target(c, ["x"]) for c in bot["commands"])}
+        missing = {"levels": "" if bot["enabled"] and bot["levels"]["enabled"] else tr("Turn on Levels in the Chat Bot first."),
+                   "shoutouts": "" if bot["enabled"] and any(c["enabled"] and chat_bot._shout_target(c, ["x"])
+                                                             for c in bot["commands"])
+                   else tr("Add a !so command in the Chat Bot first.")}
         for kind, _words, tip, _example, _who in VOICE_ROWS:
             self.voice[kind].setEnabled(on)
-            there = bot["enabled"] and ready[kind]
-            self.voice_off[kind].setText(tr(tip) if there else tr("Not on in the Chat Bot yet, so there's nothing to word."))
-        words = tr("Your own message still goes out, then the free model adds a line of its own, different each time.") \
-            if self.use.value() == "local" else tr("The AI says your message a new way each time. Names and numbers "
-                                                   "stay the same, and if it gets one wrong, yours goes out as written.")
+            self.voice_off[kind].setText(missing.get(kind) or tr(tip))
+        words = tr("Each message has one sender: the AI for the ones you pick, the Chat Bot for the rest. Never both.") + " "
+        words += tr("The free model sends your message from the Chat Bot with a line of its own after it, different "
+                    "each time.") if self.use.value() == "local" else tr(
+                        "The AI says your message from the Chat Bot a new way each time. If it gets a name or number "
+                        "wrong, yours goes out as written.")
         if self._member():
             words += " " + tr("Each one counts as a reply.")
         self.voice_how.setText(words)
@@ -802,7 +842,7 @@ class AIWindow(CardDialog):
         try:
             d = self.data
             self.url.setText(d["url"])
-            if self.model.findText(d["model"]) < 0:
+            if self.model.findText(d["model"]) < 0 and d["model"]:
                 self.model.addItem(d["model"])
             self.model.setCurrentText(d["model"])
             hosted = _ai().hosted(d)
@@ -886,7 +926,8 @@ class AIWindow(CardDialog):
             finally:
                 self._filling = False
             return False
-        self._say(tr("Saved."))
+        if not self._pull_shown.isActive():
+            self._say(tr("Saved."))
         self._show_state()
         return True
 
@@ -915,6 +956,10 @@ class AIWindow(CardDialog):
     def done(self, result: int) -> None:  # Done / × / Esc keep anything still waiting
         if self._keep_later.isActive():
             self._keep()
+        self._look_again.stop()
+        self._pull_shown.stop()
+        if self._stop_pull is not None:
+            self._stop_pull.set()  # Ollama keeps what it has, and goes on from there next time
         super().done(result)
 
     # Can this computer run it ---------------------------------------------------------------------------------
@@ -927,14 +972,14 @@ class AIWindow(CardDialog):
         self.spec = spec
         if spec.get("ok") is False:
             self.spec_note.setText("⚠  " + str(spec.get("why") or tr("This computer can't run a model next to "
-                                                                       "your stream.")))
+                                                                       "your stream."))
+                                   + " " + tr("A model on another computer at home works: put its address below."))
             self.spec_note.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
             self.spec_note.show()
-            self.local_box.setEnabled(False)  # My Own Account still works here
-            self._show_blocked()
+            self._show_blocked()  # My Own Account, and a runner on another computer at home, still work here
             return
-        self.local_box.setEnabled(True)
         self._show_blocked()
+        self._look_for_runner()
         self.spec_note.hide()
         notes = [str(n) for n in spec.get("notes") or [] if str(n).strip()]
         self.spec_notes.setText("\n".join(notes))
@@ -942,7 +987,8 @@ class AIWindow(CardDialog):
 
     def _blocked(self) -> bool:
         """The free part is picked on a computer that can't run a model: nothing there can be tried."""
-        return self.use.value() == "local" and bool(self.spec) and self.spec.get("ok") is False
+        return (self.use.value() == "local" and bool(self.spec) and self.spec.get("ok") is False
+                and not _ai().elsewhere(_ai().runner_address(self.url.text().strip() or _ai().DEFAULT_URL)))
 
     def _can_test(self) -> bool:
         return bool((self.member_state or {}).get("member")) if self._member() else not self._blocked()
@@ -952,14 +998,15 @@ class AIWindow(CardDialog):
         faded as a whole, and Test waits for My Own Account."""
         from PySide6.QtWidgets import QGraphicsOpacityEffect
 
-        if not self.local_box.isEnabled():
-            if not isinstance(self.local_box.graphicsEffect(), QGraphicsOpacityEffect):
-                fade = QGraphicsOpacityEffect(self.local_box)
-                fade.setOpacity(0.45)
-                self.local_box.setGraphicsEffect(fade)
-        elif self.local_box.graphicsEffect() is not None:
-            self.local_box.setGraphicsEffect(None)
         blocked = self._blocked()
+        for part in (self.steps, self.model, self.find_models):  # (the address stays: another computer can run it)
+            part.setEnabled(not blocked)
+            if blocked and not isinstance(part.graphicsEffect(), QGraphicsOpacityEffect):
+                fade = QGraphicsOpacityEffect(part)
+                fade.setOpacity(0.45)
+                part.setGraphicsEffect(fade)
+            elif not blocked and part.graphicsEffect() is not None:
+                part.setGraphicsEffect(None)
         self.test_button.setEnabled(self._can_test())
         self.test_button.setToolTip(tr("This computer can't run a free model. Pick My Own Account to test one.")
                                     if blocked else tr("The bot asks the model to say hi. Nothing goes to chat."))
@@ -972,6 +1019,109 @@ class AIWindow(CardDialog):
         window = self.parent()
         if window is not None:
             open_help(window, "ai", slug="ai")
+
+    def _open_ollama(self) -> None:
+        from sprigcast.app.signin_dialog import open_in_browser
+
+        open_in_browser(OLLAMA_PAGE)
+
+    def _address_changed(self) -> None:
+        typed = self.url.text().strip() or _ai().DEFAULT_URL
+        address = _ai().runner_address(typed)
+        if not _ai().local(address):
+            self._say(tr("Use an address on this computer or your home network."), theme.WARN)
+            return  # (kept as typed, so it can be fixed; nothing is saved)
+        self.url.setText(address)
+        self._changed()
+        self._show_blocked()
+        self._look_for_runner()
+
+    def _look_for_runner(self) -> None:
+        """Whether Ollama is open and what it has, by itself, so the steps tick off as you do them and the model picked
+        is always one that's there. Only while the free AI is shown and the steps aren't done."""
+        if self._looking or self._stop_pull is not None or self.use.value() != "local" or self._blocked() \
+                or (self._tested and self.runner):
+            return
+        self._looking, where = True, self.url.text().strip() or _ai().DEFAULT_URL
+
+        def back(found, error) -> None:
+            self._looking = False
+            if where != (self.url.text().strip() or _ai().DEFAULT_URL):
+                self._look_for_runner()  # another address since
+                return
+            had, self.runner = self.runner, list(found) if error is None and found is not None else None
+            if self.runner and self.runner != had:
+                self._offer_models(self.model, self.runner)
+            self._show_steps()
+
+        self.run(lambda: _ai().models(where, 3.0), back)
+
+    def _offer_models(self, box, found: list[str]) -> None:
+        """The models there, keeping the one picked. "llama3.2" is Ollama's llama3.2:latest; one that isn't there
+        would only ever fail, so another that is gets picked."""
+        picked = box.currentText().strip()
+        same = next((name for name in found if name in (picked, f"{picked}:latest")), "")
+        same = same or next((name for name in found if picked and name.partition(":")[0] == picked.partition(":")[0]), "")
+        self._filling = True
+        try:
+            box.clear()
+            box.addItems(found)
+            box.setCurrentText(same or found[0])
+        finally:
+            self._filling = False
+        if box.currentText() != picked:
+            self._changed()
+
+    def _show_steps(self) -> None:
+        done = (self.runner is not None, bool(self.runner), False)
+        for n, (label, (todo, there)) in enumerate(zip(self.step_words, SETUP_STEPS)):
+            label.setText(("✓  " if done[n] else f"{n + 1}.  ") + tr(there if done[n] else todo))
+        busy = self._stop_pull is not None
+        self.get_ollama.setVisible(not done[0])
+        self.download.setVisible(busy or not done[1])
+        self.download.setEnabled(busy or done[0])
+        self.download.setText(tt("Cancel") if busy else tt("Download"))
+        self.pulling.setVisible(busy)
+
+    def _download(self) -> None:
+        """Ollama downloads the picked model, so nobody has to open a terminal."""
+        import threading
+
+        if self._stop_pull is not None:
+            self._stop_pull.set()
+            return
+        stop = self._stop_pull = threading.Event()
+        model = self.model.currentText().strip() or _ai().DEFAULT_MODEL
+        setting = {"url": self.url.text().strip() or _ai().DEFAULT_URL, "model": model}
+        self._share = None
+        self._show_pull()
+        self._pull_shown.start()
+        self._show_steps()
+
+        def heard(share: float | None) -> None:
+            self._share = share
+
+        def back(_found, error) -> None:
+            self._stop_pull = None
+            self._pull_shown.stop()
+            if error is None:
+                self._say(tr("Downloaded. Press Test."))
+            else:
+                self._say(tr(str(error)) if str(error) else tr("Stopped. Download goes on from there next time."),
+                          theme.WARN if str(error) else None)
+            self._show_steps()
+            self._look_for_runner()
+
+        self.run(lambda: _ai().pull(setting, heard, stop), back)
+
+    def _show_pull(self) -> None:
+        share = self._share
+        self.pulling.setRange(0, 0 if share is None else 100)
+        if share is None:
+            self._say(tr("Downloading…"))
+        else:
+            self.pulling.setValue(round(share * 100))
+            self._say(tr("Downloading… {percent}%", percent=round(share * 100)))
 
     def _find_models(self) -> None:
         own = self._own()
@@ -988,17 +1138,12 @@ class AIWindow(CardDialog):
                 return
             if not found:
                 self._say(tr("Your key can't use any models yet.") if own
-                          else tr("The runner has no models yet. Download one first (step 2)."), theme.WARN)
+                          else tr("The runner has no models yet. Download one first."), theme.WARN)
                 return
-            picked = box.currentText()
-            self._filling = True
-            try:
-                box.clear()
-                box.addItems(found)
-                box.setCurrentText(picked if picked in found else found[0])
-            finally:
-                self._filling = False
-            self._changed()
+            if not own:
+                self.runner = list(found)
+                self._show_steps()
+            self._offer_models(box, found)
             self._say(tr("Found {count} models.", count=len(found)))
 
         self.run(lambda: _ai().models(where), back)
@@ -1018,6 +1163,9 @@ class AIWindow(CardDialog):
                 self.test_words.setText(tr("“{reply}”  ({seconds} s)", reply=found["reply"],
                                            seconds=f"{found.get('ms', 0) / 1000:.1f}"))
                 self.steps.hide()  # it works: the steps are done
+                self._tested = True
+                if not self.ai_on.isChecked():
+                    self._say(tr("It works. Turn on AI Replies and your chat can use it."))
                 if self._member():
                     self._count_down()
             else:

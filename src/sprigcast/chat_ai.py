@@ -29,15 +29,18 @@ Join In (user 2026-12-22 "it randomly respond to viewers messages with actual an
 engaged... but not every message so it does not go over cap"): off until turned on, the bot now and then answers a
 viewer's line nobody aimed at it, or asks chat a question, at a random moment around every join.minutes.
 
-In Its Own Words (user 2026-12-22 "integration with shoutouts, welcome messages alerts responses so that it is unique
+Takes Over From the Chat Bot (user 2026-12-22 "integration with shoutouts, welcome messages alerts responses so that it is unique
 for each ... seamlessly with the chatbot"): off until turned on, the Chat Bot's hellos, thank-yous, level-ups and
 shoutouts are worded by the model, a new way each time (own_words). The message you wrote is what it must say: when
-the model is slow, busy or gets a name or number wrong, yours goes out as written.
+the model is slow, busy or gets a name or number wrong, yours goes out as written. One owner per message (user
+2026-12-22 "main thing is to not have overlaps"): a kind picked here is the AI's, whatever the Chat Bot's own switch
+says, and the Chat Bot sends its own only where the AI doesn't.
 """
 
 from __future__ import annotations
 
 import collections
+import http.client
 import ipaddress
 import json
 import logging
@@ -57,7 +60,7 @@ DEFAULT_URL = "http://127.0.0.1:11434"  # Ollama's own address
 DEFAULT_MODEL = "llama3.2:1b"
 PERSONA = ("You are {bot}, the friendly chat bot on {channel}'s live stream. Answer in one short, kind sentence. "
            "If you don't know, say so. Never give links, never pretend to be the streamer.")
-TIMEOUT_S = (3, 30)  # the shortest and longest wait you can set
+TIMEOUT_S = (3, 60)  # the shortest and longest wait you can set
 MAX_WORDS = (5, 60)
 LOAD_S = 120.0  # a model that isn't loaded yet: the first call may take this long (reading it into memory)
 WARM_FOR_S = 240.0  # after an answer, the runner still has the model loaded for about this long (Ollama: 5 min)
@@ -98,14 +101,14 @@ PLACES = ("twitch", "youtube", "kick", "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 RECAP_COOLDOWN_S = 300
 JOIN_MINUTES = (5, 10, 20, 30)  # Join In: about how often the bot says something by itself
-VOICE = ("first", "back", "thanks", "levels", "shoutouts")  # In Its Own Words: the Chat Bot messages it can word
+VOICE = ("first", "back", "thanks", "levels", "shoutouts")  # Take Over From the Chat Bot: the Chat Bot messages it can word
 AUTO_MINUTES = (10, 30, 60)  # Chat Summary by itself: how often, and how far back it reads
 
 
 def defaults() -> dict[str, Any]:
     return {"enabled": False, "provider": LOCAL, "url": DEFAULT_URL, "model": DEFAULT_MODEL,
             "accounts": {p: {"model": info["model"]} for p, info in PROVIDERS.items()}, "persona": PERSONA, "names": [],
-            "who": "everyone", "places": ["twitch", "youtube", "kick"], "cooldown_s": COOLDOWN_S, "timeout_s": 12,
+            "who": "everyone", "places": ["twitch", "youtube", "kick"], "cooldown_s": COOLDOWN_S, "timeout_s": 30,
             "max_words": 30, "learn": True,
             "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S},
             "auto": {"enabled": True, "minutes": 30, "post": False},
@@ -124,7 +127,7 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     raw = raw if isinstance(raw, dict) else {}
     out = defaults()
     out["enabled"] = bool(raw.get("enabled", False))
-    url = str(raw.get("url") or DEFAULT_URL).strip().rstrip("/")[:200]
+    url = runner_address(str(raw.get("url") or DEFAULT_URL))
     out["url"] = url if local(url) else DEFAULT_URL
     out["model"] = str(raw.get("model") or DEFAULT_MODEL).strip()[:80] or DEFAULT_MODEL
     out["provider"] = raw.get("provider") if raw.get("provider") in (*PROVIDERS, SLOTHBLOOM) else LOCAL
@@ -139,7 +142,7 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     picked = [p for p in raw.get("places") or out["places"] if p in places]
     out["places"] = picked or list(out["places"])
     out["cooldown_s"] = _int(raw.get("cooldown_s"), COOLDOWN_S, 5, 3600)
-    out["timeout_s"] = _int(raw.get("timeout_s"), 12, *TIMEOUT_S)
+    out["timeout_s"] = _int(raw.get("timeout_s"), 30, *TIMEOUT_S)
     out["max_words"] = _int(raw.get("max_words"), 30, *MAX_WORDS)
     out["learn"] = bool(raw.get("learn", True))
     recap = raw.get("recap") if isinstance(raw.get("recap"), dict) else {}
@@ -199,6 +202,7 @@ def save(setting: dict) -> dict[str, Any]:
         from sprigcast import chat_bot
 
         chat_bot._chat_wanted_changed()  # chat is read for the AI too
+        chat_bot.thanks_wanted()  # and stream events, when it says the thank-yous
     except Exception:
         log.debug("chat ai: chat want refresh failed", exc_info=True)
     return load()
@@ -344,7 +348,36 @@ def allowed(setting: dict | None = None) -> bool:
     said this computer can't (unknown counts as yes until it's looked at)."""
     if setting is None:
         setting = load()
-    return hosted(setting) or member(setting) or SPEC.get("ok") is not False
+    return hosted(setting) or member(setting) or SPEC.get("ok") is not False or elsewhere(setting["url"])
+
+
+def runner_address(typed: str) -> str:
+    """A runner's address as it's called, from how people type or paste it: "192.168.1.20:11434", with /v1 or
+    /api/chat behind it, or 0.0.0.0 (what Ollama's own setting says; Windows can't call that). localhost becomes
+    127.0.0.1: Windows tries IPv6 first there and waits about 2 seconds, on every question."""
+    url = typed.strip()[:200]
+    if url and "://" not in url:
+        url = "http://" + url
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, port = (parts.hostname or "").lower(), parts.port
+    except ValueError:
+        return url
+    if host in ("localhost", "0.0.0.0"):
+        host = "127.0.0.1"
+    path = re.sub(r"/(?:v1|api)(?:/.*)?$", "", parts.path.rstrip("/"))
+    return f"{parts.scheme}://{f'[{host}]' if ':' in host else host}{f':{port}' if port else ''}{path}"
+
+
+def elsewhere(url: str) -> bool:
+    """The runner is on another computer at home, so this one doesn't need to be able to run a model."""
+    if not local(url):
+        return False
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host != "localhost"
 
 
 def local(url: str) -> bool:
@@ -356,8 +389,8 @@ def local(url: str) -> bool:
     host = (parts.hostname or "").lower()
     if parts.scheme not in ("http", "https") or not host:
         return False
-    if host == "localhost" or host.endswith((".local", ".lan")):
-        return True
+    if host == "localhost" or host.endswith((".local", ".lan")) or re.fullmatch(r"(?!0x)[a-z0-9_-]*[a-z_-][a-z0-9_-]*", host):
+        return True  # (a name without a dot, "gaming-pc", is a computer on your network)
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
@@ -418,8 +451,14 @@ def _headers(provider: str) -> dict[str, str]:
 
 def _open(request, timeout: float, provider: str = LOCAL) -> dict:
     opener = _OUT if provider in PROVIDERS else _DIRECT
-    with opener.open(request, timeout=timeout) as reply:  # local() or _on_their_host() checked by the caller
-        return json.loads(reply.read().decode("utf-8", "replace") or "{}")
+    try:
+        with opener.open(request, timeout=timeout) as reply:  # local() or _on_their_host() checked by the caller
+            found = json.loads(reply.read().decode("utf-8", "replace") or "{}")
+    except http.client.HTTPException as exc:  # closed in the middle of its answer
+        raise ConnectionError(type(exc).__name__) from exc
+    if not isinstance(found, dict):
+        raise ValueError("not an answer")  # noqa: TRY004 (read like any other answer that isn't one)
+    return found
 
 
 def _post(url: str, body: dict, timeout: float, provider: str = LOCAL) -> dict:
@@ -443,12 +482,26 @@ def _checked(setting: dict, path: str) -> tuple[str, str]:
     return url, provider
 
 
+def _their_words(exc: urllib.error.HTTPError) -> str:
+    """The free runner's own reason, short ("" for none)."""
+    try:
+        found = json.loads(exc.read(4000).decode("utf-8", "replace"))
+        why = found.get("error") if isinstance(found, dict) else ""
+        why = why.get("message") if isinstance(why, dict) else why
+    except Exception:  # noqa: BLE001 (no body, not JSON, closed already)
+        return ""
+    return " ".join(str(why or "").split())[:140]
+
+
 def _refused(exc: urllib.error.HTTPError, setting: dict) -> AIError:
     model = model_of(setting)
     if not hosted(setting):
+        said_why = _their_words(exc)
+        if "memory" in said_why.lower():
+            return AIError(f"There isn't enough free memory for {model}. Close something, or pick a smaller model.")
         if exc.code == 404:
-            return AIError(f"The runner doesn't have the model {model}. Pull it first (Ollama: ollama pull {model}).")
-        return AIError(f"The AI runner said no ({exc.code}).")
+            return AIError(f"The runner doesn't have the model {model}. Download it, or pick one it has (Tools > AI).")
+        return AIError(f"The AI runner said no ({exc.code})" + (f": {said_why}" if said_why else "."))
     name = PROVIDERS[setting["provider"]]["name"]
     if exc.code in (401, 403):
         return AIError(f"{name} didn't take your key. Check it, or make a new one.")
@@ -482,6 +535,13 @@ def _mark_warm(where: tuple[str, str]) -> None:
         _WARM[where] = time.monotonic()
 
 
+def _mark_cold(where: tuple[str, str]) -> None:
+    """It failed: loaded or not isn't known any more (Ollama restarted, or dropped it for another model), so the next
+    question gets the time to load it again."""
+    with _WARM_LOCK:
+        _WARM.pop(where, None)
+
+
 def warm(setting: dict, load_s: float = LOAD_S) -> bool:
     """Load the free runner's model now (a helper thread only), so the first reply doesn't wait for it. True when
     the runner said the model is loaded (Ollama's own /api/generate with no prompt, kept WARM_KEEP). Other runners
@@ -509,6 +569,12 @@ def warm(setting: dict, load_s: float = LOAD_S) -> bool:
 THINK_ROOM = 2000  # tokens a hosted model may spend thinking before it answers; the instructions keep the answer short
 
 
+# How a free model takes its thinking, once it's known: "plain" (its runner refuses reasoning_effort), "always" (it
+# thinks whatever it's told, so its answer needs THINK_ROOM). By (address, model).
+_THINKS: dict[tuple[str, str], str] = {}
+_THOUGHT = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|\Z)", re.IGNORECASE | re.DOTALL)
+
+
 def _question(setting: dict, provider: str, system: str, line: str) -> tuple[str, dict]:
     """(path, body) of one question, the way this service takes it. The newer hosted models think first, and that
     counts against the limit (a limit sized for the answer alone came back empty), and they refuse a temperature;
@@ -523,6 +589,11 @@ def _question(setting: dict, provider: str, system: str, line: str) -> tuple[str
     body = {"model": model, "stream": False, "messages": [{"role": "system", "content": system}, ask_line]}
     if provider == LOCAL:
         body.update(temperature=0.7, max_tokens=tokens)
+        thinks = _THINKS.get((setting["url"], model), "")
+        if thinks != "plain":
+            body["reasoning_effort"] = "none"  # a model that thinks first (Qwen 3) answers right away
+        if thinks == "always":
+            body["max_tokens"] = tokens + THINK_ROOM
     else:
         body["max_completion_tokens" if provider == "openai" else "max_tokens"] = tokens + THINK_ROOM
     return "/chat/completions", body
@@ -533,7 +604,16 @@ def _answer(found: dict, provider: str) -> str:
         return "".join(str(b.get("text") or "") for b in found.get("content") or []
                        if isinstance(b, dict) and b.get("type") == "text")
     choices = found.get("choices") or [{}]
-    return str(((choices[0] or {}).get("message") or {}).get("content") or "")
+    words = str(((choices[0] or {}).get("message") or {}).get("content") or "")
+    if "</think" in words.lower() and "<think" not in words.lower():  # (its first tag is part of the question)
+        words = re.split(r"</think(?:ing)?>", words, flags=re.IGNORECASE)[-1]
+    return _THOUGHT.sub("", words).strip()
+
+
+def _cut_short(found: dict) -> bool:
+    """It ran out of room before it answered: all of it went to thinking."""
+    choice = (found.get("choices") or [{}])[0] or {}
+    return choice.get("finish_reason") == "length" and not _answer(found, LOCAL)
 
 
 def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str = "reply",
@@ -545,7 +625,8 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str =
 
         return slothbloom_ai.ask(kind, system, user_line[-most:], setting["max_words"], float(setting["timeout_s"]))
     provider = setting["provider"] if hosted(setting) else LOCAL
-    path, body = _question(setting, provider, system, user_line[-most:])
+    line = user_line[-most:]
+    path, body = _question(setting, provider, system, line)
     url, provider = _checked(setting, path)
     wait = float(setting["timeout_s"])
     where = (str(setting.get("url", "")).rstrip("/"), model_of(setting))
@@ -553,10 +634,21 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str =
     if loading:
         wait = max(wait, load_s)  # this runner loads the model on this question
     try:
-        found = _post(url, body, wait, provider)
+        try:
+            found = _post(url, body, wait, provider)
+        except urllib.error.HTTPError as exc:
+            if provider != LOCAL or exc.code not in (400, 422) or "reasoning_effort" not in body:
+                raise
+            _THINKS[(setting["url"], where[1])] = "plain"  # an older runner that doesn't know the word
+            found = _post(url, _question(setting, provider, system, line)[1], wait, provider)
+        if provider == LOCAL and _cut_short(found) and _THINKS.get((setting["url"], where[1])) is None:
+            _THINKS[(setting["url"], where[1])] = "always"
+            found = _post(url, _question(setting, provider, system, line)[1], wait, provider)
     except urllib.error.HTTPError as exc:
+        _mark_cold(where)
         raise _refused(exc, setting) from exc
     except (urllib.error.URLError, ConnectionError, OSError) as exc:
+        _mark_cold(where)
         if _timed_out(exc):
             if loading:
                 raise AIError(f"{where[1]} is still loading after {int(load_s)} seconds. This computer may be too "
@@ -573,10 +665,59 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str =
     return _answer(found, provider)
 
 
+def pull(setting: dict, on_progress=None, cancelled: threading.Event | None = None) -> None:
+    """Have Ollama download setting["model"], so nobody needs a terminal. on_progress(share 0 to 1, or None while it
+    isn't known). Raises AIError; "" when cancelled (what's downloaded is kept, and goes on from there next time).
+    A helper thread only."""
+    url, model = f"{runner_address(setting['url'])}/api/pull", setting["model"]
+    if not local(url):
+        raise AIError("Use an address on this computer or your home network.")
+    request = urllib.request.Request(url, data=json.dumps({"model": model, "stream": True}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+    parts: dict[str, tuple[int, int]] = {}
+    try:
+        with _DIRECT.open(request, timeout=PULL_QUIET_S) as reply:
+            for row in reply:
+                if cancelled is not None and cancelled.is_set():
+                    raise AIError("")
+                step = json.loads(row or b"{}")
+                if step.get("error"):
+                    raise AIError(_pull_words(str(step["error"]), model))
+                if step.get("status") == "success":
+                    log.info("chat ai: model downloaded")
+                    return
+                if step.get("total"):
+                    parts[str(step.get("digest"))] = (int(step.get("completed") or 0), int(step["total"]))
+                if on_progress is not None:
+                    whole = sum(total for _done, total in parts.values())
+                    on_progress(sum(done for done, _total in parts.values()) / whole if whole else None)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404 and not _their_words(exc):
+            raise AIError("Only Ollama can download a model from here. In other runners, download it there.") from exc
+        raise AIError(_pull_words("", model)) from exc
+    except (urllib.error.URLError, ConnectionError, OSError, ValueError, http.client.HTTPException) as exc:
+        if isinstance(exc, urllib.error.URLError) and not _timed_out(exc):
+            raise AIError("No AI runner answered there. Is Ollama (or your runner) open?") from exc
+        raise AIError("The download stopped. Press Download again to go on from there.") from exc
+    raise AIError("The download stopped. Press Download again to go on from there.")
+
+
+PULL_QUIET_S = 120.0  # no word from Ollama for this long: the download is stuck
+
+
+def _pull_words(why: str, model: str) -> str:
+    low = why.lower()
+    if "does not exist" in low or "not found" in low:
+        return f"Ollama has no model called {model}. Check the name."
+    if "space" in low:
+        return "There isn't enough free disk space for this model."
+    return f"Ollama couldn't download {model}. Is the internet on?"
+
+
 def models(where: str | dict, timeout: float = 6.0) -> list[str]:
     """The models there (OpenAI-style /models): the local runner's at an address, or, given a setting with a provider,
     the ones your account has. Raises AIError. A helper thread only."""
-    setting = dict(where) if isinstance(where, dict) else {"provider": LOCAL, "url": str(where)}
+    setting = dict(where) if isinstance(where, dict) else {"provider": LOCAL, "url": runner_address(str(where))}
     if not hosted(setting) and not local(setting.get("url", "")):
         raise AIError("Use an address on this computer or your home network.")
     url, provider = _checked(setting, "/models")
@@ -722,7 +863,8 @@ RECAP_ASK = ("Here is the recent chat of {channel}'s live stream. In one or two 
 
 # Said again after the chat: a small model that reads the chat last goes on writing the chat instead of summing it up.
 CHAT_THEN = "The chat:\n{chat}\n(end of the chat)\n\n{task}"
-SUMMARY_TASK = "Sum it up now, in 3 to 5 lines that each start with '- '."
+SUMMARY_TASK = ("Sum it up now in 3 to 5 lines. Start each line with '- ' and say one real thing from this chat in it, such "
+                "as '- Fern thinks the boss is hard'.")
 RECAP_TASK = "Tell someone who just came in what's going on, in one or two short sentences. Don't write more chat."
 LEARN_TASK = "Write the facts worth remembering now, one per line starting with '- ', or NONE."
 
@@ -732,6 +874,18 @@ def _points(words: str, most: int = 5) -> list[str]:
     lines = [line.strip() for line in _LINK.sub("", words).replace("**", "").splitlines() if line.strip()]
     found = ["- " + _POINT.sub("", line).strip() for line in lines if _POINT.match(line)]
     return found[:most] or [line for line in lines if not _LEAD_IN.fullmatch(line)]
+
+
+def _still_asked(minutes: float, names: set[str], most: int = 2) -> list[str]:
+    """The newest questions chat asked, word for word: a small free model mixes up who asked what."""
+    since, found = time.time() - minutes * 60, []
+    for at, _platform, user, text in reversed(RECENT):
+        if at < since or len(found) >= most:
+            break
+        if text.endswith("?") and len(text.split()) >= 3 and not addressed(text, names) and \
+                not any(_same(text, old) for _user, old in found):
+            found.append((user, text))
+    return [f'- {user} asked: "{text}"' for user, text in reversed(found)]
 
 
 def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") -> dict[str, Any]:
@@ -748,7 +902,11 @@ def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") 
         words = _long_ask(setting, ask_words, lines, SUMMARY_TASK, 400, "summary")
     except AIError as exc:
         return {"ok": False, "summary": "", "why": str(exc), "lines": len(lines)}
-    summary = "\n".join(_points(words))[:2000]
+    points = _points(words)
+    if points and not (hosted(setting) or member(setting)):
+        asked = _still_asked(minutes, {bot.lower(), *setting["names"]})
+        points = points[:5 - len(asked)] + asked
+    summary = "\n".join(points)[:2000]
     return {"ok": bool(summary), "summary": summary, "why": "" if summary else "The model answered with nothing.",
             "lines": len(lines)}
 
@@ -857,7 +1015,7 @@ def join_pick(now: float, skip: set[str], names: set[str]) -> tuple[str, str, st
     join = load()["join"]
     lately = time.time() - JOIN_FRESH_S
     fits = [(platform, user, text) for at, platform, user, text in RECENT
-            if at > max(lately, _JOIN["from"]) and user.lower() not in skip and not text.startswith(("!", "/"))
+            if not _COMMAND.search(text) and (platform, user, text) not in _HANDLED and at > max(lately, _JOIN["from"]) and user.lower() not in skip and not text.startswith(("!", "/"))
             and len(re.findall(r"\w+", text)) >= 3 and not addressed(text, names) and not _PRIVATE.search(text)]
     answer = join["answers"] and fits and (not join["asks"] or random.random() < 0.7)
     if not answer and not join["asks"]:
@@ -865,6 +1023,16 @@ def join_pick(now: float, skip: set[str], names: set[str]) -> tuple[str, str, st
     _JOIN["from"] = time.time()
     _join_later(now, join["minutes"])
     return ("answer", *random.choice(fits)) if answer else ("ask", "", "", "")
+
+
+_COMMAND = re.compile(r"(?:^|\s)!\w")  # "gg !lurk": the Chat Bot's or a plugin's
+_HANDLED: collections.deque = collections.deque(maxlen=100)  # (platform, user, text) the Chat Bot already spoke to
+
+
+def handled(message) -> None:
+    """The Chat Bot answered this line or said hello to it: Join In leaves it alone, so nobody hears from it twice."""
+    text = " ".join(_LINK.sub("", str(getattr(message, "text", "") or "")).split())[:300]  # (as hear() keeps it)
+    _HANDLED.append((message.platform, str(message.user)[:40], text))
 
 
 def join_line(setting: dict, system: str, pick: tuple[str, str, str, str], limit: int) -> str:
@@ -891,7 +1059,7 @@ def join_line(setting: dict, system: str, pick: tuple[str, str, str, str], limit
     return tidy(words, setting["max_words"], limit)
 
 
-# In Its Own Words --------------------------------------------------------------------------------------------------
+# Take Over From the Chat Bot --------------------------------------------------------------------------------------------------
 
 VOICE_WAIT_S = 6.0  # for its turn; and the model, if it isn't loaded, gets VOICE_LOAD_S: a hello can't be minutes late
 VOICE_LOAD_S = 15.0
@@ -903,9 +1071,10 @@ VOICE_ASK = (" Right now you are posting one message in chat, in your own words.
 VOICE_LINE = "Say this in a new way: {words}\nIt must have, exactly as written: {keep}"
 # A free model is small (the one tried, 1B, lost a name or a number in half of its rewrites, 2026-12-22): it adds a line
 # of its own after your message instead, so the message itself is always right.
-ADD_ASK = (" You just posted this in chat: \"{words}\" Now add one more short sentence for {who}, at most 10 words. "
-           "Be {mood}. Don't repeat the message, don't say anyone's name, no numbers, and don't make anything up. "
-           "Answer with only that sentence.")
+ADD_ASK = (" You just posted this in chat: \"{words}\" Now add one more short, warm sentence for {who}, at most 10 words, "
+           "like \"So happy you're here!\", \"You just made my day!\" or \"Grab a snack and get comfy!\" Be {mood}. Don't "
+           "repeat the message, don't say anyone's name, no numbers, and never mention the past or anything that isn't "
+           "in the message. Answer with only that sentence.")
 ADD_WORDS = 16
 # A different push each time: a small model left alone words the same message the same way over and over.
 MOODS = ("warm and cozy", "playful", "excited", "short and sweet", "a little silly", "calm and kind", "cheerful",

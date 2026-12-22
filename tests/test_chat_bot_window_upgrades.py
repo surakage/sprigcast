@@ -229,3 +229,20 @@ def test_walk_ons_rows_save_whole_ones(window):
     window._fill_walk_ons()
     lines = window._walk_lines()
     assert len(lines) == 1 and lines[0].sound.currentData() == "Airhorn" and lines[0].place.currentData() == "kick"
+
+
+def test_what_the_ai_took_over_says_so_and_its_switch_waits(window):
+    """(user 2026-12-22 "main thing is to not have overlaps") one sender per message, and both windows agree on it."""
+    from sprigcast import chat_ai
+
+    window.first_on.setChecked(False)
+    assert window.first_on.isEnabled() and window.first_ai.isHidden()
+    chat_ai.save({"enabled": True, "provider": "openai", "places": list(chat_bot.SAY_PLACES),
+                  "voice": {"enabled": True, "thanks": False}})
+    window._fill_account()
+    assert not window.first_on.isEnabled() and "The AI sends this" in window.first_ai.text()
+    assert not window.first_text.isHidden()  # the words are still yours to change
+    assert window.thanks_on.isEnabled() and window.thanks_ai.isHidden()
+    chat_ai.save({"enabled": False})
+    window._fill_account()
+    assert window.first_on.isEnabled() and window.first_ai.isHidden() and window.first_text.isHidden()

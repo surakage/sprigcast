@@ -1107,6 +1107,7 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
                 went = False
                 break
         if went:
+            RUN.spoke = time.monotonic()
             log.info("chat bot: line sent on %s", platform)  # no words
             _refused(what, platform, "")
 
@@ -1161,8 +1162,29 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
                 name="chat-bot")
 
 
-# In Its Own Words (Tools > AI, off until turned on): hellos, thank-yous, level-ups and shoutouts, worded a new way each
+# Takes Over (Tools > AI, off until turned on): hellos, thank-yous, level-ups and shoutouts, worded a new way each
 # time. Your own message is what goes out whenever the model can't, so nothing is ever left unsaid.
+
+def _sends(kind: str, platform: str, data: dict) -> bool:
+    """A first-time hello ("first"), welcome back ("back") or thank-you ("thanks") goes out there: from the AI when it
+    took that over (Tools > AI), whatever the Chat Bot's switch says, else from the Chat Bot when its switch is on.
+    Either way it goes through _say_own(), once."""
+    own = data.get("streak" if kind == "back" else kind) or {}
+    return chat_ai.voice_wants(kind, platform) or bool(data["enabled"] and own.get("enabled"))
+
+
+def ai_took(kind: str) -> tuple[str, ...]:
+    """The places where the AI sends this kind of Chat Bot message, of the ones you're connected to (all of its places
+    when you aren't connected anywhere yet)."""
+    here = tuple(p for p in SAY_PLACES if _channel(p)) or tuple(chat_ai.load()["places"])
+    return tuple(p for p in here if chat_ai.voice_wants(kind, p))
+
+
+def ai_took_all(kind: str) -> bool:
+    """The AI sends it everywhere, so the Chat Bot's own switch does nothing."""
+    here = tuple(p for p in SAY_PLACES if _channel(p)) or tuple(chat_ai.load()["places"])
+    return bool(here) and set(ai_took(kind)) == set(here)
+
 
 def _say_own(kind: str, words: str, place: str, who: tuple[str, ...] = (), about: str = "", line: str = "",
              viewer: str = "") -> None:
@@ -1488,7 +1510,7 @@ def add_xp(key: str, amount: int, name: str = "", why: str = "chat", data: dict 
             row["vip"] = True  # asked once: a refused VIP (no free slot) isn't asked again each level
     if after > before:
         log.info("chat bot: a viewer reached level %d on %s (%s)", after, platform, why)  # no names
-        if place["announce"]:
+        if place["announce"] or chat_ai.voice_wants("levels", platform):
             title = chat_levels.new_title(before, after, setting)
             text = place["title_text"] if title else place["text"]
             words = (text.replace("{user}", chat_levels.named(shown, after, setting)).replace("{name}", shown)
@@ -1760,6 +1782,7 @@ class _Run:
         self.last_timed = ""  # the timed message sent last: never twice in a row
         self.says_used: dict[str, float] = {}  # command -> when a Says phrase last answered
         self.greet = ""  # a hello waiting for the AI to put it in its answer to the same line
+        self.spoke = -1e9  # time.monotonic() of the last line that went out
         self.thanked: dict[tuple[str, str], float] = {}  # (kind, place) -> when it last thanked
 
     def reset(self) -> None:
@@ -2047,8 +2070,7 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
     if user in bots | {(_channel(message.platform) or "").lower()} or set(message.badges or ()) & {"broadcaster",
                                                                                                     "owner"}:
         return ""
-    names = set(setting.get("names") or ()) | bots
-    if not names or not chat_ai.addressed(text, names):
+    if not chat_ai.addressed(text, set(ai_answers_to())):
         return ""
     key = viewer_key(message)
     turn = chat_ai.GATE.take(key, now, setting["cooldown_s"])
@@ -2062,7 +2084,10 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
         facts = " ".join(f for f in (stream_facts(message.platform, data), viewer_facts(key, message.user, data)) if f)
         system += f" What you know, to use only when it fits: {facts}" if facts else ""
     greet, RUN.greet = RUN.greet, ""  # their hello goes into this answer, so they get one message, not two
-    if greet:
+    small = not (chat_ai.hosted(setting) or chat_ai.member(setting))
+    if greet and small:
+        system += " They were just welcomed, so don't say hello: only answer."  # (your hello goes in front, as it is)
+    elif greet:
         system += f" They just arrived, so start with a few words of this hello: \"{greet}\""
     fact, must = known_answer(text, message, data) if setting["knows"] else ("", ())
     asked = f"{message.user} says: {text}" + (f"\n(The true answer: {fact})" if fact else "")
@@ -2076,8 +2101,7 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
             return
         words = ""
         try:
-            small = not (chat_ai.hosted(setting) or chat_ai.member(setting))
-            if fact and small and not greet:
+            if fact and small:
                 words = fact  # nothing to ask: a small free model gets even a fact it was given wrong
             else:
                 words = chat_ai.tidy(chat_ai.ask(setting, system, asked), setting["max_words"],
@@ -2085,7 +2109,7 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
             if fact:
                 words = chat_ai.sure(words, fact, must)
             if words:
-                words = f"{shown} {_unnamed(words, who)}"
+                words = f"{greet} {_unnamed(words, who)}" if greet and small else f"{shown} {_unnamed(words, who)}"
                 words = words[:CHAT_LIMITS.get(platform, REPLY_MAX)]
                 chat_ai.said(words)
                 _send_now(words, (place,), True)
@@ -2146,8 +2170,9 @@ def _ai_recap(message, now: float) -> str:
 
 
 def ai_answers_to() -> list[str]:
-    """The names a chat line can use to get an AI reply: your bot accounts', then Also Answers To."""
-    return list(dict.fromkeys([*sorted(bot_names()), *(chat_ai.load().get("names") or ())]))
+    """The names a chat line can use to get an AI reply: your bot accounts', then Also Answers To. With neither,
+    "@bot", so it never sits there turned on with nobody able to ask it anything."""
+    return list(dict.fromkeys([*sorted(bot_names()), *(chat_ai.load().get("names") or ())])) or ["bot"]
 
 
 def _ai_auto() -> None:
@@ -2173,6 +2198,9 @@ def _ai_auto() -> None:
     workers.run(job, name="chat-ai")
 
 
+JOIN_QUIET_S = 45.0  # Join In waits this long after anything else the bot said (a timed message, a hello, an answer)
+
+
 def _ai_join(now: float) -> None:
     """Join In: the bot answers a viewer nobody aimed at it, or asks chat a question, on a helper thread."""
     from sprigcast.core import workers
@@ -2180,9 +2208,9 @@ def _ai_join(now: float) -> None:
     setting = chat_ai.load()
     live = chat_extras.live_places()
     places = tuple(p for p in setting["places"] if live is None or p in live)
-    bots, names = bot_names(), set(setting.get("names") or ())
+    bots = bot_names()
     mine = {(_channel(p) or "").lower() for p in PLACES}
-    pick = chat_ai.join_pick(now, bots | mine, bots | names) if places else None
+    pick = chat_ai.join_pick(now, bots | mine, set(ai_answers_to())) if places else None
     if pick is None:
         return
     what, platform, who, _text = pick
@@ -2739,7 +2767,8 @@ def tick(now: float | None = None) -> None:
                 if ("!" in line.message.text or says) and ignored in ("", "own"):
                     taken = plugin_words() if taken is None else taken
                     try:
-                        heard(line.message, now, taken)
+                        if heard(line.message, now, taken):
+                            chat_ai.handled(line.message)
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
                 greet, RUN.greet = RUN.greet, ""
@@ -2751,7 +2780,7 @@ def tick(now: float | None = None) -> None:
             _ai_auto()
         elif chat_ai.learn_wanted(now):
             _ai_learn()
-        elif chat_ai.join_wanted(now) and _viewers_live():
+        elif now - RUN.spoke >= JOIN_QUIET_S and chat_ai.join_wanted(now) and _viewers_live():
             _ai_join(now)
     from sprigcast.events import EVENTS
 
@@ -2837,7 +2866,7 @@ def _first_time(message) -> None:
     the others it's a viewer SprigCast has never seen chat or earn points there."""
     data = load()
     setting = data.get("first") or {}
-    if not data["enabled"] or not setting.get("enabled") or not _viewers_live() or getattr(message, "notice", False):
+    if not _sends("first", message.platform, data) or not _viewers_live() or getattr(message, "notice", False):
         return
     if str(getattr(message, "user", "")).lower() in bot_names() | {(_channel(message.platform) or "").lower()}:
         return
@@ -2854,8 +2883,10 @@ def _first_time(message) -> None:
 
 def _hello(kind: str, words: str, message, data: dict) -> None:
     """A first-time hello or a welcome back. When their line also asks the AI something, it goes into that answer."""
-    if chat_ai.voice_wants(kind, message.platform) and chat_ai.addressed(message.text, set(ai_answers_to())):
-        RUN.greet = words
+    chat_ai.handled(message)
+    if chat_ai.on() and message.platform in chat_ai.load()["places"] and \
+            chat_ai.addressed(message.text, set(ai_answers_to())):
+        RUN.greet = words  # "hi sprout": one message, whoever says the hello
         return
     key = viewer_key(message)
     facts = viewer_facts(key, message.user, data) if chat_ai.load()["knows"] else ""
@@ -2869,7 +2900,7 @@ def _thanks_words(event) -> str:
     data = load()
     setting = data.get("thanks") or {}
     kind = "sub" if event.kind == "sub" else event.kind
-    words = setting.get(kind, "") if data["enabled"] and setting.get("enabled") else ""
+    words = setting.get(kind, "") if _sends("thanks", event.platform, data) else ""
     if not words or getattr(event, "test", False) or event.platform not in SAY_PLACES:
         return ""
     user = _event_named(event, data) or "someone"
@@ -2917,7 +2948,7 @@ def thanks_wanted() -> None:
     from sprigcast.events import EVENTS
 
     data = load()
-    EVENTS.want("chat bot thanks", bool(data["enabled"] and (data.get("thanks") or {}).get("enabled")))
+    EVENTS.want("chat bot thanks", any(_sends("thanks", place, data) for place in SAY_PLACES))
 
 
 def _welcome_back(message) -> None:
@@ -2930,7 +2961,7 @@ def _welcome_back(message) -> None:
     data = load()
     streak = chat_extras.first_line(viewer_key(message))
     setting = data["streak"]
-    if not data["enabled"] or not setting["enabled"] or streak < setting["min"]:
+    if not _sends("back", message.platform, data) or streak < setting["min"]:
         return
     _hello("back", fill_words(setting["text"], message.platform, message, data=data), message, data)
 
