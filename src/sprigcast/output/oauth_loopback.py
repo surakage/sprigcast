@@ -101,7 +101,7 @@ CROSS = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-widt
          '<path d="M7 7l10 10M17 7L7 17"/></svg>')
 
 
-def result_page(ok: bool, label: str = "", reason: str = "") -> str:
+def result_page(ok: bool, label: str = "", reason: str = "", key: bool = True) -> str:
     """The page the browser shows when it comes back to SprigCast: signed in, or why not."""
     import html
 
@@ -112,7 +112,8 @@ def result_page(ok: bool, label: str = "", reason: str = "") -> str:
         mark = ("#1d3428", "#4fd88f", TICK)
     else:
         title = "Sign-in didn't finish"
-        text = "Nothing was changed. Go back to SprigCast and try again, or paste the stream key instead."
+        text = "Nothing was changed. Go back to SprigCast and try again" + (
+            ", or paste the stream key instead." if key else ".")
         mark = ("#3a2a1c", "#f0b35a", CROSS)
     box = f'<div class="reason">{html.escape(reason)}</div>' if reason and not ok else ""
     return PAGE.format(title=title, text=text, reason=box, logo=_logo(), icon=mark[2], mark_bg=mark[0],
@@ -150,6 +151,7 @@ class Waiter:
     host: str = "127.0.0.1"  # in the redirect URL; Kick wants "localhost" (its sign-in page rewrites 127.0.0.1)
     state: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     label: str = ""  # "YouTube", "Kick": named on the page the browser comes back to
+    key: bool = True  # this sign-in fetches a stream key, so pasting one is another way
     result: dict | None = None
     _done: threading.Event = field(default_factory=threading.Event)
     _servers: list = field(default_factory=list)
@@ -174,7 +176,7 @@ class Waiter:
                     reason = f"{waiter.label or 'The service'} didn't allow the sign-in."
                 elif query.get("error"):
                     reason = query.get("error_description") or query["error"]
-                body = result_page(ok, waiter.label, reason).encode()
+                body = result_page(ok, waiter.label, reason, waiter.key).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -218,7 +220,8 @@ class Waiter:
                 raise SignInError("Sign-in didn't match. Try again.")
             if "error" in query:
                 if query["error"] == "access_denied":
-                    raise SignInError(f"{who} didn't allow the sign-in. Try again, or paste the stream key instead.")
+                    raise SignInError(f"{who} didn't allow the sign-in. Try again"
+                                      + (", or paste the stream key instead." if self.key else "."))
                 raise SignInError(f"Sign-in failed: {query.get('error_description') or query['error']}")
             if not query.get("code"):
                 raise SignInError("Sign-in didn't return a code. Try again.")

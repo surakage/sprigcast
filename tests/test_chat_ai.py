@@ -82,7 +82,7 @@ def test_asking_a_local_runner_and_its_models(runner):
     loads = [a for a in _Runner.asked if a["path"] == "/api/generate"]
     assert len(loads) == 1 and loads[0]["keep_alive"] == chat_ai.WARM_KEEP  # loaded once, first
     missing = chat_ai.test({**setting, "model": "missing"})
-    assert not missing["ok"] and "ollama pull missing" in missing["why"]
+    assert not missing["ok"] and "doesn't have the model missing" in missing["why"]
     closed = chat_ai.test({**setting, "url": "http://127.0.0.1:9"})
     assert not closed["ok"] and "No AI runner answered" in closed["why"]
 
@@ -156,7 +156,7 @@ def test_chat_summary_recap_and_memory(runner, monkeypatch):
 
     assert not chat_ai.summarize(30)["ok"]  # nothing said yet
     for i in range(30):
-        chat_ai.hear(ChatMessage(platform="twitch", user=f"V{i % 3}", text=f"line {i} see https://x.com"))
+        chat_ai.hear(ChatMessage(platform="twitch", user=f"V{i % 3}", text=f"line {i} the soup joke is running, V1 loves frogs https://x.com"))
     chat_ai.hear(ChatMessage(platform="twitch", user="Bot", text="ignored", ignored="bot"))
     assert len(chat_ai.RECENT) == 30 and all("x.com" not in t for *_r, t in chat_ai.RECENT)
 
@@ -419,7 +419,7 @@ def test_a_summary_by_itself_and_only_posted_when_asked(bot, monkeypatch):
 
 def test_a_quiet_chat_is_learned_from_and_a_failed_try_loses_nothing(bot, monkeypatch):
     for i in range(25):
-        chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"line {i}"))
+        chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"line {i}: soup again, and another lost boss fight for the stream"))
     assert not chat_ai.learn_wanted(0.0) and chat_ai.learn_wanted(1801.0)
 
     def closed(*a, **k):
@@ -452,3 +452,64 @@ def test_lines_from_the_chat_feed_reach_the_summary(bot, monkeypatch):
     FEED.push(ChatMessage(platform="twitch", user="Fern", text="that boss is so hard"))
     chat_bot.tick(time.monotonic())
     assert chat_ai.transcript(30) == ["Fern: that boss is so hard"]
+
+
+def _said(user, text, ago=0.0, platform="twitch"):
+    chat_ai.RECENT.append((time.time() - ago, platform, user, text))
+
+
+def test_the_bot_joins_in_now_and_then_never_every_line(bot, monkeypatch):
+    """User 2026-12-22: "it randomly respond to viewers messages with actual answers and questions ... but not every
+    message so it does not go over cap"."""
+    monkeypatch.setattr(chat_bot, "_viewers_live", lambda: True)
+    monkeypatch.setattr(chat_bot.chat_extras, "live_places", lambda: {"twitch"})
+    _Runner.answer = "Soup is best with bread. What's your favorite?"
+    for user in ("Fern", "Moss", "Ivy"):
+        _said(user, "I really love tomato soup")
+    assert not chat_ai.join_wanted(0.0)  # off until turned on
+    chat_ai.save({**chat_ai.load(), "join": {"enabled": True, "minutes": 10, "answers": True, "asks": False}})
+    assert not chat_ai.join_wanted(0.0)
+    assert 360 <= chat_ai._JOIN["due"] <= 840  # a random moment around 10 minutes
+    assert not chat_ai.join_wanted(359.0) and chat_ai.join_wanted(841.0)
+    chat_bot._ai_join(841.0)
+    assert len(bot) == 1 and bot[0][0].split()[0] in ("@Fern", "@Moss", "@Ivy") and bot[0][1] == ("twitch",)
+    assert not chat_ai.join_wanted(842.0) and not chat_ai.join_wanted(5000.0)  # its turn is over, and nobody new talked
+
+
+def test_joining_in_skips_you_bots_commands_and_lines_for_the_bot(bot, monkeypatch):
+    chat_ai.save({**chat_ai.load(), "join": {"enabled": True, "asks": False}})
+    _said("Me", "hello everyone how are you")
+    _said("Sprout", "I am the bot here")
+    _said("Fern", "!points for me please")
+    _said("Fern", "@sprout what game is this")
+    _said("Fern", "lol nice")
+    _said("Fern", "I live at 12 Oak street")
+    _said("Fern", "this was said long ago", ago=600)
+    assert chat_ai.join_pick(0.0, {"me", "sprout"}, {"sprout"}) is None
+    _said("Fern", "what is everyone eating today")
+    assert chat_ai.join_pick(0.0, {"me", "sprout"}, {"sprout"}) == ("answer", "twitch", "Fern",
+                                                                   "what is everyone eating today")
+
+
+def test_it_asks_chat_a_question_where_you_are_live_and_can_stay_quiet(bot, monkeypatch):
+    monkeypatch.setattr(chat_bot.chat_extras, "live_places", lambda: {"twitch", "kick"})
+    chat_ai.save({**chat_ai.load(), "join": {"enabled": True, "answers": False}})
+    _said("Fern", "soup")
+    _Runner.answer = "What's everyone eating tonight?"
+    chat_bot._ai_join(0.0)
+    assert bot == [("What's everyone eating tonight?", ("twitch", "kick"))]
+    monkeypatch.setattr(chat_ai, "GATE", chat_ai._Gate())
+    _Runner.answer = "SKIP"
+    chat_bot._ai_join(1000.0)
+    assert len(bot) == 1 and not chat_ai.GATE.busy
+    monkeypatch.setattr(chat_bot.chat_extras, "live_places", set)
+    chat_bot._ai_join(3000.0)
+    assert len(bot) == 1
+
+
+def test_asking_more_often_counts_right_away():
+    chat_ai.save({"enabled": True, "join": {"enabled": True, "minutes": 30}})
+    chat_ai.join_wanted(0.0)
+    chat_ai.save({"enabled": True, "join": {"enabled": True, "minutes": 5}})
+    chat_ai.join_wanted(1.0)
+    assert chat_ai._JOIN["due"] <= 1.0 + 5 * 60 * 1.4

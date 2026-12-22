@@ -103,3 +103,20 @@ def test_shield_and_remove_only_new_accounts(monkeypatch):
     jobs[2]()
     assert modes[-1] == ("shield", False)
     assert follow_flood.tidy({"count": 1, "window_s": "x"})["count"] == 5
+
+
+def test_slow_real_follows_go_through_and_do_not_keep_a_flood_on():
+    """(Dew's 0.7 check, 2026-12-22) a follow every few minutes after the burst was held for as long as they came."""
+    clock, watch, events, heard, told, _jobs = _setup(count=15, window_s=30, quiet_s=300)
+    for i in range(20):
+        events.push(_follow(i))
+        clock.now += 1
+    assert len(heard) == 14
+    for i in range(20):  # still coming, slower than what started it: still the flood
+        clock.now += 4
+        assert events.push(_follow(50 + i)) is False
+    for i in range(10):
+        clock.now += 120
+        watch.tick()
+        assert events.push(_follow(100 + i)) is not False
+    assert told[-1]["what"] == "ended" and told[-1]["follows"] == 40 and not watch.status()["flood"]
