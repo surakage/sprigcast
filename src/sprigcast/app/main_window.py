@@ -1838,13 +1838,16 @@ class MainWindow(QMainWindow):
             act = into.addAction(sprig, literal(part.name))
             act.setData(part.id)
             act.setProperty("sprigPick", True)
-            if bloom is not None and self.collection.contains(part, bloom.id):
+            if bloom is not None and self.collection.contains(bloom, part.id):  # already placed in it
                 act.setProperty(NOTE, tt("In {name}", name=bloom.name))
                 act.setProperty(TICKED, True)
                 act.setEnabled(False)
                 return
             if bloom is not None:
                 act.setProperty(NOTE, tr("+ Add"))
+            if bloom is not None and self.collection.contains(part, bloom.id):
+                act.setEnabled(False)  # it holds the bloom: it can't go inside it
+                return
             act.triggered.connect(lambda _=False, pid=part.id: self._add_part_source(pid))
         sprig = icons.icon("sprig", theme.ACCENT)
         folders = {f.id: f for f in self.collection.part_folders()}
