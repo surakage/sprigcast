@@ -394,7 +394,7 @@ def _player_size(settings: dict) -> tuple[int, int]:
 def hear_plugins(collection) -> None:
     """A plugin whose sound you should hear too (Alerts: `heard`) goes to your headphones as well as the stream until
     its Monitor is picked. Unset meant Off: the streamer heard nothing (user 2026-12-22)."""
-    for source in collection.sources:
+    for source in getattr(collection, "sources", ()):  # (nothing to send: passed on as it came)
         if "monitor" not in source.settings and getattr(source_class(source.kind), "heard", False):
             source.settings = {**source.settings, "monitor": True}
 

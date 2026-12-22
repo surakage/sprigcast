@@ -197,7 +197,7 @@ PinnedSource.sample = classmethod(_sample)
 
 def _moment(settings, moment, _gone, detail, _size):
     if moment == "long":
-        return paint_fitted("Movie night is Friday at 8 PM! Bring snacks, pick your favourite critter and vote in chat",
+        return paint_fitted("Movie night is Friday at 8 PM! Bring snacks, pick your favorite critter and vote in chat",
                             "Pinned by a moderator", settings, detail)
     return paint_fitted("Welcome in, grab a snack!", "Pinned by a moderator", settings, detail)
 

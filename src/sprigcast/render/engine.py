@@ -1982,9 +1982,10 @@ class Engine:
                 self.monitor.stop()
                 self._monitoring = False
             self.monitor = make_monitor(self.mixer, device)
+        opened = getattr(self, "_sources", {})  # (none yet before the first sync)
         monitoring = any(
             s.settings.get("monitor") and not s.settings.get("muted") for s in self._collection.sources_in_use()
-            if s.kind in self.MONITORED_KINDS or hasattr(self._sources.get(s.id), "read_block")  # and a plugin's own
+            if s.kind in self.MONITORED_KINDS or hasattr(opened.get(s.id), "read_block")  # and a plugin's own
         )
         if monitoring and not self._monitoring:
             self._monitoring = True

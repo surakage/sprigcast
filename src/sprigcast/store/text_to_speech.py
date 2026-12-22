@@ -1181,7 +1181,7 @@ def _previews(settings: dict[str, Any]) -> list[tuple[str, str]]:
 
 def _moment(settings, moment, _gone, detail, _size):
     text = ("Hello chat, the sloths say hi! I have been watching since the very first stream and this is still my "
-            "favourite place to hang out") if moment == "long" else "Hello chat, the sloths say hi!"
+            "favorite place to hang out") if moment == "long" else "Hello chat, the sloths say hi!"
     return paint_card(community.SAMPLE_NAMES[0], text, "", settings, detail)
 
 
