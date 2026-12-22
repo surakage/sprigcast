@@ -652,12 +652,13 @@ class ThinMeter(QWidget):
         light = theme.mode_in_use == "light"  # (Light: a deeper track, or an idle bar can't be seen on the white card)
         p.setPen(QPen(QColor(theme.EDGE_STRONG if light else theme.EDGE), 1))
         p.setBrush(QColor(theme.EDGE if light else theme.CHROME))
-        p.drawRoundedRect(r, 4.5, 4.5)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setPen(Qt.PenStyle.NoPen)
         r = r.adjusted(1, 1, -1, -1)
+        round_by = r.height() / 2
         if self.level > 0 and not self.muted and self.banded:
             bar = QPainterPath()
-            bar.addRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), 3.5, 3.5)
+            bar.addRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), round_by, round_by)
             p.setClipPath(bar)
             for start, end, colour in ((0.0, theme.LOUD_LEVEL, theme.ACCENT), (theme.LOUD_LEVEL, theme.CLIP_LEVEL, theme.WARN),
                                        (theme.CLIP_LEVEL, 1.0, theme.LIVE)):
@@ -668,7 +669,7 @@ class ThinMeter(QWidget):
             else:
                 colour = theme.ACCENT if self.level < theme.LOUD_LEVEL else theme.WARN if self.level < theme.CLIP_LEVEL else theme.LIVE
             p.setBrush(QColor(colour))
-            p.drawRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), 3.5, 3.5)
+            p.drawRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), round_by, round_by)
         p.end()
 
 

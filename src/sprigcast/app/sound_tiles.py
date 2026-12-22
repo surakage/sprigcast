@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Callable
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QWidget
 
 from sprigcast.app import icons, theme
@@ -20,17 +20,22 @@ if TYPE_CHECKING:
 ROWS = 3
 MOST_ACROSS = 4
 TILE_W, TILE_H = 118, 46  # the least a tile needs; they share whatever room the card has
+TILE_H_MOST = 72  # a few sounds are strips in the middle of the card, never tall boxes with nothing in them
+STRIP_W = 240  # from this wide a tile is a strip: a bigger name and a thicker bar
 GAP = 8
-PAD = 11
+PAD = 10
+SPEAKER = 16
+NAME_AT = 13  # the name starts this far after its dot
 
 
 class SoundTile(QPushButton):
-    """One sound: its type's dot, its name, a speaker (green on, red muted) and its level."""
+    """One sound: its type's dot and its name on one line, its level and a speaker (green on, red muted) under it."""
 
     def __init__(self, tiles: "SoundTiles"):
         super().__init__(tiles)
         self.sid, self.name, self.colour = "", "", theme.MUTED
         self.lit = self.muted = False
+        self.strip, self.px = False, 13  # one look for every tile (SoundTiles._lay_out)
         self.meter = ThinMeter(self)
         self.meter.banded = True
         self.meter.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -68,17 +73,27 @@ class SoundTile(QPushButton):
             self.lit = lit
             self.update()
 
-    def _line(self) -> int:
-        """The name's height: a tall tile has room for a long name on two lines."""
-        return 34 if self.height() >= 62 else 20
+    def set_look(self, strip: bool, px: int) -> None:
+        if (strip, px) != (self.strip, self.px):
+            self.strip, self.px = strip, px
+            self._place_meter()
+            self.update()
 
-    def _top(self) -> int:
-        """Where the name's line starts: the name and the bar sit together in the middle of the tile."""
-        return max(5, (self.height() - self._line() - 16) // 2)
+    def _rows(self) -> tuple[int, int, int]:
+        """Where the name's line starts, its height, and where the bar's line starts: the two sit in the middle."""
+        line, gap = (24, 6) if self.strip else (20, 4)
+        top = max(3, (self.height() - line - gap - SPEAKER) // 2)
+        return top, line, top + line + gap
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self.meter.setGeometry(PAD, self._top() + self._line() + 6, max(10, self.width() - 2 * PAD), 10)
+        self._place_meter()
+
+    def _place_meter(self) -> None:
+        thick = 13 if self.strip else 10
+        self.meter.setFixedHeight(thick)
+        self.meter.setGeometry(PAD, self._rows()[2] + (SPEAKER - thick) // 2,
+                               max(10, self.width() - 2 * PAD - SPEAKER - 7), thick)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
@@ -95,18 +110,18 @@ class SoundTile(QPushButton):
         p.setPen(QPen(QColor(edge), wide))
         p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() else theme.RAISED))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(wide / 2, wide / 2, -wide / 2, -wide / 2), 12, 12)
-        top, line = self._top(), self._line()
+        top, line, under = self._rows()
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.colour))
-        p.drawEllipse(QRectF(PAD, top + line / 2 - 5, 10, 10))
+        p.drawEllipse(QRectF(PAD, top + line / 2 - 4.5, 9, 9))
         speaker = icons.pixmap("volume-off" if self.muted else "volume-on",
-                               theme.MUTE_OFF_INK if self.muted else theme.MUTE_ON_INK, 16, self.devicePixelRatioF())
-        p.drawPixmap(self.width() - PAD - 16, top + line // 2 - 8, speaker)
+                               theme.MUTE_OFF_INK if self.muted else theme.MUTE_ON_INK, SPEAKER, self.devicePixelRatioF())
+        p.drawPixmap(self.width() - PAD - SPEAKER, under, speaker)
         font = QFont(self.font())
-        font.setPixelSize(13)
+        font.setPixelSize(self.px)
         font.setWeight(QFont.Weight.Bold)
         p.setPen(QColor(theme.TEXT_BRIGHT if lit else theme.LABEL))
-        draw_name(p, QRectF(PAD + 16, top, self.width() - 2 * PAD - 16 - 20, line).toRect(), self.name, font, 0.92)
+        draw_name(p, QRectF(PAD + NAME_AT, top, self.width() - 2 * PAD - NAME_AT, line).toRect(), self.name, font, 0.84)
         p.end()
 
 
@@ -126,9 +141,9 @@ class SoundTiles(QWidget):
         self._lit: frozenset[str] = frozenset()
         self.keep: frozenset[str] = frozenset()
         self.more = QPushButton(self)
-        self.more.setStyleSheet(f"QPushButton {{ background: {theme.CHROME}; border: 1px solid {theme.CARD_EDGE};"
+        self.more.setStyleSheet(f"QPushButton {{ background: {theme.RAISED}; border: 1px solid {theme.CARD_EDGE};"
                                 f" border-radius: 12px; color: {theme.TEXT}; font-weight: 700; padding: 0;"
-                                f" min-height: 0; min-width: 0; }} QPushButton:hover {{ color: {theme.TEXT_BRIGHT};"
+                                f" min-height: 0; min-width: 0; }} QPushButton:hover {{ background: {theme.RAISED_HOVER}; color: {theme.TEXT_BRIGHT};"
                                 f" border-color: {theme.BUTTON_EDGE_HOVER}; }}")
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.setToolTip(tr("Show every sound, ready to tune"))
@@ -198,14 +213,27 @@ class SoundTiles(QWidget):
         if not self.more.isHidden():
             boxes.append(self.more)
         rows = max(1, -(-len(boxes) // across))
-        w, h = self.width(), self.height()
+        w, h = self.width(), min(self.height(), rows * TILE_H_MOST + (rows - 1) * GAP)
+        start = (self.height() - h) // 2  # a few sounds sit together in the middle
         last = len(boxes) - (rows - 1) * across  # the last row's tiles share its whole width
+        narrowest = (w + GAP) // across - GAP
+        strip = narrowest >= STRIP_W and (h + GAP) // rows - GAP >= 60
+        px = 15 if strip else 13
+        if not strip:  # one long name takes every name down a point, so they all match
+            font = QFont(self.font())
+            font.setPixelSize(px)
+            font.setWeight(QFont.Weight.Bold)
+            metrics = QFontMetrics(font)
+            if any(metrics.horizontalAdvance(self.tiles[sid].name) > narrowest - 2 * PAD - NAME_AT for sid in self.shown):
+                px = 12
+        for sid in self.shown:
+            self.tiles[sid].set_look(strip, px)
         for i, box in enumerate(boxes):
             row, col = divmod(i, across)
             many = last if row == rows - 1 else across
             left, right = (round(k * (w + GAP) / many) for k in (col, col + 1))
             top, foot = (round(k * (h + GAP) / rows) for k in (row, row + 1))
-            box.setGeometry(left, top, right - left - GAP, foot - top - GAP)
+            box.setGeometry(left, start + top, right - left - GAP, foot - top - GAP)
             if box.isHidden():
                 box.show()
 

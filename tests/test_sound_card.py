@@ -305,7 +305,7 @@ def test_live_shows_a_tile_per_sound_that_lights_up_and_mutes(app):
     card.close()
 
 
-def test_tiles_fill_the_card_and_never_overlap(app):
+def test_tiles_share_the_card_and_never_overlap(app):
     from PySide6.QtCore import QRect
 
     for count in (1, 2, 3, 5, 7, 12, 30):
@@ -316,7 +316,12 @@ def test_tiles_fill_the_card_and_never_overlap(app):
         for i, box in enumerate(boxes):
             assert not any(box.intersects(other) for other in boxes[:i])
             all_of_them = all_of_them.united(box)
-        assert all_of_them == tiles.rect(), count  # no empty patch
+        assert all_of_them.width() == tiles.width(), count
+        if count >= 3:
+            assert all_of_them.height() == tiles.height(), count  # no empty patch
+        else:  # one or two: strips together in the middle, never tall empty boxes
+            assert all(60 <= box.height() <= 72 for box in boxes), count
+            assert abs(all_of_them.center().y() - tiles.rect().center().y()) <= 1, count
         assert len(boxes) == min(count, 12)
         card.close()
 
