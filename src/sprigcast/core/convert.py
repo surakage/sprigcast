@@ -870,7 +870,7 @@ def sort_by_content(col: SceneCollection) -> None:
 def _merge_sounds(col: SceneCollection, sources: dict[int, SourceConfig], globals_: set[str],
                   notes: list[str]) -> None:
     """Sounds the import would double: OBS's mic (or desktop sound) on the default device, or the only mic
-    it has when that device isn't on this PC, becomes your Mic (or Desktop audio) from Settings → Audio,
+    it has when that device isn't on this PC, becomes your Mic (or Desktop audio) from Settings → Sound,
     with OBS's volume, mute and filters. Other sounds whose device isn't here start muted."""
     mine = {c.kind: c for c in col.sources if c.id in globals_ and c.kind in ("audio_input", "audio_output")}
     imported = [c for c in sources.values() if c.kind in ("audio_input", "audio_output")]
@@ -890,7 +890,7 @@ def _merge_sounds(col: SceneCollection, sources: dict[int, SourceConfig], global
                     sources[key] = target
             col.sources.remove(config)
             mine.pop(config.kind)  # one OBS sound per device of yours
-            notes.append(f"{config.name}: uses your {target.name} from Settings → Audio.")
+            notes.append(f"{config.name}: uses your {target.name} from Settings → Sound.")
         elif unmatched:
             config.settings["muted"] = True
             notes.append(f"{config.name}: muted until you pick its sound device (that device wasn't found).")
@@ -1813,7 +1813,7 @@ def guess_name(path: Path, data: Any) -> str:
     return path.stem.replace("_", " ")
 
 
-# OBS's profile (Settings → Output and Video), the SprigCast way. A scene collection doesn't hold these: they sit
+# OBS's profile (Settings → Recording and Video), the SprigCast way. A scene collection doesn't hold these: they sit
 # in the profile folder next to it (obs-studio/basic/profiles/<name>/basic.ini + streamEncoder.json). Stream keys
 # (service.json) are never read.
 

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QSpinBox,
     QWidget,
 )
@@ -105,9 +103,7 @@ class RecordingPage(QWidget):
         row.addWidget(self.folder)
         row.addWidget(browse)
         row.addStretch(1)
-        form.addRow(tt("Folder"), row)
-
-
+        form.addRow(tt("Folder"), row)  # (Settings → Recording puts it in its Saved To card)
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
             if key != "mov" or is_mac():
@@ -119,6 +115,7 @@ class RecordingPage(QWidget):
             lambda i: self.container.setToolTip(self.container.itemData(i, Qt.ItemDataRole.ToolTipRole) or ""))
         snug_combo(self.container)
         form.addRow(tt("File type"), self.container)
+        self.container.setAccessibleName(tt("File type"))
         repot, delete = repot_choice()
         from sprigcast.app.live_stage import Switch
 
@@ -163,7 +160,7 @@ class RecordingPage(QWidget):
             form.addRow(tt("Record"), shapes)
         self.size_box = QComboBox()
         for short, label in SIZE_LABELS.items():
-            self.size_box.addItem(tr(SIZE_SHORT[short]), short)
+            self.size_box.addItem(tt(SIZE_SHORT[short]), short)
             self.size_box.setItemData(self.size_box.count() - 1, tr(label), Qt.ItemDataRole.ToolTipRole)
         if self.size_box.findData(settings.short_side) < 0:
             self.size_box.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)

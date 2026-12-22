@@ -88,11 +88,10 @@ def test_the_big_windows_are_rounded_cards(app):
     from sprigcast.app.card import CardWindow
     from sprigcast.app.doctor import DoctorDialog
     from sprigcast.app.filters_dialog import FiltersDialog
-    from sprigcast.app.hotkeys_dialog import HotkeysWindow
     from sprigcast.app.plugin_store_page import PluginStoreWindow
     from sprigcast.app.wizard import OptimizeWizard
 
-    for cls in (DoctorDialog, FiltersDialog, HotkeysWindow, PluginStoreWindow, OptimizeWizard):
+    for cls in (DoctorDialog, FiltersDialog, PluginStoreWindow, OptimizeWizard):
         assert issubclass(cls, CardWindow), cls.__name__
     window = CardWindow("Test", size=(400, 300))
     assert window.windowFlags() & Qt.WindowType.FramelessWindowHint

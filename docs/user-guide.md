@@ -68,12 +68,12 @@ Thank you! A few things make your reports most useful:
 
 - Say what you were doing, and roughly when.
 - Send a report even for small things: a stutter, a sound gap, a button that felt slow.
-- Under **Settings → General → Logs**, tick **Send stream summaries to the developer** to send a summary after every stream.
+- Under **Settings → General → Privacy**, tick **Send stream summaries to the developer** to send a summary after every stream.
   It's off unless you turn it on, and holds nothing personal (see step 5).
 
 ## 7. Updates and uninstalling
 
-SprigCast checks for updates when it opens and whenever you ask (Settings → General → Updates). It never updates
+SprigCast checks for updates when it opens and whenever you ask (Tools → Check for updates; Settings → Updates). It never updates
 while you're live or recording. Uninstalling removes your saved stream keys and sign-ins. Tick **Also delete
 my SprigCast data** to remove your settings and blooms too.
 

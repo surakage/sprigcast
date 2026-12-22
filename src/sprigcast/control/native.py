@@ -2843,7 +2843,7 @@ class NativeApi:
             raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
         return self._unpin()
 
-    # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Accounts' sign-ins
+    # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Stream' sign-ins
     def _details_platform(self, data: dict[str, Any]) -> str:
         from sprigcast.output import stream_details as sd
 
@@ -2851,7 +2851,7 @@ class NativeApi:
         if platform not in sd.SERVICES:
             raise _bad("platform must be one of twitch, youtube, kick.")
         if not sd.account(platform):
-            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Accounts) to "
+            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Stream) to "
                            "change its stream details.", reason="not_signed_in")
         return platform
 
@@ -2904,7 +2904,7 @@ class NativeApi:
         return out
 
     @action("details.get", "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details "
-            "card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts).",
+            "card shows them (read from the platform with SprigCast's sign-in, Settings → Stream).",
             platform="twitch, youtube or kick")
     def details_get(self, data):
         from sprigcast.output import stream_details as sd
@@ -3494,7 +3494,7 @@ class NativeApi:
                 "tracks": list(rec.clip_tracks), "trackNames": self._clip_track_names(), "last": self.last_clip}
 
     def _clip_track_names(self) -> list[str]:
-        """Index 0 the Clips mix, then tracks 1-5 as named in Settings → Audio → Tracks."""
+        """Index 0 the Clips mix, then tracks 1-5 as named in Settings → Sound → Tracks."""
         from sprigcast.core.scene import AUDIO_TRACKS
 
         audio = self.col.audio

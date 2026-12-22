@@ -265,7 +265,7 @@ GOES_STYLE = (f"QPushButton#goesPill {{ background: {theme.RAISED}; color: {them
               " border-radius: 11px; min-height: 22px; max-height: 22px; padding: 0px 10px; font-weight: 600; }"
               f"QPushButton#goesPill:hover {{ background: {theme.RAISED_HOVER}; }}"
               f"QPushButton#goesPill:checked {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}"
-              f"QPushButton#goesPill:disabled {{ color: {theme.EDGE_STRONG}; }}")  # as Settings → Audio's pills
+              f"QPushButton#goesPill:disabled {{ color: {theme.EDGE_STRONG}; }}")  # as Settings → Sound's pills
 
 
 def _muted_label(text: str) -> QLabel:
@@ -281,7 +281,7 @@ class SoundCard(QWidget):
                  on_mic_first: Callable[[bool], None] | None = None):
         super().__init__()
         self.on_change, self.on_filters = on_change, on_filters
-        self.on_settings: Callable[[], None] | None = None  # opens Settings → Audio → Sounds
+        self.on_settings: Callable[[], None] | None = None  # opens Settings → Sound → Sounds
         self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
         self.on_apps: Callable[[str], None] | None = None  # changes where a sound comes from (Source → Change)
         # a sound file's own settings for its one window (main_window._sound_file_parts): (parts, on_file) or None

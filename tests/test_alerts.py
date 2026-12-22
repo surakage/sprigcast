@@ -25,6 +25,7 @@ def al(tmp_path, monkeypatch):
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_alerts"]
     module._PAUSED[0] = False
+    monkeypatch.setattr(module.AlertsSource, "_ready_place", lambda self, showing, now: True)  # (tested on its own)
     yield module
     module._WALLS.clear()
     plugin_store.remove(tmp_path / "plugins", "alerts")
