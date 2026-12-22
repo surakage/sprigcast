@@ -2431,6 +2431,12 @@ class MainWindow(QMainWindow):
                 self._add_plugin_previews(menu, self._plugin_leaves(item.source, self._scene().canvas))
             for key in ("settings", "filters", "rename"):
                 menu.addAction(tt(acts[key]))
+            if item is not None:  # (Petal README 12) how many filters are on, at the row's right
+                from sprigcast.app.menu_look import NOTE
+
+                config = self.collection.source(item.source)
+                on = sum(1 for f in (config.filters if config is not None else []) if getattr(f, "enabled", True))
+                acts["filters"].setProperty(NOTE, tt("{count} On", count=on) if on else None)
             menu.addSeparator()
             self._add_copy_paste(menu, True)
             self._add_filter_copy_paste(menu, item)
@@ -2492,7 +2498,9 @@ class MainWindow(QMainWindow):
                 else:
                     self._projector_menu(menu, "source", item.source)
             menu.addSeparator()
-            menu.addAction(tt(acts["remove"]))
+            from sprigcast.app.menu_look import danger
+
+            menu.addAction(danger(tt(acts["remove"])))  # (Petal README 12: Remove in red, last)
         return menu
 
     def _scene_context_menu(self, pos) -> None:
@@ -2769,10 +2777,26 @@ class MainWindow(QMainWindow):
             menu.addAction(tt("Sort Z–A")).triggered.connect(lambda: self._sort_folder(folder.id, True))
         menu.addSeparator()
         menu.addAction(colour_row(menu, folder.colour, lambda c: self._recolour_folder(folder.id, c)))
+        menu.addAction(tt("Fold All Folders")).triggered.connect(self._fold_all_folders)  # (Petal README 13)
         menu.addSeparator()
-        remove = menu.addAction(tt("Remove folder"))
+        from sprigcast.app.menu_look import NOTE, danger
+
+        remove = danger(menu.addAction(tt("Delete Folder")))
+        remove.setProperty(NOTE, tt("Keeps Its {value}", value=cap(PARTS if sprigs else SHOWS)))
         remove.setToolTip(tr("Its {value} stay, out of the folder", value=PARTS if sprigs else SHOWS))
         remove.triggered.connect(lambda: self._remove_folder(folder.id))
+
+    def _fold_all_folders(self) -> None:
+        """Every folder in the list folded, so a long list reads as its folders alone."""
+        tree = self.scene_tree
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            stack = [top]
+            while stack:
+                item = stack.pop()
+                if item.data(0, ROLE_FOLDER):
+                    item.setExpanded(False)
+                stack.extend(item.child(k) for k in range(item.childCount()))
 
     def _fill_move_menu(self, menu: QMenu, scene: Scene) -> None:
         loose = menu.addAction(tt("No folder"))

@@ -5578,5 +5578,8 @@
  "Safe Zones": "Zonas seguras",
  "Show What Hangs Off": "Mostrar lo que sobresale",
  "Show the parts of leaves that hang off the canvas": "Muestra las partes de las hojas que salen del lienzo",
- "Canvas size and frame rate": "Tamaño del lienzo y fotogramas por segundo"
+ "Canvas size and frame rate": "Tamaño del lienzo y fotogramas por segundo",
+ "Fold All Folders": "Plegar todas las carpetas",
+ "Keeps Its {value}": "Conserva sus {value}",
+ "{count} On": "{count} activos"
 }

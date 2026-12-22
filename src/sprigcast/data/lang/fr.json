@@ -5564,5 +5564,8 @@
  "Safe Zones": "Zones sûres",
  "Show What Hangs Off": "Montrer ce qui dépasse",
  "Show the parts of leaves that hang off the canvas": "Montre les parties des feuilles qui dépassent du canevas",
- "Canvas size and frame rate": "Taille du canevas et images par seconde"
+ "Canvas size and frame rate": "Taille du canevas et images par seconde",
+ "Fold All Folders": "Replier tous les dossiers",
+ "Keeps Its {value}": "Garde ses {value}",
+ "{count} On": "{count} actifs"
 }
