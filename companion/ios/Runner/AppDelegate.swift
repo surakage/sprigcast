@@ -36,6 +36,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastLogs") {
       LogsChannel.register(messenger: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastDevice") {
+      DeviceChannel.register(messenger: registrar.messenger())
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastReadAloud") {
       ReadAloud.shared.register(messenger: registrar.messenger())
     }
@@ -365,6 +368,17 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
       logged = nil
     }
     done()
+  }
+}
+
+/// What this device is, for the words on screen only ("This iPad"): an open iPhone Duo is as wide as a small iPad,
+/// so its size can't tell. Channel "sprigcast/device": isPad -> Bool.
+enum DeviceChannel {
+  static func register(messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "sprigcast/device", binaryMessenger: messenger).setMethodCallHandler { call, result in
+      guard call.method == "isPad" else { return result(FlutterMethodNotImplemented) }
+      result(UIDevice.current.userInterfaceIdiom == .pad)
+    }
   }
 }
 
