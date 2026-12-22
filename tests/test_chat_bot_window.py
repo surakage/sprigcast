@@ -475,3 +475,29 @@ def test_only_commands_is_made_when_it_opens_and_unopened_tabs_keep_their_settin
     assert window.min_bet.value() == 7 and window.every.value() == 23
     assert not window.streak_on.isChecked()  # asked for: Bot Account is made then, filled the same way
     assert "account" in window._made
+
+
+@pytest.mark.parametrize("snug", [False, True])
+def test_a_long_list_keeps_its_rows_clear_of_the_scroll_bar(window, monkeypatch, snug):
+    """The rows were 8 px wider than the list once it had a scroll bar: the switches were cut at the right."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import chat_bot_window
+
+    data = chat_bot.load()
+    data["commands"] = [{"name": f"cmd{i}", "reply": "hi", "places": ["twitch", "kick", "youtube"]} for i in range(30)]
+    chat_bot.save(data, taken={})
+    widths = (chat_bot_window.SNUG_W, chat_bot_window.SNUG_EDIT_W) if snug else (chat_bot_window.LIST_W,
+                                                                                chat_bot_window.EDIT_W)
+    monkeypatch.setattr(chat_bot_window, "_widths", lambda _parent: widths)
+    w = chat_bot_window.ChatBotWindow(None, run=window.run)
+    try:
+        w.show()
+        for _ in range(5):
+            QApplication.processEvents()
+        view = w.command_list.parentWidget()
+        assert len(w.rows) == 30 and w.command_list.height() > view.height()
+        assert w.command_list.width() <= view.width()
+    finally:
+        w.done(0)
+        w.deleteLater()

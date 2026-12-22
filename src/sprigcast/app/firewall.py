@@ -10,6 +10,10 @@ network as Public, where apps get no inbound connections unless allowed there to
 elevated PowerShell (Windows asks first): it removes the inbound Block rules for SprigCast's program only, then adds
 one Allow rule for its program on the Private and Domain networks (TCP: the phone page and the Control API; UDP 5353:
 the PC answering phones that look for it by name). Nothing else on the PC changes. Not on a Mac or Linux.
+
+The firewall itself counts too (user 2026-12-22: "my firewall is completely off and still" it said Windows Firewall
+kept phones out): with it off for this network, or set to let inbound in by default, rules don't keep anyone out, so
+nothing is said. Then a phone that can't connect has another reason (a different Wi-Fi, a guest network, a VPN).
 """
 from __future__ import annotations
 
@@ -33,11 +37,13 @@ class Verdict:
     public: bool = False  # the network this PC is on is Public: phones are kept out unless allowed there
     allowed: bool = False  # an Allow rule for SprigCast's program covers this network
     known: bool = True  # Windows answered (False: nothing is said)
+    off: bool = False  # the firewall is off for this network: no rule keeps anyone out
+    open: bool = False  # it lets inbound in unless a rule says no (DefaultInboundAction Allow)
 
     @property
     def trouble(self) -> bool:
         """Phones are kept out: a Block covers this network, or no Allow does (Windows' default for inbound)."""
-        return self.known and (self.blocked or not self.allowed)
+        return self.known and not self.off and (self.blocked or not (self.allowed or self.open))
 
 
 def _quote(text: str) -> str:
@@ -51,7 +57,8 @@ def look_script(program: str) -> str:
         " Where-Object { $_.Enabled -eq 1 -or $_.Enabled -eq 'True' } |"
         " Select-Object DisplayName,Action,Direction,Profile);"
         "$p=@(Get-NetConnectionProfile | Select-Object NetworkCategory);"
-        "ConvertTo-Json -Compress -Depth 3 @{rules=$r;profiles=$p}")
+        "$w=@(Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name,Enabled,DefaultInboundAction);"
+        "ConvertTo-Json -Compress -Depth 3 @{rules=$r;profiles=$p;walls=$w}")
 
 
 def parse(text: str) -> Verdict:
@@ -75,6 +82,19 @@ def parse(text: str) -> Verdict:
     bits = {0: 4, 1: 2, 2: 1}
     here_bits = {bits[c] for c in here if c in bits} or {4}  # unknown: judge as Public (the strictest)
     verdict = Verdict(public=0 in here)
+    # the firewall's own state for these networks (ActiveStore: what's in force, Group Policy included); left out by
+    # an older look or a Windows that didn't say: judged by the rules alone, as before
+    walls = data.get("walls") or []
+    walls = walls if isinstance(walls, list) else [walls]
+    names = {"Domain": 1, "Private": 2, "Public": 4}
+    state = {names.get(str(w.get("Name"))): w for w in walls if isinstance(w, dict) and str(w.get("Name")) in names}
+    if here_bits <= state.keys():
+        def is_off(w) -> bool:  # GpoBoolean: False 0, True 1 (NotConfigured 2 is on)
+            return num(w.get("Enabled"), {"False": 0, "True": 1, "NotConfigured": 2}) == 0
+        verdict.off = all(is_off(state[b]) for b in here_bits)
+        verdict.open = all(num(state[b].get("DefaultInboundAction"), {"Allow": ALLOW, "Block": BLOCK,
+                                                                         "NotConfigured": 0}) == ALLOW
+                           for b in here_bits)
     for rule in rules:
         action = num(rule.get("Action"), {"Block": BLOCK, "Allow": ALLOW})
         direction = num(rule.get("Direction"), {"Inbound": INBOUND, "Outbound": 2})
@@ -104,8 +124,9 @@ def look(program: str | None = None) -> Verdict | None:
         log.info("firewall: couldn't ask Windows: %s", exc)
         return None
     verdict = parse(done.stdout.decode("utf-8", errors="replace").strip())
-    log.info("firewall: SprigCast %s; network %s", "blocked for phones" if verdict.blocked else "not blocked",
-             "Public" if verdict.public else "Private or Domain")
+    log.info("firewall: SprigCast %s; network %s%s", "blocked for phones" if verdict.blocked else "not blocked",
+             "Public" if verdict.public else "Private or Domain",
+             "; firewall off" if verdict.off else "; lets inbound in" if verdict.open else "")
     return verdict
 
 
