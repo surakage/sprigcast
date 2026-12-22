@@ -4,6 +4,7 @@ so these run wherever the player can be built (dshow is Windows only)."""
 
 from __future__ import annotations
 
+import sys
 import time
 
 import numpy as np
@@ -75,6 +76,63 @@ def test_a_cameras_422_goes_up_as_420_planes_and_can_be_mirrored(devices):
     finally:
         straight.close()
         flipped.close()
+
+
+@pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
+def test_a_big_camera_is_shrunk_on_the_card_and_looks_the_same(devices, monkeypatch):
+    """A camera bigger than it shows comes to the engine whole and its card shrinks it (Windows): the same picture as
+    the CPU's shrinking gives. Python asking for a picture still gets it at the size it shows."""
+    from sprigcast.core.scene import (
+        Canvas,
+        Scene,
+        SceneCollection,
+        SceneItem,
+        SourceConfig,
+    )
+    from sprigcast.render import native_bridge
+
+    monkeypatch.setenv("SPRIGCAST_SHRINK_ON_SOFTWARE_CARD", "1")  # CI's card is the software one
+    col = SceneCollection(
+        canvases=[Canvas(id="h", width=480, height=360)],
+        sources=[SourceConfig(id="cam", kind="media", name="Cam", settings={"path": "x"})],
+        scenes=[Scene(id="a", name="A", canvas="h", items=[SceneItem(source="cam", x=0, y=0, align="top_left")])],
+        active_scenes={"h": "a"},
+    )
+    still = "smptehdbars=size=640x480:rate=30,drawgrid=w=37:h=29:t=3:c=white,format=nv12"
+
+    def drawn(whole):
+        bridge = native_bridge.NativeCanvases(col, warp=True)
+        player = _player(still, limit=(480, 360))
+        try:
+            assert bridge.attach_media("cam", player)
+            bridge.sync(col, {}, lambda collection, layout: (layout, None), False)
+            bridge.watch("h", (480, 360), 0)
+            got = None
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                got = bridge.take("h") or got
+                time.sleep(0.01)
+                if got and np.frombuffer(got[0], np.uint8)[3::4].min() == 255 and (
+                        not whole or player.info().picture_bytes == 640 * 480 * 3 // 2):
+                    break
+            for _ in range(20):  # the pictures after it look the same: the newest is kept
+                time.sleep(0.02)
+                got = bridge.take("h") or got
+            assert got and not bridge.failed
+            assert whole == (player.info().picture_bytes == 640 * 480 * 3 // 2)
+            asked, order = _picture(player)
+            assert asked.shape == (540, 480) and order.startswith("I420/")
+            return np.frombuffer(got[0], np.uint8).reshape(360, 480, 4).astype(int), asked.astype(int)
+        finally:
+            player.close()
+            bridge.close()
+
+    card, card_asked = drawn(whole=sys.platform == "win32")
+    monkeypatch.setenv("SPRIGCAST_NO_CAMERA_SHRINK_ON_CARD", "1")
+    cpu, cpu_asked = drawn(whole=False)
+    off = np.abs(card - cpu)[..., :3]
+    assert off.mean() < 1.0 and np.percentile(off, 99) <= 8, (off.mean(), np.percentile(off, 99), off.max())
+    assert np.abs(card_asked - cpu_asked).max() <= 1
 
 
 def test_a_camera_faster_than_wanted_is_paced(devices):
