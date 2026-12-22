@@ -98,3 +98,45 @@ jobs:
           name: iphone-pictures
           path: /tmp/pics
           retention-days: 7
+  duo:
+    # scratch: the real app built with Xcode 27 on an iPhone Duo and an iPad simulator
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - name: What is here
+        run: |
+          sw_vers; xcodebuild -version; ls /Applications | grep -i xcode
+          xcrun simctl list runtimes; xcrun simctl list devicetypes | grep -iE "duo|iPad Pro"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --simulator --debug
+      - name: Pictures
+        run: |
+          mkdir -p /tmp/duo; ID=com.slothbloom.sprigcastCompanion
+          for want in Duo "iPad Pro 13" "iPad mini"; do
+            T=$(xcrun simctl list devicetypes | grep "$want" | tail -1 | sed -E 's/.*\((com[^)]*)\).*/\1/'); [ -z "$T" ] && { echo "no $want"; continue; }
+            n=$(echo "$want" | tr ' ' '-'); D=$(xcrun simctl create "$n" "$T") || continue
+            xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b | tail -1
+            xcrun simctl install "$D" build/ios/iphonesimulator/Runner.app
+            for look in dark light; do
+              xcrun simctl ui "$D" appearance $look
+              xcrun simctl launch --terminate-running-process "$D" $ID; sleep 20
+              xcrun simctl io "$D" enumerate | grep -iE "class|size|port|display" | head -30
+              xcrun simctl io "$D" screenshot "/tmp/duo/$n-$look.png"
+            done
+            xcrun simctl shutdown "$D"
+          done; xcrun --find devicehubctl && xcrun devicehubctl --help | head -40; ls /tmp/duo
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: duo-pictures
+          path: /tmp/duo
+          retention-days: 7
