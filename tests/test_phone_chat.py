@@ -57,7 +57,7 @@ def test_nothing_is_read_or_sent_until_an_app_asks_but_lines_read_are_kept(wired
     assert sent == [("chat.received", {"platform": "twitch", "id": "m1", "user": "leaf", "userId": "u1",
                                        "text": "hi", "color": "", "badges": ["vip"], "action": False,
                                        "notice": False, "kind": "Cheer", "amountText": "100 bits", "time": 12.5,
-                                       "first": False, "parts": [{"text": "hi"}], "room": "",
+                                       "first": False, "parts": [{"text": "hi"}], "room": "", "who": "viewer",
                                        "badgeInfo": [{"id": "vip", "title": "VIP", "url": ""}]})]
     apps.wanted(False)
     assert not hub.reasons and len(to_apps.LINES) == 2  # the last app left: reading stops, the lines stay
