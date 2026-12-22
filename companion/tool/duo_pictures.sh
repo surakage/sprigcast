@@ -12,6 +12,7 @@ for want in Duo "iPad Pro 13" "iPad mini"; do
   T=$(xcrun simctl list devicetypes | grep "$want" | tail -1 | sed -E 's/.*\((com[^)]*)\).*/\1/'); [ -z "$T" ] && { echo "no $want"; continue; }
   n=$(echo "$want" | tr ' ' '-'); D=$(xcrun simctl create "$n" "$T") || continue
   xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b | tail -1
+  xcrun simctl install "$D" /tmp/Demo.app; xcrun simctl launch "$D" $ID; sleep 12; pics "$n-sizes"; xcrun simctl terminate "$D" $ID
   xcrun simctl install "$D" build/ios/iphonesimulator/Runner.app
   for look in light dark; do
     xcrun simctl ui "$D" appearance $look

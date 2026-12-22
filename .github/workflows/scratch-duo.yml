@@ -3,7 +3,7 @@ name: Scratch duo
 on:
   push:
     branches: [claude/iphone-lock-card-demo]
-    paths: [companion/tool/duo_pictures.sh, companion/tool/duo_run.txt]
+    paths: [companion/tool/duo_pictures.sh, companion/tool/duo_run.txt, companion/lib/duo_demo.dart]
 jobs:
   duo:
     # scratch: the real app built with Xcode 27 on an iPhone Duo and an iPad simulator
@@ -24,7 +24,10 @@ jobs:
           flutter-version: "3.50.2"
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --simulator --debug
+      - run: |
+          flutter build ios --simulator --debug -t lib/duo_demo.dart
+          cp -R build/ios/iphonesimulator/Runner.app /tmp/Demo.app
+          flutter build ios --simulator --debug
       - name: Pictures
         run: bash tool/duo_pictures.sh /tmp/duo
       - if: always()
