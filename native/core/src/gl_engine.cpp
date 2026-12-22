@@ -361,14 +361,14 @@ bool reached(GLsync fence) {
     return r == GL_ALREADY_SIGNALED || r == GL_CONDITION_SATISFIED || r == GL_WAIT_FAILED;
 }
 
-// A finished copy's bytes into `out` (resized); false when it couldn't be read.
-bool collect(Copy &c, std::vector<uint8_t> &out) {
+// A finished copy's bytes, lent to `use(bytes, count)` where they lie; false when they couldn't be read.
+template <class Use>
+bool lend(Copy &c, Use &&use) {
     glBindBuffer(GL_PIXEL_PACK_BUFFER, c.buffer);
     const void *mapped = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(c.bytes), GL_MAP_READ_BIT);
-    bool ok = mapped != nullptr;
+    const bool ok = mapped != nullptr;
     if (ok) {
-        out.resize(c.bytes);
-        std::memcpy(out.data(), mapped, c.bytes);
+        use(static_cast<const uint8_t *>(mapped), c.bytes);
         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
@@ -376,6 +376,11 @@ bool collect(Copy &c, std::vector<uint8_t> &out) {
     c.fence = nullptr;
     c.pending = false;
     return ok;
+}
+
+// A finished copy's bytes into `out` (resized); false when it couldn't be read.
+bool collect(Copy &c, std::vector<uint8_t> &out) {
+    return lend(c, [&](const uint8_t *bytes, size_t count) { out.assign(bytes, bytes + count); });
 }
 
 struct Reader {  // the frame thread's: a small picture of a canvas and three copies of it on their way back
@@ -464,14 +469,14 @@ void link_result(Link &l, int r, int64_t pts) {
 
 // Hands a finished frame to a linked writer. Returns whether the frame should also be queued for Python (keep).
 // Never throws: a link that fails just ends.
-bool hand_over(Link &l, const OutFrame &f, int w, int h) {
+bool hand_over(Link &l, const OutFrame &f, const uint8_t *nv12, int w, int h) {
     std::lock_guard<std::mutex> hold(l.use);
     if (!l.writer) return true;
     try {
         int64_t first = 0, pts = 0;
         if (!frame_numbers(l.start, l.fps_num, l.fps_den, l.last, l.fill, f.drawn, first, pts)) return l.keep;
         sc::writer_regions(l.writer, f.moved.data(), static_cast<int>(f.moved.size() / 4));
-        link_result(l, sc::writer_feed(l.writer, f.data.data(), w, h, first, pts), pts);
+        link_result(l, sc::writer_feed(l.writer, nv12, w, h, first, pts), pts);
         if (l.ended) return true;
     } catch (...) {
         sc::log_line(SC_LOG_WARNING, "output link: handing a frame to the writer failed; link ended");
@@ -480,6 +485,15 @@ bool hand_over(Link &l, const OutFrame &f, int w, int h) {
         return true;
     }
     return l.keep;
+}
+
+// SPRIGCAST_COPY_STREAM_PICTURES_TWICE=1: a writer's pictures through a buffer of the engine's own, as before.
+bool copy_twice() {
+    static const bool on = [] {
+        const char *value = std::getenv("SPRIGCAST_COPY_STREAM_PICTURES_TWICE");
+        return value && *value && *value != '0';
+    }();
+    return on;
 }
 
 struct OutputWant {  // the frame thread's copy of what Python asked for
@@ -1110,30 +1124,36 @@ void output_back(sc_engine &e, int index, int slot, const sc_canvas *canvas, con
         if (!c.pending) continue;
         if (!reached(c.fence)) break;
         OutFrame frame;
-        {
-            std::lock_guard<std::mutex> st(e.state);
-            auto &spare = e.outputs[index][slot].spare;
-            if (!spare.empty()) {
-                frame.data.swap(spare.back());
-                spare.pop_back();
-            }
-        }
+        frame.drawn = c.drawn;
+        frame.moved.swap(c.moved);
         const uint64_t serial = c.serial;
         const int w = c.width, h = c.height;
-        if (!collect(c, frame.data)) {
+        std::shared_ptr<Link> link;
+        bool wanted;
+        {
+            std::lock_guard<std::mutex> st(e.state);
+            Output &out = e.outputs[index][slot];
+            wanted = out.serial == serial;  // else made for a setting Python has since changed
+            link = out.link;
+            if (!out.spare.empty()) {
+                frame.data.swap(out.spare.back());
+                out.spare.pop_back();
+            }
+        }
+        // A linked writer copies the picture from the card's buffer itself; it is copied here only for Python.
+        bool keep = true;
+        const bool read = lend(c, [&](const uint8_t *bytes, size_t count) {
+            if (!wanted) return;
+            const bool straight = link && !copy_twice();
+            if (!straight) frame.data.assign(bytes, bytes + count);
+            if (link) keep = hand_over(*link, frame, straight ? bytes : frame.data.data(), w, h);  // outside `state`
+            if (keep && straight) frame.data.assign(bytes, bytes + count);
+        });
+        if (!read) {
             log_line(SC_LOG_WARNING, "engine: an output frame's copy couldn't be read");
             continue;
         }
-        frame.drawn = c.drawn;
-        frame.moved.swap(c.moved);
-        std::shared_ptr<Link> link;
-        {
-            std::lock_guard<std::mutex> st(e.state);
-            const Output &out = e.outputs[index][slot];
-            if (out.serial != serial) continue;  // made for a setting Python has since changed
-            link = out.link;
-        }
-        const bool keep = !link || hand_over(*link, frame, w, h);  // outside `state`
+        if (!wanted) continue;
         std::lock_guard<std::mutex> st(e.state);
         Output &out = e.outputs[index][slot];
         if (link && link->ended.load() && out.link == link) out.link.reset();
