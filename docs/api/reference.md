@@ -674,7 +674,7 @@ How reading each chat is going: connected, connecting, failed (why) or off. *(lo
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off |
+| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off. tiktok too while TikFinity is linked, with send: true when chat.send takes tiktok |
 
 ```json
 {"id": "1", "do": "chat.status"}
@@ -944,7 +944,7 @@ Categories on Twitch or Kick matching what was typed (2 letters or more), for de
 
 #### `details.get`
 
-Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts). *(looks only)*
+Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Stream). *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -4495,7 +4495,7 @@ High volume: only when asked for by name.
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |
 | `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string, `who` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: you, bot (yours or a well-known one), listed (on your Ignore List) or viewer. |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |

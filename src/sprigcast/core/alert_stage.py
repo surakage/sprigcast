@@ -44,7 +44,7 @@ class TextStyle:
     edge: str
     font: str = "Nunito"
     edge_w: float = 0.2  # the outline, a share of the words' size
-    small_edge_w: float = 0.24  # the message line's outline, a share of its size
+    small_edge_w: float = 0.2  # the message line's outline, a share of its size
     small: str = "#ffffff"
     title: str = "#fff4c2"
     title_edge: str = "#7a1020"
@@ -151,19 +151,22 @@ def _fit(text: str, name: str, px: float, least: float, room: float, most: int, 
         size = max(least, size * 0.92)
 
 
-def fit_words(big: str, small: str, style: TextStyle, font: str, scale: float, room: float) -> Words:
+def fit_words(big: str, small: str, style: TextStyle, font: str, scale: float, room: float, small_font: str = "",
+              small_k: float = 1.0) -> Words:
+    """small_font: the sub message's own ("": the big message's); small_k: its size, a share of the usual."""
     from PySide6.QtGui import QFontMetricsF
 
     name = font or style.font
+    small_font = small_font or name
     room = max(40.0, room * ANIM_ROOM)
     lines, px = _fit(big, name, BIG_PX * scale, LEAST_BIG, room, 2, 900, style.edge_w)
-    small_lines, spx = _fit(small, "Nunito", SMALL_PX * min(scale, 1.4), LEAST_SMALL, room, 2, 800,
+    small_lines, spx = _fit(small, small_font, SMALL_PX * min(scale, 1.4) * small_k, LEAST_SMALL, room, 2, 900,
                             style.small_edge_w)
     w = 0.0
     m = QFontMetricsF(_font(name, px))
     for line in lines:
         w = max(w, m.horizontalAdvance(line) + px * style.edge_w * 2)
-    sm = QFontMetricsF(_font("Nunito", spx, 800))
+    sm = QFontMetricsF(_font(small_font, spx))
     for line in small_lines:
         w = max(w, sm.horizontalAdvance(line) + spx * style.small_edge_w * 2)
     h = len(lines) * px * 1.12 + (len(small_lines) * spx * 1.3 + 6 if small_lines else 0)
@@ -178,6 +181,16 @@ class Shadow:
     colour: Any
     distance: float
     soft: float = 0.0
+
+
+@dataclass
+class SmallLook:
+    """(user 2026-12-22 "edit the messages and the sub messages cleanly") the sub message's own look."""
+    font: str = ""  # "": the big message's
+    fill: str = ""  # "": the style's
+    edge: str = ""  # "": the big message's
+    own: bool = False  # its own shadow, not the big message's
+    shadow: Shadow | None = None
 
 
 def _shadowed(p, path, width: float, shadow: "Shadow | None") -> None:
@@ -209,6 +222,7 @@ def _outlined(p, text: str, font, cx: float, base: float, fill, edge, width: flo
     from PySide6.QtGui import QPainterPath, QPen
 
     path = QPainterPath()
+    path.setFillRule(Qt.FillRule.WindingFill)  # a script font's letters overlap: no holes where they join
     path.addText(0, 0, font, text)
     r = path.boundingRect()
     p.save()
@@ -225,8 +239,9 @@ def _outlined(p, text: str, font, cx: float, base: float, fill, edge, width: flo
 
 
 def draw_words(p, words: Words, style: TextStyle, font: str, fill: str, edge: str, cx: float, top: float,
-               t: float = 0.0, anim: str = "none", shadow: Shadow | None = None) -> None:
-    """The words centred on cx from `top`; `t` seconds into their showing, for their animation."""
+               t: float = 0.0, anim: str = "none", shadow: Shadow | None = None, small: SmallLook | None = None) -> None:
+    """The words centred on cx from `top`; `t` seconds into their showing, for their animation. `small`: the sub
+    message's own look (None: the big message's outline and shadow, at its size)."""
     from PySide6.QtGui import QFontMetricsF
 
     name = font or style.font
@@ -249,13 +264,13 @@ def draw_words(p, words: Words, style: TextStyle, font: str, fill: str, edge: st
             _outlined(p, line, big, cx, y - words.px * 0.22, fill_c, edge_c, words.px * style.edge_w, shadow)
     if words.small:
         y += 6
-        sf = _font("Nunito", words.small_px, 800)
+        small = small or SmallLook()
+        sf = _font(small.font or name, words.small_px)
+        fallen = small.shadow if small.own else _smaller(shadow, words.small_px / max(1.0, words.px))
         for line in words.small:
             y += words.small_px * 1.3
-            # (its outline in the style's, so it reads on snow and sand alike)
-            _outlined(p, line, sf, cx, y - words.small_px * 0.28, _colour("", style.small),
-                      _colour(edge, style.edge), words.small_px * style.small_edge_w,
-                      _smaller(shadow, words.small_px / max(1.0, words.px)))
+            _outlined(p, line, sf, cx, y - words.small_px * 0.28, _colour(small.fill, style.small),
+                      _colour(small.edge or edge, style.edge), words.small_px * style.small_edge_w, fallen)
 
 
 def _smaller(shadow: Shadow | None, k: float) -> Shadow | None:
@@ -610,6 +625,13 @@ SHADOW_COLOUR = "#000000a0"  # a shadow with no colour picked
 EDGE_MOST = 250  # Outline Size's top, % of the style's own outline (0 = none)
 
 
+def _made_shadow(colour: str, distance: float, soft: float) -> Shadow | None:
+    distance = max(0.0, min(SHADOW_MOST, float(distance)))
+    if distance <= 0:
+        return None
+    return Shadow(_colour(colour or SHADOW_COLOUR, "#000000"), distance, max(0.0, min(SOFT_MOST, float(soft))))
+
+
 @dataclass
 class Setup:
     """One alert's stage settings (alerts.stage_setup reads them from the plugin's settings)."""
@@ -632,27 +654,45 @@ class Setup:
     text_x: float = 50.0
     text_y: float = 50.0
     text_place: str = "middle"  # (user 2026-12-21 "cant find the area to fix the location of the text") Text Over Picture: top/middle/bottom
+    # The sub message (user 2026-12-22): its outline and shadow are the big message's, scaled to it, until sub_match is
+    # off; then its own
+    sub_font: str = ""
+    sub_fill: str = ""
+    sub_edge: str = ""
+    sub_size: float = 100.0
+    sub_match: bool = True
+    sub_edge_size: float = 100.0
+    sub_shadow: str = ""
+    sub_shadow_size: float = 0.0
+    sub_shadow_soft: float = 0.0
     extra: dict = field(default_factory=dict)
 
     def shadow_room(self) -> float:
-        """What the shadow adds beside the words (left for it when they're fitted, so it's never cut)."""
-        shadow = self.shadow()
-        return 0.0 if shadow is None else 2 * (shadow.distance + shadow.soft)
+        """What the shadows add beside the words (left for them when they're fitted, so they're never cut)."""
+        shadows = [s for s in (self.shadow(), self.small_look().shadow) if s is not None]
+        return max((2 * (s.distance + s.soft) for s in shadows), default=0.0)
 
     def shadow(self) -> Shadow | None:
-        distance = max(0.0, min(SHADOW_MOST, float(self.text_shadow_size)))
-        if distance <= 0:
-            return None
-        return Shadow(_colour(self.text_shadow or SHADOW_COLOUR, "#000000"), distance,
-                      max(0.0, min(SOFT_MOST, float(self.text_shadow_soft))))
+        return _made_shadow(self.text_shadow, self.text_shadow_size, self.text_shadow_soft)
+
+    def small_look(self) -> SmallLook:
+        if self.sub_match:
+            return SmallLook(self.sub_font, self.sub_fill, self.sub_edge)
+        return SmallLook(self.sub_font, self.sub_fill, self.sub_edge, True,
+                         _made_shadow(self.sub_shadow, self.sub_shadow_size, self.sub_shadow_soft))
+
+    def words(self, big: str, small: str, style: TextStyle, scale: float, room: float) -> Words:
+        return fit_words(big, small, style, self.text_font, scale, room, self.sub_font,
+                         max(0.5, min(2.0, self.sub_size / 100)))
 
     def style(self) -> TextStyle:
         name = self.text_style or (SCENES[self.scene].text if self.scene in SCENES else "Sunny")
         style = TEXT_STYLES.get(name, TEXT_STYLES["Sunny"])
         k = max(0.0, min(EDGE_MOST, float(self.text_edge_size))) / 100.0
-        if k == 1.0:
+        small = k if self.sub_match else max(0.0, min(EDGE_MOST, float(self.sub_edge_size))) / 100.0
+        if k == 1.0 and small == 1.0 and style.small_edge_w == style.edge_w:
             return style
-        return replace(style, edge_w=style.edge_w * k, small_edge_w=style.small_edge_w * k)
+        return replace(style, edge_w=style.edge_w * k, small_edge_w=style.edge_w * small)
 
 
 def _fit_picture(pw: float, ph: float, most_w: float, most_h: float) -> tuple[float, float]:
@@ -663,7 +703,37 @@ def _fit_picture(pw: float, ph: float, most_w: float, most_h: float) -> tuple[fl
 
 
 def plan(setup: Setup, picture: tuple[float, float] | None, big: str, small: str, title: str = "") -> tuple[Plan, Words]:
-    """Where the picture, words and scene go, in a box that holds them all."""
+    """Where the picture, words and scene go, in a box that holds them all and no more."""
+    made, words = _plan(setup, picture, big, small, title)
+    return (made if made.banner else _hugged(setup, made, words)), words
+
+
+GROWS = {"pop": 1.08, "pulse": 1.05}  # how far past their size an animation takes the words (text_motion)
+INSIDE_LEAST = 0.42  # Text Over Picture: words come down to this share of their size to stay inside the picture
+
+
+def _hugged(setup: Setup, made: Plan, words: Words) -> Plan:
+    """(user 2026-12-22 "make sure this adjusted to the image, gif, video that is added so that I don't have to
+    manually unlink and adjust it myself") the plan cut to what shows: the picture right to its edges, and the words
+    with room for their shadow and to bounce, grow and wiggle in. It was always STAGE_W wide."""
+    boxes = []
+    if made.picture:
+        x, y, w, h = made.picture
+        x, y = round(x), round(y)  # on whole pixels, so it's drawn as sharp as it is
+        made = replace(made, picture=(x, y, w, h))
+        boxes.append((x, y, x + w, y + h))
+    if words.lines or words.small:
+        cx, top, _room = made.words
+        half = (words.w * GROWS.get(setup.text_anim, 1.0) + setup.shadow_room()) / 2 + PAD / 3
+        boxes.append((cx - half, top - PAD, cx + half, top + words.h + PAD))
+    if not boxes:
+        return made
+    left, top = math.floor(min(b[0] for b in boxes)), math.floor(min(b[1] for b in boxes))
+    right, bottom = math.ceil(max(b[2] for b in boxes)), math.ceil(max(b[3] for b in boxes))
+    return _moved(made, (left, top), right - left, bottom - top)
+
+
+def _plan(setup: Setup, picture: tuple[float, float] | None, big: str, small: str, title: str) -> tuple[Plan, Words]:
     style = setup.style()
     scale = max(0.5, min(2.0, setup.text_size / 100))
     pw, ph = picture or (0.0, 0.0)
@@ -680,12 +750,18 @@ def plan(setup: Setup, picture: tuple[float, float] | None, big: str, small: str
     layout = setup.layout if picture else "over"
     if layout == "left" and picture:
         pw, ph = _fit_picture(pw, ph, room - 300 - GAP, 1080)
-        words = fit_words(big, small, style, setup.text_font, scale, room - pw - GAP - setup.shadow_room())
+        words = setup.words(big, small, style, scale, room - pw - GAP - setup.shadow_room())
         h = max(ph, words.h) + 2 * PAD
         text_cx = PAD + pw + GAP + (room - pw - GAP) / 2
         return Plan(STAGE_W, h, (PAD, (h - ph) / 2, pw, ph), (text_cx, (h - words.h) / 2, room - pw - GAP)), words
     pw, ph = _fit_picture(pw, ph, room, 1080)
-    words = fit_words(big, small, style, setup.text_font, scale, room - setup.shadow_room())
+    words = setup.words(big, small, style, scale, room - setup.shadow_room())
+    if layout == "over" and ph and words.lines:  # a little too wide for the picture: made to fit it, not past its sides
+        inside = pw - setup.shadow_room() - PAD
+        if words.w / ANIM_ROOM > inside > 40:
+            snug = setup.words(big, small, style, scale, inside)
+            if snug.px >= words.px * INSIDE_LEAST and not any("\u2026" in line for line in (*snug.lines, *snug.small)):
+                words = snug
     if layout == "above":
         h = PAD + ph + (GAP if ph else 0) + words.h + PAD
         return Plan(STAGE_W, h, ((STAGE_W - pw) / 2, PAD, pw, ph) if ph else None,
@@ -701,7 +777,7 @@ def plan(setup: Setup, picture: tuple[float, float] | None, big: str, small: str
         tx = PAD + words.w / 2 + (room - words.w) * setup.text_x / 100
         ty = PAD + (h - 2 * PAD - words.h) * setup.text_y / 100
         return Plan(STAGE_W, h, (px, py, pw, ph) if ph else None, (tx, ty, room)), words
-    h = max(ph, words.h) + 2 * PAD
+    h = max(ph, words.h + 2 * PAD)  # words at the top or bottom sit inside the picture
     return Plan(STAGE_W, h, ((STAGE_W - pw) / 2, (h - ph) / 2, pw, ph) if ph else None,
                 (STAGE_W / 2, _placed(setup, PAD, h - 2 * PAD, words.h), room)), words
 
@@ -735,18 +811,18 @@ def _inside(setup, inner, pic, big, small, style, scale, w, h, banner, title) ->
     layout = setup.layout if ph else "over"
     if layout == "left" and ph:
         pw, ph = _fit_picture(pw, ph, iw * 0.4, ih)
-        words = fit_words(big, small, style, setup.text_font, scale, iw - pw - GAP - setup.shadow_room())
+        words = setup.words(big, small, style, scale, iw - pw - GAP - setup.shadow_room())
         while words.h > ih and words.px > LEAST_BIG:
             scale *= 0.9
-            words = fit_words(big, small, style, setup.text_font, scale, iw - pw - GAP - setup.shadow_room())
+            words = setup.words(big, small, style, scale, iw - pw - GAP - setup.shadow_room())
         cx = ix + pw + GAP + (iw - pw - GAP) / 2
         return Plan(w, h, (ix, iy + (ih - ph) / 2, pw, ph), (cx, iy + (ih - words.h) / 2, iw - pw - GAP), banner,
                     title), words
-    words = fit_words(big, small, style, setup.text_font, scale, iw - setup.shadow_room())
+    words = setup.words(big, small, style, scale, iw - setup.shadow_room())
     if layout in ("above", "below", "manual") and ph:
         while words.h > ih * 0.5 and words.px > LEAST_BIG:
             scale *= 0.9
-            words = fit_words(big, small, style, setup.text_font, scale, iw - setup.shadow_room())
+            words = setup.words(big, small, style, scale, iw - setup.shadow_room())
         pw, ph = _fit_picture(pw, ph, iw, ih - words.h - GAP)
         if layout == "manual":
             px = ix + (iw - pw) * setup.picture_x / 100
@@ -762,7 +838,7 @@ def _inside(setup, inner, pic, big, small, style, scale, w, h, banner, title) ->
                     title), words
     while words.h > ih and words.px > LEAST_BIG:
         scale *= 0.9
-        words = fit_words(big, small, style, setup.text_font, scale, iw - setup.shadow_room())
+        words = setup.words(big, small, style, scale, iw - setup.shadow_room())
     if ph:
         pw, ph = _fit_picture(pw, ph, iw, ih)
     return Plan(w, h, (ix + (iw - pw) / 2, iy + (ih - ph) / 2, pw, ph) if ph else None,
@@ -851,7 +927,7 @@ def paint(setup: Setup, plan_words: tuple[Plan, Words], picture, big: str, small
         p.scale(scale, scale)
         p.translate(-tx, -mid)
         draw_words(p, words, style, setup.text_font, setup.text_fill, setup.text_edge, tx, top, t_words,
-                   setup.text_anim, shadow=setup.shadow())
+                   setup.text_anim, shadow=setup.shadow(), small=setup.small_look())
         p.restore()
     p.end()
     return image

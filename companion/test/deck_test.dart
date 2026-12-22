@@ -408,7 +408,10 @@ void main() {
       await settle(tester);
       expect(
         pc.got.any(
-          (m) => m['do'] == 'lights.set' && (m['data'] as Map)['light'] == 'elgato:a' && (m['data'] as Map)['on'] == 'toggle',
+          (m) =>
+              m['do'] == 'lights.set' &&
+              (m['data'] as Map)['light'] == 'elgato:a' &&
+              (m['data'] as Map)['on'] == 'toggle',
         ),
         isTrue,
       );
@@ -424,9 +427,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('swatch-cool')),
         80,
-        scrollable: find
-            .ancestor(of: find.byKey(const Key('lightOp-color')), matching: find.byType(Scrollable))
-            .first,
+        scrollable: find.ancestor(of: find.byKey(const Key('lightOp-color')), matching: find.byType(Scrollable)).first,
       );
       await tester.pump();
       expect(find.byKey(const Key('swatch-warm')), findsOneWidget);
@@ -437,9 +438,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.widgetWithText(CanopyButton, t('Save')),
         80,
-        scrollable: find
-            .ancestor(of: find.byKey(const Key('lightOp-color')), matching: find.byType(Scrollable))
-            .first,
+        scrollable: find.ancestor(of: find.byKey(const Key('lightOp-color')), matching: find.byType(Scrollable)).first,
       );
       await tester.pump();
       await tester.tap(find.widgetWithText(CanopyButton, t('Save')));

@@ -136,10 +136,10 @@ def test_a_capture_card_is_called_one(tmp_path, monkeypatch):
         QSettings().clear()
 
 
-def test_new_sources_start_at_720p_but_text(tmp_path, monkeypatch):
+def test_new_sources_start_at_their_own_size_but_text(tmp_path, monkeypatch):
     """A new window or camera starts 1280 x 720 in the middle of a 1080p canvas, kept inside a vertical one; text
-    keeps the size its words make (user, 2026-11-19). Since 2026-12-16 screens, games, capture cards and web pages
-    fill the canvas, and pictures and videos come in at their own size, shrunk only to fit."""
+    keeps the size its words make (user, 2026-11-19). Since 2026-12-22 every leaf comes in at its own size, shrunk
+    only to fit (as OBS: no made-up size)."""
     import keyring
     from PySide6.QtCore import QCoreApplication, QSettings
     from PySide6.QtWidgets import QApplication
@@ -167,12 +167,13 @@ def test_new_sources_start_at_720p_but_text(tmp_path, monkeypatch):
         w._add_item(SourceConfig(id="mic", kind="audio_input", name="Mic"))
         w._add_item(SourceConfig(id="talk", kind="chat", name="Chat"))  # placed by _add_chat: never refitted
         assert set(w._start_sizes) == {"window", "screen", "page", "small", "cam", "alert"}
-        w._place_new_sources({"window": (2560, 1440), "screen": (2560, 1440), "page": (1280, 1024),
+        w._place_new_sources({"window": (800, 600), "screen": (2560, 1440), "page": (1280, 1024),
                               "small": (640, 360), "cam": (3840, 2160), "alert": (640, 260)})
         at = {i.source: i for s in col.scenes for i in s.items}
-        assert (at["window"].x, at["window"].y, round(2560 * at["window"].scale)) == (320, 180, 1280)
-        assert (at["screen"].x, at["screen"].y, round(2560 * at["screen"].scale)) == (0, 0, 1920)  # fills
-        assert round(1024 * at["page"].scale) == 1080 and at["page"].y == 0  # a page of another shape: all of it
+        # (user 2026-12-22, after OBS) every leaf at its real size, centred, shrunk only when bigger than the canvas
+        assert (at["window"].x, at["window"].y, at["window"].scale) == (560, 240, 1.0)  # an 800x600 window stays so
+        assert (at["screen"].x, at["screen"].y, round(2560 * at["screen"].scale)) == (0, 0, 1920)  # too big: fitted
+        assert (at["page"].scale, at["page"].x, at["page"].y) == (1.0, 320, 28)  # the Width and Height it was given
         assert (round(640 * at["small"].scale), at["small"].x, at["small"].y) == (640, 640, 360)  # its own size
         assert (round(3840 * at["cam"].scale), at["cam"].x, at["cam"].y) == (1920, 0, 0)  # a 4K camera: shrunk to fit
         assert (round(640 * at["alert"].scale), at["alert"].x) == (640, 640)  # a page from a file: the size it's built

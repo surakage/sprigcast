@@ -4,9 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -17,6 +15,7 @@ import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'fit_test.dart' show loadFonts;
+import 'spacing.dart';
 
 const room = 'AbCdEfGh12345678';
 
@@ -377,12 +376,7 @@ void main() {
       );
       Future<void> shot(String what) async {
         if (shots == null) return;
-        final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
-        await tester.runAsync(() async {
-          final image = await boundary.toImage(pixelRatio: 2);
-          final png = await image.toByteData(format: ui.ImageByteFormat.png);
-          await File('$shots/guest-$what-$name.png').writeAsBytes(png!.buffer.asUint8List());
-        });
+        await shotEveryLanguage(tester, '$shots/guest-$what-$name');
       }
 
       await shot('link');

@@ -8,10 +8,11 @@ import math
 import operator
 import re
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 log = logging.getLogger(__name__)
 
@@ -168,6 +169,7 @@ def align_share(align: str) -> tuple[float, float]:
 
 HUG = "hug"  # a plugin sprig's placement: the crop SprigCast last set so its box hugs the card (hug_cards)
 HUG_PAD = 2  # canvas pixels kept round the card, so an edge's soft shadow isn't cut
+CARD_H = "card_h"  # the same for its height, for a box that is each picture's own (box_follows)
 CARD_W = "card_w"  # a clock card's settings: the box width its places are laid out for (keep_cards_put)
 
 
@@ -613,7 +615,7 @@ class AudioSettings(BaseModel):
     # it"): off, its apps go back into desktop sound and their own sounds are silent (audio/split.py set_split_on)
     split_on: bool = True
     web_pages_named: bool = False  # the Browser type was renamed Web Pages once (user 2026-12-15)
-    # Global devices: the Desktop audio and Mic set in Settings → Audio. Off: they are not opened at all
+    # Global devices: the Desktop audio and Mic set in Settings → Sound. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
     global_devices: bool = True
     global_sources: list[str] | None = None  # their source ids; None (older files): the first desktop and mic
@@ -702,8 +704,12 @@ _BY_ID: dict[int, tuple] = {}
 
 
 
-START_FILL_KINDS = ("browser", "display_capture", "game_capture", "slide_show")  # drawn to cover the screen
-START_OWN_KINDS = ("image", "media", "camera")  # pictures, videos, cameras and capture cards: their own size
+# (user 2026-12-22 "let it show the size it supposed to or what you set it, do not let it auto set to size anymore";
+# like OBS, a new leaf comes in at its real size: a window, screen or game at its pixels, a web page at the Width and
+# Height it was given, a picture at its file's size. Ours: centred, and shrunk only when it's bigger than the canvas.
+# Only a slide show is drawn to cover the canvas.)
+START_FILL_KINDS = ("slide_show",)
+START_OWN_KINDS = ("image", "media", "camera", "browser", "display_capture", "game_capture", "window_capture")
 
 
 def start_how(kind: str, settings: dict) -> str | None:
@@ -763,6 +769,21 @@ def _keeps_card_put(cls) -> bool:
     every card in a sprig of its own set in a corner. A Hydration card set bottom right is wider than its
     own_sprig shape (its words), so it ran past the canvas's right edge (sweep 2026-12-16)."""
     return bool(getattr(cls, "card_box", None) or (getattr(cls, "own_sprig_corner", None) and getattr(cls, "own_sprig", None)))
+
+def _box_follows(cls) -> bool:
+    """A plugin whose box is as big as what it shows now, another for each (Alerts: its picture, GIF or video)."""
+    return bool(getattr(cls, "box_follows", False))
+
+
+@dataclass
+class _Spot:
+    """Where a place whose box keeps changing is held along one side: `share` of the box (0 its near edge, 0.5 its
+    middle, 1 its far edge) sits at `anchor` on the canvas."""
+    at: float
+    length: float
+    share: float
+    anchor: float
+
 
 class SceneCollection(BaseModel):
     version: int = FORMAT_VERSION
@@ -1829,6 +1850,56 @@ class SceneCollection(BaseModel):
         twin = getattr(source_class(config.kind), "tall_twin", None) if config is not None else None
         return tuple(twin) if twin and config.settings.get("follows") else tuple(size)
 
+    # (scene id, source id, "x" or "y") -> where that place is held while its box changes from alert to alert
+    _spots: dict = PrivateAttr(default_factory=dict)
+
+    def _held_at(self, key: tuple, at: float, old_len: float, new_len: float, canvas_len: float) -> float:
+        """Where a place goes along one side as its box (canvas pixels) changes: the edge or middle nearest where it
+        shows stays put. The same one is kept from box to box, so alerts of many sizes never walk it across the
+        canvas; moving it by hand picks anew."""
+        spot = self._spots.get(key)
+        if spot is None or abs(spot.at - at) > 0.6 or abs(spot.length - old_len) > 1.5:
+            middle = at + old_len / 2
+            share = 0.0 if middle < canvas_len / 3 else 1.0 if middle > canvas_len * 2 / 3 else 0.5
+            spot = _Spot(at, old_len, share, at + old_len * share)
+        moved = spot.anchor - new_len * spot.share
+        if moved + new_len > canvas_len:  # on the canvas, as far as it fits
+            moved = max(min(moved, 0.0), canvas_len - new_len)
+        if moved < 0 <= spot.anchor:
+            moved = 0.0
+        self._spots[key] = _Spot(moved, new_len, spot.share, spot.anchor)
+        return moved
+
+    def _follow_box(self, config: SourceConfig, size: tuple[int, int]) -> tuple[bool, bool]:
+        """keep_cards_put for a box_follows plugin: (a place moved, its settings changed). A box of another shape also
+        ends a stretch made for the last one (user 2026-12-22 "so that I don't have to manually unlink and adjust")."""
+        new = (float(size[0]), float(size[1]))
+        try:
+            old = (float(config.settings.get(CARD_W, new[0])), float(config.settings.get(CARD_H, new[1])))
+        except (TypeError, ValueError):
+            old = new
+        noted = CARD_W in config.settings and CARD_H in config.settings
+        if noted and abs(new[0] - old[0]) < 0.5 and abs(new[1] - old[1]) < 0.5:
+            return False, False
+        moved = False
+        reshaped = min(old) > 0 and abs(new[0] / new[1] - old[0] / old[1]) > 0.01
+        canvases = {c.id: c for c in self.canvases}
+        for scene in self.scenes if old != new else []:
+            canvas = canvases.get(scene.canvas)
+            for item in scene.items:
+                if item.source != config.id or item.bounded or canvas is None:
+                    continue
+                old_w, old_h = item.cropped_size(old)
+                old_w, old_h = old_w * item.scale, old_h * item.sy
+                if reshaped:
+                    item.scale_y, item.crop = None, (0, 0, 0, 0)  # (a crop cut for the last picture too)
+                new_w, new_h = item.cropped_size(new)
+                item.x = self._held_at((scene.id, item.source, "x"), item.x, old_w, new_w * item.scale, canvas.width)
+                item.y = self._held_at((scene.id, item.source, "y"), item.y, old_h, new_h * item.sy, canvas.height)
+                moved = True
+        config.settings = {**config.settings, CARD_W: new[0], CARD_H: new[1]}
+        return moved, True
+
     def hug_crop(self, part: Scene, canvas_id: str,
                  sizes: dict[str, tuple[int, int]]) -> tuple[int, int, int, int] | None:
         """The crop (left, top, right, bottom) that cuts a plugin sprig down to what's in it on this canvas, with
@@ -1845,6 +1916,13 @@ class SceneCollection(BaseModel):
         if left + right >= canvas.width - 1 or top + bottom >= canvas.height - 1:
             return None
         return left, top, right, bottom
+
+    def _sprig_follows(self, part: Scene, canvas_id: str) -> bool:
+        from sprigcast.core.source import source_class
+
+        items = self.shape_for(part, canvas_id).items
+        config = next((c for c in self.sources if len(items) == 1 and c.id == items[0].source), None)
+        return config is not None and _box_follows(source_class(config.kind))
 
     def hug_cards(self, sizes: dict[str, tuple[int, int]]) -> bool:
         """A plugin sprig cropped to its card (own_sprig) keeps hugging it as the card grows, shrinks or moves in
@@ -1869,6 +1947,21 @@ class SceneCollection(BaseModel):
                     if crop is None or crop == last or item.rotation or item.bounded:
                         continue
                     canvas, inside = self.canvas(scene.canvas), self.canvas(self.shape_for(part, scene.canvas).canvas)
+                    lens = [(n - lo[i] - lo[i + 2], n - crop[i] - crop[i + 2])
+                            for i, n, lo in ((0, inside.width, last), (1, inside.height, last))]
+                    if self._sprig_follows(part, scene.canvas) and any(abs(a - b) > 1 for a, b in lens):
+                        (old_w, new_w), (old_h, new_h) = lens
+                        tall = item.sy
+                        if abs(new_w / max(1, new_h) - old_w / max(1, old_h)) > 0.01:
+                            item.scale_y = None  # stretched for the last one's shape
+                        item.x = self._held_at((scene.id, item.source, "x"), item.x, old_w * item.scale,
+                                               new_w * item.scale, canvas.width)
+                        item.y = self._held_at((scene.id, item.source, "y"), item.y, old_h * tall, new_h * item.sy,
+                                               canvas.height)
+                        item.crop = crop
+                        config.settings = {**config.settings, HUG: list(crop)}
+                        changed = True
+                        continue
                     item.x = _hugged_edge(item.x, item.scale, canvas.width, inside.width, last[0], last[2], crop[0],
                                           crop[2])
                     item.y = _hugged_edge(item.y, item.sy, canvas.height, inside.height, last[1], last[3], crop[1],
@@ -1947,6 +2040,12 @@ class SceneCollection(BaseModel):
             cls = source_class(config.kind)
             box = getattr(cls, "card_box", None)
             size = sizes.get(config.id)
+            if _box_follows(cls) and size and min(size) > 0:
+                its_moved, its_touched = self._follow_box(config, size)
+                moved = moved or its_moved
+                if its_touched:
+                    touched.append(config)
+                continue
             if not _keeps_card_put(cls) or not size or size[0] <= 0:
                 continue
             new_w = float(size[0])
@@ -2178,7 +2277,7 @@ class SceneCollection(BaseModel):
             down = max(height * 0.05, canvas.height * PORTRAIT_TOP - top) if canvas.height > canvas.width \
                 else height * 0.05
             item.x, item.y = round((left + width * 0.05 - vx) / k, 2), round((top + down - vy) / k, 2)
-        else:  # (user 2026-12-16) pages fill the canvas, pictures come in at their own size, as from the + menu
+        else:  # (user 2026-12-22) everything at its own size, shrunk only to fit, as from the + menu
             config = next((s for s in self.sources if s.id == item.source), None)
             settings = config.settings if config is not None else {}
             size = _settings_size(kind, settings)

@@ -13,7 +13,7 @@ import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/camera_tab.dart';
-import 'package:sprigcast_companion/ui/live_tab.dart';
+import 'package:sprigcast_companion/ui/home_tab.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fit_test.dart' show busyPc, loadFonts;
@@ -108,8 +108,7 @@ void main() {
       await _settle(tester);
       expect(pc.got.where((m) => m['do'] == 'phone.addLeaf').single['data']['kind'], 'camera');
       expect(pc.got.where((m) => m['do'] == 'phone.cameraKey').single['data']['source'], 's9');
-      expect(tester.widget<Text>(find.byKey(const Key('goesTo'))).data, t('Goes to {0}', ['Phone Camera']));
-      expect(find.text(t('In {0}', ['Gaming'])), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('goesTo'))).data, t('Goes to {0}', ['Gaming']));
       // added while live: it's hidden, and the phone says so
       expect(find.byType(SnackBar), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -149,11 +148,10 @@ void main() {
     final model = CompanionModel(
       SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: busyPc().connect),
     );
-    await _show(tester, model, LiveTab(model: model), const Size(412, 915));
+    await _show(tester, model, HomeTab(model: model, onChat: () {}), const Size(412, 915));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('healthLine')), findsNothing);
     expect(find.text('Your blooms show here when SprigCast is connected.'), findsOneWidget);
-    expect(find.text('Your own buttons show here when SprigCast is connected.'), findsOneWidget);
     await _shot(tester, 'home-not-connected');
     await _end(tester, model);
   });

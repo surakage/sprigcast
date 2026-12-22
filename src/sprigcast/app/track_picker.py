@@ -1,5 +1,5 @@
 """Pick the sound tracks a recording or a clip keeps (user 2026-12-14: "just need the selector in recordings and
-clips"): a row of pills, each a track as Settings → Audio → Tracks names it, any number lit. One always stays lit,
+clips"): a row of pills, each a track as Settings → Sound → Tracks names it, any number lit. One always stays lit,
 since a file always has sound. Clips have one more, first: the Clips mix, what they kept before."""
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ class TrackPicker(QFrame):
         row.setContentsMargins(3, 3, 3, 3)
         row.setSpacing(2)
         self.buttons: dict[int, QPushButton] = {}
-        choices = [(0, tt("Clips mix"), tr("Everything clips hear, mixed into one track (Settings → Audio)"))] if with_mix else []
+        choices = [(0, tt("Clips mix"), tr("Everything clips hear, mixed into one track (Settings → Sound)"))] if with_mix else []
         choices += [(n, track_label(collection, n), tr("Track {n} as its own track in the file", n=n))
                     for n in range(1, len(AUDIO_TRACKS) + 1)]
         for number, label, tip in choices:
@@ -64,6 +64,6 @@ class TrackPicker(QFrame):
 
 
 def track_label(collection: SceneCollection, number: int) -> str:
-    """ "Track 2" while it has its first name, "2 Game" once named (Settings → Audio → Tracks)."""
+    """ "Track 2" while it has its first name, "2 Game" once named (Settings → Sound → Tracks)."""
     name = collection.audio.track_name(number)
     return tr(name) if name == TRACK_NAMES[number - 1] else f"{number} {name}"

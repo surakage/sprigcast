@@ -227,7 +227,7 @@ All colours are in `src/sprigcast/app/theme.py`.
 5. House rules to keep: pink only for Live/Recording; one colour per button job, never shared between jobs;
    strong contrast in both modes.
 6. Prefer the named colour (`theme.ACCENT`) over a new `"#…"` in another file, so all themes follow it.
-7. **Check:** run the app, look in Dark and Light (Settings → Appearance), then run the colour tests: `tests/test_button_contrast.py` and `tests/test_nature_theme.py`.
+7. **Check:** run the app, look in Dark and Light (Settings → Look), then run the colour tests: `tests/test_button_contrast.py` and `tests/test_nature_theme.py`.
 
 ### 4.3 Add a simple on/off setting
 

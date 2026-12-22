@@ -1,4 +1,4 @@
-// Your Cards (user 2026-12-22): Stand By, Privacy and Dead Zone each take the streamer's own pictures and words.
+// My Cards (user 2026-12-22): Stand By, Privacy and Dead Zone each take the streamer's own pictures and words.
 //
 // To also save pictures:  SHOTS=/some/folder flutter test test/cards_picker_test.dart
 import 'dart:io';
@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/my_pictures.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
+import 'package:sprigcast_companion/golive/cards_page.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/stand_by.dart';
 import 'package:sprigcast_companion/i18n.dart';
@@ -108,7 +109,7 @@ void main() {
   });
 
   for (final (lang, width) in [('en', 412.0), ('es', 320.0), ('fr', 320.0)]) {
-    testWidgets('Your Cards: all three, nothing cut ($lang, ${width.toInt()} wide)', (tester) async {
+    testWidgets('My Cards: all three, nothing cut ($lang, ${width.toInt()} wide)', (tester) async {
       appLang.value = lang;
       Canopy.use(true);
       final s = (await tester.runAsync(() async {
@@ -126,24 +127,13 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       Future<void> show() async {
         await tester.pumpWidget(
-          MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: Canopy.theme(),
-            home: Scaffold(
-              backgroundColor: Canopy.bg,
-              body: RepaintBoundary(
-                key: const Key('shot'),
-                child: Container(
-                  color: Canopy.bg,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(14),
-                    child: Section(
-                      title: t('Your Cards'),
-                      child: CardsPicker(setup: s),
-                    ),
-                  ),
-                ),
-              ),
+          RepaintBoundary(
+            key: const Key('shot'),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: Canopy.theme(),
+              builder: fitTextToScreen,
+              home: CardsPage(setup: s),
             ),
           ),
         );
@@ -169,7 +159,7 @@ void main() {
       await show();
       expect(find.byKey(const Key('standBy-bars')), findsOneWidget);
       await shot('standby');
-      await tester.tap(find.byTooltip(t('Privacy')));
+      await tester.tap(find.byKey(const Key('card-privacy')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('standBy-padlock')), findsOneWidget);
       await shot('privacy');
@@ -177,16 +167,16 @@ void main() {
       s.privacyCard.set(line: 'none');
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('myPictures')), findsOneWidget);
-      expect(find.byKey(const Key('standByEvery-pause')), findsNothing); // a new one each time, no timer
       await shot('privacy-own');
-      await tester.tap(find.byTooltip(t('Dead Zone')));
+      await tester.tap(find.byKey(const Key('card-deadzone')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('standBy-signal')), findsOneWidget);
       expect(find.byKey(const Key('myPictures')), findsNothing); // Privacy's pictures aren't this card's
       await shot('deadzone');
-      s.setSource('screen'); // a screen stream never pauses the camera, so no Stand By
-      await show();
-      expect(find.byTooltip(t('Stand By')), findsNothing);
+      // one set for all three: the dead zone card says whose it uses
+      s.setSameCards(true);
+      await tester.pumpAndSettle();
+      expect(find.text(t('Uses Your Stand By Pictures And Words')), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -197,9 +187,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: Canopy.theme(),
-        home: Scaffold(
-          body: SingleChildScrollView(child: CardsPicker(setup: s)),
-        ),
+        home: CardsPage(setup: s),
       ),
     );
     await tester.pumpAndSettle();

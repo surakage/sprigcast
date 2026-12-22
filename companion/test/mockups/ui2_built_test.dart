@@ -89,10 +89,10 @@ void main() {
       await shot('2-share');
       await tester.tap(find.byIcon(Icons.home_rounded).last);
       await settle();
-      await tester.tap(find.byTooltip('Menu'));
+      await tester.tap(find.byIcon(Icons.person_rounded).last);
       await settle();
       await tester.pumpAndSettle();
-      await shot('3-menu');
+      await shot('3-me');
       model.client.close();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));

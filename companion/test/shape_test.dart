@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/ui/form.dart';
 import 'package:sprigcast_companion/ui/home.dart';
 
 MediaQueryData _screen(double w, double h, [List<DisplayFeature> f = const []]) =>
@@ -39,5 +40,21 @@ void main() {
     );
     expect(s.hinge, isNull);
     expect(s.wide, isFalse);
+  });
+
+  test("an open iPhone Duo is a fold, not an iPad, and its band splits the screen only while half closed", () {
+    addTearDown(() => duoFold.value = null);
+    final flat = readFold({'x': 455.5, 'y': 0, 'width': 40, 'height': 669, 'active': false})!;
+    var s = Shape.of(_screen(951, 669, [flat]));
+    expect(s.form.kind, FormFactor.foldOpen);
+    expect(s.hinge, isNull, reason: 'flat: the sides meet in the middle');
+    final half = readFold({'x': 455.5, 'y': 0, 'width': 40, 'height': 669, 'active': true})!;
+    s = Shape.of(_screen(951, 669, [half]));
+    expect(s.hinge, const Rect.fromLTWH(455.5, 0, 40, 669));
+    // upright and half closed: picture above, controls below
+    final across = readFold({'x': 0, 'y': 455.5, 'width': 669, 'height': 40, 'active': true})!;
+    expect(Shape.of(_screen(669, 951, [across])).form.kind, FormFactor.tabletop);
+    expect(readFold(null), isNull);
+    expect(Shape.of(_screen(669, 951, [])).form.kind, FormFactor.tablet, reason: 'a small tablet that big stays one');
   });
 }

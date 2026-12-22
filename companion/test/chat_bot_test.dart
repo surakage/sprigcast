@@ -240,8 +240,28 @@ void main() {
     });
   }
 
+  /// To the Chat tab (closing the Chat Bot's page first); wide screens show Chat beside the page already.
+  Future<void> toChat(WidgetTester tester) async {
+    if (find.byKey(const Key('pageBack')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const Key('pageBack')).last);
+      await settle(tester);
+    }
+    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
+    await settle(tester);
+  }
+
   Future<void> toBot(WidgetTester tester) async {
-    await tester.tap(find.byIcon(Icons.smart_toy_rounded).first);
+    // the Chat Bot's page opens from Chat's header, and from Me where Chat has no tab of its own
+    await toChat(tester);
+    if (find.byKey(const Key('chatBotButton')).evaluate().isEmpty) {
+      await tester.tap(find.byIcon(Icons.person_rounded).last);
+      await settle(tester);
+      await tester.ensureVisible(find.byKey(const Key('meBot')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('meBot')));
+    } else {
+      await tester.tap(find.byKey(const Key('chatBotButton')));
+    }
     await settle(tester);
   }
 
@@ -255,7 +275,7 @@ void main() {
     (name: 'ipad-sideways', size: Size(1366, 1024), platform: TargetPlatform.iOS),
   ];
   for (final d in sizes) {
-    testWidgets('the Bot tab fits: ${d.name}', (tester) async {
+    testWidgets('the Chat Bot page fits: ${d.name}', (tester) async {
       final (model, _) = await open(tester, d.size, d.platform, layout: fiveStarred);
       await toBot(tester);
       expect(find.text('3 running'), findsOneWidget);
@@ -267,13 +287,10 @@ void main() {
       await settle(tester);
       expect(tester.takeException(), isNull);
       await shot(tester, '${d.name}-mod');
-      // the last mode (Shield) scrolls fully into view above the tab bar, even on an iPhone SE
+      // the last mode (Shield) scrolls fully into view even on an iPhone SE
       await tester.scrollUntilVisible(find.text('Shield Mode'), 120, scrollable: find.byType(Scrollable).last);
       await tester.pump();
-      final shield = tester.getRect(find.text('Shield Mode'));
-      final bar = tester.getRect(find.byIcon(Icons.smart_toy_rounded).first);
-      expect(shield.bottom, lessThan(d.size.height));
-      if (bar.top > d.size.height / 2) expect(shield.bottom, lessThan(bar.top));
+      expect(tester.getRect(find.text('Shield Mode')).bottom, lessThan(d.size.height));
       await close(tester, model);
     });
   }
@@ -281,7 +298,7 @@ void main() {
   testWidgets('send, ask who first, pause timers, organize, star for Chat', (tester) async {
     final (model, pc) = await open(tester, const Size(412, 892), TargetPlatform.android);
     await toBot(tester);
-    await tester.tap(find.text('!discord'));
+    await tester.tap(find.text('!discord').last);
     await settle(tester);
     expect(pc.got.any((g) => g['do'] == 'chatbot.run' && '${g['data']}'.contains('!discord')), isTrue);
     expect(find.text('Sent !discord'), findsOneWidget);
@@ -327,8 +344,7 @@ void main() {
     await settle(tester);
     expect(find.text('!lurk'), findsNothing); // hidden from the tab, still on the Chat page
 
-    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
-    await settle(tester);
+    await toChat(tester);
     expect(find.text('!lurk'), findsOneWidget);
     await tester.tap(find.text('!lurk'));
     await settle(tester);
@@ -399,8 +415,7 @@ void main() {
     await tester.tap(find.text('Mod'));
     await settle(tester);
     await shot(tester, 'light-mod');
-    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
-    await settle(tester);
+    await toChat(tester);
     expect(tester.takeException(), isNull);
     await shot(tester, 'light-chat-page');
     await close(tester, model);
@@ -450,8 +465,7 @@ void main() {
     expect(pc.got.where((g) => g['do'] == 'chatbot.unfollows').length, asked + 1);
 
     // TikTok chat: its tile on the line, Send To offers it, and 150 letters at most there
-    await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
-    await settle(tester);
+    await toChat(tester);
     expect(find.textContaining('hi from TikTok!', findRichText: true), findsWidgets);
     tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
     await settle(tester);
@@ -479,14 +493,15 @@ void main() {
     await close(tester, model);
   });
 
-  testWidgets('no Bot tab for a PC without chatbot.phone', (tester) async {
+  testWidgets('no Chat Bot page for a PC without chatbot.phone', (tester) async {
     final (model, _) = await open(tester, const Size(412, 892), TargetPlatform.android);
-    expect(find.byIcon(Icons.smart_toy_rounded), findsWidgets);
+    await toChat(tester);
+    expect(find.byKey(const Key('chatBotButton')), findsOneWidget);
     model.features = {};
     await tester.runAsync(model.loadChatBot);
     model.notifyListeners();
     await tester.pump();
-    expect(find.byIcon(Icons.smart_toy_rounded), findsNothing);
+    expect(find.byKey(const Key('chatBotButton')), findsNothing);
     await close(tester, model);
   });
 }

@@ -13,9 +13,9 @@ opens: settings:Video
 
 Press **Virtual Cam** under the canvases. The first time, Windows asks for permission once. If Windows' camera privacy blocks desktop apps, SprigCast says so and offers to open the right Settings page.
 
-Its settings are in **Settings → Output → Virtual camera**.
+Its settings are in **Settings → Video → Virtual camera**.
 
-![Settings, Output, Virtual camera](placeholder)
+![Settings, Video, Virtual camera](placeholder)
 
 ## What it shows
 
