@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, platform_logos, theme  # noqa: F401 (icons: the category's search mark)
-from sprigcast.app.card import FIELD_STYLE, PILL_SHAPE, PRIMARY_PILL, CardDialog
+from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog
 from sprigcast.app.tag_field import TagBox
 from sprigcast.output import stream_details as sd
 from sprigcast.core.lang import tr, tt
@@ -207,7 +207,7 @@ class Pane(QWidget):
         self.why = _quiet()
         out.addWidget(self.why, 1)
         self.sign_in = QPushButton(tt("Sign in"))
-        self.sign_in.setStyleSheet(theme.REMOVE_PILL + PILL_SHAPE)  # as the Stream page's (red = not connected)
+        self.sign_in.setStyleSheet(PRIMARY_PILL)
         self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
         self.sign_in.clicked.connect(self._sign_in)
         out.addWidget(self.sign_in, 0, Qt.AlignmentFlag.AlignTop)
