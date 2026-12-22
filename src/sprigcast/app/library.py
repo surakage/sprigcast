@@ -212,7 +212,7 @@ class LibraryDelegate(QStyledItemDelegate):
         if index.data(ROLE_UNUSED) and not selected:
             text_colour = QColor(theme.MUTED)
         p.setPen(text_colour)
-        draw_name(p, QRectF(x, r.y(), right - x, r.height()), name, font)  # smaller, then two lines, before "…"
+        draw_name(p, QRectF(x, r.y(), right - x, r.height()), name, font)  # two lines, before "…"
         p.restore()
 
     @staticmethod

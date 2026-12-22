@@ -772,7 +772,7 @@ class InsideDelegate(QStyledItemDelegate):
             width = int(top.right() - room - x - what_w - 8)
         from sprigcast.app.fit import draw_name
 
-        draw_name(p, QRectF(x, top.y(), width, top.height()), name, font)  # smaller, then two lines, before "…"
+        draw_name(p, QRectF(x, top.y(), width, top.height()), name, font)  # two lines, before "…"
         if what:
             p.setFont(small)
             p.setPen(QColor(quiet))

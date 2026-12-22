@@ -519,7 +519,8 @@ def test_a_short_window_with_many_blooms_keeps_the_bottom_cards_inside(app, tmp_
         w.show()
         canvases = [c.id for c in w.collection.canvases if c.enabled]
         for i in range(8):
-            w._add_bloom_everywhere(f"Bloom {i}", w.build_canvas, canvases)
+            w._new_blooms(f"Bloom {i}", w.build_canvas, canvases)
+            w._refresh_all()
         w._set_mode("live")
         stage = w.live_stage
         for size in ((1083, 644), (1083, 600)):

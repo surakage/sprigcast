@@ -175,8 +175,9 @@ def test_build_canvas_tabs_and_linking(app, tmp_path, monkeypatch):
         assert col.scene("v1").linked_to is None
         # (user 2026-12-16 "get live faster") New Bloom makes it on both canvases at once, already linked; the one
         # on the tab you're on is picked
-        answers = iter([("Gameplay", True)])
-        monkeypatch.setattr(popups, "ask_text", lambda *a, **k: next(answers))
+        from sprigcast.app import new_bloom
+
+        monkeypatch.setattr(new_bloom, "ask", lambda window: new_bloom.Choice("Gameplay", ["horizontal", "vertical"]))
         w._add_scene()
         new = col.scene(w.selected_scene_id)
         main = next(s for s in col.scenes if s.kind == "show" and s.name == "Gameplay")
