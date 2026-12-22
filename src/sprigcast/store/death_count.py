@@ -1,6 +1,6 @@
-"""Death count: a gravestone rises out of the ground, the number ticks over, and it sinks back down.
+"""Death Count: a gravestone rises out of the ground, the number ticks over, and it sinks back down.
 
-Add Death count (+ → Plugins → Death count): it gets a sprig of its own, filling the canvas, on top
+Add Death Count (+ → Plugins → Death Count): it gets a sprig of its own, filling the canvas, on top
 of your bloom. Each time the count changes the ground pops up, the stone grows out of it showing the
 old number, the number flips to the new one, it holds a few seconds and sinks back into the ground.
 
@@ -41,10 +41,10 @@ _SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "death_count", "name": "Death count", "version": 10, "adds": "Source",
+PLUGIN = {"id": "death_count", "name": "Death Count", "version": 70, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A gravestone grows out of the ground, ticks the death count over and sinks back down.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: what it counts, then how long it shows."}
 
 KIND = "death_count"
 W, H = 800, 1000  # the box (same as Snap's, so it sits the same way on both shapes)
@@ -145,11 +145,14 @@ class _Job:
 
 @register(KIND)
 class DeathCountSource(Source):
-    label = "Death count"
+    label = "Death Count"
     defaults = {"count": 0, "label": "Deaths", "seconds": 3.0}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Counter", ("count", "label", "seconds")),)
     units = {"seconds": "s"}
+    # (user 2026-12-22, Petal's step pages)
+    steps = (("What It Counts", ("count", "label")), ("How Long It Shows", ("seconds",)))
+    labels = {"count": "Count Now", "label": "Words on the Stone", "seconds": "Shows For"}
     sleeps = False  # a death can come while it's hidden; it costs nothing until then
     holds_still = False  # Snap's freeze leaves it moving: a death while a polaroid is up rises then, not after
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
@@ -196,7 +199,7 @@ class DeathCountSource(Source):
         it for seconds on the PC (fonts and pictures made the first time, 2026-11-18: the first stone came 3.5 s
         late)."""
         if self._warming is None or not self._warming.is_alive():
-            self._warming = threading.Thread(target=self._warm, name="Death count art", daemon=True)
+            self._warming = threading.Thread(target=self._warm, name="Death Count art", daemon=True)
             self._warming.start()
 
     def stop(self) -> None:
@@ -591,7 +594,7 @@ def _counters(api, data: dict | None = None) -> list:
         return [source]
     found = [s for s in api.col.sources if s.kind == KIND]
     if not found:
-        raise ApiError("not_found", "Add a Death count first (+ → Plugins → Death count).")
+        raise ApiError("not_found", "Add a Death Count first (+ → Plugins → Death Count).")
     return found
 
 
@@ -651,7 +654,7 @@ def _get(api, data):
     return {"count": count_of(_counters(api, data)[0].settings)}
 
 
-_WHICH = {"source": "?which Death count (default: all of them)"}
+_WHICH = {"source": "?which Death Count (default: all of them)"}
 register_action("deaths.add", "One more death (or amount more). The gravestone pops up with the new count.",
                 {"amount": "?how many (default 1)", **_WHICH}, _add)
 register_action("deaths.remove", "One less death (or amount less), never below 0.",
@@ -665,10 +668,10 @@ register_action("deaths.get", "The death count, without showing it.", dict(_WHIC
 # Hotkeys and right-click --------------------------------------------------------------------------
 
 HOTKEYS = {
-    "deaths:add": ("Death count: +1", lambda n: n + 1),
-    "deaths:remove": ("Death count: -1", lambda n: n - 1),
-    "deaths:reset": ("Death count: reset", lambda n: 0),
-    "deaths:show": ("Death count: show", lambda n: n),
+    "deaths:add": ("Death Count: +1", lambda n: n + 1),
+    "deaths:remove": ("Death Count: -1", lambda n: n - 1),
+    "deaths:reset": ("Death Count: reset", lambda n: 0),
+    "deaths:show": ("Death Count: show", lambda n: n),
 }
 
 

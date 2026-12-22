@@ -59,7 +59,8 @@ def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
         out[look_step][1].extend(looks)
     rest = [k for k in have if k not in placed]
     out.append((MORE_TITLE, rest))
-    return [(t, m) for t, m in out if m or t == LOOK_TITLE]
+    tiles = bool(getattr(cls, "looks", None) or getattr(cls, "tile_key", None))  # Pick a Look's ready-made looks
+    return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles)]
 
 
 def _number(n: int) -> QLabel:
