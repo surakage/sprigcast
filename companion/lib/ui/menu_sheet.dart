@@ -1,5 +1,5 @@
 // The violet Menu button's sheet (user 2026-12-12 overhaul): which PC and the Dark Mode toggle, then one round icon
-// button per job (Guest green, Send Logs indigo, What's New violet, Updates sky blue, Tip gold, Help blue), the Send Logs to My PC
+// button per job (Guest green, Send Logs indigo, What's New violet, Updates sky blue, Tip gold, Help blue), the Save Logs On My PC Too
 // toggle, and Forget PC on its own in red.
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback;
 import 'package:material_ui/material_ui.dart';
@@ -26,7 +26,7 @@ final helpUrl = Uri.parse('https://sprigcast.slothbloom.com/companion');
 
 /// Opens the menu from the bottom of the screen. [onForget] runs after the sheet closes. [model] is null on a phone
 /// with no PC linked (user 2026-12-19: phone-only streamers were locked out of Updates and Send Logs): the menu still
-/// opens, logs go out through the phone's Share sheet, and the PC-only rows (Send Logs to My PC, Forget PC) are left out.
+/// opens, logs go out through the phone's Share sheet, and the PC-only rows (Save Logs On My PC Too, Forget PC) are left out.
 Future<void> showMenuSheet(BuildContext context, CompanionModel? model, [VoidCallback? onForget]) async {
   final forget = await showModalBottomSheet<bool>(
     context: context,
@@ -267,10 +267,8 @@ class _MenuSheetState extends State<MenuSheet> {
               // one round button per job (user 2026-12-12: icons instead of text, SprigCast colour code)
               FutureBuilder<bool>(
                 future: tip,
-                builder: (context, snap) => Wrap(
-                  alignment: WrapAlignment.spaceEvenly,
-                  runSpacing: 8,
-                  children: [
+                builder: (context, snap) {
+                  final jobs = <Widget>[
                     ActionDisc(
                       key: const Key('menuGuest'),
                       icon: Icons.group_add_rounded,
@@ -326,8 +324,22 @@ class _MenuSheetState extends State<MenuSheet> {
                       size: disc,
                       onTap: () => launchUrl(helpUrl, mode: LaunchMode.externalApplication),
                     ),
-                  ],
-                ),
+                  ];
+                  // even rows (one was left alone on a second row): all in one where they fit, else two
+                  return LayoutBuilder(
+                    builder: (context, box) {
+                      final across = box.maxWidth >= jobs.length * 80 ? jobs.length : (jobs.length / 2).ceil();
+                      return Column(
+                        children: [
+                          for (var i = 0; i < jobs.length; i += across) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            DiscRow(children: jobs.skip(i).take(across).toList()),
+                          ],
+                        ],
+                      );
+                    },
+                  );
+                },
               ),
               if (sent case final r?) ...[
                 SizedBox(height: 8),
@@ -372,7 +384,7 @@ class _MenuSheetState extends State<MenuSheet> {
                 Section(
                   child: _ToggleRow(
                     icon: Icons.upload_file_rounded,
-                    label: t('Send Logs to My PC'),
+                    label: t('Save Logs On My PC Too'),
                     note: t('Helps fix problems. Off unless you turn it on.'),
                     value: PhoneLog.sendToPc.value,
                     onChanged: _setSendLogs,

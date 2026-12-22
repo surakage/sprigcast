@@ -190,6 +190,29 @@ def test_a_gif_is_read_at_its_height_frame_by_frame(al, tmp_path):
     assert tuple(frames[1][30, 60]) == (255, 0, 0, 255)
 
 
+def test_a_long_big_gif_keeps_fewer_frames_but_its_whole_loop(al, tmp_path, monkeypatch):
+    from PIL import Image
+
+    path = tmp_path / "long.gif"
+    frames = [Image.new("RGBA", (40, 20), (i * 20 % 255, 0, 0, 255)) for i in range(10)]
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=100, loop=0)
+    monkeypatch.setattr(al, "PICTURE_BYTES", 60 * 120 * 4 * 4)  # room for 4 of the 10 frames at 60 px
+    kept, seconds = al.read_picture(str(path), 60)
+    assert len(kept) == 4  # every 3rd frame: 0, 3, 6, 9
+    assert sum(seconds) == pytest.approx(1.0)  # the loop still takes the GIF's own second
+    assert sum(f.nbytes for f in kept) <= al.PICTURE_BYTES
+
+
+def test_kept_pictures_stay_under_their_memory_budget(al, monkeypatch):
+    one = ([np.zeros((100, 100, 4), dtype=np.uint8)], [0.1])  # 40,000 bytes
+    monkeypatch.setattr(al, "KEPT_BYTES", 100_000)
+    pictures = al._Pictures()
+    monkeypatch.setattr(al, "read_picture", lambda path, tall: one)
+    for name in "abc":
+        pictures._read((name, 100))
+    assert list(pictures._kept) == [("b", 100), ("c", 100)]  # the oldest went; the newest two fit
+
+
 def test_the_words_sit_at_the_top_middle_or_bottom_of_the_picture(al):
     picture = np.zeros((100, 60, 4), dtype=np.uint8)
     picture[...] = (0, 255, 0, 255)

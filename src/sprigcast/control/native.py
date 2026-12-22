@@ -118,7 +118,9 @@ FEATURES = (
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
     "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
+    "sprouts",             # sprouts.list, sprouts.run, sprouts.stop; event sprouts.changed
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
+    "looks.timed",         # look.flash, look.shake, look.blur, look.tint, look.stop: built in, off by themselves
     "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
     "details.edit",        # details.get, details.set, details.categories: title, category, tags (Stream Details)
     "phone.streamKeys",    # phone.streamKeys: a paired phone gets the saved stream keys after Send on the PC
@@ -132,6 +134,7 @@ FEATURES = (
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
     "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
+    "phone.addLeaf",       # phone.addLeaf {kind}: a paired phone makes its own Phone Camera or Phone Screen leaf
     "phone.away",          # phone.away {code, on}: Camera From Anywhere through the guest link; phone.cameras away
     "stream.marker",       # stream.marker {label}: Twitch stream marker and/or recording chapter; answers where
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
@@ -2146,6 +2149,39 @@ class NativeApi:
 
         return later(source.id, max_side).map(checked)
 
+    @action("phone.addLeaf", "Add a Phone Camera or Phone Screen leaf to the bloom on air (or the one named), as + Add "
+            "does, for a companion app whose garden has none yet. While live or recording it's added hidden, so "
+            "viewers don't see it before you do.", kind="?camera (default) or screen", bloom="?bloom to add to")
+    def phone_add_leaf(self, data):
+        from sprigcast.app import phone_camera
+
+        kind = _get(data, "kind", str, optional=True, default="camera")
+        if kind not in ("camera", "screen"):
+            raise _bad("kind must be camera or screen.", field="kind")
+        if data.get("bloom") is None:
+            on_air = (self.col.active_scene(c.id) for c in self.col.canvases)
+            bloom = next((s for s in on_air if s is not None and s.kind == "show"), None) or next(
+                (s for s in self.col.scenes if s.kind == "show"), None)
+            if bloom is None:
+                raise ApiError("not_allowed", "The garden has no bloom to add it to yet.")
+            data = {**data, "bloom": bloom.id}
+        bloom, layouts = self._add_to(data)
+        canvas = self.col.canvas(bloom.canvas)
+        screen = kind == "screen"
+        settings = phone_camera.new_settings(vertical=canvas.height > canvas.width, screen=screen)
+        source = SourceConfig(id=self.col.new_source_id("browser"), kind="browser", settings=settings,
+                              name=self.col.free_name(phone_camera.leaf_name(settings), "leaf"))
+        self.col.sources.append(source)
+        visible = self.host.stream_status() is None and self.host.record_status() is None
+        for layout in layouts:
+            item = SceneItem(source=source.id, visible=visible)
+            self.col.starting_place(item, source.kind, layout)
+            layout.items.append(item)
+        self.host.commit("sources")
+        log.info("control: a phone added its own %s leaf%s", kind, "" if visible else " (hidden: on air)")
+        return {"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
+                "code": settings["phone"], "bloom": bloom.name, "visible": visible}
+
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
             "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "
             "leaf's Forget phones still cuts it off.", source="name or id of a Phone Camera leaf")
@@ -2473,6 +2509,41 @@ class NativeApi:
         if forget:
             chat_unfollows.forget(None if forget == "all" else forget)
         return chat_unfollows.unfollows()
+
+    @action("sprouts.list", "Your Sprouts (when this happens, do these things): id, name and on; what's running and "
+            "who's waiting in line.")
+    def sprouts_list(self, data):
+        from sprigcast import sprouts
+
+        return {"sprouts": [{"id": s["id"], "name": s["name"], "on": s["on"]} for s in sprouts.all_sprouts()],
+                **sprouts.state()}
+
+    def _sprout(self, wanted: str) -> str:
+        from sprigcast import sprouts
+
+        rows = sprouts.all_sprouts()
+        found = next((s for s in rows if s["id"] == wanted), None) or next((s for s in rows if s["name"] == wanted), None)
+        if found is None:
+            raise _missing(f"No Sprout called {wanted!r}. sprouts.list lists them.", "sprout", wanted)
+        return found["id"]
+
+    @action("sprouts.run", "Start a Sprout, or put it in the line.", sprout="name or id")
+    def sprouts_run(self, data):
+        from sprigcast import sprouts
+
+        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)))
+        if why:
+            raise ApiError("not_allowed", why)
+        return sprouts.state()
+
+    @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
+            sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")
+    def sprouts_stop(self, data):
+        from sprigcast import sprouts
+
+        wanted = _get(data, "sprout", str, optional=True)
+        waiting = _get(data, "waiting", bool, optional=True, default=False)
+        return {"stopped": sprouts.stop(self._sprout(wanted) if wanted else "", waiting=waiting)}
 
     @action("chatbot.quotes", "The quote book (!quote, !addquote): a page of quotes newest first, or those with "
             "search's words (#n: that one). add saves a new one; number with text or game changes that quote; "

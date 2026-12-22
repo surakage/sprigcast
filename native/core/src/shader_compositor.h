@@ -18,7 +18,7 @@ cbuffer Draw : register(b0) {
     float4 tint4;          // tint.xyz, lut_size
     float4 p4;             // shape, roundness, stretch, feather
     float4 border4;        // border_color.xyz, border
-    float4 p5;             // mask_luma, blur, pixelate, blackout
+    float4 p5;             // mask_luma, blur, pixelate, blackout (how much veil_level covers)
     float4 p6;             // sil, sil_boost, sil_px, unused
     float4 sil_map;
     float4 uv_rect;
@@ -27,7 +27,7 @@ cbuffer Draw : register(b0) {
     float4 p7;             // bg_mode, bg_edge, has_backdrop, bg_room_light
     float4 seg_map;        // the picture's u, v into the person mask's: scale.xy, offset.zw
     float4 back_map;       // the quad's local 0..1 into the background picture's u, v: scale.xy, offset.zw
-    float4 p8;             // bg_cut (the mask's edge, 0.5 = the model's own), bg_gamma, bg_light, unused
+    float4 p8;             // bg_cut (the mask's edge, 0.5 = the model's own), bg_gamma, bg_light, veil_level
     float4 corner_w;       // how far each corner sits (the Tilt plugin): 1 = flat on the canvas
     float4 blur_more;      // blur_kind, blur_angle (radians), the area's shape (negative = outside), its soft edge
     float4 blur_area;      // where blur or pixelate works: center xy, half size zw (shares of the picture)
@@ -90,6 +90,7 @@ SamplerState clamp_s : register(s1);   // looks and shape pictures
 #define bg_cut p8.x
 #define bg_gamma p8.y
 #define bg_light p8.z
+#define veil_level p8.w
 #define has_backdrop (p7.z > 0.5)
 
 struct VOut {
@@ -494,7 +495,7 @@ float4 ps_main(VOut i) : SV_Target {
         }
         c.a *= 1.0 - smoothstep(-feather - aa, aa, d);
     }
-    c.rgb = lerp(c.rgb, float3(0.0, 0.0, 0.0), blackout);
+    c.rgb = lerp(c.rgb, float3(veil_level, veil_level, veil_level), blackout);
     return c * float4(1.0, 1.0, 1.0, opacity * fx_opacity);
 }
 )HLSL";

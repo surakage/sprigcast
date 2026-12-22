@@ -12,6 +12,7 @@ import time
 import sys
 import threading
 import types
+import zlib
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, QSize, QStandardPaths, Qt, QTimer, Signal
@@ -793,8 +794,8 @@ class MainWindow(QMainWindow):
         self.last_bloom_id = self.selected_scene_id  # where a sprig's ← Back goes
         self.selected_sound_id: str | None = None  # a sound picked in Build's library
         self._leaf_clipboard: list = []  # (item, its source) pairs copied from the Leaves list (Ctrl+C)
-        self._undo: list[str] = []  # earlier collections as JSON, oldest first (Edit → Undo, Ctrl+Z)
-        self._redo: list[str] = []
+        self._undo: list[bytes] = []  # earlier collections (_packed), oldest first (Edit → Undo, Ctrl+Z)
+        self._redo: list[bytes] = []
         self._undo_current: str | None = collection.to_text()
         self._undo_at = 0.0
         # Hints and tips show for your first few sessions, then get out of the way.
@@ -1297,6 +1298,9 @@ class MainWindow(QMainWindow):
         from sprigcast import chat_bot
 
         chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
+        from sprigcast import sprouts
+
+        sprouts.start()  # Sprouts: what they left changed goes back, then their triggers are heard
         from sprigcast import extension_link
 
         extension_link.start()  # the Twitch extension: sends while paired and live (Tools → Twitch Extension)
@@ -1407,9 +1411,11 @@ class MainWindow(QMainWindow):
             tikfinity.on_changed(self._tikfinity_changed)
             self._tikfinity_send()
             EVENTS.listen(self._event_to_apps)
+            from sprigcast import quick_looks
             from sprigcast.events import register_actions
 
             register_actions()
+            quick_looks.register_actions()  # look.flash, look.shake, look.blur, look.tint (Sprouts)
             twitch_auth.account_events().changed.connect(lambda _login: self._events_wanted())
         login = twitch_auth.remembered_login()
         if login is None:  # older installs never recorded it
@@ -5596,6 +5602,31 @@ class MainWindow(QMainWindow):
     UNDO_STEPS = 50
     UNDO_MERGE_S = 0.8  # changes this close together (a slider, nudging with arrows) are one step
 
+    def _say_who_changed(self) -> None:
+        """The first Undo step from each place in the code is named in the log, so a garden that changes with nobody
+        at it can be traced (a plugin, a timer)."""
+        frame = sys._getframe(1)
+        while frame is not None and frame.f_code.co_name in ("_remember_for_undo", "_changed", "commit", "<lambda>"):
+            frame = frame.f_back
+        if frame is None:
+            return
+        who = f"{Path(frame.f_code.co_filename).name} {frame.f_code.co_name}"
+        said = self.__dict__.setdefault("_undo_from", set())
+        if who not in said:
+            said.add(who)
+            log.info("undo: a step for a change from %s (said once for each)", who)
+
+    @staticmethod
+    def _packed(text: str) -> bytes:
+        """A step kept small. Each is the whole garden as text, and a bloom switch or a plugin's change adds one too:
+        the 24/7 Mac added one every 2.5 minutes by itself, 375 KB each with an emoji in the garden
+        (Maple 2026-12-22)."""
+        return zlib.compress(text.encode("utf-8", "surrogatepass"), 1)
+
+    @staticmethod
+    def _unpacked(step: bytes) -> str:
+        return zlib.decompress(step).decode("utf-8", "surrogatepass")
+
     def _remember_for_undo(self, now_json: str | None = None) -> None:
         now_json = now_json if now_json is not None else self.collection.to_text()
         if self._undo_current is None or now_json == self._undo_current:
@@ -5603,8 +5634,9 @@ class MainWindow(QMainWindow):
             return
         at = time.monotonic()
         if not (self._undo and at - self._undo_at < self.UNDO_MERGE_S):
-            self._undo.append(self._undo_current)
+            self._undo.append(self._packed(self._undo_current))
             del self._undo[:-self.UNDO_STEPS]
+            self._say_who_changed()
         self._undo_at = at
         self._undo_current = now_json
         self._redo.clear()
@@ -5613,16 +5645,16 @@ class MainWindow(QMainWindow):
         if not self._undo:
             self.statusBar().showMessage(tr("Nothing to undo."), 3000)
             return
-        self._redo.append(self._undo_current)
-        self._restore_state(self._undo.pop())
+        self._redo.append(self._packed(self._undo_current))
+        self._restore_state(self._unpacked(self._undo.pop()))
         self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
     def redo(self) -> None:
         if not self._redo:
             self.statusBar().showMessage(tr("Nothing to redo."), 3000)
             return
-        self._undo.append(self._undo_current)
-        self._restore_state(self._redo.pop())
+        self._undo.append(self._packed(self._undo_current))
+        self._restore_state(self._unpacked(self._redo.pop()))
 
     def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:
         """Put the whole collection back as it was (in place: everything holding it sees the change).
@@ -11517,6 +11549,9 @@ class MainWindow(QMainWindow):
         self._saved_note(tr("Clip saved"), file=paths[0] if paths else None)
         self._tidy_saves()
         self.live_side.clip_saved(len(paths))
+        from sprigcast import sprouts
+
+        sprouts.clip_made()
         self.control.replay_saved(paths)
 
     def _stop_for_space(self) -> None:

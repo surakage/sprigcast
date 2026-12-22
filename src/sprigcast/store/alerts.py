@@ -56,13 +56,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 18, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 19, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "You hear alert sounds too, videos and phone photos keep their shape, the canvas shows the alert you "
-                 "change, and right-click > Preview plays each one."}
+          "new": "Long or large GIFs use far less memory: past a size, fewer of their frames are kept, and the loop "
+                 "keeps its own length and speed."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -82,6 +82,12 @@ PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
 MEDIA_KEPT = 4  # pictures kept made (each at most MOST_FRAMES frames)
 MOST_FRAMES = 240  # a long GIF keeps its first 240 frames (it loops on them)
+# Memory: each frame is kept unpacked (width x height x 4 bytes), so a 240-frame GIF at the default 360 px is ~124 MB
+# and at 1080 px over 1 GB. A picture keeps at most PICTURE_BYTES: past that, every 2nd (3rd...) frame is kept, each
+# shown for the frames it stands for, so the loop keeps its length and speed, only fewer steps. All kept pictures
+# together stay under KEPT_BYTES (the newest is always kept).
+PICTURE_BYTES = 48 * 2**20
+KEPT_BYTES = 128 * 2**20
 TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 # (user 2026-12-06 "for alerts you have twitch youtube and kick tabs and those have sub tabs for the alerts they
 # support") each place's own kinds, words, sounds and pictures. Twitch keeps the plain keys (follow_on), the others a
@@ -290,17 +296,29 @@ def read_picture(path: str, tall: int) -> tuple[list[np.ndarray], list[float]]:
 
     frames, seconds = [], []
     with Image.open(path) as image:
+        held = upright(image)  # turned as the phone was held: its width at `tall` is what each frame costs
+        w = max(1, round(held.width * tall / max(1, held.height)))
+        count = min(int(getattr(image, "n_frames", 1) or 1), MOST_FRAMES)
+        step = max(1, -(-count * w * tall * 4 // PICTURE_BYTES))  # every step-th frame fits PICTURE_BYTES
         for i, frame in enumerate(ImageSequence.Iterator(image)):
-            if i >= MOST_FRAMES:
+            if i >= count:
                 break
+            shown = max(0.02, float(frame.info.get("duration", 100) or 100) / 1000)
+            if i % step:  # a frame left out: the kept one before it stays up for its time too
+                seconds[-1] += shown
+                continue
             rgba = upright(frame).convert("RGBA")
             w = max(1, round(rgba.width * tall / max(1, rgba.height)))
             rgba = rgba.resize((w, tall), Image.Resampling.LANCZOS)
             frames.append(premultiplied_bgra(np.asarray(rgba, dtype=np.uint8)))
-            seconds.append(max(0.02, float(frame.info.get("duration", 100) or 100) / 1000))
+            seconds.append(shown)
     if not frames:
         raise ValueError("no picture in it")
     return frames, seconds
+
+
+def _picture_bytes(made) -> int:
+    return sum(frame.nbytes for frame in made[0]) if made else 0
 
 
 class _Pictures:
@@ -336,7 +354,8 @@ class _Pictures:
         with self._lock:
             self._reading.discard(key)
             self._kept[key] = made
-            while len(self._kept) > MEDIA_KEPT:
+            while len(self._kept) > MEDIA_KEPT or (
+                    len(self._kept) > 1 and sum(_picture_bytes(m) for m in self._kept.values()) > KEPT_BYTES):
                 self._kept.popitem(last=False)
 
 

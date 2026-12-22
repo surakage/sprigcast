@@ -475,34 +475,14 @@ class _ChatTabState extends State<ChatTab> {
             final short = box.maxHeight < 330 * MediaQuery.textScalerOf(context).scale(1);
             return Column(
               children: [
-                // viewers and uptime on the left, which chat (All or one place) and Events Only on the right
+                // which chat (All or one place) and Events Only; viewers and the live time are in the app's header
                 Padding(
                   padding: EdgeInsets.fromLTRB(12, 10, 12, 6),
                   child: LayoutBuilder(
                     builder: (context, box) {
-                      final narrow = box.maxWidth < 360;
+                      final narrow = box.maxWidth < 300;
                       return Row(
                         children: [
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Row(
-                                children: [
-                                  if (m.viewers != null) ...[
-                                    _Pill(
-                                      icon: Icons.people_alt_outlined,
-                                      words: _count(m.viewers!),
-                                      label: t('Viewers'),
-                                    ),
-                                    SizedBox(width: 6),
-                                  ],
-                                  if (m.liveSince != null) _Uptime(since: m.liveSince!, narrow: narrow),
-                                ],
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: 6),
                           _PlaceChip(show: show, onTap: _pickShow),
                           SizedBox(width: 6),
                           Semantics(
@@ -520,6 +500,7 @@ class _ChatTabState extends State<ChatTab> {
                               }),
                             ),
                           ),
+                          const Spacer(),
                           Semantics(
                             button: true,
                             label: t('Chat Look'),
@@ -799,14 +780,7 @@ class _ChatTabState extends State<ChatTab> {
   }
 }
 
-/// 1,204 / 12.3K: whole numbers up to 9,999, then thousands.
-String _count(int n) {
-  if (n >= 10000) return '${(n / 1000).toStringAsFixed(n >= 100000 ? 0 : 1)}K';
-  final s = '$n';
-  return s.length > 3 ? '${s.substring(0, s.length - 3)},${s.substring(s.length - 3)}' : s;
-}
-
-/// A small rounded pill: viewers, uptime, a quick reply, a filter.
+/// A small rounded pill: a quick reply, a filter.
 /// A starred Chat Bot command above the chat box: its key colour and a bolt, so it reads apart from quick replies.
 class _BotPill extends StatelessWidget {
   const _BotPill({required this.words, required this.job, required this.onTap});
@@ -841,12 +815,11 @@ class _BotPill extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({this.icon, required this.words, this.on = false, this.onTap, this.label});
+  const _Pill({this.icon, required this.words, this.on = false, this.onTap});
   final IconData? icon;
   final String words;
   final bool on;
   final VoidCallback? onTap;
-  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -870,42 +843,7 @@ class _Pill extends StatelessWidget {
         ],
       ),
     );
-    final shown = label == null ? pill : Semantics(label: '$label $words', excludeSemantics: true, child: pill);
-    return onTap == null ? shown : GestureDetector(onTap: onTap, child: shown);
-  }
-}
-
-/// How long the stream has been live, ticking each second (its own timer, so the feed doesn't redraw).
-class _Uptime extends StatefulWidget {
-  const _Uptime({required this.since, required this.narrow});
-  final DateTime since;
-  final bool narrow;
-
-  @override
-  State<_Uptime> createState() => _UptimeState();
-}
-
-class _UptimeState extends State<_Uptime> {
-  late final Timer _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!PhoneLog.away.value) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _tick.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final up = clock(DateTime.now().difference(widget.since));
-    return _Pill(icon: widget.narrow ? null : Icons.schedule_rounded, words: up, label: t('Live for'));
+    return onTap == null ? pill : GestureDetector(onTap: onTap, child: pill);
   }
 }
 
