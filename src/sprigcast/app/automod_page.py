@@ -308,6 +308,9 @@ class AutoModPage(QWidget):
         limits = ff.LIMITS
         self.flood_numbers: dict[str, Any] = {}
         self.flood_switches: dict[str, Any] = {}
+        self._flood_look = QTimer(self)  # a flood starts, grows and ends while the page is open
+        self._flood_look.setInterval(2000)
+        self._flood_look.timeout.connect(lambda: self.isVisible() and self._say_floods())
         self._flood_later = QTimer(self)
         self._flood_later.setSingleShot(True)
         self._flood_later.setInterval(500)
@@ -388,6 +391,7 @@ class AutoModPage(QWidget):
         finally:
             self._filling = False
         self._show_floods()
+        self._flood_look.start()
 
     def wanted_floods(self) -> dict[str, Any]:
         return {**{k: sw.isChecked() for k, sw in self.flood_switches.items()},
@@ -411,14 +415,25 @@ class AutoModPage(QWidget):
         self.flood_row.setEnabled(on)
         self.flood_quiet_row.setEnabled(on)
         self.flood_new_row.setEnabled(on and self.flood_switches["remove"].isChecked())
-        last = {}
+        self._say_floods()
+
+    def _say_floods(self) -> None:
+        """The card's line: the floods going on now (why alerts are quiet), else the last one, else none yet."""
+        from sprigcast.chat_bot import PLACE_NAMES
+
+        status = {}
         try:
-            last = _floods().one().status().get("last") or {}
+            status = _floods().one().status()
         except Exception:
             pass
-        if last.get("follows"):
-            from sprigcast.chat_bot import PLACE_NAMES
-
+        last = status.get("last") or {}
+        going = status.get("flood") or {}
+        if going:
+            held = _floods().one().get().get("hold")
+            self.flood_last.setText("\n".join(
+                tr("Holding follows on {place} now: {count} so far" if held else "Follow flood on {place} now: {count} so far",
+                   place=PLACE_NAMES.get(place, place.title()), count=flood["follows"]) for place, flood in going.items()))
+        elif last.get("follows"):
             place = last.get("platform", "")
             self.flood_last.setText(tr("Last flood: {count} follows on {place}", count=last["follows"],
                                        place=PLACE_NAMES.get(place, place.title())))

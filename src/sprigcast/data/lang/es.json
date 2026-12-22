@@ -5540,5 +5540,7 @@
  "Time's Up": "Se acabó el tiempo",
  "Viewers would see a preview while you're live or recording": "Los espectadores verían la vista previa mientras estás en directo o grabando",
  "While Live": "En directo",
- "You're Talking": "Estás hablando"
+ "You're Talking": "Estás hablando",
+ "Holding follows on {place} now: {count} so far": "Reteniendo seguimientos en {place} ahora: {count} hasta el momento",
+ "Follow flood on {place} now: {count} so far": "Oleada de seguimientos en {place} ahora: {count} hasta el momento"
 }

@@ -49,3 +49,14 @@ def test_the_preview_paints():
     QApplication.instance() or QApplication([])
     image = ec.EndingCardsSource.sample({})
     assert image.width() == ec.W and image.height() == ec.H
+
+
+def test_braces_the_raid_words_dont_know_stay_as_typed():
+    """(Dew, 0.7) {user} or a lone { in the raid card's words stopped the card drawing, on stream too."""
+    from sprigcast.store import ending_cards as ec
+
+    words = {"raid_small": "{user} loves {game} {", "sent_big": "Bye {who}", "sent_small": "{viewers} } went to {name}"}
+    raid = {"step": "raid", "since": 0, "seconds": 90, "raid": "Fern", "game": "Chess", "viewers": 12}
+    assert ec.shown(raid, 5, words)["small"] == "{user} loves Chess {"
+    gone = ec.shown(raid, 95, words)
+    assert gone["big"] == "Bye {who}" and gone["small"] == "12 } went to Fern"
