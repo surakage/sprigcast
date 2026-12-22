@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
-from sprigcast.app.card import CardDialog, combo, section
+from sprigcast.app.card import CardDialog, combo, section, section_title
 from sprigcast.app.chat_bot_window import (
     NOTE_CSS,
     QUIET,
@@ -52,7 +52,7 @@ from sprigcast.app.chat_bot_window import (
     _pill,
     _remove_pill,
 )
-from sprigcast.app.leaf_pops import _number, field_label
+from sprigcast.app.leaf_pops import _number
 from sprigcast.app.media_dialog import Choice
 from sprigcast.app.rewards_window import TEXT_BOX, _Runner, _switch_row
 from sprigcast.core.lang import tr, tt
@@ -61,11 +61,6 @@ log = logging.getLogger(__name__)
 
 PAGES = (("replies", "AI Replies"), ("bot", "Chat Bot"), ("join", "Join In"), ("summary", "Chat Summary"), ("memory", "Memory"))
 SUMMARY_MINUTES = ((10, "10 min"), (30, "30 min"), (60, "60 min"))
-SETUP_STEPS = (  # what to do, and the same once it's done
-    ("Install Ollama (free) and leave it open.", "Ollama is open."),
-    ("Download a small model (about 1.3 GB, one time).", "The model is here."),
-    ("Press Test, then turn on AI Replies.", "Press Test, then turn on AI Replies."),
-)
 OLLAMA_PAGE = "https://ollama.com/download"
 LOOK_EVERY_MS = 4000  # while the steps are showing: is Ollama open yet, and has it a model
 WIDTH = 940
@@ -142,7 +137,7 @@ class AIWindow(CardDialog):
         self.done_button.setAutoDefault(False)
         if getattr(self, "_cross", None) is not None:
             self._cross.hide()
-        self.button_row.insertWidget(0, self.note, 1)
+        self.button_row.insertWidget(0, self.note, 10)
         self.where_note = QLabel()
         self.where_note.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
         self.button_row.insertWidget(0, self.where_note)
@@ -152,7 +147,7 @@ class AIWindow(CardDialog):
         self._keep_later.setInterval(500)
         self._keep_later.timeout.connect(self._keep)
         self.runner: list[str] | None = None  # the models the free runner has; None: nobody answered there
-        self._looking = self._tested = False
+        self._looking = self._tested = False  # (asking the runner now; a Test worked)
         self._stop_pull: Any = None
         self._share: float | None = None  # how much of the model is downloaded (written by the helper thread)
         self._look_again = QTimer(self)
@@ -179,7 +174,18 @@ class AIWindow(CardDialog):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
 
-        frame, box = section(tt("Your AI"), 10)
+        frame, box = section("", 10)
+        box.setContentsMargins(18, 10, 18, 16)  # its title level with the card beside it, over a taller button
+        head = QHBoxLayout()
+        head.addWidget(section_title("Your AI"), 1)
+        self.guide = QPushButton(tt("Setup Guide"))  # quiet: the steps' own buttons are the ones to press
+        self.guide.setStyleSheet(theme.LINK_STYLE)
+        self.guide.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.guide.setAutoDefault(False)
+        self.guide.setToolTip(tr("How to set up free AI, and what it costs your stream"))
+        self.guide.clicked.connect(self._open_guide)
+        head.addWidget(self.guide)
+        box.addLayout(head)
         self.use = Choice(USES, "local", pill=True, stretch=True)
         self.use.group.idClicked.connect(lambda _i: (self._show_use(), self._show_join(), self._changed()))
         box.addWidget(self.use)
@@ -198,31 +204,23 @@ class AIWindow(CardDialog):
         self.steps.setStyleSheet("background: transparent;")
         steps = QVBoxLayout(self.steps)
         steps.setContentsMargins(0, 0, 0, 0)
-        steps.setSpacing(4)
-        self.step_words = [_words_label() for _step in SETUP_STEPS]
-        self.get_ollama = _pill("Get Ollama", theme.INFO_COLORS, "Opens ollama.com", small=True)
+        steps.setSpacing(8)
+        self.get_ollama = _pill("Get Ollama", theme.INFO_COLORS, "Free, from ollama.com. Install it and leave it open.",
+                                small=True)
         self.get_ollama.clicked.connect(self._open_ollama)
-        self.download = _pill("Download", theme.APPLY_COLORS, "Ollama downloads the model picked below", small=True)
+        self.download = _pill("Download", theme.APPLY_COLORS, "Ollama downloads the model picked below, one time",
+                              small=True)
         self.download.clicked.connect(self._download)
-        for label, button in zip(self.step_words, (self.get_ollama, self.download, None)):
-            line = QHBoxLayout()
-            line.setSpacing(10)
-            line.addWidget(label, 1)
-            if button is not None:
-                line.addWidget(button)
-            steps.addLayout(line)
         self.pulling = QProgressBar()
         self.pulling.setTextVisible(False)
-        self.pulling.setFixedHeight(8)
+        self.pulling.setFixedHeight(6)
         self.pulling.setAccessibleName(tt("Download"))
-        self.pulling.setStyleSheet(f"QProgressBar {{ background: {theme.FIELD}; border: none; border-radius: 4px; }}"
-                                   f"QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 4px; }}")
+        self.pulling.setStyleSheet(f"QProgressBar {{ background: {theme.TRACK}; border: none; border-radius: 3px; }}"
+                                   f"QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 3px; }}")
         self.pulling.hide()
-        steps.addWidget(self.pulling)
-        guide = _pill("Read the Setup Guide", theme.INFO_COLORS, "How to set up free AI, and what it costs your "
-                      "stream", small=True)
-        guide.clicked.connect(self._open_guide)
-        steps.addWidget(guide, 0, Qt.AlignmentFlag.AlignLeft)
+        self.step_marks, self.step_words = [], []
+        for button, bar in ((self.get_ollama, None), (self.download, self.pulling)):
+            steps.addWidget(self._step_row(button, bar))
         box.addWidget(self.steps)
         self.url = _line(_ai().DEFAULT_URL)
         self.url.setToolTip(tr("Ollama on this computer is http://127.0.0.1:11434, LM Studio http://127.0.0.1:1234. "
@@ -232,11 +230,8 @@ class AIWindow(CardDialog):
         self.model = combo(12)
         self.model.setEditable(True)
         self.model.lineEdit().setPlaceholderText(_ai().DEFAULT_MODEL)
-        self.model.currentTextChanged.connect(self._changed)
-        self.find_models = _pill("Find Models", theme.APPLY_COLORS, "Ask the runner which models it has",
-                                 small=True)
-        self.find_models.clicked.connect(self._find_models)
-        box.addLayout(_column("Model", self.model, self.find_models, fill=True))
+        self.model.currentTextChanged.connect(lambda _name: (self._changed(), self._show_steps()))
+        box.addLayout(_column("Model", self.model, fill=True))
         self.spec_notes = _words_label(css=QUIET)
         self.spec_notes.hide()
         box.addWidget(self.spec_notes)
@@ -300,6 +295,36 @@ class AIWindow(CardDialog):
         box.addStretch(1)
         row.addWidget(frame, 1)
         return page
+
+    def _step_row(self, button: QPushButton, bar: QProgressBar | None) -> QFrame:
+        """One setup step: its number (a tick once it's done), a few words (over its progress bar), and its button."""
+        tile = QFrame()
+        tile.setObjectName("setupStep")
+        tile.setStyleSheet(f"#setupStep {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE};"
+                           " border-radius: 14px; }")
+        tile.setFixedHeight(48)  # the same with its button and without
+        row = QHBoxLayout(tile)
+        row.setContentsMargins(12, 0, 8, 0)
+        row.setSpacing(10)
+        mark = QLabel()
+        mark.setFixedSize(24, 24)
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        words = QLabel()
+        words.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT_BRIGHT};")
+        row.addWidget(mark)
+        column = QVBoxLayout()
+        column.setSpacing(5)
+        column.addStretch(1)
+        column.addWidget(words)
+        if bar is not None:
+            column.addWidget(bar)
+        column.addStretch(1)
+        row.addLayout(column, 1)
+        button.setFixedWidth(118)
+        row.addWidget(button)
+        self.step_marks.append(mark)
+        self.step_words.append(words)
+        return tile
 
     def _own_part(self) -> QWidget:
         """My Own Account: the service, the key (kept in the password store, never shown again) and the model."""
@@ -474,6 +499,7 @@ class AIWindow(CardDialog):
         self.own_box.setVisible(own)
         self.member_box.setVisible(member)
         self.local_box.setVisible(not own and not member)
+        self.guide.setVisible(not own and not member)
         if hasattr(self, "test_button"):
             self._show_blocked()
             self._look_for_runner()
@@ -999,7 +1025,7 @@ class AIWindow(CardDialog):
         from PySide6.QtWidgets import QGraphicsOpacityEffect
 
         blocked = self._blocked()
-        for part in (self.steps, self.model, self.find_models):  # (the address stays: another computer can run it)
+        for part in (self.steps, self.model):  # (the address stays: another computer can run it)
             part.setEnabled(not blocked)
             if blocked and not isinstance(part.graphicsEffect(), QGraphicsOpacityEffect):
                 fade = QGraphicsOpacityEffect(part)
@@ -1038,9 +1064,8 @@ class AIWindow(CardDialog):
 
     def _look_for_runner(self) -> None:
         """Whether Ollama is open and what it has, by itself, so the steps tick off as you do them and the model picked
-        is always one that's there. Only while the free AI is shown and the steps aren't done."""
-        if self._looking or self._stop_pull is not None or self.use.value() != "local" or self._blocked() \
-                or (self._tested and self.runner):
+        is always one that's there. Only while the free AI is shown."""
+        if self._looking or self._stop_pull is not None or self.use.value() != "local" or self._blocked():
             return
         self._looking, where = True, self.url.text().strip() or _ai().DEFAULT_URL
 
@@ -1062,7 +1087,7 @@ class AIWindow(CardDialog):
         picked = box.currentText().strip()
         same = next((name for name in found if name in (picked, f"{picked}:latest")), "")
         same = same or next((name for name in found if picked and name.partition(":")[0] == picked.partition(":")[0]), "")
-        self._filling = True
+        self._filling = True  # (the steps are shown again by whoever asked)
         try:
             box.clear()
             box.addItems(found)
@@ -1073,15 +1098,24 @@ class AIWindow(CardDialog):
             self._changed()
 
     def _show_steps(self) -> None:
-        done = (self.runner is not None, bool(self.runner), False)
-        for n, (label, (todo, there)) in enumerate(zip(self.step_words, SETUP_STEPS)):
-            label.setText(("✓  " if done[n] else f"{n + 1}.  ") + tr(there if done[n] else todo))
-        busy = self._stop_pull is not None
+        name, busy = self.model.currentText().strip() or _ai().DEFAULT_MODEL, self._stop_pull is not None
+        there = bool(self.runner) and (name in self.runner or f"{name}:latest" in self.runner)
+        done = (self.runner is not None, there and not busy)
+        share = "" if self._share is None else f" {round(self._share * 100)}%"
+        words = (tr("Ollama is open") if done[0] else tr("Install and open Ollama"),
+                 tr("Downloading{share}", share=share or "…") if busy else tr("Model ready") if there
+                 else tr("Download the model (1.3 GB)") if name == _ai().DEFAULT_MODEL else tr("Download the model"))
+        for n, (mark, label) in enumerate(zip(self.step_marks, self.step_words)):
+            label.setText(words[n])
+            mark.setText("✓" if done[n] else str(n + 1))
+            mark.setStyleSheet(f"background: {theme.ACCENT if done[n] else theme.TRACK}; border-radius: 12px; font-weight: 800;"
+                               f" color: {theme.ACCENT_TEXT if done[n] else theme.TEXT_BRIGHT};")
         self.get_ollama.setVisible(not done[0])
-        self.download.setVisible(busy or not done[1])
+        self.download.setVisible(done[0] and not done[1])  # its turn comes once Ollama is open
         self.download.setEnabled(busy or done[0])
         self.download.setText(tt("Cancel") if busy else tt("Download"))
         self.pulling.setVisible(busy)
+        self.steps.setVisible(not (self._tested and all(done)))  # it works: nothing left to do
 
     def _download(self) -> None:
         """Ollama downloads the picked model, so nobody has to open a terminal."""
@@ -1115,35 +1149,25 @@ class AIWindow(CardDialog):
         self.run(lambda: _ai().pull(setting, heard, stop), back)
 
     def _show_pull(self) -> None:
-        share = self._share
-        self.pulling.setRange(0, 0 if share is None else 100)
-        if share is None:
-            self._say(tr("Downloading…"))
-        else:
-            self.pulling.setValue(round(share * 100))
-            self._say(tr("Downloading… {percent}%", percent=round(share * 100)))
+        self.pulling.setRange(0, 0 if self._share is None else 100)
+        self.pulling.setValue(round((self._share or 0) * 100))
+        self._show_steps()
 
     def _find_models(self) -> None:
-        own = self._own()
-        where = self.setting() if own else (self.url.text().strip() or _ai().DEFAULT_URL)
-        button, box = (self.load_models, self.own_model) if own else (self.find_models, self.model)
-        button.setEnabled(False)
-        self._say(tr("Asking {service}…", service=_ai().PROVIDERS[self._provider()]["name"]) if own
-                  else tr("Asking the runner…"))
+        """Load Models: what your key can use. (The free runner's models show by themselves.)"""
+        where = self.setting()
+        self.load_models.setEnabled(False)
+        self._say(tr("Asking {service}…", service=_ai().PROVIDERS[self._provider()]["name"]))
 
         def back(found, error) -> None:
-            button.setEnabled(True)
+            self.load_models.setEnabled(True)
             if error is not None:
                 self._say(str(error), theme.WARN)
                 return
             if not found:
-                self._say(tr("Your key can't use any models yet.") if own
-                          else tr("The runner has no models yet. Download one first."), theme.WARN)
+                self._say(tr("Your key can't use any models yet."), theme.WARN)
                 return
-            if not own:
-                self.runner = list(found)
-                self._show_steps()
-            self._offer_models(box, found)
+            self._offer_models(self.own_model, found)
             self._say(tr("Found {count} models.", count=len(found)))
 
         self.run(lambda: _ai().models(where), back)
@@ -1162,10 +1186,10 @@ class AIWindow(CardDialog):
                 self.test_words.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
                 self.test_words.setText(tr("“{reply}”  ({seconds} s)", reply=found["reply"],
                                            seconds=f"{found.get('ms', 0) / 1000:.1f}"))
-                self.steps.hide()  # it works: the steps are done
                 self._tested = True
+                self._show_steps()
                 if not self.ai_on.isChecked():
-                    self._say(tr("It works. Turn on AI Replies and your chat can use it."))
+                    self._say(tr("It works. Now turn on AI Replies."))
                 if self._member():
                     self._count_down()
             else:

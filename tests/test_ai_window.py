@@ -93,17 +93,23 @@ def test_my_own_account_keeps_the_service_model_and_key(window, monkeypatch):
     assert chat_ai.load()["provider"] == "local"
 
 
-def test_test_and_find_models_answer_in_the_window(window, monkeypatch):
+def test_test_and_load_models_answer_in_the_window(window, monkeypatch):
     monkeypatch.setattr(chat_ai, "test", lambda setting, bot, channel: {"ok": True, "reply": "Hi chat!", "why": "",
                                                                         "ms": 900})
+    monkeypatch.setattr(chat_ai, "models", lambda where, timeout=6.0: ["qwen2.5:0.5b", "llama3.2:1b"])
+    window._look_for_runner()
+    assert window.model.count() == 2 and window.model.currentText() == "llama3.2:1b" and not window.steps.isHidden()
     window._test()
     assert "Hi chat!" in window.test_words.text() and window.steps.isHidden()
-    monkeypatch.setattr(chat_ai, "models", lambda url: ["qwen2.5:0.5b", "llama3.2:1b"])
+    window.model.setCurrentText("gemma3:1b")  # one it doesn't have yet: the steps are back, to download it
+    assert not window.steps.isHidden() and not window.download.isHidden()
+    window.use.group.button(1).click()
+    monkeypatch.setattr(chat_ai, "models", lambda where: ["gpt-5-mini"])
     window._find_models()
-    assert window.model.count() == 2 and window.model.currentText() == "llama3.2:1b"
-    monkeypatch.setattr(chat_ai, "models", lambda url: (_ for _ in ()).throw(chat_ai.AIError("No AI runner answered")))
+    assert window.own_model.currentText() == "gpt-5-mini" and "Found 1" in window.note.text()
+    monkeypatch.setattr(chat_ai, "models", lambda where: (_ for _ in ()).throw(chat_ai.AIError("Add your key first.")))
     window._find_models()
-    assert "No AI runner" in window.note.text()
+    assert "key first" in window.note.text()
 
 
 def test_sum_up_chat_shows_the_points(window, monkeypatch):
@@ -255,12 +261,12 @@ def test_show_an_example_never_goes_to_chat(window, monkeypatch):
 def test_the_setup_steps_tick_off_by_themselves(window, monkeypatch):
     """(user 2026-12-22 "no point of having someone set it up and then nothing happens") the window looks for Ollama
     itself, picks a model that's there, and downloads one when there's none."""
-    first, second, _third = window.step_words
-    assert first.text().startswith("1.") and not window.download.isEnabled() and not window.get_ollama.isHidden()
+    first, second = window.step_marks
+    assert first.text() == "1" and not window.download.isEnabled() and not window.get_ollama.isHidden()
     has: list[str] = []
     monkeypatch.setattr(chat_ai, "models", lambda where, timeout=6.0: list(has))
     window._look_for_runner()
-    assert first.text().startswith("✓") and second.text().startswith("2.") and window.download.isEnabled()
+    assert first.text() == "✓" and second.text() == "2" and window.download.isEnabled()
     asked = []
 
     def pull(setting, heard, stop):
@@ -270,11 +276,11 @@ def test_the_setup_steps_tick_off_by_themselves(window, monkeypatch):
 
     monkeypatch.setattr(chat_ai, "pull", pull)
     window._download()
-    assert asked == ["llama3.2:1b"] and second.text().startswith("✓") and window.download.isHidden()
+    assert asked == ["llama3.2:1b"] and second.text() == "✓" and window.download.isHidden()
     assert window.pulling.isHidden() and "Press Test" in window.note.text()
     monkeypatch.setattr(chat_ai, "test", lambda *a: {"ok": True, "reply": "Hi!", "why": "", "ms": 5})
     window._test()
-    assert "Turn on AI Replies" in window.note.text()
+    assert "turn on AI Replies" in window.note.text()
 
 
 def test_a_download_that_fails_says_why(window, monkeypatch):
