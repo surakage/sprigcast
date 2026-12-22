@@ -289,6 +289,7 @@ class AdBreakSource(Source):
     steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text", "during_text")),
              ("Pick A Look", ("last_color",)))
     units = {"lead": "s"}
+    ranges = {"lead": (15, 300, 15, "s")}  # (user 2026-12-22 "can this be improved") a slider, the number beside it
     sleeps = True
     keeps_picture = True
     sharp = True

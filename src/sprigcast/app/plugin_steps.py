@@ -1,0 +1,246 @@
+"""A plugin's settings as one page of numbered steps (user 2026-12-22, Petal's PLUGIN-PAGES.md): What It Shows, Pick A
+Look, then More, instead of tabs and sub-tabs.
+
+A store plugin that lists `steps` on its source class gets this page:
+
+    steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text")), ("Pick A Look", ("last_color",)))
+
+Rules (agreed with Bramble): a key sits in one step only; the look keys (colours, font, size, corners) go to the
+Pick A Look step even when not listed; any setting in no step still shows, under More at the bottom, so nothing is
+lost; a step with nothing in it is left out and the rest are numbered again. Plugins without `steps` keep the
+tabbed pop-up exactly as it was.
+
+Made from SprigCast's own pieces (settings_parts' raised rows with a 1 px edge, the section cards, the Looks card
+and the look tiles), so a plugin page looks like the new Settings. Every control is the pop-up's own field
+(SettingsDialog._field), so values, Save and the Preview work as before. Light: one page, built once when the
+pop-up opens, no timers of its own; More's rows are made with the rest but stay hidden until it's opened.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+from sprigcast.app import settings_parts, theme
+from sprigcast.app.card import section
+from sprigcast.core.lang import tr, tt
+
+LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
+COLOR_LOOK = ("text_color", "card_color", "accent_color")
+MORE_ALWAYS = ("custom_look",)  # Style Rules: for those who want them, folded away
+LOOK_TITLE = "Pick A Look"
+MORE_TITLE = "More"
+
+
+def wanted(cls: type) -> bool:
+    return bool(getattr(cls, "steps", None))
+
+
+def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
+    """The steps as (title, keys), only keys the pop-up has, each once, the look keys in Pick A Look, the rest in More
+    (the last step). Steps left empty are dropped."""
+    have = list(keys)
+    placed: set[str] = set()
+    out: list[tuple[str, list[str]]] = []
+    for title, members in getattr(cls, "steps", None) or ():
+        mine = []
+        for k in members:
+            if k in have and k not in placed and k not in MORE_ALWAYS:
+                mine.append(k)
+                placed.add(k)
+        out.append((str(title), mine))
+    looks = [k for k in have if k in LOOK_KEYS and k not in placed]
+    placed.update(looks)
+    look_step = next((i for i, (t, _m) in enumerate(out) if t == LOOK_TITLE), None)
+    if look_step is None:
+        out.append((LOOK_TITLE, looks))
+    else:
+        out[look_step][1].extend(looks)
+    rest = [k for k in have if k not in placed]
+    out.append((MORE_TITLE, rest))
+    return [(t, m) for t, m in out if m or t == LOOK_TITLE]
+
+
+def _number(n: int) -> QLabel:
+    chip = QLabel(str(n))
+    chip.setFixedSize(26, 26)
+    chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    chip.setStyleSheet(f"background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border-radius: 13px;"
+                       " font-weight: 800; font-size: 14px;")
+    return chip
+
+
+def _step_card(n: int | None, title: str):
+    frame, box = section("")
+    head = QHBoxLayout()
+    head.setContentsMargins(0, 0, 0, 0)
+    head.setSpacing(10)
+    if n is not None:
+        head.addWidget(_number(n))
+    words = QLabel(tt(title))
+    words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                        " background: transparent;")
+    head.addWidget(words, 1)
+    box.addLayout(head)
+    return frame, box, head
+
+
+def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
+    """Lay out the pop-up as steps. made: key -> the field's widget as _field gave it (in the pop-up's own order)."""
+    from sprigcast.app.settings_dialog import TAB_LEFT, TAB_RIGHT, _label
+
+    keys = [k for k in made if k not in off_form]
+    steps = plan(cls, keys)
+    page = QWidget()
+    page.setObjectName("settingsWindow")  # settings_parts' rows are styled under this name
+    page.setStyleSheet(settings_parts.style())
+    column = QVBoxLayout(page)
+    column.setContentsMargins(0, 0, 6, 0)
+    column.setSpacing(14)
+    dialog.step_cards = {}
+    n = 0
+    for title, members in steps:
+        more = title == MORE_TITLE
+        if not more:
+            n += 1
+        frame, box, head = _step_card(None if more else n, title)
+        rows = QWidget()
+        inner = QVBoxLayout(rows)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(settings_parts.ROW_GAP)
+        if title == LOOK_TITLE:
+            _look_extras(dialog, inner)
+        colours = [k for k in members if k in COLOR_LOOK or k.endswith("_color")]
+        for key in members:
+            if key in colours:
+                continue
+            inner.addWidget(_row(dialog, key, made[key], _label))
+        if colours:
+            inner.addWidget(_colour_row(dialog, colours, made, _label))
+        if more:
+            if dialog.extras is not None:  # Font File: a card plugin's own font from a file
+                from PySide6.QtWidgets import QFrame
+
+                line = QFrame()
+                line.setObjectName("setRow")  # its own "Font File" name and button, on a row like the rest
+                file_row = dialog.extras.font_file_row()
+                file_row.setContentsMargins(14, 8, 12, 10)
+                line.setLayout(file_row)
+                inner.addWidget(line)
+            toggle = QPushButton(tt("Show"))
+            toggle.setCheckable(True)
+            toggle.setAutoDefault(False)
+            toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+            toggle.setStyleSheet(theme.button_style(13, "4px 12px"))
+            toggle.toggled.connect(lambda on, r=rows, b=toggle: (r.setVisible(on), b.setText(tt("Hide" if on else "Show"))))
+            head.addWidget(toggle)
+            rows.hide()
+            dialog.more_toggle = toggle
+        box.addWidget(rows)
+        dialog.step_cards[title] = frame
+        column.addWidget(frame)
+    column.addStretch(1)
+
+    page.setFixedWidth(TAB_RIGHT)  # the pop-up's own scroll takes a tall page (small screens)
+
+    left = QVBoxLayout()
+    left.setSpacing(14)
+    left.addStretch(1)
+    holder = QWidget()
+    holder.setStyleSheet("background: transparent;")
+    holder.setFixedWidth(TAB_LEFT)
+    holder.setLayout(left)
+    row = QHBoxLayout()
+    row.setSpacing(16)
+    row.addWidget(holder, 0, Qt.AlignmentFlag.AlignTop)
+    row.addWidget(page, 1, Qt.AlignmentFlag.AlignTop)
+    dialog.body.addLayout(row)
+    dialog.preview_home = left
+    dialog._tab_parts = (dialog.body, row, holder, page)
+    # the Preview always heads the left column here, beside the steps (a wide card's Preview across the top would
+    # push the steps under it and make the pop-up taller than a small screen)
+    dialog.preview_across = lambda frame, _view, _shape: left.insertWidget(0, frame)
+    dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
+    dialog.step_page = page
+
+
+def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
+    from PySide6.QtWidgets import QLineEdit, QPlainTextEdit
+
+    unit = (getattr(dialog._cls, "units", None) or {}).get(key)
+    if unit and key not in dialog.ranges:  # units outside the box (user 2026-12-03)
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        line.addWidget(widget)
+        words = QLabel(tt(unit))
+        words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        line.addWidget(words)
+        widget = holder
+    elif isinstance(widget, (QLineEdit, QPlainTextEdit)):  # words get the row's whole width, under the name
+        widget = _Wide(widget)
+    row = settings_parts.SetRow(label(key), widget)
+    dialog.rows[key] = row
+    return row
+
+
+class _Wide(QWidget):
+    """A box of words as wide as the row, so SetRow puts it under its name."""
+
+    WIDTH = 430
+
+    def __init__(self, inside: QWidget):
+        super().__init__()
+        line = QVBoxLayout(self)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(inside)
+        self.setMinimumWidth(self.WIDTH)
+
+    def sizeHint(self):  # noqa: N802
+        hint = super().sizeHint()
+        hint.setWidth(self.WIDTH)
+        return hint
+
+
+def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWidget:
+    """Every colour in one card row, two across (Text, Card, Accent and the plugin's own, like Last Seconds)."""
+    from PySide6.QtWidgets import QGridLayout
+
+    holder = QWidget()
+    grid = QGridLayout(holder)
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setHorizontalSpacing(10)
+    grid.setVerticalSpacing(6)
+    for i, key in enumerate(keys):
+        name = QLabel(tt(label(key)))
+        name.setObjectName("setRowName")
+        cell = QVBoxLayout()
+        cell.setSpacing(4)
+        cell.addWidget(name)
+        cell.addWidget(made[key])
+        grid.addLayout(cell, i // 2, i % 2)
+        dialog.rows[key] = made[key]
+    row = settings_parts.SetRow(QLabel(tt("Colors")), holder)
+    return row
+
+
+def _look_extras(dialog, box: QVBoxLayout) -> None:
+    """The ready-made looks first: the plugin's own drawn tiles, or the shared card Looks."""
+    from sprigcast.app import look_tiles
+
+    if dialog.tile_key:
+        frame, dialog.look_tiles = look_tiles.tiles_card(
+            dialog, dialog._cls, dialog.tile_key, dialog._opened_with.get(dialog.tile_key), dialog._use_look)
+        box.addWidget(frame)
+    elif dialog.extras is not None:
+        box.addWidget(dialog.extras.looks_card())
+
+
+def label_of(key: str) -> str:
+    """For tests: the words a step's row shows."""
+    from sprigcast.app.settings_dialog import _label
+
+    return tr(_label(key))
+
+

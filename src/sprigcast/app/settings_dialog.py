@@ -873,7 +873,28 @@ class SettingsDialog(CardDialog):
             self._stash = QVBoxLayout(stash)
             self._stash_holder = stash
         cards = tuple(getattr(cls, "cards", None) or ())
-        if cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
+        from sprigcast.app import plugin_steps
+
+        self.stepped = _store_plugin(cls) and plugin_steps.wanted(cls)
+        if self.stepped:  # (user 2026-12-22, Petal's 3-step plugin pages) one page of numbered steps
+            self.styled = []
+            self.extras = None
+            if "custom_look" in defaults:  # a card plugin: its Looks and Font File
+                from sprigcast.app.card_style import StyleExtras
+
+                self.extras = StyleExtras(self, settings)
+            made: dict[str, QWidget] = {}
+            for key, default in defaults.items():
+                widget = self._field(key, default, settings.get(key, default))
+                if key in off_form:  # set by the look tiles, kept and saved, never a row of its own
+                    widget.setParent(self)
+                    widget.hide()
+                    continue
+                if key in TIPS:
+                    (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
+                made[key] = widget
+            plugin_steps.build(self, cls, made, off_form)
+        elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
             # (Thyme 2026-12-22, Audio Visualizer's ready-made looks never showed) a carded plugin with no Style page
@@ -972,8 +993,8 @@ class SettingsDialog(CardDialog):
             last = home.itemAt(home.count() - 1) if home.count() else None
             at = home.count() - 1 if last is not None and last.spacerItem() is not None else home.count()
             home.insertWidget(at, self.transitions.frame)
-        self.preview_home: QVBoxLayout | None = None
-        if _store_plugin(cls):  # (user 2026-12-06 "way too long make it wider and utilize tabs")
+        self.preview_home: QVBoxLayout | None = self.__dict__.get("preview_home") if self.stepped else None
+        if _store_plugin(cls) and not self.stepped:  # (user 2026-12-06 "way too long make it wider and utilize tabs")
             from sprigcast.app.source_preview import wants_preview
 
             self._tabify(cls, grab is not None and wants_preview(cls))

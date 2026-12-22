@@ -1,0 +1,65 @@
+"""A store plugin that lists `steps` opens as one page of numbered steps (user 2026-12-22, Petal's plugin pages):
+every setting still there and saved as before; plugins without `steps` keep their tabs."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+
+
+def _plugin(name):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    import sprigcast.store
+    from sprigcast.plugins import load_plugin_file
+
+    load_plugin_file(Path(sprigcast.store.__path__[0]) / f"{name}.py")
+    return sys.modules[f"sprigcast_plugin_{name}"]
+
+
+def test_plan_puts_each_key_once_looks_in_pick_a_look_and_the_rest_in_more():
+    from sprigcast.app import plugin_steps
+
+    class Cls:
+        steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "words", "lead")), ("Pick A Look", ("tint",)))
+
+    keys = ["lead", "words", "tint", "text_color", "font", "custom_look", "odd"]
+    planned = plugin_steps.plan(Cls, keys)
+    assert [t for t, _m in planned] == ["What It Shows", "Pick A Look", "More"]  # the empty step is left out
+    assert dict(planned)["What It Shows"] == ["lead", "words"]
+    assert dict(planned)["Pick A Look"] == ["tint", "text_color", "font"]
+    assert dict(planned)["More"] == ["custom_look", "odd"]
+    every = [k for _t, m in planned for k in m]
+    assert sorted(every) == sorted(keys)
+
+
+def test_ad_break_opens_as_steps_and_saves_what_is_set():
+    mod = _plugin("ad_break")
+    cls = mod.AdBreakSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Ad Break Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick A Look", "More"]
+    values = d.values()
+    assert {k: values[k] for k in ("lead", "before_text", "during_text", "last_color")} == {
+        k: cls.defaults[k] for k in ("lead", "before_text", "during_text", "last_color")}
+    d._set("before_text", "Stretch break")
+    d._set("lead", 90)
+    assert d.values()["before_text"] == "Stretch break" and d.values()["lead"] == 90
+    assert d.more_toggle is not None and not d.more_toggle.isChecked()  # More starts folded
+    d.close()
+
+
+def test_a_plugin_without_steps_keeps_its_tabs():
+    mod = _plugin("countdown")
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and getattr(c, "kind", "") == "countdown"
+               or (isinstance(c, type) and c.__name__.endswith("Source") and getattr(c, "defaults", None)))
+    assert not getattr(cls, "steps", None)
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not d.stepped
+    d.close()
