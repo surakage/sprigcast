@@ -5526,5 +5526,15 @@
  "Time's Up": "Temps écoulé",
  "Viewers would see a preview while you're live or recording": "Les spectateurs verraient l'aperçu pendant votre live ou enregistrement",
  "While Live": "En live",
- "You're Talking": "Vous parlez"
+ "You're Talking": "Vous parlez",
+ "Camera From Anywhere": "Caméra De Partout",
+ "Lets this phone send its camera here over mobile data or any Wi-Fi, not only your home Wi-Fi": "Permet à ce téléphone d'envoyer sa caméra ici via les données mobiles ou n'importe quel Wi-Fi, pas seulement le Wi-Fi de votre domicile",
+ "Off: the phone sends only on your home Wi-Fi.": "Désactivée : le téléphone n'envoie que sur le Wi-Fi de votre domicile.",
+ "Getting ready…": "Préparation…",
+ "Ready: away from home, tap Send From Anywhere in the app.": "Prête : hors de chez vous, touchez Envoyer De Partout dans l'appli.",
+ "The phone is sending from anywhere now.": "Le téléphone envoie de partout en ce moment.",
+ "This PC can't reach the internet. It keeps trying.": "Ce PC n'arrive pas à joindre internet. Il continue d'essayer.",
+ "Another SprigCast is listening for this phone.": "Un autre SprigCast écoute ce téléphone.",
+ "This stopped working. Turn it off and on again.": "Cela ne fonctionne plus. Désactivez-le puis réactivez-le.",
+ "Sending from anywhere": "Envoi de partout"
 }
