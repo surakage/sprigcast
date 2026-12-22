@@ -144,6 +144,15 @@ void main() {
         ],
       }
       ..answers['phone.away'] = {'on': true, 'secret': secret, 'room': wantRoom, 'state': 'watching'};
+    // another phone's leaf, switched on too: not this phone's secret to ask for
+    ((pc.answers['phone.cameras'] as Map)['cameras'] as List).add({
+      'name': 'Other Phone',
+      'code': 'c3',
+      'kind': 'camera',
+      'away': {'on': true, 'room': 'x', 'state': 'watching'},
+    });
+    // this phone feeds c1; its Camera tab hasn't been opened
+    FlutterSecureStorage.setMockInitialValues({'camera.url': 'https://192.168.1.20:4456/phone/c1', 'camera.key': 'k'});
     AwayKeeper.memory!['away.c2'] = secret;
     final model = CompanionModel(
       SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
@@ -157,6 +166,7 @@ void main() {
     expect(AwayKeeper.memory!['away.c1'], secret);
     expect(AwayKeeper.memory!['away.c1.name'], 'Phone Camera');
     expect(AwayKeeper.memory!.containsKey('away.c2'), isFalse);
+    expect(AwayKeeper.memory!.containsKey('away.c3'), isFalse);
     expect(model.away['c1'], (on: true, state: 'watching'));
     model.client.close();
     await tester.pump(const Duration(seconds: 10));
