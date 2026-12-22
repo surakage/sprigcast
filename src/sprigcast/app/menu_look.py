@@ -354,7 +354,11 @@ class V1Menu(QMenu):
 
 def top_list(parent: QWidget | None, kind: type | None = None) -> V1Menu:
     """The menu button's first list (and + Add's, mockup 13): tiles at 24 px."""
-    menu = (kind or V1Menu)("", parent)
+    return tiled((kind or V1Menu)("", parent))
+
+
+def tiled(menu: V1Menu) -> V1Menu:
+    """This menu with room for a 24 px tile before each entry."""
     menu.heading_left = 7  # over the tiles' left edge (Petal's 0.7 mockup)
     style = _BigIcons(24)
     style.setParent(menu)
