@@ -99,7 +99,7 @@ def _for(default: float, least: float = 0.5, most: float = 600) -> dict[str, tup
 # for_s 0 on a step below means it stays that way
 STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
     "brightness": ("Brightness", "look", {**_ON, **_for(3, 0.5, 10), "soft": ("flag", True)}),
-    "blur": ("Blur", "look", {**_ON, **_for(10), "size": ("num", 16, 1, 100)}),
+    "blur": ("Blur", "look", {**_ON, **_for(10), "size": ("num", 16, 1, 64)}),
     "pixelate": ("Pixelate", "look", {**_ON, **_for(10), "size": ("num", 32, 2, 200)}),
     "freeze": ("Freeze", "look", {**_ON, **_for(5)}),
     "spin": ("Spin", "look", {**_ON, **_for(5), "speed": ("num", 0.5, 0.1, 3)}),

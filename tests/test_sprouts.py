@@ -3,6 +3,7 @@
 import time
 
 import pytest
+from PySide6.QtCore import QCoreApplication
 from test_control_native import _api
 
 from sprigcast import chat_bot, chat_extras, community, plugin_hooks, sprouts
@@ -31,6 +32,9 @@ def _until(ok, seconds=5.0):
     end = time.monotonic() + seconds
     while not ok():
         assert time.monotonic() < end, "it never happened"
+        app = QCoreApplication.instance()
+        if app is not None:  # (made by an earlier test) the runs ask the window's thread
+            app.processEvents()
         time.sleep(0.005)
 
 
