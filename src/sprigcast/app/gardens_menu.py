@@ -464,7 +464,7 @@ class GardenControl:
                     lambda _=False, f=file: self._report(self.import_garden(f)))
 
     def choose_import(self) -> None:
-        """Settings → General → Import: the same choices, at the pointer (Settings has closed by now, so the
+        """Settings → General → Backup: the same choices, at the pointer (Settings has closed by now, so the
         garden it was showing is never saved over the one just brought in)."""
         from PySide6.QtGui import QCursor
 

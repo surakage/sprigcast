@@ -15,10 +15,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import message as msgbox
 from sprigcast.app import pop_look, theme
-from sprigcast.app.card import FIELD_STYLE, SECTION_STYLE, CardWindow, section_title
-from sprigcast.app.hotkeys import heard_everywhere, sections, taken_by, to_pynput
+from sprigcast.app.card import FIELD_STYLE, SECTION_STYLE, section_title
+from sprigcast.app.hotkeys import SCENE_PREFIX, STATE_PREFIX, heard_everywhere, sections, taken_by, to_pynput
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
 
@@ -32,6 +31,17 @@ def _key_style() -> str:
             f" color: {theme.TEXT_BRIGHT}; font-size: {pop_look.BODY_PX}px; font-weight: 700;"
             f" placeholder-text-color: {theme.LABEL}; }}"
             f"QKeySequenceEdit QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
+
+
+def shown_name(action: str, label: str) -> str:
+    """A hotkey's words as the page shows them: our own in Title Case ("Mic: Mute / Unmute"), names people gave their
+    blooms, sounds and gardens as they wrote them."""
+    if action.startswith((SCENE_PREFIX, "garden:", "path:")):
+        return label
+    name, colon, what = label.rpartition(": ")
+    if action.startswith(STATE_PREFIX) and not action.endswith(":"):  # a sprig's own look, by its name
+        return label
+    return f"{name}{colon}{tt(what)}"
 
 
 class HotkeyRow(QWidget):
@@ -48,7 +58,7 @@ class HotkeyRow(QWidget):
         # One line, ending in "…" when it hasn't room (all of it on hover): a word-wrapped label is measured
         # again for its height on every layout, and each step of rows laid the whole page out again (PC
         # 2026-11-18, about 280 ms of the open while live).
-        name = Elided(label)
+        name = Elided(shown_name(action, label))
         name.setStyleSheet(pop_look.NAME)
         row.addWidget(name, 1)
         self.edit = QKeySequenceEdit(QKeySequence(combo))
@@ -56,7 +66,7 @@ class HotkeyRow(QWidget):
         self.edit.setFixedWidth(KEY_W)  # styled by the page (one style sheet for every row, see HotkeysPage)
         line = self.edit.findChild(QLineEdit)
         if line is not None:
-            line.setPlaceholderText(tr("Press keys…"))
+            line.setPlaceholderText(tt("Press keys…"))
             line.setAlignment(Qt.AlignmentFlag.AlignCenter)
         row.addWidget(self.edit)
         self.clear = theme.make_cross(QPushButton(), 34, styled=False)  # the page's one style sheet styles it
@@ -90,7 +100,7 @@ class HotkeysPage(QWidget):
         top = QHBoxLayout()
         top.setSpacing(12)
         self.search = QLineEdit()
-        self.search.setPlaceholderText(tr("Find an action…"))
+        self.search.setPlaceholderText(tt("Find an action…"))
         self.search.setClearButtonEnabled(True)
         self.search.setStyleSheet(FIELD_STYLE)
         self.search.setMinimumHeight(36)
@@ -102,9 +112,14 @@ class HotkeysPage(QWidget):
         layout.addLayout(top)
         # (accurate words: on a Wayland desktop without the system's shortcuts feature they don't reach games)
         intro = pop_look.text("Click a box and press keys. They work in games too." if heard_everywhere() else
-                              "Click a box and press keys. On this desktop they work only while SprigCast is the "
-                              "focused window.", pop_look.NOTE)
+                              "Click a box and press keys. They only work in SprigCast here.", pop_look.NOTE)
+        if not heard_everywhere():
+            intro.setToolTip(tr("On this desktop they work only while SprigCast is the focused window."))
         layout.addWidget(intro)
+        self._kind = "all"
+        self.nothing = pop_look.text("None of your plugins has a hotkey yet.", pop_look.NOTE)
+        layout.addWidget(self.nothing)
+        self.nothing.hide()
 
         self.edits: dict[str, QKeySequenceEdit] = {}
         self.rows: list[HotkeyRow] = []
@@ -129,6 +144,7 @@ class HotkeysPage(QWidget):
         if new or not self.cards:
             card = QFrame()
             card.setObjectName("hotkeyCard")
+            card.setProperty("section", title)
             box = self._box = QVBoxLayout(card)
             box.setContentsMargins(24, 18, 16, 18)
             box.setSpacing(8)
@@ -144,7 +160,7 @@ class HotkeysPage(QWidget):
             rows.append(row)
             self.rows.append(row)
             self.edits[action] = row.edit
-        if self.search.text():
+        if self.search.text() or self._kind != "all":
             self._filter(self.search.text())
 
     def _next_card(self) -> None:
@@ -166,12 +182,26 @@ class HotkeysPage(QWidget):
             self._add_card(*self._waiting.pop(0))
         self._update_count()
 
+    # Which cards each kind shows (Settings → Hotkeys: All, Stream, Blooms, Sound, Plugins)
+    KINDS = {"stream": ("Going live", "Clips and screenshots", "Stand By", "Gardens and paths", "SprigCast"),
+             "blooms": ("Show a bloom", "Sprig looks", "Videos", "Game capture", "Lights"),
+             "sound": ("Sound", "Sound files"), "plugins": ("Plugins",)}
+
+    def show_kind(self, kind: str) -> None:
+        """Only that kind's cards ("all": every one)."""
+        self._kind = kind
+        self.finish()
+        self._filter(self.search.text())
+        none = kind != "all" and not any(card.property("section") in self.KINDS[kind] for card, _rows in self.cards)
+        self.nothing.setVisible(none)
+
     def _filter(self, text: str) -> None:
         words = text.lower().split()
+        kinds = self.KINDS.get(self._kind)
         for card, rows in self.cards:
             shown = 0
             for row in rows:
-                hit = all(w in row.label.lower() for w in words)
+                hit = all(w in row.label.lower() for w in words) and (kinds is None or card.property("section") in kinds)
                 row.setVisible(hit)
                 shown += hit
             card.setVisible(shown > 0)
@@ -204,65 +234,3 @@ class HotkeysPage(QWidget):
                 return f"{combo} can't be a hotkey: {why}."
             seen[combo] = action
         return None
-
-
-class HotkeysWindow(CardWindow):
-    """Tools → Hotkeys: every key in a window of its own (it used to make Settings very tall)."""
-
-    def __init__(self, collection: SceneCollection, parent: QWidget | None = None, fill_after_show: bool = False):
-        """fill_after_show: the window shows at once and its list of keys is made a moment later (made first, it
-        held the window 380 ms on the PC, 2026-11-18, the canvases waiting meanwhile)."""
-        from sprigcast.app.settings_window import window_style
-
-        super().__init__("Hotkeys", parent, (760, 720), name="settingsWindow")
-        self.setStyleSheet(window_style())
-        self.collection = collection
-        root = QVBoxLayout(self.card)
-        root.setContentsMargins(24, 22, 24, 20)
-        root.setSpacing(16)
-        root.addWidget(pop_look.title("Hotkeys"))
-        self._slot = QVBoxLayout()
-        root.addLayout(self._slot, 1)
-        self._waiting = fill_after_show
-        if not fill_after_show:
-            self._fill()
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        row.addStretch(1)
-        self.cancel_button = QPushButton(tt("Cancel"))
-        self.save_button = QPushButton(tt("Save"))
-        for button, style, slot in ((self.cancel_button, pop_look.CLOSE_PILL, self.reject),
-                                    (self.save_button, pop_look.GO_PILL, self._save)):
-            button.setStyleSheet(style)
-            button.setMinimumWidth(96)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setAutoDefault(False)
-            button.clicked.connect(slot)
-            row.addWidget(button)
-        root.addLayout(row)
-
-    def _fill(self) -> None:
-        if "page" in self.__dict__:
-            return
-        from sprigcast.app.output_page import _scrolled
-
-        self.page = HotkeysPage(self.collection, cards_later=self._waiting)
-        self._waiting = False
-        self._slot.addWidget(_scrolled(self.page), 1)
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        if self._waiting:
-            from PySide6.QtCore import QTimer
-
-            QTimer.singleShot(30, self._fill)  # after the window's first paint
-
-    def _save(self) -> None:
-        self._fill()
-
-        problem = self.page.problem()
-        if problem:
-            msgbox.warning(self, tr("Hotkeys"), tr(problem))
-            return
-        self.collection.hotkeys = self.page.result_hotkeys()
-        self.accept()

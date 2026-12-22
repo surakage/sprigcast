@@ -160,11 +160,10 @@ def _settings_tab(page: str):
         settings = tour.settings_window()
         if settings is None:
             return None
-        tabs = settings.tabs
-        for row in range(tabs.count()):
-            if tabs.item(row).text() in (page, tr(page)):
-                return tabs.viewport(), tabs.visualItemRect(tabs.item(row))
-        return None
+        from sprigcast.app.settings_window import TABS
+
+        tabs = settings.tabs  # (a narrow window shows only the icons: found by its place, not its words)
+        return tabs.viewport(), tabs.visualItemRect(tabs.item(TABS.index(page)))
 
     return find
 
@@ -617,22 +616,25 @@ def _stops() -> list[Stop]:
              _attr("live_stage", "blooms_card"), mode="live", done=_newest_bloom_on_air,
              work=_attr("live_stage", "card")),
         # Settings
+        Stop(tr("Settings"), tr("My Setup"), tr("Your setup as a plant: a leaf turns green once that part is ready. "
+             "Press Set Up on one that isn't, and its page opens."),
+             _settings_tab("My Setup"), settings="My Setup"),
         Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
              computer2=_computer()) + (
              # (S3) Go Back a version, Windows installs only
-             " " + tr("After an update, Updates on this page has Go Back, to return to the version before.") if _on_windows() else ""),
-             _settings_tab("General"), settings="General/This PC"),
+             " " + tr("After an update, Settings → Updates has Go Back, to return to the version before.") if _on_windows() else ""),
+             _settings_tab("Video"), settings="Video/This PC"),
         Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
              _settings_tab("Stream"), settings="Stream"),
-        Stop(tr("Settings"), tr("Audio"), tr("Pick your mic and the sounds SprigCast hears.") + (
+        Stop(tr("Settings"), tr("Sound"), tr("Pick your mic and the sounds SprigCast hears.") + (
              # (Rowan 2026-12-09) ASIO (PR 1555), Windows only: an audio interface's own driver
              " " + tr("Musicians: your audio interface's ASIO inputs are in the mic list, for the lowest delay.")
              if _on_windows() else ""),
-             _settings_tab("Audio"), settings="Audio"),
+             _settings_tab("Sound"), settings="Sound"),
         Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
              computer=_computer()),
-             _settings_tab("Video"), settings="Video"),
+             _settings_tab("Video"), settings="Video/Canvases"),
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
