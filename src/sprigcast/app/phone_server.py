@@ -118,9 +118,11 @@ def new_code() -> str:
 ADDRESS_S = 5.0  # the home address is looked up again at most this often
 # Adapters a phone on the home network can't reach this computer through, by the names systems give them.
 _TUNNEL = re.compile(r"vpn|wireguard|^wg\d|tailscale|zerotier|nordlynx|proton|mullvad|hamachi|radmin|warp|"
+                     r"anyconnect|pangp|globalprotect|forti|windscribe|surfshark|cloudflare|"
                      r"\btap\b|^tun\d|^utun|^ppp|^ipsec", re.IGNORECASE)
-_VIRTUAL = re.compile(r"vethernet|virtualbox|vmware|hyper-v|docker|^br-|^veth|^virbr|^vmnet|^bridge\d|bluetooth|loopback|"
-                      r"^lo\d?$|^awdl|^llw", re.IGNORECASE)
+_VIRTUAL = re.compile(r"vethernet \((default switch|wsl|nat)|virtualbox|vmware|hyper-v|docker|"
+                      r"^br-|^veth(?!ernet)|^virbr|^vmnet|^bridge\d|bluetooth|loopback|^lo\d?$|^awdl|^llw", re.IGNORECASE)
+_HOME = re.compile(r"wi-?fi|wlan|ethernet|^en\d|^eth\d|^enp|^wlp|^eno", re.IGNORECASE)  # tried before any other
 
 
 def pick_address(route: str | None, adapters: dict[str, list[tuple[str, str]]]) -> str | None:
@@ -138,10 +140,10 @@ def pick_address(route: str | None, adapters: dict[str, list[tuple[str, str]]]) 
 
     if route and home(route) and not through_vpn(route, adapters):
         return route
-    others = [address for name, own in adapters.items() for address, mask in own
+    others = [(name, address) for name, own in adapters.items() for address, mask in own
               if home(address) and not _is_tunnel(name, mask) and not _VIRTUAL.search(name)]
     if others:
-        return others[0]
+        return min(others, key=lambda at: not _HOME.search(at[0]))[1]
     return route if route and home(route) else None
 
 

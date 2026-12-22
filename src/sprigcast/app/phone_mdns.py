@@ -22,6 +22,8 @@ import time
 log = logging.getLogger(__name__)
 
 GROUP, PORT = "224.0.0.251", 5353
+REJOIN_S = 300.0  # the group is joined again this often (Advert.rejoin), and at once after a sleep
+SLEPT_S = 90.0  # looks come every 30 s: a gap this long is a sleep
 SERVICE = "_sprigcast._tcp.local"
 TTL = 120  # seconds a phone may keep an answer
 A, PTR, TXT, SRV, ANY = 1, 12, 16, 33, 255
@@ -100,6 +102,7 @@ class Advert:
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
         self.answered = 0
+        self._joined_at = self._looked_at = time.time()
 
     def message(self, ttl: int = TTL) -> bytes:
         """The whole answer: the service, where it is, its TXT and the host's address."""
@@ -149,8 +152,12 @@ class Advert:
         """Join the mDNS group again: after sleep, or a cable or Wi-Fi that went and came back, the system may have
         dropped it, and phones' questions no longer arrived though the address was the same."""
         sock = self._sock
-        if sock is None:
-            return
+        now = time.time()
+        slept = now - self._looked_at > SLEPT_S  # (the wall clock runs on while the computer sleeps)
+        self._looked_at = now
+        if sock is None or not slept and now - self._joined_at < REJOIN_S:
+            return  # (each one is a little traffic, and a question can be missed between leaving and joining)
+        self._joined_at = now
         member = socket.inet_aton(GROUP) + socket.inet_aton(self.address)
         for what in (socket.IP_DROP_MEMBERSHIP, socket.IP_ADD_MEMBERSHIP):
             try:

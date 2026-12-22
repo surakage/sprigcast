@@ -33,6 +33,10 @@ def test_virtual_adapters_are_never_picked_and_no_internet_is_fine():
                "Ethernet": [("169.254.3.4", "255.255.0.0")]}
     assert pick_address(None, machine) is None
     assert pick_address(None, {**machine, **HOME}) == "192.168.1.20"  # a home network without internet
+    hyper_v = {"NordLynx": [("10.5.0.2", "255.255.0.0")], "Lab": [("10.9.9.1", "255.255.255.0")],
+               "vEthernet (WSL (Hyper-V firewall))": [("172.30.0.1", "255.255.240.0")],
+               "vEthernet (External)": [("192.168.1.20", "255.255.255.0")]}
+    assert pick_address("10.5.0.2", hyper_v) == "192.168.1.20"  # an external switch is the home adapter itself
     assert pick_address("8.8.4.4", {}) is None  # a public address: not a home network
     assert pick_address("192.168.1.20", {}) == "192.168.1.20"  # the adapters couldn't be listed
 
@@ -88,6 +92,20 @@ def test_the_advert_joins_again_and_a_refused_port_is_said_once(monkeypatch):
     assert calls == ["start", "start", "rejoin"]
     mdns.sync(False, 0)
     assert calls[-1] == "stop"
+
+
+def test_the_group_is_joined_again_after_a_sleep_not_at_every_look(monkeypatch):
+    now, joined = [1000.0], []
+    monkeypatch.setattr(mdns.time, "time", lambda: now[0])
+    advert = mdns.Advert("ab", 4455, "192.168.1.20", dict)
+    advert._sock = SimpleNamespace(setsockopt=lambda *a: joined.append(now[0]))
+    for _ in range(4):
+        now[0] += 30
+        advert.rejoin()
+    assert not joined
+    now[0] += 3600  # the computer slept
+    advert.rejoin()
+    assert joined == [now[0]] * 2  # left and joined
 
 
 def test_a_phone_that_left_without_a_word_is_let_go(monkeypatch):
