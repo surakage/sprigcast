@@ -290,6 +290,23 @@ def _look_extras(dialog, box: QVBoxLayout) -> None:
         box.addWidget(settings_parts.SetRow("Looks", holder))
         box.addWidget(extras.note)
         card.deleteLater()
+    elif getattr(dialog, "looks", None):  # a plugin's own ready-made looks without pictures: one button each
+        from PySide6.QtWidgets import QGridLayout
+
+        holder = QWidget()
+        grid = QGridLayout(holder)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(8)
+        dialog.look_buttons = {}
+        for i, (name, values) in enumerate(dialog.looks.items()):
+            button = QPushButton(tt(name))
+            button.setStyleSheet(theme.button_style(14, "6px 10px") + "QPushButton { font-weight: 700; }")
+            button.setAutoDefault(False)  # Enter means Save
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _=False, v=values: dialog._use_look(v))
+            dialog.look_buttons[name] = button
+            grid.addWidget(button, i // 3, i % 3)
+        box.addWidget(settings_parts.SetRow(QLabel(tt("Looks")), _Wide(holder)))
 
 
 def label_of(key: str) -> str:
