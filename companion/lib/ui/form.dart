@@ -1,6 +1,6 @@
-import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
-import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
+import 'package:flutter/services.dart' show DeviceOrientation, MethodCall, MethodChannel, SystemChrome;
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 
@@ -14,13 +14,14 @@ enum FormFactor {
   /// A phone, a closed foldable's cover screen, or a narrow split-screen window: one page, tabs at the bottom.
   phone,
 
-  /// An open book-style foldable: a hinge or fold splits left from right (two panes, one each side).
+  /// An open book-style foldable, an open iPhone Duo included. Half open, its hinge splits left from right (two panes,
+  /// one each side); flat, it is the phone's page with more room (user 2026-12-22: "folds and duo adjust").
   foldOpen,
 
   /// A flip or foldable half open on a table: the fold splits top from bottom (picture above, controls below).
   tabletop,
 
-  /// A tablet (shortest side 600 points or more): side rail, panes side by side, readable line widths.
+  /// An iPad or an Android tablet (shortest side 600 points or more, and no fold): side rail, panes side by side, readable line widths.
   tablet,
 }
 
@@ -65,10 +66,86 @@ class FormOf {
     }
     if (fold != null) return FormOf(FormFactor.tabletop, fold: fold);
     if (hinge != null) return FormOf(FormFactor.foldOpen, hinge: hinge);
-    if (size.shortestSide >= tabletFrom) return const FormOf(FormFactor.tablet);
+    if (size.shortestSide >= tabletFrom) {
+      return FormOf(folds(media.displayFeatures) ? FormFactor.foldOpen : FormFactor.tablet);
+    }
     return const FormOf(FormFactor.phone);
   }
 }
+
+/// iPhone and iPad only: whether this is an iPad, as iOS says (an open iPhone Duo is as big as a small tablet). Null:
+/// not known, so a screen that big counts as an iPad.
+bool? isPad;
+
+/// The fold of an open iPhone Duo, which Flutter doesn't tell about; null on every other iPhone and iPad.
+final duoFold = ValueNotifier<DisplayFeature?>(null);
+
+bool _listening = false;
+
+/// What iOS says by itself. The PC link listens on the same channel for the battery, and passes the rest on here.
+Future<void> deviceCalls(MethodCall call) async {
+  if (call.method == 'fold') duoFold.value = readFold(call.arguments);
+}
+
+/// Asks iOS, before the first page and each time the app comes back (its window may not be there yet the first time).
+Future<void> loadDevice() async {
+  if (defaultTargetPlatform != TargetPlatform.iOS) return;
+  const device = MethodChannel('sprigcast/device');
+  if (!_listening) device.setMethodCallHandler(deviceCalls);
+  _listening = true;
+  try {
+    isPad = await device.invokeMethod<bool>('isPad');
+    duoFold.value = readFold(await device.invokeMethod<Object?>('fold'));
+  } catch (_) {} // an app without these: a big screen counts as an iPad
+}
+
+/// iOS's {x, y, width, height, active}. While flat only the middle line counts, so both sides meet there; half
+/// closed, nothing goes in the whole band.
+@visibleForTesting
+DisplayFeature? readFold(Object? said) {
+  if (said is! Map) return null;
+  double at(String k) => (said[k] as num?)?.toDouble() ?? 0;
+  final band = Rect.fromLTWH(at('x'), at('y'), at('width'), at('height'));
+  if (band.isEmpty) return null;
+  final half = said['active'] == true;
+  final line = band.width > band.height
+      ? Rect.fromLTWH(band.left, band.center.dy, band.width, 0)
+      : Rect.fromLTWH(band.center.dx, band.top, 0, band.height);
+  return DisplayFeature(
+    bounds: half ? band : line,
+    type: DisplayFeatureType.fold,
+    state: half ? DisplayFeatureState.postureHalfOpened : DisplayFeatureState.postureFlat,
+  );
+}
+
+/// Puts [duoFold] where every layout looks for a fold.
+class WithDuoFold extends StatelessWidget {
+  const WithDuoFold({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: duoFold,
+    builder: (context, fold, child) {
+      if (fold == null) return child!;
+      final media = MediaQuery.of(context);
+      return MediaQuery(
+        data: media.copyWith(displayFeatures: [...media.displayFeatures, fold]),
+        child: child!,
+      );
+    },
+    child: child,
+  );
+}
+
+/// A device that folds, however flat it lies now: Android names the fold; on iOS it is any big screen but an iPad's.
+bool folds(Iterable<DisplayFeature> features) =>
+    duoFold.value != null ||
+    defaultTargetPlatform == TargetPlatform.iOS && isPad == false ||
+    features.any((f) => f.type == DisplayFeatureType.fold || f.type == DisplayFeatureType.hinge);
+
+/// Whether this is an iPad or an Android tablet, and not an open foldable.
+bool tabletScreen() => bigScreen() && !folds(WidgetsBinding.instance.platformDispatcher.views.first.displayFeatures);
 
 /// Whether the whole screen (not just this window) is tablet-sized right now.
 bool bigScreen() {
@@ -82,13 +159,13 @@ bool bigScreen() {
 /// What the app calls the device it runs on: "This iPad" on an iPad, "This Tablet" on an Android tablet, else
 /// "This Phone" (Hawthorn 2026-12-15: an iPad said "This Phone").
 String thisDevice() {
-  if (!bigScreen()) return t('This Phone');
+  if (!tabletScreen()) return t('This Phone');
   return defaultTargetPlatform == TargetPlatform.iOS ? t('This iPad') : t('This Tablet');
 }
 
 /// "This Phone Only": the stream runs on this device with no PC.
 String thisDeviceOnly() {
-  if (!bigScreen()) return t('This Phone Only');
+  if (!tabletScreen()) return t('This Phone Only');
   return defaultTargetPlatform == TargetPlatform.iOS ? t('This iPad Only') : t('This Tablet Only');
 }
 
@@ -131,6 +208,11 @@ class _FormWatcherState extends State<FormWatcher> with WidgetsBindingObserver {
 
   @override
   void didChangeMetrics() => _check();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) loadDevice();
+  }
 
   void _check() {
     final big = bigScreen();

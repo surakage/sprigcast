@@ -20,10 +20,11 @@ import '../log.dart';
 import '../main.dart' show look;
 import 'bot_tab.dart';
 import 'camera_tab.dart' show awayWords;
-import 'form.dart' show bigScreen, thisDeviceOnly;
+import 'form.dart' show tabletScreen, thisDeviceOnly;
 import 'guest_screen.dart';
 import 'help_page.dart';
 import 'kit.dart';
+import 'panes.dart';
 import 'theme.dart';
 import 'tour.dart' show tourKeys;
 import 'tip.dart';
@@ -94,6 +95,7 @@ class _MeTabState extends State<MeTab> {
               children: [
                 KitRow(
                   key: const Key('meMyPc'),
+                  picked: OtherSide.shows(context, MyPcPage),
                   leading: KitTile(Icons.desktop_windows_rounded, Canopy.details, size: small(context) ? 42 : 48),
                   title: t('My PC'),
                   sub: words,
@@ -111,6 +113,7 @@ class _MeTabState extends State<MeTab> {
                   if (phone || m != null)
                     KitRow(
                       key: const Key('mePlaces'),
+                      picked: OtherSide.shows(context, PlacesPage),
                       leading: KitTile(Icons.sensors_rounded, Canopy.add, size: tile),
                       title: t('Places'),
                       sub: placesWords(m),
@@ -119,6 +122,7 @@ class _MeTabState extends State<MeTab> {
                   if (phone) ...[
                     KitRow(
                       key: const Key('meCards'),
+                      picked: OtherSide.shows(context, CardsPage),
                       leading: KitTile(Icons.image_rounded, Canopy.standBy, size: tile),
                       title: t('My Cards'),
                       sub: t('Stand By, Privacy and more'),
@@ -144,7 +148,11 @@ class _MeTabState extends State<MeTab> {
                     key: const Key('meFriend'),
                     leading: KitTile(Icons.group_add_rounded, Canopy.camera, size: tile),
                     title: t("Join A Friend's Stream"),
-                    onTap: () => openPage(context, const GuestScreen()),
+                    // the whole screen, also on an open fold: a friend's stream has its own camera view
+                    onTap: () => Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    ).push(MaterialPageRoute<void>(builder: (_) => const GuestScreen())),
                   ),
                 ],
               ),
@@ -155,6 +163,7 @@ class _MeTabState extends State<MeTab> {
                 children: [
                   KitRow(
                     key: const Key('meLook'),
+                    picked: OtherSide.shows(context, LookPage),
                     leading: KitTile(Icons.palette_rounded, Canopy.menu, size: tile),
                     title: t('Look'),
                     value: small(context) ? null : lookName(look.value),
@@ -162,12 +171,14 @@ class _MeTabState extends State<MeTab> {
                   ),
                   KitRow(
                     key: const Key('meUpdates'),
+                    picked: OtherSide.shows(context, UpdatesPage),
                     leading: KitTile(Icons.system_update_rounded, Canopy.apply.edge, size: tile),
                     title: t('Updates'),
                     onTap: () => openPage(context, UpdatesPage(model: m)),
                   ),
                   KitRow(
                     key: const Key('meHelp'),
+                    picked: OtherSide.shows(context, HelpPage),
                     leading: KitTile(Icons.help_rounded, Canopy.details, size: tile),
                     title: t('Help And Logs'),
                     onTap: () => openPage(context, HelpPage(model: m)),
@@ -415,7 +426,11 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
           if (GoSetup.supported)
             PickCard(
               key: const Key('from-phone'),
-              leading: KitTile(bigScreen() ? Icons.tablet_rounded : Icons.smartphone_rounded, Canopy.camera, size: 44),
+              leading: KitTile(
+                tabletScreen() ? Icons.tablet_rounded : Icons.smartphone_rounded,
+                Canopy.camera,
+                size: 44,
+              ),
               title: thisDeviceOnly(),
               text: t('It streams by itself with its camera or screen. No PC needed.'),
               picked: phone,

@@ -1,6 +1,6 @@
 """Check for updates: the window side of sprigcast/update.py.
 
-- Two checks only (user 2026-12-02): one when SprigCast opens (after a short wait, if Settings → General → Updates
+- Two checks only (user 2026-12-02): one when SprigCast opens (after a short wait, if Settings → Updates
   allows it), and one whenever you ask. Nothing is looked for on a timer while SprigCast stays open: an update
   that comes out meanwhile is found when you ask, or the next time SprigCast opens.
 - A test build also hears about newer test builds ("Beta 0.5 test build 3 is ready"), so testers update in place.
@@ -51,6 +51,14 @@ LAST_CHECK = "updates/last_check"
 CHANNEL = "updates/channel"
 FIRST_CHECK_MS = 20_000  # after start, once the window and sources have settled
 BUSY_RETRY_MS = 60_000
+
+
+_found: str | None = None  # what this run's last good check found: "" up to date, a version's name, None not checked
+
+
+def found_this_run() -> str | None:
+    """"" when a check this run found nothing newer, the newer version's name, or None when none has answered."""
+    return _found
 
 
 def auto_check_enabled() -> bool:
@@ -448,7 +456,10 @@ class Updater(QObject):
         self.checked.emit(release, manual, "")
 
     def _on_checked(self, release: update.Release | None, manual: bool, error: str) -> None:
+        global _found
         self._checking = False
+        if not error:
+            _found = release.label if update.newer_than_this(release) else ""
         if error:
             if manual:
                 self._message("Couldn't check for updates", error)

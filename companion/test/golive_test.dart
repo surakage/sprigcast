@@ -20,6 +20,7 @@ import 'package:sprigcast_companion/ui/kit.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fake_sprigcast.dart';
+import 'spacing.dart';
 import 'fit_test.dart' show loadFonts;
 
 /// The Go Live sheet over a plain page, with this phone as the source.
@@ -293,12 +294,7 @@ void main() {
 
       Future<void> shot(WidgetTester tester, String what, {String? as}) async {
         if (shots == null) return;
-        final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
-        await tester.runAsync(() async {
-          final image = await boundary.toImage(pixelRatio: 2);
-          final png = await image.toByteData(format: ui.ImageByteFormat.png);
-          await File('$shots/$what-${as ?? name}.png').writeAsBytes(png!.buffer.asUint8List());
-        });
+        await shotEveryLanguage(tester, '$shots/$what-${as ?? name}');
       }
 
       Future<GoSetup> setup({String source = 'camera'}) async {
@@ -824,6 +820,9 @@ void main() {
       await s.load();
       return s;
     });
+    tester.view.physicalSize = const Size(412, 892) * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
     final live = PhoneLive();
     final nav = GlobalKey<NavigatorState>();
     await tester.pumpWidget(

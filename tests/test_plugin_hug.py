@@ -287,3 +287,52 @@ def test_a_card_that_has_not_drawn_yet_is_not_moved(monkeypatch):
     assert not moved and not touched and not col.hug_cards(sizes)
     assert (placed.x, placed.y, tuple(placed.crop), dict(col.source("card").settings)) == before
     assert measured_sizes(SourceInfo(sizes={"card": (560, 120)}, statuses={})) == {"card": (560, 120)}
+
+
+@pytest.fixture
+def follows(monkeypatch):
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as core_source
+
+    monkeypatch.setattr(core_source, "source_class", lambda kind: SimpleNamespace(
+        box_follows=kind == "no_such_plugin", own_sprig=(400, 200), own_sprig_corner="top_left"))
+
+
+@pytest.mark.parametrize("x, share", [(20, 0.0), (760, 0.5), (1500, 1.0)])
+def test_a_box_that_changes_from_alert_to_alert_never_walks(follows, x, share):
+    """(user 2026-12-22) an alert's box is its own picture's: its place keeps its edge (or middle) through any number of
+    sizes, and comes back to the very same spot."""
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="B", canvas="c")], active_scenes={"c": "b"})
+    col.sources.append(SourceConfig(id="card", kind="no_such_plugin", name="Card"))
+    from sprigcast.core.scene import SceneItem
+
+    item = SceneItem(source="card", x=float(x), y=440.0)
+    col.scene("b").items.append(item)
+    assert col.keep_cards_put({"card": (400, 200)}) == (False, [col.source("card")])  # noted, not moved
+    held = x + 400 * share
+    for size in ((900, 260), (360, 640), (1700, 300), (120, 900), (640, 360), (400, 200)) * 3:
+        moved, _ = col.keep_cards_put({"card": size})
+        assert moved and 0 <= item.x and item.x + size[0] <= 1920.01 and 0 <= item.y
+        if size[0] < 700:
+            assert abs(item.x + size[0] * share - held) < 0.01
+        assert not col.keep_cards_put({"card": size})[0]
+    assert (item.x, item.y) == (float(x), 440.0)
+
+
+def test_a_stretch_made_for_the_last_picture_ends_with_it(follows):
+    col, part, placed = _world()
+    col.keep_cards_put({"card": (400, 200)})
+    col.hug_cards({"card": (400, 200)})
+    part.items[0].scale_y, placed.scale_y = 2.0, 3.0
+    col.keep_cards_put({"card": (400, 200)})
+    assert part.items[0].scale_y == 2.0  # the same picture: theirs to stretch
+    col.keep_cards_put({"card": (640, 360)})
+    col.hug_cards({"card": (640, 360)})
+    assert part.items[0].scale_y is None and placed.scale_y is None
+    before = placed.x, placed.y
+    for size in ((300, 300), (900, 260), (640, 360)):
+        col.keep_cards_put({"card": size})
+        col.hug_cards({"card": size})
+    assert abs(placed.x - before[0]) <= 1 and abs(placed.y - before[1]) <= 1

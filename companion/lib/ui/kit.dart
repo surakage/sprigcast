@@ -6,10 +6,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
 import '../i18n.dart';
+import 'panes.dart';
 import 'theme.dart';
 
 /// A 320 x 568 phone (or bigger text): smaller tiles, one-line rows, sub-lines left out.
-bool small(BuildContext context) => snug(context) || MediaQuery.sizeOf(context).height < 640;
+bool small(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  // one side of an open iPhone Duo is narrow but tall: room enough for every line at the usual text size
+  final tall = size.height >= 760 && size.width >= 326 && MediaQuery.textScalerOf(context).scale(1) <= 1.07;
+  return size.height < 640 || snug(context) && !tall;
+}
 
 /// The coloured square with an icon in front of a row: one colour per job, with a darker edge like every tile.
 class KitTile extends StatelessWidget {
@@ -235,6 +241,7 @@ class KitRow extends StatelessWidget {
     this.keepSub = false,
     this.toggled,
     this.titleColor,
+    this.picked = false,
   });
   final Widget? leading;
   final String title;
@@ -249,6 +256,9 @@ class KitRow extends StatelessWidget {
   /// Show [sub] on small phones too.
   final bool keepSub;
 
+  /// Its page is the one on the other side of an open fold.
+  final bool picked;
+
   /// A switch row: what screen readers say.
   final bool? toggled;
 
@@ -259,65 +269,68 @@ class KitRow extends StatelessWidget {
     return Semantics(
       button: onTap != null && toggled == null,
       toggled: toggled,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: big ? (tight ? 58 : 70) : (_Rows.of(context) ?? (tight ? 44 : 56))),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 3 : 7),
-            child: Row(
-              children: [
-                if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: big ? 18 : (tight ? 15 : 16.5),
-                          height: 1.2,
-                          color: titleColor ?? Canopy.bright,
-                        ),
-                      ),
-                      if (line != null)
+      child: Ink(
+        color: picked ? Canopy.button : null,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: big ? (tight ? 58 : 70) : (_Rows.of(context) ?? (tight ? 44 : 56))),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 3 : 7),
+              child: Row(
+                children: [
+                  if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
                         Text(
-                          line,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          title,
                           style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                            height: 1.25,
-                            color: subColor ?? Canopy.muted,
+                            fontWeight: FontWeight.w800,
+                            fontSize: big ? 18 : (tight ? 15 : 16.5),
+                            height: 1.2,
+                            color: titleColor ?? Canopy.bright,
                           ),
                         ),
-                    ],
-                  ),
-                ),
-                if (value != null) ...[
-                  const SizedBox(width: 8),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(90, 260)),
-                    child: Text(
-                      value!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
+                        if (line != null)
+                          Text(
+                            line,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              height: 1.25,
+                              color: subColor ?? Canopy.muted,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
+                  if (value != null) ...[
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(90, 260)),
+                      child: Text(
+                        value!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
+                      ),
+                    ),
+                  ],
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ] else if (onTap != null) ...[
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, color: Canopy.muted, size: 24),
+                  ],
                 ],
-                if (trailing != null) ...[
-                  const SizedBox(width: 8),
-                  trailing!,
-                ] else if (onTap != null) ...[
-                  const SizedBox(width: 4),
-                  Icon(Icons.chevron_right_rounded, color: Canopy.muted, size: 24),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -590,7 +603,7 @@ class SmallButton extends StatelessWidget {
                     maxLines: 1,
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: ink),
                   ),
-                  if (mark != null && iconAfter) ...[const SizedBox(width: 2), mark],
+                  if (mark != null && iconAfter) ...[const SizedBox(width: 5), mark],
                 ],
               ),
             ),
@@ -645,12 +658,16 @@ class KitPage extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(6, tight ? 2 : 8, 12, 0),
               child: Row(
                 children: [
-                  IconButton(
-                    key: const Key('pageBack'),
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    icon: Icon(Icons.arrow_back_rounded, color: Canopy.bright),
-                    onPressed: () => Navigator.maybePop(context),
-                  ),
+                  // beside Me on an open fold the page is just there: nothing to go back to
+                  if (!Navigator.canPop(context))
+                    const SizedBox(width: 12, height: 48)
+                  else
+                    IconButton(
+                      key: const Key('pageBack'),
+                      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                      icon: Icon(Icons.arrow_back_rounded, color: Canopy.bright),
+                      onPressed: () => Navigator.maybePop(context),
+                    ),
                   Expanded(
                     child: OneLine(
                       title,
@@ -678,9 +695,14 @@ class KitPage extends StatelessWidget {
   }
 }
 
-/// Opens a page over the tabs.
-Future<T?> openPage<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+/// Opens a page over the tabs, or on the other side of an open fold.
+Future<T?> openPage<T>(BuildContext context, Widget page) {
+  if (OtherSide.of(context) case final side?) {
+    side.show(page);
+    return Future.value();
+  }
+  return Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+}
 
 /// A choice, from the bottom of the screen: grab bar, title, Cancel or Done at the top right, then its content.
 Future<T?> showKitSheet<T>(BuildContext context, WidgetBuilder builder) => showModalBottomSheet<T>(
@@ -767,7 +789,7 @@ class KitSheet extends StatelessWidget {
                     ),
                   ),
                   if (head != null)
-                    Padding(padding: const EdgeInsets.only(right: 12, top: 4, bottom: 4), child: head)
+                    Padding(padding: const EdgeInsets.only(left: 10, right: 12, top: 4, bottom: 4), child: head)
                   else
                     TextButton(
                       key: const Key('sheetClose'),

@@ -27,7 +27,7 @@ String pictureWords(String quality) {
   return '${q.label} ${q.fps} fps';
 }
 
-String gbWords(double gb) => t('{0} GB', [gb >= 10 ? gb.round() : gb.toStringAsFixed(1)]);
+String gbWords(double gb) => t('{0} GB', [gb >= 10 ? gb.round() : decimal(gb)]);
 
 /// "Wi-Fi tested: 12 Mbps up", or how the test stands.
 String netWords(NetCheck net) {
@@ -41,7 +41,7 @@ String netWords(NetCheck net) {
   if (net.network == 'none') return kind;
   final up = net.mbps;
   if (up == null) return net.done ? t("The upload test didn't finish.") : t('Upload not tested yet');
-  return t('{0} tested: {1} Mbps up', [kind, up.toStringAsFixed(up >= 10 ? 0 : 1)]);
+  return t('{0} tested: {1} Mbps up', [kind, decimal(up, up >= 10 ? 0 : 1)]);
 }
 
 Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? setup}) {
@@ -170,7 +170,7 @@ class MorePicturePage extends StatelessWidget {
                   KitRow(
                     title: t('Bitrate'),
                     sub: t('Eases down by itself when your upload is slow'),
-                    value: '${(q.kbps / 1000).toStringAsFixed(1)} Mbps',
+                    value: '${decimal(q.kbps / 1000)} Mbps',
                   ),
                   KitRow(title: t('Upload Needed'), value: '$need Mbps'),
                   KitRow(title: t('Data An Hour'), value: gbWords(gbPerHour(q.kbps, setup.picked.length))),

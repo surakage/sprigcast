@@ -21,12 +21,15 @@ import 'my_buttons.dart';
 import '../i18n.dart';
 
 class DeckTab extends StatefulWidget {
-  const DeckTab({super.key, required this.model, this.keeper = const DeckKeeper(), this.turn = true});
+  const DeckTab({super.key, required this.model, this.keeper = const DeckKeeper(), this.turn = true, this.chat = true});
   final CompanionModel model;
   final DeckKeeper keeper;
 
   /// Let the phone turn sideways while the Deck shows (off in tests).
   final bool turn;
+
+  /// Chat may sit over the keys (off where Chat is beside the Deck).
+  final bool chat;
 
   @override
   State<DeckTab> createState() => _DeckTabState();
@@ -471,7 +474,7 @@ class _DeckTabState extends State<DeckTab> {
   }
 
   /// Chat over the keys at every size; the keys never shrink. The Add / key panel takes its place while it's open.
-  Widget _withChat(Widget grid, BoxConstraints box) => switch (deckChat.size) {
+  Widget _withChat(Widget grid, BoxConstraints box) => switch (widget.chat ? deckChat.size : DeckChatSize.off) {
     DeckChatSize.off => grid,
     // Big floats over the keys too (user 2026-12-17: "i prefer it this way than sharing the screen"): the keys
     // keep their size; taps outside the chat still press them, and it opens on the side away from Go Live.
@@ -792,30 +795,35 @@ class _Key extends StatelessWidget {
           onTap: onTap,
           onLongPress: onLongPress,
           child: Padding(
-            padding: const EdgeInsets.all(6),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 30, color: iconColor ?? ink),
-                  const SizedBox(height: 4),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 140),
-                    child: Text(
-                      k.title,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15),
+            padding: const EdgeInsets.all(8),
+            child: LayoutBuilder(
+              builder: (context, box) => FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 30, color: iconColor ?? ink),
+                    const SizedBox(height: 4),
+                    ConstrainedBox(
+                      // two lines at full size before anything shrinks; a long word stays whole
+                      constraints: BoxConstraints(
+                        maxWidth: max(box.maxWidth, _longest(context, k.title)).clamp(84.0, 140.0),
+                      ),
+                      child: Text(
+                        k.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: ink, fontSize: 16, fontWeight: FontWeight.w800, height: 1.15),
+                      ),
                     ),
-                  ),
-                  if (under != null)
-                    Text(
-                      under,
-                      style: TextStyle(color: ink.withValues(alpha: 0.75), fontSize: 13, fontWeight: FontWeight.w800),
-                    ),
-                ],
+                    if (under != null)
+                      Text(
+                        under,
+                        style: TextStyle(color: ink.withValues(alpha: 0.75), fontSize: 13, fontWeight: FontWeight.w800),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -823,6 +831,22 @@ class _Key extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How wide the longest word of a key's name is.
+double _longest(BuildContext context, String words) {
+  final p = TextPainter(
+    text: TextSpan(
+      text: words,
+      style: DefaultTextStyle.of(context).style.merge(const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+    ),
+    textAlign: TextAlign.center,
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+  );
+  final wide = (p..layout()).minIntrinsicWidth;
+  p.dispose();
+  return wide + 1;
 }
 
 class _EmptySlot extends StatelessWidget {

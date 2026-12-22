@@ -46,7 +46,7 @@ int tourHosts = 0;
 final tourKeys = <String, GlobalKey>{
   for (final k in const [
     'air', 'blooms', 'mutes', 'places', 'go', 'nav', 'chat', 'deck', 'share', 'mypc', 'streaming', //
-    'source', 'check', 'menu', 'change', // the phone on its own
+    'source', 'check', 'me', 'change', // the phone on its own
   ])
     k: GlobalKey(debugLabel: 'tour-$k'),
 };
@@ -60,7 +60,7 @@ class TourStop {
 }
 
 /// The stops for how this phone is used: [phone] streams by itself (its Home has a source, places and a check instead of
-/// blooms and mutes); without [tabs] there's no PC linked, so only that Home and the menu are there.
+/// blooms and mutes); without [tabs] there's no PC linked, so only that Home and Me are there.
 List<TourStop> tourStops({bool live = false, bool phone = false, bool tabs = true, bool bot = false}) => [
   if (phone) ...[
     TourStop(
@@ -154,8 +154,8 @@ List<TourStop> tourStops({bool live = false, bool phone = false, bool tabs = tru
     TourStop(6, 'nav', 'with-sloth', t('Need Me Again?'), t('Replay the tour any time from Me, then Help And Logs.')),
   ] else ...[
     TourStop(
-      0,
-      'menu',
+      6,
+      'me',
       'hello',
       t('Everything Else Is Here'),
       t('Your own cards, picture quality, streaming with friends, and Help And Logs to replay this tour.'),

@@ -33,7 +33,7 @@ void main() {
   restOrientation();
   PhoneLog.start().then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   // the saved language pick (or the phone's own language) before the first frame, so nothing flips to English first
-  Future.wait([loadLanguage(), feel.load()]).whenComplete(() {
+  Future.wait([loadLanguage(), feel.load(), loadDevice()]).whenComplete(() {
     liveCard.look(); // from the start: this phone may go live with no PC paired
     runApp(CompanionApp());
   });
@@ -133,11 +133,14 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
               disableAnimations: feel.calm || media.disableAnimations,
               textScaler: feel.textSize == null ? null : TextScaler.linear(feel.textSize!),
             ),
-            child: ValueListenableBuilder(
-              valueListenable: KeepAwake.dims,
-              builder: (context, live, _) => DimWhenIdle(
-                live: live,
-                child: Splash(child: fitTextToScreen(context, child)),
+            child: WithDuoFold(
+              child: ValueListenableBuilder(
+                valueListenable: KeepAwake.dims,
+                builder: (context, live, _) => DimWhenIdle(
+                  live: live,
+                  // from in here, so the picked text size and Calmer Motion count on iPhone too
+                  child: Splash(child: Builder(builder: (context) => fitTextToScreen(context, child))),
+                ),
               ),
             ),
           ),
@@ -278,7 +281,7 @@ class _RootState extends State<Root> {
 
   /// Pair Another PC: the same scan page over everything. The PC linked now stays linked if the new one doesn't work.
   void _another(BuildContext context) {
-    final nav = Navigator.of(context);
+    final nav = Navigator.of(context, rootNavigator: true);
     nav.push(
       MaterialPageRoute<void>(
         builder: (_) => PairScreen(

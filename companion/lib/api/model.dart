@@ -19,6 +19,7 @@ import '../log.dart';
 import 'client.dart';
 import 'finder.dart';
 import '../i18n.dart';
+import '../ui/form.dart' show deviceCalls;
 
 /// One piece of a chat line: words, or an emote picture (chat.parts, Linden PR 1654; sized at [h] tall).
 class ChatPart {
@@ -422,12 +423,12 @@ class CompanionModel extends ChangeNotifier {
     if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
     _batteryOn = want;
     if (!want) _batteryLater?.cancel();
-    _device.setMethodCallHandler(want ? _onDevice : null);
+    _device.setMethodCallHandler(want ? _onDevice : deviceCalls);
     _device.invokeMethod('battery', {'on': want}).catchError((_) => null);
   }
 
   Future<void> _onDevice(MethodCall call) async {
-    if (call.method != 'battery') return;
+    if (call.method != 'battery') return deviceCalls(call);
     final args = (call.arguments as Map).cast<String, dynamic>();
     final pct = (args['pct'] as num?)?.toInt();
     final charging = args['charging'] == true;

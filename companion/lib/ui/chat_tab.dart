@@ -702,6 +702,7 @@ class _ChatTabState extends State<ChatTab> {
                     children: [
                       GestureDetector(
                         key: const Key('sendTo'),
+                        behavior: HitTestBehavior.opaque, // the gap between the logo and the arrow too
                         onTap: _pickTarget,
                         child: Container(
                           padding: EdgeInsets.symmetric(horizontal: 6, vertical: 11),
@@ -714,6 +715,7 @@ class _ChatTabState extends State<ChatTab> {
                                 sendTo == 'all'
                                     ? Icon(Icons.forum_outlined, size: 22, color: Canopy.bright)
                                     : PlatformMark(platform: sendTo, size: 22),
+                                const SizedBox(width: 4),
                                 Icon(Icons.expand_more_rounded, size: 18, color: Canopy.muted),
                               ],
                             ),
@@ -881,6 +883,7 @@ class _PlaceChip extends StatelessWidget {
                 )
               else
                 PlatformMark(platform: show, size: 18),
+              const SizedBox(width: 5),
               Icon(Icons.expand_more_rounded, size: 17, color: Canopy.pickText),
             ],
           ),

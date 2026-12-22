@@ -134,7 +134,7 @@ class _PairScreenState extends State<PairScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
       child: SizedBox(
-        height: 48,
+        height: ask == _Ask.how && bigScreen() ? 60 : 48,
         child: Row(
           children: [
             if (ask == _Ask.how)
@@ -173,8 +173,14 @@ class _PairScreenState extends State<PairScreen> {
               IconButton(
                 key: const Key('pairMenu'),
                 tooltip: t('Menu'),
+                padding: EdgeInsets.zero,
                 onPressed: () => openMe(context, null),
-                icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
+                icon: HeaderDisc(
+                  fill: Canopy.menu,
+                  icon: Icons.menu_rounded,
+                  iconColor: Colors.white,
+                  size: bigScreen() ? 56 : 44,
+                ),
               )
             else
               const SizedBox(width: 48),
@@ -281,7 +287,11 @@ class _PairScreenState extends State<PairScreen> {
                   const Key('goLiveOnPhone'),
                   Icons.sensors_rounded,
                   Canopy.save.edge,
-                  bigScreen() ? t('Go Live From This Tablet') : t('Go Live From This Phone'),
+                  !tabletScreen()
+                      ? t('Go Live From This Phone')
+                      : defaultTargetPlatform == TargetPlatform.iOS
+                      ? t('Go Live From This iPad')
+                      : t('Go Live From This Tablet'),
                   t('Its camera or its screen'),
                   // set up already: straight to its Go Live page
                   () => goSetup.picked.isEmpty ? _to(_Ask.places) : widget.onGoLive!(),
@@ -464,7 +474,7 @@ class _PairScreenState extends State<PairScreen> {
                   ? t('Testing…')
                   : up == null
                   ? t('Not Tested')
-                  : '${up.toStringAsFixed(up >= 10 ? 0 : 1)} Mbps',
+                  : '${decimal(up, up >= 10 ? 0 : 1)} Mbps',
               trailing: Icon(
                 Icons.circle,
                 size: 13,

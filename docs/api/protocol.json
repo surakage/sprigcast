@@ -3862,7 +3862,7 @@
     {
       "name": "details.get",
       "group": "detail",
-      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Accounts).",
+      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Stream).",
       "fields": [
         {
           "name": "platform",

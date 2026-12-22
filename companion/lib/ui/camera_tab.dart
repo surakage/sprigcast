@@ -19,6 +19,7 @@ import '../guest/away.dart';
 import 'scanner_error.dart';
 import 'chat_bubble.dart';
 import 'guest_screen.dart';
+import 'home.dart' show Shape;
 import 'kit.dart';
 import 'action_disc.dart';
 import 'theme.dart';
@@ -195,7 +196,8 @@ class _CameraTabState extends State<CameraTab> {
     final pcHere = widget.model.link == Link.connected;
     return LayoutBuilder(
       builder: (context, box) {
-        final flat = box.maxHeight < 420 && box.maxWidth > box.maxHeight; // sideways, or a cover screen
+        // sideways (a Flip's cover screen is as short but too narrow for side by side)
+        final flat = box.maxHeight < 420 && box.maxWidth >= 480;
         final finder = _finder(s, sending, time);
         final controls = Column(
           mainAxisSize: MainAxisSize.min,
@@ -400,7 +402,7 @@ class _CameraTabState extends State<CameraTab> {
         : null;
     return Center(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 60, 24, 20),
+        padding: const EdgeInsets.fromLTRB(24, 54, 24, 14),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: ConstrainedBox(
@@ -408,8 +410,11 @@ class _CameraTabState extends State<CameraTab> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Image.asset('assets/pip/${sending ? 'live' : 'idle'}.png', height: 150),
-                const SizedBox(height: 12),
+                // a Flip's cover screen has room for the words only
+                if (!Shape.of(MediaQuery.of(context)).short) ...[
+                  Image.asset('assets/pip/${sending ? 'live' : 'idle'}.png', height: 150),
+                  const SizedBox(height: 12),
+                ],
                 Text(
                   screen
                       ? (sending ? t('Your screen is going to SprigCast') : t('Your phone screen'))
@@ -612,7 +617,10 @@ class _CameraTabState extends State<CameraTab> {
                   style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800),
                 ),
               ),
-              if (!sending) const Icon(Icons.expand_more_rounded, color: Colors.white, size: 20),
+              if (!sending) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.expand_more_rounded, color: Colors.white, size: 20),
+              ],
             ],
           ),
         ),
@@ -1207,7 +1215,7 @@ class _AwayRow extends StatelessWidget {
                   key: const Key('awaySend'),
                   label: t('Send From Anywhere'),
                   icon: Icons.public_rounded,
-                  onTap: () => Navigator.of(context).push(
+                  onTap: () => Navigator.of(context, rootNavigator: true).push(
                     MaterialPageRoute(
                       builder: (_) => GuestScreen(
                         room: room.room,
