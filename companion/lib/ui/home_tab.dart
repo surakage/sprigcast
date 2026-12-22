@@ -23,7 +23,7 @@ import '../log.dart';
 import 'chat_tab.dart' show PlatformMark;
 import 'deck_tab.dart' show Dashed;
 import 'details_sheet.dart';
-import 'form.dart' show thisDevice;
+import 'form.dart' show tabletScreen, thisDevice;
 import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
 import 'my_buttons.dart';
@@ -1587,6 +1587,7 @@ class _PhoneHomeState extends State<PhoneHome> {
       final (icon, name) = source(s.source);
       final roomy = MediaQuery.sizeOf(context).height >= 780;
       const good = Color(0xFF1FC469);
+      final heatName = tabletScreen() ? t('Tablet Heat') : t('Phone Heat');
       final cover = MediaQuery.sizeOf(context).height < 440;
       final upload = netCheck.running
           ? t('Testing…')
@@ -1718,8 +1719,7 @@ class _PhoneHomeState extends State<PhoneHome> {
                                     st.saver ? saverName : '${st.battery}%',
                                     _dot(low ? Canopy.warn : good),
                                   ),
-                                if (hasHeat)
-                                  (Icons.device_thermostat_rounded, t('Phone Heat'), st.heatWord, _dot(heatColor)),
+                                if (hasHeat) (Icons.device_thermostat_rounded, heatName, st.heatWord, _dot(heatColor)),
                               ].indexed) ...[
                                 if (i > 0) const SizedBox(width: 16),
                                 Icon(icon, size: 20, color: Canopy.text, semanticLabel: said),
@@ -1757,7 +1757,7 @@ class _PhoneHomeState extends State<PhoneHome> {
                 if (hasHeat && !cover)
                   KitRow(
                     leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
-                    title: t('Phone Heat'),
+                    title: heatName,
                     value: st.heatWord,
                     trailing: _dot(heatColor),
                   ),
