@@ -20,16 +20,16 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast.core import cards, painted
+from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 6, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 7, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Reads your category together with Cover Art and the chat bot: one ask a minute for all three."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "playing_now"
 H = cards.H
@@ -197,3 +197,14 @@ def _sample(cls, settings: dict[str, Any]):
 
 
 PlayingNowSource.sample = classmethod(_sample)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    game = "The Legend of the Very Long Sloth Adventure" if moment == "long" else "Stardew Valley"
+    return paint_fitted(game, str(settings.get("label", "") or "").strip(), settings, detail)
+
+
+moments.add(PlayingNowSource, (("game", "Game Picked"), ("long", "Long Game Name")), _moment)

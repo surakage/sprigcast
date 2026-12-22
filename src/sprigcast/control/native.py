@@ -878,7 +878,7 @@ class NativeApi:
                                     "enabled": added, "actions": sorted(a for a, n in store.items() if n == plugin.name)}
         return {"plugins": sorted(found.values(), key=lambda p: (not p["enabled"], str(p["name"]).lower()))}
 
-    @action("plugins.simulations", "The made-up Twitch, YouTube and Kick events a plugin leaf's Simulate button "
+    @action("plugins.simulations", "The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Preview "
             "offers: {\"source\"} answers {\"simulations\": [{\"id\", \"label\", \"platform\"}]}.")
     def plugins_simulations(self, data):
         from sprigcast.core.source import source_class
@@ -890,7 +890,7 @@ class NativeApi:
         made = cls.simulations({**getattr(cls, "defaults", {}), **config.settings}) if cls is not None else []
         return {"simulations": [{"id": i, "label": label, "platform": p} for i, label, p in made]}
 
-    @action("plugins.simulate", "Show a made-up event on a plugin leaf, as its Simulate button does: "
+    @action("plugins.simulate", "Show a made-up event on a plugin leaf, as right-click > Preview does: "
             "{\"source\", \"simulation\": \"twitch:follow\"}. Nothing is sent to a platform or chat and no "
             "count changes.")
     def plugins_simulate(self, data):

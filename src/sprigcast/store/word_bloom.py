@@ -45,19 +45,18 @@ import numpy as np
 from sprigcast import community, word_bloom, word_bloom_sound
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import painted
+from sprigcast.core import moments, painted
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 15, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 16, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Sounds and optional lofi music, ready-made looks, a golden word, two locked buds on big blooms, bonus words, "
-                 "being on a roll, double Leaves in the last seconds and a boss level every 10th."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -1612,3 +1611,9 @@ class WordBloomSource(Source):
 def sample_waiting() -> dict[str, Any]:
     """Before the first level (not live yet, with Only While Live): the card says it waits."""
     return {"state": "stopped", "number": GAME.number, "lines": [], "result": None}
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+moments.add(WordBloomSource, (("level", "Level Being Played"),),
+            lambda settings, _moment, _gone, detail, _size: paint(sample_view(), settings, detail))

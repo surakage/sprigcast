@@ -43,16 +43,16 @@ from typing import Any
 
 import numpy as np
 
+from sprigcast.core import moments
 from sprigcast.core.source import Source, register
 from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 11, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 12, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
-          "new": "Glass Drop comes in over your stream, the replay bar follows your Look, Save This Replay, a "
-                 "vertical replay of its own, more angles, and a chat command with a cooldown."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "instant_replay"
 W, H = 1920, 1080  # the replay's box on the canvas (its pictures are 720p or 1080p, scaled to fit)
@@ -2084,3 +2084,22 @@ def _start_chat_timer() -> None:
 
 
 _start_chat_timer()
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, _moment_id, _gone, detail, size):
+    """A stand-in replay with its bar, in the leaf's own shape: nothing is recorded or shown from your stream."""
+    made = InstantReplaySource.plain_sample(settings)
+    if size is None or size[1] <= size[0]:
+        return made
+    w = made.shape[1]
+    tall = np.zeros((round(w * size[1] / size[0]), w, 4), dtype=np.uint8)  # Vertical: the replay across the middle
+    top = (tall.shape[0] - made.shape[0]) // 2
+    tall[top:top + made.shape[0]] = made
+    return tall
+
+
+InstantReplaySource.plain_sample = InstantReplaySource.sample
+moments.add(InstantReplaySource, (("replay", "Replay Plays"),), _moment)

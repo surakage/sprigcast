@@ -40,16 +40,16 @@ from typing import Any, Callable
 
 import numpy as np
 
-from sprigcast.core import painted
+from sprigcast.core import moments, painted
 from sprigcast.core.painted import Clear
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 11, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 12, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "Captions on a vertical canvas are sized for it: smaller words that stay clear of the name tags."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -1123,3 +1123,16 @@ class LiveCaptionsSource(Source):
             # sample where the captions sit (Dew's app sweep, 12-08: the canvas showed nothing).
             frame = frame.view(Clear)
         return frame
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _moment(settings, moment, _gone, detail, _size):
+    """What's said is made up: nothing is listened to."""
+    said = SAMPLE_SAID if moment == "one" else f"{SAMPLE_SAID} and then we all climbed back up to the very top branch"
+    tall = {"_tall": True} if settings.get("follows") else {}
+    return paint(said, {**settings, **tall}, detail, SAMPLE_HEARING)
+
+
+moments.add(LiveCaptionsSource, (("one", "You're Talking"), ("long", "Talking for a While")), _moment)

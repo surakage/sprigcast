@@ -326,6 +326,7 @@ class Engine:
         # "scene" (ref is a Scene a plugin made, e.g. Instant replay's game with the camera in a corner).
         # Replaced whole by the UI (see set_view); drawn only while something taps them.
         self.views: dict[str, tuple[str, str, Any]] = {}
+        self.previewing: str | None = None  # the plugin leaf whose preview is playing in Build (hear)
         self._view_at: dict[str, float] = {}  # view name -> when a screen-only view was last drawn
         # With the native engine: views it draws in a canvas slot of their own (name -> (canvas, scene)), views
         # of a bloom on air that ride on that canvas's outputs (canvas id -> names), and the views it served
@@ -1279,9 +1280,19 @@ class Engine:
         self._start_leaf_moves(old, new)
         self._collection = new
         self._warm_stingers(new)
-        self.mixer.bloom_out = new.sounds_quiet_now()  # sound per bloom, and sounds of blooms off air
+        self.mixer.bloom_out = self._quiet_now(new)  # sound per bloom, and sounds of blooms off air
         self._follow_blooms()
         self._reload_on_air(went_on_air)
+
+    def hear(self, source_id: str | None) -> None:
+        """A plugin's preview playing in Build (any thread): its sound is heard even when its bloom isn't the one on
+        air. None: over."""
+        self.previewing = source_id
+        self.mixer.bloom_out = self._quiet_now(self._collection)
+
+    def _quiet_now(self, collection) -> frozenset[str]:
+        quiet = collection.sounds_quiet_now()
+        return quiet - {self.previewing} if self.previewing in quiet else quiet
 
     def _follow_blooms(self) -> None:
         """A video, image or colour set to change by bloom takes the bloom now on air's file or colour."""
@@ -1866,7 +1877,7 @@ class Engine:
         names = {c.id: c.name for c in self._collection.sources}
         listen.set_sounds([(sid, names.get(sid, sid)) for sid, s in self._sources.items()
                            if hasattr(s, "read_block") and sid in names])  # what plugins can listen to
-        self.mixer.bloom_out = self._collection.sounds_quiet_now()  # sound per bloom, and sounds of blooms off air
+        self.mixer.bloom_out = self._quiet_now(self._collection)  # sound per bloom, and sounds of blooms off air
         followed = {  # sounds a Ducking filter listens to
             str(f.settings.get("sound_id")) for s in self._collection.sources for f in s.filters
             if f.kind == "ducking" and f.enabled and f.settings.get("sound_id")}
@@ -1970,7 +1981,7 @@ class Engine:
             self.monitor = make_monitor(self.mixer, device)
         monitoring = any(
             s.settings.get("monitor") and not s.settings.get("muted") for s in self._collection.sources_in_use()
-            if s.kind in self.MONITORED_KINDS
+            if s.kind in self.MONITORED_KINDS or hasattr(self._sources.get(s.id), "read_block")  # and a plugin's own
         )
         if monitoring and not self._monitoring:
             self._monitoring = True

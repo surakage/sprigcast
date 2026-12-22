@@ -1304,8 +1304,8 @@ class SettingsDialog(CardDialog):
         if looks:  # Style's cards as its sub-tabs (Looks, Colors, Text and Shape, Style Rules)
             if looks:
                 groups.append((tt("Style"), looks if len(looks) > 1 else looks[0][1]))
-        if not groups or (len(groups) == 1 and not isinstance(groups[0][1], list) and not previewed):
-            return  # one card and nothing to preview (Snap): the plain narrow pop-up
+        if not groups:
+            return
         # short names so Style's sub-tabs fit one pill beside the Preview
         self._sub_names = {tt("Before and After"): tt("Before/After"), tt("Text and Shape"): tt("Text"),
                            tt("Style Rules"): tt("Rules"), **dict(getattr(cls, "tab_names", None) or {})}
@@ -1636,7 +1636,7 @@ class SettingsDialog(CardDialog):
     def _focus_preview(self) -> None:
         """(Dew, V1 build 9: Alerts' Follow tab previewed a 6-month resub) the Preview shows the open tab's own
         made-up event: a place's tab, then one of its alerts, picks the simulation with that place and name."""
-        if getattr(self, "_grab", None) is None:
+        if getattr(self, "_grab", None) is None and not _store_plugin(self._cls):
             return
         path = self._tab_path()
         focus = None
@@ -1661,6 +1661,15 @@ class SettingsDialog(CardDialog):
             self.preview_focus = focus
             if hasattr(self._grab, "focus"):
                 self._grab.focus = focus
+
+    def canvas_choices(self) -> dict[str, Any]:
+        """The form as it stands, as the leaf's settings (source_preview.CanvasDraft shows them on the canvas), with
+        the alert whose tab is open for a plugin that keeps one (`canvas_pick`)."""
+        return {**self._kept, **self.values(), **self.canvas_pick()}
+
+    def canvas_pick(self) -> dict[str, str]:
+        key = getattr(self._cls, "canvas_pick", None)
+        return {key: self.preview_focus} if key and self.preview_focus else {}
 
     def _sync_tabs(self) -> None:
         """A tab whose cards are all hidden (Your Key with a free voice), or a place you aren't signed in to,

@@ -41,10 +41,10 @@ _SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "death_count", "name": "Death count", "version": 9, "adds": "Source",
+PLUGIN = {"id": "death_count", "name": "Death count", "version": 10, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A gravestone grows out of the ground, ticks the death count over and sinks back down.",
-          "new": "Deaths show at once even while a Snap polaroid is up, and quick deaths each flip in turn."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 KIND = "death_count"
 W, H = 800, 1000  # the box (same as Snap's, so it sits the same way on both shapes)
@@ -155,12 +155,28 @@ class DeathCountSource(Source):
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
         """The stone risen with its number (the pop-up's Preview): nothing waits for a death."""
         source = cls("pop-up-sample", {**cls.defaults, **settings})
         n = count_of(source.settings) or 7
         job = _Job(n, n)
         return source.paint(job, cls._still_from(job) + 0.05)
+
+    @classmethod
+    def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
+        return [("death", "One More Death", ""), ("many", "Three in a Row", "")]
+
+    def simulate(self, simulation: str) -> bool:
+        """The stone rises and its number flips, as on a death: the count itself isn't touched."""
+        if simulation not in ("death", "many"):
+            return False
+        n = count_of(self.settings)
+        job = _Job(n, n + 1)
+        if simulation == "many":
+            job.flips = [n + 2, n + 3]
+        with self._lock:
+            self._queue.append(job)
+        return True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

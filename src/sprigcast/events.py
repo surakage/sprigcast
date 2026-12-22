@@ -134,7 +134,7 @@ def sample(kind: str, platform: str = "twitch") -> StreamEvent:
 
 
 # Simulate (user 2026-12-06: "a test button to just preview how it would look with filled in test data ... each
-# that uses twitch youtube and kick"). Each made-up event a plugin's Simulate button offers: id -> (label, kind,
+# that uses twitch youtube and kick"). Each made-up event a plugin's Preview offers: id -> (label, kind,
 # extra). Only a plugin's Preview or its own leaf shows one; nothing goes to a platform, chat or the event bus.
 SIMULATED = {
     "twitch:follow": ("Follow", "follow", {}),
@@ -151,11 +151,13 @@ SIMULATED = {
     "youtube:cheer": ("Super Chat", "cheer", {"amount": 5, "money": "$5.00", "text": "Love the stream!"}),
     "kick:follow": ("Follow", "follow", {}),
     "kick:sub": ("Sub", "sub", {"tier": "1"}),
+    "kick:resub": ("Resub", "resub", {"tier": "1", "amount": 4, "text": "Four months of hype!"}),
     "kick:gift": ("Gift Subs", "gift", {"tier": "1", "amount": 5}),
     "kick:cheer": ("Kicks", "cheer", {"amount": 100, "money": "100 Kicks", "text": "Full send!"}),
     "kick:raid": ("Host", "raid", {"amount": 15}),
     "tiktok:follow": ("Follow", "follow", {}),
     "tiktok:sub": ("Sub", "sub", {"tier": "1"}),
+    "tiktok:resub": ("Resub", "resub", {"tier": "1", "amount": 2}),
     "tiktok:cheer": ("Gift", "cheer", {"amount": 5, "money": "5 coins", "reward": "Rose ×5"}),
     "tiktok:share": ("Share", "share", {}),
     "tiktok:likes": ("Likes", "likes", {"amount": 1000}),
