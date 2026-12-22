@@ -7,6 +7,10 @@ import 'package:flutter/services.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('sprigcast/liveCard');
+  // each start shows the next kind: a PC stream, a stream from this phone (no Clip), a card gone old
+  final count = File('${Directory.systemTemp.path}/runs');
+  final run = count.existsSync() ? int.parse(count.readAsStringSync()) : 0;
+  count.writeAsStringSync('${run + 1}');
   final said = ValueNotifier('starting');
   var muted = false;
   final start = DateTime.now().subtract(const Duration(hours: 1, minutes: 2, seconds: 5)).millisecondsSinceEpoch;
@@ -19,9 +23,9 @@ void main() {
       'muted': muted,
       'standBy': false,
       'muteWord': muted ? 'Unmute' : 'Mute',
-      'clipWord': Platform.environment['PHONE'] == '1' ? '' : 'Clip',
+      'clipWord': run % 3 == 1 ? '' : 'Clip',
       'standByWord': 'Stand By',
-      'staleAfter': int.tryParse(Platform.environment['STALE'] ?? '') ?? 600,
+      'staleAfter': run % 3 == 2 ? 15 : 600,
     });
     said.value = 'supported ${await channel.invokeMethod('supported')}\nshown: $ok';
   }

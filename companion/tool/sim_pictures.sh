@@ -19,14 +19,13 @@ print(next(i for w in want for i in ids if i.endswith(w)))")
   for look in dark light; do
     xcrun simctl ui "$D" appearance $look
     for state in fresh phone stale; do
-      S=600; P=0; [ $state = stale ] && S=15; [ $state = phone ] && P=1
-      SIMCTL_CHILD_STALE=$S SIMCTL_CHILD_PHONE=$P xcrun simctl launch --terminate-running-process "$D" $ID
+      xcrun simctl launch --terminate-running-process "$D" $ID
       shot "$kind-$look-$state-app" 9
       keys 'keystroke "h" using {command down, shift down}'
       [ $kind = big ] && [ $state = fresh ] && shot "$kind-$look-island" 3
       [ $state = stale ] && sleep 20
       keys 'keystroke "l" using command down'; shot "$kind-$look-$state-lock1" 3
-      keys 'keystroke "h" using {command down, shift down}'; shot "$kind-$look-$state-lock2" 2
+      keys 'keystroke "l" using command down'; shot "$kind-$look-$state-lock2" 3
       keys 'keystroke "h" using {command down, shift down}'; sleep 2
     done
   done
