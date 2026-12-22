@@ -254,8 +254,9 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
         assert w.build_stage.rail_panel.width() == build_stage.NARROW_LEFT
         # (at least: wider when the Chat card's tabs need it)
         assert w.live_side.width() >= live_stage.NARROW_SIDE and w.live_side.add_place.text() == ""
-        assert w._tools_level >= 1 and not w.zoom_control.out.isVisibleTo(w.zoom_control)
-        assert not w.zoom_control.out.isVisibleTo(w.zoom_control)
+        # (user 2026-12-22, under 1600 wide) the zoom's − and + rest and the tabs read 16:9 | 9:16 from the start
+        assert not w.zoom_control.out.isVisibleTo(w.zoom_control) and w.canvas_tabs.tabText(0) == "16:9"
+        assert "Horizontal" in w.canvas_tabs.tabToolTip(0)
         for mode in ("live", "build"):  # a stage hears of the new size when it is the one showing
             w._set_mode(mode)
             w.resize(1440, 860)
@@ -263,6 +264,10 @@ def test_the_window_fits_a_1024_wide_screen_and_goes_back_when_there_is_room(app
                 app.processEvents()
             assert not (w.build_stage if mode == "build" else w.live_stage).narrow
         assert w.live_side.width() == live_stage.SIDE_WIDTH and w.live_side.add_place.text() == ""  # icon-only (V1)
+        assert not w._tools_level and "16:9" == w.canvas_tabs.tabText(0)  # (still under 1600 wide)
+        w.resize(1700, 900)
+        for _ in range(10):
+            app.processEvents()
         assert not w._tools_level and "Horizontal" == w.canvas_tabs.tabText(0)
         assert w.zoom_control.out.isVisibleTo(w.zoom_control)
     finally:
@@ -301,14 +306,11 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
             app.processEvents()
         tabs = w.canvas_tabs
         assert not tabs.usesScrollButtons()
-        assert w._tools_level >= 4, w._tools_level
         assert tabs.width() >= tabs.sizeHint().width(), (tabs.width(), tabs.sizeHint().width())
         bar = w.build_stage.tools_bar
         assert bar.needs() <= bar.width()
-        if w._tools_level == 5:
-            assert [tabs.tabText(i) for i in range(tabs.count())] == ["Horizontal", "Vertical"]
-        if w._tools_level >= 6:
-            assert [tabs.tabText(i) for i in range(tabs.count())] == ["16:9", "9:16"]
+        # (user 2026-12-22) a window under 1600 wide shows the shapes, 16:9 | 9:16, at every step
+        assert [tabs.tabText(i) for i in range(tabs.count())] == ["16:9", "9:16"]
         w.resize(1900, 1000)
         for _ in range(10):
             app.processEvents()
@@ -318,20 +320,20 @@ def test_both_shape_tabs_stay_whole_when_the_words_run_wider_than_planned(app, t
 
 
 def test_the_row_over_the_canvas_keeps_the_sizes_when_there_is_room(app, tmp_path, monkeypatch):
-    """With our own words at 1440 wide the tabs keep their sizes and the zoom its − and +; at 1008 only the
-    first step is taken (the sizes go, the padding stays)."""
+    """With our own words at 1700 wide the tabs keep their names and the zoom its − and +; at 1008 only the
+    first steps are taken."""
     w = _window(tmp_path, monkeypatch)
     try:
         w.show()
         w._set_mode("build")
-        w.resize(1440, 860)
+        w.resize(1700, 900)
         for _ in range(10):
             app.processEvents()
         assert not w._tools_level and "Horizontal" == w.canvas_tabs.tabText(0)
         w.resize(1008, 688)
         for _ in range(10):
             app.processEvents()
-        assert w._tools_level in (1, 2), w._tools_level  # the sizes go or the tabs take their own line
+        assert w._tools_level in (0, 1, 2), w._tools_level  # (16:9 | 9:16 and − + resting already save the room)
         assert w.link_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
     finally:
         w.close()

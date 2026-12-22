@@ -1196,6 +1196,8 @@ class Preview(QWidget):
         from sprigcast.app import quick_bar
 
         width, height, words = quick_bar.bar_size(self.width())
+        if words and getattr(self, "quick_icons", False):  # (Petal, under 1100 wide) icons only: more canvas in sight
+            (width, height), words = quick_bar.small_size(), False
         if not width or self.height() < height + 8:
             return None
         corners = [self.to_widget(x, y) for x, y in box]
