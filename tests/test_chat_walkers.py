@@ -74,7 +74,8 @@ def test_emotes_and_picking_only_caught_critters(cw):
     assert cw.heard(crowd, "kick:5", "Moss", "!jump", 0.0, s) == "jump"
     w = crowd.walkers["kick:5"]
     cw.step(w, 0.4, 0.1, 1920)
-    assert w.state == "jump" and cw.pose(w, 0.4)[0] > 0
+    action, frame, lift = cw.pose(w, 0.4)
+    assert w.state == "jump" and action == "jump" and lift > 0 and 0 < frame < 7
     cw.step(w, 1.0, 0.1, 1920)
     assert w.state in ("walk", "idle")
     assert cw.heard(crowd, "kick:5", "Moss", "!walker Moplet", 1.0, s) == "not caught"
@@ -115,7 +116,7 @@ def arena(monkeypatch):
 
 
 def test_duels_are_off_unless_turned_on_and_need_an_accept(cw, arena):
-    """User 2026-12-08 (mockup 173): !duel @name 50, !accept, they bump, the winner takes the stake."""
+    """User 2026-12-08 (mockup 173): !duel @name 50, !accept, they fight, the winner takes the stake."""
     walker_arena, bank = arena
     bank.points.update({"twitch:1": 40, "twitch:2": 30})
     crowd = cw.Crowd()
@@ -131,9 +132,11 @@ def test_duels_are_off_unless_turned_on_and_need_an_accept(cw, arena):
     assert cw.heard(crowd, "twitch:2", "Moss", "!accept", 102.0, on) == "fight"
     state = cw.arena(102.5)
     assert state["mode"] == "duel" and state["phase"] == "fight" and state["pairs"] == [["twitch:1", "twitch:2"]]
-    cw.settle_arena(crowd, on, 102.0 + walker_arena.FIGHT_S, random.Random(3))
-    state = cw.arena(105.0)
+    planned = state["bouts"][0]["loser"]
+    cw.settle_arena(crowd, on, 102.0 + walker_arena.DUEL_S, random.Random(3))
+    state = cw.arena(102.0 + walker_arena.DUEL_S + 1)
     winner, loser = state["winner"], state["out"][0]
+    assert loser == planned  # the one the picture showed going down
     assert state["phase"] == "done" and {winner, loser} == {"twitch:1", "twitch:2"}
     win = 20 + walker_arena.BONUS_DEFAULT  # the stake, plus the Win Bonus (user 2026-12-17)
     assert bank.points == {"twitch:1": 40 + (win if winner == "twitch:1" else -20),
@@ -342,9 +345,8 @@ def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):
 
 
 def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
-    """(user 2026-12-08, mockup 173) the pair faces off and lunges, the loser goes gray, points float up."""
-    from sprigcast import walker_arena
-
+    """(user 2026-12-08, mockup 173; boxing 2026-12-22) the pair meets and trades blows, the loser lies gray, points
+    float up."""
     monkeypatch.setattr(cw, "crown_holder", lambda now=None: "")
     monkeypatch.setattr(drawn, "wanted", lambda: False)
     s = settings(cw)
@@ -354,7 +356,10 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
     a.x, b.x = 300.0, 1500.0
     fight = {"mode": "duel", "phase": "fight", "fighters": ["twitch:1", "twitch:2"], "out": [],
              "pairs": [["twitch:1", "twitch:2"]], "names": {"twitch:1": "Fern", "twitch:2": "Hoot"}, "winner": "",
-             "round": 1, "pot": 0, "stake": 50, "left_s": 1.0, "phase_s": 1.5, "changes": []}
+             "bouts": [{"a": "twitch:1", "b": "twitch:2", "loser": "twitch:2", "hearts": 3,
+                        "blows": [[1.5, "twitch:1", "hit"], [2.5, "twitch:2", "hit"], [3.5, "twitch:1", "hit"],
+                                  [4.5, "twitch:1", "hit"]]}],
+             "round": 1, "pot": 0, "stake": 50, "left_s": 1.0, "phase_s": 1.55, "changes": []}
     assert cw.face_off(crowd, fight, s) == {"twitch:1", "twitch:2"}
     assert a.x < b.x and b.x - a.x < 400  # they meet in the middle, facing each other
     plain = cw.paint_walkers(list(crowd.walkers.values()), s, 10.0, 1920, 1080)
@@ -363,9 +368,31 @@ def test_a_duel_is_drawn_with_its_banner_spark_and_points(cw, monkeypatch):
     done = {**fight, "phase": "done", "out": ["twitch:2"], "pairs": [], "winner": "twitch:1",
             "changes": [{"key": "twitch:1", "amount": 50, "age_s": 0.5}, {"key": "twitch:2", "amount": -50, "age_s": 0.5}]}
     cw.paint_walkers(list(crowd.walkers.values()), s, 11.0, 1920, 1080, 1.0, done)
-    assert "twitch:2" in cw._KNOCKED
-    assert cw.face_off(crowd, {"mode": ""}, s) == set() and not cw._KNOCKED  # over: everyone walks again
-    assert walker_arena.FIGHT_S > 0
+    assert cw._fight_moves(done, [a, b], 11.0)[1] == {"twitch:2"}
+    assert cw.face_off(crowd, {"mode": ""}, s) == set()  # over: everyone walks again
+    does = {t: {k: v["do"] for k, v in cw._fight_moves({**fight, "phase_s": t}, [a, b], 10.0)[0].items()}
+            for t in (1.55, 2.55, 5.5)}
+    assert does == {1.55: {"twitch:1": "punch", "twitch:2": "hit"}, 2.55: {"twitch:1": "hit", "twitch:2": "punch"},
+                    5.5: {"twitch:1": "cheer", "twitch:2": "ko"}}
+    hearts = cw._fight_moves({**fight, "phase_s": 3.6}, [a, b], 10.0)[0]
+    assert hearts["twitch:1"]["hearts"] == 2 and hearts["twitch:2"]["hearts"] == 1
+
+
+def test_a_fight_is_settled_as_it_starts_and_ends_on_the_knock_out():
+    from sprigcast import walker_arena
+
+    lost = 0
+    for seed in range(300):
+        for hearts, seconds in ((3, walker_arena.DUEL_S), (2, walker_arena.FIGHT_S)):
+            bout = walker_arena._bout("a", "b", hearts, seconds, random.Random(seed))
+            hits = {k: sum(1 for _at, who, how in bout["blows"] if how == "hit" and who != k) for k in ("a", "b")}
+            winner = "b" if bout["loser"] == "a" else "a"
+            assert hits[bout["loser"]] == hearts and hits[winner] < hearts
+            whens = [at for at, _who, _how in bout["blows"]]
+            assert whens == sorted(whens) and whens[0] >= walker_arena.RUN_S and bout["blows"][-1][1:] == [winner, "hit"]
+            assert whens[-1] <= seconds - 1  # time to fall down and to cheer
+            lost += bout["loser"] == "a"
+    assert 230 < lost < 370  # an even chance
 
 
 def test_preview_simulate_walk_in_changes_the_sample(cw):
@@ -478,7 +505,9 @@ def test_house_walkers_mostly_rest_and_a_still_hill_is_not_drawn_again(cw):
         w.state, w.until, w.bubble = "sleep", now + 60, ""
     walkers = list(crowd.walkers.values())
     key = cw._still_key(walkers, {"mode": ""}, now)
-    assert key is not None and key == cw._still_key(walkers, {"mode": ""}, now + 1)
+    keys = [cw._still_key(walkers, {"mode": ""}, now + i / 15) for i in range(60)]  # four seconds of frames
+    changes = sum(a != b for a, b in zip(keys, keys[1:], strict=False))
+    assert key is not None and 0 < changes <= 4 * cw.REST_HZ * cw.critter_rig.BETWEEN + 1  # drawn again for a breath, not every frame
     walkers[0].state = "walk"
     assert cw._still_key(walkers, {"mode": ""}, now) is None
     viewer = cw.Walker("twitch:1", "Fern", 1, False, x=300, heading=1.0, seen=now)
@@ -490,9 +519,9 @@ def test_house_walkers_mostly_rest_and_a_still_hill_is_not_drawn_again(cw):
 
 def test_a_still_hill_draws_again_after_waking_or_a_settings_change(cw):
     walkers = [cw.Walker("house:0", "Moss (house)", 1, False, x=300, heading=1.0, seen=0.0, state="sleep", until=99.0)]
-    a = cw._still_key(walkers, {"mode": ""}, 1.0, settings(cw))
-    assert a == cw._still_key(walkers, {"mode": ""}, 2.0, settings(cw))
-    assert a != cw._still_key(walkers, {"mode": ""}, 2.0, settings(cw, size=150))
+    a = cw._still_key(walkers, {"mode": ""}, 1.05, settings(cw))
+    assert a == cw._still_key(walkers, {"mode": ""}, 1.15, settings(cw))
+    assert a != cw._still_key(walkers, {"mode": ""}, 1.05, settings(cw, size=150))
     leaf = cw.ChatWalkersSource("walkers-1", settings(cw))
     leaf._still = a
     leaf.wake()

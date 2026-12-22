@@ -11,3 +11,16 @@ To draw them again (a new critter, new colours):
 
 then save each PNG as WebP at quality 80 (QImage.save(path, "webp", 80)) under the assets folder as `name.webp` and
 `name-glimmer.webp`. 256 px is sharp for the card's 300-unit picture at 1080p; all 302 come to about 1.9 MB.
+
+## The critters that move (Chat Walkers)
+
+`rigs.json.gz` in the same folder holds the same drawings in pieces (body, legs, arms, eyes, tails, wings), which
+`src/sprigcast/critter_rig.py` poses and paints with Qt. To make it again (a new critter, new colours):
+
+    node tools/critter_art/rig.js path/to/critters.js /tmp/critters.json
+    python tools/critter_art/rig.py /tmp/critters.json src/sprigcast/store/assets/critters/rigs.json.gz
+
+`rig.js` reads each drawing as the browser shows it (colours, Glimmer colours, places); `rig.py` sorts the pieces into
+legs, arms and eyes. Look at a new critter's walk, wave and knock-out: when a piece is taken for the wrong thing, put it
+right in the sets near the end of `rig.py`.
+Their light (rounding, shine, shadows between pieces, eyes) is added by `src/sprigcast/critter_light.py` as they're painted.
