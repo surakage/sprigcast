@@ -5567,5 +5567,10 @@
  "Canvas size and frame rate": "Taille du canevas et images par seconde",
  "Fold All Folders": "Replier tous les dossiers",
  "Keeps Its {value}": "Garde ses {value}",
- "{count} On": "{count} actifs"
+ "{count} On": "{count} actifs",
+ "Used In": "Utilisé Dans",
+ "No {SHOW} Yet": "Pas Encore de {SHOW}",
+ "In {count}": "Dans {count}",
+ "It leaves the {count} {SHOWS} it's in": "Il quitte les {count} {SHOWS} où il est",
+ "Move to Folder": "Déplacer vers un Dossier"
 }

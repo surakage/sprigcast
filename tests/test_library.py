@@ -383,7 +383,7 @@ def test_a_sprig_folder_sorts_a_to_z_or_z_to_a(tmp_path, monkeypatch):
         menu = QMenu()
         w._folder_menu(menu, folder)
         texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-        assert texts.index("Rename…") < texts.index("Sort A–Z") < texts.index("Sort Z–A") < texts.index("Remove Folder")
+        assert texts.index("Rename…") < texts.index("Sort A–Z") < texts.index("Sort Z–A") < texts.index("Delete Folder")
 
         def names():
             return [s.name for s in w.collection.scenes if s.folder == folder.id]
@@ -456,3 +456,39 @@ def wait_for_thumbs(w, seconds: float = 5.0) -> None:
     while getattr(w, "_thumbs_done", 0) != getattr(w, "_thumbs_round", 0) and time.monotonic() < end:
         QApplication.processEvents()
         time.sleep(0.005)
+
+
+def test_a_sprigs_right_click_names_where_it_is_used_and_deletes_in_red(tmp_path, monkeypatch):
+    """Petal README 13 (rclib): Rename near the top, Used In › lists the blooms that place it (picking one opens
+    it), and Delete is red and says how many blooms lose it."""
+    from sprigcast.app import menu_look
+    from sprigcast.app.library import ROLE_ID
+
+    col, w = _window(tmp_path, monkeypatch, "LibrarySprigMenu")
+    try:
+        tree = w.scene_tree
+        row = next(it for it in _rows(tree) if it.data(0, ROLE_ID) == "p1")
+        tree.setCurrentItem(row)
+        seen = []
+        monkeypatch.setattr(menu_look.V1Menu, "exec", lambda self, *a: seen.append(self))
+        w._scene_context_menu(tree.visualItemRect(row).center())
+        menu = seen[0]
+        texts = [a.text() for a in menu.actions() if not a.isSeparator()]
+        assert texts[0] == "Rename…"
+        used = next(a.menu() for a in menu.actions() if a.text() == "Used In")
+        assert [a.text() for a in used.actions()] == ["Just Chatting"]
+        gone = next(a for a in menu.actions() if a.text() == "Delete")
+        assert gone.property(menu_look.NOTE) == "In 1"
+        assert "Move to Folder" in texts and "Remove" not in texts
+        used.actions()[0].trigger()
+        assert w.selected_scene_id == "h2"
+    finally:
+        w.close()
+
+
+def _rows(tree):
+    stack = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while stack:
+        item = stack.pop()
+        yield item
+        stack.extend(item.child(k) for k in range(item.childCount()))

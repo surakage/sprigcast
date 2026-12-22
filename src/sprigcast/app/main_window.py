@@ -2531,9 +2531,10 @@ class MainWindow(QMainWindow):
             under = None
         if under is not None and self._scene() is not None:
             scene = self._scene()
+            menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)  # (Petal README 13: near the top)
             if scene.kind == "show":
                 menu.addAction(tt("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
-                self._fill_move_menu(menu.addMenu(tt("Move to folder")), scene)
+                self._fill_move_menu(menu.addMenu(tt("Move to Folder")), scene)
                 if self.collection.overlay:  # there is an Overlay: this bloom can leave it out
                     keeps = menu.addAction(tt("Overlay"))
                     keeps.setCheckable(True)
@@ -2553,6 +2554,7 @@ class MainWindow(QMainWindow):
                 part = self.collection.main_part(scene)
                 self._add_plugin_previews(menu, self._leaves_of(part, self.build_canvas))
                 self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
+                self._fill_used_in(menu.addMenu(tt("Used In")), part)  # (Petal README 13 rclib)
                 # (user 2026-12-16; mockup 289/3b) several blooms at once, ticked in one list
                 menu.addAction(tt("Add to Blooms…")).triggered.connect(
                     lambda _=False, pid=part.id: QTimer.singleShot(0, self, lambda: self._pick_blooms_for(pid)))
@@ -2565,7 +2567,7 @@ class MainWindow(QMainWindow):
                 on_top.setChecked(self.collection.overlay == part.id)
                 on_top.setToolTip(tr("Draw this {PART} on top of every {SHOW}", PART=PART, SHOW=SHOW))
                 on_top.triggered.connect(lambda on, pid=part.id: self._set_overlay(pid if on else None))
-                self._fill_move_menu(menu.addMenu(tt("Move to folder")), part)
+                self._fill_move_menu(menu.addMenu(tt("Move to Folder")), part)
                 menu.addSeparator()
                 # (user 2026-12-09) a sprig's layout for the other canvas can become a sprig of its own
                 for shape in self.collection.shapes(part)[1:]:
@@ -2576,8 +2578,16 @@ class MainWindow(QMainWindow):
                     menu.addSeparator()
             self._projector_menu(menu, "bloom", scene.id)
             menu.addSeparator()
-            menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)
-            menu.addAction(tt("Remove")).triggered.connect(self._remove_scene)
+            from sprigcast.app.menu_look import NOTE, danger
+
+            # (Petal README 13 rclib) Delete in red, saying how many blooms lose the sprig
+            gone = danger(menu.addAction(tt("Delete")))
+            if scene.kind != "show":
+                uses = len(self.collection.part_uses(self.collection.main_part(scene).id))
+                if uses:
+                    gone.setProperty(NOTE, tt("In {count}", count=uses))
+                    gone.setToolTip(tr("It leaves the {count} {SHOWS} it's in", count=uses, SHOWS=SHOWS))
+            gone.triggered.connect(self._remove_scene)
             menu.addSeparator()
         new = menu.addMenu(tt("New"))
         new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
@@ -7946,6 +7956,20 @@ class MainWindow(QMainWindow):
                 if self.collection.contains(part, bloom.id) or holds(bloom):
                     action.setEnabled(False)  # already in it, or it would hold itself
                 action.triggered.connect(lambda _=False, pid=part.id, sid=bloom.id: self._add_part_source(pid, sid))
+
+    def _fill_used_in(self, menu, part) -> None:
+        """A sprig's "Used In ›": the blooms (and sprigs) that place it; picking one opens it."""
+        uses = self.collection.part_uses(part.id)
+        if not uses:
+            menu.addAction(tt("No {SHOW} Yet", SHOW=SHOW)).setEnabled(False)
+            return
+        for user in uses:
+            menu.addAction(literal(user.name)).triggered.connect(
+                lambda _=False, sid=user.id: self._open_used_in(sid))
+
+    def _open_used_in(self, scene_id: str) -> None:
+        self.selected_scene_id = scene_id
+        self._refresh_all()
 
     def _add_part_source(self, part_id: str, target_id: str | None = None) -> None:
         """Place a part in the selected scene (or in `target_id`, which becomes the selected scene)."""

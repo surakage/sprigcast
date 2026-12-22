@@ -5581,5 +5581,10 @@
  "Canvas size and frame rate": "Tamaño del lienzo y fotogramas por segundo",
  "Fold All Folders": "Plegar todas las carpetas",
  "Keeps Its {value}": "Conserva sus {value}",
- "{count} On": "{count} activos"
+ "{count} On": "{count} activos",
+ "Used In": "Usado En",
+ "No {SHOW} Yet": "Aún Sin {SHOW}",
+ "In {count}": "En {count}",
+ "It leaves the {count} {SHOWS} it's in": "Sale de los {count} {SHOWS} donde está",
+ "Move to Folder": "Mover a Carpeta"
 }
