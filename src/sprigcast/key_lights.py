@@ -318,9 +318,10 @@ def _work() -> None:
                     want = _WANT.pop(light_id, None)
                 if want is None:
                     continue  # a newer change already went out with this one's values
-                base = _KNOWN.get(light_id) or State()
-                st = State(want.get("on", base.on), want.get("brightness", base.brightness),
-                           want.get("kelvin", base.kelvin), want.get("color", base.color))
+                # (not "base": that hid the module from the except below, so a light that timed out ended this thread)
+                now = _KNOWN.get(light_id) or State()
+                st = State(want.get("on", now.on), want.get("brightness", now.brightness),
+                           want.get("kelvin", now.kelvin), want.get("color", now.color))
                 _tell(light_id, brand.write(x, fit(x, st)) or st)
         except base.NET_ERRORS as exc:
             if _REACHABLE.get(light_id) is not False:
