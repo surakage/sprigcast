@@ -154,8 +154,8 @@ def page_style() -> str:
         f" border-radius: 12px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; padding: 0;"
         f" font-weight: 800; }}"
         f"QPushButton#trackAdd:hover {{ border-color: {t.ACCENT}; }}"
-        f"QLabel#audioChip {{ background: {chip}; color: {t.TEXT_BRIGHT}; border-radius: 12px;"
-        f" padding: 3px 10px; font-weight: 600; }}"
+        f"QLabel#audioChip {{ background: {chip}; color: {t.TEXT_BRIGHT}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px;"
+        f" padding: 2px 9px; font-weight: 600; }}"
         f"QPushButton#trackPill {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid transparent;"
         f" border-radius: 13px; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0;"
         f" font-weight: 700; }}"
@@ -703,7 +703,7 @@ class AudioPage(QWidget):
         top.addWidget(self.duck_on)
         top.addWidget(said)
         top.addStretch(1)
-        grid.addLayout(top, 0, 0, 1, 5)
+        grid.addLayout(top, 0, 0, 1, 2)
         self.duck_picks: dict[str, Segmented] = {}
         for at, (field, label, picks, tip) in enumerate(self.DUCK_TUNING):  # how it sounds: one column, left
             pick = Segmented(self._duck_choices(field, picks))
@@ -717,13 +717,14 @@ class AudioPage(QWidget):
         wide = max(p.sizeHint().width() for p in self.duck_picks.values())
         for pick in self.duck_picks.values():  # every bar one width, so the column reads even (user 2026-12-03)
             pick.setFixedWidth(wide)
-        # Which sounds: the right half shows who counts as talking and what goes down (mockup 44's Priority and
-        # Background), so the card holds the whole of ducking (user 2026-12-02). Each list sits on the row of a
-        # pick at its left, behind a thin divider, so both halves line up (user 2026-12-03: "organize them better").
+        # Which sounds: who counts as talking and what goes down (mockup 44's Priority and Background), so the card
+        # holds the whole of ducking (user 2026-12-02). Under the picks and as wide as the card: a half beside them
+        # cut "Desktop Sound" short in the Sound window.
         split = QFrame()
         split.setObjectName("audioSplit")
-        split.setFixedWidth(1)
-        grid.addWidget(split, 0, 2, 1 + len(self.DUCK_TUNING), 1)
+        split.setFixedHeight(1)
+        under = 1 + len(self.DUCK_TUNING)
+        grid.addWidget(split, under, 0, 1, 2)
         # (user 2026-12-16 "make the priority easier to understand ... the background sounds i want ducking to
         # have priority over") Priority: the sounds that count as you talking. Turn Down: only the sounds you pick go
         # quieter; a sound in neither list keeps its volume (duck_keep).
@@ -734,8 +735,8 @@ class AudioPage(QWidget):
             name.setToolTip(tr(tip))
             chips = ChipRow()
             self.duck_lists[role] = chips
-            grid.addWidget(name, 1 + at, 3)
-            grid.addWidget(chips, 1 + at, 4)
+            grid.addWidget(name, under + 1 + at, 0)
+            grid.addWidget(chips, under + 1 + at, 1)
         said = QLabel(tr("When a Priority sound talks (your mic), the Turn Down sounds go quieter. Sounds in neither "
                          "list keep their volume. Press + to add a sound, or × to take it off."))
         said.setObjectName("duckNote")
@@ -766,10 +767,9 @@ class AudioPage(QWidget):
         words.addWidget(self.duck_warn)
         words.addWidget(said)
         words.addStretch(1)
-        grid.addLayout(words, 3, 3, len(self.DUCK_TUNING) - 2, 2)
+        grid.addLayout(words, under + 3, 0, 1, 2)
         grid.setHorizontalSpacing(20)
         grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(4, 1)
         self.duck_by = self.duck_picks["duck_amount_db"]
         self.duck_on.toggled.connect(self._duck_enable)
         self._load_ducking()
