@@ -149,6 +149,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
       stream.onWaiting = { [weak self] on in
         on ? self?.report("waiting", DirectStream.waitingNote) : self?.report("live")
       }
+      stream.onLost = { [weak self] in self?.report("waiting", DirectStream.lostNote) }
       // the phone's sound level for the app's meter: App Group value + a Darwin note (the app passes it to Dart)
       stream.onLevel = { level in
         UserDefaults(suiteName: appGroup)?.set(level, forKey: "screenLevel")
