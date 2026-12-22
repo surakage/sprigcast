@@ -1068,8 +1068,19 @@ def saved_names() -> dict[str, str]:
 
 
 def save_names(names: dict[str, str]) -> None:
-    QSettings().setValue(NAMES, json.dumps({k: v for k, v in names.items() if v}))
-    QSettings().remove(OLD_CHANNEL)
+    """Keep the Chat From names. A YouTube or Kick name you clear stays cleared: signing in there doesn't fill it
+    again (service_signin.CHAT_OFF); typing one turns that off."""
+    from sprigcast.output import service_signin
+
+    settings = QSettings()
+    before = saved_names()
+    for service in ("youtube", "kick"):
+        if before.get(service) and not names.get(service):
+            settings.setValue(service_signin.CHAT_OFF.format(service), True)
+        elif names.get(service):
+            settings.remove(service_signin.CHAT_OFF.format(service))
+    settings.setValue(NAMES, json.dumps({k: v for k, v in names.items() if v}))
+    settings.remove(OLD_CHANNEL)
 
 
 

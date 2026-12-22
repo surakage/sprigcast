@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever this interface changes in a way Python must know about. */
-#define SC_INTERFACE_VERSION 56
+#define SC_INTERFACE_VERSION 57
 
 enum {
     SC_OK = 0,
@@ -192,6 +192,12 @@ typedef struct sc_effects {
     float blur_angle;      /* degrees, counterclockwise from pointing right */
     float blur_area[6];    /* where blur or pixelate works: shape (0 everywhere, 1 box, 2 round; negative = everywhere
                               but there), center x, y, half width, half height, soft edge: shares of the picture */
+    float flash_level;     /* a flash (v57, look.flash): the white it reaches, 0..1 (1 = full white) */
+    float flash_in, flash_seconds, flash_out;  /* its fade in, whole length and fade out; flash_seconds 0 = no flash */
+    int flash_run;         /* each play has its own: timed from the first frame that run is drawn */
+    float shake_size;      /* a shake (v57, look.shake): how far it goes, a share of the item's short side */
+    float shake_seconds;   /* 0 = no shake */
+    int shake_run;
 } sc_effects;
 
 /* The Background filter (segmenter.h): the room behind a person found by a small model on the graphics card. */

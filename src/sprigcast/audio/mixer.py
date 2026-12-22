@@ -121,7 +121,7 @@ def is_voice(source) -> bool:
 
 
 def is_duck_kept(source) -> bool:
-    """A sound Ducking leaves alone ("duck_keep": True, Settings > Audio > Ducking): it doesn't lead ducking and is
+    """A sound Ducking leaves alone ("duck_keep": True, Settings > Sound > Ducking): it doesn't lead ducking and is
     never turned down. Missing = goes down under a voice like every other non-voice sound, as before. A voice
     wins (it is never ducked anyway)."""
     return bool((getattr(source, "settings", {}) or {}).get("duck_keep")) and not is_voice(source)

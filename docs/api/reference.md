@@ -30,7 +30,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
+  - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -38,6 +38,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
+  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.stop`](#sproutsstop)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **viewers**: [`viewers.counts`](#viewerscounts)
@@ -71,13 +72,14 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
-  - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
+  - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
   - **[community](#community)**: [`ignore.add`](#ignoreadd), [`ignore.get`](#ignoreget), [`ignore.remove`](#ignoreremove), [`ignore.set`](#ignoreset), [`queue.list`](#queuelist), [`queue.pause`](#queuepause), [`queue.resume`](#queueresume)
   - **[events](#events)**: [`events.test`](#eventstest)
   - **[now_playing](#now_playing)**: [`nowplaying.get`](#nowplayingget)
+  - **[quick_looks](#quick_looks)**: [`look.blur`](#lookblur), [`look.flash`](#lookflash), [`look.shake`](#lookshake), [`look.stop`](#lookstop), [`look.tint`](#looktint)
 - [Other names](#other-names)
 - [Events](#events)
   - [every app](#every-app-events)
@@ -942,7 +944,7 @@ Categories on Twitch or Kick matching what was typed (2 letters or more), for de
 
 #### `details.get`
 
-Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts). *(looks only)*
+Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Stream). *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -1756,6 +1758,29 @@ Every path (where and how you go out: places, encoder, recording) A-Z, and the o
 
 ### phone
 
+#### `phone.addLeaf`
+
+Add a Phone Camera or Phone Screen leaf to the bloom on air (or the one named), as + Add does, for a companion app whose garden has none yet. While live or recording it's added hidden, so viewers don't see it before you do.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `kind` | no | string | camera (default) or screen |
+| `bloom` | no | string | bloom to add to (name or id) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `source` | string | the new leaf's name |
+| `sourceId` | string | its id, for phone.cameraKey |
+| `name` | string | the new leaf's name |
+| `kind` | string | camera or screen |
+| `code` | string | the leaf's code |
+| `bloom` | string | the bloom it went in |
+| `visible` | boolean | false when it was added hidden, because SprigCast is live or recording |
+
+```json
+{"id": "1", "do": "phone.addLeaf"}
+```
+
 #### `phone.away`
 
 Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the guest link when it's away from home. Answered only on this PC and the home network. on true answers the secret both sides make the room's names from (the same one while the switch stays on); on false forgets it and ends the room.
@@ -2422,6 +2447,56 @@ Every sprig, its Live states and the state showing. *(looks only)*
 
 ```json
 {"id": "1", "do": "sprigs.list"}
+```
+
+### sprout
+
+#### `sprouts.list`
+
+Your Sprouts (when this happens, do these things): id, name and on; what's running and who's waiting in line. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `sprouts` | array | {id, name, on} |
+| `running` | array | {id, sprout, name, user, platform, step, skipped, trying} |
+| `waiting` | array | the same, the next first |
+
+```json
+{"id": "1", "do": "sprouts.list"}
+```
+
+#### `sprouts.run`
+
+Start a Sprout, or put it in the line.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprout` | yes | string | name or id |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `running` | array | as sprouts.list |
+| `waiting` | array | as sprouts.list |
+
+```json
+{"id": "1", "do": "sprouts.run", "sprout": "Name"}
+```
+
+#### `sprouts.stop`
+
+Stop a Sprout (none named: all of them): what it changed goes back at once.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprout` | no | string | name or id |
+| `waiting` | no | boolean | true: the ones waiting in line too (their points go back) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `stopped` | integer | how many were running |
+
+```json
+{"id": "1", "do": "sprouts.stop"}
 ```
 
 ### stream
@@ -3779,6 +3854,19 @@ Start the stream timer, or pause it if it's going.
 
 ### Streamer Punishments
 
+#### `punish.add`
+
+Put an exercise on the owed list, as its reward does.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | an exercise of yours |
+| `viewer` | no | string | who it's from |
+
+```json
+{"id": "1", "do": "punish.add", "name": "Name"}
+```
+
 #### `punish.clear`
 
 Clear the owed list.
@@ -4129,7 +4217,7 @@ Send a made-up stream event to every plugin and app, to try alerts without waiti
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline |
+| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online, offline, ad or hype |
 | `platform` | no | string | twitch (default), youtube, kick or tiktok |
 
 ```json
@@ -4144,6 +4232,88 @@ The song Now playing shows (while its card is on screen). *(looks only)*
 
 ```json
 {"id": "1", "do": "nowplaying.get"}
+```
+
+### quick_looks
+
+#### `look.blur`
+
+Blur something for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (10) |
+| `size` | no | integer, 1 to 64 | 1 to 64 pixels (16) |
+
+```json
+{"id": "1", "do": "look.blur"}
+```
+
+#### `look.flash`
+
+Brighten something to white for a moment, then fade back. One at a time over everything: one asked for too soon waits (startsIn).
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 10.0 | 0.5 to 10 (3) |
+| `soft` | no | boolean, default `true` | true (default): slower fades, 80% white at most |
+
+```json
+{"id": "1", "do": "look.flash"}
+```
+
+#### `look.shake`
+
+Shake something for a moment.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (1) |
+| `strength` | no | `light` \| `medium` \| `strong`, default `"medium"` | light, medium (default) or strong |
+
+```json
+{"id": "1", "do": "look.shake"}
+```
+
+#### `look.stop`
+
+Take these looks off early.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `look` | no | `flash` \| `shake` \| `blur` \| `tint` | flash, shake, blur or tint (without it: all four) |
+
+```json
+{"id": "1", "do": "look.stop"}
+```
+
+#### `look.tint`
+
+Color something for a while.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `source` | no | string | name or id |
+| `sprig` | no | string | name or id (instead of source) |
+| `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
+| `seconds` | no | number, 0.5 to 600.0 | 0.5 to 600 (10) |
+| `color` | no | string | like #ff4040 |
+| `strength` | no | integer, 0 to 100, default `100` | 0 to 100 (100) |
+
+```json
+{"id": "1", "do": "look.tint"}
 ```
 
 ## Other names
@@ -4270,6 +4440,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `replay.saved` | `source` string, `sourceId` string, `file` string | Save This Replay wrote its file (file is empty, with error, when it couldn't). (Instant replay plugin) |
 | `replay.started` | `source` string, `sourceId` string, `seconds` number, `speed` number | A replay started playing. (Instant replay plugin) |
 | `snap.taken` | none | A screenshot became a polaroid on stream. (Snap plugin) |
+| `sprouts.changed` | none | A Sprout started, ended or joined the line, or your Sprouts changed: read sprouts.list again. |
 | `stream.limit` | none | The stream limit is close. (Break & End Guard plugin) |
 | `timer.changed` | `source` string, `mode` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A stream timer changed. (Stream timer plugin) |
 | `timer.done` | `source` string | A countdown reached 0 on screen. (Stream timer plugin) |
@@ -4292,9 +4463,11 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
+| `alert.ad` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | An ad break started on Twitch; amount is its seconds. |
 | `alert.cheer` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward). |
 | `alert.follow` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone followed. |
 | `alert.gift` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone gifted subs; amount says how many (user empty: anonymous). |
+| `alert.hype` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | A Hype Train started on Twitch; amount is its level. |
 | `alert.likes` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it. |
 | `alert.offline` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went offline there. |
 | `alert.online` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went live on that platform. |

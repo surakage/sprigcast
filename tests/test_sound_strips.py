@@ -97,11 +97,16 @@ def test_a_sound_change_updates_in_place_and_refreshes_once(tmp_path, monkeypatc
         strips, rows = dict(w.sound_strips.strips), dict(card.rows)
         refreshes = []
         real = w._refresh_audio
+        w._audio_refresh = None  # a timer made while the window opened would call the real one, uncounted
         monkeypatch.setattr(w, "_refresh_audio", lambda: (refreshes.append(1), real()))
         for on in (True, False, True):  # three quick changes
             w._on_audio_changed("mic", {"muted": on})
         assert refreshes == []  # nothing yet: it waits for changes to settle
-        QTest.qWait(200)
+        for _ in range(50):  # a busy computer can be late with the 0.1 s timer
+            QTest.qWait(200)
+            if refreshes:
+                break
+        QTest.qWait(200)  # and no second one follows
         assert refreshes == [1]  # then once
         assert w.sound_strips.strips == strips and card.rows == rows  # the same widgets, updated in place
         assert w.sound_strips.strips["mic"].db.text() == "Muted"

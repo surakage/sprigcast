@@ -111,6 +111,43 @@
       }
     },
     {
+      "name": "alert.ad",
+      "group": "alert",
+      "about": "An ad break started on Twitch; amount is its seconds.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
       "name": "alert.cheer",
       "group": "alert",
       "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward).",
@@ -188,6 +225,43 @@
       "name": "alert.gift",
       "group": "alert",
       "about": "Someone gifted subs; amount says how many (user empty: anonymous).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.hype",
+      "group": "alert",
+      "about": "A Hype Train started on Twitch; amount is its level.",
       "fields": [
         "platform",
         "kind",
@@ -1410,6 +1484,13 @@
       }
     },
     {
+      "name": "sprouts.changed",
+      "group": "plugin",
+      "about": "A Sprout started, ended or joined the line, or your Sprouts changed: read sprouts.list again.",
+      "fields": [],
+      "fieldTypes": {}
+    },
+    {
       "name": "stream.changed",
       "group": "output",
       "about": "The stream started or ended.",
@@ -1661,7 +1742,9 @@
     "chatbot.saps",
     "chatbot.extras",
     "chatbot.quotes",
+    "sprouts",
     "chatbot.unfollows",
+    "looks.timed",
     "bloom.rename",
     "details.edit",
     "phone.streamKeys",
@@ -1674,6 +1757,7 @@
     "phone.update",
     "phone.tally",
     "phone.thumb",
+    "phone.addLeaf",
     "phone.away",
     "stream.marker",
     "events.chat",
@@ -3776,7 +3860,7 @@
     {
       "name": "details.get",
       "group": "detail",
-      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Accounts).",
+      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Stream).",
       "fields": [
         {
           "name": "platform",
@@ -4027,7 +4111,7 @@
         {
           "name": "kind",
           "required": false,
-          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline",
+          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online, offline, ad or hype",
           "type": "string"
         },
         {
@@ -6069,6 +6153,247 @@
       "plugin": "Live count"
     },
     {
+      "name": "look.blur",
+      "group": "look",
+      "about": "Blur something for a while.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "0.5 to 600 (10)",
+          "type": "number",
+          "min": 0.5,
+          "max": 600.0
+        },
+        {
+          "name": "size",
+          "required": false,
+          "about": "1 to 64 pixels (16)",
+          "type": "integer",
+          "min": 1,
+          "max": 64
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "quick_looks"
+    },
+    {
+      "name": "look.flash",
+      "group": "look",
+      "about": "Brighten something to white for a moment, then fade back. One at a time over everything: one asked for too soon waits (startsIn).",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "0.5 to 10 (3)",
+          "type": "number",
+          "min": 0.5,
+          "max": 10.0
+        },
+        {
+          "name": "soft",
+          "required": false,
+          "about": "true (default): slower fades, 80% white at most",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "quick_looks"
+    },
+    {
+      "name": "look.shake",
+      "group": "look",
+      "about": "Shake something for a moment.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "0.5 to 600 (1)",
+          "type": "number",
+          "min": 0.5,
+          "max": 600.0
+        },
+        {
+          "name": "strength",
+          "required": false,
+          "about": "light, medium (default) or strong",
+          "type": "string",
+          "values": [
+            "light",
+            "medium",
+            "strong"
+          ],
+          "default": "medium"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "quick_looks"
+    },
+    {
+      "name": "look.stop",
+      "group": "look",
+      "about": "Take these looks off early.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "look",
+          "required": false,
+          "about": "flash, shake, blur or tint (without it: all four)",
+          "type": "string",
+          "values": [
+            "flash",
+            "shake",
+            "blur",
+            "tint"
+          ]
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "quick_looks"
+    },
+    {
+      "name": "look.tint",
+      "group": "look",
+      "about": "Color something for a while.",
+      "fields": [
+        {
+          "name": "source",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "sprig",
+          "required": false,
+          "about": "name or id (instead of source)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "in",
+          "required": false,
+          "about": "a bloom or sprig: only the one in there (without it: everywhere it shows)",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "seconds",
+          "required": false,
+          "about": "0.5 to 600 (10)",
+          "type": "number",
+          "min": 0.5,
+          "max": 600.0
+        },
+        {
+          "name": "color",
+          "required": false,
+          "about": "like #ff4040",
+          "type": "string"
+        },
+        {
+          "name": "strength",
+          "required": false,
+          "about": "0 to 100 (100)",
+          "type": "integer",
+          "default": 100,
+          "min": 0,
+          "max": 100
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "quick_looks"
+    },
+    {
       "name": "media.list",
       "group": "media",
       "about": "Every video and sound file, with what it's doing (playing, paused, stopped, ended).",
@@ -6677,6 +7002,65 @@
       ]
     },
     {
+      "name": "phone.addLeaf",
+      "group": "phone",
+      "about": "Add a Phone Camera or Phone Screen leaf to the bloom on air (or the one named), as + Add does, for a companion app whose garden has none yet. While live or recording it's added hidden, so viewers don't see it before you do.",
+      "fields": [
+        {
+          "name": "kind",
+          "required": false,
+          "about": "camera (default) or screen",
+          "type": "string"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom to add to",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "source",
+          "type": "string",
+          "about": "the new leaf's name"
+        },
+        {
+          "name": "sourceId",
+          "type": "string",
+          "about": "its id, for phone.cameraKey"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "about": "the new leaf's name"
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "about": "camera or screen"
+        },
+        {
+          "name": "code",
+          "type": "string",
+          "about": "the leaf's code"
+        },
+        {
+          "name": "bloom",
+          "type": "string",
+          "about": "the bloom it went in"
+        },
+        {
+          "name": "visible",
+          "type": "boolean",
+          "about": "false when it was added hidden, because SprigCast is live or recording"
+        }
+      ]
+    },
+    {
       "name": "phone.away",
       "group": "phone",
       "about": "Camera From Anywhere for one Phone Camera leaf: the phone sends its camera through the guest link when it's away from home. Answered only on this PC and the home network. on true answers the secret both sides make the room's names from (the same one while the switch stays on); on false forgets it and ends the room.",
@@ -7209,6 +7593,28 @@
       "looksOnly": false,
       "oneStep": false,
       "plugin": "PNGtuber"
+    },
+    {
+      "name": "punish.add",
+      "group": "punish",
+      "about": "Put an exercise on the owed list, as its reward does.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "an exercise of yours",
+          "type": "string"
+        },
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "who it's from",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
     },
     {
       "name": "punish.clear",
@@ -8283,6 +8689,88 @@
           "name": "sprigs",
           "type": "array",
           "about": "{id, name, state, states, shapes}"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.list",
+      "group": "sprout",
+      "about": "Your Sprouts (when this happens, do these things): id, name and on; what's running and who's waiting in line.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "sprouts",
+          "type": "array",
+          "about": "{id, name, on}"
+        },
+        {
+          "name": "running",
+          "type": "array",
+          "about": "{id, sprout, name, user, platform, step, skipped, trying}"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "the same, the next first"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.run",
+      "group": "sprout",
+      "about": "Start a Sprout, or put it in the line.",
+      "fields": [
+        {
+          "name": "sprout",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "running",
+          "type": "array",
+          "about": "as sprouts.list"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "as sprouts.list"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.stop",
+      "group": "sprout",
+      "about": "Stop a Sprout (none named: all of them): what it changed goes back at once.",
+      "fields": [
+        {
+          "name": "sprout",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "waiting",
+          "required": false,
+          "about": "true: the ones waiting in line too (their points go back)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "stopped",
+          "type": "integer",
+          "about": "how many were running"
         }
       ]
     },

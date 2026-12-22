@@ -1,4 +1,4 @@
-"""Settings → Audio, in tabs: Devices, Sounds (which go on each track) and Tracks.
+"""Settings → Sound, in tabs: Devices, Sounds (which go on each track) and Tracks.
 
 - Global devices: the Desktop audio and Mic every setup starts with. Switched off, they are not opened
   at all and leave the Sound list, so only the mics and desktop sounds you add yourself play.
@@ -31,7 +31,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +41,7 @@ from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.names import sound_name_is_ours
 from sprigcast.app.segmented import Segmented
+from sprigcast.app.settings_parts import short_tabs
 from sprigcast.audio.mixer import is_monitor_only, is_music, planned_tracks, source_tracks
 from sprigcast.core.scene import AUDIO_DEVICE_KINDS, AUDIO_TRACKS, TRACK_NAMES, SceneCollection, SourceConfig
 from sprigcast.sources.audio import device_label as nice_device_name
@@ -461,7 +461,7 @@ class DbSlider(QWidget):
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(-120, 24)  # half dBs
         self.slider.setPageStep(6)
-        self.slider.setMinimumWidth(120)
+        self.slider.setMinimumWidth(104)
         self.slider.setMaximumWidth(300)  # takes the room its column has (mockup 31), within reason
         self.text = QLabel()
         self.text.setObjectName("audioDb")
@@ -518,7 +518,7 @@ class AudioPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.device_combos: dict[str, QComboBox] = {}
         self.on_ducking = None  # set by the main window: opens the Ducking window
-        self.tabs = QTabWidget()
+        self.tabs = short_tabs()
         self._holders: dict[str, QVBoxLayout] = {}
         for name in self.TABS:
             tab = QWidget()
@@ -721,7 +721,7 @@ class AudioPage(QWidget):
         warn_row.addWidget(self.duck_fix, 0, Qt.AlignmentFlag.AlignVCenter)
         self.duck_warn.hide()
         grid.addWidget(self.duck_warn, 3, 3, 1, 2, Qt.AlignmentFlag.AlignTop)
-        grid.setHorizontalSpacing(28)
+        grid.setHorizontalSpacing(20)
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(4, 1)
         self.duck_by = self.duck_picks["duck_amount_db"]
@@ -1274,7 +1274,7 @@ class AudioPage(QWidget):
         table.setObjectName("soundTable")
         grid = QGridLayout(table)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(16)
+        grid.setHorizontalSpacing(12)  # (16 px didn't fit a 1024 px screen with long sound names)
         grid.setVerticalSpacing(8)
         tracks = len(AUDIO_TRACKS)
         self._heads = []
@@ -1384,7 +1384,7 @@ class AudioPage(QWidget):
         balance.setObjectName("balance")
         balance.setRange(-100, 100)
         balance.setValue(round(float(st.get("balance", 0.0) or 0.0) * 100))
-        balance.setMinimumWidth(64)
+        balance.setMinimumWidth(56)
         balance.setMaximumWidth(150)
         balance.setToolTip(tr("Left / right"))
         side = QWidget()  # the slider and where it sits in words ("Center"), as mockup 31

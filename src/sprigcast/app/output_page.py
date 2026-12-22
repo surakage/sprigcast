@@ -9,11 +9,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QCheckBox,
     QHBoxLayout,
     QPushButton,
-    QRadioButton,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -21,7 +19,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QSizePolicy,
     QSpinBox,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -247,6 +244,10 @@ class EncoderForm(QGroupBox):
         self.reset.clicked.connect(self.reset_to_defaults)
         self.note = _hint("")
         form.addRow("", self.note)
+        from sprigcast.app.settings_parts import rows_of
+
+        self.encoder.setAccessibleName(tr("Video encoder"))
+        rows_of(form)
         self._make_fine()
         self.rate_control.currentIndexChanged.connect(self._update_rows)
         self.encoder.currentIndexChanged.connect(self._update_rows)
@@ -277,6 +278,7 @@ class EncoderForm(QGroupBox):
         self.fine = QGroupBox(tt("Fine tuning"), self)  # (the page puts it in its own place, under this card)
         self.fine.setObjectName("fineTuning")
         outer = QVBoxLayout(self.fine)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(12)
         self._fine_grid = QGridLayout()
         self._fine_grid.setHorizontalSpacing(14)
@@ -356,6 +358,7 @@ class EncoderForm(QGroupBox):
         self.quick.set_value({"lightest": "lighter", "best": "better"}.get(key, key))
         self.quick.setToolTip(tr("Custom: set under Fine Tuning") if key == "custom" else "")
         self.chip.setText(encoder_chip(self.codec()))
+        self.encoder.setToolTip(encoder_chip(self.codec()))
 
     def reset_to_defaults(self) -> None:
         d = EncoderSettings()
@@ -388,8 +391,10 @@ class EncoderForm(QGroupBox):
             self.load_row: self._room is not None,
             self.cq_level: self.rate_control.currentData() == "cqp",
         }
+        from sprigcast.app.settings_parts import show_row
+
         for widget, visible in rows.items():
-            self._form.setRowVisible(widget, visible)
+            show_row(self._form, widget, visible)
         fine = {
             self.quality: True,
             self.rate_control: True,
@@ -409,19 +414,25 @@ class EncoderForm(QGroupBox):
         self.steady_bitrate.setVisible(fam in ("nvenc", "amf", "x264") and self.rate_control.currentData() == "cbr")
         self.fine.setVisible(x)
         notes = {
-            "x264": "x264 encodes on the CPU. It looks great but competes with your game for CPU time.",
-            "mf": "Windows Media Foundation has few options of its own. Use NVENC, AMF or Quick Sync if you have them.",
-            "svtav1": "SVT-AV1 makes small AV1 files on the CPU. It's heavy: on a slower PC the recording can drop "
-                      "frames, so try a short one first.",
+            "x264": ("Runs on the CPU, beside your game",
+                     "x264 encodes on the CPU. It looks great but competes with your game for CPU time."),
+            "mf": ("A basic encoder with few options",
+                   "Windows Media Foundation has few options of its own. Use NVENC, AMF or Quick Sync if you have them."),
+            "svtav1": ("Heavy on the CPU: try a short one first",
+                       "SVT-AV1 makes small AV1 files on the CPU. It's heavy: on a slower PC the recording can drop "
+                       "frames, so try a short one first."),
         }
         if self.codec() == "prores_videotoolbox":
-            text = "ProRes is for editing: about 1 GB a minute at 1080p60. It's recorded as MOV or MKV."
+            text, more = ("For editing: about 1 GB a minute",
+                          "ProRes is for editing: about 1 GB a minute at 1080p60. It's recorded as MOV or MKV.")
         elif self.codec().startswith(("hevc", "av1")):
-            text = ("HEVC and AV1 make smaller files at the same quality. Most editors open them; some older "
-                    "players and phones can't play AV1.")
+            text, more = ("Smaller files. Old players can't play AV1.",
+                          "HEVC and AV1 make smaller files at the same quality. Most editors open them; some older "
+                          "players and phones can't play AV1.")
         else:
-            text = notes.get(fam, "")
+            text, more = notes.get(fam, ("", ""))
         self.note.setText(tr(text))
+        self.note.setToolTip(tr(more) if more else "")
         self._form.setRowVisible(self.note, bool(text))
 
     def values(self) -> EncoderSettings:
@@ -468,10 +479,13 @@ class SpaceBox(QGroupBox):
         self.keep_clips.setToolTip(tr("Screenshots and clips go in a folder for each day. With a limit, the oldest "
                                    "are deleted as new ones arrive.\nRecordings are never deleted."))
         self.keep_screenshots.setToolTip(self.keep_clips.toolTip())
+        from sprigcast.app.settings_parts import rows_of
+
+        rows_of(form)
         self._result: list = []
         self._poll = QTimer(self, interval=200)
         self._poll.timeout.connect(self._show)
-        self.count()
+        self._counted = False  # counted once it's seen (Expert): a folder of long recordings is a lot to read
         if folder_edit is not None:
             folder_edit.editingFinished.connect(self.count)
 
@@ -498,6 +512,7 @@ class SpaceBox(QGroupBox):
     def count(self) -> None:
         from sprigcast.output import storage
 
+        self._counted = True
         folder = self.folder()
         if folder is None:
             self.usage.setText(tr("Pick a folder above."))
@@ -514,6 +529,11 @@ class SpaceBox(QGroupBox):
 
         workers.run(work, name="folder-size")
         self._poll.start()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if not self._counted:
+            self.count()
 
     def _show(self) -> None:
         from sprigcast.output import storage
@@ -549,7 +569,7 @@ def _left(widget: QWidget) -> QWidget:
 
 def _tab_box(widget: QWidget) -> QVBoxLayout:
     box = QVBoxLayout(widget)
-    box.setContentsMargins(0, 4, 0, 0)
+    box.setContentsMargins(0, 0, 0, 0)
     box.setSpacing(14)
     return box
 
@@ -613,14 +633,70 @@ def place_rows(outputs, canvases) -> list[tuple[str, str, str, str, bool]]:
     return rows
 
 
+# How It Looks: one pick for every place. (key, name, short side, fps, kbps, Optimize's word for that PC)
+LOOKS = (("light", "Light", 720, 30, 3000, "light"), ("balanced", "Balanced", 720, 60, 4500, "balanced"),
+         ("sharp", "Sharp", 1080, 60, 6000, "best"))
+
+
+def _picture(output, canvases) -> tuple[int, int, int]:
+    """(short side, fps, kbps) this place gets."""
+    canvas = next((c for c in canvases if c.id == output.canvas), None)
+    w, h = output.size or ((canvas.width, canvas.height) if canvas else (0, 0))
+    return min(w, h), output.fps or (canvas.fps if canvas else 0), output.bitrate_kbps
+
+
+def _picks_its_own(output) -> bool:
+    """A place SprigCast sets the picture of (Twitch picks its own with Enhanced Broadcasting on)."""
+    return output.type == "stream" and bool(output.service) and not (output.service == "twitch" and output.enhanced)
+
+
+def look_of(output, canvases) -> str | None:
+    got = _picture(output, canvases)
+    return next((key for key, _n, side, fps, kbps, _t in LOOKS if got == (side, fps, kbps)), None)
+
+
+def look_in_use(outputs, canvases) -> str | None:
+    """The look most places that go live have (every place's, when none does); None when none of them has one."""
+    from collections import Counter
+
+    mine = [o for o in outputs if _picks_its_own(o)]
+    looks = Counter(look_of(o, canvases) for o in ([o for o in mine if o.enabled] or mine))
+    looks.pop(None, None)
+    return looks.most_common(1)[0][0] if looks else None
+
+
+def look_fits(key: str, output, canvases) -> tuple[tuple[int, int] | None, int | None] | None:
+    """(size, fps) that gives this place the look, as an Output keeps them (None: the canvas's own), or None when its
+    canvas is too small or too slow for it."""
+    from sprigcast.output.stream import sizes_for
+
+    _key, _name, side, fps, _kbps, _tier = next(look for look in LOOKS if look[0] == key)
+    canvas = next((c for c in canvases if c.id == output.canvas), None)
+    if canvas is None or canvas.fps < fps:
+        return None
+    size = next((s for s in sizes_for(canvas) if min(s) == side), None)
+    if size is None:
+        return None
+    return (None if size == (canvas.width, canvas.height) else size), (None if fps == canvas.fps else fps)
+
+
 class StreamQuality(QWidget):
-    """Stream → Quality: the stream encoder (one for every place) with its quick quality picks and load, what each
-    place gets, the audio bitrate and the stream delay. Fine tuning (the encoder's own rows) shows with expert on."""
+    """Stream → Quality: How It Looks (one pick for every place), the encoder, and what each place gets. Expert adds
+    the encoder's quality steps, the full table, the audio bitrate, the stream delay and Fine tuning."""
 
     def __init__(self, collection: SceneCollection, encoder_name: str, streaming: bool = False,
                  parent: QWidget | None = None):
+        from PySide6.QtWidgets import QGridLayout
+
+        from sprigcast.app.settings_parts import ChoiceTile, Experts, tile_row
+        from sprigcast.app.settings_window import CardColumns
+
         super().__init__(parent)
         box = _tab_box(self)
+        self.streaming = streaming
+        self._outputs, self._canvases = collection.outputs, collection.canvases
+        self.live_ids: set[str] = set()
+        self.looks_changed = lambda: None  # set by Settings: Destinations shows the change
         self.banner = QLabel(tr("Twitch Enhanced Broadcasting controls some of these settings"))
         self.banner.setWordWrap(True)
         self.banner.setStyleSheet(theme.NOTE_STYLE + " padding: 10px;")
@@ -631,25 +707,46 @@ class StreamQuality(QWidget):
         self.banner.setVisible(enhanced_in_use(collection))  # (Dew, build 16) once placed: no flash as a window
         if streaming:
             box.addWidget(_hint(tr("You're live. End the stream to change these.")))
-        self.stream_form = EncoderForm(tr("Encoder"), collection.stream_encoder, encoder_name, streaming=True)
+        self.cards = CardColumns()
+        box.addWidget(self.cards)
+        box.addStretch(1)
+        self.experts = Experts()
+
+        # How it looks
+        self.looks_box = QGroupBox(tt("How it looks"))
+        looks = QVBoxLayout(self.looks_box)
+        looks.setContentsMargins(0, 0, 0, 0)
+        self.looks: dict[str, ChoiceTile] = {}
+        for key, name, side, fps, kbps, _tier in LOOKS:
+            tile = self.looks[key] = ChoiceTile(tt(name), f"{side}p · {fps} fps · {kbps:,} kbps")
+            tile.clicked.connect(lambda _=False, key=key: self._look_picked(key))
+        looks.addWidget(tile_row(list(self.looks.values())))
+        self.cards.add(self.looks_box, wide=True)
+
+        # The encoder, one for every place
+        self.stream_form = EncoderForm(tt("Encoder"), collection.stream_encoder, encoder_name, streaming=True)
         self.stream_form.setEnabled(not streaming)
         self.stream_form._show_audio = False  # in the Sound card below
         self.stream_form._update_rows()
         self.stream_form.fine.setEnabled(not streaming)
-        box.addWidget(self.stream_form)
-        box.addWidget(self.stream_form.fine)
+        self.optimize = QPushButton(tt("Optimize again"))
+        self.optimize.setStyleSheet(theme.SMALL_PILL_STYLE)
+        self.optimize.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.optimize.setAutoDefault(False)
+        self.optimize.setToolTip(tr("Check this PC and pick stream and recording settings that fit it"))
+        self.stream_form._form.addRow(_left(self.optimize))
+        self.cards.add(self.stream_form)
 
-        # What each place gets: read from the place list (its unsaved choices too: show_places)
+        # What each place gets, read from the place list (its unsaved choices too: show_places)
         self.places_box = QGroupBox(tt("What each place gets"))
         places = QVBoxLayout(self.places_box)
+        places.setContentsMargins(0, 0, 0, 0)
         places.setSpacing(10)
         self.places_grid_holder = QWidget()
         self.places_grid_holder.setObjectName("placesTable")
         self.places_grid_holder.setStyleSheet(
             f"QWidget#placesTable {{ background: {theme.FIELD}; border: 1px solid {theme.SECTION_EDGE};"
             " border-radius: 12px; }")
-        from PySide6.QtWidgets import QGridLayout
-
         self.places_grid = QGridLayout(self.places_grid_holder)
         self.places_grid.setContentsMargins(16, 12, 16, 12)
         self.places_grid.setHorizontalSpacing(18)
@@ -670,7 +767,7 @@ class StreamQuality(QWidget):
         self.go_to_places = lambda: None  # set by Settings: switches to the Places tab
         self.change_places.clicked.connect(lambda: self.go_to_places())
         places.addWidget(self.change_places, 0, Qt.AlignmentFlag.AlignLeft)
-        box.addWidget(self.places_box)
+        self.cards.add(self.places_box, wide=True)
 
         # Sound: quick picks for the audio bitrate (the full list is under Fine tuning)
         sound = QGroupBox(tt("Sound"))
@@ -682,7 +779,6 @@ class StreamQuality(QWidget):
         self.stream_form.audio.currentIndexChanged.connect(
             lambda _i: self.audio_quick.set_value(self.stream_form.audio.currentData()))
         sform.addRow(tt("Audio bitrate"), self.audio_quick)
-        box.addWidget(sound)
 
         delay = QGroupBox(tt("Delay"))
         form = QFormLayout(delay)
@@ -711,9 +807,13 @@ class StreamQuality(QWidget):
         delay_row.addWidget(self.stream_delay)
         delay_row.addStretch(1)
         form.addRow(tt("Viewers see it"), delay_row)
-        box.addWidget(delay)
-        box.addStretch(1)
-        self.streaming = streaming
+        from sprigcast.app.settings_parts import rows_of
+
+        for each in (sform, form):
+            rows_of(each)
+        self.cards.add(sound)
+        self.cards.add(delay)
+        self.cards.add(self.stream_form.fine, wide=True)
         self._expert = False
         self.show_places(collection.outputs, collection.canvases)
         self.set_expert(False)
@@ -721,14 +821,50 @@ class StreamQuality(QWidget):
     def set_expert(self, on: bool) -> None:
         self._expert = on
         self.stream_form.set_expert(on)
+        self.experts.show(on)
         self.stream_delay.setVisible(on)  # any number of seconds; the quick picks cover most
 
     def _audio_picked(self, kbps: int) -> None:
         combo = self.stream_form.audio
         combo.setCurrentIndex(max(0, combo.findData(kbps)))
 
+    # How it looks ------------------------------------------------------------------
+
+    def _follow(self, outputs) -> list:
+        """The places a tile changes: those the same as above now (all of them, when none is). One sending right now,
+        and one Twitch picks the picture of, stay as they are."""
+        mine = [o for o in outputs if _picks_its_own(o) and o.id not in self.live_ids]
+        lit = look_in_use(outputs, self._canvases)
+        return [o for o in mine if look_of(o, self._canvases) == lit] if lit else mine
+
+    def _look_picked(self, key: str) -> None:
+        kbps = next(look[4] for look in LOOKS if look[0] == key)
+        for output in self._follow(self._outputs):
+            fits = look_fits(key, output, self._canvases)
+            if fits is not None:
+                output.size, output.fps = fits
+                output.bitrate_kbps = kbps
+        self.show_places(self._outputs, self._canvases)
+        self.looks_changed()
+
+    def _show_looks(self) -> None:
+        from sprigcast.app import lowend
+
+        lit, tier = look_in_use(self._outputs, self._canvases), lowend.stored_tier()
+        places = self._follow(self._outputs)
+        for key, _name, side, fps, _kbps, best_for in LOOKS:
+            tile = self.looks[key]
+            tile.setChecked(key == lit)
+            fits = any(look_fits(key, o, self._canvases) is not None for o in places)
+            tile.setEnabled(not self.streaming and (fits or key == lit))
+            tile.setToolTip("" if fits or not places else
+                            tr("Needs a canvas of {side}p at {fps} fps or more: Settings → Video", side=side, fps=fps))
+            tile.set_chip(tt("Best for your PC") if tier == best_for else "")  # only once Optimize has checked it
+
     def show_places(self, outputs, canvases) -> None:
-        """Fill in What each place gets (and the upload it takes) from these places."""
+        """Fill in the tiles and what each place gets (and the upload it takes) from these places."""
+        self._outputs, self._canvases = outputs, canvases
+        self._show_looks()
         grid = self.places_grid
         while grid.count():
             item = grid.takeAt(0)
@@ -843,61 +979,156 @@ class FileNamesBox(QGroupBox):
         apply_naming()
 
 
-class RecordingTabs(QWidget):
-    """Settings → Recording: the Recording and Clips sub-tabs. The Recording one holds the RecordingPage
-    passed in."""
+class SavedTo(QGroupBox):
+    """Recording → Where → Saved To: the folder, and what its drive has left. The drive is
+    read off the UI thread; what can't be known (no drive there, recording at a quality, not a bitrate) isn't shown."""
 
-    TABS = ("Recording", "Clips")
+    def __init__(self, page: QWidget, kbps, parent: QWidget | None = None):
+        """page: the RecordingPage with the folder's box and its Browse. kbps(): what a recording writes now."""
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QProgressBar
+
+        from sprigcast.app.settings_parts import rows_of
+
+        super().__init__(tt("Saved to"), parent)
+        self.folder_edit, self.kbps = page.folder, kbps
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(10)
+        form = QFormLayout()
+        taken = page.files_form.takeRow(0)
+        form.addRow(taken.labelItem.widget(), taken.fieldItem.layout())
+        box.addLayout(form)
+        rows_of(form)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(10)
+        self.bar.setAccessibleName(tr("Drive space used"))
+        box.addWidget(self.bar)
+        self.left = QLabel()
+        self.left.setStyleSheet("font-weight: 700;")
+        self.left.setWordWrap(True)
+        box.addWidget(self.left)
+        self._space: tuple[int, int] | None = None
+        self._asked = None
+        self._poll = QTimer(self, interval=80)
+        self._poll.timeout.connect(self._answered)
+        self.folder_edit.textChanged.connect(lambda _t: self.look())
+        self.look()
+
+    def look(self) -> None:
+        """The folder changed: its drive, as soon as it answers."""
+        import shutil
+        from pathlib import Path
+
+        from sprigcast.core import workers
+
+        text = self.folder_edit.text().strip()
+        self._space = None
+        self.say()
+        if not text:
+            return
+
+        def read() -> tuple[int, int] | None:
+            path = Path(text)
+            while not path.exists() and path.parent != path:
+                path = path.parent
+            try:
+                usage = shutil.disk_usage(path)
+            except OSError:
+                return None
+            return usage.free, usage.total
+
+        self._asked = workers.run(read, name="drive-space")
+        self._poll.start()
+
+    def _answered(self) -> None:
+        if self._asked is None or not self._asked.done():
+            return
+        self._poll.stop()
+        try:
+            self._space = self._asked.result()
+        except Exception:  # noqa: BLE001 (a drive that went away: nothing said about it)
+            self._space = None
+        self.say()
+
+    def say(self) -> None:
+        from sprigcast.app.garden_check import disk_low, recording_hours
+        from sprigcast.output import storage
+
+        known = self._space is not None and self._space[1] > 0
+        self.bar.setVisible(known)
+        self.left.setVisible(known)
+        if not known:
+            return
+        free, total = self._space
+        hours = recording_hours(free / 2**30, self.kbps())
+        low = disk_low(free / 2**30, hours)
+        self.bar.setValue(round(1000 * (1 - free / total)))
+        self.bar.setStyleSheet(f"QProgressBar {{ background: {theme.TRACK}; border: none; border-radius: 5px; }}"
+                               f"QProgressBar::chunk {{ background: {theme.WARN if low else theme.ACCENT};"
+                               " border-radius: 5px; }")
+        text = tr("{size} free", size=storage.size_text(free))
+        if hours is not None:
+            text += " · " + (tr("about {n} hours", n=int(hours)) if hours >= 2 else
+                             tr("about {n} minutes", n=int(hours * 60)))
+        self.left.setText(tt(text))
+
+
+class RecordingTabs(QWidget):
+    """Settings → Recording: Where (the folder and the file), Quality (the picture and its encoder) and Clips. The
+    folder, file and picture boxes are the RecordingPage's passed in. Each tab's page is in insides; Settings puts it
+    in the tab in a scroll area."""
+
+    TABS = ("Where", "Quality", "Clips")
 
     def __init__(self, collection: SceneCollection, encoder_name: str, recording_page: QWidget,
                  recording: bool = False, parent: QWidget | None = None, parts_later: bool = False):
         """parts_later: the encoder, source, space and file name boxes and the Clips tab are made by later
         (one part each, Settings makes them a tick apart: SettingsWindow._slice) or by finish()."""
+        from sprigcast.app.live_stage import Switch
+        from sprigcast.app.recording_dialog import switch_row
+        from sprigcast.app.settings_parts import Experts, rows_of, short_tabs
+        from sprigcast.app.settings_window import CardColumns
+
         super().__init__(parent)
         self.later: list = []
         self._expert = False
+        self.experts = Experts()
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        self.tabs = QTabWidget()
+        self.tabs = short_tabs()
         root.addWidget(self.tabs)
-
-        record_tab = QWidget()
-        box = _tab_box(record_tab)
-        if recording:
-            box.addWidget(_hint(tr("Recording now. Stop the recording to change these.")))
-        # V1 mockup 36: the page's cards two to a row, most important first (user rule 2026-12-02): Files and
-        # Picture (from the RecordingPage passed in), then Encoder, Source Record, Space and File Names as made.
-        from sprigcast.app.settings_window import CardColumns
-
+        self.insides = [QWidget() for _ in self.TABS]
+        where_tab, quality_tab, clips_tab = self.insides
+        for name in self.TABS:
+            holder = QWidget()
+            QVBoxLayout(holder).setContentsMargins(0, 0, 0, 0)
+            self.tabs.addTab(holder, tt(name))
+            self.tabs.tabBar().setTabData(self.tabs.count() - 1, name)
         rec = collection.recording
-        self.cards = cards = CardColumns()
-        from sprigcast.app.live_stage import Switch
+        self.cards, self.quality_cards = CardColumns(), CardColumns()
+        for tab, cards in ((where_tab, self.cards), (quality_tab, self.quality_cards)):
+            box = _tab_box(tab)
+            if recording:
+                box.addWidget(_hint(tr("Recording now. Stop the recording to change these.")))
+            box.addWidget(cards)
+            box.addStretch(1)
+        files, picture = recording_page.files_card, recording_page.picture_card
+        files_form, picture_form = recording_page.files_form, recording_page.picture_form
 
-        self.same_as_stream = Switch()  # the mockup's switch (user 2026-12-03)
-        self.same_as_stream.setAccessibleName(tt("Same as stream while live"))
-        self.same_as_stream.setToolTip(tr("Records what you stream (same size, bitrate and sound) without a second "
-                                       "encoder.\nLighter on your PC. Recording first and going live after uses "
-                                       "the settings below."))
-        self.same_as_stream.setChecked(rec.same_as_stream)
-        files = getattr(recording_page, "files_card", None)
-        picture = getattr(recording_page, "picture_card", None)
-        if files is None:  # a page without its cards: the whole of it in one
-            files = QGroupBox(tt("Recording"))
-            inner = QVBoxLayout(files)
-            inner.setContentsMargins(0, 0, 0, 0)
-            inner.addWidget(recording_page)
-            files_form = QFormLayout()
-            inner.addLayout(files_form)
-            picture_form = files_form
-        else:
-            files_form, picture_form = recording_page.files_form, recording_page.picture_form
-        # Ticks without a label line up with the boxes above them, never out under the labels (user, 2026-11-19).
-        from sprigcast.app.recording_dialog import switch_row
+        # Where: the folder and its drive
+        def kbps() -> int | None:
+            """What a recording writes a second as the page is set now; None at a quality rather than a bitrate."""
+            form = self.__dict__.get("record_form")
+            enc = form.values() if form is not None else rec.encoder
+            if enc.rate_control == "cqp":
+                return None
+            shapes = sum(b.isChecked() for b in recording_page.canvas_boxes.values()) or 1
+            return shapes * (recording_page.bitrate.value() + enc.audio_kbps * max(1, len(self.record_tracks.value())))
 
-        switch_row(picture_form, tt("Same as stream while live"), self.same_as_stream)
-        # (Record when I go live is in Settings → General → Going Live now, user 2026-12-02)
-        split_row = QHBoxLayout()
-        split_row.setSpacing(10)
+        # The file: its type, when a new one starts, and its sound
         self.split = QComboBox()
         for label, minutes, gb in SPLITS:
             self.split.addItem(tr(label), (minutes, gb))
@@ -912,35 +1143,23 @@ class RecordingTabs(QWidget):
         snug_combo(self.split)  # as long as its longest choice (user 2026-12-03)
         self.split.setToolTip(tr("A new file starts with nothing lost between them.\n"
                               "Drives formatted FAT32 can't hold a file over 4 GB."))
-        split_row.addWidget(self.split)
-        split_row.addStretch(1)
-        files_form.addRow(tt("Split files"), split_row)
-        # (creator list P1) the recording as just its sound: no picture, no video encoder (podcasts, music)
-        from sprigcast.app.segmented import Segmented
-
-        self.sound_only = Segmented([("off", "Off"), ("wav", "WAV"), ("flac", "FLAC"), ("mp3", "MP3")],
-                                    rec.sound_only)
-        self.sound_only.setStyleSheet(self.sound_only.styleSheet() + theme.pick_checked("QFrame#segmented QPushButton"))
-        self.sound_only.setAccessibleName(tt("Sound only"))
-        self.sound_only.setToolTip(tr("Record just the sound, with no picture: lighter, and ready for a podcast.\n"
-                                      "WAV is the best quality, FLAC is smaller with nothing lost, MP3 is smallest."))
-        only_row = QHBoxLayout()
-        only_row.addWidget(self.sound_only)
-        only_row.addStretch(1)
-        files_form.addRow(tt("Sound only"), only_row)
-        # Which tracks the file keeps, each its own in an editor (user 2026-12-14); also under Settings → Audio →
+        files_form.addRow(tt("Split files"), self.split)
+        # Which tracks the file keeps, each its own in an editor (user 2026-12-14); also under Settings → Sound →
         # Tracks, "In recordings": the one changed is the one kept.
         from sprigcast.app.track_picker import TrackPicker
 
         self.record_tracks = TrackPicker(collection, rec.audio_tracks)  # any of them, track 1 too (user 2026-12-15)
-        self.record_tracks.setEnabled(not recording)
         self._tracks_loaded = self.record_tracks.value()
         self.record_tracks.setToolTip(tr("Each track picked is its own track in the file, so an editor shows them "
-                                         "apart.\nWhat goes on each track is set in Settings → Audio → Tracks."))
-        tracks_row = QHBoxLayout()
-        tracks_row.addWidget(self.record_tracks)
-        tracks_row.addStretch(1)
-        files_form.addRow(tt("Sound tracks"), tracks_row)
+                                         "apart.\nWhat goes on each track is set in Settings → Sound → Tracks."))
+        files_form.addRow(tt("Sound tracks"), self.record_tracks)
+        # (creator list P1) the recording as just its sound: no picture, no video encoder (podcasts, music)
+        self.sound_only = Segmented([("off", "Off"), ("wav", "WAV"), ("flac", "FLAC"), ("mp3", "MP3")],
+                                    rec.sound_only)
+        self.sound_only.setAccessibleName(tt("Sound only"))
+        self.sound_only.setToolTip(tr("Record just the sound, with no picture: lighter, and ready for a podcast.\n"
+                                      "WAV is the best quality, FLAC is smaller with nothing lost, MP3 is smallest."))
+        files_form.addRow(tt("Sound only"), self.sound_only)
         # (creator list P2) each mic as its own WAV beside the recording, after its filters, for editing
         self.mic_files = Switch()
         self.mic_files.setAccessibleName(tr("Also save each mic as its own WAV (for editing)"))
@@ -952,45 +1171,60 @@ class RecordingTabs(QWidget):
         mic_note = _hint(tr("Saves one more WAV per mic next to the recording, after its filters, "
                             "so an editor can fix one voice without the rest."))
         mic_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)  # right under its switch
-        files_form.addRow("", mic_note)
-        for card in (files, picture):
-            if card is not None:
-                card.setEnabled(not recording)
-                cards.add(card)
-        box.addWidget(cards)
+        files_form.addRow(mic_note)
+        self.saved_to = SavedTo(recording_page, kbps)
+        rows_of(files_form)
+        page = recording_page
+
+        # Quality: the picture
+        self.same_as_stream = Switch()  # the mockup's switch (user 2026-12-03)
+        self.same_as_stream.setAccessibleName(tt("Same as stream while live"))
+        self.same_as_stream.setToolTip(tr("Records what you stream (same size, bitrate and sound) without a second "
+                                       "encoder.\nLighter on your PC. Recording first and going live after uses "
+                                       "the settings below."))
+        self.same_as_stream.setChecked(rec.same_as_stream)
+        switch_row(picture_form, tt("Same as stream while live"), self.same_as_stream)
+        rows_of(picture_form)
+        self.saved_to.setEnabled(not recording)
+        files.setEnabled(not recording)
+        picture.setEnabled(not recording)
+        self.cards.add(self.saved_to)
+        self.cards.add(files)
+        self.quality_cards.add(picture)
         self.recording = recording
+        page.bitrate.valueChanged.connect(lambda _v: self.saved_to.say())
+        self.record_tracks.changed.connect(lambda _v: self.saved_to.say())
+        for pill in page.canvas_boxes.values():
+            pill.toggled.connect(lambda _v: self.saved_to.say())
 
         def encoder():
-            self.record_form = EncoderForm(tr("Encoder"), rec.encoder, encoder_name)
+            self.record_form = EncoderForm(tt("Encoder"), rec.encoder, encoder_name)
             self.record_form.setEnabled(not recording)
             self.record_form.set_expert(self._expert)
             self.record_form.fine.setEnabled(not recording)
-            cards.add(self.record_form)
-            cards.add(self.record_form.fine)
+            self.quality_cards.add(self.record_form)
+            self.quality_cards.add(self.record_form.fine, wide=True)
+            self.record_form.rate_control.currentIndexChanged.connect(lambda _i: self.saved_to.say())
 
         def sources():
             from sprigcast.app.source_record_box import SourceRecordBox
 
             self.source_record = SourceRecordBox(collection)
             self.source_record.setEnabled(not recording)
-            cards.add(self.source_record)
+            self.cards.add(self.source_record)
 
         def space():
-            self.space = SpaceBox(collection, getattr(recording_page, "folder", None))
-            cards.add(self.space)
+            self.space = SpaceBox(collection, recording_page.folder)
+            self.cards.add(self.space)
 
         def names():
             self.names = FileNamesBox()
-            self.names.setVisible(self._expert)
-            cards.add(self.names)
-
-        clips_tab = QWidget()
+            self.cards.add(self.names)
+            self.experts.add(self.names)
 
         def clips():
             # (user 2026-12-15 "the clip section ... all clipped and all over the place and off brand") cards with
             # names on the left like the Recording tab, each control on a line of its own room
-            from sprigcast.app.settings_window import CardColumns
-
             clips_box = _tab_box(clips_tab)
             clip_cards = CardColumns()
             main_card, when_card = self._clips_group(collection)
@@ -999,9 +1233,6 @@ class RecordingTabs(QWidget):
             clips_box.addWidget(clip_cards)
             clips_box.addStretch(1)
 
-        box.addStretch(1)
-        self.tabs.addTab(record_tab, tt("Recording"))
-        self.tabs.addTab(clips_tab, tt("Clips"))
         parts = [encoder, sources, space, names, clips]
         if parts_later:
             self.later = parts
@@ -1030,11 +1261,10 @@ class RecordingTabs(QWidget):
         self._expert = bool(on)
         if "record_form" in self.__dict__:
             self.record_form.set_expert(on)
-        if "names" in self.__dict__:
-            self.names.setVisible(on)
+        self.experts.show(on)
 
     def show_tab(self, name: str) -> None:
-        self.tabs.setCurrentIndex(1 if name in ("Clips", "Replay") else 0)
+        self.tabs.setCurrentIndex(self.TABS.index(name) if name in self.TABS else 0)
 
     def apply_to(self, collection: SceneCollection) -> None:
         self.finish()
@@ -1145,7 +1375,7 @@ class RecordingTabs(QWidget):
         self.clip_tracks.setToolTip(tr("Which sound a clip keeps. Clips mix is everything clips hear as one track; "
                                        "each track picked is\nits own track in the file, so an editor shows them "
                                        "apart (game and mic only: pick those tracks).\nWhat goes on each track "
-                                       "is set in Settings → Audio → Tracks."))
+                                       "is set in Settings → Sound → Tracks."))
         self.clip_tracks.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         form.addRow(tt("Sound tracks"), _left(self.clip_tracks))
         form.addRow(tt("Save clips to"), self._clips_folder_row(collection))
@@ -1153,6 +1383,10 @@ class RecordingTabs(QWidget):
         when_form.addRow(tt("Pause when unused"), _left(self.clips_idle))
         when_form.addRow("", _hint(tr("Paused clips save memory and graphics work. They come back when you go "
                                       "live or record.")))
+        from sprigcast.app.settings_parts import rows_of
+
+        for each in (form, when_form):
+            rows_of(each)
         return group, when
 
     def _clips_folder_row(self, collection: SceneCollection) -> QWidget:

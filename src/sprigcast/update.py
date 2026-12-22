@@ -449,7 +449,7 @@ def installer_command(installer: Path, pid: int, restart: bool) -> list[str]:
     # /NOCAMERA=1: Setup doesn't ask Windows' permission for a changed SprigCast Camera. Under the updater that
     # prompt came with no context and sat about 2 minutes until Windows dropped it (test build 3 to 4,
     # 2026-11-27: the files were in after 18 s). Starting Virtual Cam asks with context instead ("SprigCast
-    # Camera needs a quick update", main_window), and Settings > Output > Virtual camera can redo it.
+    # Camera needs a quick update", main_window), and Settings > Video > Virtual camera can redo it.
     args = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/NOCAMERA=1",
             f'/LOG="{installer.parent / SETUP_LOG}"']
     if restart:

@@ -72,6 +72,7 @@ uniform vec4 sil_color;     // rgb, alpha
 uniform float sil_boost;
 uniform float sil_px;       // the halo's size in canvas pixels
 uniform float blackout;     // 0 .. 1 toward black, keeping the outline
+uniform float veil_level;   // what blackout covers it with: 0 black (Hide It) .. 1 white (a flash)
 in vec2 uv;
 in vec2 local;
 out vec4 color;
@@ -434,7 +435,7 @@ void main() {
         }
         c.a *= 1.0 - smoothstep(-feather - aa, aa, d);
     }
-    c.rgb = mix(c.rgb, vec3(0.0), blackout);
+    c.rgb = mix(c.rgb, vec3(veil_level), blackout);
     color = c * vec4(1.0, 1.0, 1.0, opacity * fx_opacity);
 }
 )GLSL";

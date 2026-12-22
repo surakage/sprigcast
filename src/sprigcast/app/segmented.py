@@ -40,7 +40,7 @@ PAD_X = 14
 
 def room_for_bold(button: QPushButton) -> None:
     """Wide enough for its text once lit: the lit one is bolder, and its size was worked out from the plain
-    weight, so "250 ms" lost its edges when picked (user, test build 23, Settings → Audio → Let go after)."""
+    weight, so "250 ms" lost its edges when picked (user, test build 23, Settings → Sound → Let go after)."""
     font = QFont(button.font())
     # (Lichen, Ubuntu build 21: "Here on This Computer" lost its first and last letters when lit) measured at
     # full Bold, a little wider than the lit weight: where the system has no DemiBold face the bold is drawn

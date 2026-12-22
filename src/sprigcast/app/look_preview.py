@@ -1,4 +1,4 @@
-"""Settings → Appearance: what a theme looks like before you pick it.
+"""Settings → Look: what a theme looks like before you pick it.
 
 LookPreview paints a small piece of SprigCast (the side menu, a titled section, a button, the action button, a
 Live pill, a text box and a level bar) in any theme and color preset, at any text size. ThemeTile is a small
