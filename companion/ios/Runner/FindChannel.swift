@@ -3,22 +3,73 @@
 //
 // Channel "sprigcast/find":
 //   browse {timeoutMs?: Int (default 3000)} -> [{name, host, port, txt: {String: String}}]
+//     Fails with "denied" when iOS keeps this app off the local network (the user said Don't Allow).
+//   check {host, port, timeoutMs?: Int (default 3000)} -> "ok" (the PC answers) | "denied" (as above) | "none"
+//   openSettings -> this app's page in the Settings app, where Local Network can be turned back on
 // Each service found is resolved to an address by opening (and at once closing) a TCP connection to it.
 // iOS asks the user for Local Network access the first time (NSLocalNetworkUsageDescription).
 import Flutter
 import Foundation
 import Network
+import UIKit
+import dnssd
 
 enum FindChannel {
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/find", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
-      guard call.method == "browse" else { return result(FlutterMethodNotImplemented) }
-      let ms = ((call.arguments as? [String: Any])?["timeoutMs"] as? Int) ?? 3000
-      Finder().browse(seconds: Double(max(500, min(15_000, ms))) / 1000) { found in
-        DispatchQueue.main.async { result(found) }
+      let args = call.arguments as? [String: Any] ?? [:]
+      let ms = (args["timeoutMs"] as? Int) ?? 3000
+      let seconds = Double(max(500, min(15_000, ms))) / 1000
+      switch call.method {
+      case "browse":
+        Finder().browse(seconds: seconds) { found in
+          DispatchQueue.main.async {
+            if let found { return result(found) }
+            result(FlutterError(code: "denied", message: "Local Network is off for this app.", details: nil))
+          }
+        }
+      case "check":
+        guard let host = args["host"] as? String, let port = args["port"] as? Int,
+          let to = UInt16(exactly: port).flatMap({ NWEndpoint.Port(rawValue: $0) })
+        else { return result(FlutterError(code: "bad", message: "host and port are needed", details: nil)) }
+        check(host: host, port: to, seconds: seconds) { said in DispatchQueue.main.async { result(said) } }
+      case "openSettings":
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  /// One TCP connection to the PC, closed at once. A refused Local Network permission looks like any dead address to
+  /// Dart's own sockets ("no route to host"); only the Network framework says why.
+  private static func check(
+    host: String, port: NWEndpoint.Port, seconds: Double, _ finish: @escaping (String) -> Void
+  ) {
+    let queue = DispatchQueue(label: "sprigcast.find.check")
+    let c = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+    var answered = false
+    let say: (String) -> Void = { said in
+      guard !answered else { return }
+      answered = true
+      c.stateUpdateHandler = nil
+      c.cancel()
+      if said != "ok" { PhoneLog.write("SprigCast's address checked: \(said)") }
+      finish(said)
+    }
+    c.stateUpdateHandler = { state in
+      switch state {
+      case .ready: say("ok")
+      case .failed: say("none")
+      default: break  // .waiting: the permission question may still be on screen, so judge at the end
+      }
+    }
+    queue.asyncAfter(deadline: .now() + seconds) {
+      say(c.currentPath?.unsatisfiedReason == .localNetworkDenied ? "denied" : "none")
+    }
+    c.start(queue: queue)
   }
 }
 
@@ -28,23 +79,45 @@ private final class Finder {
   private var found: [String: [String: Any]] = [:]  // by service name
   private var resolving: [NWConnection] = []
   private var done = false
+  private var denied = false
 
-  func browse(seconds: Double, _ finish: @escaping ([[String: Any]]) -> Void) {
+  /// Answers nil when iOS keeps the app off the local network.
+  func browse(seconds: Double, _ finish: @escaping ([[String: Any]]?) -> Void) {
     let browser = NWBrowser(
       for: .bonjourWithTXTRecord(type: "_sprigcast._tcp", domain: nil), using: .tcp)
     self.browser = browser
     browser.browseResultsChangedHandler = { [self] results, _ in
       for result in results { resolve(result) }
     }
-    browser.stateUpdateHandler = { state in
-      if case .failed(let error) = state { PhoneLog.write("finding SprigCast failed: \(error)") }
+    browser.stateUpdateHandler = { [self] state in
+      switch state {
+      case .failed(let error):
+        PhoneLog.write("finding SprigCast failed: \(error)")
+      case .waiting(let error):
+        // a refused Local Network permission never fails, it waits; .ready follows if the user allows it meanwhile
+        if case .dns(let code) = error, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) { denied = true }
+      case .ready:
+        denied = false
+      default:
+        break
+      }
     }
     browser.start(queue: queue)
     queue.asyncAfter(deadline: .now() + seconds) { [self] in
       done = true
       browser.cancel()
-      resolving.forEach { $0.cancel() }
+      for c in resolving {
+        c.stateUpdateHandler = nil
+        c.cancel()
+      }
       resolving = []
+      browser.browseResultsChangedHandler = nil
+      browser.stateUpdateHandler = nil
+      if denied {
+        PhoneLog.write("finding SprigCast: Local Network is off for this app in Settings")
+        self.browser = nil
+        return finish(nil)
+      }
       let list = found.values.filter { $0["host"] != nil }
       PhoneLog.write("found \(list.count) SprigCast PC(s) on the Wi-Fi")
       finish(Array(list))
@@ -54,13 +127,21 @@ private final class Finder {
 
   /// On [queue].
   private func resolve(_ result: NWBrowser.Result) {
-    guard case .service(let name, _, _, _) = result.endpoint, found[name] == nil, !done else { return }
+    guard case .service(let name, _, _, _) = result.endpoint, !done else { return }
     var txt: [String: String] = [:]
     if case .bonjour(let record) = result.metadata {
       for (key, entry) in record.dictionary { txt[key] = entry }
     }
+    if found[name] != nil {
+      // the same PC again: its TXT (the id Dart matches) can come after the name does
+      if !txt.isEmpty { found[name]?["txt"] = txt }
+      return
+    }
     found[name] = ["name": name, "txt": txt]
-    let c = NWConnection(to: result.endpoint, using: .tcp)
+    // SprigCast listens on IPv4 only, and an IPv6 link-local address is no use without its zone
+    let parameters = NWParameters.tcp
+    (parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)?.version = .v4
+    let c = NWConnection(to: result.endpoint, using: parameters)
     resolving.append(c)
     c.stateUpdateHandler = { [self] state in
       switch state {
@@ -72,9 +153,9 @@ private final class Finder {
           found[name]?["port"] = Int(port.rawValue)
         }
         c.cancel()
-      case .failed, .waiting:
+      case .failed:
         c.cancel()
-      default:
+      default:  // .waiting: a phone just back on Wi-Fi can still get through before the time is up
         break
       }
     }

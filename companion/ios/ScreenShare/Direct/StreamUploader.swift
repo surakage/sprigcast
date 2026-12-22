@@ -16,7 +16,14 @@ final class StreamUploader {
   /// SprigCast isn't showing this leaf (503 + Retry-After, Root PR 1793): true while we wait, false once it takes
   /// the stream again. Not a loss: no retry counted, nothing sent meanwhile.
   var onWaiting: ((Bool) -> Void)?
+  /// The connection dropped mid-share (SprigCast restarted, a Wi-Fi hiccup): trying again. [onWaiting] false follows
+  /// once SprigCast has it back.
+  var onLost: (() -> Void)?
   private var waiting = false
+  private var headSent = false  // nothing may go before the request's own head
+  private var wasLive = false  // SprigCast had this share for 5 s or more: worth holding on to
+  private var lostTries = 0
+  private static let lostMost = 10  // every 3 s
   private var startedAt: TimeInterval = 0
   private var retries = 0
   private var pinFailed = false  // SprigCast showed a different certificate than the one pinned at pairing
@@ -43,6 +50,7 @@ final class StreamUploader {
 
   func start() {
     startedAt = ProcessInfo.processInfo.systemUptime
+    headSent = false
     guard let host = link.url.host, let port = link.url.port.flatMap({ NWEndpoint.Port(rawValue: UInt16($0)) })
     else { return end("The link to SprigCast is broken. Link this phone again.", retry: false, forget: true) }
     let tls = NWProtocolTLS.Options()
@@ -71,7 +79,14 @@ final class StreamUploader {
       case .ready:
         ShareLog.write("direct stream: connected to \(host):\(port)")
         self.sendHead()
+        self.headSent = true
+        self.onReconnect?()  // pictures made while connecting were dropped: begin with a keyframe
         self.listen()
+        self.queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+          guard let self, c === self.connection else { return }
+          self.wasLive = true
+          self.lostTries = 0
+        }
         // no 503 within 2 s of connecting: SprigCast is taking it again
         if self.waiting {
           self.queue.asyncAfter(deadline: .now() + 2) { [weak self] in
@@ -84,7 +99,7 @@ final class StreamUploader {
       case .failed(let error):
         ShareLog.write("direct stream: connection failed: \(error)")
         if self.pinFailed { return self.endChangedCertificate() }
-        self.end("SprigCast didn't answer. Is it open, on the same Wi-Fi?")
+        self.end(Self.noAnswer, lost: true)
       case .waiting(let error):
         ShareLog.write("direct stream: waiting: \(error)")
         if self.pinFailed { return self.endChangedCertificate() }
@@ -93,7 +108,20 @@ final class StreamUploader {
       }
     }
     c.start(queue: queue)
+    // a PC that's off or moved leaves the connection waiting for good, with the share looking live
+    queue.asyncAfter(deadline: .now() + 8) { [weak self] in
+      guard let self, c === self.connection, !self.headSent else { return }
+      let denied = c.currentPath?.unsatisfiedReason == .localNetworkDenied
+      ShareLog.write("direct stream: no answer in 8 s\(denied ? " (Local Network is off for this app)" : "")")
+      if denied {
+        return self.end(
+          "Local Network is off. Turn it on for SprigCast Companion in your iPhone or iPad's Settings.", retry: false)
+      }
+      self.end(Self.noAnswer, lost: true)
+    }
   }
+
+  private static let noAnswer = "SprigCast didn't answer. Is it open, on the same Wi-Fi?"
 
   func stop() {
     queue.async {
@@ -109,7 +137,7 @@ final class StreamUploader {
   func send(_ data: Data) {
     guard !data.isEmpty else { return }
     queue.async {
-      guard let c = self.connection, !self.ended else { return }
+      guard let c = self.connection, self.headSent, !self.ended else { return }
       var chunk = Data(String(data.count, radix: 16).utf8)
       chunk.append(contentsOf: [13, 10])
       chunk.append(data)
@@ -120,7 +148,7 @@ final class StreamUploader {
         self.inFlight -= chunk.count
         if let error {
           ShareLog.write("direct stream: send failed: \(error)")
-          self.end("SprigCast stopped receiving your screen.")
+          self.end("SprigCast stopped receiving your screen.", lost: true)
         }
       })
     }
@@ -150,7 +178,7 @@ final class StreamUploader {
         }
       }
       if done || error != nil {
-        return self.end("SprigCast stopped receiving your screen.")
+        return self.end("SprigCast stopped receiving your screen.", lost: true)
       }
       self.listen()
     }
@@ -158,8 +186,9 @@ final class StreamUploader {
 
   /// SprigCast sometimes turns a stream away the moment it starts (its leaf still waking up). A connection that
   /// fails within its first 5 s is tried again, up to 3 times 1 s apart, before the share gives up. Not for a
-  /// forgotten phone (401) or a gone leaf (404). Runs on [queue].
-  private func end(_ why: String, retry: Bool = true, forget: Bool = false) {
+  /// forgotten phone (401) or a gone leaf (404). A screen share that was live and [lost] its connection is tried for
+  /// about 30 s: only the user can start a new broadcast. Runs on [queue].
+  private func end(_ why: String, retry: Bool = true, forget: Bool = false, lost: Bool = false) {
     guard !ended else { return }
     connection?.cancel()
     connection = nil
@@ -171,6 +200,22 @@ final class StreamUploader {
         guard let self, !self.ended else { return }
         if let fresh = self.reload?() { self.link = fresh }
         self.onReconnect?()
+        self.start()
+      }
+      return
+    }
+    if lost, kind == "screen", wasLive, lostTries < Self.lostMost {
+      lostTries += 1
+      inFlight = 0
+      retries = 0
+      ShareLog.write("direct stream: lost SprigCast, trying again (\(lostTries) of \(Self.lostMost))")
+      if !waiting {
+        waiting = true
+        onLost?()
+      }
+      queue.asyncAfter(deadline: .now() + 3) { [weak self] in
+        guard let self, !self.ended else { return }
+        if let fresh = self.reload?() { self.link = fresh }
         self.start()
       }
       return
