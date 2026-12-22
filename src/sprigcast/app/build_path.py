@@ -1,0 +1,183 @@
+"""Build's path bar (Petal's 0.7 mockup, user OK 2026-12-22): Bloom › Sprig › Leaf over the canvas, so you always see
+the level you're on and what's next. The level you're on is silver, the ones above it are a click away, and the next
+one is faded. It takes the place of the Back beside the shape tabs."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
+
+from sprigcast.app import icons, theme
+from sprigcast.core.lang import tr, tt
+
+HIGH, SHORT_HIGH = 34, 28
+LEAST = 58  # a crumb never narrower than this: its tile and the start of its name
+
+
+@dataclass(frozen=True)
+class Crumb:
+    kind: str  # "bloom", "sprig", "leaf", "back" (the bloom to go back to, which doesn't show this sprig), "next"
+    name: str
+    id: str = ""
+    tile: tuple[str, str] | None = None
+    on: bool = False
+    tip: str = ""
+
+
+def way_to(collection, bloom, part) -> list | None:
+    """The sprigs from `bloom` down to the sprig `part`, itself last (the shortest way when it's placed twice), or
+    None when that bloom doesn't show it."""
+    part = collection.main_part(part)
+    seen, line = set(), deque([(bloom, [])])
+    sources = {s.id: s for s in collection.sources}
+    while line:
+        scene, way = line.popleft()
+        for item in scene.items:
+            source = sources.get(item.source)
+            inner = collection.part_of(source) if source is not None else None
+            if inner is None or inner.id in seen:
+                continue
+            seen.add(inner.id)
+            if inner.id == part.id:
+                return [*way, inner]
+            line.append((collection.shape_for(inner, scene.canvas), [*way, inner]))
+    return None
+
+
+def _style(on: bool, following: bool, side: int) -> str:
+    fill, ink = (theme.pick_fill(), theme.PICK_TEXT) if on else (theme.RAISED, theme.TEXT)
+    edge = theme.shade(theme.PICK_FILL, -0.3) if on else theme.EDGE
+    if following:
+        fill, ink, edge = theme.mix(theme.CHROME, theme.RAISED, 0.55), theme.MUTED, "transparent"
+    return (f"QPushButton {{ background: {fill}; color: {ink}; border: 1px solid {edge}; border-radius: 9px;"
+            f" padding: 0px {side}px; font-size: 13px; font-weight: 800; text-align: left; min-width: 0px; }}"
+            + ("" if on else f"QPushButton:hover {{ background: {theme.RAISED_HOVER}; color: {theme.TEXT}; }}")
+            + f"QPushButton:focus {{ border-color: {theme.ACCENT}; }}")
+
+
+class PathBar(QWidget):
+    went = Signal(str, str)  # a level clicked: its kind and id
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.crumbs: tuple[Crumb, ...] = ()
+        self.buttons: list[QPushButton] = []
+        self.short = False
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)  # never makes the window wider
+        self.setFixedHeight(HIGH)
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(8)
+
+    def set_short(self, short: bool) -> None:
+        if short != self.short:
+            self.short = short
+            self.setFixedHeight(SHORT_HIGH if short else HIGH)
+            self._make()
+
+    def show_path(self, crumbs: list[Crumb]) -> None:
+        """Draw this path; nothing to do while it's the one shown."""
+        if tuple(crumbs) != self.crumbs:
+            self.crumbs = tuple(crumbs)
+            self._make()
+
+    def _make(self) -> None:
+        had_focus = next((i for i, b in enumerate(self.buttons) if b.hasFocus()), None)
+        while self.row.count():
+            widget = self.row.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        self.buttons = []
+        size = 18 if self.short else 22
+        for i, crumb in enumerate(self.crumbs):
+            if i and self.crumbs[i - 1].kind != "back":
+                arrow = QLabel("›")
+                arrow.setStyleSheet(f"color: {theme.MUTED}; font-size: 15px; font-weight: 900;")
+                self.row.addWidget(arrow)
+            button = QPushButton()
+            button.setFixedHeight(self.height())
+            button.setStyleSheet(_style(crumb.on, crumb.kind == "next", 8 if self.short else 10))
+            if crumb.kind == "back":
+                button.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT))
+            elif crumb.tile is not None:
+                button.setIcon(icons.tile_icon(*crumb.tile, size))
+            button.setIconSize(QSize(size, size))
+            button.setAccessibleName(crumb.name)
+            button.setToolTip(crumb.tip or crumb.name)
+            if crumb.on:
+                button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # you're here: nowhere to go
+            else:
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.clicked.connect(lambda _=False, c=crumb: self.went.emit(c.kind, c.id))
+            self.row.addWidget(button)
+            self.buttons.append(button)
+        self.row.addStretch(1)
+        self._fit()
+        if had_focus is not None and self.buttons:
+            self.buttons[min(had_focus, len(self.buttons) - 1)].setFocus()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        """Every name in full while there's room; else the longest ones end in "…" first (whole in their tooltips)."""
+        if not self.buttons or self.width() <= 0:
+            return
+        side = 2 * (8 if self.short else 10) + 4
+        wide = []
+        for button, crumb in zip(self.buttons, self.crumbs):
+            button.ensurePolished()
+            icon = button.iconSize().width() + 6 if not button.icon().isNull() else 0
+            wide.append(QFontMetrics(button.font()).horizontalAdvance(crumb.name) + icon + side)
+        arrows = sum(w.sizeHint().width() for w in self.findChildren(QLabel) if not w.isHidden())
+        room = self.width() - arrows - self.row.spacing() * (self.row.count() - 1)
+        given, left, waiting = list(wide), room, sorted(range(len(wide)), key=lambda i: wide[i])
+        while waiting:  # the short names whole, what's left shared by the long ones
+            i = waiting.pop(0)
+            given[i] = max(LEAST, min(wide[i], left // (len(waiting) + 1)))
+            left -= given[i]
+        for button, crumb, need, width in zip(self.buttons, self.crumbs, wide, given):
+            icon = button.iconSize().width() + 6 if not button.icon().isNull() else 0
+            words = crumb.name if width >= need else QFontMetrics(button.font()).elidedText(
+                crumb.name, Qt.TextElideMode.ElideRight, width - icon - side + 2)
+            button.setText(words.replace("&", "&&"))
+            button.setFixedWidth(width)
+
+
+def crumbs_for(collection, scene, item, bloom) -> list[Crumb]:
+    """The path to what's open in Build: `scene` (a bloom or a sprig) and its picked leaf `item`; `bloom`: the one an
+    open sprig goes back to."""
+    from sprigcast.app.build_stage import KIND_TILES, PLUGIN_TILE, kind_tile
+
+    if scene is None:
+        return []
+    layers = KIND_TILES["nested"]
+    out: list[Crumb] = []
+    if scene.kind == "part":
+        way = way_to(collection, bloom, scene) if bloom is not None else None
+        back = tr("Back to {name} (Esc)", name=bloom.name) if bloom is not None else ""
+        if bloom is not None:
+            out.append(Crumb("bloom" if way else "back", bloom.name, bloom.id, ("bloom", "green"), tip=back))
+        out += [Crumb("sprig", part.name, part.id, layers) for part in way or [collection.main_part(scene)]]
+    else:
+        out.append(Crumb("bloom", scene.name, scene.id, ("bloom", "green")))
+    source = next((s for s in collection.sources if s.id == item.source), None) if item is not None else None
+    part = collection.part_of(source) if source is not None else None
+    opens = ""
+    if part is not None:  # a sprig picked in the list: its leaves are the next level
+        out.append(Crumb("sprig", source.name, part.id, layers))
+        opens = part.id
+    elif source is not None:
+        out.append(Crumb("leaf", source.name, source.id, kind_tile(source.kind) or PLUGIN_TILE))
+    last = out[-1]
+    out[-1] = Crumb(last.kind, last.name, last.id, last.tile, True)
+    if last.kind != "leaf":
+        out.append(Crumb("next", tt("Pick a Leaf"), opens, tip=tr("Open {name}", name=last.name) if opens else
+                         tr("Pick one in Leaves or on the canvas")))
+    return out

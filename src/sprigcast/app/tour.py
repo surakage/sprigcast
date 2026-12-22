@@ -571,7 +571,9 @@ def _stops() -> list[Stop]:
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
              "A picked leaf gets a bar to Fit, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
-             "Layouts, above the canvas, puts your camera and game in a common spot in one click."),
+             "Layouts, above the canvas, puts your camera and game in a common spot in one click.") + " " + tr(
+             # (0.7) the path bar
+             "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up."),
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),

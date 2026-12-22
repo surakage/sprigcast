@@ -1,0 +1,108 @@
+"""Build's path bar (0.7): Bloom › Sprig › Leaf, the level you're on lit, the ones above it a click away."""
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig  # noqa: E402
+
+
+def _collection():
+    def item(source):
+        return SceneItem(source=source, width=100, height=100)
+
+    return SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1280, height=720, fps=30)],
+        sources=[SourceConfig(id="bg", kind="color", name="Background"), SourceConfig(id="cam", kind="color", name="Camera"),
+                 SourceConfig(id="g", kind="scene", name="Gameplay Sprig", settings={"scene": "p1"}),
+                 SourceConfig(id="in", kind="scene", name="Overlay Sprig", settings={"scene": "p2"})],
+        scenes=[Scene(id="b1", name="Gameplay", canvas="horizontal", items=[item("bg"), item("g")]),
+                Scene(id="p1", name="Gameplay Sprig", canvas="horizontal", kind="part", items=[item("in"), item("cam")]),
+                Scene(id="p2", name="Overlay Sprig", canvas="horizontal", kind="part", items=[item("cam")]),
+                Scene(id="p3", name="Spare", canvas="horizontal", kind="part", items=[item("cam")])],
+        active_scenes={"horizontal": "b1"})
+
+
+def _said(crumbs):
+    return [(c.kind, c.name, c.on) for c in crumbs]
+
+
+def test_the_path_names_every_level():
+    from sprigcast.app.build_path import crumbs_for
+
+    col = _collection()
+    bloom, sprig, inner, spare = (col.scene(i) for i in ("b1", "p1", "p2", "p3"))
+    pick = ("next", "Pick a Leaf", False)
+    assert crumbs_for(col, None, None, None) == []
+    assert _said(crumbs_for(col, bloom, None, None)) == [("bloom", "Gameplay", True), pick]
+    assert _said(crumbs_for(col, bloom, bloom.items[0], None)) == [("bloom", "Gameplay", False), ("leaf", "Background", True)]
+    # a sprig picked in the bloom: the next level opens it
+    path = crumbs_for(col, bloom, bloom.items[1], None)
+    assert _said(path) == [("bloom", "Gameplay", False), ("sprig", "Gameplay Sprig", True), pick] and path[-1].id == "p1"
+    # a sprig in a sprig: every one on the way down
+    assert _said(crumbs_for(col, inner, inner.items[0], bloom)) == [
+        ("bloom", "Gameplay", False), ("sprig", "Gameplay Sprig", False), ("sprig", "Overlay Sprig", False),
+        ("leaf", "Camera", True)]
+    # one the bloom doesn't show isn't drawn as if it were in it: the bloom is only the way back
+    assert _said(crumbs_for(col, sprig, None, bloom))[0] == ("bloom", "Gameplay", False)
+    assert _said(crumbs_for(col, spare, None, bloom)) == [("back", "Gameplay", False), ("sprig", "Spare", True), pick]
+
+
+def test_long_names_end_in_dots_and_never_run_out_of_the_bar():
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.build_path import Crumb, PathBar
+
+    app = QApplication.instance() or QApplication([])
+    bar = PathBar()
+    bar.resize(320, 34)
+    bar.show()
+    long = "Just Chatting Camera & Overlay Sprig For Fridays"
+    bar.show_path([Crumb("bloom", "Gameplay", "b"), Crumb("sprig", long, "p"), Crumb("leaf", "Camera", "c", on=True)])
+    app.processEvents()
+    assert bar.buttons[0].text() == "Gameplay" and bar.buttons[2].text() == "Camera"
+    assert bar.buttons[1].text().endswith("…") and bar.buttons[1].toolTip() == long
+    assert bar.buttons[2].geometry().right() <= bar.width()
+    bar.resize(900, 34)
+    app.processEvents()
+    assert bar.buttons[1].text() == long.replace("&", "&&")
+    bar.deleteLater()
+
+
+def test_the_path_follows_the_pick_and_goes_back_up(tmp_path, monkeypatch):
+    import keyring
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        w._set_mode("build")
+        w.show()
+        bar = w.build_stage.path_bar
+
+        def on():
+            return next(c.name for c in bar.crumbs if c.on)
+
+        w._pick_bloom("b1")
+        w.source_list.setCurrentRow(-1)
+        assert on() == "Gameplay"
+        w.source_list.setCurrentRow(0)  # the top one: the sprig
+        assert on() == "Gameplay Sprig" and w._scene().id == "b1"
+        bar.buttons[-1].click()  # Pick a Leaf: opens it
+        assert w._scene().id == "p1" and on() == "Gameplay Sprig"
+        w.source_list.setCurrentRow(1)  # the sprig inside it
+        bar.buttons[-1].click()
+        w.source_list.setCurrentRow(0)
+        assert w._scene().id == "p2" and on() == "Camera"
+        assert [c.name for c in bar.crumbs] == ["Gameplay", "Gameplay Sprig", "Overlay Sprig", "Camera"]
+        bar.buttons[2].click()  # its own level: nothing picked
+        assert w._scene().id == "p2" and on() == "Overlay Sprig"
+        bar.buttons[1].click()
+        assert w._scene().id == "p1"
+        bar.buttons[0].click()
+        assert w._scene().id == "b1"
+    finally:
+        w.close()

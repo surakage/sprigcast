@@ -5540,5 +5540,9 @@
  "Time's Up": "Se acabó el tiempo",
  "Viewers would see a preview while you're live or recording": "Los espectadores verían la vista previa mientras estás en directo o grabando",
  "While Live": "En directo",
- "You're Talking": "Estás hablando"
+ "You're Talking": "Estás hablando",
+ "Pick a Leaf": "Elige una Leaf",
+ "Pick one in Leaves or on the canvas": "Elige una en Leaves o en el lienzo",
+ "Open {name}": "Abrir {name}",
+ "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up.": "La ruta de encima, Bloom › Sprig › Leaf, muestra el nivel en el que estás. Haz clic en uno para volver a subir."
 }

@@ -203,6 +203,10 @@ class BuildStage(QWidget):
         self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
+        from sprigcast.app.build_path import PathBar
+
+        self.path_bar = PathBar()  # Bloom › Sprig › Leaf: the level you're on (0.7)
+        middle.addWidget(self.path_bar)
         # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
         # window fills it.
         # The row never makes the window wider: it takes the canvas's width and its parts fit themselves to it
@@ -315,6 +319,7 @@ class BuildStage(QWidget):
         self.middle.setSpacing(SHORT_GAP if short else 16)
         self.card_row.setSpacing(SHORT_GAP if short else 16)
         self.tools_bar.set_short(short)
+        self.path_bar.set_short(short)
         inner = 8 if short else 13  # with the card's 1 px edge
         self.card_slot.setContentsMargins(inner, inner, inner, inner)
         self._gaps()
