@@ -68,7 +68,8 @@ struct LiveCardWidget: Widget {
 private struct Clock: View {
   let since: Date
   var body: some View {
-    Text(since, style: .timer).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+    // (style: .timer turns into "1 hour, 2 min" on a dimmed always-on screen, and gets cut)
+    Text(timerInterval: since...since.addingTimeInterval(360_000), countsDown: false).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).multilineTextAlignment(.center)
   }
 }
 
