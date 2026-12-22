@@ -72,10 +72,10 @@ CLIP_LEVEL = 0.95
 BAD = "#f2665e"
 INFO = "#7fb8ff"
 
-# Settings → Appearance: text size and a color preset. Both are read once, when SprigCast starts: every style in
+# Settings → Look: text size and a color preset. Both are read once, when SprigCast starts: every style in
 # the app is built from the names above as it loads, so a change shows after a restart (Settings says so).
 TEXT_SIZE_KEY = "appearance/text_size"
-# (user 2026-12-03) Settings → Appearance → Spacing: the room between and around things, for every layout.
+# (user 2026-12-03) Settings → Look → Spacing: the room between and around things, for every layout.
 SPACINGS = {"snug": ("Snug", 0.8), "normal": ("Normal", 1.0), "roomy": ("Roomy", 1.2)}
 SPACING_KEY = "appearance/spacing"
 COLORS_KEY = "appearance/colors"
@@ -198,7 +198,7 @@ THEMES = {
     "system": "System (Windows default)" if sys.platform == "win32" else "System",
 }
 # The light themes: each its own theme with its own name, drawn pale with dark text. A theme is in one mode only.
-# Which list a theme is in (Settings → Appearance → Light / Dark); the ones not named are dark. Windows' own look is
+# Which list a theme is in (Settings → Look → Light / Dark); the ones not named are dark. Windows' own look is
 # pale grey, so "system" is listed with the light ones.
 THEME_MODES = {"morning": "light", "clearpond": "light", "spring": "light", "meadow": "light", "pale": "light",
                "system": "light"}
@@ -375,7 +375,7 @@ _NIGHT_CANOPY: dict[str, str] = {name: value for name, value in list(globals().i
 
 
 def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str, str]:
-    """Every theme color by name, for a theme and a color preset (what Settings → Appearance previews, and
+    """Every theme color by name, for a theme and a color preset (what Settings → Look previews, and
     what this run is drawn with)."""
     look = THEME_LOOKS.get(theme_name) or THEME_LOOKS["slothbloom"]
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
@@ -1274,7 +1274,7 @@ def _same_font_everywhere(app: QApplication) -> None:
 
 
 def _set_text_size(app: QApplication) -> None:
-    """Settings → Appearance → Text size: the app's font, a little smaller or larger. Once, at start."""
+    """Settings → Look → Text size: the app's font, a little smaller or larger. Once, at start."""
     global text_size_in_use
     text_size_in_use = chosen_text_size()
     scale = TEXT_SIZES[text_size_in_use][1]
@@ -1289,7 +1289,7 @@ def _set_text_size(app: QApplication) -> None:
 
 
 def _set_spacing() -> None:
-    """Settings → Appearance → Spacing: every layout's gaps and margins a little tighter or roomier. Once, at
+    """Settings → Look → Spacing: every layout's gaps and margins a little tighter or roomier. Once, at
     start. It scales the numbers as SprigCast's own code hands them to a layout (a hook on the Python call, like
     fit_widgets), so Qt never calls into Python while it lays out or draws."""
     global spacing_in_use

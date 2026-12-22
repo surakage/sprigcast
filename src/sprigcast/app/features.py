@@ -1,4 +1,4 @@
-"""Settings → General → Features: switch off what you never use (Clips, Virtual camera).
+"""Settings → General → Startup: switch off what you never use (Clips, Virtual camera).
 
 A feature that's off leaves Live's bar and the command list, and loads nothing: clips keep no seconds in
 memory and the virtual camera isn't added. Its own settings stay, so switching it back on is as it was.
@@ -10,8 +10,8 @@ from PySide6.QtCore import QSettings
 
 OFF_KEY = "features/off"
 FEATURES = {"camera": "Virtual camera", "clips": "Clips"}
-OFF_NOTE = {"camera": "The virtual camera is off (Settings → General → Features).",
-            "clips": "Clips are off (Settings → General → Features)."}
+OFF_NOTE = {"camera": "The virtual camera is off (Settings → General → Startup).",
+            "clips": "Clips are off (Settings → General → Startup)."}
 
 
 def off(settings: QSettings | None = None) -> set[str]:

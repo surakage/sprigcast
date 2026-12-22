@@ -1019,7 +1019,8 @@ class MainWindow(QMainWindow):
         if self.browser_host is not None:
             self.browser_host.state_of = self._page_state
         self.engine = Engine(collection.snapshot().with_overlay())  # (as every later send: _with_draft)
-        from sprigcast.app.settings_window import apply_naming, sleep_policy
+        from sprigcast.app.output_page import apply_naming
+        from sprigcast.app.settings_window import sleep_policy
 
         self.engine.sleep_policy = sleep_policy()
         from sprigcast.core import motion
@@ -1045,7 +1046,7 @@ class MainWindow(QMainWindow):
         self._sync_push_key()
         from sprigcast.app.tray import Tray
 
-        self.tray = Tray(self)  # Settings → General → System tray; the icon only while that is on
+        self.tray = Tray(self)  # Settings → General → Startup; the icon only while that is on
         self.tray.sync()
         self.camera = None  # SprigCast Camera (Settings → Video → Virtual camera), see _sync_camera
         self._camera_timer = QTimer(self, interval=1000)
@@ -1998,7 +1999,7 @@ class MainWindow(QMainWindow):
                           zones, fit, self)
 
     def _preview_live_menu(self, menu: QMenu):
-        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings → General → This
+        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings → Video → This
         PC → Preview (a tester on a slow PC asked to turn the preview off, 2026-11-27). Both canvases; Preview while
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
@@ -3486,7 +3487,7 @@ class MainWindow(QMainWindow):
         self._reach_poll = QTimer(self)
         self._reach_poll.setInterval(100)
         self._reach_poll.timeout.connect(self._reach_done)
-        self._apply_features()  # Settings → General → Features: hide what's switched off
+        self._apply_features()  # Settings → General → Startup: hide what's switched off
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
         self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
         self.live_stage = LiveStage(self.live_side)
@@ -5109,7 +5110,8 @@ class MainWindow(QMainWindow):
                     dpr *= min(1.0, HYBRID_PREVIEW[0] / max(1.0, r.width() * dpr),
                                HYBRID_PREVIEW[1] / max(1.0, r.height() * dpr))
                 dpr *= sharp_screen_cap(r.width(), r.height(), dpr)
-                sizes[key] = (min(int(r.width() * dpr), int(aw)), min(int(r.height() * dpr), int(ah)))
+                # (round: a rect on whole pixels times the screen's scale lands a hair under the whole number)
+                sizes[key] = (min(round(r.width() * dpr), int(aw)), min(round(r.height() * dpr), int(ah)))
         for projector in [p for p in self.projectors if p.view is None]:  # a screen's worth of pixels
             pw, ph = projector.pixel_size()
             old = sizes.get(projector.canvas_id, (0, 0))
@@ -5205,7 +5207,7 @@ class MainWindow(QMainWindow):
             elif isinstance(event, AudioLevels):
                 heard = self.__dict__.setdefault("_heard_at", {})
                 now = time.monotonic()
-                self._last_levels = (now, event.levels)  # Settings → Audio → Devices shows them
+                self._last_levels = (now, event.levels)  # Settings → Sound → Devices shows them
                 from sprigcast.app import ready
 
                 ready.note_levels(heard, event.levels, now)  # above the hiss: something was heard
@@ -5269,6 +5271,7 @@ class MainWindow(QMainWindow):
                     preview.sprig_insides = self._sprig_insides(
                         edited.canvas if edited is not None else preview.canvas_id, samples)
                     preview.shown_area = self._snap_area(edited)
+                self._follow_inks(shown_sizes, samples)
                 self._refresh_source_labels()
                 selected = self._item()
                 shown = getattr(self, "_problem_for", None)  # (source, status) the Properties card last showed
@@ -5333,6 +5336,73 @@ class MainWindow(QMainWindow):
         hear_plugins(self.collection)
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
         self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
+
+    def _follow_inks(self, sizes: dict[str, tuple], samples: dict[str, tuple]) -> None:
+        """What the picked leaf's border goes round (app/leaf_border.py): the solid part of each text and plugin card in
+        the open bloom or sprig. Read once per size and settings, one picture a report, and only in Build."""
+        from sprigcast.app import leaf_border
+        from sprigcast.app.settings_dialog import _store_plugin
+        from sprigcast.core.source import source_class
+
+        scene = self._scene() if self.mode == "build" else None
+        known = self.__dict__.setdefault("_inks", {})  # source id -> (what it was read for, its ink)
+        if scene is None:
+            known.clear()
+            return
+        configs = {c.id: c for c in self.collection.sources}
+        out: dict[str, tuple] = {}
+        asked = False
+        for item in scene.items:
+            config, placed = configs.get(item.source), None
+            part = self.collection.part_of(config) if config is not None else None
+            if part is not None:  # a plugin's own sprig: its one card, where it sits in the sprig
+                shown = [i for i in self.collection.shape_for(part, scene.canvas).items if i.visible]
+                placed = shown[0] if len(shown) == 1 else None
+                config = configs.get(placed.source) if placed is not None else None
+            size = sizes.get(config.id) if config is not None else None
+            if not size or min(size) <= 0 or not item.visible:
+                continue
+            if config.kind != "text" and not _store_plugin(source_class(config.kind)):
+                continue
+            sample = samples.get(config.id, (None, ""))[0]
+            key = (tuple(size), id(config.settings), id(sample) if sample is not None else 0)
+            have = known.get(config.id)
+            if have is None or have[0] != key:
+                if sample is not None and hasattr(sample, "isNull"):
+                    ink = leaf_border.ink_of_image(sample)
+                    known[config.id] = (key, leaf_border.scaled(ink, (sample.width(), sample.height()), size))
+                elif not asked:
+                    asked = True
+                    self._read_ink(config.id, key, size)
+            ink = known.get(config.id, (None, None))
+            if ink[1] is None or ink[0][0] != tuple(size):
+                continue
+            if placed is None:
+                out[item.source] = ink[1]
+            elif not placed.rotation and not placed.bounded:
+                left, top, right, bottom = ink[1]
+                cl, ct, cr, cb = placed.crop
+                out[item.source] = (placed.x + (max(left, cl) - cl) * placed.scale,
+                                    placed.y + (max(top, ct) - ct) * placed.sy,
+                                    placed.x + (min(right, size[0] - cr) - cl) * placed.scale,
+                                    placed.y + (min(bottom, size[1] - cb) - ct) * placed.sy)
+        for preview in (*self.previews.values(), self.part_preview):
+            if preview.scene is scene and preview.inks != out:
+                preview.inks = dict(out)
+                preview.update()
+
+    def _read_ink(self, source_id: str, key: tuple, size: tuple) -> None:
+        """One leaf's own picture from the engine, for _follow_inks. Its answer comes on another thread."""
+        from sprigcast.app import leaf_border
+
+        known = self._inks
+
+        def got(pixels) -> None:
+            ink = leaf_border.ink_of(pixels) if pixels is not None else None
+            known[source_id] = (key, leaf_border.scaled(ink, (pixels.shape[1], pixels.shape[0]), size)
+                                if ink is not None else None)
+
+        self.engine.grab_source(source_id, got)
 
     def _idle_samples(self) -> dict[str, tuple]:
         """Plugins showing nothing right now: (sample picture or None, name) each, for Build's canvas. A sample is
@@ -7322,7 +7392,7 @@ class MainWindow(QMainWindow):
         self._refresh_audio_soon()
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
-        # Owned by a window, never a widget inside one (Settings → Audio's page): owned by the page it was missing
+        # Owned by a window, never a widget inside one (Settings → Sound's page): owned by the page it was missing
         # for Windows' UI Automation (PC 2026-11-20).
         dialog = DuckingDialog(self.collection, parent.window() if parent is not None else self)
         if modal(dialog):
@@ -11372,7 +11442,7 @@ class MainWindow(QMainWindow):
                 rec.clips_folder)
 
     def _set_encoder_tracks(self) -> None:
-        """New encoders carry the sound tracks recordings keep (Settings → Audio), named as set there."""
+        """New encoders carry the sound tracks recordings keep (Settings → Sound), named as set there."""
         from sprigcast.core.scene import AUDIO_TRACKS
 
         self.encoders.recording_tracks = self.collection.recording.track_ids()
@@ -12225,7 +12295,7 @@ class MainWindow(QMainWindow):
         self._say(tr("Connecting…"))
         self._wake_up()
         try:
-            from sprigcast.app.settings_window import stream_delay
+            from sprigcast.app.output_page import stream_delay
 
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
@@ -12326,7 +12396,7 @@ class MainWindow(QMainWindow):
         target, problem = self._stream_target(output, ask=False)
         if target is None:
             return problem or "Couldn't start it."
-        from sprigcast.app.settings_window import stream_delay
+        from sprigcast.app.output_page import stream_delay
 
         try:
             self.streaming.add(target, resolve_codec(self.collection.stream_encoder, streaming=True),
@@ -12719,7 +12789,7 @@ class MainWindow(QMainWindow):
     # Hotkeys -----------------------------------------------------------------
 
     def _sync_push_key(self) -> None:
-        """Push to talk listens for its key only while it's on (Settings → Audio → Devices)."""
+        """Push to talk listens for its key only while it's on (Settings → Sound → Devices)."""
         push = getattr(self, "push_key", None)
         if push is not None:
             audio = self.collection.audio
@@ -12736,7 +12806,7 @@ class MainWindow(QMainWindow):
         log.info("settings: gear clicked (window %s)", "active" if self.isActiveWindow() else "not active")
         self._open_settings()
 
-    def _open_settings(self, tab: str = "General", output_id: str | None = None) -> bool | None:
+    def _open_settings(self, tab: str = "My Setup", output_id: str | None = None) -> bool | None:
         """Open Settings and wait for it. True when something was saved (Apply or Save), False when it was
         closed without; None when no Settings window of this call was shown and closed."""
         from sprigcast.core import workers
@@ -12751,10 +12821,7 @@ class MainWindow(QMainWindow):
             open_now.raise_()
             open_now.activateWindow()
             return
-        if tab == "Hotkeys":  # windows of their own now; older links still land there
-            self.open_hotkeys()
-            return
-        if tab == "Plugins":
+        if tab == "Plugins":  # a window of its own; older links still land there
             self.open_plugin_store()
             return
 
@@ -12788,9 +12855,9 @@ class MainWindow(QMainWindow):
             fill_after_show=True,  # the window is up at once; its page fills in just after
         )
         if output_id == "new":
-            window.soon(lambda: window.stream_page.add_output())
+            window.soon(window.add_place)
         elif output_id:
-            window.soon(lambda: window.stream_page.select_output(output_id))
+            window.soon(lambda: window.open_place(output_id))
         window.applied.connect(self._after_settings)
         saved = []
         window.applied.connect(lambda: saved.append(True))
@@ -12802,6 +12869,20 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self, self.gardens.choose_import)
 
         window.on_import = import_from
+        window.on_export_settings = lambda settings: self.export_settings(over=settings)
+
+        def import_choices(settings) -> None:
+            settings.reject()  # first: Settings must not save over what's coming in
+            QTimer.singleShot(0, self, self.import_settings)
+
+        window.on_import_settings = import_choices
+
+        def tikfinity_over(settings) -> None:
+            from sprigcast.app.tikfinity_card import TikFinityWindow
+
+            modal(TikFinityWindow(settings))  # one of its own over Settings: the Tools one would be behind it
+
+        window.on_tikfinity = tikfinity_over
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
         window.go_back_requested.connect(lambda: QTimer.singleShot(0, self, self.go_back_a_version))
@@ -12846,8 +12927,9 @@ class MainWindow(QMainWindow):
         except Exception:  # only a warm-up: Settings still opens as before
             log.warning("settings warm-up failed", exc_info=True)
 
-    def export_settings(self, path: str | None = None) -> bool:
-        """File → Export settings: your choices in one file (never keys, sign-ins or passwords)."""
+    def export_settings(self, path: str | None = None, over: QWidget | None = None) -> bool:
+        """Export settings: your choices in one file (never keys, sign-ins or passwords). over: the open Settings,
+        so the file picker comes up in front of it."""
         from PySide6.QtWidgets import QFileDialog
 
         from sprigcast.app import settings_file
@@ -12855,13 +12937,13 @@ class MainWindow(QMainWindow):
         if path is None:
             start = str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
                         / "SprigCast settings.json")
-            path, _ = QFileDialog.getSaveFileName(self, tr("Export settings"), start, tr("SprigCast settings (*.json)"))
+            path, _ = QFileDialog.getSaveFileName(over or self, tr("Export settings"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             settings_file.export_settings(self.collection, Path(path))
         except OSError as exc:
-            msgbox.warning(self, tr("Export settings"), tr("Couldn't save it: {exc}", exc=exc))
+            msgbox.warning(over or self, tr("Export settings"), tr("Couldn't save it: {exc}", exc=exc))
             return False
         self._saved_note(tr("Settings exported"), Path(path).parent, detail="No stream keys or passwords are in it")
         return True
@@ -12892,14 +12974,8 @@ class MainWindow(QMainWindow):
         return True
 
     def open_hotkeys(self) -> None:
-        """Tools → Hotkeys."""
-        from PySide6.QtWidgets import QDialog
-
-        from sprigcast.app.hotkeys_dialog import HotkeysWindow
-
-        if modal(HotkeysWindow(self.collection, parent=self, fill_after_show=True)) == QDialog.DialogCode.Accepted:
-            self._apply_hotkeys()
-            self._changed()
+        """Settings → Hotkeys."""
+        self._open_settings("Hotkeys")
 
     def open_plugin_store(self) -> None:
         """Tools → Plugin store."""
@@ -13280,7 +13356,7 @@ class MainWindow(QMainWindow):
         settings_keeper.keep_aside_soon(config_dir())  # the copy that brings settings back if they go missing
 
     def _apply_features(self) -> None:
-        """Settings → General → Features: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
+        """Settings → General → Startup: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
         from sprigcast.app import features
 
         clips, camera = features.on("clips"), features.on("camera")
@@ -13483,7 +13559,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(750, self, lambda: wayland_screen.set_parent(handle))
 
     def reopen_projectors(self) -> list:
-        """Open the pop-outs that were open last time (Settings → General → Projectors → Reopen them next
+        """Open the pop-outs that were open last time (Settings → General → Editing → Reopen them next
         time). One whose bloom, source, canvas or screen is gone is left out: nothing opens somewhere else."""
         from sprigcast.app import projector as pop_outs
 
