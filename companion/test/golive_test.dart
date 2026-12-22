@@ -59,7 +59,7 @@ void main() {
   final shots = Platform.environment['SHOTS'];
   setUpAll(loadFonts);
   setUp(() {
-    FlutterSecureStorage.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'firstRunSeenPhone': 'yes'});
     GoSetup.testAndroid = true;
     netCheckForTest = NetCheck(measure: () async => null, kind: () async => '');
   });
@@ -800,7 +800,11 @@ void main() {
       }
       return null;
     });
-    FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+    FlutterSecureStorage.setMockInitialValues({
+      'golive.key.kick': 'sk_9',
+      'golive.on.kick': 'on',
+      'firstRunSeenPhone': 'yes',
+    });
     final s = GoSetup();
     await s.load();
     final live = PhoneLive();
@@ -811,7 +815,11 @@ void main() {
 
   testWidgets('every Go Live page that was pushed has a Back at the top (iPad has no system Back)', (tester) async {
     await tester.runAsync(() async {
-      FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+      FlutterSecureStorage.setMockInitialValues({
+        'golive.key.kick': 'sk_9',
+        'golive.on.kick': 'on',
+        'firstRunSeenPhone': 'yes',
+      });
       final s = GoSetup();
       await s.load();
       return s;
@@ -845,7 +853,11 @@ void main() {
 
   testWidgets('Go Live asks for the camera, then starts with the picked places', (tester) async {
     await tester.runAsync(() async {
-      FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
+      FlutterSecureStorage.setMockInitialValues({
+        'golive.key.kick': 'sk_9',
+        'golive.on.kick': 'on',
+        'firstRunSeenPhone': 'yes',
+      });
       final s = goSetup;
       s.keys.clear();
       s.on.clear();

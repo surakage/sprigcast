@@ -122,7 +122,7 @@ class _HelpPageState extends State<HelpPage> {
             label: t('Learn'),
             child: ListCard(
               children: [
-                if (widget.model != null)
+                if (tourHosts > 0)
                   KitRow(
                     key: const Key('replayTour'),
                     leading: KitTile(Icons.explore_rounded, Canopy.add, size: tile),

@@ -218,7 +218,6 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final gap = SizedBox(height: tight ? 6 : 10);
           final fits = box.maxHeight >= least;
           final view = _Preview(
-            key: tourKeys['preview'],
             picture: connected ? picture : null,
             shape: _shape,
             other: m.shapes.length > 1,
@@ -300,6 +299,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     final bad = m.live && states.any((p) => p['state'] != 'live');
     final words = n == 1 ? t('1 Place') : t('{0} Places', [n]);
     return Semantics(
+      key: tourKeys['places'],
       button: true,
       label: words,
       child: SmallButton(
@@ -727,7 +727,6 @@ Future<void> recordTap(BuildContext context, CompanionModel m, void Function(Str
 /// What viewers see now.
 class _Preview extends StatelessWidget {
   const _Preview({
-    super.key,
     required this.picture,
     required this.shape,
     required this.other,
@@ -1433,6 +1432,9 @@ class _PhoneHomeState extends State<PhoneHome> {
     _ => (Icons.videocam_rounded, t('Camera')),
   };
 
+  /// Pip's light, on the one copy of this page he points at.
+  Key? _tour(String part) => widget.guided ? tourKeys[part] : null;
+
   Widget _dot(Color color) => Icon(Icons.circle, size: 13, color: color);
 
   @override
@@ -1451,7 +1453,7 @@ class _PhoneHomeState extends State<PhoneHome> {
       final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
       return EvenPage(
         bottom: KeyedSubtree(
-          key: widget.guided ? tourKeys['go'] : null,
+          key: _tour('go'),
           child: BigButton(
             key: const Key('homeGo'),
             icon: Icons.sensors_rounded,
@@ -1465,19 +1467,21 @@ class _PhoneHomeState extends State<PhoneHome> {
             small: t('Ready To Go'),
             big: bigScreen() ? t('This Tablet') : t('This Phone'),
             children: [
-              SmallButton(
-                key: const Key('goFrom'),
-                label: t('Change'),
-                icon: Icons.expand_more_rounded,
-                iconAfter: true,
-                onTap: () => showStreamFrom(context, widget.model),
+              KeyedSubtree(
+                key: _tour('change'),
+                child: SmallButton(
+                  key: const Key('goFrom'),
+                  label: t('Change'),
+                  icon: Icons.expand_more_rounded,
+                  iconAfter: true,
+                  onTap: () => showStreamFrom(context, widget.model),
+                ),
               ),
             ],
           ),
           // (a small phone goes straight to the pick, which says the same)
           if (!tight)
             Container(
-              key: widget.guided ? tourKeys['preview'] : null,
               height: roomy ? 156 : 116,
               decoration: BoxDecoration(
                 color: Canopy.section,
@@ -1510,6 +1514,7 @@ class _PhoneHomeState extends State<PhoneHome> {
               ),
             ),
           Group(
+            key: _tour('source'),
             label: t('Show Viewers'),
             child: Picks<String>(
               key: const Key('homeSource'),
@@ -1524,6 +1529,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             ),
           ),
           Group(
+            key: _tour('places'),
             label: t('Go Live On'),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1536,6 +1542,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             ),
           ),
           Group(
+            key: _tour('check'),
             label: t('Before You Go'),
             child: ListCard(
               children: [

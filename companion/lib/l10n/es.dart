@@ -25,6 +25,7 @@ const es = <String, String>{
   '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Go back to SprigCast Companion.</p></body>': '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Vuelve a SprigCast Companion.</p></body>',
   '@handle (Sign In fills it in)': '@usuario (Iniciar sesión lo rellena)',
   'A New Look': 'Un aspecto nuevo',
+  'A Quick Check': 'Una revisión rápida',
   'A chat line': 'Un mensaje del chat',
   'A simpler app: one thing per screen, big buttons, and your settings all in Me.':
       'Una app más sencilla: una cosa por pantalla, botones grandes y tus ajustes en Yo.',
@@ -80,6 +81,7 @@ const es = <String, String>{
   'Auto Mod': 'Auto Mod',
   'Autos & Vehicles': 'Motor',
   'Average Speed': 'Velocidad media',
+  'Away From Home?': '¿Fuera de casa?',
   'BRB,': 'VUELVO,',
   'BRB, untangling cables.': 'Vuelvo enseguida, desenredando cables.',
   'BRB:': 'VUELVO:',
@@ -265,6 +267,7 @@ const es = <String, String>{
   'Events Only': 'Solo eventos',
   'Every Chat In One Place': 'Todos los chats juntos',
   'Every {0} min': 'Cada {0} min',
+  'Everything Else Is Here': 'Todo lo demás está aquí',
   'Everything that shows on it goes on stream, so check before you open:':
       'Todo lo que aparezca se verá en el directo, así que revisa antes de abrir:',
   'Exact size, frame rate': 'Tamaño exacto, fps',
@@ -295,8 +298,6 @@ const es = <String, String>{
   'Forget every unfollow?': '¿Olvidar todos los unfollows?',
   'Frames Dropped': 'Fotogramas perdidos',
   'From Start': 'Desde el inicio',
-  'From This Phone Only': 'Solo desde este teléfono',
-  'From This Tablet Only': 'Solo desde esta tableta',
   'Front Camera': 'Cámara frontal',
   'Front and back camera together': 'Cámara frontal y trasera a la vez',
   'Front camera': 'Cámara frontal',
@@ -312,6 +313,8 @@ const es = <String, String>{
   'Go Live': 'Iniciar directo',
   'Go Live / End Stream': 'Iniciar / terminar directo',
   'Go Live Anyway': 'Iniciar directo igualmente',
+  'Go Live From This Phone': 'Transmitir desde este teléfono',
+  'Go Live From This Tablet': 'Transmitir desde esta tableta',
   'Go Live Here': 'Emitir aquí',
   'Go Live On': 'Emitir en',
   'Go Live On Phone': 'Directo desde el teléfono',
@@ -325,6 +328,7 @@ const es = <String, String>{
   'Good|signal': 'Buena',
   'Google Play Couldn\'t Update It. Try Again From Google Play.':
       'Google Play no pudo actualizarla. Inténtalo desde Google Play.',
+  'Got A PC Too?': '¿También tienes un PC?',
   'Got It': 'Entendido',
   'Got from your account': 'Obtenida de tu cuenta',
   'Green': 'Verde',
@@ -360,7 +364,6 @@ const es = <String, String>{
   'Horizontal': 'Horizontal',
   'Hot': 'Caliente',
   'Hottest': 'Máxima',
-  'How Do You Stream?': '¿Cómo haces directos?',
   'Howto & Style': 'Consejos y estilo',
   'I\'m Not Home': 'No Estoy En Casa',
   'IDENTITY HIDDEN': 'IDENTIDAD OCULTA',
@@ -381,7 +384,7 @@ const es = <String, String>{
   'It streams by itself with its camera or screen. No PC needed.':
       'Emite por sí solo con su cámara o pantalla. Sin PC.',
   'Its buttons go with it.': 'Sus botones se van con ella.',
-  'Its camera or screen. No PC needed': 'Su cámara o pantalla. Sin PC',
+  'Its camera or its screen': 'Su cámara o su pantalla',
   'Join': 'Unirse',
   'Join A Friend': 'Unirse a un amigo',
   'Join A Friend\'s Stream': 'Únete al directo de un amigo',
@@ -420,8 +423,9 @@ const es = <String, String>{
   'Left {0}': 'Se fue {0}',
   'Left {0}, followed again {1}': 'Se fue {0}, volvió a seguir {1}',
   'Let Viewers Rewind': 'Dejar que los espectadores rebobinen',
-  'Let me show you around. Eight quick stops, about a minute.':
-      'Te enseño la app. Ocho paradas rápidas, un minuto más o menos.',
+  'Let me show you around. {0} quick stops, about a minute.':
+      'Déjame enseñarte la app. {0} paradas rápidas, más o menos un minuto.',
+  'Let\'s Get Started': 'Empecemos',
   'Level right now': 'Nivel ahora mismo',
   'Light': 'Luz',
   'Lighter': 'Más ligera',
@@ -477,6 +481,7 @@ const es = <String, String>{
   'Made for Kids': 'Para niños',
   'Made with care by SlothBloom': 'Hecho con cariño por SlothBloom',
   'Main': 'Principal',
+  'Make It Yours': 'Hazlo tuyo',
   'Mark': 'Marcar',
   'Marked on {0}.': 'Marcado en {0}.',
   'Marked.': 'Marcado.',
@@ -521,6 +526,8 @@ const es = <String, String>{
   'My Own Server': 'Mi propio servidor',
   'My PC': 'Mi PC',
   'My PC Has': 'Mi PC tiene',
+  'My PC has Camera From Anywhere, so your camera reaches your stream from outside too.':
+      'Mi PC tiene Cámara Desde Donde Sea: tu cámara llega a tu stream también desde fuera.',
   'My Pictures': 'Mis fotos',
   'My Reports': 'Mis informes',
   'My Server': 'Mi servidor',
@@ -543,7 +550,6 @@ const es = <String, String>{
   'No Places Yet': 'Aún no hay sitios',
   'No Twitch, YouTube or Kick Keys on Your PC': 'No hay claves de Twitch, YouTube ni Kick en tu PC',
   'No YouTube stream is scheduled yet. Save makes one.': 'Aún no hay directo de YouTube programado. Guardar crea uno.',
-  'No account needed.': 'No hace falta cuenta.',
   'No camera found.': 'No se encontró ninguna cámara.',
   'No camera here. Paste the key instead.': 'No hay cámara aquí. Pega la clave.',
   'No camera here. Type the code instead.': 'No hay cámara. Escribe el código.',
@@ -691,6 +697,9 @@ const es = <String, String>{
   'Pick A Place First': 'Elige antes un sitio',
   'Pick A Single App (your game) when you share, so only you see the bubble.':
       'Elige Una sola app (tu juego) al compartir, para que solo tú veas la burbuja.',
+  'Pick What Viewers See': 'Elige lo que se ve',
+  'Pick Your Places': 'Elige tus sitios',
+  'Pick one. You can change it any time.': 'Elige una opción. Puedes cambiarla cuando quieras.',
   'Pick up to three, plus one place of your own.': 'Elige hasta tres, más un sitio propio.',
   'Pick your places first. Mute and Clip also wait on your lock screen.':
       'Elige antes tus sitios. Silenciar y Clip también están en la pantalla bloqueada.',
@@ -703,6 +712,7 @@ const es = <String, String>{
   'Pip shows you around. Replay it any time in Help And Logs.':
       'Pip te enseña la app. Repítelo cuando quieras en Ayuda y registros.',
   'Places': 'Sitios',
+  'Places And Title': 'Sitios y título',
   'Play / Pause': 'Play / Pausa',
   'Play a File': 'Reproducir archivo',
   'Playing': 'Reproduciendo',
@@ -797,6 +807,7 @@ const es = <String, String>{
   'Scan A Code Instead': 'Escanear un código',
   'Scan Its QR Code': 'Escanea su código QR',
   'Scan QR': 'Escanear QR',
+  'Scan The Code': 'Escanear el código',
   'Scan The Code Instead': 'Escanear el código',
   'Scan The Key': 'Escanear la clave',
   'Scan The Leaf': 'Escanear la leaf',
@@ -844,7 +855,6 @@ const es = <String, String>{
   'Server Link': 'Enlace del servidor',
   'Server link and stream key': 'Enlace del servidor y clave',
   'Set it up on your PC': 'Configúralo en tu PC',
-  'Settings Live In Me': 'Los ajustes están en Yo',
   'Share': 'Compartir',
   'Share Settings': 'Ajustes de compartir',
   'Share Your Camera': 'Comparte tu cámara',
@@ -1005,6 +1015,8 @@ const es = <String, String>{
   'Takes a few seconds and sends 3 MB': 'Tarda unos segundos y envía 3 MB',
   'Talk with chat almost live. Most likely to stall on slow mobile data.':
       'Habla con el chat casi en tiempo real. Es lo que más se corta con datos móviles lentos.',
+  'Tap Change to link SprigCast. This phone becomes its remote.':
+      'Toca Cambiar para conectar SprigCast. Este teléfono será su control remoto.',
   'Tap Copy beside Primary Stream Key, then come back.': 'Toca Copiar junto a Primary Stream Key y vuelve.',
   'Tap Copy beside Stream Key, then come back.': 'Toca Copiar junto a Stream Key y vuelve.',
   'Tap Leave or close the app': 'Toca Salir o cierra la app',
@@ -1014,6 +1026,10 @@ const es = <String, String>{
   'Tap Start Broadcast when your iPhone asks.': 'Toca Iniciar emisión cuando tu iPhone pregunte.',
   'Tap To Send To Your PC': 'Toca para enviar a tu PC',
   'Tap a place for its own key or to sign out.': 'Toca un sitio para su propia clave o cerrar sesión.',
+  'Tap here for where you go live, your title and your category.':
+      'Toca aquí para elegir dónde transmites, tu título y tu categoría.',
+  'Tap one to add it or turn it on. The last one is for a place of your own.':
+      'Toca uno para añadirlo o activarlo. El último es para un sitio propio.',
   'Tap one to switch what viewers see. Swipe for more.':
       'Toca uno para cambiar lo que ve tu público. Desliza para ver más.',
   'Tap the time for your title, your places and Hold To End Stream.':
@@ -1114,7 +1130,6 @@ const es = <String, String>{
   'This iPad Only': 'Solo este iPad',
   'This leaf isn\'t in SprigCast anymore. Link it again.': 'Esta leaf ya no está en SprigCast. Vincúlala de nuevo.',
   'This part is above your clearance level.': 'Esta parte supera tu nivel de autorización.',
-  'This phone becomes the remote and a camera': 'Este teléfono será el mando y una cámara',
   'This phone can\'t run two cameras at once.': 'Este teléfono no puede usar dos cámaras a la vez.',
   'This phone is on a different network than SprigCast. It reconnects when you\'re back.':
       'Este teléfono está en una red distinta a la de SprigCast. Se reconecta cuando vuelvas.',
@@ -1165,9 +1180,12 @@ const es = <String, String>{
   'Twitch shares its count once you sign in to Twitch under Places.':
       'Twitch comparte su número cuando inicias sesión en Twitch en Sitios.',
   'Twitch sign-in failed: {0}.': 'Falló el inicio de sesión de Twitch: {0}.',
+  'Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.':
+      'Twitch, YouTube y Kick juntos. Toca Todos para elegir dónde respondes, o Bot para tus comandos.',
   'Twitch, YouTube and Kick together. Tap All to pick where you reply.':
       'Twitch, YouTube y Kick juntos. Toca Todos para elegir dónde respondes.',
   'Two Cams': 'Dos cámaras',
+  'Type The Code': 'Escribir el código',
   'Type The Code Instead': 'Escribir el código',
   'Type the address SprigCast shows, like 192.168.1.20.':
       'Escribe la dirección que muestra SprigCast, como 192.168.1.20.',
@@ -1247,6 +1265,7 @@ const es = <String, String>{
   'Who Can Watch': 'Quién puede verlo',
   'Wi-Fi': 'Wi-Fi',
   'With SprigCast On My PC': 'Con SprigCast en mi PC',
+  'Without A PC': 'Sin PC',
   'Witness Protection': 'Protección de testigos',
   'Words': 'Frases',
   'Words to add': 'Palabras para añadir',
@@ -1256,7 +1275,6 @@ const es = <String, String>{
   'Yes': 'Sí',
   'You Can Still Hear Us': 'Aún nos puedes oír',
   'You Have The Newest Version.': 'Tienes la versión más reciente.',
-  'You can change this any time.': 'Puedes cambiarlo cuando quieras.',
   'You can leave the app now. Your screen keeps going to SprigCast.':
       'Ya puedes salir de la app. Tu pantalla sigue yendo a SprigCast.',
   'You can switch any time you\'re not live.': 'Puedes cambiar siempre que no estés en directo.',
@@ -1265,6 +1283,8 @@ const es = <String, String>{
   'You have {0} Mbps': 'Tienes {0} Mbps',
   'You left.': 'Saliste.',
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
+  'You set your title first. While live, Mute, Stand By and Privacy are one tap away.':
+      'Primero pones tu título. En directo, silenciar, En Espera y Privacidad están a un toque.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
   'You\'re Live': 'Estás en directo',
@@ -1314,6 +1334,8 @@ const es = <String, String>{
   'Your camera goes straight to SprigCast, lighter on your PC.':
       'Tu cámara va directa a SprigCast, más ligera para tu PC.',
   'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.': 'Tu cámara va a {0} en SprigCast por datos móviles o cualquier Wi-Fi. Si no conecta, prueba con tu punto de acceso u otra red.',
+  'Your camera or your screen.': 'Tu cámara o tu pantalla.',
+  'Your camera, your screen, or both at once.': 'Tu cámara, tu pantalla o las dos a la vez.',
   'Your face bubble. Drag to move.': 'La burbuja de tu cara. Arrastra para mover.',
   'Your friend opens Tools > Guest Link in SprigCast and shows you its code.':
       'Tu amigo abre Herramientas > Enlace de invitado en SprigCast y te enseña su código.',
@@ -1322,6 +1344,10 @@ const es = <String, String>{
   'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can\'t be shared.': 'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para esta leaf en SprigCast. Apple Music no se puede compartir.',
   'Your line, like "Back in a leaf"': 'Tu frase, como "Vuelvo en una hoja"',
   'Your logs arrived. An answer shows here.': 'Tus registros llegaron. La respuesta aparecerá aquí.',
+  'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
+      'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen y amigos con quien transmitir.',
+  'Your own cards, picture quality, streaming with friends, and Help And Logs to replay this tour.':
+      'Tus tarjetas, la calidad de imagen, transmitir con amigos, y Ayuda y registros para repetir este recorrido.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
       'Tu teléfono está en Wi-Fi de 2,4 GHz. Una red de 5 GHz da una imagen más fluida.',
   'Your phone is warm, so sharing is lighter until it cools down.':
@@ -1330,12 +1356,13 @@ const es = <String, String>{
   'Your phone screen': 'La pantalla de tu teléfono',
   'Your phone shows up as a leaf in this bloom.': 'Tu teléfono aparece como una leaf en este bloom.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
-  'Your places, cards and picture. Your PC is at the top.': 'Tus sitios, tarjetas e imagen. Tu PC está arriba.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Tu pantalla compartida se envía al tamaño que elijas (720p o 1080p).',
   'Your screen with your face in a bubble': 'Tu pantalla con tu cara en una burbuja',
   'Your stream keeps the same shape the whole time.': 'Tu directo mantiene el mismo formato todo el tiempo.',
+  'Your upload, battery and heat, so nothing surprises you while live.':
+      'Tu subida, batería y calor, para que nada te sorprenda en directo.',
   'Your {0} name': 'Tu nombre en {0}',
   'also {0}': 'también {0}',
   'fixing it with tape': 'arreglándolo con cinta',

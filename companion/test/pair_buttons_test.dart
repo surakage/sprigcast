@@ -107,11 +107,18 @@ void main() {
       expect(guest, 1);
 
       // the PC way: its code, scanned or typed
+      await tester.ensureVisible(find.byKey(const Key('withPc')));
       await tester.tap(find.byKey(const Key('withPc')));
       await look('pc');
-      await tester.tap(find.byKey(const Key('typeInstead')));
+      expect(find.byType(ScanFrame), findsOneWidget);
+      await tester.tap(find.byKey(const Key('setupBack')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('withPcType'))); // straight to typing
       await look('pctype');
       expect(find.byType(TextField), findsNWidgets(2));
+      await tester.tap(find.byKey(const Key('typeInstead')));
+      await tester.pump();
+      expect(find.byType(ScanFrame), findsOneWidget);
       await tester.tap(find.byKey(const Key('setupBack')));
       await tester.pump();
 

@@ -235,6 +235,9 @@ class _RootState extends State<Root> {
   bool loading = true;
   String? problem;
 
+  /// Set up to stream by itself, with no PC: the app opens on its own Go Live page, not on the first question again.
+  bool phoneOnly = false;
+
   /// The PC linked before Pair Another PC: kept until the new one answers.
   Pairing? _before;
 
@@ -254,7 +257,9 @@ class _RootState extends State<Root> {
       readAppVersion();
       WidgetsBinding.instance.addPostFrameCallback((_) => resumeScreenLive(appNavigator.currentState));
     }
-    widget.store.load().then((saved) {
+    Future.wait([widget.store.load(), if (GoSetup.supported) goSetup.load()]).then((r) {
+      final saved = r.first as Pairing?;
+      phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && goSetup.picked.isNotEmpty;
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
     });
@@ -326,6 +331,7 @@ class _RootState extends State<Root> {
     };
     next.addListener(_watch);
     model = next;
+    if (code != null) goSetup.setMode('pc'); // just linked: the PC runs the stream (Change says otherwise)
     code == null ? client.start() : client.connect();
   }
 
@@ -367,11 +373,18 @@ class _RootState extends State<Root> {
     if (loading) return Scaffold();
     final m = model;
     if (m == null) {
+      if (phoneOnly && problem == null) return const GoLivePage();
       return PairScreen(
         problem: problem,
         onGuest: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuestScreen())),
         onGoLive: GoSetup.supported
-            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoLivePage()))
+            ? () {
+                goSetup.setMode('phone');
+                setState(() {
+                  phoneOnly = true;
+                  problem = null;
+                });
+              }
             : null,
         onPair: (host, port, code) => setState(() {
           problem = null;

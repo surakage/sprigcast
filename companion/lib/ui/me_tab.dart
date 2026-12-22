@@ -25,6 +25,7 @@ import 'guest_screen.dart';
 import 'help_page.dart';
 import 'kit.dart';
 import 'theme.dart';
+import 'tour.dart' show tourKeys;
 import 'tip.dart';
 import 'updates_page.dart';
 
@@ -54,8 +55,11 @@ Future<void> openMe(BuildContext context, CompanionModel? model) => openPage(
 };
 
 class MeTab extends StatefulWidget {
-  const MeTab({super.key, this.model});
+  const MeTab({super.key, this.model, this.guided = false});
   final CompanionModel? model;
+
+  /// Pip's tour points at this one (the tab; it also opens as a page over others).
+  final bool guided;
 
   @override
   State<MeTab> createState() => _MeTabState();
@@ -86,6 +90,7 @@ class _MeTabState extends State<MeTab> {
           rows: small(context) ? 40 : null,
           children: [
             ListCard(
+              key: widget.guided ? tourKeys['mypc'] : null,
               children: [
                 KitRow(
                   key: const Key('meMyPc'),
@@ -99,6 +104,7 @@ class _MeTabState extends State<MeTab> {
               ],
             ),
             Group(
+              key: widget.guided ? tourKeys['streaming'] : null,
               label: t('Streaming'),
               child: ListCard(
                 children: [

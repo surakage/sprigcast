@@ -317,7 +317,7 @@ void main() {
   }
 
   for (final size in const [Size(412, 892), Size(320, 568)]) {
-    testWidgets('Pip\'s tour: a hello and eight stops, ${size.width.round()} wide', (tester) async {
+    testWidgets('Pip\'s tour: a hello and every stop, ${size.width.round()} wide', (tester) async {
       await phoneSetup();
       final model = await openHome(tester, gardenPc(live: size.width < 400), size: size);
       tourWanted.value++;
@@ -331,7 +331,7 @@ void main() {
         final light = tester.state<TourState>(find.byType(Tour)).spot;
         expect(
           light?.width,
-          greaterThan(stop.at == 'air' ? 80 : size.width * 0.8),
+          greaterThan(const {'air', 'places'}.contains(stop.at) ? 80 : size.width * 0.8),
           reason: '${stop.title}: the light is on the whole part',
         );
         final bubble = tester.getRect(find.byKey(const Key('tourBubble')));
@@ -344,6 +344,44 @@ void main() {
       await settle(tester);
       expect(find.byType(Tour), findsNothing);
       await closeHome(tester, model);
+    });
+
+    testWidgets('Pip\'s tour for a phone on its own, ${size.width.round()} wide', (tester) async {
+      await phoneSetup(phone: true);
+      addTearDown(() => goSetup.mode = 'pc');
+      FlutterSecureStorage.setMockInitialValues({'firstRunSeen': 'yes', 'whatsNewSeen': whatsNew.first.id});
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      Canopy.use(true);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('fit-shot'),
+          child: MaterialApp(debugShowCheckedModeBanner: false, theme: Canopy.theme(), home: const GoLivePage()),
+        ),
+      );
+      await settle(tester);
+      expect(find.text("Hi, I'm Pip!"), findsOneWidget, reason: 'the first time this page opens');
+      if (shots != null) await shot(tester, '$shots/tourphone-${size.width.round()}-0.png');
+      await tester.tap(find.byKey(const Key('tourStart')));
+      for (final (i, stop) in tourStops(phone: true, tabs: false).indexed) {
+        await settle(tester);
+        expect(find.text(stop.title), findsOneWidget);
+        final light = tester.state<TourState>(find.byType(Tour)).spot;
+        expect(light?.width, greaterThan(40), reason: '${stop.title}: the light is on the part');
+        final bubble = tester.getRect(find.byKey(const Key('tourBubble')));
+        expect(bubble.top, greaterThanOrEqualTo(0), reason: stop.title);
+        expect(bubble.bottom, lessThanOrEqualTo(size.height), reason: stop.title);
+        expect(bubble.overlaps(light!.deflate(8)), isFalse, reason: '${stop.title}: the words are beside the part');
+        if (shots != null) await shot(tester, '$shots/tourphone-${size.width.round()}-${i + 1}.png');
+        expect(tester.takeException(), isNull, reason: stop.title);
+        await tester.tap(find.byKey(const Key('tourNext')));
+      }
+      await settle(tester);
+      expect(find.byType(Tour), findsNothing);
+      expect(await const FirstRunSeen.phone().unseen(), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
     });
   }
 }
