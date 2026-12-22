@@ -108,7 +108,6 @@ from sprigcast.app.build_stage import (
 )
 from sprigcast.app.library import (
     PART_ROOT,
-    SOUND_ROOT,
     ROLE_COLOUR,
     ROLE_FOLDER,
     ROLE_ID,
@@ -647,7 +646,7 @@ def close_reason(user: bool, app=None) -> str:
 
 def _split_desktop(collection) -> None:
     """Desktop sound leaves out what app sounds catch (audio/split.sync_desktop), kept right before each send so a
-    change made anywhere (Audio Split, the Sound card, an undo) splits the sound the same way."""
+    change made anywhere (App Split, the Sound card, an undo) splits the sound the same way."""
     try:
         from sprigcast.audio import split
 
@@ -1172,38 +1171,17 @@ class MainWindow(QMainWindow):
         bar.layout().insertWidget(bar.layout().count() - 1, self.link_button)
         self.panels.shelve(bar)  # the list itself is Build's left rail; its old buttons stay off screen
 
-    def _fill_add_sound_menu(self, menu: QMenu) -> None:
-        """+ beside Sound (under the canvas): A to Z."""
-        from sprigcast.app.menu_look import V1Menu, line_icon
-
-        if systems.is_mac():  # listed on a worker now, so Audio Input / Output open at once
-            self._mac_devices_now("audio_input")
-
-        # (V1 mockup 40) a line icon before each, bold words
-        apps = V1Menu(tt("Application Audio"), menu)
-        apps.setIcon(line_icon("monitor"))
-        menu.addMenu(apps)
-        self._fill_app_sound_menu(apps)  # the names + Add uses (user, 2026-11-20)
-        apps.aboutToShow.connect(lambda m=apps: self._fill_app_sound_menu(m))  # Audio Split may have changed
-        menu.addAction(line_icon("note"), tt("Audio File…")).triggered.connect(lambda: self._add_media(sound=True))
-        # (user 2026-12-05) Audio Input / Audio Output open a list of devices, like Application Audio: one click
-        # adds it, no picker window
-        for kind, words, icon in (("audio_input", "Audio Input", "mic"), ("audio_output", "Audio Output", "speaker")):
-            devices = V1Menu(tt(words), menu)
-            devices.setIcon(line_icon(icon))
-            devices.setToolTipsVisible(True)
-            devices.aboutToShow.connect(lambda m=devices, k=kind: self._fill_device_menu(m, k))
-            menu.addMenu(devices)
-
     def _sound_strip_menu(self, source_id: str | None, at) -> None:
-        """Right-click a sound strip (or the + beside Sound)."""
+        """Right-click a sound strip, or a sound on Live. None: the + beside Sound, Add a Sound's sheet."""
+        if source_id is None:
+            from sprigcast.app import add_sound
+
+            add_sound.open_sheet(self)
+            return
         from sprigcast.app.menu_look import V1Menu
 
         menu = V1Menu("", self)  # (V1 mockup 40)
-        if source_id is None:
-            self._fill_add_sound_menu(menu)
-        else:
-            self._fill_sound_menu(menu, source_id)
+        self._fill_sound_menu(menu, source_id, live=self.mode == "live")
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(at)
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
@@ -1218,9 +1196,7 @@ class MainWindow(QMainWindow):
     def library_plus_menu(self, key: str) -> QMenu:
         """What the + beside Blooms or Sprigs offers (the tour with Pip shows it too). The caller lets it go."""
         menu = V1Menu("", self)
-        if key == SOUND_ROOT:
-            self._fill_add_sound_menu(menu)
-        elif key == PART_ROOT:
+        if key == PART_ROOT:
             self._fill_sprig_plus(menu)
         else:
             menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
@@ -1248,26 +1224,6 @@ class MainWindow(QMainWindow):
     def _plugins_folder(self):
         """The sprig folder plugins go in (user 2026-12-05: each plugin in its own sprig in the Plugins folder)."""
         return self.collection.plugins_folder(self.build_canvas)
-
-    def _fill_app_sound_menu(self, menu: QMenu) -> None:
-        """The Sound types to add: the Audio Split channels switched on with apps in them (split.type_offered).
-        None: Application Audio reads greyed but still opens, with a line saying where to set them up and a way
-        there (a greyed submenu can't open, so its reason was never seen)."""
-        from sprigcast.app.menu_look import NOTE, line_icon
-        from sprigcast.audio import split
-        from sprigcast.sources.app_audio import sound_types
-
-        menu.clear()
-        kinds = [k for k in sound_types() if split.type_offered(self.collection, k.key)]
-        menu.menuAction().setProperty(NOTE, None if kinds else tt("Set Up First"))
-        if not kinds:
-            menu.addAction(tt("Put apps in a channel in Tools → Audio Split first")).setEnabled(False)
-            menu.addAction(line_icon("mixer"), tt("Open Audio Split…")).triggered.connect(
-                lambda: self.open_audio_split())
-        for kind in kinds:
-            action = menu.addAction(literal(tr(kind.name)))
-            action.setToolTip(tr(kind.hint))
-            action.triggered.connect(lambda _=False, k=kind.key: self._add_app_sound(k))
 
     def _build_chat_panel(self) -> None:
         """Chat on Live: your Twitch, YouTube and Kick chats mixed, or any chat link, in this one panel."""
@@ -2539,45 +2495,51 @@ class MainWindow(QMainWindow):
 
     # Sounds in Build's library --------------------------------------------------------
 
-    def _fill_sound_menu(self, menu: QMenu, source_id: str) -> None:
-        """A sound's right-click menu: its own short list, not the bloom one. (V1 mockup 40: a line icon before
-        each, Type and Playback open to the side, Remove in red.)"""
+    def _fill_sound_menu(self, menu: QMenu, source_id: str, live: bool = False) -> None:
+        """A sound's right-click menu, on Build's strips and Live's card (Petal's 0.7 mockup, user OK 2026-12-22): its mute
+        and Monitor on top, its windows, its type and where it plays by name, Keep On Live, then Remove in red. live: only
+        what you'd touch mid-show (user 2026-12-22: Live shows sound, with no editing there)."""
+        from sprigcast.app import sound_menu
         from sprigcast.app.menu_look import V1Menu, danger, line_icon
+        from sprigcast.app.sound_strips import group_colour
 
         config = next((c for c in self.collection.sources if c.id == source_id), None)
         if config is None:
             return
+        sound = self._sound_item(config)
         menu.setToolTipsVisible(True)
         # Windows open once the menu has closed: one opened inside the menu's own loop showed Windows' UI Automation
         # an empty pane (PC 2026-11-21: the Filters window had no parts, and + Add filter listed nothing).
         later = lambda f: QTimer.singleShot(0, self, f)  # noqa: E731
-        # Version 1 (Build sound, cleared 2026-12-02): Settings… and Filters… first, then Rename…, Mute, Blooms, Type,
-        # Playback (files) and Remove. Tracks and sync are inside Settings. Settings… is left out while the sound's
-        # page is already open (user 2026-11-20: picked then, it seemed to do nothing).
-        # (opened after the menu has closed, as every window from a menu is)
+        sound_menu.add_top(menu, sound, lambda changes: self._build_tune_changed(source_id, changes))
+        menu.addSeparator()
+        if live:
+            self._add_keep_on_live(menu, sound)
+            return
         menu.addAction(line_icon("gear"), tt("Settings…")).triggered.connect(
             lambda _=False: later(lambda: self._select_sound(source_id)))
         menu.addAction(line_icon("tune"), tt("Filters…")).triggered.connect(
             lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
-        menu.addSeparator()
         menu.addAction(line_icon("pencil"), tt("Rename…")).triggered.connect(
             lambda _=False: later(lambda: self._rename_sound(source_id)))
-        muted = bool(config.settings.get("muted", False))
-        menu.addAction(line_icon("speaker-off" if muted else "speaker"),
-                       (tr("Unmute") if muted else tr("Mute"))).triggered.connect(
-            lambda _=False: self._build_tune_changed(source_id, {"muted": not muted}))
-        menu.addAction(line_icon("bloom"), tt("Blooms…")).triggered.connect(
-            lambda _=False: later(lambda: self._plays_in_popup(source_id)))
-
-        def submenu(icon: str, title: str) -> QMenu:
-            made = V1Menu(tt(title), menu)
-            made.setIcon(line_icon(icon))
-            menu.addMenu(made)
-            return made
-
-        self._fill_type_menu(submenu("flag", "Type"), source_id)
+        kinds = V1Menu(f"{tt('Type')}: {tt(sound.group)}".replace("&", "&&"), menu)
+        kinds.setIcon(_dot(group_colour(sound.group), 12))
+        menu.addMenu(kinds)
+        self._fill_type_menu(kinds, source_id)
+        blooms = self.collection.sound_blooms(config)
+        where = tt("Every Bloom") if not blooms else self.collection.scene(blooms[0]).name if len(blooms) == 1 else \
+            tr("{n} Blooms", n=len(blooms))
+        if len(where) > 24:
+            where = where[:23].rstrip() + "…"
+        plays = menu.addAction(line_icon("bloom"), f"{tt('Plays In')}: {where}…".replace("&", "&&").replace("……", "…"))
+        plays.setToolTip(self._sound_plays_in(source_id))
+        plays.triggered.connect(lambda _=False: later(lambda: self._plays_in_popup(source_id)))
         if config.kind == "media":
-            self._fill_media_menu(submenu("clock", "Playback"), source_id)
+            playback = V1Menu(tt("Playback"), menu)
+            playback.setIcon(line_icon("clock"))
+            menu.addMenu(playback)
+            self._fill_media_menu(playback, source_id)
+        self._add_keep_on_live(menu, sound)
         menu.addSeparator()
         remove = danger(menu.addAction(tt("Remove")))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
@@ -2586,6 +2548,17 @@ class MainWindow(QMainWindow):
             remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(placed)))
         else:
             remove.triggered.connect(lambda _=False: self._remove_sound(source_id))
+
+    def _add_keep_on_live(self, menu: QMenu, sound: Sound) -> None:
+        from sprigcast.app import sound_menu
+
+        card = getattr(getattr(self, "live_side", None), "sound", None)
+        if card is None:
+            return
+        group = type_of(sound.group)
+        sound_menu.add_switch(menu, "pack:pin", tr("Keep {type} On Live", type=tt(group)), group in card.main_types(),
+                              lambda on: card.set_main(group, on),
+                              tr("Shown on the Live screen even when quiet. Off: it waits under More."))
 
     def _fill_type_menu(self, menu: QMenu, source_id: str) -> None:
         """Put a sound in one of your types (the Sound card's groups and Build's Type filter), or a new one."""
@@ -3333,18 +3306,18 @@ class MainWindow(QMainWindow):
         if output_id == "new":
             saved = self._open_settings("Stream", output_id=output_id)
         else:
-            saved = self._open_place(output_id)  # V1: the place's own pop-up over Live
+            saved = self._open_place(output_id, "stream" if added is not None else None)  # V1: the place's own pop-up over Live
         if added is not None and saved is not None:
             self._settle_new_place(added, saved)
 
-    def _open_place(self, output_id: str) -> bool:
+    def _open_place(self, output_id: str, tab: str | None = None) -> bool:
         """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved."""
         from sprigcast.app.modal import modal
         from sprigcast.app.place_dialog import PlaceDialog
 
         gardens = getattr(self, "gardens", None)
         dialog = PlaceDialog(self.collection, output_id, self, live_ids=self._sending_ids() if self.streaming else (),
-                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else ())
+                             other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab)
         if not modal(dialog):
             return False
         log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")
@@ -3464,8 +3437,9 @@ class MainWindow(QMainWindow):
                                   *((self._toggle_camera, self._camera_settings) if systems.has("virtual_camera")
                                     else (None, None)))
         self.live_side.on_pause = lambda: self.pause_recording(None)
-        self.live_side.sound.on_settings = lambda: self._open_settings("Audio/Sounds")
+        self.live_side.sound.on_settings = lambda: self.open_sound("sounds")
         self.live_side.sound.on_rename = self._rename_sound
+        self.live_side.sound.on_menu = self._sound_strip_menu  # right-click, as on Build's strips
         self.live_side.sound.on_apps = self._change_sound_source
         self.live_side.sound.file_parts_for = self._sound_file_parts
         self.live_side.sound.devices = self._sound_devices
@@ -4591,8 +4565,7 @@ class MainWindow(QMainWindow):
             entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
         # (user 2026-12-19, 0.7) free AI for chat in its own section, beside the Chat Bot rather than inside it
         entry(tools_menu, "star", tt("AI…")).triggered.connect(lambda: self.open_ai())
-        entry(tools_menu, "mixer", tt("Audio Split…")).triggered.connect(lambda: self.open_audio_split())
-        entry(tools_menu, "speaker", tt("Loudness Meter…")).triggered.connect(lambda: self.open_loudness())
+        entry(tools_menu, "mixer", tt("Sound…")).triggered.connect(lambda: self.open_sound())
         # (0.7, user 2026-12-20) Elgato Key Lights the way Control Center does them; the only place lights show
         # until one is added
         entry(tools_menu, "bulb", tt("Lights…")).triggered.connect(lambda: self.open_lights())
@@ -5208,7 +5181,7 @@ class MainWindow(QMainWindow):
             elif isinstance(event, AudioLevels):
                 heard = self.__dict__.setdefault("_heard_at", {})
                 now = time.monotonic()
-                self._last_levels = (now, event.levels)  # Settings → Sound → Devices shows them
+                self._last_levels = (now, event.levels)  # Tools → Sound → Devices shows them
                 from sprigcast.app import ready
 
                 ready.note_levels(heard, event.levels, now)  # above the hiss: something was heard
@@ -5218,6 +5191,9 @@ class MainWindow(QMainWindow):
                     self.live_side.set_levels(event.levels)
                 else:
                     self.sound_strips.set_levels(event.levels)
+                for pop in (getattr(self, "_sound_pop", None), self.live_side.sound.pop):  # a sound's settings, open: its Hear It
+                    if pop is not None:
+                        pop.show_levels(event.levels)
                 self.peak_watch.feed(event.levels)
                 self.control.meters(event.levels)  # only when a connected app asked for meters
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
@@ -7070,7 +7046,7 @@ class MainWindow(QMainWindow):
 
     def _has_sound(self, config) -> bool:
         """Sounds the Sound card lists: mics, desktop audio, and browser pages whose sound comes here
-        (audio/split.has_sound, the same list Tools > Audio Split shows)."""
+        (audio/split.has_sound, the same list Tools > Sound > App Split shows)."""
         from sprigcast.audio.split import has_sound
 
         return has_sound(self.collection, config)
@@ -7222,7 +7198,7 @@ class MainWindow(QMainWindow):
                      for leaf in leaf_record.recorded(self.collection))
 
     def _split_channel(self, config) -> str | None:
-        """(user 2026-12-15 "would this not be doubling it up") a sound Audio Split holds is heard as its channel
+        """(user 2026-12-15 "would this not be doubling it up") a sound App Split holds is heard as its channel
         says: its own pop-up points there rather than showing a second Monitor pick."""
         from sprigcast.audio import split
 
@@ -7295,15 +7271,15 @@ class MainWindow(QMainWindow):
         """A type of sound (Games, Music, Voice chat...) on its own row, catching only its apps."""
         from sprigcast.audio import split
 
-        same = split.type_sound(self.collection, key)  # Audio Split's channel for this type counts too
+        same = split.type_sound(self.collection, key)  # App Split's channel for this type counts too
         if same is not None:
             self.statusBar().showMessage(tr("{name} is already in Sound. Change its apps there.", name=repr(same.name)), 6000)
             if self.mode == "build":
                 self._open_build_sound(same.id)
                 self._refresh_scenes()
             return
-        if not split.type_offered(self.collection, key):  # off in Audio Split: not added (a Stream Deck key...)
-            self.statusBar().showMessage(tr("That type is off in Audio Split. Turn it on there first."), 6000)
+        if not split.type_offered(self.collection, key):  # off in App Split: not added (a Stream Deck key...)
+            self.statusBar().showMessage(tr("That type is off in App Split. Turn it on there first."), 6000)
             return
         config = split.add_type_sound(self.collection, key)
         self._changed()
@@ -7393,7 +7369,7 @@ class MainWindow(QMainWindow):
         self._refresh_audio_soon()
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
-        # Owned by a window, never a widget inside one (Settings → Sound's page): owned by the page it was missing
+        # Owned by a window, never a widget inside one (Tools → Sound's page): owned by the page it was missing
         # for Windows' UI Automation (PC 2026-11-20).
         dialog = DuckingDialog(self.collection, parent.window() if parent is not None else self)
         if modal(dialog):
@@ -7494,38 +7470,6 @@ class MainWindow(QMainWindow):
         if pop is not None and pop.sound.id == source_id:  # Build's pop-up: its name may follow the device
             pop.show_sound(self._sound_item(config))
 
-    def _fill_device_menu(self, menu: QMenu, kind: str) -> None:
-        """+ → Audio Input / Audio Output (user 2026-12-05): every device right in the menu, so one click adds
-        it, with no picker window after. Filled each time it opens, for what's plugged in now."""
-        menu.clear()
-        if systems.is_mac() and not self._mac_devices_now(kind)[1]:  # not listed yet: Default now, the rest soon
-            self._refill_when_listed(menu, kind)
-        choices = self._audio_device_choices(kind, quiet=True)
-        names, labels = choices if choices is not None else (["default"], [systems.default_device_label(kind)])
-        here = {str(c.settings.get("device", "default") or "default") for c in self.collection.sources
-                if c.kind == kind and not self.collection.device_off(c)}
-        for name, label in zip(names, labels):
-            action = menu.addAction(label)
-            if name in here:  # already in Sound: picking it shows it (it plays everywhere, once)
-                action.setCheckable(True)
-                action.setChecked(True)
-                action.setToolTip(tr("Already in Sound"))
-            action.triggered.connect(lambda _c=False, n=name: self._add_audio(kind, n))
-
-    def _refill_when_listed(self, menu: QMenu, kind: str, tries: int = 30) -> None:
-        """A Mac's first listing comes from a worker in under a second: the open menu fills when it's there."""
-        from sprigcast.sources import avfoundation
-
-        def check(left: int = tries) -> None:
-            if not menu.isVisible():
-                return
-            if avfoundation.last_listing() is not None:
-                self._fill_device_menu(menu, kind)
-            elif left > 0:
-                QTimer.singleShot(150, self, lambda: check(left - 1))
-
-        QTimer.singleShot(150, self, check)
-
     def _add_audio(self, kind: str, device: str | None = None) -> None:
         """Add a mic or desktop sound. Sound belongs to no bloom or shape: it plays everywhere, once."""
         if device is None:
@@ -7610,6 +7554,7 @@ class MainWindow(QMainWindow):
             if pop is not None and getattr(pop, "sound", None) is not None and pop.sound.id == source_id:
                 pop.sound.filters = list(names)
                 pop.tune._show_filters(names)
+                pop.show_filtered(bool(names))
         tune = getattr(self, "build_tune", None)
         if tune is not None and getattr(tune, "sound_id", None) == source_id:
             tune._show_filters(names)
@@ -8223,7 +8168,7 @@ class MainWindow(QMainWindow):
     def _sound_plays_in(self, source_id: str) -> str:
         config = self.collection.source(source_id)
         blooms = self.collection.sound_blooms(config) if config is not None else []
-        return self._names([self.collection.scene(b) for b in blooms]) if blooms else tr(f"Every {SHOW}")
+        return self._names([self.collection.scene(b) for b in blooms]) if blooms else tt("Every Bloom")
 
     def _open_sound_pop(self, source_id: str) -> None:
         """A sound's settings in their own pop-up (V1 mockup 41), the same one Live's Sound card opens, with
@@ -8235,12 +8180,14 @@ class MainWindow(QMainWindow):
             return
         self._open_build_sound(source_id)
         parts, on_file = self._sound_file_parts(source_id) or (None, None)
+        placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
         self._sound_pop = SoundPop(self._sound_item(config), self._build_tune_changed,
                                    lambda sid: self._open_filters(sid, "audio"), self._rename_sound, self,
                                    self._change_sound_source, on_blooms=self._plays_in_popup,
                                    devices=self._sound_devices, on_device=self._set_sound_device,
                                    plays_in=lambda: self._sound_plays_in(source_id), file_parts=parts,
-                                   on_file=on_file)
+                                   on_file=on_file, on_remove=self._remove_sound,
+                                   kept_by=self._names(placed) if placed else "")
         try:
             modal(self._sound_pop)
         finally:
@@ -8255,7 +8202,7 @@ class MainWindow(QMainWindow):
         return is_sound_file(path) if path else config.settings.get("only") == "sound"
 
     def _sound_file_parts(self, source_id: str):
-        """A sound file's File & Playback parts for its one settings window (user 2026-12-19: "it should not have
+        """A sound file's own controls for its one settings window (user 2026-12-19: "it should not have
         two separate settings, combine both settings"), and what keeps their changes; None for other sounds."""
         config = self.collection.source(source_id)
         if not self._is_sound_file(config):
@@ -8264,11 +8211,11 @@ class MainWindow(QMainWindow):
 
         parts = MediaDialog(config.name, config.settings, self, only="sound", hotkey=self._media_key(config.id),
                             sound_blooms=self._sound_bloom_choices(),
-                            on_media=lambda what, sid=config.id: self.media_control(sid, what))
+                            on_media=lambda what, at=None, sid=config.id: self.media_control(sid, what, at))
         return parts, self._keep_sound_file
 
     def _keep_sound_file(self, source_id: str, changes: dict, parts) -> None:
-        """A change on a sound file's File & Playback tab, kept as it's made."""
+        """A change to a sound file's own settings, kept as it's made."""
         config = self.collection.source(source_id)
         if config is None:
             return
@@ -9002,17 +8949,15 @@ class MainWindow(QMainWindow):
             self._refresh_properties()
 
     def _start_place(self, config, w: float, h: float, width: float, height: float) -> str:
-        """How a new leaf starts (user 2026-12-16 "web pages or leafs that should fill the canvas automatically
-        ... images and videos should be placed by the size it is originally", "same with video capture"):
-        "fill" the canvas (web pages, screens, games, slide shows, plugins drawn for the canvas), "own" (its own
-        size, shrunk only to fit the canvas: pictures, videos, cameras, capture cards and pages from a file), or
-        "share" (START_SHARE of it: windows and the rest)."""
+        """How a new leaf starts (user 2026-12-22, after OBS: "show the size it supposed to or what you set it, do not
+        let it auto set to size anymore"): "own", its real size (a web page's Width and Height), centred and shrunk
+        only to fit the canvas; "fill" only for slide shows and plugins drawn for the canvas."""
         how = start_how(config.kind, config.settings) if config is not None else None
         if how is not None:
             return how
         if self._overlay_kind(config) and abs(w / h - width / height) < 0.02:
-            return "fill"
-        return "share"
+            return "fill"  # a plugin drawn for the canvas: that is its size
+        return "own"  # (user 2026-12-22) its real size, never a made-up 2/3 of the canvas
 
     def _overlay_kind(self, config) -> bool:
         """A web page or a plugin: an overlay drawn for the canvas it's on, which starts filling it."""
@@ -9587,7 +9532,7 @@ class MainWindow(QMainWindow):
         open_folder(self.plugins_dir)
 
 
-    def _add_media(self, sound: bool = False, video: bool = False) -> None:
+    def _add_media(self, sound: bool = False, video: bool = False, path: str = "") -> None:
         """A video goes into the selected bloom like a picture; a sound file goes into Sound (every bloom).
         + Add lists them apart (user, 2026-11-20): Video file picks videos (played with their sound), Sound file
         picks sound files. With neither, either kind of file (older callers)."""
@@ -9596,8 +9541,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.open_folder import pick_start
 
         # (Dew, build 18) the user's Music or Videos folder, not SprigCast's own program folder
-        path, _ = QFileDialog.getOpenFileName(self, tr(title), pick_start("", "sound" if only == "sound" else "video"),
-                                              media_file_filter(only))
+        if not path:  # (dropped on Add a Sound: already picked)
+            path, _ = QFileDialog.getOpenFileName(self, tr(title), pick_start("", "sound" if only == "sound" else "video"),
+                                                  media_file_filter(only))
         if not path:
             return
         stem = Path(path).stem
@@ -11494,7 +11440,7 @@ class MainWindow(QMainWindow):
                 rec.clips_folder)
 
     def _set_encoder_tracks(self) -> None:
-        """New encoders carry the sound tracks recordings keep (Settings → Sound), named as set there."""
+        """New encoders carry the sound tracks recordings keep (Tools → Sound), named as set there."""
         from sprigcast.core.scene import AUDIO_TRACKS
 
         self.encoders.recording_tracks = self.collection.recording.track_ids()
@@ -12841,7 +12787,7 @@ class MainWindow(QMainWindow):
     # Hotkeys -----------------------------------------------------------------
 
     def _sync_push_key(self) -> None:
-        """Push to talk listens for its key only while it's on (Settings → Sound → Devices)."""
+        """Push to talk listens for its key only while it's on (Tools → Sound → Devices)."""
         push = getattr(self, "push_key", None)
         if push is not None:
             audio = self.collection.audio
@@ -12876,27 +12822,16 @@ class MainWindow(QMainWindow):
         if tab == "Plugins":  # a window of its own; older links still land there
             self.open_plugin_store()
             return
+        from sprigcast.app.settings_window import sound_page
 
-        def scan() -> dict[str, list[str]]:  # restarts PortAudio (a few hundred ms on Windows): on a worker
-            found = {
-                "audio_input": [d.name for d in list_audio_devices(loopback=False)],
-                "audio_output": [d.name for d in list_audio_devices(loopback=True, rescan=False)],  # one rescan
-            }
-            if sys.platform != "win32":  # a Mac's or Linux's speakers aren't its desktop sound list: Listen through
-                from sprigcast.sources.audio import list_playback_devices
-
-                found["playback"] = list_playback_devices()
-            return found
-
-        from sprigcast.core import workers
-
-        devices = workers.run(scan, name="sound-devices")
+        if sound_page(tab):  # so has Sound (0.7)
+            self.open_sound(sound_page(tab))
+            return
         self._clips_before = self._clip_key()
         window = SettingsWindow(
             self.collection,
             default_recordings_folder=self._default_recordings_folder(),
             encoder=codec_label(pick_codec()),
-            audio_devices=devices,
             streaming=self.streaming is not None,
             recording=self.recording is not None,
             live_places=self._sending_ids(),
@@ -12913,7 +12848,7 @@ class MainWindow(QMainWindow):
         window.applied.connect(self._after_settings)
         saved = []
         window.applied.connect(lambda: saved.append(True))
-        window.on_ducking = self._open_ducking  # handed to the Audio page when it's made
+        window.on_sound = lambda settings, page: self.open_sound(page, parent=settings)
         window.on_clear_data = self.clear_all_data
 
         def import_from(settings) -> None:
@@ -12967,7 +12902,7 @@ class MainWindow(QMainWindow):
             return
         try:
             window = SettingsWindow(self.collection, default_recordings_folder=self._default_recordings_folder(),
-                                    encoder="", audio_devices={}, tab="Stream", parent=self, fill_after_show=True)
+                                    encoder="", tab="Stream", parent=self, fill_after_show=True)
             window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
             window.show()  # made in parts a tick apart, like a real open (all at once: 111 ms on the PC)
 
@@ -13078,11 +13013,18 @@ class MainWindow(QMainWindow):
 
         open_ai(self, page=page)
 
-    def open_audio_split(self) -> None:
-        """Tools → Audio Split (0.6): sound split into channels, each with its own headphone volume."""
-        from sprigcast.app.audio_split_window import open_audio_split
+    def open_sound(self, page: str = "devices", parent: QWidget | None = None) -> None:
+        """Tools → Sound (0.7): devices, App Split, the loudness meter, all sounds, ducking and tracks."""
+        from sprigcast.core import workers
+        from sprigcast.app.sound_window import open_sound
 
-        open_audio_split(self)
+        if workers.when_free(lambda: self.open_sound(page)):
+            return  # mid-wait (a Control API screenshot, say): opens the moment it's done
+        open_sound(self, page, parent)
+
+    def open_audio_split(self) -> None:
+        """Tools → Sound → App Split (0.6): sound split into channels, each with its own headphone volume."""
+        self.open_sound("split")
 
     def open_help(self, words: str = "") -> None:
         """Help → Search Help (A3): SprigCast's help, searched and read offline (app/help_window.py)."""
@@ -13127,10 +13069,8 @@ class MainWindow(QMainWindow):
         return open_lights(self)
 
     def open_loudness(self) -> None:
-        """Tools → Loudness Meter (P3): the stream's loudness against a Podcast or YouTube target."""
-        from sprigcast.app.loudness_window import open_loudness
-
-        open_loudness(self)
+        """Tools → Sound → Loudness (P3): the stream's loudness against a Podcast or YouTube target."""
+        self.open_sound("loudness")
 
     def open_seeds(self) -> None:
         """Tools → Seeds."""

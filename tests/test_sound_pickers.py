@@ -36,7 +36,7 @@ def test_the_app_picker_hands_back_apps_or_an_output(app):
     assert d.apps_tab.isChecked() and d.changes() == {"apps": ["Spotify.exe"]}
     d.apps.pills[1].click()
     assert d.changes() == {"apps": ["Spotify.exe", "vlc.exe"]}
-    assert not hasattr(d, "usual")  # channels start empty since Audio Split: no "Usual apps" switch
+    assert not hasattr(d, "usual")  # channels start empty since App Split: no "Usual apps" switch
     d.apps.pills[0].click()
     d.apps.pills[1].click()
     assert d.changes() == {"apps": []}  # none picked is none

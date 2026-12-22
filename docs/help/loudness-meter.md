@@ -7,7 +7,7 @@ keywords: loudness, LUFS, loud, quiet, volume, level, too loud, too quiet, norma
 opens: tool:loudness
 ---
 
-**Tools → Loudness Meter** shows how loud your stream sounds to viewers, in **LUFS**, the unit YouTube, Spotify and podcast apps use to even out volume.
+**Tools → Sound → Loudness** shows how loud your stream sounds to viewers, in **LUFS**, the unit YouTube, Spotify and podcast apps use to even out volume.
 
 ## Reading it
 
@@ -26,4 +26,4 @@ Under the bar, SprigCast says if you're on target, or how far off you are and wh
 
 ## Light
 
-The meter only listens while its window is open. Close it and it stops, so it costs nothing while you stream.
+The meter only listens while you can see it. Leave the page and it stops, so it costs nothing while you stream. Want to watch it while you talk? **Keep Open** puts it in a small window beside SprigCast.

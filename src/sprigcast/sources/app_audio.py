@@ -8,7 +8,7 @@ Discord, Games follows the full-screen app in front, and so on.
 Settings:
     preset     "games" | "music" | "sfx" | "tts" | "voice" | "browser" | "custom"
     apps       exe names to catch (case doesn't matter); empty = the preset's usual apps
-    apps_own   apps is the list as Audio Split left it: empty means no apps, not the usual ones
+    apps_own   apps is the list as App Split left it: empty means no apps, not the usual ones
     pids       instead of apps: process ids to catch, each with everything it started. An app that launches a
                program for a moment (StreamBridge's raid clip Edge window, with its own profile) catches just
                that one, not every program with the same name (the streamer's own Edge tabs).
@@ -106,7 +106,7 @@ for _t in SOUND_TYPES:
 def wanted_apps(settings: dict[str, Any]) -> set[str]:
     """The app names this sound catches (plain_app: lower case, no ".exe")."""
     apps = [plain_app(a) for a in settings.get("apps") or [] if str(a).strip()]
-    if apps or settings.get("apps_own"):  # Audio Split took the last one out: none (Spotify came back with 18 more)
+    if apps or settings.get("apps_own"):  # App Split took the last one out: none (Spotify came back with 18 more)
         return set(apps)
     kind = TYPES.get(str(settings.get("preset", "")))
     return {plain_app(a) for a in kind.apps} if kind else set()
@@ -339,7 +339,7 @@ def replays_sound(exe: str) -> bool:
 
 def rest_targets(processes: list[tuple[int, int, str]], playing: set[int], leave_apps: set[str],
                  leave_pids: set[int], own: int) -> dict[int, str]:
-    """pid -> exe of what desktop sound catches as "everything else" once Audio Split has split apps off: each
+    """pid -> exe of what desktop sound catches as "everything else" once App Split has split apps off: each
     program playing sound (`playing`: its sound session's process) but SprigCast and what it started, and the apps
     another sound catches (by name, theirs or a program above them: Chrome's sound comes from a chrome.exe under
     chrome.exe) or by id (the game in front, an app's own programs). One capture covers a program's tree, so a
@@ -476,7 +476,7 @@ def is_game_path(path: str) -> bool:
 
 
 def apps_to_pick() -> list[tuple[str, str]]:
-    """(exe, "playing" | "game" | "open") for Audio Split's +: what plays sound now first, then games (run from a
+    """(exe, "playing" | "game" | "open") for App Split's +: what plays sound now first, then games (run from a
     launcher's games folder: Steam, Epic, GOG, Xbox, Riot, EA, Ubisoft, Battle.net, itch), then other open apps.
     A game playing sound is a game. Off Windows: the open apps."""
     if sys.platform != "win32":

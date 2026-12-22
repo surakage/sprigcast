@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../api/client.dart';
 import '../api/model.dart';
 import 'chat_look.dart';
@@ -258,7 +259,7 @@ class _ChatTabState extends State<ChatTab> {
   // ---- long press: Reply, Copy, Read Aloud, Pin to Stream; Delete, Timeout, Ban (Petal chatpress) ----
 
   Future<void> _lineSheet(ChatLine line) async {
-    HapticFeedback.selectionClick();
+    Buzz.selectionClick();
     final mod = m.features.contains('chat.moderate') && line.userId.isNotEmpty;
     final pin = m.features.contains('chat.pin');
     final pinnedNow = m.pinned?.id == line.id && m.pinned?.platform == line.platform;
@@ -433,21 +434,23 @@ class _ChatTabState extends State<ChatTab> {
               ),
             ),
           )
-        : ListView.builder(
-            key: const ValueKey('feed'),
-            controller: scroll,
-            reverse: true, // newest at the bottom, and it stays there as lines arrive
-            padding: EdgeInsets.fromLTRB(12, 6, 12, 8),
-            itemCount: lines.length,
-            itemBuilder: (context, i) {
-              final line = lines[lines.length - 1 - i];
-              if (line.isEvent) return _EventCard(line: line, size: look.textSize);
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPress: () => _lineSheet(line),
-                child: _Line(line: line, look: look, mention: _mentions(line)),
-              );
-            },
+        : _Faded(
+            child: ListView.builder(
+              key: const ValueKey('feed'),
+              controller: scroll,
+              reverse: true, // newest at the bottom, and it stays there as lines arrive
+              padding: EdgeInsets.fromLTRB(12, 6, 12, 8),
+              itemCount: lines.length,
+              itemBuilder: (context, i) {
+                final line = lines[lines.length - 1 - i];
+                if (line.isEvent) return _EventCard(line: line, size: look.textSize);
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: () => _lineSheet(line),
+                  child: _Line(line: line, look: look, mention: _mentions(line)),
+                );
+              },
+            ),
           );
   }
 
@@ -699,6 +702,7 @@ class _ChatTabState extends State<ChatTab> {
                     children: [
                       GestureDetector(
                         key: const Key('sendTo'),
+                        behavior: HitTestBehavior.opaque, // the gap between the logo and the arrow too
                         onTap: _pickTarget,
                         child: Container(
                           padding: EdgeInsets.symmetric(horizontal: 6, vertical: 11),
@@ -711,6 +715,7 @@ class _ChatTabState extends State<ChatTab> {
                                 sendTo == 'all'
                                     ? Icon(Icons.forum_outlined, size: 22, color: Canopy.bright)
                                     : PlatformMark(platform: sendTo, size: 22),
+                                const SizedBox(width: 4),
                                 Icon(Icons.expand_more_rounded, size: 18, color: Canopy.muted),
                               ],
                             ),
@@ -878,6 +883,7 @@ class _PlaceChip extends StatelessWidget {
                 )
               else
                 PlatformMark(platform: show, size: 18),
+              const SizedBox(width: 5),
               Icon(Icons.expand_more_rounded, size: 17, color: Canopy.pickText),
             ],
           ),
@@ -1342,4 +1348,35 @@ class _DimMark extends StatelessWidget {
       child: mark,
     );
   }
+}
+
+/// Messages scroll away under the header (user 2026-12-22): the top edge fades into the page, never a hard cut.
+class _Faded extends StatelessWidget {
+  const _Faded({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(child: child),
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        height: 40,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Canopy.bg, Canopy.bg, Canopy.bg.withValues(alpha: 0)],
+                stops: const [0, 0.25, 1],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 }

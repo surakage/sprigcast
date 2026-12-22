@@ -235,7 +235,7 @@ def _translators(trees: list[ast.AST]) -> dict[str, tuple[set[int], set[str]]]:
 
 def strings(root: Path = PACKAGE) -> list[str]:
     """Every text written in a tr("...") or tt("...") call, or handed to a helper that translates it
-    (CardDialog("Audio Split"), _hint("..."))."""
+    (CardDialog("App Split"), _hint("..."))."""
     found: set[str] = set()
     trees = []
     for path in sorted(root.rglob("*.py")):

@@ -605,17 +605,17 @@ class AudioSettings(BaseModel):
     # names one; a sound whose type is gone shows under the last. Five to start; you add, rename and remove them.
     sound_types: list[dict[str, str]] = Field(default_factory=lambda: [dict(t) for t in SOUND_TYPES])
     plugins_type_added: bool = False  # the Plugins type was given to this garden once (PLUGINS_TYPE)
-    # Audio Split channels switched off: a sound added to one later starts off too, an empty one included (user
+    # App Split channels switched off: a sound added to one later starts off too, an empty one included (user
     # 2026-12-14: "if an individual one is disabled, it starts disabled")
     split_off: list[str] = Field(default_factory=list)
-    # Audio Split's channels were emptied once (user 2026-12-15: "start all sounds in the splitter blank ... so
+    # App Split's channels were emptied once (user 2026-12-15: "start all sounds in the splitter blank ... so
     # that the user can set up what they want"): an Application sound of a type catches only the apps put in it.
     split_blank: bool = False
-    # Audio Split's one switch (user 2026-12-15: "one universal toggle to disable the splitter entirely and enable
+    # App Split's one switch (user 2026-12-15: "one universal toggle to disable the splitter entirely and enable
     # it"): off, its apps go back into desktop sound and their own sounds are silent (audio/split.py set_split_on)
     split_on: bool = True
     web_pages_named: bool = False  # the Browser type was renamed Web Pages once (user 2026-12-15)
-    # Global devices: the Desktop audio and Mic set in Settings → Sound. Off: they are not opened at all
+    # Global devices: the Desktop audio and Mic set in Tools → Sound. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
     global_devices: bool = True
     global_sources: list[str] | None = None  # their source ids; None (older files): the first desktop and mic
@@ -704,8 +704,12 @@ _BY_ID: dict[int, tuple] = {}
 
 
 
-START_FILL_KINDS = ("browser", "display_capture", "game_capture", "slide_show")  # drawn to cover the screen
-START_OWN_KINDS = ("image", "media", "camera")  # pictures, videos, cameras and capture cards: their own size
+# (user 2026-12-22 "let it show the size it supposed to or what you set it, do not let it auto set to size anymore";
+# like OBS, a new leaf comes in at its real size: a window, screen or game at its pixels, a web page at the Width and
+# Height it was given, a picture at its file's size. Ours: centred, and shrunk only when it's bigger than the canvas.
+# Only a slide show is drawn to cover the canvas.)
+START_FILL_KINDS = ("slide_show",)
+START_OWN_KINDS = ("image", "media", "camera", "browser", "display_capture", "game_capture", "window_capture")
 
 
 def start_how(kind: str, settings: dict) -> str | None:
@@ -881,7 +885,7 @@ class SceneCollection(BaseModel):
                 source.settings = {**settings, "group": group}
 
     def _name_web_pages(self) -> None:
-        """(user 2026-12-15 "we will be going with web pages") the Browser type, its sounds and its Audio Split
+        """(user 2026-12-15 "we will be going with web pages") the Browser type, its sounds and its App Split
         state are "Web Pages" now, once; a Web Pages type you made yourself already wins."""
         names = {t.get("name") for t in self.audio.sound_types}
         if OLD_WEB_PAGES in names:
@@ -2273,7 +2277,7 @@ class SceneCollection(BaseModel):
             down = max(height * 0.05, canvas.height * PORTRAIT_TOP - top) if canvas.height > canvas.width \
                 else height * 0.05
             item.x, item.y = round((left + width * 0.05 - vx) / k, 2), round((top + down - vy) / k, 2)
-        else:  # (user 2026-12-16) pages fill the canvas, pictures come in at their own size, as from the + menu
+        else:  # (user 2026-12-22) everything at its own size, shrunk only to fit, as from the + menu
             config = next((s for s in self.sources if s.id == item.source), None)
             settings = config.settings if config is not None else {}
             size = _settings_size(kind, settings)

@@ -186,7 +186,7 @@ void main() {
     sending(false);
     await settle();
     await shot('share-camera-live');
-    await tester.tap(find.byIcon(Icons.stay_current_portrait_rounded).first);
+    await tester.tap(find.byKey(const Key('share-screen')));
     await settle();
     sending(true);
     await settle();

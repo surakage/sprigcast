@@ -29,6 +29,18 @@ class CardPicks {
   final List<String> pictures = [];
   String every = 'pause';
 
+  /// This card with [other]'s own pictures and words (Same On All Three). A drawn look stays the card's own kind, so
+  /// a privacy card never looks like a pause.
+  CardPicks following(CardPicks other) => CardPicks(id, styles, keep: (_, _) {}, changed: () {})
+    ..style = other.mine
+        ? myPicturesStyle
+        : style == myPicturesStyle
+        ? surprise
+        : style
+    ..line = other.line
+    ..own = other.own
+    ..pictures.addAll(other.pictures);
+
   /// The card is one of the streamer's own pictures.
   bool get mine => style == myPicturesStyle && pictures.isNotEmpty;
 

@@ -3,8 +3,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../feel.dart';
 import 'camera_link.dart';
 import 'camera_sender.dart';
 
@@ -103,7 +103,7 @@ class CameraSlot extends ChangeNotifier {
   void _changed() {
     final s = sender;
     if (s == null) return;
-    s.state == Sending.off || s.state == Sending.failed ? WakelockPlus.disable() : WakelockPlus.enable();
+    KeepAwake.want('slot$screen', s.state != Sending.off && s.state != Sending.failed);
     _popups();
     if (s.lost && s.state == Sending.failed) {
       // the link is dead (SprigCast reset, leaf deleted): drop it so the tab asks to link again, keeping the reason
@@ -152,7 +152,7 @@ class CameraSlot extends ChangeNotifier {
     _gone = true;
     if (_popupsHidden) _device.invokeMethod('popups', {'hide': false}).catchError((_) => null);
     sender?.dispose();
-    WakelockPlus.disable();
+    KeepAwake.want('slot$screen', false);
     super.dispose();
   }
 }

@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'menu_sheet.dart' show CanopyToggle;
+import 'kit.dart' show CanopyToggle;
 import 'theme.dart';
 import '../i18n.dart';
 

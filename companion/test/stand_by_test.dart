@@ -3,16 +3,13 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/log.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
-import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/stand_by.dart';
-import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fit_test.dart' show loadFonts;
 
@@ -192,71 +189,5 @@ void main() {
     binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
-  });
-
-  testWidgets('the setup shows the picker for Camera only', (tester) async {
-    final s = await tester.runAsync(() async {
-      FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
-      final s = GoSetup();
-      await s.load();
-      return s;
-    });
-    await tester.binding.setSurfaceSize(const Size(412, 1900));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: Canopy.theme(),
-        home: Scaffold(
-          backgroundColor: Canopy.bg,
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: RepaintBoundary(
-              key: const Key('shot'),
-              child: Container(
-                color: Canopy.bg,
-                child: GoLiveSetup(setup: s!, onNext: () {}),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    // the place logos load before the picture
-    await tester.runAsync(() async {
-      final at = tester.element(find.byType(Scaffold).first);
-      for (final p in goPlaces) {
-        await precacheImage(AssetImage('assets/brand/${p.id}.png'), at);
-      }
-    });
-    await tester.pump();
-    // the Stand By card sits in the Quality sheet (user 2026-12-12 overhaul: one-page setup)
-    await tester.tap(find.byKey(const Key('goQuality')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('standByStyles')), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const Key('standBy-bars')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('standBy-bars')));
-    await tester.ensureVisible(find.byKey(const Key('standByLine-own')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('standByLine-own')));
-    await tester.pumpAndSettle();
-    expect((s.standBy.style, s.standBy.line), ('bars', 'own'));
-    await tester.enterText(find.byKey(const Key('standByOwn')), 'Hiding the laundry');
-    await tester.pumpAndSettle();
-    expect(s.standBy.own, 'Hiding the laundry');
-    if (shots != null) {
-      await tester.runAsync(() async {
-        final box = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
-        final image = await box.toImage(pixelRatio: 2);
-        final png = await image.toByteData(format: ui.ImageByteFormat.png);
-        File('$shots/stand-by-setup.png')
-          ..createSync(recursive: true)
-          ..writeAsBytesSync(png!.buffer.asUint8List());
-      });
-    }
-    s.setSource('screen');
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('standBy-bars')), findsNothing); // (Privacy and Dead Zone cards still show there)
-    await tester.binding.setSurfaceSize(null);
   });
 }

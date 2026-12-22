@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/report_upload.dart';
-import 'package:sprigcast_companion/ui/menu_sheet.dart';
+import 'package:sprigcast_companion/ui/me_tab.dart';
 import 'package:sprigcast_companion/ui/pair_screen.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -22,7 +22,7 @@ import 'fit_test.dart' show loadFonts;
 void main() {
   final shots = Platform.environment['SHOTS'];
   setUpAll(() async {
-    FlutterSecureStorage.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'firstRunSeenPhone': 'yes'});
     await loadFonts();
   });
   var shared = 0;
@@ -70,12 +70,18 @@ void main() {
   );
 
   void noPcRows() {
-    for (final k in ['menuGuest', 'menuSendLogs', 'menuWhatsNew', 'menuUpdates', 'menuHelp', 'menuLanguage']) {
+    for (final k in ['meFriend', 'meLook', 'meUpdates', 'meHelp']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
-    expect(find.byKey(const Key('menuForget')), findsNothing);
-    expect(find.text(t('Save Logs On My PC Too')), findsNothing);
+    expect(find.byKey(const Key('meBot')), findsNothing);
     expect(find.text(t('No PC Paired')), findsOneWidget);
+  }
+
+  Future<void> openHelp(WidgetTester tester) async {
+    await tester.ensureVisible(find.byKey(const Key('meHelp')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('meHelp')));
+    await tester.pumpAndSettle();
   }
 
   for (final lang in ['en', 'es', 'fr']) {
@@ -102,6 +108,7 @@ void main() {
         noPcRows();
         expect(tester.takeException(), isNull);
         await shot(tester, 'menu-no-pc-$lang-$name');
+        await openHelp(tester);
         await tester.tap(find.byKey(const Key('menuSendLogs')));
         for (var i = 0; i < 20 && find.byKey(const Key('logSendResult')).evaluate().isEmpty; i++) {
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -140,7 +147,7 @@ void main() {
           Scaffold(
             body: Builder(
               builder: (context) => Center(
-                child: TextButton(onPressed: () => showMenuSheet(context, null), child: const Text('open')),
+                child: TextButton(onPressed: () => openMe(context, null), child: const Text('open')),
               ),
             ),
           ),
@@ -148,6 +155,7 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
+      await openHelp(tester);
       await tester.tap(find.byKey(const Key('menuSendLogs')));
       for (var i = 0; i < 20 && find.byKey(const Key('copyReportId')).evaluate().isEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -168,14 +176,15 @@ void main() {
     });
   }
 
-  testWidgets('Go Live On Phone with no PC has the menu', (tester) async {
+  testWidgets('Go Live On Phone with no PC has a Me tab with every row', (tester) async {
     Canopy.use(true);
     tester.view.physicalSize = const Size(320, 568) * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(app(const GoLivePage()));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('goMenu')));
+    expect(find.byKey(const Key('goMenu')), findsNothing);
+    await tester.tap(find.text(t('Me')));
     await tester.pumpAndSettle();
     noPcRows();
     expect(tester.takeException(), isNull);

@@ -1,4 +1,4 @@
-"""Audio Split (Tools > Audio Split, 0.6): sound split into channels the way Elgato Wave Link does it, with no
+"""App Split (Tools > Sound > App Split, 0.6): sound split into channels the way Elgato Wave Link does it, with no
 virtual driver.
 
 A channel is a Sound type (Game, Music, Voice, SFX, TTS, Browser, Other, or one the streamer made): every sound
@@ -27,7 +27,7 @@ PRESET_OF = {"Game": "games", "Music": "music", "SFX": "sfx", "TTS": "tts", "Voi
 CHANNEL_OF_PRESET = {preset: name for name, preset in PRESET_OF.items()}
 MODES = ("stream", "me", "both")  # where a channel goes: the stream only, your headphones only, or both
 CAPTURE_CARD_NOTE = "Capture cards start in Game. Move it if it isn't a game."
-# Audio Split is for outside apps on the PC (user 2026-12-15): web pages already send their own sound and a game
+# App Split is for outside apps on the PC (user 2026-12-15): web pages already send their own sound and a game
 # capture brings its game's, so the channels are only these, and Application Audio offers the same four.
 SPLIT_CHANNELS = ("Music", "SFX", "TTS", "Voice")
 SPLIT_PRESETS = tuple(PRESET_OF[name] for name in SPLIT_CHANNELS)
@@ -147,7 +147,7 @@ def _device_name(source: SourceConfig) -> str:
 
 
 def split_member(source: SourceConfig) -> bool:
-    """A sound Audio Split holds: an Application sound catching apps you put in, or a device you added with +.
+    """A sound App Split holds: an Application sound catching apps you put in, or a device you added with +.
     Mics, desktop sound, web pages, plugins and a capture's own sound stay in Sound only (user 2026-12-15: "the
     audio splitter is for outside audio like applications on the computer", "the user should be the only one")."""
     settings = source.settings or {}
@@ -157,7 +157,7 @@ def split_member(source: SourceConfig) -> bool:
 
 
 def split_channels(collection: SceneCollection) -> list[Channel]:
-    """Audio Split's channels: Music, SFX, TTS and Voice, each with only what you put in it."""
+    """App Split's channels: Music, SFX, TTS and Voice, each with only what you put in it."""
     return channels(collection, SPLIT_CHANNELS, only=SPLIT_CHANNELS)
 
 
@@ -165,7 +165,7 @@ def channels(collection: SceneCollection, names: list[str] | tuple[str, ...] = (
              only: tuple[str, ...] | None = None) -> list[Channel]:
     """Every channel with its sounds: the names given (the Sound types, A to Z) first, then any other a sound is
     in. A channel with no sounds is still listed when named, so apps can be added to it. `only`: just these
-    channels, with just Audio Split's own sounds (split_member)."""
+    channels, with just App Split's own sounds (split_member)."""
     out = {name: Channel(name) for name in names}
     modes: dict[str, list[str]] = {}
     for source in collection.sources:
@@ -229,7 +229,7 @@ def pick_list(collection: SceneCollection, running: list) -> list[tuple[str, str
 
 
 def pick_groups(collection: SceneCollection, picks: list[tuple[str, str]]) -> list[tuple[str, list]]:
-    """Audio Split's + list in groups, each A to Z: ("Playing Sound Now", ...), ("Games", ...), ("Other Apps
+    """App Split's + list in groups, each A to Z: ("Playing Sound Now", ...), ("Games", ...), ("Other Apps
     Open", ...), from app_audio.apps_to_pick(); empty groups left out. Each entry as pick_list gives it."""
     group_of = {plain_app(app): group for app, group in picks}
     rows = pick_list(collection, picks)
@@ -259,7 +259,7 @@ def _join(collection: SceneCollection, channel: str, sound: SourceConfig) -> Non
     volume, and stays off in a channel that's off, like a Wave Link channel. An app put in a Me channel used to start on the stream (monitor off) and
     the strip still said Me. A channel with nothing else in it leaves the sound as it is."""
     if not split_member(sound):
-        return  # a sound only in that Sound type: Audio Split doesn't set it
+        return  # a sound only in that Sound type: App Split doesn't set it
     others = [s for s in _members(collection, channel) if s.id != sound.id]
     switched = [s for s in others if s.kind != "audio_output"]  # what says on or off (is_on)
     off = all(s.settings.get("muted") for s in switched) if switched else channel in collection.audio.split_off
@@ -327,7 +327,7 @@ def add_app(collection: SceneCollection, channel: str, app: str) -> SourceConfig
 
 def type_sound(collection: SceneCollection, key: str) -> SourceConfig | None:
     """The Application sound already playing a Sound type (Games, Music, Voice chat...): one of that type, or the
-    one Audio Split made for its channel."""
+    one App Split made for its channel."""
     channel = CHANNEL_OF_PRESET.get(key)
     return next((s for s in collection.sources if s.kind == "app_audio" and not s.settings.get("device")
                  and not s.settings.get("capture_of") and not s.settings.get("pids")
@@ -335,7 +335,7 @@ def type_sound(collection: SceneCollection, key: str) -> SourceConfig | None:
 
 
 def type_offered(collection: SceneCollection, key: str) -> bool:
-    """Whether Sound → + → Application Audio lists this type: not while its channel is off in Audio Split (user
+    """Whether Sound → + → Application Audio lists this type: not while its channel is off in App Split (user
     2026-12-14: "audio splitter controls application sounds, so if its off in the splitter it does not show up
     in the list"). A type with no channel of its own is always listed."""
     channel = CHANNEL_OF_PRESET.get(key)
@@ -345,12 +345,12 @@ def type_offered(collection: SceneCollection, key: str) -> bool:
 
 
 def split_enabled(collection: SceneCollection) -> bool:
-    """Audio Split's one switch."""
+    """App Split's one switch."""
     return bool(getattr(collection.audio, "split_on", True))
 
 
 def set_split_on(collection: SceneCollection, on: bool) -> list[str]:
-    """Audio Split on or off as a whole. Off: every sound it holds goes silent (how each was is kept in
+    """App Split on or off as a whole. Off: every sound it holds goes silent (how each was is kept in
     "split_held") and desktop sound has its apps again; on: each comes back as it was. Returns the ids changed."""
     if split_enabled(collection) == bool(on):
         return []
@@ -393,7 +393,7 @@ def usual_left(collection: SceneCollection, key: str, but: str | None = None) ->
 
 
 def add_type_sound(collection: SceneCollection, key: str) -> SourceConfig:
-    """Sound → + → an Application sound of a type: it is that type's Audio Split channel, and starts empty (user
+    """Sound → + → an Application sound of a type: it is that type's App Split channel, and starts empty (user
     2026-12-15: "start all sounds in the splitter blank ... so that the user can set up what they want"). It plays
     only the apps put in the channel, at the channel's Stream / Me / Both and on or off. Games still follow the
     full-screen game in front. Returns the new sound; call type_sound first."""
@@ -424,7 +424,7 @@ def add_device(collection: SceneCollection, channel: str, device: str, output: b
                              settings={"device": device, "volume_db": 0.0, "muted": False, "split_made": True})
         collection.sources.append(sound)
     joins = new or channel_of(sound) != channel or not split_member(sound)
-    sound.settings = {**sound.settings, "group": channel, "in_split": True}  # you put it here: Audio Split holds it
+    sound.settings = {**sound.settings, "group": channel, "in_split": True}  # you put it here: App Split holds it
     if joins:
         _join(collection, channel, sound)
     return sound
@@ -441,7 +441,7 @@ def move_sound(collection: SceneCollection, source_id: str, channel: str) -> Sou
 
 
 def _members(collection: SceneCollection, channel: str) -> list[SourceConfig]:
-    """What Audio Split holds in a channel (split_member): Stream/Me/Both, headphones and on/off never reach a mic
+    """What App Split holds in a channel (split_member): Stream/Me/Both, headphones and on/off never reach a mic
     or other sound that only shares the channel's Sound type (Bramble 2026-12-15: the plain Mic in Voice)."""
     return [s for s in collection.sources if has_sound(collection, s) and channel_of(s) == channel
             and split_member(s)]
