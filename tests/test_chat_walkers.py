@@ -486,3 +486,29 @@ def test_house_walkers_mostly_rest_and_a_still_hill_is_not_drawn_again(cw):
         now += 0.2
         cw.step(viewer, now, 0.2, cw.W, rnd)
     assert viewer.state in ("walk", "idle")  # a viewer's walker still roams as before
+
+
+def test_a_still_hill_draws_again_after_waking_or_a_settings_change(cw):
+    walkers = [cw.Walker("house:0", "Moss (house)", 1, False, x=300, heading=1.0, seen=0.0, state="sleep", until=99.0)]
+    a = cw._still_key(walkers, {"mode": ""}, 1.0, settings(cw))
+    assert a == cw._still_key(walkers, {"mode": ""}, 2.0, settings(cw))
+    assert a != cw._still_key(walkers, {"mode": ""}, 2.0, settings(cw, size=150))
+    leaf = cw.ChatWalkersSource("walkers-1", settings(cw))
+    leaf._still = a
+    leaf.wake()
+    assert leaf._still is None
+
+
+def test_house_walkers_cant_be_challenged_and_a_timed_royale_waits_for_company(cw, arena):
+    crowd = cw.Crowd()
+    on = settings(cw, duels=True, house_royale=True, house_royale_min=1, house_royale_max=1)
+    rnd = random.Random(1)
+    crowd.keep_house(1, 0.0, on, rnd)
+    cw.heard(crowd, "twitch:1", "Fern", "hi", 0.0, on, rnd)
+    crowd.walkers["house:0"].name = "Moss"  # however its name is typed, a house walker isn't challenged
+    assert cw.heard(crowd, "twitch:1", "Fern", "!duel @Moss", 1.0, on, rnd) == "no duel"
+    lone = cw.Crowd()
+    lone.keep_house(1, 0.0, on, rnd)
+    assert lone.house_royale(on, 0.0, True, rnd) == "set"
+    said = len(cw.said)
+    assert lone.house_royale(on, 61.0, True, rnd) == "too few" and len(cw.said) == said
