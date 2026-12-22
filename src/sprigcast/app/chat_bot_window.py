@@ -737,9 +737,12 @@ class CommandRow(QFrame):
     """One command in the list: its name, places, who, wait and an on/off. A click picks it. Its look comes from
     the list's rows_style()."""
 
-    COLS = (106, 92, 90, 40)  # Places fits all four tiles (user 2026-12-17)
-    SNUG_COLS = (96, 92, 88, 36)  # a narrow screen's list (SNUG_W)
-    SNUG_GAP = 4
+    # Places fits all four tiles (user 2026-12-17), Wait fits "3600 s". A long list has a scroll bar too: rows wider
+    # than what's left had their switch cut at the right (8 px at full width, 20 on a narrow screen)
+    COLS = (106, 86, 90, 44)
+    SNUG_COLS = (96, 84, 88, 42)  # a narrow screen's list (SNUG_W)
+    GAP, SNUG_GAP = 6, 2
+    EDGE, SNUG_EDGE = 10, 5  # a row's room at its left and right
     HIGH = 42
     NOTE_H = 18  # each refused line under it
 
@@ -755,16 +758,17 @@ class CommandRow(QFrame):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(self.HIGH)
         rows = QVBoxLayout(self)
-        rows.setContentsMargins(10, 0, 10, 0)
+        snug = getattr(window, "list_w", LIST_W) < LIST_W
+        self.edge = self.SNUG_EDGE if snug else self.EDGE
+        rows.setContentsMargins(self.edge, 0, self.edge, 0)
         rows.setSpacing(0)
         row = QHBoxLayout()
         rows.addLayout(row, 1)
         # (Fir 2026-12-19) a place that turned down this command's last reply says so, in amber, under the row
         self.refused = _refused_note()
         rows.addWidget(self.refused)
-        snug = getattr(window, "list_w", LIST_W) < LIST_W
         cols = self.cols(snug)
-        row.setSpacing(self.SNUG_GAP if snug else 8)
+        row.setSpacing(self.SNUG_GAP if snug else self.GAP)
         name = QLabel("!" + command["name"])
         name.setObjectName("cmdName")
         name.setFixedWidth(cols[0])
@@ -803,11 +807,11 @@ class CommandRow(QFrame):
         self._fit_refused()
         self.refused.setVisible(bool(lines))
         self.setFixedHeight(self.HIGH + (self.NOTE_H * len(lines) + 6 if lines else 0))
-        self.layout().setContentsMargins(10, 0, 10, 6 if lines else 0)
+        self.layout().setContentsMargins(self.edge, 0, self.edge, 6 if lines else 0)
 
     def _fit_refused(self) -> None:
         """Each refused line cut to the row's width with "…" (the whole words are in its tooltip)."""
-        room = max(40, self.width() - 20)
+        room = max(40, self.width() - 2 * self.edge)
         metrics = self.refused.fontMetrics()
         self.refused.setText("\n".join(metrics.elidedText(line, Qt.TextElideMode.ElideRight, room)
                                        for line in self.refused.toolTip().split("\n") if line))
@@ -831,9 +835,9 @@ class CommandRow(QFrame):
         super().mousePressEvent(event)
 
 
-def _list_head(*columns, gap: int | None = None) -> QHBoxLayout:
+def _list_head(*columns, gap: int | None = None, edge: int = 10) -> QHBoxLayout:
     row = QHBoxLayout()
-    row.setContentsMargins(10, 0, 10, 0)
+    row.setContentsMargins(edge, 0, edge, 0)
     row.setSpacing(8 if gap is None else gap)
     for words, width in columns:
         label = QLabel(tt(words))
@@ -993,17 +997,21 @@ class ChatBotWindow(CardDialog):
         # show are made the first time they're opened, like Auto Mod (build 14). (Mike export 2026-12-19-1721: 7-11 s
         # opening on a 4 GB PC) Bot Account, Timed Actions, Points and Games wait for their tab too: only Commands is
         # made now
-        made_now = {"commands": self._commands_page}
+        # (Dew, 0.7 build 2) the window is put together from the outside in: Qt works out the style of everything in a
+        # box again each time the box itself is placed, so filling Commands first styled it four times over
+        self.body.addWidget(self.pages)
         self._made: dict[str, QWidget] = {}
         self._spots: dict[str, QWidget] = {}
         for key, _words in PAGES:
-            if key in made_now:
-                self._made[key] = made_now[key]()
-                self.pages.addWidget(self._made[key])
+            spot = QWidget()
+            self.pages.addWidget(spot)
+            if key == "commands":
+                self._made[key] = spot
+                if page == "commands":  # in front before it's filled: turned to afterwards, it's laid out twice
+                    self.pages.setCurrentWidget(spot)
+                self._commands_page(spot)
             else:
-                self._spots[key] = QWidget()
-                self.pages.addWidget(self._spots[key])
-        self.body.addWidget(self.pages)
+                self._spots[key] = spot
         self.tabs.group.idClicked.connect(self.show_page)
 
         self.note = QLabel()
@@ -1426,8 +1434,8 @@ class ChatBotWindow(CardDialog):
         box.addWidget(self.test_does)
         return card
 
-    def _commands_page(self) -> QWidget:
-        page = QWidget()
+    def _commands_page(self, page: QWidget) -> None:
+        """Fill Commands' page, already in its place in the window (each box here is placed before it's filled)."""
         page.setStyleSheet("background: transparent;")
         row = QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
@@ -1435,6 +1443,7 @@ class ChatBotWindow(CardDialog):
 
         frame, box = section("", 10)
         frame.setFixedWidth(self.list_w)
+        row.addWidget(frame)
         top = QHBoxLayout()
         title = QLabel(tt("Commands"))
         title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
@@ -1449,9 +1458,11 @@ class ChatBotWindow(CardDialog):
         self.add_command.clicked.connect(lambda: self.pick(""))
         top.addWidget(self.add_command)
         box.addLayout(top)
-        cols = CommandRow.cols(self.list_w < LIST_W)
+        snug = self.list_w < LIST_W
+        cols = CommandRow.cols(snug)
         box.addLayout(_list_head(("Command", cols[0]), ("Places", cols[1]), ("Who", cols[2]), ("Wait", cols[3]),
-                                 ("On", 0), gap=CommandRow.SNUG_GAP if self.list_w < LIST_W else None))
+                                 ("On", 0), gap=CommandRow.SNUG_GAP if snug else CommandRow.GAP,
+                                 edge=CommandRow.SNUG_EDGE if snug else CommandRow.EDGE))
         inner = self.command_list = QWidget()
         inner.setStyleSheet(rows_style())
         self.command_rows = QVBoxLayout(inner)
@@ -1464,10 +1475,10 @@ class ChatBotWindow(CardDialog):
         self.no_commands.setWordWrap(True)
         self.no_commands.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(self.no_commands)
-        row.addWidget(frame)
 
         frame, box = section("", 8)
         frame.setFixedWidth(self.edit_w)
+        row.addWidget(frame)
         self.edit_title = QLabel()
         self.edit_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 18px; font-weight: 900;"
                                       " background: transparent;")
@@ -1495,6 +1506,7 @@ class ChatBotWindow(CardDialog):
         self.edit_stack = _EvenStack()
         self.edit_stack.setStyleSheet("QStackedWidget { background: transparent; }")
         self.edit_stack.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        box.addWidget(self.edit_stack)
         pages: dict[str, QVBoxLayout] = {}
         for key, _words in EDIT_TABS:
             tab = QWidget()
@@ -1663,7 +1675,6 @@ class ChatBotWindow(CardDialog):
         box.addWidget(self.go_back_box)
         for lay in pages.values():
             lay.addStretch(1)  # a shorter tab's fields sit at the top
-        outer_box.addWidget(self.edit_stack)
         box = outer_box
         box.addWidget(self._test_card())
         self.cost_row = QWidget()
@@ -1696,8 +1707,6 @@ class ChatBotWindow(CardDialog):
         buttons.addWidget(self.apply_button)
         box.addLayout(buttons)
         self.editor = frame
-        row.addWidget(frame)
-        return page
 
     def _timed_page(self) -> QWidget:
         page = QWidget()
