@@ -120,6 +120,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     # Build's faster setup (bloom.quickLayout, sprig.addToBlooms...) and the Chat Bot's Saps
     "layout": {"type": "string", "values": ["camCorner", "gameCam", "justChatting"]},
     "blooms": {"type": "array", "items": "string"},
+    "sprout": {"type": "string", "accepts": "name or id"},
+    "viewer": {"type": "string"},
     "sap": {"type": "string", "accepts": "a Sap's name (chatbot.saps)"},
     "field": {"type": "string"},
     "who": {"type": "string", "values": ["everyone", "subscribers", "vips", "moderators"]},
@@ -169,6 +171,7 @@ def _snake(name: str) -> str:
 
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
+    ("sprouts.stop", "waiting"): {"type": "boolean"},
     ("chatbot.quotes", "search"): {"type": "string", "accepts": "words, or #n for one quote"},
     ("chatbot.quotes", "offset"): {"type": "integer", "minimum": 0},
     ("chatbot.quotes", "limit"): {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
@@ -304,7 +307,9 @@ EVENTS: dict[str, dict[str, Any]] = {
                    "typed); ref is the redemption's id."),
         ("share", "Someone shared your TikTok LIVE (once a viewer a session)."),
         ("likes", "Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it."),
-        ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."))},
+        ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."),
+        ("ad", "An ad break started on Twitch; amount is its seconds."),
+        ("hype", "A Hype Train started on Twitch; amount is its level."))},
     # Chat lines (group "chat": high volume, only for apps that ask for it by name).
     "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it "
                       "(parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). "
@@ -323,6 +328,8 @@ EVENTS: dict[str, dict[str, Any]] = {
                     "fields": ["places"]},
     "chat.pinned": {"group": "chat", "about": "A chat line was pinned on stream (chat.pin). until: when it comes down, "
                     "in seconds since 1970, or null until unpinned.", "fields": ["platform", "id", "until"]},
+    "sprouts.changed": {"group": "plugin", "about": "A Sprout started, ended or joined the line, or your Sprouts "
+                        "changed: read sprouts.list again.", "fields": []},
     "chatbot.changed": {"group": "chat", "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto "
                         "Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list "
                         "again).", "fields": ["timersPaused", "automod"]},
@@ -541,6 +548,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
                        ("modes", "array", "stream, me, both")],
+    "sprouts.list": [("sprouts", "array", "{id, name, on}"),
+                     ("running", "array", "{id, sprout, name, user, platform, step, skipped, trying}"),
+                     ("waiting", "array", "the same, the next first")],
+    "sprouts.run": [("running", "array", "as sprouts.list"), ("waiting", "array", "as sprouts.list")],
+    "sprouts.stop": [("stopped", "integer", "how many were running")],
     "chatbot.stats": [("commands", "object", "{name: {used, top}} this stream"), ("timers", "object", "{id: times sent}"),
                       ("never", "array", "turned-on commands nobody used"), ("last", "object", "the stream before's")],
     "chatbot.try": [("reply", "string", "what the bot would say (empty: nothing)"),

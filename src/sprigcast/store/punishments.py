@@ -30,7 +30,7 @@ own blooms picked in Tools → Rewards → Show In follows those instead.
 Light: a one-second look on the UI thread only while it's added, the card painted only when its words change, chat
 read from the Chat panel's own reader, Twitch calls on a helper thread.
 
-Apps: punish.get, punish.done, punish.next, punish.off, punish.clear, punish.resetMonth.
+Apps: punish.get, punish.add, punish.done, punish.next, punish.off, punish.clear, punish.resetMonth.
 
 A SprigCast store plugin: add it from Tools → Plugin store.
 """
@@ -58,12 +58,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 23, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 24, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "Streamer Punishments no longer piles up copies of its rewards in memory while SprigCast runs."
-                 " Each line picks its reward in a new Reward column (make them in Tools → Rewards)."}
+          "new": "A Sprout can put an exercise on the owed list (its Punishment step)."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -751,6 +750,26 @@ def _done(api, data):
     return _get(api, data)
 
 
+def _add(api, data):
+    """An exercise onto the owed list (a Sprout's Punishment step), as if its reward was redeemed."""
+    settings = _settings(api)
+    wanted = str((data or {}).get("name") or "").strip().lower()
+    found = next((x for x in parse_exercises(settings.get("exercises", "")) if wanted in (x.name.lower(),
+                                                                                           x.title.lower())), None)
+    if found is None:
+        raise ApiError("not_found", "Streamer Punishments has no exercise called that.")
+    limit = int(number(settings, "most_exercises", 5, 0, 1000))
+    if limit and TRACK.used >= limit:
+        raise ApiError("not_allowed", "No exercises left this stream.")
+    TRACK.used += 1
+    TRACK.owed.append({"name": found.name, "reps": found.reps,
+                       "viewer": str((data or {}).get("viewer") or "Someone")[:60]})
+    TRACK.save()
+    if TRACK.now is None:
+        start_next(settings, time.monotonic())
+    return _get(api, data)
+
+
 def _next(api, data):
     if not start_next(_settings(api), time.monotonic()):
         raise ApiError("not_allowed", "One is in progress already, or nothing is owed.")
@@ -796,6 +815,8 @@ def _run_hotkey(api, hid):
 register_item_menu(_menu)
 register_hotkeys(_hotkeys, _run_hotkey)
 register_action("punish.get", "The exercise in progress, what's owed and this month's totals.", {}, _get)
+register_action("punish.add", "Put an exercise on the owed list, as its reward does.",
+                {"name": "an exercise of yours", "viewer": "?who it's from"}, _add)
 register_action("punish.done", "The exercise in progress is done (switches back to the bloom you were on).", {}, _done)
 register_action("punish.next", "Start the next owed exercise.", {}, _next)
 register_action("punish.off", "Put the exercise in progress back on the owed list.", {}, _off)
