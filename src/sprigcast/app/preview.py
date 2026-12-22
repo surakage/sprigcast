@@ -27,8 +27,10 @@ from sprigcast.core import edit
 from sprigcast.core.scene import Scene, SceneItem
 from sprigcast.core.lang import tr, tt
 
-HANDLE_PX = 12  # handle size on screen (user 2026-12-16: bigger, easier to grab)
-HIT_PX = 10  # how near a handle a press grabs it, screen pixels
+HANDLE_PX = 10  # a corner dot, green edge included (user 2026-12-22: the squares looked clunky)
+SIDE_PX = (16, 6)  # a side's pill: along the line, across it
+PIN_PX = 9  # the turning point's ring
+HIT_PX = 10  # how near a handle a press grabs it, screen pixels (more than is drawn: small to see, easy to grab)
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # Build canvas zoom, 1 = fits
 SNAP_PX = 10  # default snap distance on screen
 # The old way (smoothed previews, a 1x checker tile) for comparison: main_window.sharp_screen_cap reads it too.
@@ -369,7 +371,7 @@ class Preview(QWidget):
         at the canvas edge (Dew's sweep 29: cut along the bottom)."""
         if self.live_look:
             return 6.0
-        return HANDLE_PX / 2 + 2 if self.editable else 0.0
+        return HANDLE_PX / 2 + 3 if self.editable else 0.0  # the dot, its dark edge, and the border under it
 
     def pixel_scale(self) -> float:
         """Screen pixels per canvas pixel right now: 1.0 is the canvas at its real size (OBS's 100%)."""
@@ -1177,31 +1179,38 @@ class Preview(QWidget):
             fill = ACCENT if cropping else QColor(theme.TEXT_BRIGHT)  # Crop on: the handles turn green
             edge = QColor(theme.BG) if cropping else ACCENT
 
+            ratio = self.devicePixelRatioF() or 1.0
+
             def handle(at: QPointF, w: float, h: float) -> None:
+                """A round dot or pill: filled shapes inside each other, on whole pixels, so its edge stays smooth."""
                 p.save()
-                p.translate(at)
+                p.translate(QPointF(round(at.x() * ratio) / ratio, round(at.y() * ratio) / ratio))
                 p.rotate(turn)
-                rect = QRectF(-w / 2, -h / 2, w, h)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(halo, 4))
-                p.drawRoundedRect(rect, 3, 3)
-                p.setBrush(fill)
-                p.setPen(QPen(edge, 2))
-                p.drawRoundedRect(rect, 3, 3)
+                for colour, more in ((halo, 1.0), (edge, 0.0), (fill, -1.5)):
+                    rect = QRectF(-w / 2, -h / 2, w, h).adjusted(-more, -more, more, more)
+                    r = min(rect.width(), rect.height()) / 2
+                    p.setBrush(colour)
+                    p.drawRoundedRect(rect, r, r)
                 p.restore()
 
-            for corner in (top_left, top_right, bottom_left, bottom_right):
-                handle(corner, HANDLE_PX, HANDLE_PX)
-            # Side handles: drag to stretch (aspect unlocked) or, with Crop (or Alt), to crop that side.
-            long, short = HANDLE_PX * 1.5, HANDLE_PX * 0.6
+            p.setPen(Qt.PenStyle.NoPen)
+            # Side handles: drag to stretch (aspect unlocked) or, with Crop (or Alt), to crop that side. A short side's
+            # pill shrinks to a dot, clear of the corners.
+            long, short = SIDE_PX
             for a_, b_, across in ((top_left, bottom_left, False), (top_right, bottom_right, False),
                                    (top_left, top_right, True), (bottom_left, bottom_right, True)):
-                handle((a_ + b_) / 2, long if across else short, short if across else long)
+                side = math.hypot(b_.x() - a_.x(), b_.y() - a_.y())
+                size_ = max(short, min(long, side - HANDLE_PX - 10))
+                handle((a_ + b_) / 2, size_ if across else short, short if across else size_)
+            for corner in (top_left, top_right, bottom_left, bottom_right):
+                handle(corner, HANDLE_PX, HANDLE_PX)
         # The pin point: where it turns around, and what Place's X and Y measure.
         pin = self.to_widget(*item.pin(size))
-        p.setPen(QPen(ACCENT, 1.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(pin, 6, 6)
+        for colour, width in ((halo, 3), (ACCENT, 1.5)):
+            p.setPen(QPen(colour, width))
+            p.drawEllipse(pin, PIN_PX / 2, PIN_PX / 2)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(ACCENT)
         p.drawEllipse(pin, 2, 2)
         if (self._drag is not None and self._drag[0] in ("move", "scale", "crop")) or self._nudging():
