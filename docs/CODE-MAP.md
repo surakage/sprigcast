@@ -59,10 +59,12 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/about.py`](../src/sprigcast/app/about.py) [125] | Help → About SprigCast: the sloth, the S logo, the version, the code, the licenses and a tip link. |
 | [`app/accounts_page.py`](../src/sprigcast/app/accounts_page.py) [85] | Accounts: who is signed in to Twitch, YouTube and Kick, and signing out. |
 | [`app/activity_panel.py`](../src/sprigcast/app/activity_panel.py) [272] | Activity: the built-in tab beside Chat (Version 1). Follows, subs, gift subs, raids, cheers, Super Chats and memberships from the chats you read, newest first, each on a small card: the platform's logo, what it was, who and how much, and how long ago. Filter … |
+| [`app/add_sound.py`](../src/sprigcast/app/add_sound.py) [586] | Add A Sound, the sheet behind the + beside Build's Sound: mics, desktop sound, app sounds and audio files, with live meters. |
 | [`app/android_screen_dialog.py`](../src/sprigcast/app/android_screen_dialog.py) [263] | The Phone Screen leaf's pop-up: which phone, how big, and how to switch on USB debugging. |
 | [`app/audio_page.py`](../src/sprigcast/app/audio_page.py) [1673] | The pages of Tools → Sound that set your sounds up: Devices, All Sounds, Ducking and Tracks. |
 | [`app/app_split_page.py`](../src/sprigcast/app/app_split_page.py) [677] | Tools → Sound → App Split: your sound split into channels the way Wave Link does it, with no virtual driver. |
 | [`app/rail_window.py`](../src/sprigcast/app/rail_window.py) [244] | One window with its pages in a rail on the left (0.7): Sound, and the windows after it. Pages are made when first picked. |
+| [`app/sound_menu.py`](../src/sprigcast/app/sound_menu.py) [109] | The mute and Monitor row and the Keep On Live switch in a sound's right-click menu. |
 | [`app/sound_window.py`](../src/sprigcast/app/sound_window.py) [219] | Tools → Sound (0.7): devices, App Split, loudness, all sounds, ducking and tracks in one window that saves by itself. |
 | [`app/autostart.py`](../src/sprigcast/app/autostart.py) [159] | Start SprigCast when Windows starts, and start it minimised. |
 | [`app/badged.py`](../src/sprigcast/app/badged.py) [47] | A section card with a small badge at the right of its title: "Expert" on Video's Sent out at, the server's state on Connections' Remote control. |

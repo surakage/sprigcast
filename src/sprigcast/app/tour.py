@@ -371,17 +371,6 @@ def _newest_bloom_on_air(tour: Tour) -> bool:
 _newest_bloom_on_air.key, _newest_bloom_on_air.count = "on air", lambda tour: 0
 
 
-def _sound_plus(tour: Tour) -> Opens | None:
-    """The + beside Build's Sound and its menu (Audio File… is there)."""
-    from sprigcast.app.library import SOUND_ROOT
-
-    strips = getattr(tour.window, "sound_strips", None)
-    button = getattr(strips, "add", None)
-    if _shown(button) is None:
-        return None
-    return Opens(button, tour.window.library_plus_menu(SOUND_ROOT), left=False)
-
-
 def _tool_button(tip: str):
     """A button in the open Tools window, found by its tooltip (the green + tiles: Add a command, and so on)."""
     def find(tour: Tour):
@@ -599,9 +588,9 @@ def _stops() -> list[Stop]:
              "every bloom you ticked. Change it once and it changes in all of them. Next lights up once it's in."),
              _attr("library"), mode="build", done=_grew(_sprigs_in_blooms, "sprig in bloom"), prepare=sprigs_tab),
         Stop(tr("Build"), tr("Add an audio file"), tr("Try it: pick your bloom in Blooms, then press the + beside Sound, "
-             "under the canvas, then Audio File, and choose a song or sound clip. It goes in Sound, not in Leaves, and "
-             "plays while that bloom is on air. Next lights up once it's in."), _attr("sound_strips"), mode="build",
-             done=_grew(_sound_files, "audio file"), prepare=blooms_tab, opens=_sound_plus, ring=("Audio File…",)),
+             "under the canvas. Pick Audio File, press Choose A File and open a song or sound clip. It goes in Sound, not "
+             "in Leaves, and plays while that bloom is on air. Next lights up once it's in."), _attr("sound_strips"),
+             mode="build", done=_grew(_sound_files, "audio file"), prepare=blooms_tab),
         Stop(tr("Build"), tr("Sound"), tr("Every sound in this bloom, with its own level and mute. The gear opens its settings: "
              "filters, who hears it, and where it goes.") + " " + tr(
              # (tour 0.6.x) audio files in Sound, playlists, auto-play, PRs 2066/2077/2083/2148

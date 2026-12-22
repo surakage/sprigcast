@@ -91,6 +91,7 @@ WINDOWS = {
     "chat-bot-replies": ("__import__('sprigcast.app.chat_bot_window', fromlist=['x']).RepliesDialog(w, "
                          "{'twitch': 'Go show {target} some love! They were last seen playing {targetgame}. ' * 4}, "
                          "['twitch', 'kick', 'youtube'], 'so').exec()"),
+    "add-sound": "w._sound_strip_menu(None, None)",
     "sound-devices": "w.open_sound('devices')",
     "sound-split": "w.open_sound('split')",
     "sound-loudness": "w.open_sound('loudness')",

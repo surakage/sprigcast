@@ -283,6 +283,7 @@ class SoundCard(QWidget):
         self.on_change, self.on_filters = on_change, on_filters
         self.on_settings: Callable[[], None] | None = None  # opens Tools → Sound → Sounds
         self.on_rename: Callable[[str], None] | None = None  # renames a sound (the pop-up's pencil)
+        self.on_menu: Callable[[str, object], None] | None = None  # a sound's right-click menu (sound id, where)
         self.on_apps: Callable[[str], None] | None = None  # changes where a sound comes from (Source → Change)
         # a sound file's own settings for its one window (main_window._sound_file_parts): (parts, on_file) or None
         self.file_parts_for: Callable[[str], tuple | None] | None = None
@@ -695,6 +696,9 @@ class SoundCard(QWidget):
         row.setCursor(Qt.CursorShape.PointingHandCursor)
         row.setToolTip(tr("Tune this sound: volume, left/right, mono, delay, filters…"))
         row.clicked.connect(lambda: self.open_tune(row.sid))
+        row.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        row.customContextMenuRequested.connect(
+            lambda pos: self.on_menu(row.sid, row.mapToGlobal(pos)) if self.on_menu is not None else None)
         col = QVBoxLayout(row)
         col.setContentsMargins(0, 2, 0, 2)
         col.setSpacing(4)  # the name never touches the volume bar's knob (PC 2026-11-26: squeezed together)
