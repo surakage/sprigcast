@@ -927,13 +927,22 @@ class _Card(QFrame):
             self._shown_stop = stop
         self.fit()
 
-    def fit(self) -> None:
+    def fit(self, width: int = CARD_W) -> None:
         """As tall as its words wrap to at its width: adjustSize() went by a width it didn't have, and a stop's
-        last line was cut off (Your phone, 2026-11-26)."""
+        last line was cut off (Your phone, 2026-11-26). width: narrower beside a tall open menu (_place)."""
+        width = max(self.least_width(), min(CARD_W, width))
+        self.setFixedWidth(width)
         self.adjustSize()
         layout = self.layout()
         if layout is not None and layout.hasHeightForWidth():
-            self.resize(CARD_W, max(self.height(), layout.totalHeightForWidth(CARD_W)))
+            self.resize(width, max(self.height(), layout.totalHeightForWidth(width)))
+
+    def least_width(self) -> int:
+        """The narrowest it gets: its shown buttons side by side, never squeezed, with Pip and room for words."""
+        margins = self.layout().contentsMargins()
+        buttons = [b for b in (self.end, self.back, self.skip, self.next) if not b.isHidden()]
+        row = sum(b.sizeHint().width() for b in buttons) + 8 * max(0, len(buttons) - 1) + 24
+        return max(380, row + margins.left() + margins.right())
 
 
 class Tour(QObject):
@@ -1350,6 +1359,18 @@ class Tour(QObject):
         else:
             work = self._work_spot()
             x, y = self._clear_of(spot, area, w, h, work)
+            if QRect(x, y, w, h).intersects(spot):
+                # (Lichen, 0.7 builds 1 and 2, 1085 x 675: the card covered the Plugins list) no room for the whole
+                # card beside a tall open menu: a narrower one, as wide as the room right (or left) of it
+                room = max(area.right() - 12 - (spot.right() + 16), spot.left() - 16 - (area.left() + 12))
+                if self.card.least_width() <= room < CARD_W:
+                    self.card.fit(room)
+                    w, h = self.card.width(), self.card.height()
+                    x, y = self._clear_of(spot, area, w, h, work)
+                    if QRect(x, y, w, h).intersects(spot):  # still nowhere clear: the whole card, least in the way
+                        self.card.fit()
+                        w, h = self.card.width(), self.card.height()
+                        x, y = self._clear_of(spot, area, w, h, work)
         x = max(area.left() + 12, min(x, area.right() - w - 12))
         y = max(area.top() + 12, min(y, area.bottom() - h - 12))
         self.card.move(x, y)
