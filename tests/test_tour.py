@@ -285,3 +285,24 @@ def test_a_try_stop_that_cant_be_done_here_is_only_explained(window, monkeypatch
     assert walk.host is window and walk.tool_window("rewards") is None
     assert walk.card.next.isEnabled() and not walk.card.skip.isVisible()
     walk.end()
+
+
+def test_the_card_keeps_off_a_tall_plugins_list(window):
+    """(Lichen, 0.7 builds 1 and 2, Ubuntu 1085 x 675) with many plugins the Plugins list runs the window's height:
+    a narrower card sits beside it instead of over its top right."""
+    from sprigcast.app import tour
+
+    names = [f"Plugin {n}" for n in range(18)]
+    window._plugin_entries = lambda: ([(n, f"k{i}") for i, n in enumerate(names)],
+                                      {f"k{i}": "" for i in range(len(names))})
+    window.resize(1085, 675)
+    _settle()
+    stops = tour.stops()
+    t = tour.Tour(window, stops)
+    t._go([s.title for s in stops].index("Sprigs and plugins"))
+    _settle()
+    t._place()
+    card = t.card.geometry()
+    assert t.opened and not any(card.intersects(m.geometry()) for m in t.opened)
+    assert t.card.width() >= t.card.least_width()
+    t.end()
