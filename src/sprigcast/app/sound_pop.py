@@ -224,6 +224,17 @@ def _as_row(holder: QWidget) -> QWidget:
     return holder
 
 
+def _fill(box: QVBoxLayout) -> None:
+    """The card's rows share the room it has, so no card ends in an empty patch."""
+    for i in range(box.count()):
+        row = box.itemAt(i).widget()
+        if row is not None and row.objectName() == "soundLine":
+            row.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            if row.layout().sizeHint().height() > 50:  # two lines tall: never less than both
+                row.setMinimumHeight(0)
+            box.setStretch(i, 1)
+
+
 class MoreBar(QAbstractButton):
     """The fold under a sound's main settings: More, what is in it, and a chevron. A click turns the page."""
 
@@ -375,19 +386,22 @@ class SoundPop(CardDialog):
     def _main_page(self, sound, on_filters, on_apps, on_blooms, plays_in, devices, on_device) -> None:
         page = QWidget()
         page.setStyleSheet("background: transparent;")
-        halves = QHBoxLayout(page)
-        halves.setContentsMargins(0, 0, 0, 0)
-        halves.setSpacing(14)
-        left = self._preview_card() if self.file_parts is not None else self._hear_card()
-        halves.addWidget(left, 32)
-        if self.file_parts is None:
-            halves.setAlignment(left, Qt.AlignmentFlag.AlignTop)  # Hear It hugs its meters
         right = QVBoxLayout()
         right.setSpacing(12)
+        if self.file_parts is None:  # a mic or an app: its meters in one line over its settings, no empty column
+            right.setContentsMargins(0, 0, 0, 0)
+            page.setLayout(right)
+            right.addWidget(self._hear_card())
+        else:
+            halves = QHBoxLayout(page)
+            halves.setContentsMargins(0, 0, 0, 0)
+            halves.setSpacing(14)
+            halves.addWidget(self._preview_card(), 32)
         card_, rows = card.section("", spacing=8)
         rows.setContentsMargins(14, 14, 14, 14)
         right.addWidget(card_, 1)
-        halves.addLayout(right, 68)
+        if self.file_parts is not None:
+            halves.addLayout(right, 68)
 
         tune, file = self.tune, self.file_parts is not None
         self.where = self._source_row(sound, on_apps, devices, on_device)
@@ -419,8 +433,8 @@ class SoundPop(CardDialog):
         rows.addWidget(monitor)
 
         self.plays_in = None
+        rows.addWidget(self._filters_row(on_filters))
         if not file:
-            rows.addWidget(self._filters_row(on_filters))
             if on_blooms is not None and plays_in is not None:
                 from sprigcast.app.transitions_panel import chevron_pill, pill_words
 
@@ -442,7 +456,7 @@ class SoundPop(CardDialog):
                 pick.clicked.connect(choose)
                 show()
                 rows.addWidget(Row("Plays in", pick))
-        rows.addStretch(1)
+        _fill(rows)
 
         self.more = MoreBar()
         self.more.clicked.connect(lambda: self._turn(1))
@@ -489,23 +503,32 @@ class SoundPop(CardDialog):
         return mute
 
     def _hear_card(self) -> QFrame:
-        """Hear It: how loud the sound comes in, and how loud it goes out with its filters and volume."""
-        frame, box = card.section("Hear it", spacing=10)
-        self.loud = QLabel()  # how loud, in a word: beside the first meter's name
+        """Hear It: how loud the sound comes in, and beside it how loud it goes out with its filters and volume."""
+        frame, box = card.section("", spacing=0)
+        box.setContentsMargins(18, 12, 18, 14)
+        self.loud = QLabel()  # how loud, in a word
         self.loud.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
-        self._loud_rows = []
         self.before_name, self.after_name = card.field_label("Before filters"), card.field_label("After filters")
         self.before, self.after = ThinMeter(), ThinMeter()
+        self.after.setToolTip(tr("With its filters and volume, as it goes out"))
+        line = QHBoxLayout()
+        line.setSpacing(18)
+        self._loud_rows, self.before_box = [], QWidget()
+        self.before_box.setStyleSheet("background: transparent;")
         for name, meter in ((self.before_name, self.before), (self.after_name, self.after)):
             meter.banded = True
-            line = QHBoxLayout()
-            line.addWidget(name, 1)
-            self._loud_rows.append(line)
-            box.addLayout(line)
-            box.addWidget(meter)
-            if meter is self.before:
-                box.addSpacing(8)
-        self.after.setToolTip(tr("With its filters and volume, as it goes out"))
+            half = self.before_box if meter is self.before else QWidget()
+            half.setStyleSheet("background: transparent;")
+            col = QVBoxLayout(half)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(8)
+            words = QHBoxLayout()
+            words.addWidget(name, 1)
+            self._loud_rows.append(words)
+            col.addLayout(words)
+            col.addWidget(meter)
+            line.addWidget(half, 1)
+        box.addLayout(line)
         self.wave = None
         return frame
 
@@ -683,7 +706,7 @@ class SoundPop(CardDialog):
         self.back.setChecked(True)
         self.back.clicked.connect(lambda: self._turn(0))
         col.addWidget(self.back)
-        sound_page = self._sound_page(on_filters)
+        sound_page = self._sound_page()
         parts = self.file_parts
         self.page_pick = None
         if parts is None:
@@ -707,9 +730,10 @@ class SoundPop(CardDialog):
         halves = self.more_pages = QStackedWidget()
         halves.setObjectName("soundHalves")
         halves.setStyleSheet("#soundHalves { background: transparent; }")
-        parts.playlist_most = 5  # rows before it scrolls: it has a page of its own here
+        parts.playlist_fills = True  # it has a page of its own here, and takes all of it
         parts._fit_playlist()
-        parts.playlist_box.layout().addStretch(1)
+        parts.playlist_box.layout().setStretchFactor(parts.playlist_list, 1)
+        parts.playlist_box.layout().addStretch()  # (no files yet: its buttons stay at the top)
         halves.addWidget(parts.playlist_box)
         halves.addWidget(self._playback_page())
         halves.addWidget(sound_page)
@@ -738,11 +762,11 @@ class SoundPop(CardDialog):
         for key in ("plays_on", "key", "speed"):
             if key in parts.row_boxes:
                 box.addWidget(_as_row(parts.row_boxes[key]))
-        box.addStretch(1)
+        _fill(box)
         box = self._titled("Order and fades", right)
         for row in (parts.shuffle_row, parts.crossfade_row, parts.row_boxes["fade"]):
             box.addWidget(_as_row(row))
-        box.addStretch(1)
+        _fill(box)
         col.addWidget(both, 1)
         return page
 
@@ -766,7 +790,7 @@ class SoundPop(CardDialog):
         column.addWidget(frame, 0 if hug else 1)
         return box
 
-    def _sound_page(self, on_filters) -> QWidget:
+    def _sound_page(self) -> QWidget:
         tune = self.tune
         page, _halves, (left, right) = self._halves()
         box = self._titled("Sound", left)
@@ -802,9 +826,7 @@ class SoundPop(CardDialog):
         self.low_delay_row.under.addWidget(self.low_delay_hint)
         box.addWidget(self.low_delay_row)
         tune.hear_pick.picked.connect(self._low_delay_lights)
-        if self.file_parts is not None:
-            box.addWidget(self._filters_row(on_filters))
-        box.addStretch(1)
+        _fill(box)
 
         box = self._titled("Goes to", right, hug=True)
         goes = QHBoxLayout()
@@ -838,7 +860,7 @@ class SoundPop(CardDialog):
         box.addWidget(Row("Type", tune.group))
         box.addWidget(Row("Always show", tune.pin, wide=True))
         box.addWidget(Row("Lowers others when it talks", tune.duck, wide=True))
-        box.addStretch(1)
+        _fill(box)
         tune.group.currentTextChanged.connect(self._show_type)
         return page
 
@@ -1067,7 +1089,7 @@ class SoundPop(CardDialog):
         filtered = bool(sound.filters)  # nothing between them without filters: one meter says it all
         if self.before is not None:
             self.show_filtered(filtered)
-        self.more.set_holds(["Playlist", "Plays in", "Fades", "Filters", "Goes to", "Delay"] if self.file_parts is not None
+        self.more.set_holds(["Playlist", "Plays in", "Fades", "Goes to", "Delay"] if self.file_parts is not None
                             else ["Balance", "Mono", "Delay", "Goes to", "Type", "Ducking"]
                             + (["Low Delay"] if self._has_low_delay(sound) else []))
         if self._more_made:
@@ -1098,8 +1120,7 @@ class SoundPop(CardDialog):
         """Before Filters and After Filters, or one Level when it has none."""
         if self.before is None:
             return
-        self.before_name.setVisible(on)
-        self.before.setVisible(on)
+        self.before_box.setVisible(on)
         self._loud_rows[0 if on else 1].addWidget(self.loud)
         self.after_name.setText(tt("After filters") if on else tt("Level"))
         self._hear(on)

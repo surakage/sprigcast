@@ -168,6 +168,7 @@ class MediaDialog(CardDialog):
         self.file_section = where  # (a sound file's one settings window, SoundPop, takes its sections)
         self.playlist_box = None
         self.playlist_most = 3  # rows shown before it scrolls
+        self.playlist_fills = False  # True: the list takes the room its page has
         if self.only == "sound" or (self.only is None and is_sound_file(str(s.get("path", "") or ""))):
             self._add_playlist(s)
         self.on_media = on_media
@@ -663,7 +664,12 @@ class MediaDialog(CardDialog):
 
         count = self.playlist_list.count()
         row = self.playlist_list.sizeHintForRow(0) if count else 28
-        self.playlist_list.setFixedHeight(min(self.playlist_most, max(1, count)) * max(row, 24) + 12)
+        if self.playlist_fills:
+            self.playlist_list.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+            self.playlist_list.setMinimumHeight(max(row, 24) + 12)
+            self.playlist_list.setMaximumHeight(16777215)
+        else:
+            self.playlist_list.setFixedHeight(min(self.playlist_most, max(1, count)) * max(row, 24) + 12)
         self.playlist_list.setVisible(count > 0)
         several = count >= 2
         self.shuffle_row.setVisible(several)
