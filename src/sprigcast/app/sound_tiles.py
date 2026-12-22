@@ -18,10 +18,10 @@ if TYPE_CHECKING:
     from sprigcast.app.sound_card import Sound
 
 ROWS = 3
-MOST_ACROSS = 4
+MOST_ACROSS = 4  # more only on a wide screen, where every tile stays a strip
 TILE_W, TILE_H = 118, 46  # the least a tile needs; they share whatever room the card has
 TILE_H_MOST = 72  # a few sounds are strips in the middle of the card, never tall boxes with nothing in them
-STRIP_W = 240  # from this wide a tile is a strip: a bigger name and a thicker bar
+STRIP_W = 200  # from this wide a tile is a strip: a bigger name and a thicker bar
 GAP = 8
 PAD = 10
 SPEAKER = 16
@@ -166,7 +166,7 @@ class SoundTiles(QWidget):
             tile.set_lit(sid in lit)
 
     def across(self) -> int:
-        fits = max(1, min(MOST_ACROSS, (self.width() + GAP) // (TILE_W + GAP)))
+        fits = max(1, min(MOST_ACROSS, (self.width() + GAP) // (TILE_W + GAP)), (self.width() + GAP) // (STRIP_W + GAP))
         return min(fits, max(1, -(-len(self.order) // ROWS)))
 
     def _place(self) -> None:
@@ -219,13 +219,14 @@ class SoundTiles(QWidget):
         narrowest = (w + GAP) // across - GAP
         strip = narrowest >= STRIP_W and (h + GAP) // rows - GAP >= 60
         px = 15 if strip else 13
-        if not strip:  # one long name takes every name down a point, so they all match
-            font = QFont(self.font())
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.Bold)
+        while px > 12:  # one long name takes every name down a point or two, so they all match
             font.setPixelSize(px)
-            font.setWeight(QFont.Weight.Bold)
             metrics = QFontMetrics(font)
-            if any(metrics.horizontalAdvance(self.tiles[sid].name) > narrowest - 2 * PAD - NAME_AT for sid in self.shown):
-                px = 12
+            if all(metrics.horizontalAdvance(self.tiles[sid].name) <= narrowest - 2 * PAD - NAME_AT for sid in self.shown):
+                break
+            px -= 1
         for sid in self.shown:
             self.tiles[sid].set_look(strip, px)
         for i, box in enumerate(boxes):
