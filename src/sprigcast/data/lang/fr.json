@@ -5705,5 +5705,15 @@
  "How loud viewers hear you": "À quel volume les spectateurs t'entendent",
  "Volume, balance and delay of every sound": "Volume, balance et retard de chaque son",
  "Lower other sounds while you talk": "Baisse les autres sons quand tu parles",
- "What each recording track keeps": "Ce que garde chaque piste d'enregistrement"
+ "What each recording track keeps": "Ce que garde chaque piste d'enregistrement",
+ "{count} playing": "{count} en lecture",
+ "{count} of {total} playing": "{count} sur {total} en lecture",
+ "+{count} quiet": "+{count} silencieux",
+ "Unmute {name}": "Réactiver {name}",
+ "{name}, muted": "{name}, coupé",
+ "It plays on your desktop, so its level doesn't show here": "Il joue sur votre bureau, son niveau ne s'affiche donc pas ici",
+ "Saves straight to {name}": "S'enregistre directement sur {name}",
+ "Changes apply next time you go live": "Les changements s'appliquent à votre prochain direct",
+ "FPS": "FPS",
+ "Nothing is scheduled on YouTube. A change saved here sets up your next stream.": "Rien n'est programmé sur YouTube. Un changement enregistré ici prépare votre prochain direct."
 }

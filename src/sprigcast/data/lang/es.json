@@ -5719,5 +5719,15 @@
  "How loud viewers hear you": "Qué tan alto te oyen los espectadores",
  "Volume, balance and delay of every sound": "Volumen, balance y retardo de cada sonido",
  "Lower other sounds while you talk": "Baja los demás sonidos mientras hablas",
- "What each recording track keeps": "Qué guarda cada pista de la grabación"
+ "What each recording track keeps": "Qué guarda cada pista de la grabación",
+ "{count} playing": "{count} sonando",
+ "{count} of {total} playing": "{count} de {total} sonando",
+ "+{count} quiet": "+{count} en silencio",
+ "Unmute {name}": "Activar el sonido de {name}",
+ "{name}, muted": "{name}, silenciado",
+ "It plays on your desktop, so its level doesn't show here": "Suena en tu escritorio, así que su nivel no se muestra aquí",
+ "Saves straight to {name}": "Se guarda directamente en {name}",
+ "Changes apply next time you go live": "Los cambios se aplican la próxima vez que entres en directo",
+ "FPS": "FPS",
+ "Nothing is scheduled on YouTube. A change saved here sets up your next stream.": "No hay nada programado en YouTube. Un cambio guardado aquí prepara tu próximo directo."
 }

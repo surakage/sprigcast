@@ -94,6 +94,7 @@ def test_a_sound_change_updates_in_place_and_refreshes_once(tmp_path, monkeypatc
     try:
         w._refresh_audio()
         card = w.live_side.sound
+        card.set_editing(True)
         strips, rows = dict(w.sound_strips.strips), dict(card.rows)
         refreshes = []
         real = w._refresh_audio
