@@ -360,6 +360,8 @@ class Engine:
         # the sound carry on. source id -> when to ask it for a picture again, and the last problem said.
         self._failing: dict[str, float] = {}
         self._failed_said: dict[str, tuple[str, str]] = {}
+        self._boxes: dict[str, tuple] = {}  # a box_follows source -> the box it last had (Alerts: each alert's own)
+        self._box_changed = False  # one changed: said at once, not with the next second's report
         # SPRIGCAST_ENGINE=native: the native engine draws the canvases for the previews (render/native_bridge.py).
         self._native = None
         self._engine_edits = False  # this tick the native engine draws the sprig open in Build (PART_VIEW)
@@ -1125,23 +1127,10 @@ class Engine:
                                           preview_fps=getattr(native, "preview_cap_fps", 0)
                                           if native is not None and not native.failed else 0))
                     readbacks_at = self.readbacks
-                    try:
-                        self.events.put(
-                            SourceInfo(
-                                sizes={sid: size_of(src) for sid, src in self._sources.items()},
-                                statuses={sid: "idle" if src.idle and src.status == "ok" else src.status
-                                          for sid, src in self._sources.items()},
-                                idle=frozenset(sid for sid, src in self._sources.items() if src.idle),
-                                asleep=frozenset(sid for sid, src in self._sources.items()
-                                                 if getattr(src, "asleep", False)),
-                                unmeasured=frozenset(sid for sid, src in self._sources.items()
-                                                     if getattr(src, "measured", True) is False
-                                                     or (not hasattr(src, "measured") and getattr(src, "asleep", False))),
-                            )
-                        )
-                    except Exception:  # the once-a-second report must never end the drawing thread
-                        log.exception("source report failed")
+                    self._report_sources()
                     ticks, stats_at = 0, now
+                elif self._box_changed:  # an alert of another size: its places move before it shows
+                    self._report_sources()
         finally:
             with self._warm_lock:
                 self._ending = True
@@ -3208,6 +3197,22 @@ class Engine:
             self._window_at = pacing.window_at()
         marks.append((name, now))
 
+    def _report_sources(self) -> None:
+        """Every source's size and status, for the window: once a second, and as soon as an alert's box changes."""
+        self._box_changed = False
+        try:
+            self.events.put(SourceInfo(
+                sizes={sid: size_of(src) for sid, src in self._sources.items()},
+                statuses={sid: "idle" if src.idle and src.status == "ok" else src.status
+                          for sid, src in self._sources.items()},
+                idle=frozenset(sid for sid, src in self._sources.items() if src.idle),
+                asleep=frozenset(sid for sid, src in self._sources.items() if getattr(src, "asleep", False)),
+                unmeasured=frozenset(sid for sid, src in self._sources.items()
+                                     if getattr(src, "measured", True) is False
+                                     or (not hasattr(src, "measured") and getattr(src, "asleep", False)))))
+        except Exception:  # the report must never end the drawing thread
+            log.exception("source report failed")
+
     def _follow_rate(self, fps: int) -> None:
         """The native engine and captures follow the drawing rate when it changes."""
         native = self._native
@@ -3382,6 +3387,11 @@ class Engine:
                 else:
                     frame = source.video_frame()
                     if frame is not None:  # a plugin with nothing to show now: Build shows its sample instead
+                        box = (*source.size, getattr(source, "measured", False)) if getattr(
+                            type(source), "box_follows", False) else None
+                        if box is not None and box != self._boxes.get(source_id):
+                            self._boxes[source_id] = box
+                            self._box_changed = True
                         was_idle = source.idle
                         source.idle = type(frame) is _Clear
                         if not source.idle:
