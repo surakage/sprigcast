@@ -368,3 +368,17 @@ def test_an_empty_card_says_when_its_sounds_wait_for_a_bloom_on_air(app):
     assert card._empty.label.text().startswith("No mic or desktop audio yet")
     card.show_sound([Sound("mic", "Mic", group="Voice")], waiting=1)
     assert card._empty.isHidden()
+
+
+def test_a_wide_card_shows_every_sound_in_more_columns(app):
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    tiles = SoundTiles(lambda *_: None, lambda *_: None, lambda: None)
+    sounds = [Sound(f"s{i}", f"Sound {i}", group="Game") for i in range(14)]
+    tiles.resize(554, 212)
+    tiles.show_sounds(sounds, frozenset(), lambda _g: "#50c878")
+    assert tiles.across() == 4 and len(tiles.shown) == 11  # and "+3 Quiet"
+    tiles.resize(1088, 264)
+    tiles._place()
+    assert tiles.across() == 5 and len(tiles.shown) == 14 and tiles.more.isHidden()
