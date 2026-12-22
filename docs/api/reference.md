@@ -44,9 +44,9 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
-  - **[Ad break countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
+  - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
-  - **[Audio visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
+  - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.test`](#walkerstest)
@@ -2628,7 +2628,7 @@ While live on YouTube: how many watch, in all and on each YouTube stream (read f
 
 These come with a store plugin. While it isn't added, the action answers `plugin_missing` naming the plugin to add. `plugins.list` says which are added.
 
-### Ad break countdown
+### Ad Break Countdown
 
 #### `adbreak.get`
 
@@ -2676,7 +2676,7 @@ Show a made-up alert (follow, sub, resub, gift, cheer, raid, redeem).
 {"id": "1", "do": "alerts.test", "kind": "Name"}
 ```
 
-### Audio visualizer
+### Audio Visualizer
 
 #### `visualizer.set`
 
@@ -2708,7 +2708,7 @@ Barrel roll a sprig (every place it's shown) or one thing in a bloom.
 | `seconds` | no | number | how long |
 | `turns` | no | integer | whole turns (default: from the speed) |
 | `speed` | no | number | turns a second (default: the filter's Speed, 0.5) |
-| `direction` | no | string | clockwise or anticlockwise |
+| `direction` | no | string | clockwise, anticlockwise or either (one at random) |
 
 ```json
 {"id": "1", "do": "roll.spin"}

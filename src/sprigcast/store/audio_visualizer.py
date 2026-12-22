@@ -56,7 +56,7 @@ STILL = 0.004  # every band below this: silence, and nothing moves
 
 
 def _sounds() -> list[tuple[str, str]]:
-    return [(listen.MIX, "Everything (stream)"), *listen.sounds()]
+    return [(listen.MIX, "Everything on Stream"), *listen.sounds()]
 
 
 def band_edges(count: int, bins: int = N // 2 + 1, rate: int = RATE) -> np.ndarray:
@@ -430,9 +430,10 @@ class AudioVisualizerSource(Source):
         "Sunset Line": {"style": "line", "color": "#ff8c42", "peak_color": "#ffd23f", "bars": 64, "mirror": True},
     }
     ranges = {"bars": (8, 128, 4, "")}
+    labels = {"color": "Bar Color", "peak_color": "Peak Color"}  # (Petal) side by side on one Colors card
     # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these
     steps = (("Put It On Screen", ()), ("What It Shows", ("sound", "sensitivity", "smoothing")),
-             ("Pick A Look", ("style", "bars", "mirror", "color", "peak_color")))
+             ("Pick a Look", ("style", "bars", "mirror", "color", "peak_color")))
     sleeps = True  # off air it stops listening and draws nothing
     own_sprig = (W, H)
     own_sprig_corner = "bottom_center"

@@ -1926,7 +1926,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Ad break countdown"
+      "plugin": "Ad Break Countdown"
     },
     {
       "name": "alerts.pause",
@@ -8035,7 +8035,7 @@
         {
           "name": "direction",
           "required": false,
-          "about": "clockwise or anticlockwise",
+          "about": "clockwise, anticlockwise or either (one at random)",
           "type": "string"
         }
       ],
@@ -9399,7 +9399,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Audio visualizer"
+      "plugin": "Audio Visualizer"
     },
     {
       "name": "vr.add",

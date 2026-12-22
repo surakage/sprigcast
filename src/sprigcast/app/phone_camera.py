@@ -232,6 +232,9 @@ class _Grabbed(QObject):
     got = Signal(object)
 
 
+DARK_STAGE = "#0b0f0d"  # Night Canopy's wells: what a stream's dark canvas looks like
+
+
 class LiveView(QWidget):
     """What SprigCast shows of the leaf, live (user 2026-11-26: "show the camera view so we know what we're showing
     is what is shown"): its picture as the engine draws it, a few times a second, only while the pop-up is open.
@@ -248,6 +251,7 @@ class LiveView(QWidget):
         self.source_id, self.fetch = source_id, grab
         self.image: QImage | None = None
         self._waiting = False
+        self.dark_stage = False  # (Petal) a plugin's step page keeps its stage dark in Light themes too
         self.setFixedHeight(self.HEIGHT)
         self.setAccessibleName(tr("What SprigCast shows"))
         self.bridge = _Grabbed()
@@ -324,7 +328,7 @@ class LiveView(QWidget):
         clip = QPainterPath()
         clip.addRoundedRect(box, 14, 14)
         p.setClipPath(clip)
-        p.fillRect(box, QColor(theme.CHROME))
+        p.fillRect(box, QColor(DARK_STAGE if self.dark_stage else theme.CHROME))
         image = self.image
         if image is not None and not image.isNull():
             k = min(box.width() / image.width(), box.height() / image.height())

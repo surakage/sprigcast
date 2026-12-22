@@ -118,6 +118,20 @@ def test_barrel_roll_spins_every_place_a_sprig_is_shown(added):
         api.run("roll.spin", {"sprig": "Frame", "seconds": "lots"})
 
 
+
+def test_barrel_roll_either_way_picks_one_each_spin(added, monkeypatch):
+    import random
+
+    added("barrel_roll")
+    api = NativeApi(FakeHost(_collection()))
+    monkeypatch.setattr(random, "choice", lambda ways: ways[-1])  # anticlockwise
+    api.run("roll.spin", {"source": "Cam", "turns": 2, "seconds": 1, "direction": "either"})
+    assert video_effects(api.col.source("cam").filters).spin[0] == -2.0
+    monkeypatch.setattr(random, "choice", lambda ways: ways[0])
+    api.run("roll.spin", {"source": "Cam", "turns": 2, "seconds": 1, "direction": "either"})
+    assert video_effects(api.col.source("cam").filters).spin[0] == 2.0
+
+
 def test_plugin_hotkeys_and_right_click_entries(added):
     from sprigcast.app import hotkeys
 

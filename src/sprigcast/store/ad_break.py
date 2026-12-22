@@ -287,7 +287,7 @@ class AdBreakSource(Source):
     cards = (("Countdown", ("lead",)), ("Card Words", ("before_text", "during_text", "last_color")))
     # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these; the look keys go to step 3
     steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text", "during_text")),
-             ("Pick A Look", ("last_color",)))
+             ("Pick a Look", ("last_color",)))
     units = {"lead": "s"}
     ranges = {"lead": (15, 300, 15, "s")}  # (user 2026-12-22 "can this be improved") a slider, the number beside it
     sleeps = True

@@ -24,13 +24,13 @@ def test_plan_puts_each_key_once_looks_in_pick_a_look_and_the_rest_in_more():
     from sprigcast.app import plugin_steps
 
     class Cls:
-        steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "words", "lead")), ("Pick A Look", ("tint",)))
+        steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "words", "lead")), ("Pick a Look", ("tint",)))
 
     keys = ["lead", "words", "tint", "text_color", "font", "custom_look", "odd"]
     planned = plugin_steps.plan(Cls, keys)
-    assert [t for t, _m in planned] == ["What It Shows", "Pick A Look", "More"]  # the empty step is left out
+    assert [t for t, _m in planned] == ["What It Shows", "Pick a Look", "More"]  # the empty step is left out
     assert dict(planned)["What It Shows"] == ["lead", "words"]
-    assert dict(planned)["Pick A Look"] == ["tint", "text_color", "font"]
+    assert dict(planned)["Pick a Look"] == ["tint", "text_color", "font"]
     assert dict(planned)["More"] == ["custom_look", "odd"]
     every = [k for _t, m in planned for k in m]
     assert sorted(every) == sorted(keys)
@@ -42,7 +42,7 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
     from sprigcast.app.settings_dialog import SettingsDialog
 
     d = SettingsDialog("Ad Break Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick A Look", "More"]
+    assert d.stepped and d.tabs is None and list(d.step_cards) == ["What It Shows", "Pick a Look", "More"]
     values = d.values()
     assert {k: values[k] for k in ("lead", "before_text", "during_text", "last_color")} == {
         k: cls.defaults[k] for k in ("lead", "before_text", "during_text", "last_color")}

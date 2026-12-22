@@ -190,7 +190,7 @@ def test_bad_settings_fall_back(viz):
 def test_the_sound_list_offers_the_mix_then_sounds(viz):
     listen.set_sounds([("m", "Music"), ("a", "app sound")])
     try:
-        assert viz._sounds() == [(listen.MIX, "Everything (stream)"), ("a", "app sound"), ("m", "Music")]
+        assert viz._sounds() == [(listen.MIX, "Everything on Stream"), ("a", "app sound"), ("m", "Music")]
     finally:
         listen.set_sounds([])
 

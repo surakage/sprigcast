@@ -20,7 +20,7 @@ def test_every_installed_font_is_added_once_when_the_list_opens():
     assert not any(f.startswith(("@", ".")) for f in everything)
     box = combo(cls=FontBox)
     box.setEditable(True)
-    box.addItem("SprigCast's own", "")
+    box.addItem("SprigCast's Own", "")
     short = everything[0] if everything else "Arial"
     box.addItem(short, short)
     box.setCurrentIndex(1)
@@ -42,7 +42,7 @@ def test_a_typed_font_stays_when_the_rest_are_added():
 
     box = combo(cls=FontBox)
     box.setEditable(True)
-    box.addItem("SprigCast's own", "")
+    box.addItem("SprigCast's Own", "")
     box.setEditText("My Own Font")
     box._all_fonts()
     assert box.currentText() == "My Own Font"

@@ -1009,6 +1009,8 @@ class SettingsDialog(CardDialog):
             from sprigcast.app.source_preview import add_preview
 
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
+            if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
+                plugin_steps.fit_preview(self)
         text = self.fields.get("text")
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
@@ -2295,7 +2297,7 @@ class SettingsDialog(CardDialog):
             # installed font A-Z, added the first time the list opens or the box is typed in (fast to show)
             box = combo(cls=FontBox)
             box.setEditable(True)
-            box.addItem(tr("SprigCast's own"), "")
+            box.addItem(tr("SprigCast's Own"), "")
             for family in style.FONTS[1:]:
                 box.addItem(tr(family), family)
             index = box.findData(value)

@@ -3,10 +3,10 @@ Look, then More, instead of tabs and sub-tabs.
 
 A store plugin that lists `steps` on its source class gets this page:
 
-    steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text")), ("Pick A Look", ("last_color",)))
+    steps = (("Put It On Screen", ()), ("What It Shows", ("lead", "before_text")), ("Pick a Look", ("last_color",)))
 
 Rules (agreed with Bramble): a key sits in one step only; the look keys (colours, font, size, corners) go to the
-Pick A Look step even when not listed; any setting in no step still shows, under More at the bottom, so nothing is
+Pick a Look step even when not listed; any setting in no step still shows, under More at the bottom, so nothing is
 lost; a step with nothing in it is left out and the rest are numbered again. Plugins without `steps` keep the
 tabbed pop-up exactly as it was.
 
@@ -28,7 +28,7 @@ from sprigcast.core.lang import tr, tt
 LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
 COLOR_LOOK = ("text_color", "card_color", "accent_color")
 MORE_ALWAYS = ("custom_look",)  # Style Rules: for those who want them, folded away
-LOOK_TITLE = "Pick A Look"
+LOOK_TITLE = "Pick a Look"
 MORE_TITLE = "More"
 NARROW_LEFT = 270  # the Preview's column on a screen under 1600 wide (TAB_LEFT, 340, on bigger ones)
 
@@ -38,7 +38,7 @@ def wanted(cls: type) -> bool:
 
 
 def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
-    """The steps as (title, keys), only keys the pop-up has, each once, the look keys in Pick A Look, the rest in More
+    """The steps as (title, keys), only keys the pop-up has, each once, the look keys in Pick a Look, the rest in More
     (the last step). Steps left empty are dropped."""
     have = list(keys)
     placed: set[str] = set()
@@ -118,7 +118,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         inner.setSpacing(settings_parts.ROW_GAP)
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
-        colours = [k for k in members if k in COLOR_LOOK or k.endswith("_color")]
+        colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
         for key in members:
             if key in colours:
                 continue
@@ -168,12 +168,13 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     # the Preview always heads the left column here, beside the steps (a wide card's Preview across the top would
     # push the steps under it and make the pop-up taller than a small screen)
     dialog.preview_across = lambda frame, _view, _shape: left.insertWidget(0, frame)
+    dialog.step_left = (holder, left)
     dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
     dialog.step_page = page
 
 
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
-    from PySide6.QtWidgets import QLineEdit, QPlainTextEdit
+    from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
 
     unit = (getattr(dialog._cls, "units", None) or {}).get(key)
     if unit and key not in dialog.ranges:  # units outside the box (user 2026-12-03)
@@ -188,7 +189,11 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         widget = holder
     elif isinstance(widget, (QLineEdit, QPlainTextEdit)):  # words get the row's whole width, under the name
         widget = _Wide(widget)
-    row = settings_parts.SetRow(label(key), widget)
+    elif isinstance(widget, QComboBox) and widget.count() and not widget.isEditable():
+        # (Petal) a pick shows whole ("Everything on Stream"), up to a sensible width
+        longest = max(len(widget.itemText(i)) for i in range(widget.count()))
+        widget.setMinimumContentsLength(min(24, max(widget.minimumContentsLength(), longest)))
+    row = settings_parts.SetRow(dialog._name(key), widget)  # the plugin's own name for it (labels), Title Case
     dialog.rows[key] = row
     return row
 
@@ -223,7 +228,7 @@ def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWi
     grid.setColumnStretch(0, 1)
     grid.setColumnStretch(1, 1)
     for i, key in enumerate(keys):
-        name = QLabel(tt(label(key)))
+        name = QLabel(dialog._name(key))
         name.setObjectName("setRowName")
         cell = QVBoxLayout()
         cell.setSpacing(4)
@@ -263,3 +268,57 @@ def label_of(key: str) -> str:
     return tr(_label(key))
 
 
+
+
+PREVIEW_TALLEST = (260, 380)  # the Preview picture's most height: a screen under 1000 px high, a taller one
+STAGE_DARK = True  # (Petal) the stage stays dark in every theme: it's what viewers see
+
+
+def fit_preview(dialog) -> None:
+    """(Petal 2026-12-22) the Preview fills its column: the picture as wide as the column and as tall as the
+    plugin's own shape asks (taller on a tall screen), on a dark stage, and it stays in view while the steps
+    scroll (one margin moved as the pop-up scrolls: no repaint timers)."""
+    view = getattr(dialog, "preview", None)
+    parts = getattr(dialog, "step_left", None)
+    if view is None or parts is None:
+        return
+    holder, left = parts
+    from sprigcast.app.card import screen_room
+    from sprigcast.app.source_preview import _as_rgba, _with_air
+
+    view.dark_stage = STAGE_DARK
+    inner = holder.width() - 28  # the card's padding
+    try:
+        rgba = _with_air(_as_rgba(dialog._cls, {**dialog._kept, **dialog.values()}))
+    except Exception:  # noqa: BLE001
+        rgba = None
+    room = screen_room(dialog.parentWidget() or dialog)
+    tallest = PREVIEW_TALLEST[1 if room is not None and room.height() >= 1000 else 0]
+    if rgba is not None and rgba.shape[1]:
+        h, w = rgba.shape[:2]
+        view.setFixedHeight(max(160, min(tallest, round(inner * h / w))))
+    else:
+        view.setFixedHeight(min(tallest, max(view.height(), round(inner * 9 / 16))))
+    _stick(dialog, holder, left)
+
+
+def _stick(dialog, holder, left) -> None:
+    from PySide6.QtWidgets import QScrollArea
+
+    scroll = getattr(dialog, "_scroll", None)
+    if not isinstance(scroll, QScrollArea):
+        return
+    page = dialog.step_page
+
+    def follow(value: int) -> None:
+        first = left.itemAt(0).widget() if left.count() else None
+        if first is None:
+            return
+        top = holder.mapTo(scroll.widget(), holder.rect().topLeft()).y() - left.contentsMargins().top()
+        room = max(0, page.height() - first.height())
+        offset = max(0, min(room, value - top))
+        if offset != left.contentsMargins().top():
+            left.setContentsMargins(0, offset, 0, 0)
+
+    scroll.verticalScrollBar().valueChanged.connect(follow)
+    dialog.preview_follow = follow
