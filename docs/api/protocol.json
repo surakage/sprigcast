@@ -1674,6 +1674,7 @@
     "phone.update",
     "phone.tally",
     "phone.thumb",
+    "phone.addLeaf",
     "phone.away",
     "stream.marker",
     "events.chat",
@@ -6673,6 +6674,65 @@
           "name": "paths",
           "type": "array",
           "about": "every path's name"
+        }
+      ]
+    },
+    {
+      "name": "phone.addLeaf",
+      "group": "phone",
+      "about": "Add a Phone Camera or Phone Screen leaf to the bloom on air (or the one named), as + Add does, for a companion app whose garden has none yet. While live or recording it's added hidden, so viewers don't see it before you do.",
+      "fields": [
+        {
+          "name": "kind",
+          "required": false,
+          "about": "camera (default) or screen",
+          "type": "string"
+        },
+        {
+          "name": "bloom",
+          "required": false,
+          "about": "bloom to add to",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "source",
+          "type": "string",
+          "about": "the new leaf's name"
+        },
+        {
+          "name": "sourceId",
+          "type": "string",
+          "about": "its id, for phone.cameraKey"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "about": "the new leaf's name"
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "about": "camera or screen"
+        },
+        {
+          "name": "code",
+          "type": "string",
+          "about": "the leaf's code"
+        },
+        {
+          "name": "bloom",
+          "type": "string",
+          "about": "the bloom it went in"
+        },
+        {
+          "name": "visible",
+          "type": "boolean",
+          "about": "false when it was added hidden, because SprigCast is live or recording"
         }
       ]
     },

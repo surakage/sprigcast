@@ -112,12 +112,14 @@ class ActionDisc extends StatelessWidget {
                     const SizedBox(height: 6),
                     ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: size + 30),
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: labelColor ?? Canopy.text),
+                      // a longer word (Spanish, French) gets a little smaller on a small phone, never cut
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: labelColor ?? Canopy.text),
+                        ),
                       ),
                     ),
                   ],
