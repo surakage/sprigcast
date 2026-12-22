@@ -1,0 +1,249 @@
+"""The AI beside the Chat Bot (user 2026-12-22): hellos, thank-yous, level-ups and shoutouts in its own words, and
+answers that know a viewer's level, title, points and streak."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from sprigcast import chat_ai, chat_bot, chat_extras, chat_levels
+from sprigcast.chat import ChatMessage
+from sprigcast.core import workers
+from sprigcast.events import StreamEvent
+
+
+@pytest.fixture
+def stage(monkeypatch):
+    """Live on Twitch with the Chat Bot's hellos, levels, points and thank-yous on, and a model that says `answers`."""
+    sent, asked, answers = [], [], []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(text))
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="", **k: fn(*a, **k))
+    monkeypatch.setattr(chat_bot, "bot_names", lambda: {"sproutbot"})
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "sproutbot")
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "moplet")
+    monkeypatch.setattr(chat_bot, "_owned", lambda key: True)
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: time.monotonic() - 3960)
+    monkeypatch.setattr(chat_extras, "live_places", lambda: {"twitch"})
+
+    def ask(setting, system, line, most=400, kind="reply", load_s=0):
+        asked.append((system, line))
+        found = answers.pop(0) if answers else ""
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    monkeypatch.setattr(chat_ai, "ask", ask)
+    data = chat_bot.defaults()
+    for key in ("levels", "points", "first", "thanks"):
+        data[key]["enabled"] = True
+    data["commands"] = [{"name": "so", "reply": "Go see {target}!", "who": "moderators"},
+                        {"name": "discord", "reply": "Join us!"}]
+    chat_bot.save(data, {})
+    turn_on("openai")
+    chat_ai.GATE.busy, chat_ai.GATE.last = False, -1e9
+    chat_ai.GATE.viewer.clear()
+    return sent, asked, answers
+
+
+def turn_on(provider: str, **more) -> None:
+    chat_ai.save({"enabled": True, "provider": provider, "voice": {"enabled": True}, **more})
+
+
+def line(text, user="Fern", uid="7", badges=()):
+    return ChatMessage(platform="twitch", user=user, text=text, user_id=uid, badges=badges)
+
+
+def level_twelve() -> None:
+    setting = chat_bot.load()["levels"]
+    chat_bot._ledger()["viewers"]["twitch:7"] = {"name": "Fern", "points": 340, "earned": 340, "month": 0,
+                                                 "xp": chat_levels.total(12, setting), "vip": False}
+
+
+def test_off_until_turned_on_and_then_only_what_you_pick():
+    assert not chat_ai.load()["voice"]["enabled"] and chat_ai.load()["knows"]
+    assert not chat_ai.voice_wants("first", "twitch")
+    turn_on("openai", voice={"enabled": True, "thanks": False})
+    assert chat_ai.voice_wants("first", "twitch") and not chat_ai.voice_wants("thanks", "twitch")
+    assert not chat_ai.voice_wants("first", "tiktok")  # AI Replies isn't on there
+
+
+def test_a_rewrite_keeps_names_titles_and_numbers():
+    words, keep = "Thanks for 14 months, Sprout Fern!", ("Sprout Fern",)
+    assert chat_ai.voiced_right("Sprout Fern, 14 months already?!", words, keep)
+    assert not chat_ai.voiced_right("Fern, 14 months already?!", words, keep)
+    assert not chat_ai.voiced_right("Sprout Fern, so many months!", words, keep)
+    assert not chat_ai.voiced_right("Sprout Fern, 14 months and 3 days!", words, keep)
+    assert not chat_ai.voiced_right("Sprout Fern has 14 months, she's great!", words, keep)
+    assert not chat_ai.voiced_right("Mossy is here!", "Thanks for the follow, Mossy!", ("Mossy",))
+
+
+def test_your_message_goes_out_when_the_model_gets_it_wrong_or_fails(stage):
+    sent, _asked, answers = stage
+    answers += ["Welcome!", "Welcome 3 times!"]
+    chat_bot._first_time(line("hi all", badges=("first",)))
+    answers += [chat_ai.AIError("too slow")]
+    chat_bot._thanked(StreamEvent("follow", "twitch", "Mossy"))
+    assert sent == ["Welcome to the stream, Fern! 🌱", "Thanks for the follow, Mossy! 💚"]
+
+
+def test_hellos_thanks_levels_and_shoutouts_in_its_own_words(stage):
+    sent, asked, answers = stage
+    level_twelve()
+    answers += ["Sprout Fern! That boss is waiting, welcome in!"]
+    chat_bot._first_time(line("love this boss", badges=("first",)))
+    assert "love this boss" in asked[-1][1]
+    answers += ["Juniper just raided us, make room everyone!"]
+    chat_bot._thanked(StreamEvent("raid", "twitch", "Juniper", amount=48))
+    assert "48 viewers" in asked[-1][0]
+    answers += ["Look at Sprout Fern go, level 13!"]
+    chat_bot.add_xp("twitch:7", 800, "Fern")
+    answers += ["Rowan is great, go say hi!"]
+    chat_bot.heard(line("!so @Rowan", "Moplet", "1", ("broadcaster",)), taken={})
+    assert sent == ["Sprout Fern! That boss is waiting, welcome in!", "Juniper just raided us, make room everyone!",
+                    "Look at Sprout Fern go, level 13!", "Rowan is great, go say hi!"]
+
+
+def test_never_the_same_words_twice(stage):
+    sent, _asked, answers = stage
+    answers += ["Mossy, thanks a bunch for the follow!", "Pebble, thanks a bunch for the follow!",
+                "A new follow from Pebble, hooray!"]
+    for name in ("Mossy", "Pebble"):
+        chat_bot.RUN.thanked.clear()
+        chat_bot._thanked(StreamEvent("follow", "twitch", name))
+    assert sent == ["Mossy, thanks a bunch for the follow!", "A new follow from Pebble, hooray!"]
+
+
+def test_a_free_model_only_adds_a_line_after_yours(stage):
+    sent, _asked, answers = stage
+    turn_on("local")
+    answers += ["Fern is level 99!", "So glad you found our cozy corner!"]
+    chat_bot._first_time(line("hi all", badges=("first",)))
+    assert sent == ["Welcome to the stream, Fern! 🌱 So glad you found our cozy corner!"]
+    assert not chat_ai.GATE.busy
+
+
+def test_links_in_your_message_stay(stage):
+    sent, _asked, answers = stage
+    answers += ["Rowan is lovely, go say hi!"]
+    chat_bot._send_now(chat_bot._in_own_words("Go see Rowan at https://twitch.tv/rowan", "twitch", ("Rowan",)), ())
+    assert sent == ["Rowan is lovely, go say hi! https://twitch.tv/rowan"]
+
+
+def test_a_rush_gets_your_words(stage):
+    chat_ai._VOICING[0] = chat_ai.VOICE_MOST
+    assert chat_ai.own_words(chat_ai.load(), "", "Hi Fern!", ("Fern",)) == "" and not stage[1]
+
+
+def test_a_question_waits_for_a_message_being_worded_not_for_another_question():
+    gate = chat_ai._Gate()
+    assert gate.wait_take(0, brief=True)
+    assert gate.take("a", 100.0, 30) == "wait"
+    gate.done()
+    assert gate.take("b", 200.0, 30) is True
+    assert gate.take("c", 300.0, 30) is False
+
+
+def test_answers_know_the_viewer_and_use_their_title(stage):
+    sent, asked, answers = stage
+    level_twelve()
+    answers += ["Fern, a level 12 Sprout and still growing!"]
+    chat_bot.heard(line("@sproutbot what level am I?"), taken={})
+    assert "level 12, with the title Sprout" in asked[-1][0] and "340 Leaves" in asked[-1][0]
+    assert sent == ["Sprout @Fern a level 12 Sprout and still growing!"]
+
+
+@pytest.mark.parametrize(("ask", "wrong", "right"), [
+    ("@sproutbot what level am I?", "You're level 10", "You're level 12 and your title is Sprout."),
+    ("@sproutbot how many leaves do I have", "About 9000", "You have 340 Leaves."),
+    ("@sproutbot how long has the stream been live", "3 hours", "The stream has been live for 1h 6m."),
+    ("@sproutbot what game is this?", "It's Celeste!", "It's Hollow Knight."),
+    ("@sproutbot do you have a discord?", "No I don't", "Type !discord in chat for that."),
+])
+def test_a_wrong_answer_to_something_known_is_put_right(stage, ask, wrong, right):
+    sent, _asked, answers = stage
+    level_twelve()
+    chat_bot.RUN.info["twitch"] = {"game": "Hollow Knight"}
+    answers += [wrong]
+    chat_bot.heard(line(ask), taken={})
+    assert sent == [f"Sprout @Fern {right}"]
+
+
+def test_a_free_model_is_not_asked_what_is_already_known(stage):
+    sent, asked, _answers = stage
+    level_twelve()
+    turn_on("local")
+    chat_bot.heard(line("@sproutbot what's my title?"), taken={})
+    assert sent == ["Sprout @Fern You're level 12 and your title is Sprout."] and not asked
+
+
+def test_knows_your_viewers_can_be_off(stage):
+    sent, asked, answers = stage
+    level_twelve()
+    turn_on("openai", knows=False)
+    answers += ["No idea!"]
+    chat_bot.heard(line("@sproutbot what level am I?"), taken={})
+    assert "level 12" not in asked[-1][0] + asked[-1][1] and sent == ["Sprout @Fern No idea!"]
+
+
+def _tick_with(message):
+    from sprigcast.chat.feed import FEED
+
+    chat_bot.RUN.newest = time.monotonic() - 0.001
+    FEED.push(message)
+    chat_bot.tick(time.monotonic())
+
+
+def test_a_hello_and_an_answer_are_one_message(stage):
+    sent, asked, answers = stage
+    answers += ["Welcome in! It's a bug hunt tonight."]
+    _tick_with(line("@sproutbot what's going on", badges=("first",)))
+    assert sent == ["@Fern Welcome in! It's a bug hunt tonight."] and "Welcome to the stream, Fern!" in asked[-1][0]
+
+
+def test_the_hello_still_goes_out_when_the_answer_fails_or_is_skipped(stage):
+    sent, _asked, answers = stage
+    answers += [chat_ai.AIError("too slow")]
+    _tick_with(line("@sproutbot hi there", badges=("first",)))
+    chat_ai.GATE.last = time.monotonic() + 100  # asked again too soon
+    _tick_with(line("@sproutbot hi there", "Mossy", "8", ("first",)))
+    assert sent == ["Welcome to the stream, Fern! 🌱", "Welcome to the stream, Mossy! 🌱"]
+
+
+def test_what_the_ai_said_is_not_a_command_from_you(stage):
+    sent, _asked, _answers = stage
+    chat_ai.said("Try !discord for that")
+    own = ChatMessage(platform="twitch", user="moplet", text="Try !discord for that", badges=("broadcaster",),
+                      ignored="own")
+    assert chat_bot.heard(own, taken={}) == "" and not sent
+
+
+def test_small_models_get_tidied(monkeypatch):
+    assert chat_ai.tidy("Here's a short recap: the boss won again", 30, 200) == "the boss won again"
+    assert chat_ai.tidy("I'll keep the conversation going without giving links", 30, 200) == ""
+    assert chat_ai._points("Here are the points:\n* one\n2. two\n- three\n") == ["- one", "- two", "- three"]
+    for n in range(24):
+        chat_ai.hear(line(f"that boss is so hard number {n}", "Fern"))
+    said = ("- Fern's Favorite: Fern likes when that boss is hard\n- Damage maxes out around forever\n"
+            "- that boss is so hard number 3\n- Is the boss hard?")
+    monkeypatch.setattr(chat_ai, "ask", lambda *a, **k: said)
+    chat_ai._UNLEARNED[0] = 24
+    assert [(n["about"], n["text"]) for n in chat_ai.learn()] == [("twitch:fern", "Fern likes when that boss is hard")]
+
+
+def test_a_long_persona_never_cuts_off_the_question(monkeypatch):
+    from sprigcast import slothbloom_ai
+
+    bodies = []
+    monkeypatch.setattr(slothbloom_ai, "_call", lambda path, body, wait: (bodies.append(body), (200, {"text": "ok"}))[1])
+    slothbloom_ai.ask("reply", "persona " + "x" * 6000 + " the end", "hi", 30, 12)
+    system = bodies[0]["system"]
+    assert len(system) == 4000 and system.startswith("persona") and system.endswith("the end")
+
+
+def test_lines_from_the_chat_feed_reach_the_summary(stage):
+    """The feed stamps lines by another clock than the summary reads (0.7 up to 2026-12-22): every summary, !recap and
+    Join In found no lines in the last minutes."""
+    _tick_with(line("that boss is so hard"))
+    assert chat_ai.transcript(30) == ["Fern: that boss is so hard"]

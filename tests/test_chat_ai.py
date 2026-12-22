@@ -156,7 +156,7 @@ def test_chat_summary_recap_and_memory(runner, monkeypatch):
 
     assert not chat_ai.summarize(30)["ok"]  # nothing said yet
     for i in range(30):
-        chat_ai.hear(ChatMessage(platform="twitch", user=f"V{i % 3}", text=f"line {i} see https://x.com"))
+        chat_ai.hear(ChatMessage(platform="twitch", user=f"V{i % 3}", text=f"line {i} the soup joke is running, V1 loves frogs https://x.com"))
     chat_ai.hear(ChatMessage(platform="twitch", user="Bot", text="ignored", ignored="bot"))
     assert len(chat_ai.RECENT) == 30 and all("x.com" not in t for *_r, t in chat_ai.RECENT)
 
@@ -419,7 +419,7 @@ def test_a_summary_by_itself_and_only_posted_when_asked(bot, monkeypatch):
 
 def test_a_quiet_chat_is_learned_from_and_a_failed_try_loses_nothing(bot, monkeypatch):
     for i in range(25):
-        chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"line {i}"))
+        chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"line {i}: soup again, and another lost boss fight for the stream"))
     assert not chat_ai.learn_wanted(0.0) and chat_ai.learn_wanted(1801.0)
 
     def closed(*a, **k):
@@ -452,6 +452,8 @@ def test_lines_from_the_chat_feed_reach_the_summary(bot, monkeypatch):
     FEED.push(ChatMessage(platform="twitch", user="Fern", text="that boss is so hard"))
     chat_bot.tick(time.monotonic())
     assert chat_ai.transcript(30) == ["Fern: that boss is so hard"]
+
+
 def _said(user, text, ago=0.0, platform="twitch"):
     chat_ai.RECENT.append((time.time() - ago, platform, user, text))
 

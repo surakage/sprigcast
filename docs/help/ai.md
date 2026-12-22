@@ -3,15 +3,16 @@ title: AI for your chat
 group: Using SprigCast
 order: 6
 summary: An AI that answers people who talk to your bot, sums up chat for you and remembers your community. Free on your own computer, with the AI account you already have (OpenAI, Claude, Gemini and more), or with SlothBloom AI, already set up.
-keywords: ai, ai replies, chat bot ai, ollama, llama, local ai, free ai, openai, chatgpt, claude, anthropic, gemini, groq, openrouter, mistral, api key, own account, llm, lm studio, llama.cpp, chatbot ai, chat summary, recap, chat memory, slothbloom ai, membership, ko-fi, discord, join in, random replies, engagement
+keywords: ai, ai replies, chat bot ai, ollama, llama, local ai, free ai, openai, chatgpt, claude, anthropic, gemini, groq, openrouter, mistral, api key, own account, llm, lm studio, llama.cpp, chatbot ai, chat summary, recap, chat memory, slothbloom ai, membership, ko-fi, discord, join in, welcome message, shoutout, thank you, level up, title, unique messages, random replies, engagement
 opens: tool:ai
 ---
 
 **Tools → AI** gives your chat an AI model. By default it's free and runs on your own computer, or on another computer at home, with no account or key. If you already pay for an AI service such as OpenAI, you can use that account instead (see [Use your own AI account](#use-your-own-ai-account)). If you'd rather not set anything up, there's [SlothBloom AI](#slothbloom-ai-already-set-up) for a monthly fee. It's off until you turn it on.
 
-It does four things:
+It does five things:
 
 - **AI Replies:** answers people who talk to your bot, like "@sproutbot what game is this?".
+- **Works with your Chat Bot:** hellos, thank-yous, level-ups and shoutouts come out different each time, and answers know a viewer's level, title, points and streak. The different wording is off unless you turn it on.
 - **Join In:** now and then the bot answers a viewer or asks chat a question by itself, to keep the conversation going. Off unless you turn it on.
 - **Chat Summary:** sums up what chat said in the last 10, 30 or 60 minutes, just for you. An optional `!recap` lets viewers who just came in ask what's going on.
 - **Chat Memory:** learns short notes from your chat, such as running jokes, what your regulars like and facts about your stream, so replies feel like they know your community. Only the bot writes them; you can back them up or clear them.
@@ -35,6 +36,28 @@ SprigCast checks when it opens. If this computer can't run a model next to your 
 - The first question after the model has been idle for a few minutes loads it into memory first, which can take up to 2 minutes on a slower computer. That load doesn't count against the time limit. With Ollama, SprigCast asks it to keep the model loaded for 30 minutes after that.
 
 Chat Bot commands, Says phrases and points games still answer first. The AI only answers a line nothing else did. It works even with the Chat Bot turned off.
+
+## With your Chat Bot
+
+Open **Tools → AI → Chat Bot**. Two switches make the AI and the Chat Bot work side by side.
+
+**In Its Own Words** makes these Chat Bot messages different each time. Pick which ones:
+
+- **First-Time Hellos** and **Welcome Backs**. The AI sees what the viewer just wrote, so the hello can fit it. If that same line asks the bot something, the hello and the answer come as one message.
+- **Thank-Yous** for follows, subs, gifts, raids and cheers.
+- **Level-Ups** and new titles.
+- **Shoutouts**: `!so` and any other command that gives a shoutout.
+
+It only words messages that are turned on in the Chat Bot. Timed messages and your other commands always go out as you wrote them.
+
+How it does it depends on your AI:
+
+- **Free:** your message goes out as you wrote it, and the model adds a short line of its own after it. Small models mix up names and numbers when they rewrite a whole message, so SprigCast doesn't let them.
+- **My Own Account and SlothBloom AI:** the AI says your whole message a new way. SprigCast checks that every name, title and number is still there and that it didn't add numbers of its own.
+
+If the AI is slow, busy or gets something wrong, your message goes out as written, so nobody is left without a hello. In a rush, such as a raid, it words up to 3 messages at once and the rest go out as written. Press **Show an Example** to see one; nothing goes to chat.
+
+**Knows Your Viewers** lets answers use what the Chat Bot knows: the viewer's level, title, points and streak, and your game, stream title, how long you've been live and your commands. It's on unless you turn it off. When a viewer asks for one of those, like "what level am I?", the free model isn't asked at all: the bot gives the plain fact. With the other two choices, SprigCast checks the answer and gives the plain fact if the AI got it wrong. With titles on in **Chat Bot → Levels**, the bot answers with the title too: "Sprout @Fern".
 
 ## Join In: the bot talks by itself
 
@@ -94,7 +117,7 @@ If you already have an account with an AI service, SprigCast can use it instead 
 Good to know:
 
 - **It's your account and your bill.** A ChatGPT or Claude subscription is not the same as an API key: most services charge for the API separately, by use. Short chat replies cost very little, but set a spending limit on the service's own site. Gemini, Groq and OpenRouter have free tiers with limits.
-- **Chat goes to that service.** The lines that talk to the bot, and for Chat Summary, !recap and Chat Memory the recent chat, are sent to the service you picked under your account and its privacy terms. Nothing goes anywhere else, and Chat Memory still stays on your computer.
+- **Chat goes to that service.** The lines that talk to the bot, and for Chat Summary, !recap and Chat Memory the recent chat, are sent (with **Knows Your Viewers** on, also that viewer's level, title, points and streak) to the service you picked under your account and its privacy terms. Nothing goes anywhere else, and Chat Memory still stays on your computer.
 - **Your key is kept safe.** It's stored in your system's own password store (Credential Manager on PC, Keychain on Mac, the keyring on Linux), never in a settings file, and it's only ever sent to that service's own address.
 - **Model names change.** If Test says your account doesn't have the model, press **Load Models** and pick one from the list.
 - If the service says you've reached your limit, the bot just skips replies for a while. A longer cooldown helps.
@@ -107,9 +130,9 @@ SlothBloom AI is Claude, ready to use on any computer, with no key and nothing t
 2. In **Tools → AI**, pick **SlothBloom AI** and press **Sign In With Discord**. Use the same Discord account.
 3. Press **Test**.
 
-Each month includes 5,000 replies, 200 summaries and 400 memory notes. A `!recap` or a Join In message counts as a reply. **Tools → AI** shows what's left, and it starts over on the 1st. When something runs out, the bot goes quiet for that part until then. SlothBloom AI can also pause for everyone if it reaches its own monthly spending limit; the window says so, and the other two choices keep working.
+Each month includes 5,000 replies, 200 summaries and 400 memory notes. A `!recap`, a Join In message or a Chat Bot message in the AI's own words counts as a reply. Those last two stop when a fifth of the month's replies are left, so viewers who ask still get answers. **Tools → AI** shows what's left, and it starts over on the 1st. When something runs out, the bot goes quiet for that part until then. SlothBloom AI can also pause for everyone if it reaches its own monthly spending limit; the window says so, and the other two choices keep working.
 
-What goes where: the lines the AI answers, recent chat for summaries, and your Persona and matching memory notes go to Anthropic through SlothBloom. SlothBloom keeps your Discord user id and counts of what you used, never chat words or viewers' names. SprigCast only sees which SprigCast Discord roles you have. Your sign-in is kept in your system's password store, and **Sign Out** removes it from this computer.
+What goes where: the lines the AI answers, recent chat for summaries, your Persona, matching memory notes and, with **Knows Your Viewers** on, that viewer's level, title, points and streak go to Anthropic through SlothBloom. SlothBloom keeps your Discord user id and counts of what you used, never chat words or viewers' names. SprigCast only sees which SprigCast Discord roles you have. Your sign-in is kept in your system's password store, and **Sign Out** removes it from this computer.
 
 ## Will it slow my stream down?
 

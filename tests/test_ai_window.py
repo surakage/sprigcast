@@ -103,7 +103,7 @@ def test_test_and_find_models_answer_in_the_window(window, monkeypatch):
 def test_sum_up_chat_shows_the_points(window, monkeypatch):
     monkeypatch.setattr(chat_ai, "summarize", lambda minutes, bot, channel: {
         "ok": True, "summary": "- Talked about the boss fight\n- Asked about the next stream", "why": "", "lines": 42})
-    window.show_page(2)
+    window.show_page(3)
     window._sum_up()
     assert "•  Talked about the boss fight" in window.summary.text() and "42" in window.summary_count.text()
 
@@ -112,7 +112,7 @@ def test_memory_is_locked_and_can_only_be_backed_up_or_cleared(window, monkeypat
     """(user 2026-12-19) no note rows to edit: the file's size, Back Up… and Clear Memory."""
     import json
 
-    window.show_page(3)
+    window.show_page(4)
     assert window.memory_size.text().startswith("Empty") and not window.clear_memory.isEnabled()
     chat_ai.remember("Our community is called the Sprouts")
     chat_ai.remember("Running joke: the cat steals the cam")
@@ -186,7 +186,7 @@ def test_the_summary_made_by_itself_is_shown_and_its_settings_kept(window):
     window._keep()
     assert chat_ai.load()["auto"] == {"enabled": True, "minutes": 10, "post": True}
     chat_ai.AUTO.update(summary="- Soup", lines=9, minutes=30, at=0.0)
-    window.show_page(2)
+    window.show_page(3)
     assert "Soup" in window.summary.text() and "9 chat lines" in window.summary_count.text()
 
 
@@ -215,7 +215,7 @@ def test_slothbloom_ai_signs_in_and_shows_whats_left(window, monkeypatch):
 
 
 def test_join_in_is_off_until_turned_on(window):
-    window.show_page(1)
+    window.show_page(2)
     assert not window.join_on.isChecked() and not window.join_minutes.isEnabled()
     window.join_on.setChecked(True)
     window.join_minutes.setCurrentIndex(window.join_minutes.findData(5))
@@ -223,3 +223,23 @@ def test_join_in_is_off_until_turned_on(window):
     assert "about 48 messages" in window.join_uses.text()
     assert window._keep()
     assert chat_ai.load()["join"] == {"enabled": True, "minutes": 5, "answers": True, "asks": False}
+
+
+def test_the_chat_bot_page_keeps_its_switches(window):
+    window.show_page(1)
+    assert not window.voice_on.isChecked() and not window.voice["first"].isEnabled() and window.knows.isChecked()
+    window.voice_on.setChecked(True)
+    window.voice["levels"].setChecked(False)
+    assert window.voice["first"].isEnabled() and "nothing to word" in window.voice_off["first"].text()
+    assert window._keep()
+    kept = chat_ai.load()["voice"]
+    assert kept["enabled"] and kept["first"] and not kept["levels"]
+
+
+def test_show_an_example_never_goes_to_chat(window, monkeypatch):
+    monkeypatch.setattr(chat_ai, "own_words", lambda setting, system, words, who: f"{words} Hooray!")
+    window._example()
+    assert "Hooray!" in window.example_words.text()
+    monkeypatch.setattr(chat_ai, "own_words", lambda setting, system, words, who: "")
+    window._example()
+    assert "as written" in window.example_words.text()

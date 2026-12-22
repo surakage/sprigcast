@@ -209,6 +209,8 @@ def _chat_bot_fresh(monkeypatch):
     chat_ai._LEARN_NOT_BEFORE[0] = -1e9
     chat_ai._AUTO_HEARD[0] = 0
     chat_ai.join_reset()
+    chat_ai._VOICED.clear()
+    chat_ai._VOICING[0] = 0
     from sprigcast import slothbloom_ai
 
     slothbloom_ai._READ[0] = False

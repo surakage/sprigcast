@@ -28,6 +28,11 @@ SlothBloom AI (user 2026-12-20): the provider SLOTHBLOOM asks through slothbloom
 Join In (user 2026-12-22 "it randomly respond to viewers messages with actual answers and questions, just to keep chat
 engaged... but not every message so it does not go over cap"): off until turned on, the bot now and then answers a
 viewer's line nobody aimed at it, or asks chat a question, at a random moment around every join.minutes.
+
+In Its Own Words (user 2026-12-22 "integration with shoutouts, welcome messages alerts responses so that it is unique
+for each ... seamlessly with the chatbot"): off until turned on, the Chat Bot's hellos, thank-yous, level-ups and
+shoutouts are worded by the model, a new way each time (own_words). The message you wrote is what it must say: when
+the model is slow, busy or gets a name or number wrong, yours goes out as written.
 """
 
 from __future__ import annotations
@@ -93,6 +98,7 @@ PLACES = ("twitch", "youtube", "kick", "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 RECAP_COOLDOWN_S = 300
 JOIN_MINUTES = (5, 10, 20, 30)  # Join In: about how often the bot says something by itself
+VOICE = ("first", "back", "thanks", "levels", "shoutouts")  # In Its Own Words: the Chat Bot messages it can word
 AUTO_MINUTES = (10, 30, 60)  # Chat Summary by itself: how often, and how far back it reads
 
 
@@ -103,7 +109,8 @@ def defaults() -> dict[str, Any]:
             "max_words": 30, "learn": True,
             "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S},
             "auto": {"enabled": True, "minutes": 30, "post": False},
-            "join": {"enabled": False, "minutes": 10, "answers": True, "asks": True}}
+            "join": {"enabled": False, "minutes": 10, "answers": True, "asks": True},
+            "voice": {"enabled": False, **{kind: True for kind in VOICE}}, "knows": True}
 
 
 def _int(value, default: int, low: int, high: int) -> int:
@@ -147,6 +154,9 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     out["join"] = {"enabled": bool(join.get("enabled", False)),
                    "minutes": join.get("minutes") if join.get("minutes") in JOIN_MINUTES else 10,
                    "answers": bool(join.get("answers", True)), "asks": bool(join.get("asks", True))}
+    voice = raw.get("voice") if isinstance(raw.get("voice"), dict) else {}
+    out["voice"] = {"enabled": bool(voice.get("enabled", False)), **{k: bool(voice.get(k, True)) for k in VOICE}}
+    out["knows"] = bool(raw.get("knows", True))
     return out
 
 
@@ -362,9 +372,20 @@ def addressed(text: str, names: set[str]) -> bool:
     return any(f"@{n}" in words for n in names) or bool(words and words[0].lstrip("@") in names)
 
 
+# What a small model says before the answer itself ("Here's a short recap:").
+_LEAD_IN = re.compile(r"^(?:sure[,!.]?\s*)?(?:here(?:'s|’s| is| are)[^:\n]{0,90}|(?:[\w'’]+ ){0,2}(?:message|reply|recap|summary)):\s*",
+                      re.IGNORECASE)
+# The model talking about its job instead of doing it: never sent.
+_MUTTER = re.compile(r"\b(?:as an ai|language model|keep the conversation going|joining in by|the last line|"
+                     r"(?:my|your) instructions|without giving (?:any )?links)\b", re.IGNORECASE)
+
+
 def tidy(words: str, most: int, limit: int) -> str:
-    """The model's answer as one safe chat line: no links, no command at the start, at most `most` words."""
-    line = " ".join(_LINK.sub("", str(words or "")).split())
+    """The model's answer as one safe chat line: no links, no command at the start, at most `most` words. "" when it
+    only talks about its job."""
+    line = _LEAD_IN.sub("", " ".join(_LINK.sub("", str(words or "")).split()))
+    if _MUTTER.search(line):
+        return ""
     line = line.lstrip("!/ ").strip().strip('"').strip()
     cut = line.split()
     if len(cut) > most:
@@ -461,7 +482,7 @@ def _mark_warm(where: tuple[str, str]) -> None:
         _WARM[where] = time.monotonic()
 
 
-def warm(setting: dict) -> bool:
+def warm(setting: dict, load_s: float = LOAD_S) -> bool:
     """Load the free runner's model now (a helper thread only), so the first reply doesn't wait for it. True when
     the runner said the model is loaded (Ollama's own /api/generate with no prompt, kept WARM_KEEP). Other runners
     load on the first real question instead; ask() gives that one LOAD_S. Raises AIError only when loading ran out
@@ -475,10 +496,10 @@ def warm(setting: dict) -> bool:
     if _is_warm(where):
         return True
     try:
-        _post(url, {"model": where[1], "prompt": "", "stream": False, "keep_alive": WARM_KEEP}, LOAD_S)
+        _post(url, {"model": where[1], "prompt": "", "stream": False, "keep_alive": WARM_KEEP}, load_s)
     except (urllib.error.URLError, ConnectionError, OSError, ValueError) as exc:
         if _timed_out(exc):
-            raise AIError(f"{where[1]} is still loading after {int(LOAD_S)} seconds. This computer may be too slow "
+            raise AIError(f"{where[1]} is still loading after {int(load_s)} seconds. This computer may be too slow "
                           "for it: try a smaller model.") from exc
         return False  # not Ollama, or no such model: the question itself says why
     _mark_warm(where)
@@ -515,9 +536,10 @@ def _answer(found: dict, provider: str) -> str:
     return str(((choices[0] or {}).get("message") or {}).get("content") or "")
 
 
-def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str = "reply") -> str:
+def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str = "reply",
+        load_s: float = LOAD_S) -> str:
     """One answer from the model (a helper thread only). Raises AIError worded for you. kind: what SlothBloom AI
-    counts it as (reply, summary or notes)."""
+    counts it as (reply, summary or notes). load_s: how long a free runner may take to load the model first."""
     if member(setting):
         from sprigcast import slothbloom_ai
 
@@ -527,9 +549,9 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str =
     url, provider = _checked(setting, path)
     wait = float(setting["timeout_s"])
     where = (str(setting.get("url", "")).rstrip("/"), model_of(setting))
-    loading = provider == LOCAL and not _is_warm(where) and not warm(setting)
+    loading = provider == LOCAL and not _is_warm(where) and not warm(setting, load_s)
     if loading:
-        wait = max(wait, LOAD_S)  # this runner loads the model on this question
+        wait = max(wait, load_s)  # this runner loads the model on this question
     try:
         found = _post(url, body, wait, provider)
     except urllib.error.HTTPError as exc:
@@ -537,7 +559,7 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str =
     except (urllib.error.URLError, ConnectionError, OSError) as exc:
         if _timed_out(exc):
             if loading:
-                raise AIError(f"{where[1]} is still loading after {int(LOAD_S)} seconds. This computer may be too "
+                raise AIError(f"{where[1]} is still loading after {int(load_s)} seconds. This computer may be too "
                               "slow for it: try a smaller model.") from exc
             raise AIError(f"The model took longer than {setting['timeout_s']} seconds to answer. Raise the Time "
                           "Limit, or try a smaller model.") from exc
@@ -591,30 +613,33 @@ class _Gate:
     def __init__(self):
         self.lock = threading.Lock()
         self.busy = False
+        self.brief = False  # busy only with a Chat Bot message (own_words): a viewer's question waits its turn
         self.last = -1e9
         self.viewer: dict[str, float] = {}
 
-    def take(self, viewer: str, now: float, cooldown: float) -> bool:
+    def take(self, viewer: str, now: float, cooldown: float) -> bool | str:
+        """True: it's your turn. "wait": yours is next, wait_take() for it on the helper thread. False: not now."""
         with self.lock:
-            if self.busy or now - self.last < GAP_S or now - self.viewer.get(viewer, -1e9) < cooldown:
+            waits = self.busy and self.brief
+            if (self.busy and not waits) or now - self.last < GAP_S or now - self.viewer.get(viewer, -1e9) < cooldown:
                 return False
             self.busy, self.last = True, now
             self.viewer[viewer] = now
             if len(self.viewer) > 2000:
                 self.viewer.pop(next(iter(self.viewer)))
-            return True
+            return "wait" if waits else True
 
     def done(self) -> None:
         with self.lock:
-            self.busy = False
+            self.busy = self.brief = False
 
-    def wait_take(self, wait_s: float) -> bool:
+    def wait_take(self, wait_s: float, brief: bool = False) -> bool:
         """For a summary or learning: the next free turn within wait_s (no cooldowns), else False."""
         end = time.monotonic() + wait_s
         while True:
             with self.lock:
                 if not self.busy:
-                    self.busy = True
+                    self.busy, self.brief = True, brief
                     return True
             if time.monotonic() >= end:
                 return False
@@ -695,6 +720,20 @@ RECAP_ASK = ("Here is the recent chat of {channel}'s live stream. In one or two 
              "viewer who just joined what's going on. Use only what the chat says. No names, no links.")
 
 
+# Said again after the chat: a small model that reads the chat last goes on writing the chat instead of summing it up.
+CHAT_THEN = "The chat:\n{chat}\n(end of the chat)\n\n{task}"
+SUMMARY_TASK = "Sum it up now, in 3 to 5 lines that each start with '- '."
+RECAP_TASK = "Tell someone who just came in what's going on, in one or two short sentences. Don't write more chat."
+LEARN_TASK = "Write the facts worth remembering now, one per line starting with '- ', or NONE."
+
+
+def _points(words: str, most: int = 5) -> list[str]:
+    """The points of a summary, without what the model wrote around them."""
+    lines = [line.strip() for line in _LINK.sub("", words).replace("**", "").splitlines() if line.strip()]
+    found = ["- " + _POINT.sub("", line).strip() for line in lines if _POINT.match(line)]
+    return found[:most] or [line for line in lines if not _LEAD_IN.fullmatch(line)]
+
+
 def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") -> dict[str, Any]:
     """Tools > AI's Chat Summary: {"ok", "summary", "why", "lines"}. A helper thread only."""
     if not on():
@@ -706,11 +745,10 @@ def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") 
     setting = load()
     ask_words = SUMMARY_ASK.format(minutes=int(minutes), channel=channel or "this")
     try:
-        words = _long_ask(setting, ask_words, lines, 400, "summary")
+        words = _long_ask(setting, ask_words, lines, SUMMARY_TASK, 400, "summary")
     except AIError as exc:
         return {"ok": False, "summary": "", "why": str(exc), "lines": len(lines)}
-    points = [_LINK.sub("", p).strip() for p in words.splitlines() if p.strip()]
-    summary = "\n".join(points)[:2000]
+    summary = "\n".join(_points(words))[:2000]
     return {"ok": bool(summary), "summary": summary, "why": "" if summary else "The model answered with nothing.",
             "lines": len(lines)}
 
@@ -759,7 +797,8 @@ def recap_line(limit: int, channel: str = "this") -> str:
         return ""
     setting = load()
     try:
-        words = _long_ask(setting, RECAP_ASK.format(channel=channel or "this"), lines, 80, "reply")
+        words = _long_ask(setting, RECAP_ASK.format(channel=channel or "this"), lines, RECAP_TASK, 80,
+                          "reply")
     except AIError as exc:
         log.info("chat ai: no recap (%s)", exc)
         return ""
@@ -831,25 +870,178 @@ def join_pick(now: float, skip: set[str], names: set[str]) -> tuple[str, str, st
 def join_line(setting: dict, system: str, pick: tuple[str, str, str, str], limit: int) -> str:
     """The words to say, "" when the model would rather not. A helper thread only; raises AIError."""
     what, _platform, user, text = pick
+    # (reminded of SKIP last, a small free model says it nearly every time: it's only told in the instructions)
+    skip = f", or {SKIP}" if hosted(setting) or member(setting) else ""
     lines = transcript(10, most_chars=1200)
     if what == "answer":
         system += JOIN_ANSWER.format(user=user)
         lines = [line for line in lines if line != f"{user}: {text}"] + [f"{user}: {text}"]
+        task = f"{user} just wrote: {text}\nWrite only your reply to {user}{skip}."
     else:
         system += JOIN_ASK
-    words = ask(setting, system, "\n".join(lines), most=1600)
-    if re.search(rf"\b{SKIP}\b", words):
+        task = f"Write only your question for everyone in chat{skip}."
+    words = ask(setting, system, CHAT_THEN.format(chat="\n".join(lines), task=task), most=2400)
+    speaker, _colon, rest = words.strip().partition(":")  # ("Fern: what..." or its own name: it goes on writing chat)
+    if rest.strip() and len(speaker.split()) == 1:
+        words = rest
+    if _copied(words, [text]):
+        return ""  # it only said their line back
+    if re.search(rf"\b{SKIP}\b", words) or re.match(r"\W*skip", words, re.IGNORECASE):
         return ""
     return tidy(words, setting["max_words"], limit)
 
 
-def _long_ask(setting: dict, system: str, lines: list[str], tokens: int, kind: str) -> str:
+# In Its Own Words --------------------------------------------------------------------------------------------------
+
+VOICE_WAIT_S = 6.0  # for its turn; and the model, if it isn't loaded, gets VOICE_LOAD_S: a hello can't be minutes late
+VOICE_LOAD_S = 15.0
+VOICE_MOST = 3  # messages being worded at once: a rush of new chatters gets your own words for the rest
+VOICE_ASK = (" Right now you are posting one message in chat, in your own words. For example, \"Thanks for the 3 gifts, "
+             "Ada!\" could become \"Ada, 3 gifts? You just made everyone's day!\" Be {mood}. Never guess whether "
+             "someone is a he or a she, and never make up anything that isn't written here. Answer with only the new "
+             "message, one or two short sentences.")
+VOICE_LINE = "Say this in a new way: {words}\nIt must have, exactly as written: {keep}"
+# A free model is small (the one tried, 1B, lost a name or a number in half of its rewrites, 2026-12-22): it adds a line
+# of its own after your message instead, so the message itself is always right.
+ADD_ASK = (" You just posted this in chat: \"{words}\" Now add one more short sentence for {who}, at most 10 words. "
+           "Be {mood}. Don't repeat the message, don't say anyone's name, no numbers, and don't make anything up. "
+           "Answer with only that sentence.")
+ADD_WORDS = 16
+# A different push each time: a small model left alone words the same message the same way over and over.
+MOODS = ("warm and cozy", "playful", "excited", "short and sweet", "a little silly", "calm and kind", "cheerful",
+         "like greeting an old friend", "bright and bouncy")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_GUESSED = re.compile(r"\b(?:he|she|him|her|his|hers|himself|herself)\b", re.IGNORECASE)
+VOICE_ABOUT = ("follow", "raid", "level", "gift", "month", "welcome back")  # what a message is about stays in it
+_VOICED: collections.deque = collections.deque(maxlen=12)  # what it said lately, without names and numbers
+_VOICE_LOCK = threading.Lock()
+_VOICING = [0]
+
+
+def voice_wants(kind: str, platform: str) -> bool:
+    """This Chat Bot message is worded by the model there."""
+    setting = load()
+    return bool(setting["enabled"] and setting["voice"]["enabled"] and setting["voice"][kind]
+                and platform in setting["places"] and allowed(setting))
+
+
+def sure(words: str, fact: str, must: tuple[str, ...]) -> str:
+    """An answer to something the Chat Bot knows for certain (your level, the game, a command): the model's words when
+    they have it right, else the plain fact. A small model told "level 12" said "level 10" (tried 2026-12-22)."""
+    low = words.lower()
+    right = bool(words) and all(m.lower() in low for m in must) and _numbers(words) <= _numbers(fact)
+    return words if right else fact
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", "") for n in _NUMBER.findall(text)}
+
+
+def voiced_right(said: str, words: str, keep: tuple[str, ...], extra: str = "") -> bool:
+    """The model's wording says what the message says: every name and title, every number, and no number of its own."""
+    low = said.lower()
+    if not said or any(k.lower() not in low for k in keep if k):
+        return False
+    if _GUESSED.search(said) and not _GUESSED.search(f"{words} {extra}"):
+        return False  # nobody told it whether they're a he or a she
+    if any(word in words.lower() and word not in low for word in VOICE_ABOUT):
+        return False  # a thank-you for a follow that never says "follow"
+    names = " ".join(keep)
+    return (_numbers(words) - _numbers(names) <= _numbers(said) <= _numbers(f"{words} {names} {extra}"))
+
+
+def _bare(said: str, keep: tuple[str, ...]) -> set[str]:
+    low = said.lower()
+    for name in keep:
+        low = low.replace(name.lower(), " ") if name else low
+    return set(re.findall(r"[^\W\d_]+", low))
+
+
+def _heard_before(words: set[str]) -> bool:
+    return any(len(words & old) / max(1, len(words | old)) > 0.7 for old in _VOICED)
+
+
+def own_words(setting: dict, system: str, words: str, keep: tuple[str, ...] = (), about: str = "", line: str = "",
+              limit: int = 400, to: str = "") -> str:
+    """`words` said the model's own way, "" to send them as they are (busy, slow, or it got something wrong). keep:
+    the names and titles that must stay; about: more that's true; line: what the viewer wrote; to:
+    who it's said to, when that isn't keep[0]. A helper thread only."""
+    if member(setting):
+        from sprigcast import slothbloom_ai
+
+        if not slothbloom_ai.room_to_join():
+            return ""  # the last of the month answers viewers who ask
+    with _VOICE_LOCK:
+        if _VOICING[0] >= VOICE_MOST:
+            return ""
+        _VOICING[0] += 1
+    alone = not (hosted(setting) or member(setting))  # one free runner: one question at a time
+    mine = False
+    try:
+        mine = alone and GATE.wait_take(VOICE_WAIT_S, brief=True)
+        if alone and not mine:
+            return ""
+        return _voiced(setting, system, words, tuple(k for k in keep if k), about, line, limit, to)
+    except AIError as exc:
+        log.info("chat ai: sent as written (%s)", exc)
+        return ""
+    finally:
+        if mine:
+            GATE.done()
+        with _VOICE_LOCK:
+            _VOICING[0] -= 1
+
+
+def _voiced(setting, system, words, keep, about, line, limit, to) -> str:
+    links = [m.group(0) for m in _LINK.finditer(words) if m.group(0) not in " ".join(keep)]
+    line = "" if not line or _PRIVATE.search(line) else _LINK.sub("", line)[:200]
+    kept = ", ".join([*keep, *sorted(_numbers(words) - _numbers(" ".join(keep)))]) or "nothing"
+    facts = f" True and fine to use: {about}" if about else ""
+    task = (f"{keep[0] if keep else 'They'} just wrote in chat: {line}\n" if line else "") + VOICE_LINE.format(
+        words=_LINK.sub("", words), keep=kept)
+    started = time.monotonic()
+    if not (hosted(setting) or member(setting)):
+        return _added(setting, system + facts, words, keep, line, limit, to)
+    for _go in range(2):
+        asked = system + facts + VOICE_ASK.format(mood=random.choice(MOODS))
+        said = tidy(ask(setting, asked, task, most=900, load_s=VOICE_LOAD_S), max(setting["max_words"], 30),
+                    limit - sum(len(x) + 1 for x in links))
+        said = said.strip('" ')
+        bare = _bare(said, keep)
+        if voiced_right(said, words, keep, f"{about} {line}") and not _heard_before(bare):
+            _VOICED.append(bare)
+            return " ".join([said, *links])
+        if time.monotonic() - started > VOICE_WAIT_S:
+            break
+    log.info("chat ai: sent as written (the model's wording left something out, or was the same as before)")
+    return ""
+
+
+def _added(setting, system, words, keep, line, limit, to) -> str:
+    """Your message as it is, and one line of the model's own after it."""
+    who = to or (keep[0] if keep else "them")
+    task = f"{who} just wrote in chat: {line}\nYour extra sentence:" if line else "Your extra sentence:"
+    for _go in range(2):
+        asked = system + ADD_ASK.format(words=words, who=who, mood=random.choice(MOODS))
+        more = tidy(ask(setting, asked, task, most=900, load_s=VOICE_LOAD_S), 40, 200).strip('" ')
+        more = re.split(r"(?<=[.!?])\s", more)[0]
+        bare = _bare(more, keep)
+        if (len(bare) >= 4 and len(more.split()) <= ADD_WORDS and not more.endswith("…") and not _numbers(more)
+                and not _GUESSED.search(more) and "message" not in bare and not any(k.lower() in more.lower() for k in keep)
+                and len(bare & _bare(words, keep)) / len(bare) < 0.6 and not _heard_before(bare)
+                and len(words) + len(more) < limit):
+            _VOICED.append(bare)
+            return f"{words} {more}"
+    return ""
+
+
+def _long_ask(setting: dict, system: str, lines: list[str], task: str, tokens: int, kind: str) -> str:
     """Ask with a chat transcript, waiting its turn; summaries get longer than a reply (up to 90 s)."""
     if not GATE.wait_take(GATE_WAIT_S):
         raise AIError("The AI is busy answering chat. Try again in a moment.")
     try:
         roomy = {**setting, "timeout_s": max(int(setting.get("timeout_s", 12)), 90), "max_words": tokens // 2}
-        return ask(roomy, system, "\n".join(lines), most=8000, kind=kind)
+        return ask(roomy, system, CHAT_THEN.format(chat="\n".join(lines), task=task), most=8000, kind=kind)
     finally:
         GATE.done()
 
@@ -1012,6 +1204,22 @@ def _same(a: str, b: str) -> bool:
     return bool(wa and wb) and len(wa & wb) / max(1, min(len(wa), len(wb))) >= 0.8
 
 
+def _copied(text: str, lines: list[str]) -> bool:
+    """`text` is one of `lines` said again (a small model does that)."""
+    mine = set(re.findall(r"\w+", text.lower()))
+    for line in lines:
+        theirs = set(re.findall(r"\w+", line.lower()))
+        if mine and len(mine & theirs) / len(mine | theirs) > 0.7:
+            return True
+    return False
+
+
+def _from_chat(note: str, said_here: set[str]) -> bool:
+    """At least half of the note's longer words were said in chat: a small model makes "facts" up."""
+    words = set(re.findall(r"\w{4,}", note.lower()))
+    return bool(words) and len(words & said_here) / len(words) >= 0.5
+
+
 def notes_for(viewer: str = "") -> str:
     """What the model remembers, for a reply's instructions: the channel's newest notes, then this viewer's."""
     with _MEM_LOCK:
@@ -1062,13 +1270,14 @@ def learn(channel: str = "this") -> list[dict[str, Any]]:
     for _at, platform, user, _text in RECENT:
         users[user.lower()] = f"{platform}:{user.lower()}"
     try:
-        words = _long_ask(load(), LEARN_ASK.format(channel=channel or "this"), lines, 200, "notes")
+        words = _long_ask(load(), LEARN_ASK.format(channel=channel or "this"), lines, LEARN_TASK, 200, "notes")
     except AIError as exc:
         log.info("chat ai: didn't learn (%s)", exc)
         _UNLEARNED[0] += count
         _LEARN_NOT_BEFORE[0] = time.monotonic() + LEARN_RETRY_S
         return []
-    kept = []
+    kept, small = [], not (hosted(load()) or member(load()))
+    said_here = set(re.findall(r"\w{4,}", " ".join(lines).lower()))
     for line in words.splitlines():
         line = line.strip()
         if not _POINT.match(line) or "NONE" in line:
@@ -1078,6 +1287,14 @@ def learn(channel: str = "this") -> list[dict[str, Any]]:
         name, _colon, rest = line.partition(":")
         if rest and name.strip().lstrip("@").lower() in users:
             about, line = users[name.strip().lstrip("@").lower()], rest.strip()
+        elif (first := re.match(r"@?(\w+)", line)) and first.group(1).lower() in users:  # "Fern likes...", "Fern's..."
+            about = users[first.group(1).lower()]
+            if re.match(r"@?\w+['’]s [\w ]{1,24}$", name) and rest.strip():
+                line = rest.strip()  # ("Fern's Favorite: Fern likes...")
+        if line.endswith("?") or (small and not _from_chat(line, said_here)):
+            continue
+        if _copied(line, [t for _at, _p, _u, t in RECENT]) or any(f"{u}:" in line.lower() for u in users):
+            continue  # a chat line copied down isn't something to remember
         note = remember(line, about)
         if note:
             kept.append(note)

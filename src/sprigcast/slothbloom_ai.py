@@ -35,6 +35,7 @@ SCOPES = "identify guilds.members.read"
 PORT = 51588  # Discord matches the address exactly, so it's always this one
 ENTRY = "slothbloom-discord"
 PASS_SPARE_S = 600  # a pass this close to running out is renewed first
+SYSTEM_MAX = 4000  # characters the service takes
 KEEP_BACK = 0.2  # joining in by itself stops when this share of the month's replies is left: those answer viewers
 
 _LOCK = threading.RLock()  # one renewal at a time: Discord's refresh token works once
@@ -265,7 +266,9 @@ def ask(kind: str, system: str, text: str, max_words: int, timeout: float) -> st
         until, why = _REST.get(which, (0.0, ""))
         if time.time() < until:
             raise AIError(why)
-    body = {"kind": kind, "system": system[:4000], "text": text[-8000:], "max_words": max_words}
+    if len(system) > SYSTEM_MAX:  # the persona and the question itself matter most: the middle (memory notes) gives way
+        system = f"{system[:1200]} {system[1201 - SYSTEM_MAX:]}"
+    body = {"kind": kind, "system": system, "text": text[-8000:], "max_words": max_words}
     status, found = _call("/v1/ask", body, max(timeout, 25.0) if kind == "reply" else max(timeout, 60.0))
     if status != 200:
         raise _refused(status, found, kind)

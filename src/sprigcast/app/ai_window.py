@@ -57,7 +57,7 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-PAGES = (("replies", "AI Replies"), ("join", "Join In"), ("summary", "Chat Summary"), ("memory", "Memory"))
+PAGES = (("replies", "AI Replies"), ("bot", "Chat Bot"), ("join", "Join In"), ("summary", "Chat Summary"), ("memory", "Memory"))
 SUMMARY_MINUTES = ((10, "10 min"), (30, "30 min"), (60, "60 min"))
 SETUP_STEPS = (
     "Install Ollama (free) from ollama.com and leave it open.",
@@ -65,6 +65,15 @@ SETUP_STEPS = (
     "Pick the model here and press Test.",
 )
 WIDTH = 940
+# In Its Own Words: (chat_ai.VOICE kind, words, tip, an example of the message, who's in it)
+VOICE_ROWS = (
+    ("first", "First-Time Hellos", "Someone's very first line in your chat", "Welcome to the stream, Fern! 🌱", ("Fern",)),
+    ("back", "Welcome Backs", "A regular's first line of a stream", "Welcome back Fern, 5 streams in a row! 🔥", ("Fern",)),
+    ("thanks", "Thank-Yous", "Follows, subs, gifts, raids and cheers", "Thanks for the follow, Mossy! 💚", ("Mossy",)),
+    ("levels", "Level-Ups", "New levels and titles", "🎉 Fern reached level 10!", ("Fern",)),
+    ("shoutouts", "Shoutouts", "!so and any command that gives a shoutout", "Go check out Rowan! They were last playing "
+     "Celeste 💚", ("Rowan",)),
+)
 USES = (("local", "Free"), ("own", "My Own Account"), ("member", "SlothBloom AI"))
 
 METERS = (("replies", "Replies"), ("summaries", "Summaries"), ("notes", "Memory Notes"))
@@ -118,7 +127,7 @@ class AIWindow(CardDialog):
         self.body.insertWidget(2, self.spec_note)
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
-        for maker in (self._replies_page, self._join_page, self._summary_page, self._memory_page):
+        for maker in (self._replies_page, self._bot_page, self._join_page, self._summary_page, self._memory_page):
             self.pages.addWidget(maker())
         self.body.addWidget(self.pages, 1)
         self.tabs.group.idClicked.connect(self.show_page)
@@ -517,6 +526,82 @@ class AIWindow(CardDialog):
         if self.member_state and self.member_state.get("usage"):
             self._show_member({**self.member_state, "usage": {**self.member_state["usage"], **slothbloom_ai.MONTH}})
 
+    def _bot_page(self) -> QWidget:
+        """(user 2026-12-22 "integration with shoutouts, welcome messages alerts responses so that it is unique for each
+        also remembering level up titles ... integrate it seamlessly with the chatbot")"""
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("Works With Your Chat Bot"), 12)
+        self.voice_on = _switch_row(box, "In Its Own Words", "The AI makes each of these Chat Bot messages different")
+        self.voice_how = _words_label()
+        box.addWidget(self.voice_how)
+        self.knows = _switch_row(box, "Knows Your Viewers", "Uses levels, titles, points, streaks, your game, title and "
+                                 "commands in its answers")
+        box.addWidget(_words_label(tr("Its answers know a viewer's level, title, points and streak, and your game, "
+                                      "stream title and commands."), QUIET))
+        self.example = _pill("Show an Example", theme.APPLY_COLORS, "Nothing goes to chat", small=True)
+        self.example.clicked.connect(self._example)
+        box.addWidget(self.example, 0, Qt.AlignmentFlag.AlignLeft)
+        self.example_words = _words_label()
+        self.example_words.setMinimumHeight(54)
+        self.example_words.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        box.addWidget(self.example_words)
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        frame, box = section(tt("Which Messages"), 10)
+        self.voice: dict[str, Any] = {}
+        self.voice_off: dict[str, QLabel] = {}
+        for kind, words, tip, _example, _who in VOICE_ROWS:
+            self.voice[kind] = _switch_row(box, words, tip)
+            self.voice_off[kind] = _words_label(css=QUIET)
+            box.addWidget(self.voice_off[kind])
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        for switch in (self.voice_on, self.knows, *self.voice.values()):
+            switch.toggled.connect(lambda _on: (self._show_voice(), self._changed()))
+        return page
+
+    def _show_voice(self) -> None:
+        from sprigcast import chat_bot
+
+        on, bot = self.voice_on.isChecked(), chat_bot.load()
+        ready = {"first": bot["first"]["enabled"], "back": bot["streak"]["enabled"], "thanks": bot["thanks"]["enabled"],
+                 "levels": bot["levels"]["enabled"],
+                 "shoutouts": any(c["enabled"] and chat_bot._shout_target(c, ["x"]) for c in bot["commands"])}
+        for kind, _words, tip, _example, _who in VOICE_ROWS:
+            self.voice[kind].setEnabled(on)
+            there = bot["enabled"] and ready[kind]
+            self.voice_off[kind].setText(tr(tip) if there else tr("Not on in the Chat Bot yet, so there's nothing to word."))
+        words = tr("Your own message still goes out, then the free model adds a line of its own, different each time.") \
+            if self.use.value() == "local" else tr("The AI says your message a new way each time. Names and numbers "
+                                                   "stay the same, and if it gets one wrong, yours goes out as written.")
+        if self._member():
+            words += " " + tr("Each one counts as a reply.")
+        self.voice_how.setText(words)
+
+    def _example(self) -> None:
+        import random
+
+        setting = _ai().clean(self.setting(), _ai().PLACES, _ai().WHO)
+        kinds = [r for r in VOICE_ROWS if self.voice[r[0]].isChecked()] or list(VOICE_ROWS)
+        _kind, _words, _tip, words, who = random.choice(kinds)
+        bot, channel = _names()
+        self.example.setEnabled(False)
+        self.example_words.setStyleSheet(NOTE_CSS + f"color: {theme.LABEL};")
+        self.example_words.setText(tr("Asking the model…"))
+
+        def back(found, error) -> None:
+            self.example.setEnabled(True)
+            good = bool(found) and error is None
+            self.example_words.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT if good else theme.WARN};")
+            self.example_words.setText(f"“{found}”" if good else str(error or tr(
+                "The model didn't answer well enough, so chat would get your message as written: “{words}”", words=words)))
+
+        self.run(lambda: _ai().own_words(setting, _ai().persona_for(setting, bot, channel), words, who), back)
+
     def _join_page(self) -> QWidget:
         """(user 2026-12-22 "it randomly respond to viewers messages with actual answers and questions, just to keep
         chat engaged... but not every message so it does not go over cap")"""
@@ -689,6 +774,8 @@ class AIWindow(CardDialog):
             self.fill_memory()
         elif PAGES[index][0] == "summary":
             self._show_auto()
+        elif PAGES[index][0] == "bot":
+            self._show_voice()
 
     def _show_auto(self) -> None:
         """The newest summary made by itself, unless one you asked for is shown."""
@@ -751,6 +838,12 @@ class AIWindow(CardDialog):
             self.join_answers.setChecked(join["answers"])
             self.join_asks.setChecked(join["asks"])
             self._show_join()
+            voice = d["voice"]
+            self.voice_on.setChecked(voice["enabled"])
+            for kind, switch in self.voice.items():
+                switch.setChecked(voice[kind])
+            self.knows.setChecked(d["knows"])
+            self._show_voice()
         finally:
             self._filling = False
 
@@ -772,7 +865,10 @@ class AIWindow(CardDialog):
                 "auto": {"enabled": self.auto_on.isChecked(), "minutes": self.auto_minutes.currentData(),
                          "post": self.auto_post.isChecked()},
                 "join": {"enabled": self.join_on.isChecked(), "minutes": self.join_minutes.currentData(),
-                         "answers": self.join_answers.isChecked(), "asks": self.join_asks.isChecked()}}
+                         "answers": self.join_answers.isChecked(), "asks": self.join_asks.isChecked()},
+                "voice": {"enabled": self.voice_on.isChecked(),
+                          **{kind: switch.isChecked() for kind, switch in self.voice.items()}},
+                "knows": self.knows.isChecked()}
 
     def _changed(self, *_args) -> None:
         if not self._filling:
