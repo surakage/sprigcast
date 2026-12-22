@@ -12126,6 +12126,9 @@ class MainWindow(QMainWindow):
         for mode, button in getattr(self, "mode_buttons", {}).items():
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly if tiny
                                       else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        for preview in getattr(self, "previews", {}).values():  # the canvas's quick bar: icons alone when tiny
+            preview.quick_icons = tiny
+            preview.update()
         gardens = getattr(self, "gardens", None)
         if gardens is not None and getattr(gardens, "chip_icons", False) != small:
             gardens.chip_icons = small
