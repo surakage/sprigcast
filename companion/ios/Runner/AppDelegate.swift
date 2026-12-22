@@ -30,6 +30,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastFind") {
       FindChannel.register(messenger: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastLiveCard") {
+      LiveCardChannel.register(messenger: registrar.messenger())
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastLogs") {
       LogsChannel.register(messenger: registrar.messenger())
     }
