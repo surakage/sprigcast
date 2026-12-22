@@ -811,6 +811,13 @@ bool build(sc_engine &e) {
     if (now < e.next_build) return false;
     sc_device *made = nullptr;
     int code = sc_device_create(e.adapter, e.flags, &made);
+    if (code != SC_OK && e.adapter >= 0) {  // the chosen card went (an external one unplugged): the automatic one
+        code = sc_device_create(-1, e.flags, &made);
+        if (code == SC_OK) {
+            log_line(SC_LOG_WARNING, "engine: the chosen graphics card doesn't answer; drawing on the automatic one");
+            e.adapter = -1;
+        }
+    }
     if (code != SC_OK) {
         ++e.build_failures;
         if (e.build_failures >= BUILD_TRIES) {

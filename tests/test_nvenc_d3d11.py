@@ -1,6 +1,7 @@
 """The ctypes structures must match nvEncodeAPI.h (SDK 12.1) byte for byte; sizes from the C header on x64."""
 
 import ctypes
+import sys
 
 import pytest
 
@@ -146,3 +147,30 @@ def test_a_frame_goes_into_a_wider_input_buffer_row_by_row(monkeypatch):
     got = np.frombuffer(bytes(driver), np.uint8).reshape(rows, pitch)
     assert got[:, :w].tobytes() == frame
     assert (got[:, w:] == 0xEE).all()  # the padding past each row is left alone
+
+
+def test_nvenc_opens_on_the_nvidia_card_of_a_pc_with_two():
+    """Windows' default card is the one with the screen: a laptop's Intel or AMD chip, which has no NVENC."""
+    intel = {"name": "Intel(R) UHD Graphics 630", "vendor_id": 0x8086, "dedicated_mb": 128}
+    small = {"name": "NVIDIA GeForce GT 1030", "vendor_id": 0x10DE, "dedicated_mb": 2048}
+    big = {"name": "NVIDIA GeForce GTX 1070", "vendor_id": 0x10DE, "dedicated_mb": 8192}
+    assert n.nvidia_card([intel, big]) == 1
+    assert n.nvidia_card([small, big, intel]) == 1  # two of them: the bigger one
+    assert n.nvidia_card([small, big, intel], chosen=0) == 0  # or the one SprigCast draws on
+    assert n.nvidia_card([small, big, intel], chosen=2) == 1  # drawing on the built-in chip
+    assert n.nvidia_card([intel]) is None and n.nvidia_card([]) is None  # Windows' default
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Direct3D is Windows only")
+def test_a_device_opens_on_a_named_card_and_says_its_maker():
+    from sprigcast import sprigcore
+
+    cards = sprigcore.adapters()
+    if not cards:
+        pytest.skip("sprigcore.dll isn't built here")
+    for number, card in enumerate(cards):  # CI: the software renderer
+        device = n.d3d11_device(number)
+        try:
+            assert n.device_vendor(device) == card["vendor_id"]
+        finally:
+            n._release(device)

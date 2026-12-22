@@ -34,6 +34,13 @@ def test_windows_lists_the_hardware_cards_by_their_engine_number():
         ("NVIDIA GeForce GTX 1070", 0, False), ("Intel(R) UHD Graphics 630", 2, True)]
 
 
+def test_two_of_the_same_card_are_told_apart():
+    found = gc.windows_cards([NVIDIA, NVIDIA, INTEL])
+    assert [c.name for c in found][:2] == ["NVIDIA GeForce GTX 1070", "NVIDIA GeForce GTX 1070 (2)"]
+    assert gc.engine_adapter(found, key="NVIDIA GeForce GTX 1070") == 0  # a choice made before still holds
+    assert gc.engine_adapter(found, key="NVIDIA GeForce GTX 1070 (2)") == 1
+
+
 def test_the_engine_draws_on_the_chosen_card_or_the_automatic_one():
     found = gc.windows_cards([INTEL, NVIDIA])
     assert gc.engine_adapter(found, key="") == -1  # Automatic: the engine's own high-performance pick

@@ -140,6 +140,7 @@ class NativeBridge:
 @pytest.fixture
 def native(monkeypatch, card):
     monkeypatch.setattr(gpu_share, "_gl_ok", False)  # the OpenGL hand-off isn't what's used here
+    monkeypatch.setattr(gpu_share, "_has_nvenc", lambda device: True)  # its device is only a number
     bridge = NativeBridge()
     gpu_share.set_native(bridge)
     yield bridge
