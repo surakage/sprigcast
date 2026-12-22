@@ -154,7 +154,7 @@ class Strip(QFrame):
 
         self.owner, self.name = page, channel.name
         self.setObjectName("splitStrip")
-        self.setStyleSheet(f"#splitStrip {{ background: {theme.RAISED}; border: none; border-radius: 12px; }}"
+        self.setStyleSheet(f"#splitStrip {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 12px; }}"
                            + ("" if QColor(theme.FIELD).lightness() < 128 else f" QSlider::groove:horizontal {{ background: {theme.EDGE}; }}"))
         line = QHBoxLayout(self)
         line.setContentsMargins(*ROW_PAD)
