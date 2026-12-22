@@ -20,7 +20,7 @@ import '../log.dart';
 import '../main.dart' show look;
 import 'bot_tab.dart';
 import 'camera_tab.dart' show awayWords;
-import 'form.dart' show bigScreen, thisDevice;
+import 'form.dart' show bigScreen, thisDeviceOnly;
 import 'guest_screen.dart';
 import 'help_page.dart';
 import 'kit.dart';
@@ -406,7 +406,7 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
             PickCard(
               key: const Key('from-phone'),
               leading: KitTile(bigScreen() ? Icons.tablet_rounded : Icons.smartphone_rounded, Canopy.camera, size: 44),
-              title: t('{0} Only', [thisDevice()]),
+              title: thisDeviceOnly(),
               text: t('It streams by itself with its camera or screen. No PC needed.'),
               picked: phone,
               onTap: busy ? null : () => pick('phone'),
@@ -435,7 +435,7 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
 
 String lookName(String id) => switch (id) {
   'dark' => t('Dark'),
-  'light' => t('Light'),
+  'light' => t('Light|theme'),
   _ => t('Same As Phone'),
 };
 

@@ -564,9 +564,10 @@ class _DeckTabState extends State<DeckTab> {
           ),
           if (hint)
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
               child: Text(
                 t('Swipe for more. Hold a button to change it.'),
+                textAlign: TextAlign.center,
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.muted),
               ),
             ),

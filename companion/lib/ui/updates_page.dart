@@ -98,7 +98,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
                   for (final (i, line) in note.lines.take(tight ? 2 : 3).indexed)
                     KitRow(
                       leading: KitTile(_icons[i].$1, _icons[i].$2, size: tight ? 28 : 36),
-                      title: line.split(': ').first,
+                      title: line.split(': ').first.trim(),
                       sub: line.contains(': ') ? _capital(line.substring(line.indexOf(': ') + 2)) : null,
                     ),
                   KitRow(key: const Key('menuWhatsNew'), title: t('See All'), onTap: () => showWhatsNew(context)),

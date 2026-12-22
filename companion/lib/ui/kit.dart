@@ -284,7 +284,7 @@ class KitRow extends StatelessWidget {
                     constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(90, 260)),
                     child: Text(
                       value!,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
                       style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),

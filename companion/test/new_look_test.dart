@@ -243,13 +243,14 @@ void main() {
   ];
 
   for (final (name, :tab, :live, :phone, :open) in pages) {
-    for (final (kind, size, dark, lang, text) in const [
-      ('big', Size(412, 892), true, 'en', 1.0),
-      ('big', Size(412, 892), false, 'en', 1.0),
-      ('small', Size(320, 568), true, 'en', 1.0),
-      ('small', Size(320, 568), false, 'fr', 1.0),
-      ('small', Size(320, 568), true, 'es', 1.3),
-      ('wide', Size(800, 1280), true, 'en', 1.0),
+    for (final (kind, size, dark, lang, text) in [
+      ('big', const Size(412, 892), true, 'en', 1.0),
+      ('big', const Size(412, 892), false, 'en', 1.0),
+      ('small', const Size(320, 568), true, 'en', 1.0),
+      ('small', const Size(320, 568), false, 'fr', 1.0),
+      if (shots != null) ('small', const Size(320, 568), false, 'en', 1.0), // for the style check
+      ('small', const Size(320, 568), true, 'es', 1.3),
+      ('wide', const Size(800, 1280), true, 'en', 1.0),
     ]) {
       final label =
           '$name-$kind-${dark ? 'dark' : 'light'}${lang == 'en' ? '' : '-$lang'}${text == 1 ? '' : '-x$text'}';
