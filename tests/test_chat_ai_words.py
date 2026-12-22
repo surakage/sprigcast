@@ -64,8 +64,9 @@ def level_twelve() -> None:
 def test_off_until_turned_on_and_then_only_what_you_pick():
     assert not chat_ai.load()["voice"]["enabled"] and chat_ai.load()["knows"]
     assert not chat_ai.voice_wants("first", "twitch")
-    turn_on("openai", voice={"enabled": True, "thanks": False})
-    assert chat_ai.voice_wants("first", "twitch") and not chat_ai.voice_wants("thanks", "twitch")
+    turn_on("openai", voice={"enabled": True, "raid": False})
+    assert chat_ai.voice_wants("first", "twitch") and chat_ai.voice_wants("follow", "twitch")
+    assert not chat_ai.voice_wants("raid", "twitch")
     assert not chat_ai.voice_wants("first", "tiktok")  # AI Replies isn't on there
 
 
@@ -229,18 +230,18 @@ def test_hi_bot_gets_one_message_even_when_the_chat_bot_keeps_its_hellos(stage):
     assert sent == ["@Fern Welcome in, happy you're here!"]
 
 
-@pytest.mark.parametrize("chat_bot_on", [True, False])
+@pytest.mark.parametrize("message_on", [True, False])
 @pytest.mark.parametrize("ai_on", [True, False])
-def test_every_message_has_one_sender(stage, chat_bot_on, ai_on):
+def test_every_message_has_one_sender(stage, message_on, ai_on):
     sent, _asked, _answers = stage  # (the model says nothing: your words go out)
     data = chat_bot.load()
     for key in ("first", "thanks", "streak"):
-        data[key]["enabled"] = chat_bot_on
+        data[key]["enabled"] = message_on
     for place in data["levels"]["platforms"].values():
-        place["announce"] = chat_bot_on
+        place["announce"] = message_on
     chat_bot.save(data, {})
     turn_on("openai", voice={"enabled": ai_on})
-    one = [1] if chat_bot_on or ai_on else [0]
+    one = [1] if message_on else [0]  # its switch decides if it goes out, whoever sends it
     counts = []
     for moment in (lambda: _tick_with(line("good evening all", badges=("first",))),
                    lambda: chat_bot._thanked(StreamEvent("follow", "twitch", "Mossy")),
@@ -255,11 +256,71 @@ def test_every_message_has_one_sender(stage, chat_bot_on, ai_on):
 
 
 def test_the_chat_bot_keeps_what_the_ai_did_not_take(stage):
-    turn_on("openai", places=["twitch"], voice={"enabled": True, "thanks": False})
-    assert chat_bot.ai_took("first") == ("twitch",) and not chat_bot.ai_took_all("first")  # Kick is still its own
-    assert chat_bot.ai_took("thanks") == ()
+    turn_on("openai", places=["twitch"], voice={"enabled": True, "raid": False})
+    assert chat_bot.ai_took("first") == ("twitch",)  # Kick is still its own
+    assert chat_bot.ai_took("raid") == () and chat_bot.ai_took("follow") == ("twitch",)
     turn_on("openai", places=list(chat_bot.SAY_PLACES))
-    assert chat_bot.ai_took_all("first")
+    assert set(chat_bot.ai_took("first")) == set(chat_bot.SAY_PLACES)
+
+
+def row(kind):
+    return next(r for r in chat_bot.messages() if r["kind"] == kind)
+
+
+def test_each_message_has_its_own_switch_sender_and_words(stage):
+    """The Chat window's Messages page: one row, one sender."""
+    sent, asked, _answers = stage
+    turn_on("openai", voice={"enabled": False})
+    data = chat_bot.load()
+    data["thanks"]["enabled"] = False
+    chat_bot.save(data, {})
+    assert [r["kind"] for r in chat_bot.messages()] == [k for k, _name in chat_bot.MESSAGES]
+    raid = chat_bot.set_message("raid", on=True, by="ai", words="Hi raiders from {user}!")
+    assert (raid["on"], raid["by"], raid["words"], raid["why"]) == (True, "ai", "Hi raiders from {user}!", "")
+    assert not row("follow")["on"] and row("follow")["by"] == row("first")["by"] == "bot"  # only the one you changed
+    chat_bot._thanked(StreamEvent("follow", "twitch", "Mossy"))
+    assert sent == []
+    chat_bot._thanked(StreamEvent("raid", "twitch", "Mossy", amount=12))
+    assert sent == ["Hi raiders from Mossy!"] and asked  # asked the AI, which had no answer
+    asked.clear()
+    chat_bot.set_message("raid", by="bot")
+    chat_bot.RUN.thanked.clear()
+    chat_bot._thanked(StreamEvent("raid", "twitch", "Rowan"))
+    assert sent[1:] == ["Hi raiders from Rowan!"] and not asked
+    assert not chat_ai.load()["voice"]["enabled"]  # the last one went back
+    assert not chat_bot.set_message("raid", on=False)["on"] and not chat_bot.load()["thanks"]["enabled"]
+
+
+def test_a_row_says_why_it_does_not_go_as_picked(stage):
+    chat_bot.set_message("first", by="ai")
+    chat_ai.save({**chat_ai.load(), "enabled": False})
+    assert row("first")["why"] == "ai_off" and row("first")["by"] == "ai"  # your pick is kept; the Chat Bot sends it
+    data = chat_bot.load()
+    data["levels"]["enabled"], data["commands"] = False, []
+    chat_bot.save(data, {})
+    assert row("levels")["why"] == "levels_off" and row("shoutouts")["why"] == "no_command"
+    assert not row("shoutouts")["on"] and chat_bot.set_message("shoutouts", on=True)["on"]
+    assert [c["name"] for c in chat_bot.load()["commands"]] == ["so"]
+    chat_bot.set_message("shoutouts", on=False, words="Go see {target}!")
+    assert not chat_bot.load()["commands"][0]["enabled"] and row("shoutouts")["words"] == "Go see {target}!"
+    data = chat_bot.load()
+    data["enabled"] = False
+    chat_bot.save(data, {})
+    assert row("first")["why"] == "bot_off"
+    with pytest.raises(ValueError):
+        chat_bot.set_message("nope", on=True)
+
+
+def test_who_places_and_waits_are_set_once(stage):
+    before = chat_bot.load()["commands"]
+    kept = chat_bot.set_shared(who="subscribers", places=["twitch", "kick"], cooldown_s=12, viewer_cooldown_s=45)
+    assert kept == chat_bot.shared() == {"who": "subscribers", "places": ["twitch", "kick"], "cooldown_s": 12,
+                                         "viewer_cooldown_s": 45}
+    ai = chat_ai.load()
+    assert (ai["who"], ai["places"], ai["cooldown_s"]) == ("subscribers", ["twitch", "kick"], 45)
+    assert chat_bot.load()["commands"] == before  # the ones you have keep their own
+    chat_bot.set_shared(cooldown_s=20)
+    assert chat_ai.load()["cooldown_s"] == 45
 
 
 def test_join_in_leaves_what_the_chat_bot_answered(stage, monkeypatch):

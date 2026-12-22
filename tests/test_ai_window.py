@@ -312,3 +312,22 @@ def test_an_address_is_kept_the_way_it_is_called(window):
     window.url.setText("https://example.com")
     window._address_changed()
     assert "home network" in window.note.text() and window.url.text() == "https://example.com"
+
+
+def test_taking_a_message_over_turns_it_on_and_keeps_single_thank_yous(window):
+    from sprigcast import chat_bot
+
+    data = chat_bot.load()
+    data["first"]["enabled"] = data["thanks"]["enabled"] = False
+    chat_bot.save(data, {})
+    window.ai_on.setChecked(True)
+    window.voice_on.setChecked(True)
+    window._keep()
+    assert chat_bot.load()["first"]["enabled"] and all(chat_bot.load()["thanks"]["on"].values())
+    chat_bot.set_message("raid", by="bot")
+    window.data = chat_ai.load()
+    window._keep()
+    assert not chat_ai.load()["voice"]["raid"] and chat_ai.load()["voice"]["follow"]
+    window.voice["thanks"].setChecked(False)
+    window._keep()
+    assert not any(chat_ai.load()["voice"][k] for k in chat_ai.THANKS)

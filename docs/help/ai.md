@@ -48,7 +48,7 @@ Open **Tools → AI → Chat Bot**. Two switches make the AI and the Chat Bot wo
 - **Level-Ups** and new titles.
 - **Shoutouts**: `!so` and any other command that gives a shoutout.
 
-For what the AI took over, the Chat Bot's own switch is greyed out and says so. You still change the words there: the AI starts from them, and they go out when it can't answer. Where you left a place out under **Places**, the Chat Bot keeps sending its own. Level-ups need **Levels** on in the Chat Bot, and shoutouts need a `!so` command. Timed messages and your other commands always come from the Chat Bot, as you wrote them.
+Taking a message over also turns it on. For what the AI took over, the Chat Bot window says so under the message. You still turn it off and change the words there: the AI starts from them, and they go out when it can't answer. Where you left a place out under **Places**, the Chat Bot keeps sending its own. Level-ups need **Levels** on in the Chat Bot, and shoutouts need a `!so` command. Timed messages and your other commands always come from the Chat Bot, as you wrote them.
 
 How it does it depends on your AI:
 

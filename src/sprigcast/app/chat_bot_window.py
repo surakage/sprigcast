@@ -2223,7 +2223,6 @@ class ChatBotWindow(CardDialog):
             parts.on.setChecked(mine["enabled"])
             parts.announce.setChecked(mine["announce"])
             taken = place in _bot().ai_took("levels")  # Tools > AI sends them there, once
-            parts.announce.setEnabled(not taken)
             parts.announce.setToolTip(tr("The AI sends this here (Tools → AI), starting from your words.") if taken else
                                       tr("The bot says so in this chat when someone levels up"))
             parts.text.setText(mine["text"])
@@ -2564,18 +2563,14 @@ class ChatBotWindow(CardDialog):
         self._show_taken()
 
     def _show_taken(self) -> None:
-        """(user 2026-12-22 "main thing is to not have overlaps") what Tools > AI took over says so here, and its
-        switch waits. The words stay yours to change: the AI starts from them, and they go out when it can't answer."""
-        for kind, switch, note, words in (("back", self.streak_on, self.streak_ai, self.streak_text),
-                                          ("first", self.first_on, self.first_ai, self.first_text),
-                                          ("thanks", self.thanks_on, self.thanks_ai, self.thanks_box)):
-            places = _bot().ai_took(kind)
-            switch.setEnabled(not _bot().ai_took_all(kind))
+        """(user 2026-12-22 "main thing is to not have overlaps") what Tools > AI sends says so here. The switch turns the
+        message on or off whoever sends it, and the words stay yours: the AI starts from them."""
+        for kinds, note in ((("back",), self.streak_ai), (("first",), self.first_ai),
+                            (_bot().THANKS_KINDS, self.thanks_ai)):
+            places = list(dict.fromkeys(place for kind in kinds for place in _bot().ai_took(kind)))
             note.setText(tr("The AI sends this on {places} (Tools → AI), starting from your words.",
                             places=", ".join(_bot().PLACE_NAMES.get(p, "TikTok") for p in places)))
             note.setVisible(bool(places))
-            if places:
-                words.show()
 
     def _fill_timed_settings(self) -> None:
         timed = self.data["timed"]
@@ -2930,8 +2925,8 @@ class ChatBotWindow(CardDialog):
         try:
             if command is None:
                 self.edit_title.setText(tt("New Command"))
-                command = {"name": "", "aliases": [], "reply": "", "places": ["twitch"], "who": "everyone",
-                           "cooldown_s": 30, "viewer_cooldown_s": 5, "cost": 0, "location": "start",
+                command = {"name": "", "aliases": [], "reply": "", **_bot().shared(),
+                           "cost": 0, "location": "start",
                            "send_as": _answer_as()}
             else:
                 self.edit_title.setText("!" + command["name"])
@@ -3303,7 +3298,7 @@ class ChatBotWindow(CardDialog):
                                 "text": self.streak_text.text().strip() or _bot().STREAK_TEXT},
                      "first": {"enabled": self.first_on.isChecked(),
                                "text": self.first_text.text().strip() or _bot().FIRST_TEXT},
-                     "thanks": {"enabled": self.thanks_on.isChecked(),
+                     "thanks": {**(self.data.get("thanks") or {}), "enabled": self.thanks_on.isChecked(),
                                 **{kind: edit.text().strip() for kind, edit in self.thanks_text.items()}}}
         if "games" in made:
             old = games

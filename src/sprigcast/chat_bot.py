@@ -272,7 +272,8 @@ def defaults() -> dict[str, Any]:
             "streak": {"enabled": True, "text": STREAK_TEXT, "min": 3},
             "first": {"enabled": False, "text": FIRST_TEXT},
             "walk_ons": {"enabled": False, "items": []},
-            "thanks": {"enabled": False, **THANKS_TEXT},
+            "thanks": {"enabled": False, "on": dict.fromkeys(THANKS_KINDS, True), **THANKS_TEXT},
+            "new": {"who": "everyone", "places": ["twitch"], "cooldown_s": 30, "viewer_cooldown_s": 5},
             "timed": {"enabled": True, "every_min": 15, "min_lines": 5, "shuffle": True, "items": [],
                       "pause_on_breaks": True, "skip_if_used_s": 300, "no_repeat": True},
             "points": dict(POINT_DEFAULTS), "games": chat_games.clean({}), "levels": chat_levels.defaults()}
@@ -473,8 +474,14 @@ def clean(data: dict) -> dict:
                     "text": chat_sap.convert(str(first.get("text") or "").strip())[:REPLY_MAX] or FIRST_TEXT}
     out["walk_ons"] = _walk_ons(data.get("walk_ons"))
     thanks = data.get("thanks") if isinstance(data.get("thanks"), dict) else {}
+    on = thanks.get("on") if isinstance(thanks.get("on"), dict) else {}
     out["thanks"] = {"enabled": bool(thanks.get("enabled", False)),
+                     "on": {k: bool(on.get(k, True)) for k in THANKS_KINDS},
                      **{k: str(thanks.get(k, THANKS_TEXT[k]) or "").strip()[:REPLY_MAX] for k in THANKS_KINDS}}
+    new = data.get("new") if isinstance(data.get("new"), dict) else {}
+    out["new"] = {"who": new.get("who") if new.get("who") in WHO else "everyone", "places": _places(new.get("places")),
+                  "cooldown_s": _int(new.get("cooldown_s"), 30, 0, 3600),
+                  "viewer_cooldown_s": _int(new.get("viewer_cooldown_s"), 5, 0, 3600)}
     out["points"] = _points(data.get("points") if isinstance(data.get("points"), dict) else {})
     if out["points"]["enabled"]:
         for key in ("points_word", "top_word", "give_word"):
@@ -1166,11 +1173,9 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
 # time. Your own message is what goes out whenever the model can't, so nothing is ever left unsaid.
 
 def _sends(kind: str, platform: str, data: dict) -> bool:
-    """A first-time hello ("first"), welcome back ("back") or thank-you ("thanks") goes out there: from the AI when it
-    took that over (Tools > AI), whatever the Chat Bot's switch says, else from the Chat Bot when its switch is on.
-    Either way it goes through _say_own(), once."""
-    own = data.get("streak" if kind == "back" else kind) or {}
-    return chat_ai.voice_wants(kind, platform) or bool(data["enabled"] and own.get("enabled"))
+    """A first-time hello ("first"), welcome back ("back") or thank-you ("follow", "raid"...) goes out there: its switch
+    is on, and its sender works there (the AI, else the Chat Bot). Either way it goes through _say_own(), once."""
+    return _message_on(kind, data) and (chat_ai.voice_wants(kind, platform) or bool(data["enabled"]))
 
 
 def ai_took(kind: str) -> tuple[str, ...]:
@@ -1180,10 +1185,145 @@ def ai_took(kind: str) -> tuple[str, ...]:
     return tuple(p for p in here if chat_ai.voice_wants(kind, p))
 
 
-def ai_took_all(kind: str) -> bool:
-    """The AI sends it everywhere, so the Chat Bot's own switch does nothing."""
-    here = tuple(p for p in SAY_PLACES if _channel(p)) or tuple(chat_ai.load()["places"])
-    return bool(here) and set(ai_took(kind)) == set(here)
+# Messages (user 2026-12-22 "main thing is to not have overlaps"): the Chat window's rows. Each has your words, one switch
+# and one sender. The switch and words are kept with the Chat Bot's settings, the sender with the AI's.
+MESSAGES = (("first", "First-Time Hello"), ("back", "Welcome Back"), ("follow", "Thank You (Follow)"),
+            ("sub", "Thank You (Sub)"), ("resub", "Thank You (Resub)"), ("gift", "Thank You (Gift)"),
+            ("raid", "Thank You (Raid)"), ("cheer", "Thank You (Cheer)"), ("levels", "Level Up"),
+            ("shoutouts", "Shoutout"))
+
+
+def _shout_command(data: dict) -> dict | None:
+    """The command the Shoutout row stands for: !so, else the first one that gives a shoutout."""
+    found = [c for c in data["commands"] if _shout_target(c, ["x"])]
+    return next((c for c in found if c["name"] == "so"), found[0] if found else None)
+
+
+def _message_on(kind: str, data: dict) -> bool:
+    if kind in THANKS_KINDS:
+        thanks = data["thanks"]
+        return bool(thanks["enabled"] and thanks["on"][kind] and thanks[kind])
+    if kind == "levels":
+        return any(place["announce"] for place in data["levels"]["platforms"].values())
+    if kind == "shoutouts":
+        return bool((_shout_command(data) or {}).get("enabled"))
+    return bool(data["streak" if kind == "back" else "first"]["enabled"])
+
+
+def _message_words(kind: str, data: dict) -> list[str]:
+    """Its words, more than one when places have their own."""
+    if kind in THANKS_KINDS:
+        return [data["thanks"][kind]]
+    if kind == "levels":
+        return list(dict.fromkeys(place["text"] for place in data["levels"]["platforms"].values()))
+    if kind == "shoutouts":
+        command = _shout_command(data)
+        return list(dict.fromkeys([command["reply"], *command["replies"].values()])) if command else [""]
+    return [data["streak" if kind == "back" else "first"]["text"]]
+
+
+def messages(data: dict | None = None) -> list[dict[str, Any]]:
+    """One row for each of MESSAGES: {"kind", "name", "words", "own_words" (some places have their own), "on",
+    "by" ("bot" or "ai", as picked), "ai_places" (where the AI really sends it; the Chat Bot does the rest), "why"}.
+    why, when it doesn't go as picked: "ai_off" (AI Replies is off or not set up, so the Chat Bot sends it), "bot_off",
+    "levels_off", "no_command" (there's no shoutout command; turning the row on adds !so), else ""."""
+    data = load() if data is None else data
+    setting = chat_ai.load()
+    rows = []
+    for kind, name in MESSAGES:
+        words = _message_words(kind, data)
+        by = "ai" if setting["voice"]["enabled"] and setting["voice"][kind] else "bot"
+        places = ai_took(kind)
+        why = ""
+        if kind == "shoutouts" and _shout_command(data) is None:
+            why = "no_command"
+        elif kind == "levels" and not data["levels"]["enabled"]:
+            why = "levels_off"
+        elif not data["enabled"] and (kind == "shoutouts" or (kind != "levels" and not places)):
+            why = "bot_off"
+        elif by == "ai" and not places:
+            why = "ai_off"
+        rows.append({"kind": kind, "name": name, "words": words[0], "own_words": len(words) > 1,
+                     "on": _message_on(kind, data), "by": by, "ai_places": places, "why": why})
+    return rows
+
+
+def set_message(kind: str, on: bool | None = None, by: str | None = None, words: str | None = None) -> dict[str, Any]:
+    """Change one row: its switch, its sender ("bot" or "ai") or its words (on every place). Saved right away; the row
+    as it is now. Raises ValueError worded for the window."""
+    if kind not in dict(MESSAGES) or by not in (None, "bot", "ai"):
+        raise ValueError(f"No such message: {kind}")
+    if on is not None or words is not None:
+        data = load()
+        if on is not None:
+            _switch_message(kind, on, data)
+        if words is not None:
+            _reword_message(kind, words.strip(), data)
+        save(data)
+    if by is not None:
+        setting = chat_ai.load()
+        voice = setting["voice"]
+        if not voice["enabled"]:  # none was the AI's: only this one becomes it
+            voice.update(dict.fromkeys(chat_ai.VOICE, False))
+        voice[kind] = by == "ai"
+        voice["enabled"] = any(voice[k] for k in chat_ai.VOICE)
+        chat_ai.save(setting)
+    return next(row for row in messages() if row["kind"] == kind)
+
+
+def _switch_message(kind: str, on: bool, data: dict) -> None:
+    if kind in THANKS_KINDS:
+        thanks = data["thanks"]
+        if not thanks["enabled"]:  # none went out: only this one starts
+            thanks["on"] = dict.fromkeys(THANKS_KINDS, False)
+        thanks["on"][kind] = on
+        thanks["enabled"] = any(thanks["on"].values())
+        if on and not thanks[kind]:
+            thanks[kind] = THANKS_TEXT[kind]
+    elif kind == "levels":
+        for place in data["levels"]["platforms"].values():
+            place["announce"] = on
+    elif kind == "shoutouts":
+        if _shout_command(data) is None and on:
+            data["commands"].append(preset("so"))
+        elif command := _shout_command(data):
+            command["enabled"] = on
+    else:
+        data["streak" if kind == "back" else "first"]["enabled"] = on
+
+
+def _reword_message(kind: str, words: str, data: dict) -> None:
+    if kind in THANKS_KINDS:
+        data["thanks"][kind] = words or THANKS_TEXT[kind]
+    elif kind == "levels":
+        for place in data["levels"]["platforms"].values():
+            place["text"] = words
+    elif kind == "shoutouts":
+        command = _shout_command(data)
+        if command is None:
+            raise ValueError("Turn on Shoutout first: it adds the !so command.")
+        command["reply"], command["replies"] = words or preset("so")["reply"], {}
+    else:
+        data["streak" if kind == "back" else "first"]["text"] = words
+
+
+def shared() -> dict[str, Any]:
+    """Setup's Who, Places and Waits: what a new command starts with ("new" in the settings)."""
+    return load()["new"]
+
+
+def set_shared(**values) -> dict[str, Any]:
+    """Change who, places, cooldown_s or viewer_cooldown_s once for both: new commands start with it, and the AI's
+    replies use it too (their who, places and each viewer's wait). Commands you already have keep their own."""
+    data = load()
+    data["new"].update({k: v for k, v in values.items() if k in data["new"]})
+    kept = save(data)["new"]
+    setting = chat_ai.load()
+    for key, mine in (("who", "who"), ("places", "places"), ("viewer_cooldown_s", "cooldown_s")):
+        if key in values:
+            setting[mine] = kept[key]
+    chat_ai.save(setting)
+    return kept
 
 
 def _say_own(kind: str, words: str, place: str, who: tuple[str, ...] = (), about: str = "", line: str = "",
@@ -1510,7 +1650,7 @@ def add_xp(key: str, amount: int, name: str = "", why: str = "chat", data: dict 
             row["vip"] = True  # asked once: a refused VIP (no free slot) isn't asked again each level
     if after > before:
         log.info("chat bot: a viewer reached level %d on %s (%s)", after, platform, why)  # no names
-        if place["announce"] or chat_ai.voice_wants("levels", platform):
+        if place["announce"]:
             title = chat_levels.new_title(before, after, setting)
             text = place["title_text"] if title else place["text"]
             words = (text.replace("{user}", chat_levels.named(shown, after, setting)).replace("{name}", shown)
@@ -2899,8 +3039,7 @@ def _thanks_words(event) -> str:
     """The thank-you for a stream event, filled ("" for none: off, a kind without words, a test, anonymous...)."""
     data = load()
     setting = data.get("thanks") or {}
-    kind = "sub" if event.kind == "sub" else event.kind
-    words = setting.get(kind, "") if _sends("thanks", event.platform, data) else ""
+    words = setting.get(event.kind, "") if event.kind in THANKS_KINDS and _sends(event.kind, event.platform, data) else ""
     if not words or getattr(event, "test", False) or event.platform not in SAY_PLACES:
         return ""
     user = _event_named(event, data) or "someone"
@@ -2939,7 +3078,7 @@ def _thanked(event) -> None:
     about = viewer_facts(_event_key(event), event.user, data) if event.user and chat_ai.load()["knows"] else ""
     if event.kind == "raid" and event.amount:
         about = f"The raid brought {event.amount:,} viewers. {about}".strip()
-    _say_own("thanks", words, event.platform, (_event_named(event, data),), about, event.text,
+    _say_own(event.kind, words, event.platform, (_event_named(event, data),), about, event.text,
              f"{event.platform}:{event.user.lower()}")
 
 
@@ -2948,7 +3087,8 @@ def thanks_wanted() -> None:
     from sprigcast.events import EVENTS
 
     data = load()
-    EVENTS.want("chat bot thanks", any(_sends("thanks", place, data) for place in SAY_PLACES))
+    EVENTS.want("chat bot thanks", any(_sends(kind, place, data) for kind in THANKS_KINDS
+                                             for place in SAY_PLACES))
 
 
 def _welcome_back(message) -> None:

@@ -101,7 +101,9 @@ PLACES = ("twitch", "youtube", "kick", "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 RECAP_COOLDOWN_S = 300
 JOIN_MINUTES = (5, 10, 20, 30)  # Join In: about how often the bot says something by itself
-VOICE = ("first", "back", "thanks", "levels", "shoutouts")  # Take Over From the Chat Bot: the Chat Bot messages it can word
+# Take Over From the Chat Bot: the Chat Bot messages it can word (each thank-you by itself)
+THANKS = ("follow", "sub", "resub", "gift", "raid", "cheer")
+VOICE = ("first", "back", *THANKS, "levels", "shoutouts")
 AUTO_MINUTES = (10, 30, 60)  # Chat Summary by itself: how often, and how far back it reads
 
 

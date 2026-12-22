@@ -64,7 +64,7 @@ SUMMARY_MINUTES = ((10, "10 min"), (30, "30 min"), (60, "60 min"))
 OLLAMA_PAGE = "https://ollama.com/download"
 LOOK_EVERY_MS = 4000  # while the steps are showing: is Ollama open yet, and has it a model
 WIDTH = 940
-# Take Over From the Chat Bot: (chat_ai.VOICE kind, words, tip, an example of the message, who's in it)
+# Take Over From the Chat Bot: (chat_ai.VOICE kind, "thanks" for all its THANKS, words, tip, an example of the message, who's in it)
 VOICE_ROWS = (
     ("first", "First-Time Hellos", "Someone's very first line in your chat", "Welcome to the stream, Fern! 🌱", ("Fern",)),
     ("back", "Welcome Backs", "A regular's first line of a stream", "Welcome back Fern, 5 streams in a row! 🔥", ("Fern",)),
@@ -907,7 +907,7 @@ class AIWindow(CardDialog):
             voice = d["voice"]
             self.voice_on.setChecked(voice["enabled"])
             for kind, switch in self.voice.items():
-                switch.setChecked(voice[kind])
+                switch.setChecked(any(voice[k] for k in self._kinds(kind)))
             self.knows.setChecked(d["knows"])
             self._show_voice()
         finally:
@@ -933,8 +933,21 @@ class AIWindow(CardDialog):
                 "join": {"enabled": self.join_on.isChecked(), "minutes": self.join_minutes.currentData(),
                          "answers": self.join_answers.isChecked(), "asks": self.join_asks.isChecked()},
                 "voice": {"enabled": self.voice_on.isChecked(),
-                          **{kind: switch.isChecked() for kind, switch in self.voice.items()}},
+                          **self._voice_picked()},
                 "knows": self.knows.isChecked()}
+
+    @staticmethod
+    def _kinds(row: str) -> tuple[str, ...]:
+        return _ai().THANKS if row == "thanks" else (row,)
+
+    def _voice_picked(self) -> dict[str, bool]:
+        """Every kind's sender. The Thank-Yous switch only touches the single ones when it was changed itself."""
+        kept, picked = self.data["voice"], {}
+        for row, switch in self.voice.items():
+            kinds = self._kinds(row)
+            same = switch.isChecked() == any(kept[k] for k in kinds)
+            picked.update({k: kept[k] if same else switch.isChecked() for k in kinds})
+        return picked
 
     def _changed(self, *_args) -> None:
         if not self._filling:
@@ -942,6 +955,7 @@ class AIWindow(CardDialog):
 
     def _keep(self) -> bool:
         self._keep_later.stop()
+        before = self.data["voice"]
         try:
             self.data = _ai().save(self.setting())
         except ValueError as exc:
@@ -952,10 +966,21 @@ class AIWindow(CardDialog):
             finally:
                 self._filling = False
             return False
+        self._turn_on_taken(before)
         if not self._pull_shown.isActive():
             self._say(tr("Saved."))
         self._show_state()
         return True
+
+    def _turn_on_taken(self, before: dict) -> None:
+        """A message the AI just took over goes out: its switch in the Chat Bot is turned on with it."""
+        from sprigcast import chat_bot
+
+        now = self.data["voice"]
+        fresh = [k for k in _ai().VOICE if now["enabled"] and now[k] and not (before["enabled"] and before[k])]
+        for row in chat_bot.messages():
+            if row["kind"] in fresh and not row["on"] and row["why"] not in ("no_command", "levels_off"):
+                chat_bot.set_message(row["kind"], on=True)
 
     def _show_state(self) -> None:
         """(user 2026-12-22 "AI does not work even when setting up ollama") whether chat gets answers right now, how
