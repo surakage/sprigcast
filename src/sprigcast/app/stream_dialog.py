@@ -302,7 +302,7 @@ class StreamPage(QWidget):
         self._error_for = ""  # the place the last sign-in error belongs to
         self.live_ids: set[str] = set()  # the places sending right now (set_live)
         self._expert = False
-        self._in_part = self._built = False
+        self._in_part = self._built = self._begun = False
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -371,7 +371,7 @@ class StreamPage(QWidget):
         """Make the next part of the form (nothing once it's all made)."""
         if self._in_part:
             return
-        self._in_part = True
+        self._in_part = self._begun = True
         try:
             next(self._building, None)
         finally:
@@ -381,7 +381,7 @@ class StreamPage(QWidget):
         """Make whatever of the form is still to come, now."""
         if self._in_part:
             return
-        self._in_part = True
+        self._in_part = self._begun = True
         try:
             for _ in self._building:
                 pass
@@ -785,6 +785,39 @@ class StreamPage(QWidget):
             self._add()
         if self._expert:  # asked for while the form was still being made
             self.set_expert(True)
+
+    def set_enabled(self, output_id: str, on: bool) -> None:
+        """A place's switch on its card outside this form (Destinations' cards)."""
+        output = next((o for o in self.outputs if o.id == output_id), None)
+        if output is not None and output.id not in self.live_ids:
+            output.enabled = bool(on)
+            self.show_outputs()
+
+    def place_at(self, output_id: str, to: int) -> None:
+        """Move a place to another spot in the list (the order Live's Destinations shows them in too)."""
+        output = next((o for o in self.outputs if o.id == output_id), None)
+        if output is None:
+            return
+        shown = self._current()
+        self.outputs.remove(output)
+        self.outputs.insert(max(0, min(to, len(self.outputs))), output)
+        self._loading = True  # the same places in a new order: nothing to load
+        self.list.clear()
+        for each in self.outputs:
+            item = QListWidgetItem(self._card_icon(each), self._card_text(each))
+            item.setData(Qt.ItemDataRole.UserRole, each.id)
+            self.list.addItem(item)
+        if shown is not None:
+            self.list.setCurrentRow(self.outputs.index(shown))
+        self._loading = False
+
+    def show_outputs(self) -> None:
+        """The places changed outside this form: the cards' words and the shown place follow."""
+        for row, output in enumerate(self.outputs):
+            if self.list.item(row) is not None:
+                self.list.item(row).setText(self._card_text(output))
+        if self._built:
+            self._load(self.list.currentRow())
 
     def set_expert(self, on: bool) -> None:
         """Extras (bandwidth test, ignoring the service's recommendations) are expert rows."""
@@ -1449,7 +1482,8 @@ class StreamPage(QWidget):
 
     def apply_to(self, collection: SceneCollection) -> bool:
         """Write outputs back and save keys. Returns False (and says why) if a key could not be saved."""
-        self.finish()
+        if self._begun or getattr(self, "_add_when_built", False):  # (never opened: no form to make just to save)
+            self.finish()
         try:
             for key_ref, key in self.keys.items():
                 if key != self._saved_keys.get(key_ref, ""):

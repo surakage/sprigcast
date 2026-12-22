@@ -12701,7 +12701,7 @@ class MainWindow(QMainWindow):
         log.info("settings: gear clicked (window %s)", "active" if self.isActiveWindow() else "not active")
         self._open_settings()
 
-    def _open_settings(self, tab: str = "General", output_id: str | None = None) -> bool | None:
+    def _open_settings(self, tab: str = "My Setup", output_id: str | None = None) -> bool | None:
         """Open Settings and wait for it. True when something was saved (Apply or Save), False when it was
         closed without; None when no Settings window of this call was shown and closed."""
         from sprigcast.core import workers
@@ -12716,10 +12716,7 @@ class MainWindow(QMainWindow):
             open_now.raise_()
             open_now.activateWindow()
             return
-        if tab == "Hotkeys":  # windows of their own now; older links still land there
-            self.open_hotkeys()
-            return
-        if tab == "Plugins":
+        if tab == "Plugins":  # a window of its own; older links still land there
             self.open_plugin_store()
             return
 
@@ -12753,9 +12750,9 @@ class MainWindow(QMainWindow):
             fill_after_show=True,  # the window is up at once; its page fills in just after
         )
         if output_id == "new":
-            window.soon(lambda: window.stream_page.add_output())
+            window.soon(window.add_place)
         elif output_id:
-            window.soon(lambda: window.stream_page.select_output(output_id))
+            window.soon(lambda: window.open_place(output_id))
         window.applied.connect(self._after_settings)
         saved = []
         window.applied.connect(lambda: saved.append(True))
@@ -12767,6 +12764,20 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self, self.gardens.choose_import)
 
         window.on_import = import_from
+        window.on_export_settings = lambda settings: self.export_settings(over=settings)
+
+        def import_choices(settings) -> None:
+            settings.reject()  # first: Settings must not save over what's coming in
+            QTimer.singleShot(0, self, self.import_settings)
+
+        window.on_import_settings = import_choices
+
+        def tikfinity_over(settings) -> None:
+            from sprigcast.app.tikfinity_card import TikFinityWindow
+
+            modal(TikFinityWindow(settings))  # one of its own over Settings: the Tools one would be behind it
+
+        window.on_tikfinity = tikfinity_over
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
         window.go_back_requested.connect(lambda: QTimer.singleShot(0, self, self.go_back_a_version))
@@ -12811,8 +12822,9 @@ class MainWindow(QMainWindow):
         except Exception:  # only a warm-up: Settings still opens as before
             log.warning("settings warm-up failed", exc_info=True)
 
-    def export_settings(self, path: str | None = None) -> bool:
-        """File → Export settings: your choices in one file (never keys, sign-ins or passwords)."""
+    def export_settings(self, path: str | None = None, over: QWidget | None = None) -> bool:
+        """Export settings: your choices in one file (never keys, sign-ins or passwords). over: the open Settings,
+        so the file picker comes up in front of it."""
         from PySide6.QtWidgets import QFileDialog
 
         from sprigcast.app import settings_file
@@ -12820,13 +12832,13 @@ class MainWindow(QMainWindow):
         if path is None:
             start = str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
                         / "SprigCast settings.json")
-            path, _ = QFileDialog.getSaveFileName(self, tr("Export settings"), start, tr("SprigCast settings (*.json)"))
+            path, _ = QFileDialog.getSaveFileName(over or self, tr("Export settings"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             settings_file.export_settings(self.collection, Path(path))
         except OSError as exc:
-            msgbox.warning(self, tr("Export settings"), tr("Couldn't save it: {exc}", exc=exc))
+            msgbox.warning(over or self, tr("Export settings"), tr("Couldn't save it: {exc}", exc=exc))
             return False
         self._saved_note(tr("Settings exported"), Path(path).parent, detail="No stream keys or passwords are in it")
         return True
@@ -12857,14 +12869,8 @@ class MainWindow(QMainWindow):
         return True
 
     def open_hotkeys(self) -> None:
-        """Tools → Hotkeys."""
-        from PySide6.QtWidgets import QDialog
-
-        from sprigcast.app.hotkeys_dialog import HotkeysWindow
-
-        if modal(HotkeysWindow(self.collection, parent=self, fill_after_show=True)) == QDialog.DialogCode.Accepted:
-            self._apply_hotkeys()
-            self._changed()
+        """Settings → Hotkeys."""
+        self._open_settings("Hotkeys")
 
     def open_plugin_store(self) -> None:
         """Tools → Plugin store."""

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QPushButton,
     QSpinBox,
     QWidget,
 )
@@ -83,7 +81,7 @@ class RecordingPage(QWidget):
 
         own = QVBoxLayout(self)
         own.setContentsMargins(0, 0, 0, 0)
-        self.files_card, self.picture_card = QGroupBox(tt("Files")), QGroupBox(tt("Picture"))
+        self.files_card, self.picture_card = QGroupBox(tt("File")), QGroupBox(tt("Picture"))
         self.files_form, self.picture_form = QFormLayout(self.files_card), QFormLayout(self.picture_card)
         for card, each in ((self.files_card, self.files_form), (self.picture_card, self.picture_form)):
             each.setVerticalSpacing(12)
@@ -105,9 +103,7 @@ class RecordingPage(QWidget):
         row.addWidget(self.folder)
         row.addWidget(browse)
         row.addStretch(1)
-        form.addRow(tt("Folder"), row)
-
-
+        form.addRow(tt("Folder"), row)  # (Settings → Recording puts it in its Saved To card)
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
             if key != "mov" or is_mac():
@@ -118,7 +114,8 @@ class RecordingPage(QWidget):
         self.container.currentIndexChanged.connect(
             lambda i: self.container.setToolTip(self.container.itemData(i, Qt.ItemDataRole.ToolTipRole) or ""))
         snug_combo(self.container)
-        form.addRow(tt("File type"), self.container)
+        form.addRow(tt("Type"), self.container)
+        self.container.setAccessibleName(tt("File type"))
         repot, delete = repot_choice()
         from sprigcast.app.live_stage import Switch
 

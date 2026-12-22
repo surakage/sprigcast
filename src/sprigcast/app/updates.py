@@ -53,6 +53,14 @@ FIRST_CHECK_MS = 20_000  # after start, once the window and sources have settled
 BUSY_RETRY_MS = 60_000
 
 
+_found: str | None = None  # what this run's last good check found: "" up to date, a version's name, None not checked
+
+
+def found_this_run() -> str | None:
+    """"" when a check this run found nothing newer, the newer version's name, or None when none has answered."""
+    return _found
+
+
 def auto_check_enabled() -> bool:
     return QSettings().value(AUTO_CHECK, True, type=bool)
 
@@ -448,7 +456,10 @@ class Updater(QObject):
         self.checked.emit(release, manual, "")
 
     def _on_checked(self, release: update.Release | None, manual: bool, error: str) -> None:
+        global _found
         self._checking = False
+        if not error:
+            _found = release.label if update.newer_than_this(release) else ""
         if error:
             if manual:
                 self._message("Couldn't check for updates", error)

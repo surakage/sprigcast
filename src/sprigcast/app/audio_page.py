@@ -31,7 +31,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +41,7 @@ from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.names import sound_name_is_ours
 from sprigcast.app.segmented import Segmented
+from sprigcast.app.settings_parts import short_tabs
 from sprigcast.audio.mixer import is_monitor_only, is_music, planned_tracks, source_tracks
 from sprigcast.core.scene import AUDIO_DEVICE_KINDS, AUDIO_TRACKS, TRACK_NAMES, SceneCollection, SourceConfig
 from sprigcast.sources.audio import device_label as nice_device_name
@@ -518,7 +518,7 @@ class AudioPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.device_combos: dict[str, QComboBox] = {}
         self.on_ducking = None  # set by the main window: opens the Ducking window
-        self.tabs = QTabWidget()
+        self.tabs = short_tabs()
         self._holders: dict[str, QVBoxLayout] = {}
         for name in self.TABS:
             tab = QWidget()
