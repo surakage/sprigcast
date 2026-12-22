@@ -257,7 +257,7 @@ class KindTile(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         picked = self.isChecked()
-        edge = theme.ACCENT if picked else theme.TEXT_BRIGHT if self.hasFocus() else theme.EDGE
+        edge = theme.ACCENT if picked else theme.TEXT_BRIGHT if self.hasFocus() else theme.CARD_EDGE
         p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() and not picked else theme.RAISED))
         p.setPen(QPen(QColor(edge), 2 if picked else 1))
         p.drawRoundedRect(self.rect().toRectF().adjusted(1.5, 1.5, -1.5, -1.5), 14, 14)
@@ -282,7 +282,7 @@ class SoundRow(QFrame):
     def __init__(self, name: str, small: str, tip: str = "", meter: bool = True):
         super().__init__()
         self.setObjectName("soundRow")
-        self.setStyleSheet(f"#soundRow {{ background: {theme.RAISED}; border: none; border-radius: 12px; }}"
+        self.setStyleSheet(f"#soundRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 12px; }}"
                            "#soundRow QLabel { background: transparent; }")
         self.setFixedHeight(50)  # five of them fit whole beside the four kinds
         row = QHBoxLayout(self)
