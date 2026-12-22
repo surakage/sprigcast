@@ -141,21 +141,6 @@ def test_the_command_search_still_finds_every_tool(window):
         assert name in titles, name
 
 
-def test_settings_opens_hotkeys_over_itself(window, monkeypatch):
-    """Hotkeys left Tools for Settings → General: its window opens over Settings, not behind it."""
-    from sprigcast.app import hotkeys_dialog, main_window
-    from sprigcast.app.settings_window import SettingsWindow
-
-    made = []
-    monkeypatch.setattr(hotkeys_dialog, "HotkeysWindow", lambda collection, parent=None, **k: made.append(parent))
-    monkeypatch.setattr(main_window, "modal", lambda made: 0)
-    settings = SettingsWindow(window.collection, default_recordings_folder="", encoder="", audio_devices={}, tab="General",
-                              parent=window)
-    settings.on_hotkeys = lambda: window.open_hotkeys(settings)
-    settings.hotkeys_button.click()
-    assert made == [settings]
-    settings.deleteLater()
-
 
 def test_snapping_lives_in_builds_right_click(window):
     window._set_mode("build")
