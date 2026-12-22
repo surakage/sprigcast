@@ -434,21 +434,23 @@ class _ChatTabState extends State<ChatTab> {
               ),
             ),
           )
-        : ListView.builder(
-            key: const ValueKey('feed'),
-            controller: scroll,
-            reverse: true, // newest at the bottom, and it stays there as lines arrive
-            padding: EdgeInsets.fromLTRB(12, 6, 12, 8),
-            itemCount: lines.length,
-            itemBuilder: (context, i) {
-              final line = lines[lines.length - 1 - i];
-              if (line.isEvent) return _EventCard(line: line, size: look.textSize);
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPress: () => _lineSheet(line),
-                child: _Line(line: line, look: look, mention: _mentions(line)),
-              );
-            },
+        : _Faded(
+            child: ListView.builder(
+              key: const ValueKey('feed'),
+              controller: scroll,
+              reverse: true, // newest at the bottom, and it stays there as lines arrive
+              padding: EdgeInsets.fromLTRB(12, 6, 12, 8),
+              itemCount: lines.length,
+              itemBuilder: (context, i) {
+                final line = lines[lines.length - 1 - i];
+                if (line.isEvent) return _EventCard(line: line, size: look.textSize);
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: () => _lineSheet(line),
+                  child: _Line(line: line, look: look, mention: _mentions(line)),
+                );
+              },
+            ),
           );
   }
 
@@ -1343,4 +1345,34 @@ class _DimMark extends StatelessWidget {
       child: mark,
     );
   }
+}
+
+/// Messages scroll away under the header (user 2026-12-22): the top edge fades into the page, never a hard cut.
+class _Faded extends StatelessWidget {
+  const _Faded({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned.fill(child: child),
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        height: 26,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Canopy.bg, Canopy.bg.withValues(alpha: 0)],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 }
