@@ -278,7 +278,10 @@ def _look_extras(dialog, box: QVBoxLayout) -> None:
         frame, dialog.look_tiles = look_tiles.tiles_card(
             dialog, dialog._cls, dialog.tile_key, dialog._opened_with.get(dialog.tile_key), dialog._use_look)
         box.addWidget(frame)
-    elif dialog.extras is not None:  # (Bramble) on one row like Font: the name, then the list and its ⋯
+        return
+    if getattr(dialog, "looks", None):  # the plugin's own ready-made looks (no pictures): a button each
+        _look_buttons(dialog, box)
+    if dialog.extras is not None:  # (Bramble) on one row like Font: the name, then the list and its ⋯
         extras = dialog.extras
         card = extras.looks_card()  # makes the list, its ⋯ and its note; only they are kept
         holder = QWidget()
@@ -290,23 +293,27 @@ def _look_extras(dialog, box: QVBoxLayout) -> None:
         box.addWidget(settings_parts.SetRow("Looks", holder))
         box.addWidget(extras.note)
         card.deleteLater()
-    elif getattr(dialog, "looks", None):  # a plugin's own ready-made looks without pictures: one button each
-        from PySide6.QtWidgets import QGridLayout
 
-        holder = QWidget()
-        grid = QGridLayout(holder)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(8)
-        dialog.look_buttons = {}
-        for i, (name, values) in enumerate(dialog.looks.items()):
-            button = QPushButton(tt(name))
-            button.setStyleSheet(theme.button_style(14, "6px 10px") + "QPushButton { font-weight: 700; }")
-            button.setAutoDefault(False)  # Enter means Save
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _=False, v=values: dialog._use_look(v))
-            dialog.look_buttons[name] = button
-            grid.addWidget(button, i // 3, i % 3)
-        box.addWidget(settings_parts.SetRow(QLabel(tt("Looks")), _Wide(holder)))
+
+def _look_buttons(dialog, box: QVBoxLayout) -> None:
+    """A plugin's own ready-made looks with no pictures to draw: a button each, three across."""
+    from PySide6.QtWidgets import QGridLayout
+
+    holder = QWidget()
+    grid = QGridLayout(holder)
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setSpacing(8)
+    dialog.look_buttons = {}
+    for i, (name, values) in enumerate(dialog.looks.items()):
+        button = QPushButton(tt(name))
+        button.setStyleSheet(theme.button_style(14, "6px 10px") + "QPushButton { font-weight: 700; }")
+        button.setAutoDefault(False)  # Enter means Save
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.clicked.connect(lambda _=False, v=values: dialog._use_look(v))
+        dialog.look_buttons[name] = button
+        grid.addWidget(button, i // 3, i % 3)
+    name = "Ready-Made" if dialog.extras is not None else "Looks"  # beside the shared card Looks: its own name
+    box.addWidget(settings_parts.SetRow(QLabel(tt(name)), _Wide(holder)))
 
 
 def label_of(key: str) -> str:

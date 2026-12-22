@@ -1,6 +1,6 @@
-"""Live captions: what you say, written on stream as you say it. Free, private and offline.
+"""Live Captions: what you say, written on stream as you say it. Free, private and offline.
 
-Add Live captions (+ → Plugins → Live captions): it gets a sprig of its own along the bottom of your bloom, in
+Add Live Captions (+ → Plugins → Live Captions): it gets a sprig of its own along the bottom of your bloom, in
 every shape. Move or resize it like anything else.
 
 How it works: a small speech model (Whisper tiny, about 31 MB, downloaded the first time captions go on air) turns
@@ -46,10 +46,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live captions", "version": 12, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 70, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: what it hears, how it shows, closed captions, then Pick a Look."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -748,7 +748,7 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
 
 @register(KIND)
 class LiveCaptionsSource(Source):
-    label = "Live captions"
+    label = "Live Captions"
     defaults = {"listen_to": "", "language": "en", "speech_model": "tiny", "lines": 2, "words_per_line": 7, "place": "bc", "all_caps": False,
                 "hide_after": 4.0, "save_srt": True, "player_cc": True, "words_to_know": "SprigCast, SlothBloom",
                 "on_screen": True,
@@ -776,6 +776,14 @@ class LiveCaptionsSource(Source):
         ("Closed Captions", ("player_cc", "save_srt")),
     )
     card_switches = {"On Screen": "on_screen"}
+    labels = {"words_to_know": "Words to Know"}
+    # (user 2026-12-22, Petal's step pages) numbered steps
+    steps = (("What It Hears", ("listen_to", "language", "speech_model", "words_to_know")),
+             ("On Screen", ("on_screen", "lines", "words_per_line", "place", "all_caps", "hide_after",
+                            "text_scale_tall")),
+             ("Closed Captions", ("player_cc", "save_srt")),
+             ("Pick a Look", ("caption_style", "word_on", "word_color", "word_fill", "box_opacity", "text_outline",
+                              "text_shadow", "font_weight", "bar_color", "corner_sizes")))
     units = {"hide_after": "s"}
     preview = True  # the pop-up shows a sample line in the chosen look, with no listening
     sleeps = True  # off air it stops listening; a minute later the helper ends too
