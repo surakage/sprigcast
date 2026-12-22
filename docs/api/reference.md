@@ -30,7 +30,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **leafRecord**: [`leafRecord.list`](#leafrecordlist), [`leafRecord.sendSound`](#leafrecordsendsound), [`leafRecord.set`](#leafrecordset)
   - **media**: [`media.list`](#medialist), [`media.loop`](#medialoop), [`media.next`](#medianext), [`media.pause`](#mediapause), [`media.play`](#mediaplay), [`media.previous`](#mediaprevious), [`media.restart`](#mediarestart), [`media.seek`](#mediaseek), [`media.set`](#mediaset), [`media.shuffle`](#mediashuffle), [`media.status`](#mediastatus), [`media.stop`](#mediastop), [`media.toggle`](#mediatoggle), [`media.toggleLoop`](#mediatoggleloop)
   - **path**: [`path.new`](#pathnew), [`path.switch`](#pathswitch), [`paths.list`](#pathslist)
-  - **phone**: [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
+  - **phone**: [`phone.addLeaf`](#phoneaddleaf), [`phone.away`](#phoneaway), [`phone.cameraKey`](#phonecamerakey), [`phone.cameras`](#phonecameras), [`phone.log`](#phonelog), [`phone.streamKeys`](#phonestreamkeys), [`phone.thumb`](#phonethumb), [`phone.update`](#phoneupdate)
   - **place**: [`place.set`](#placeset), [`place.start`](#placestart), [`place.stop`](#placestop), [`places.list`](#placeslist)
   - **record**: [`record.chapter`](#recordchapter), [`record.pause`](#recordpause), [`record.resume`](#recordresume), [`record.start`](#recordstart), [`record.status`](#recordstatus), [`record.stop`](#recordstop), [`record.toggle`](#recordtoggle), [`record.toggle_pause`](#recordtoggle_pause)
   - **reward**: [`reward.pause`](#rewardpause), [`reward.resume`](#rewardresume), [`reward.toggle`](#rewardtoggle), [`rewards.list`](#rewardslist)
@@ -1756,6 +1756,29 @@ Every path (where and how you go out: places, encoder, recording) A-Z, and the o
 ```
 
 ### phone
+
+#### `phone.addLeaf`
+
+Add a Phone Camera or Phone Screen leaf to the bloom on air (or the one named), as + Add does, for a companion app whose garden has none yet. While live or recording it's added hidden, so viewers don't see it before you do.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `kind` | no | string | camera (default) or screen |
+| `bloom` | no | string | bloom to add to (name or id) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `source` | string | the new leaf's name |
+| `sourceId` | string | its id, for phone.cameraKey |
+| `name` | string | the new leaf's name |
+| `kind` | string | camera or screen |
+| `code` | string | the leaf's code |
+| `bloom` | string | the bloom it went in |
+| `visible` | boolean | false when it was added hidden, because SprigCast is live or recording |
+
+```json
+{"id": "1", "do": "phone.addLeaf"}
+```
 
 #### `phone.away`
 

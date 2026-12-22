@@ -74,7 +74,7 @@ void main() {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
     expect(find.byKey(const Key('menuForget')), findsNothing);
-    expect(find.text(t('Send Logs to My PC')), findsNothing);
+    expect(find.text(t('Save Logs On My PC Too')), findsNothing);
     expect(find.text(t('No PC Paired')), findsOneWidget);
   }
 

@@ -143,8 +143,10 @@ class _MyButtonsState extends State<MyButtons> {
           final w = (box.maxWidth - (across - 1) * 9) / across;
           if (buttons.isEmpty) {
             return Text(
-              t('None yet.'),
-              style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w700),
+              connected
+                  ? t('Tap + to put a sound or an action here, one tap away.')
+                  : t('Your own buttons show here when SprigCast is connected.'),
+              style: TextStyle(color: Canopy.text, fontSize: 15, fontWeight: FontWeight.w600, height: 1.35),
             );
           }
           return Wrap(

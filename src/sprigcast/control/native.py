@@ -133,6 +133,7 @@ FEATURES = (
     "phone.update",        # phone.update: the app's battery, shown on the Phone leaf; phone.cameras battery
     "phone.tally",         # phone.cameras onAir; event phone.tally {code, onAir} (group "phone"): the On Air dot
     "phone.thumb",         # phone.thumb {code, maxSide}: a small JPEG of the leaf for the app's leaf cards
+    "phone.addLeaf",       # phone.addLeaf {kind}: a paired phone makes its own Phone Camera or Phone Screen leaf
     "phone.away",          # phone.away {code, on}: Camera From Anywhere through the guest link; phone.cameras away
     "stream.marker",       # stream.marker {label}: Twitch stream marker and/or recording chapter; answers where
     "events.chat",         # group "chat" by name: chat.received, chat.deleted, chat.cleared; chat.recent; /phone page
@@ -2146,6 +2147,39 @@ class NativeApi:
             return shot
 
         return later(source.id, max_side).map(checked)
+
+    @action("phone.addLeaf", "Add a Phone Camera or Phone Screen leaf to the bloom on air (or the one named), as + Add "
+            "does, for a companion app whose garden has none yet. While live or recording it's added hidden, so "
+            "viewers don't see it before you do.", kind="?camera (default) or screen", bloom="?bloom to add to")
+    def phone_add_leaf(self, data):
+        from sprigcast.app import phone_camera
+
+        kind = _get(data, "kind", str, optional=True, default="camera")
+        if kind not in ("camera", "screen"):
+            raise _bad("kind must be camera or screen.", field="kind")
+        if data.get("bloom") is None:
+            on_air = (self.col.active_scene(c.id) for c in self.col.canvases)
+            bloom = next((s for s in on_air if s is not None and s.kind == "show"), None) or next(
+                (s for s in self.col.scenes if s.kind == "show"), None)
+            if bloom is None:
+                raise ApiError("not_allowed", "The garden has no bloom to add it to yet.")
+            data = {**data, "bloom": bloom.id}
+        bloom, layouts = self._add_to(data)
+        canvas = self.col.canvas(bloom.canvas)
+        screen = kind == "screen"
+        settings = phone_camera.new_settings(vertical=canvas.height > canvas.width, screen=screen)
+        source = SourceConfig(id=self.col.new_source_id("browser"), kind="browser", settings=settings,
+                              name=self.col.free_name(phone_camera.leaf_name(settings), "leaf"))
+        self.col.sources.append(source)
+        visible = self.host.stream_status() is None and self.host.record_status() is None
+        for layout in layouts:
+            item = SceneItem(source=source.id, visible=visible)
+            self.col.starting_place(item, source.kind, layout)
+            layout.items.append(item)
+        self.host.commit("sources")
+        log.info("control: a phone added its own %s leaf%s", kind, "" if visible else " (hidden: on air)")
+        return {"source": source.name, "sourceId": source.id, "name": source.name, "kind": kind,
+                "code": settings["phone"], "bloom": bloom.name, "visible": visible}
 
     @action("phone.cameraKey", "A new phone key for a Phone Camera leaf, as typing its pairing code gives: an app "
             "already paired with SprigCast (the companion app) sends its phone's camera without pairing again. The "
