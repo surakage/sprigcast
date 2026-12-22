@@ -1219,7 +1219,8 @@ class MainWindow(QMainWindow):
             self._fill_sprig_plus(menu)
         else:
             menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
-            menu.addAction(tt("New {SHOW} folder…", SHOW=SHOW)).triggered.connect(lambda: self._add_folder())
+            # (Petal README 13: the + follows the open tab) Blooms: New Bloom…, New Folder
+            menu.addAction(tt("New Folder")).triggered.connect(lambda: self._add_folder())
             menu.addSeparator()
             # After the menu has closed: a window opened from inside a closing menu could swallow the click.
             menu.addAction(tt("Starter kit…")).triggered.connect(lambda: QTimer.singleShot(0, self, self.open_starter))
@@ -1232,9 +1233,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.menu_look import V1Menu
 
         menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
-        menu.addAction(tt("New {PART} folder…", PART=PART)).triggered.connect(lambda: self._add_folder(holds="part"))
+        menu.addAction(tt("New Folder")).triggered.connect(lambda: self._add_folder(holds="part"))
         menu.addSeparator()
-        plugins = V1Menu(tr("Plugins"), menu)
+        plugins = V1Menu(tt("Plugin Sprig"), menu)  # (goes in the Plugins folder)
         menu.addMenu(plugins)
         self.more_menu = plugins
         plugins.aboutToShow.connect(self._fill_more_menu)  # store plugins can arrive while SprigCast runs
@@ -1676,6 +1677,7 @@ class MainWindow(QMainWindow):
         # setMenu so this runs ahead of Qt's own pressed -> popup slot.
         add.pressed.connect(self._fill_add_source_menu)
         add.setMenu(self.add_source_menu)
+        self.add_source_menu.anchor_right = add  # (Petal README 13b) hangs under the +, toward the window
         self.build_stage.add_slot.addWidget(add)
         from sprigcast.app import leaf_find
 
@@ -1712,7 +1714,12 @@ class MainWindow(QMainWindow):
 
     def _fill_bloom_add_menu(self, menu: QMenu, parts: list[Scene]) -> None:
         """+ Add in a bloom: its sprigs, by folder, and New sprig. Sources are added inside a sprig."""
-        self._fill_sprig_picks(menu, parts)
+        scene = self._scene()
+        if scene is not None and hasattr(menu, "heading"):  # (Petal README 13b: "Add to Gaming")
+            menu.heading(tt("Add to {name}", name=scene.name))
+        if scene is not None and len(parts) > 1:
+            self._sprig_finder(menu)
+        self._fill_sprig_picks(menu, parts, bloom=scene if scene is not None and scene.kind == "show" else None)
         if menu.actions():
             menu.addSeparator()
         menu.addAction(tt("New {PART}…", PART=PART)).triggered.connect(lambda: self._add_part())
@@ -1727,7 +1734,7 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         if scene is None or scene.kind != "show":
             return
-        plugins = V1Menu(tt("Plugin"), menu)
+        plugins = V1Menu(tt("Plugin Sprig"), menu)
         plugins.menuAction().setProperty(NOTE, tr("Adds Its Own Sprig"))
         plugins.menuAction().setToolTip(tr("Makes the plugin's own sprig and puts it in this bloom in one step"))
         menu.addSeparator()
@@ -1758,9 +1765,69 @@ class MainWindow(QMainWindow):
         both.setToolTip(tr("One bloom with both screens on top and both cameras below"))
         both.triggered.connect(lambda: QTimer.singleShot(0, self, lambda: co_stream_card.ask_co_stream(self)))
 
-    def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene]) -> None:
+    def _sprig_finder(self, menu: QMenu) -> None:
+        """(Petal README 13b) "Find a Sprig" at the top of a bloom's +: typing hides the sprigs (and folders) whose
+        names don't have the words."""
+        from PySide6.QtWidgets import QLineEdit, QWidgetAction
+
+        field = QLineEdit()
+        field.setPlaceholderText(tt("Find a sprig"))
+        field.setClearButtonEnabled(True)
+        field.setMinimumWidth(220)
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(10, 6, 10, 6)
+        row.addWidget(field)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(holder)
+        menu.addAction(action)
+
+        def find(text: str) -> None:
+            words = text.strip().lower()
+            for act in menu.actions():
+                sprig_id = act.data()
+                sub = act.menu()
+                if sub is not None and act.property("sprigFolder"):
+                    hits = 0
+                    for inner in sub.actions():
+                        hit = not words or words in inner.text().lower() or words in act.text().lower()
+                        inner.setVisible(hit)
+                        hits += hit
+                    act.setVisible(hits > 0)
+                elif isinstance(sprig_id, str) and act.property("sprigPick"):
+                    act.setVisible(not words or words in act.text().lower())
+        field.textChanged.connect(find)
+        menu.aboutToShow.connect(lambda: QTimer.singleShot(0, field, field.setFocus))
+
+    def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene], bloom: Scene | None = None) -> None:
         """The sprigs made for the shape you're editing (user, 2026-11-20: Horizontal lists only horizontal
-        sprigs, Vertical only vertical ones), loose ones first, then one submenu per folder, A to Z."""
+        sprigs, Vertical only vertical ones), loose ones first, then one submenu per folder, A to Z. With a bloom,
+        the sprigs already in it say "In <bloom>" with a ✓ and the rest "+ Add" (Petal README 13b)."""
+        from sprigcast.app.menu_look import NOTE, TICKED
+
+        placed = set()
+        if bloom is not None:
+            by_id = {c.id: c for c in self.collection.sources}
+            for it in bloom.items:
+                owner = self.collection.part_of(by_id[it.source]) if it.source in by_id else None
+                if owner is not None:
+                    placed.add(owner.id)
+
+        def pick(into: QMenu, part: Scene) -> None:
+            act = into.addAction(sprig, literal(part.name))
+            act.setData(part.id)
+            act.setProperty("sprigPick", True)
+            if bloom is not None and part.id in placed:  # placed in it (not only inside one of its sprigs)
+                act.setProperty(NOTE, tt("In {name}", name=bloom.name))
+                act.setProperty(TICKED, True)
+                act.setEnabled(False)
+                return
+            if bloom is not None:
+                act.setProperty(NOTE, tr("+ Add"))
+            if bloom is not None and self.collection.contains(part, bloom.id):
+                act.setEnabled(False)  # it holds the bloom: it can't go inside it
+                return
+            act.triggered.connect(lambda _=False, pid=part.id: self._add_part_source(pid))
         sprig = icons.icon("sprig", theme.ACCENT)
         folders = {f.id: f for f in self.collection.part_folders()}
         scene = self._scene()
@@ -1769,16 +1836,15 @@ class MainWindow(QMainWindow):
                        key=lambda p: p.name.lower())
         for part in parts:
             if part.folder not in folders:
-                menu.addAction(sprig, literal(part.name)).triggered.connect(
-                    lambda _=False, pid=part.id: self._add_part_source(pid))
+                pick(menu, part)
         for folder in sorted(folders.values(), key=lambda f: f.name.lower()):
             inside = [p for p in parts if p.folder == folder.id]
             if not inside:
                 continue
             sub = menu.addMenu(_dot(folder.colour, 12), literal(folder.name))
+            sub.menuAction().setProperty("sprigFolder", True)
             for part in inside:
-                sub.addAction(sprig, literal(part.name)).triggered.connect(
-                    lambda _=False, pid=part.id: self._add_part_source(pid))
+                pick(sub, part)
 
     def _fill_add_if_stale(self) -> None:
         """aboutToShow: skip the refill when the + Add button press just filled it."""
@@ -1798,10 +1864,10 @@ class MainWindow(QMainWindow):
 
             mac_screen.warm()
         scene = self._scene()
-        parts = [p for p in self.collection.parts() if scene is None or not self.collection.contains(p, scene.id)]
         if scene is not None and scene.kind == "show":  # blooms hold sprigs only
-            self._fill_bloom_add_menu(menu, parts)
+            self._fill_bloom_add_menu(menu, list(self.collection.parts()))  # ones in it say so (Petal 13b)
             return
+        parts = [p for p in self.collection.parts() if scene is None or not self.collection.contains(p, scene.id)]
         from sprigcast.app.menu_look import top_list
 
         def submenu(icon, title: str) -> QMenu:
@@ -1885,12 +1951,42 @@ class MainWindow(QMainWindow):
             if self.mode == "live":
                 self._live_canvas_menu(menu, canvas_id)
                 return menu
+            if self.mode != "live":
+                self._canvas_view_entries(menu, canvas_id)
             self._fill_projector_menu(self._pop_out_menu(menu), canvas_id)
             if self.mode != "live":
                 self._snap_menu(menu)
-                menu.addAction(tt("Canvas size and frame rate…")).triggered.connect(
+                canvas = menu.addAction(tt("Canvas…"))
+                canvas.setToolTip(tr("Canvas size and frame rate"))
+                canvas.triggered.connect(
                     lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))  # once the menu is gone
+                shot = menu.addAction(tt("Screenshot"))
+                shot.triggered.connect(lambda: QTimer.singleShot(0, self, self.screenshot_button.click))
         return menu
+
+    def _canvas_view_entries(self, menu: QMenu, canvas_id: str) -> None:
+        """(Petal README 13, user OK 2026-12-22) the empty canvas's right-click: Fit to View, Zoom, Safe Zones and
+        Show What Hangs Off, the same switches as the bar over the canvas and Settings → Preview."""
+        from sprigcast.app.preview import OVERFLOW_KEY, show_overflow_setting
+
+        zoom = getattr(self, "zoom_control", None)
+        if zoom is not None:
+            menu.addAction(tt("Fit to View")).triggered.connect(lambda: zoom._fit())
+            sub = menu.addMenu(tt("Zoom"))
+            sub.addAction(tt("Zoom In")).triggered.connect(lambda: zoom._zoom(1.25))
+            sub.addAction(tt("Zoom Out")).triggered.connect(lambda: zoom._zoom(0.8))
+            sub.addAction(tt("Fit")).triggered.connect(lambda: zoom._fit())
+        canvas = next((c for c in self.collection.canvases if c.id == canvas_id), None)
+        if canvas is not None and canvas.height > canvas.width and getattr(self, "zone_actions", None):
+            zones = menu.addMenu(tt("Safe Zones"))
+            for action in self.zone_actions.values():
+                zones.addAction(action)
+        hangs = menu.addAction(tt("Show What Hangs Off"))
+        hangs.setCheckable(True)
+        hangs.setChecked(show_overflow_setting())
+        hangs.setToolTip(tr("Show the parts of leaves that hang off the canvas"))
+        hangs.toggled.connect(lambda on: (QSettings().setValue(OVERFLOW_KEY, bool(on)), self._apply_preview_settings()))
+        menu.addSeparator()
 
     SNAP_DISTANCES = (5, 10, 20, 40)
 
@@ -2356,6 +2452,12 @@ class MainWindow(QMainWindow):
                 self._add_plugin_previews(menu, self._plugin_leaves(item.source, self._scene().canvas))
             for key in ("settings", "filters", "rename"):
                 menu.addAction(tt(acts[key]))
+            if item is not None:  # (Petal README 12) how many filters are on, at the row's right
+                from sprigcast.app.menu_look import NOTE
+
+                config = self.collection.source(item.source)
+                on = sum(1 for f in (config.filters if config is not None else []) if getattr(f, "enabled", True))
+                acts["filters"].setProperty(NOTE, tt("{count} On", count=on) if on else None)
             menu.addSeparator()
             self._add_copy_paste(menu, True)
             self._add_filter_copy_paste(menu, item)
@@ -2417,7 +2519,9 @@ class MainWindow(QMainWindow):
                 else:
                     self._projector_menu(menu, "source", item.source)
             menu.addSeparator()
-            menu.addAction(tt(acts["remove"]))
+            from sprigcast.app.menu_look import danger
+
+            menu.addAction(danger(tt(acts["remove"])))  # (Petal README 12: Remove in red, last)
         return menu
 
     def _scene_context_menu(self, pos) -> None:
@@ -2448,9 +2552,10 @@ class MainWindow(QMainWindow):
             under = None
         if under is not None and self._scene() is not None:
             scene = self._scene()
+            menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)  # (Petal README 13: near the top)
             if scene.kind == "show":
                 menu.addAction(tt("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
-                self._fill_move_menu(menu.addMenu(tt("Move to folder")), scene)
+                self._fill_move_menu(menu.addMenu(tt("Move to Folder")), scene)
                 if self.collection.overlay:  # there is an Overlay: this bloom can leave it out
                     keeps = menu.addAction(tt("Overlay"))
                     keeps.setCheckable(True)
@@ -2469,10 +2574,14 @@ class MainWindow(QMainWindow):
             else:
                 part = self.collection.main_part(scene)
                 self._add_plugin_previews(menu, self._leaves_of(part, self.build_canvas))
-                self._fill_add_to(menu.addMenu(tt("Add “{value}” To", value=literal(part.name))), part)
+                # (Petal 371: one Add To, Pick Blooms… last; it keeps the sprig's name, user 2026-12-09)
+                add_to = menu.addMenu(tt("Add “{value}” To", value=literal(part.name)))
+                self._fill_add_to(add_to, part)
+                add_to.addSeparator()
                 # (user 2026-12-16; mockup 289/3b) several blooms at once, ticked in one list
-                menu.addAction(tt("Add to Blooms…")).triggered.connect(
+                add_to.addAction(tt("Pick Blooms…")).triggered.connect(
                     lambda _=False, pid=part.id: QTimer.singleShot(0, self, lambda: self._pick_blooms_for(pid)))
+                self._fill_used_in(menu.addMenu(tt("Used In")), part)  # (Petal README 13 rclib)
                 menu.addSeparator()
                 states = menu.addAction(tt("Live states…") + (f"  ({len(part.states)})" if part.states else ""))
                 states.setToolTip(tr("Looks for this {PART} that you switch between in Live, like “Alert showing”", PART=PART))
@@ -2482,7 +2591,7 @@ class MainWindow(QMainWindow):
                 on_top.setChecked(self.collection.overlay == part.id)
                 on_top.setToolTip(tr("Draw this {PART} on top of every {SHOW}", PART=PART, SHOW=SHOW))
                 on_top.triggered.connect(lambda on, pid=part.id: self._set_overlay(pid if on else None))
-                self._fill_move_menu(menu.addMenu(tt("Move to folder")), part)
+                self._fill_move_menu(menu.addMenu(tt("Move to Folder")), part)
                 menu.addSeparator()
                 # (user 2026-12-09) a sprig's layout for the other canvas can become a sprig of its own
                 for shape in self.collection.shapes(part)[1:]:
@@ -2493,8 +2602,16 @@ class MainWindow(QMainWindow):
                     menu.addSeparator()
             self._projector_menu(menu, "bloom", scene.id)
             menu.addSeparator()
-            menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)
-            menu.addAction(tt("Remove")).triggered.connect(self._remove_scene)
+            from sprigcast.app.menu_look import NOTE, danger
+
+            # (Petal README 13 rclib) Delete in red, saying how many blooms lose the sprig
+            gone = danger(menu.addAction(tt("Delete")))
+            if scene.kind != "show":
+                uses = len(self.collection.part_uses(self.collection.main_part(scene).id))
+                if uses:
+                    gone.setProperty(NOTE, tt("In {count} {value}", count=uses, value=cap(SHOW if uses == 1 else SHOWS)))
+                    gone.setToolTip(tr("It leaves the {count} {SHOWS} it's in", count=uses, SHOWS=SHOWS))
+            gone.triggered.connect(self._remove_scene)
             menu.addSeparator()
         new = menu.addMenu(tt("New"))
         new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
@@ -2711,10 +2828,26 @@ class MainWindow(QMainWindow):
             menu.addAction(tt("Sort Z–A")).triggered.connect(lambda: self._sort_folder(folder.id, True))
         menu.addSeparator()
         menu.addAction(colour_row(menu, folder.colour, lambda c: self._recolour_folder(folder.id, c)))
+        menu.addAction(tt("Fold All Folders")).triggered.connect(self._fold_all_folders)  # (Petal README 13)
         menu.addSeparator()
-        remove = menu.addAction(tt("Remove folder"))
+        from sprigcast.app.menu_look import NOTE, danger
+
+        remove = danger(menu.addAction(tt("Delete Folder")))
+        remove.setProperty(NOTE, tt("Keeps Its {value}", value=cap(PARTS if sprigs else SHOWS)))
         remove.setToolTip(tr("Its {value} stay, out of the folder", value=PARTS if sprigs else SHOWS))
         remove.triggered.connect(lambda: self._remove_folder(folder.id))
+
+    def _fold_all_folders(self) -> None:
+        """Every folder in the list folded, so a long list reads as its folders alone."""
+        tree = self.scene_tree
+        for i in range(tree.topLevelItemCount()):
+            top = tree.topLevelItem(i)
+            stack = [top]
+            while stack:
+                item = stack.pop()
+                if item.data(0, ROLE_FOLDER):
+                    item.setExpanded(False)
+                stack.extend(item.child(k) for k in range(item.childCount()))
 
     def _fill_move_menu(self, menu: QMenu, scene: Scene) -> None:
         loose = menu.addAction(tt("No folder"))
@@ -8024,6 +8157,20 @@ class MainWindow(QMainWindow):
                 if self.collection.contains(part, bloom.id) or holds(bloom):
                     action.setEnabled(False)  # already in it, or it would hold itself
                 action.triggered.connect(lambda _=False, pid=part.id, sid=bloom.id: self._add_part_source(pid, sid))
+
+    def _fill_used_in(self, menu, part) -> None:
+        """A sprig's "Used In ›": the blooms (and sprigs) that place it; picking one opens it."""
+        uses = self.collection.part_uses(part.id)
+        if not uses:
+            menu.addAction(tt("No {SHOW} Yet", SHOW=SHOW)).setEnabled(False)
+            return
+        for user in uses:
+            menu.addAction(literal(user.name)).triggered.connect(
+                lambda _=False, sid=user.id: self._open_used_in(sid))
+
+    def _open_used_in(self, scene_id: str) -> None:
+        self.selected_scene_id = scene_id
+        self._refresh_all()
 
     def _add_part_source(self, part_id: str, target_id: str | None = None) -> None:
         """Place a part in the selected scene (or in `target_id`, which becomes the selected scene)."""

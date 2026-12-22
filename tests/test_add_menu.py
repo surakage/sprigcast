@@ -100,7 +100,7 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
         # (user 2026-12-11) Co-Stream; Guest Link's place is Tools now (user 2026-12-14)
-        assert labels == ["Frame", "New Sprig…", "Plugin", "Co-Stream Bloom…"]
+        assert labels == ["Add to B", "Frame", "New Sprig…", "Plugin Sprig", "Co-Stream Bloom…"]
         from sprigcast.core.scene import SourceConfig
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))

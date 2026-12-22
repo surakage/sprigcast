@@ -11,7 +11,7 @@ the rest of the time.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QAction, QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import QMenu, QProxyStyle, QStyle, QWidget
 
@@ -202,6 +202,7 @@ class V1Menu(QMenu):
         if self.width() < self.minimumWidth():
             self.resize(self.minimumWidth(), self.height())
         super().showEvent(event)
+        self._hang_under()
         screen = self.screen()
         if screen is None:
             return
@@ -215,10 +216,21 @@ class V1Menu(QMenu):
         if box.bottom() > room.bottom() or box.top() < room.top():
             self.move(box.x(), max(room.top(), room.bottom() - box.height() + 1))
 
+    def _hang_under(self) -> None:
+        """With anchor_right set (a button at a card's right, like Leaves' +): the menu hangs under it, right edges
+        lined up, 8 px below, so it opens toward the window, not off its edge (Petal README 13b)."""
+        anchor = getattr(self, "anchor_right", None)
+        if anchor is None or not anchor.isVisible():
+            return
+        corner = anchor.mapToGlobal(QPoint(anchor.width(), anchor.height()))
+        self.move(corner.x() - self.width(), corner.y() + 8)
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         """Grown after it showed (rows filled or re-measured late): kept inside the screen's right edge, as on show
         (Dew, build 18: the Leaves + menu ran off the right edge once)."""
         super().resizeEvent(event)
+        if self.isVisible():
+            self._hang_under()
         screen = self.screen() if self.isVisible() else None
         if screen is None:
             return
@@ -248,6 +260,8 @@ class V1Menu(QMenu):
                 continue
             if action.property(DANGER):
                 self._paint_danger(p, r, action, picked)
+                if action.property(NOTE):  # "Keeps Its Sprigs", "In 2": the red row still says what it does
+                    self._paint_note(p, r, action, picked)
                 continue
             if action.property(NOTE):
                 self._paint_note(p, r, action, picked)
