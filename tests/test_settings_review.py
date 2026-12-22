@@ -136,7 +136,7 @@ def test_the_command_search_still_finds_every_tool(window):
     """What moved into a group (or into Settings) is still found by its own name."""
     titles = [c.title for c in window._palette_commands()]
     for name in ("Get Started", "Stream Doctor", "Settings: Hotkeys", "Plugin Store", "Seeds", "Brand Kit", "Rewards", "Chat Bot",
-                 "Phone Companion", "Guest Link", "Twitch Extension", "AI", "Audio Split",
+                 "Phone Companion", "Guest Link", "Twitch Extension", "AI", "App Split",
                  "Loudness Meter", "Lights", "Check for updates"):
         assert name in titles, name
 

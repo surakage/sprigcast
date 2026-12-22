@@ -13777,6 +13777,9 @@ class MainWindow(QMainWindow):
             Command(tr("Stream health"), tr("Action"), lambda: self._open_health()),
             Command(tr("Light settings for a slower PC"), tr("Action"), lambda: self.use_light_settings()),
             Command(tr("Ducking"), tr("Sound"), lambda: self._open_ducking()),
+            # pages of the one Sound window (#2234), still found by their own names
+            Command(tr("App Split"), tr("Sound"), lambda: self.open_sound("split")),
+            Command(tr("Loudness Meter"), tr("Sound"), lambda: self.open_sound("loudness")),
         ]
         choice = self.canvas_choice()
         for key, label in [("both", "both canvases"),
