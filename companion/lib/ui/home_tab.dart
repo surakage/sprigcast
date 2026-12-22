@@ -471,8 +471,11 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
                   child: KitRow(
                     key: Key('bloom-${b.id}'),
                     title: b.name,
+                    // a bloom with both shapes that shows on one canvas only says which
                     sub: b.onAir.isEmpty
                         ? null
+                        : !b.shapes.every(b.onAir.contains)
+                        ? (b.onAir.contains('vertical') ? t('On Vertical') : t('On Horizontal'))
                         : m.live
                         ? t('On Air')
                         : t('Showing now'),

@@ -18,7 +18,7 @@ import 'fit_test.dart' show loadFonts;
 
 void main() {
   setUpAll(() async {
-    FlutterSecureStorage.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'firstRunSeen': 'yes'});
     await loadFonts();
   });
 
@@ -82,8 +82,24 @@ void main() {
         await File(shot).writeAsBytes(png!.buffer.asUint8List());
       });
     }
-    expect(find.text('On Vertical'), findsOneWidget); // Starting Soon: still on the vertical canvas only
-    expect(find.text('Horizontal'), findsWidgets); // Be Right Back keeps its shape badge (and is the pick)
-    expect(find.text('Both'), findsWidgets); // the view switch, and Gaming's badge
+    // Starting Soon: still on the vertical canvas only, and its tile says so
+    expect(find.descendant(of: find.byKey(const Key('tile-start')), matching: find.text('Vertical')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('tile-brb')), matching: find.text('Horizontal')), findsNothing);
+    await tester.pumpAndSettle();
+    if (find.text('Got It').evaluate().isNotEmpty) await tester.tap(find.text('Got It')); // What's New
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('allBlooms')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byKey(const Key('bloom-start')), matching: find.text('On Vertical')),
+      findsOneWidget,
+    );
+    expect(find.descendant(of: find.byKey(const Key('bloom-brb')), matching: find.text('Showing now')), findsOneWidget);
+    await tester.longPress(find.byKey(const Key('bloom-start')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('showOn-horizontal')));
+    await tester.pumpAndSettle();
+    final show = pc.got.lastWhere((g) => g['do'] == 'bloom.show');
+    expect(show['data'], {'bloom': 'start', 'shape': 'horizontal'});
   });
 }

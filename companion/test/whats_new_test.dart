@@ -9,7 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:sprigcast_companion/ui/menu_sheet.dart';
+import 'package:sprigcast_companion/ui/updates_page.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 

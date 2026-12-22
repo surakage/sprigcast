@@ -113,7 +113,7 @@ class _CameraTabState extends State<CameraTab> {
 
   Future<void> _forget() async {
     await slot.forget();
-    setState(() => scanned = null);
+    if (mounted) setState(() => scanned = null);
   }
 
   Future<void> _pickFromSprigCast(Map<String, dynamic> camera) async {
@@ -135,7 +135,7 @@ class _CameraTabState extends State<CameraTab> {
       await keeper.save(l);
       _use(l);
     } on ApiError catch (e) {
-      setState(() => note = e.message);
+      if (mounted) setState(() => note = e.message);
     }
   }
 
@@ -157,7 +157,7 @@ class _CameraTabState extends State<CameraTab> {
         ),
       ),
     );
-    if (text == null) return;
+    if (text == null || !mounted) return;
     final l = CameraLink.fromQr(text);
     setState(() {
       scanned = l;
@@ -175,7 +175,7 @@ class _CameraTabState extends State<CameraTab> {
       pin.clear();
       _use(l);
     } on CameraError catch (e) {
-      setState(() => note = e.message);
+      if (mounted) setState(() => note = e.message);
     } finally {
       signal.close();
     }
