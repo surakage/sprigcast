@@ -611,6 +611,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           child: BigButton(
             key: const Key('homeRecord'),
             icon: m.recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded,
+            iconColor: const Color(0xFFE5343E),
             label: m.recording ? t('Stop') : t('Record|disc'),
             onTap: connected ? () => recordTap(context, m, _say) : null,
           ),
@@ -1391,7 +1392,10 @@ String _state(String state) => switch (state) {
 
 /// Home when the phone streams by itself: what it shows, where, and the checks before Go Live.
 class PhoneHome extends StatefulWidget {
-  const PhoneHome({super.key, this.model, this.status});
+  const PhoneHome({super.key, this.model, this.status, this.guided = true});
+
+  /// Pip's tour points at it (the Home tab only: this page can also open over Home).
+  final bool guided;
   final CompanionModel? model;
 
   /// Tests: battery and heat, instead of asking the phone.
@@ -1439,6 +1443,16 @@ class _PhoneHomeState extends State<PhoneHome> {
       const good = Color(0xFF1FC469);
       final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
       return EvenPage(
+        bottom: KeyedSubtree(
+          key: widget.guided ? tourKeys['go'] : null,
+          child: BigButton(
+            key: const Key('homeGo'),
+            icon: Icons.sensors_rounded,
+            label: s.picked.isEmpty ? t('Pick A Place First') : t('Go Live'),
+            job: Canopy.save,
+            onTap: s.picked.isEmpty ? null : () => showGoLive(context, widget.model),
+          ),
+        ),
         children: [
           _Head(
             small: t('Ready To Go'),
@@ -1454,7 +1468,7 @@ class _PhoneHomeState extends State<PhoneHome> {
             ],
           ),
           Container(
-            key: tourKeys['preview'],
+            key: widget.guided ? tourKeys['preview'] : null,
             height: tight ? 84 : 150,
             decoration: BoxDecoration(
               color: Canopy.section,
@@ -1537,14 +1551,14 @@ class _PhoneHomeState extends State<PhoneHome> {
                         : st.battery < 0
                         ? t('Unknown')
                         : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
-                    trailing: _dot(low ? Canopy.warn : good),
+                    trailing: _dot(st.battery < 0 ? Canopy.muted : (low ? Canopy.warn : good)),
                   ),
                 if (st != null && !tight)
                   KitRow(
                     leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
                     title: t('Phone Heat'),
                     value: st.heatWord,
-                    trailing: _dot(st.heatC >= 40 || st.heatC <= 0 ? Canopy.warn : good),
+                    trailing: _dot(st.heatC <= 0 ? Canopy.muted : (st.heatC >= 40 ? Canopy.warn : good)),
                   ),
                 if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
                   SwitchRow(
@@ -1558,16 +1572,6 @@ class _PhoneHomeState extends State<PhoneHome> {
             ),
           ),
           const ReadAloudSwitch(key: Key('readAloudSwitch')),
-          KeyedSubtree(
-            key: tourKeys['go'],
-            child: BigButton(
-              key: const Key('homeGo'),
-              icon: Icons.sensors_rounded,
-              label: s.picked.isEmpty ? t('Pick A Place First') : t('Go Live'),
-              job: Canopy.save,
-              onTap: s.picked.isEmpty ? null : () => showGoLive(context, widget.model),
-            ),
-          ),
         ],
       );
     },

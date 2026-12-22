@@ -56,8 +56,17 @@ class PlaceLogo extends StatelessWidget {
 
 /// A page: its content spread evenly over the height; when it doesn't fit (bigger text) it scrolls instead.
 class EvenPage extends StatelessWidget {
-  const EvenPage({super.key, required this.children, this.padding, this.spread = MainAxisAlignment.spaceBetween});
+  const EvenPage({
+    super.key,
+    required this.children,
+    this.padding,
+    this.spread = MainAxisAlignment.spaceBetween,
+    this.bottom,
+  });
   final List<Widget> children;
+
+  /// The page's main button: always in thumb reach, whatever scrolls above it.
+  final Widget? bottom;
   final EdgeInsets? padding;
   final MainAxisAlignment spread;
 
@@ -65,14 +74,19 @@ class EvenPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = small(context);
     final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, tight ? 10 : 16);
-    return LayoutBuilder(
+    final page = LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
-        padding: pad,
+        padding: bottom == null ? pad : pad.copyWith(bottom: tight ? 6 : 10),
         child: Center(
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 560,
-              minHeight: box.maxHeight.isFinite ? (box.maxHeight - pad.vertical).clamp(0, double.infinity) : 0,
+              minHeight: box.maxHeight.isFinite
+                  ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
+                      0,
+                      double.infinity,
+                    )
+                  : 0,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -84,6 +98,19 @@ class EvenPage extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (bottom == null) return page;
+    return Column(
+      children: [
+        Expanded(child: page),
+        Padding(
+          padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: bottom),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -201,7 +228,6 @@ class KitRow extends StatelessWidget {
               children: [
                 if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
                 Expanded(
-                  flex: 3,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -232,8 +258,8 @@ class KitRow extends StatelessWidget {
                 ),
                 if (value != null) ...[
                   const SizedBox(width: 8),
-                  Flexible(
-                    flex: 2,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(90, 260)),
                     child: Text(
                       value!,
                       maxLines: 1,
@@ -298,9 +324,10 @@ class SwitchRow extends StatelessWidget {
 
 /// The page's main button, full width at the bottom.
 class BigButton extends StatelessWidget {
-  const BigButton({super.key, required this.label, this.icon, required this.onTap, this.job, this.sub});
+  const BigButton({super.key, required this.label, this.icon, this.iconColor, required this.onTap, this.job, this.sub});
   final String label;
   final IconData? icon;
+  final Color? iconColor;
   final VoidCallback? onTap;
   final String? sub;
 
@@ -311,6 +338,7 @@ class BigButton extends StatelessWidget {
   Widget build(BuildContext context) => _BigFace(
     label: label,
     icon: icon,
+    iconColor: iconColor,
     job: job,
     sub: sub,
     off: onTap == null,
@@ -319,9 +347,19 @@ class BigButton extends StatelessWidget {
 }
 
 class _BigFace extends StatelessWidget {
-  const _BigFace({required this.label, this.icon, this.job, this.sub, this.off = false, this.fill = 0, this.child});
+  const _BigFace({
+    required this.label,
+    this.icon,
+    this.iconColor,
+    this.job,
+    this.sub,
+    this.off = false,
+    this.fill = 0,
+    this.child,
+  });
   final String label;
   final IconData? icon;
+  final Color? iconColor;
   final Job? job;
   final String? sub;
   final bool off;
@@ -361,7 +399,10 @@ class _BigFace extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (icon != null) ...[Icon(icon, size: 22, color: ink), const SizedBox(width: 8)],
+                          if (icon != null) ...[
+                            Icon(icon, size: 22, color: iconColor ?? ink),
+                            const SizedBox(width: 8),
+                          ],
                           Text(
                             label,
                             style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),

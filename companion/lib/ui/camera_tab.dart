@@ -14,19 +14,23 @@ import '../api/model.dart';
 import '../camera/camera_link.dart';
 import '../camera/camera_sender.dart';
 import '../camera/camera_slot.dart';
+import '../feel.dart';
 import '../guest/away.dart';
 import 'scanner_error.dart';
 import 'chat_bubble.dart';
 import 'guest_screen.dart';
-import 'kit.dart' show CanopyToggle;
+import 'kit.dart';
 import 'action_disc.dart';
 import 'theme.dart';
 import '../log.dart';
 import '../i18n.dart';
 
 class CameraTab extends StatefulWidget {
-  const CameraTab({super.key, required this.model, this.screen = false, this.keeper, this.bubble});
+  const CameraTab({super.key, required this.model, this.screen = false, this.keeper, this.bubble, this.modes});
   final CompanionModel model;
+
+  /// The Camera / Screen pick, shown under the picture like a camera app's modes.
+  final Widget? modes;
   final bool screen;
   final CameraKeeper? keeper;
 
@@ -188,177 +192,188 @@ class _CameraTabState extends State<CameraTab> {
     final time = since == null ? null : shareTime(DateTime.now().difference(since));
     final shown = MediaQuery.of(context);
     s.screenLongSide = (shown.size.longestSide * shown.devicePixelRatio).round();
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
-      children: [
-        AspectRatio(
-          // shorter than the old 9:13, so the buttons stay in sight without scrolling (overhaul)
-          aspectRatio: 4 / 3,
-          child: Container(
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: Canopy.chrome,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+    final pcHere = widget.model.link == Link.connected;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final flat = box.maxHeight < 420 && box.maxWidth > box.maxHeight; // sideways, or a cover screen
+        final finder = _finder(s, sending, time);
+        final controls = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ?widget.modes,
+            SizedBox(height: small(context) ? 6 : 14),
+            _controls(s, sending),
+            SizedBox(height: small(context) ? 6 : 12),
+            Text(
+              _said(s, sending, time),
+              key: const Key('shareNote'),
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: s.state == Sending.failed ? Canopy.warn : Canopy.text,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+              ),
             ),
-            child: Stack(
+            if (!screen && !pcHere)
+              _AwayRow(
+                model: widget.model,
+                code: link?.url.pathSegments.lastOrNull ?? '',
+                sending: sending,
+                back: s.back,
+              ),
+          ],
+        );
+        if (flat) {
+          return Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
               children: [
-                Positioned.fill(
-                  child: screen
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.smartphone_rounded, size: 64, color: Canopy.muted),
-                              const SizedBox(height: 10),
-                              Text(
-                                sending ? t('Your screen is going to SprigCast') : t('Your phone screen'),
-                                style: TextStyle(color: Canopy.muted, fontSize: 16),
-                              ),
-                            ],
-                          ),
-                        )
-                      : sending && s.previewTexture != null
-                      ? ClipRect(
-                          child: FittedBox(
-                            fit: BoxFit.cover,
-                            child: SizedBox(
-                              width: 1000 * s.previewAspect,
-                              height: 1000,
-                              // the direct camera's own preview (the stream itself isn't mirrored; the preview of the
-                              // front camera is, like a mirror)
-                              child: Transform.flip(
-                                flipX: !s.back,
-                                child: Texture(textureId: s.previewTexture!),
-                              ),
-                            ),
-                          ),
-                        )
-                      : sending
-                      ? RTCVideoView(
-                          s.preview,
-                          mirror: !s.back,
-                          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                        )
-                      : Center(
-                          child: Text(
-                            s.back ? t('Back camera') : t('Front camera'),
-                            style: TextStyle(color: Canopy.muted, fontSize: 16),
-                          ),
-                        ),
+                Expanded(child: finder),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 236,
+                  child: Center(child: SingleChildScrollView(child: controls)),
                 ),
-                if (s.paused)
-                  Positioned.fill(
-                    child: ColoredBox(
-                      color: Canopy.bg.withValues(alpha: 0.86),
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            t('Paused. SprigCast shows a paused picture and hears nothing.'),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
-                          ),
-                        ),
+              ],
+            ),
+          );
+        }
+        return Column(
+          children: [
+            Expanded(
+              child: Padding(padding: const EdgeInsets.fromLTRB(10, 8, 10, 0), child: finder),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(14, small(context) ? 8 : 14, 14, small(context) ? 8 : 16),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * 0.55, maxWidth: 560),
+                child: SingleChildScrollView(child: controls),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// One line under the button: what a tap does, or how the share is going.
+  String _said(CameraSender s, bool sending, String? time) => !sending && s.state != Sending.failed
+      ? t('Tap To Send To Your PC')
+      : screen && s.phoneSound == false && sending && s.mic
+      ? t("{0}\nPhone sound didn't start (it needs Android 10 or later).", [s.note])
+      : s.paused
+      ? t('Paused. Tap Resume when you are ready.')
+      : s.direct && s.state == Sending.live
+      ? t('You can leave the app now. Your screen keeps going to SprigCast.')
+      : s.state == Sending.live && s.note == t('Live in SprigCast') && time != null
+      ? t('Live in SprigCast for {0}', [time])
+      : s.note;
+
+  /// The big picture, like a camera app's: where it goes at the top left, its settings at the top right.
+  Widget _finder(CameraSender s, bool sending, String? time) => Container(
+    clipBehavior: Clip.antiAlias,
+    foregroundDecoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+    ),
+    decoration: BoxDecoration(color: const Color(0xFF16211C), borderRadius: BorderRadius.circular(22)),
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: screen || !sending
+              ? _still(s, sending)
+              : sending && s.previewTexture != null
+              ? ClipRect(
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    child: SizedBox(
+                      width: 1000 * s.previewAspect,
+                      height: 1000,
+                      // the direct camera's own preview (the stream itself isn't mirrored; the preview of the
+                      // front camera is, like a mirror)
+                      child: Transform.flip(
+                        flipX: !s.back,
+                        child: Texture(textureId: s.previewTexture!),
                       ),
                     ),
                   ),
-                if (s.state == Sending.live)
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    // PAUSED while Privacy Pause holds it; else ON AIR while a live/recorded bloom shows this leaf
-                    // (Root's tally), else IN SPRIGCAST
-                    child: OnAirPill(
-                      label:
-                          '${s.paused ? t('PAUSED') : (widget.model.slotOnAir(slot) ? t('ON AIR') : t('IN SPRIGCAST'))}${time == null ? '' : ' · $time'}',
-                      filled: !s.paused,
-                    ),
+                )
+              : RTCVideoView(s.preview, mirror: !s.back, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+        ),
+        if (s.paused)
+          Positioned.fill(
+            child: ColoredBox(
+              color: Canopy.bg.withValues(alpha: 0.86),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    t('Paused. SprigCast shows a paused picture and hears nothing.'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
                   ),
-              ],
+                ),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 10),
-        // one row of round icon buttons, one colour per job (user 2026-12-12 overhaul): Start/Stop green/red, Flip
-        // teal, Mic or Phone Sound pearl, Hide Pop-ups blue when on, Quality violet, Pause blue
-        Section(
-          child: DiscRow(
+        Positioned(
+          left: 12,
+          right: 12,
+          top: 12,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ActionDisc(
-                key: const Key('shareGo'),
-                icon: sending
-                    ? Icons.stop_rounded
-                    : (s.state == Sending.failed ? Icons.replay_rounded : Icons.play_arrow_rounded),
-                // after a share that ended on its own (Wi-Fi, PC gone, Android stopped it): one tap starts it again
-                label: sending
-                    ? t('Stop')
-                    : (s.state == Sending.failed ? t('Again') : (screen ? t('Share') : t('Start'))),
-                color: sending ? Canopy.remove.fill : Canopy.save.fill,
-                iconColor: sending ? Canopy.remove.ink : Canopy.save.ink,
-                size: 62,
-                onTap: () => sending ? s.stop() : s.start().catchError((_) {}),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _goesTo(sending),
+                    if (s.state == Sending.live) ...[
+                      const SizedBox(height: 8),
+                      // PAUSED while Privacy Pause holds it; else ON AIR while a live/recorded bloom shows this leaf
+                      // (Root's tally), else IN SPRIGCAST
+                      OnAirPill(
+                        label:
+                            '${s.paused ? t('PAUSED') : (widget.model.slotOnAir(slot) ? t('ON AIR') : t('IN SPRIGCAST'))}${time == null ? '' : ' · $time'}',
+                        filled: !s.paused,
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              if (!screen)
-                ActionDisc(
-                  key: const Key('shareFlip'),
-                  icon: Icons.cameraswitch_rounded,
-                  label: t('Flip'), // (said "Back", which reads as go back; the picture says which camera it is)
-                  color: Canopy.camera,
-                  onTap: s.flip,
-                ),
-              if (!screen || !s.iPhone)
-                ActionDisc.pearl(
-                  key: const Key('shareMic'),
-                  icon: screen
-                      ? (s.mic ? Icons.volume_up_rounded : Icons.volume_off_rounded)
-                      : (s.mic ? Icons.mic_rounded : Icons.mic_off_rounded),
-                  label: screen ? (s.mic ? t('Sound On') : t('Sound Off')) : (s.mic ? t('Mic On') : t('Mic Off')),
-                  iconColor: s.mic ? Canopy.save.edge : Canopy.remove.fill,
-                  // picked before the share starts (mute while sharing is on the sound meter)
-                  onTap: sending ? null : () => setState(() => s.mic = !s.mic),
-                ),
-              if (screen && !s.iPhone)
-                ActionDisc(
-                  key: const Key('shareQuiet'),
-                  icon: slot.hidePopups ? Icons.notifications_off_rounded : Icons.notifications_rounded,
-                  label: slot.hidePopups ? t('Pop-ups Off') : t('Pop-ups On'),
-                  color: slot.hidePopups ? Canopy.apply.fill : Canopy.button,
-                  iconColor: slot.hidePopups ? Canopy.apply.ink : Canopy.bright,
-                  onTap: () => slot.setHidePopups(!slot.hidePopups),
-                ),
-              if (sending && s.canPause)
+              const SizedBox(width: 8),
+              _Round(
+                key: const Key('shareOptions'),
+                icon: Icons.tune_rounded,
+                tip: t('Share Settings'),
+                onTap: () => _options(s),
+              ),
+              if (sending && s.canPause) ...[
+                const SizedBox(width: 8),
                 // Privacy Pause: one tap hides the phone from SprigCast without ending the share
-                ActionDisc(
+                _Round(
                   key: const Key('sharePause'),
                   icon: s.paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                  label: s.paused ? t('Resume') : t('Pause'),
+                  tip: s.paused ? t('Resume') : t('Pause'),
                   color: s.paused ? Canopy.save.fill : Canopy.standBy,
-                  iconColor: s.paused ? Canopy.save.ink : Colors.white,
                   onTap: () => s.pause(!s.paused),
-                )
-              else
-                ActionDisc(
-                  key: const Key('shareQuality'),
-                  icon: Icons.tune_rounded,
-                  label: s.height >= 1080 ? '1080p' : '720p',
-                  color: Canopy.menu,
-                  onTap: sending ? null : () => setState(() => s.height = s.height >= 1080 ? 720 : 1080),
                 ),
+              ],
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        _goesTo(sending),
-        if (!screen)
-          _AwayRow(model: widget.model, code: link?.url.pathSegments.lastOrNull ?? '', sending: sending, back: s.back),
-        ValueListenableBuilder<double?>(
-          valueListenable: s.level,
-          builder: (context, level, _) => level == null || !s.mic || !sending
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: SoundMeter(
+        Positioned(
+          left: 12,
+          right: 12,
+          bottom: 12,
+          child: ValueListenableBuilder<double?>(
+            valueListenable: s.level,
+            builder: (context, level, _) => level == null || !s.mic || !sending
+                ? const SizedBox.shrink()
+                : SoundMeter(
                     label: screen ? t('Phone Sound') : t('Mic'),
                     icon: screen ? Icons.volume_up_rounded : Icons.mic_rounded,
                     mutedIcon: screen ? Icons.volume_off_rounded : Icons.mic_off_rounded,
@@ -366,118 +381,320 @@ class _CameraTabState extends State<CameraTab> {
                     muted: s.muted,
                     onTap: s.canMute ? () => s.mute(!s.muted) : null,
                   ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  /// Before the camera opens (it stays off until you send), and for the whole time a screen goes out.
+  Widget _still(CameraSender s, bool sending) {
+    const ink = Color(0xFFCFE3D8);
+    final apple = Theme.of(context).platform == TargetPlatform.iOS;
+    final words = !screen
+        ? (wifiHint ?? t('The camera turns on when you send.'))
+        : !sending
+        ? (wifiHint ?? t('Viewers see everything on your screen.'))
+        : s.phoneSound == true && !apple
+        ? t('Phone speaker is muted while you share. Your volume comes back when you stop.')
+        : null;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 60, 24, 20),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 300),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset('assets/pip/${sending ? 'live' : 'idle'}.png', height: 150),
+                const SizedBox(height: 12),
+                Text(
+                  screen
+                      ? (sending ? t('Your screen is going to SprigCast') : t('Your phone screen'))
+                      : s.back
+                      ? t('Back camera')
+                      : t('Front camera'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800),
                 ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          screen && s.phoneSound == false && sending && s.mic
-              ? t("{0}\nPhone sound didn't start (it needs Android 10 or later).", [s.note])
-              : s.paused
-              ? t('Paused. Tap Resume when you are ready.')
-              : s.state == Sending.live && s.note == t('Live in SprigCast') && time != null
-              ? t('Live in SprigCast for {0}', [time])
-              : s.note,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: s.state == Sending.failed ? Canopy.warn : Canopy.muted,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        if (screen &&
-            s.phoneSound == true &&
-            s.state == Sending.live &&
-            Theme.of(context).platform != TargetPlatform.iOS)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              t('Phone speaker is muted while you share. Your volume comes back when you stop.'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
-            ),
-          ),
-        if (s.direct && s.state == Sending.live) ...[
-          const SizedBox(height: 6),
-          Text(
-            t(
-              'You can leave the app now. Your screen keeps going to SprigCast. Stop from the red bar, Control Center, or here.',
-            ),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Canopy.bright, fontSize: 15, fontWeight: FontWeight.w800),
-          ),
-        ],
-        if (!sending && wifiHint != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            wifiHint!,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Canopy.bright, fontSize: 14.5, fontWeight: FontWeight.w700),
-          ),
-        ],
-        const SizedBox(height: 8),
-        if (screen) ...[
-          const SizedBox(height: 8),
-          Text(
-            Theme.of(context).platform == TargetPlatform.iOS
-                // (said "comes in a later build" before every share: only an older SprigCast without the direct
-                // share really goes without sound)
-                ? (s.direct || !sending
-                      ? t(
-                          "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can't be shared.",
-                        )
-                      : t(
-                          'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at the top of your iPhone.',
-                        ))
-                : t(
-                    "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
+                if (words != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    words,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: ink, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.35),
                   ),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Canopy.muted, fontSize: 13.5),
+                ],
+              ],
+            ),
           ),
-          if (widget.bubble != null) ...[const SizedBox(height: 8), BubbleRow(feed: widget.bubble!)],
-        ],
+        ),
+      ),
+    );
+  }
+
+  /// Mic, the big send button, and Flip (or Pop-ups for a screen).
+  Widget _controls(CameraSender s, bool sending) {
+    final tight = small(context);
+    final side = tight ? 50.0 : 58.0;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!screen || !s.iPhone)
+          ActionDisc.pearl(
+            key: const Key('shareMic'),
+            icon: screen
+                ? (s.mic ? Icons.volume_up_rounded : Icons.volume_off_rounded)
+                : (s.mic ? Icons.mic_rounded : Icons.mic_off_rounded),
+            label: screen ? (s.mic ? t('Sound On') : t('Sound Off')) : (s.mic ? t('Mic On') : t('Mic Off')),
+            iconColor: s.mic ? Canopy.save.edge : Canopy.remove.fill,
+            size: side,
+            // picked before the share starts (mute while sharing is on the sound meter)
+            onTap: sending ? null : () => setState(() => s.mic = !s.mic),
+          )
+        else
+          SizedBox(width: side),
+        Semantics(
+          button: true,
+          label: sending
+              ? t('Stop')
+              : s.state == Sending.failed
+              ? t('Again') // after a share that ended on its own: one tap starts it again
+              : screen
+              ? t('Share')
+              : t('Start'),
+          excludeSemantics: true,
+          child: GestureDetector(
+            key: const Key('shareGo'),
+            onTap: () {
+              Buzz.mediumImpact();
+              sending ? s.stop() : s.start().catchError((_) {});
+            },
+            child: Container(
+              width: tight ? 66 : 82,
+              height: tight ? 66 : 82,
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: Canopy.pickRing, width: 4),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: sending ? Canopy.remove.fill : Canopy.save.fill,
+                ),
+                child: Icon(
+                  sending
+                      ? Icons.stop_rounded
+                      : s.state == Sending.failed
+                      ? Icons.replay_rounded
+                      : Icons.play_arrow_rounded,
+                  size: tight ? 30 : 38,
+                  color: sending ? Canopy.remove.ink : Canopy.save.ink,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (!screen)
+          ActionDisc(
+            key: const Key('shareFlip'),
+            icon: Icons.cameraswitch_rounded,
+            label: t('Flip'), // (said "Back", which reads as go back; the picture says which camera it is)
+            color: Canopy.camera,
+            size: side,
+            onTap: s.flip,
+          )
+        else if (!s.iPhone)
+          ActionDisc(
+            key: const Key('shareQuiet'),
+            icon: slot.hidePopups ? Icons.notifications_off_rounded : Icons.notifications_rounded,
+            label: slot.hidePopups ? t('Pop-ups Off') : t('Pop-ups On'),
+            color: slot.hidePopups ? Canopy.apply.fill : Canopy.button,
+            iconColor: slot.hidePopups ? Canopy.apply.ink : Canopy.bright,
+            size: side,
+            onTap: () => slot.setHidePopups(!slot.hidePopups),
+          )
+        else
+          SizedBox(width: side),
       ],
     );
   }
 
-  /// Which leaf this tab sends to, by name, with Change beside it.
+  /// Everything set once in a while: sharpness, Camera From Anywhere, the chat bubble.
+  Future<void> _options(CameraSender s) => showKitSheet<void>(
+    context,
+    (context) => ListenableBuilder(
+      listenable: Listenable.merge([slot, widget.model]),
+      builder: (context, _) {
+        final sending = s.state != Sending.off && s.state != Sending.failed;
+        final apple = Theme.of(context).platform == TargetPlatform.iOS;
+        return KitSheet(
+          title: t('Share Settings'),
+          closeLabel: t('Done'),
+          children: [
+            Group(
+              label: sending ? t('Picture · stop first to change it') : t('Picture'),
+              keep: true,
+              child: Picks<int>(
+                key: const Key('shareQuality'),
+                items: const [(720, '720p'), (1080, '1080p')],
+                value: s.height >= 1080 ? 1080 : 720,
+                onPick: sending
+                    ? null
+                    : (h) {
+                        s.height = h;
+                        _changed();
+                        (context as Element).markNeedsBuild();
+                      },
+              ),
+            ),
+            if (!screen)
+              _AwayRow(
+                model: widget.model,
+                code: link?.url.pathSegments.lastOrNull ?? '',
+                sending: sending,
+                back: s.back,
+              ),
+            if (screen && widget.bubble != null) BubbleRow(feed: widget.bubble!),
+            if (screen)
+              Text(
+                apple
+                    // only an older SprigCast without the direct share really goes without sound
+                    ? (s.direct || !sending
+                          ? t(
+                              "Your iPhone's sound goes too. Hear it twice? Turn off Monitor for this leaf in SprigCast. Apple Music can't be shared.",
+                            )
+                          : t(
+                              'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at the top of your iPhone.',
+                            ))
+                    : t(
+                        "The phone's sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.",
+                      ),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.35),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+
+  /// Where this tab sends to: the bloom its leaf sits in. A tap picks another.
   Widget _goesTo(bool sending) {
     final m = widget.model;
     final code = link?.url.pathSegments.lastOrNull ?? '';
     final name = m.leafNames[code] ?? '', bloom = m.leafBlooms[code] ?? '';
-    return Section(
-      child: Row(
-        children: [
-          Icon(Icons.eco_rounded, color: Canopy.accent, size: 24),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name.isEmpty
-                      ? t('Goes to SprigCast')
-                      : t('Goes to {0}', [name.replaceAll('-', '\u2011')]), // "Wi-Fi" never splits at its hyphen
+    final to = bloom.isNotEmpty ? bloom : name.replaceAll('-', '\u2011'); // "Wi-Fi" never splits at its hyphen
+    return Material(
+      color: const Color(0xB3000000),
+      shape: const StadiumBorder(),
+      child: InkWell(
+        key: const Key('changeLeaf'),
+        customBorder: const StadiumBorder(),
+        onTap: sending ? null : _pickBloom, // Stop first: changing ends the share
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 7, 12, 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.eco_rounded, color: Color(0xFF63DD96), size: 20),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  to.isEmpty ? t('Goes to SprigCast') : t('Goes to {0}', [to]),
                   key: const Key('goesTo'),
-                  style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w800),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800),
                 ),
-                if (bloom.isNotEmpty)
-                  Text(
-                    t('In {0}', [bloom]),
-                    style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+              if (!sending) const Icon(Icons.expand_more_rounded, color: Colors.white, size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Goes To: the phone leaves there are, and the blooms that have none yet (SprigCast adds one there).
+  Future<void> _pickBloom() async {
+    final m = widget.model;
+    if (!(m.features.contains('phone.cameras') && m.link == Link.connected)) return _forget();
+    listed = _leaves();
+    final now = link?.url.pathSegments.lastOrNull ?? '';
+    await showKitSheet<void>(
+      context,
+      (sheet) => FutureBuilder<Map<String, dynamic>>(
+        future: listed,
+        builder: (sheet, snap) {
+          final leaves = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
+          final has = {for (final c in leaves) '${c['bloom'] ?? ''}'};
+          final others = m.features.contains('phone.addLeaf')
+              ? [
+                  for (final b in m.blooms)
+                    if (!has.contains(b.name)) b,
+                ]
+              : const <Bloom>[];
+          return KitSheet(
+            title: t('Goes To'),
+            sub: t('Your phone shows up as a leaf in this bloom.'),
+            closeLabel: t('Done'),
+            children: [
+              if (snap.connectionState != ConnectionState.done)
+                Text(
+                  t('Looking…'),
+                  style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
+                )
+              else ...[
+                if (leaves.isNotEmpty)
+                  ListCard(
+                    children: [
+                      for (final c in leaves)
+                        KitRow(
+                          key: Key('to-${c['code']}'),
+                          leading: const KitTile(Icons.eco_rounded, Canopy.camera, size: 34),
+                          title: '${c['bloom'] ?? ''}'.isEmpty ? '${c['name']}' : '${c['bloom']}',
+                          sub: '${c['bloom'] ?? ''}'.isEmpty ? t('Not in a bloom yet') : '${c['name']}',
+                          keepSub: true,
+                          trailing: '${c['code']}' == now
+                              ? Icon(Icons.check_rounded, color: Canopy.accent)
+                              : const SizedBox.shrink(),
+                          onTap: () {
+                            Buzz.selectionClick();
+                            Navigator.pop(sheet);
+                            _pickFromSprigCast(c.cast<String, dynamic>());
+                          },
+                        ),
+                    ],
+                  ),
+                if (others.isNotEmpty)
+                  Group(
+                    label: t('Add It To Another Bloom'),
+                    keep: true,
+                    child: ListCard(
+                      children: [
+                        for (final b in others)
+                          KitRow(
+                            key: Key('addTo-${b.id}'),
+                            title: b.name,
+                            trailing: Icon(Icons.add_circle_rounded, color: Canopy.add),
+                            onTap: () {
+                              Buzz.selectionClick();
+                              Navigator.pop(sheet);
+                              _addLeaf(b.id);
+                            },
+                          ),
+                      ],
+                    ),
                   ),
               ],
-            ),
-          ),
-          TextButton(
-            key: const Key('changeLeaf'),
-            onPressed: sending ? null : _forget, // Stop first: changing ends the share
-            child: Text(
-              t('Change'),
-              style: TextStyle(color: sending ? Canopy.muted : Canopy.bright, fontWeight: FontWeight.w800),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -485,13 +702,13 @@ class _CameraTabState extends State<CameraTab> {
   bool adding = false;
 
   /// No leaf in the garden yet: SprigCast makes one in the bloom on air (phone.addLeaf) and this tab links to it.
-  Future<void> _addLeaf() async {
+  Future<void> _addLeaf([String? to]) async {
     setState(() {
       adding = true;
       note = null;
     });
     try {
-      final got = await widget.model.client.ask('phone.addLeaf', {'kind': screen ? 'screen' : 'camera'});
+      final got = await widget.model.client.ask('phone.addLeaf', {'kind': screen ? 'screen' : 'camera', 'bloom': ?to});
       PhoneLog.add('share: SprigCast added a ${screen ? 'screen' : 'camera'} leaf for this phone');
       final code = '${got['code'] ?? ''}', bloom = '${got['bloom'] ?? ''}';
       widget.model.leafNames[code] = '${got['name'] ?? ''}';
@@ -523,6 +740,7 @@ class _CameraTabState extends State<CameraTab> {
   /// leaf), so each tab lists only its own kind. Older PCs don't, so names and the other tab's leaf decide.
   bool kinds = false; // the PC marks leaves camera or screen (it has Phone Screen leaves)
   Future<Map<String, dynamic>>? listed;
+  bool auto = false; // the only leaf was picked by itself, once
 
   Future<Map<String, dynamic>> _leaves() async {
     final got = await widget.model.client.ask('phone.cameras');
@@ -581,7 +799,7 @@ class _CameraTabState extends State<CameraTab> {
                   label: adding ? t('Adding…') : (screen ? t('Add My Screen') : t('Add My Camera')),
                   icon: Icons.add_rounded,
                   big: true,
-                  onTap: adding ? null : _addLeaf,
+                  onTap: adding ? null : () => _addLeaf(),
                 ),
               ]
             : [
@@ -602,9 +820,11 @@ class _CameraTabState extends State<CameraTab> {
   Widget _connect() {
     final m = widget.model;
     final fromList = m.features.contains('phone.cameras') && m.link == Link.connected;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+    return EvenPage(
+      spread: MainAxisAlignment.center,
+      bottom: widget.modes,
       children: [
+        Image.asset('assets/pip/idle.png', height: small(context) ? 90 : 170),
         // the old link stopped working (SprigCast reset, leaf deleted): say why it's asking again
         if (slot.lostNote != null) ...[
           Container(
@@ -628,6 +848,14 @@ class _CameraTabState extends State<CameraTab> {
               final looking = snap.connectionState != ConnectionState.done;
               final cameras = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
               if (!looking && cameras.isEmpty) return _noLeaf();
+              if (!looking && cameras.length == 1 && !auto && slot.lostNote == null) {
+                // one place it can go: nothing to pick, so straight to the picture
+                auto = true;
+                final only = cameras.single.cast<String, dynamic>();
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _pickFromSprigCast(only);
+                });
+              }
               return Section(
                 title: screen ? t('Send Your Screen To') : t('Send Your Camera To'),
                 actions: [
@@ -997,6 +1225,29 @@ class _AwayRow extends StatelessWidget {
       },
     );
   }
+}
+
+/// A dark round button over the picture.
+class _Round extends StatelessWidget {
+  const _Round({super.key, required this.icon, required this.tip, required this.onTap, this.color});
+  final IconData icon;
+  final String tip;
+  final Color? color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tip,
+    child: Material(
+      color: color ?? const Color(0xB3000000),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(width: 40, height: 40, child: Icon(icon, color: Colors.white, size: 22)),
+      ),
+    ),
+  );
 }
 
 /// "0:42", "12:05", "1:02:05": how long a share has been live.

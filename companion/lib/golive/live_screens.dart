@@ -116,7 +116,7 @@ class GoLivePage extends StatelessWidget {
       child: Column(
         children: [
           GoHeader(t('Go Live On Phone'), model: model),
-          Expanded(child: PhoneHome(model: model)),
+          Expanded(child: PhoneHome(model: model, guided: false)),
         ],
       ),
     ),

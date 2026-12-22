@@ -33,7 +33,6 @@ import '../whats_new.dart';
 import '../golive/phone_live.dart' show GoSetup, goSetup;
 import 'form.dart';
 import 'theme.dart';
-import 'action_disc.dart' show IconPick;
 import '../i18n.dart';
 
 class Home extends StatefulWidget {
@@ -225,31 +224,46 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
   };
 
-  /// Share: Camera or Screen picked by icon at the top, then that share's own page.
-  Widget _share(CompanionModel m) => Column(
-    children: [
-      Padding(
-        padding: snug(context) ? const EdgeInsets.fromLTRB(10, 10, 10, 0) : const EdgeInsets.fromLTRB(14, 12, 14, 0),
-        child: IconPick<bool>(
-          key: const Key('sharePick'),
-          items: [
-            (false, Icons.videocam_rounded, t('Camera')),
-            (true, Icons.stay_current_portrait_rounded, t('Screen')),
-          ],
-          value: shareScreen,
-          onPick: (v) {
-            Buzz.selectionClick();
-            setState(() => shareScreen = v);
-          },
-        ),
-      ),
-      Expanded(
-        child: shareScreen
-            ? CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble)
-            : CameraTab(key: const ValueKey('camera'), model: m),
-      ),
-    ],
-  );
+  /// Share: one page for the camera, one for the screen, picked like a camera app's modes.
+  Widget _share(CompanionModel m) {
+    final modes = Row(
+      key: const Key('sharePick'),
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (final (screen, label) in [(false, t('Camera')), (true, t('Screen'))])
+          Semantics(
+            button: true,
+            selected: shareScreen == screen,
+            child: InkWell(
+              key: Key(screen ? 'share-screen' : 'share-camera'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: () {
+                Buzz.selectionClick();
+                setState(() => shareScreen = screen);
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                decoration: BoxDecoration(
+                  color: shareScreen == screen ? Canopy.pick : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15.5,
+                    color: shareScreen == screen ? Canopy.pickText : Canopy.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    return shareScreen
+        ? CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble, modes: modes)
+        : CameraTab(key: const ValueKey('camera'), model: m, modes: modes);
+  }
 
   /// The tabs down the left side, for the sideways Deck.
   Widget _rail(List<int> shown, int at, {bool big = false}) {
@@ -410,8 +424,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
         final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
         final slim = short || small(context);
-        // Home has its own top (the bloom, the timer, the places); every other tab its name in big words
-        final header = at == 0
+        // Home and Share have their own top (the bloom, the timer, the places; the picture); every other tab its name in big words
+        final header = at == 0 || at == 2
             ? const SizedBox.shrink()
             : Padding(
                 padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, slim ? 10 : 14, slim ? 2 : 6),
