@@ -1834,11 +1834,19 @@ class MainWindow(QMainWindow):
         the sprigs already in it say "In <bloom>" with a ✓ and the rest "+ Add" (Petal README 13b)."""
         from sprigcast.app.menu_look import NOTE, TICKED
 
+        placed = set()
+        if bloom is not None:
+            by_id = {c.id: c for c in self.collection.sources}
+            for it in bloom.items:
+                owner = self.collection.part_of(by_id[it.source]) if it.source in by_id else None
+                if owner is not None:
+                    placed.add(owner.id)
+
         def pick(into: QMenu, part: Scene) -> None:
             act = into.addAction(sprig, literal(part.name))
             act.setData(part.id)
             act.setProperty("sprigPick", True)
-            if bloom is not None and self.collection.contains(bloom, part.id):  # already placed in it
+            if bloom is not None and part.id in placed:  # placed in it (not only inside one of its sprigs)
                 act.setProperty(NOTE, tt("In {name}", name=bloom.name))
                 act.setProperty(TICKED, True)
                 act.setEnabled(False)
