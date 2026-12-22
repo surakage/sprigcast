@@ -5,7 +5,7 @@ import where something didn't carry over (user 2026-11-27: "track import errors.
 Consent is versioned: a "yes" given before version 2 covered stream summaries only, so those people are asked
 once more (`needs_ask`) and stay on streams only until they answer. The answer, its date and the version are kept
 on this PC; nothing is recorded on a server. Every upload carries `install_id()`, a random id made on this PC
-(not from its hardware), shown in Settings → General → Logs so a tester can ask for their uploads to be deleted.
+(not from its hardware), shown in Settings → General → Privacy so a tester can ask for their uploads to be deleted.
 
 What is sent, in one .zip (the same scrubbing as Help → Report a problem, app/tester_report.py):
 - summary.txt: SprigCast's version, Windows' build and "stream".
@@ -18,7 +18,7 @@ first, and stream servers keep only their host. Chat messages are never in the l
 live: the zip is made and sent on a worker after the stream has ended. It goes to the same report inbox
 (reports.slothbloom.com) with the kind "stream", which keeps it 30 days.
 
-Asked once, after the first stream that lasted a minute or more (`maybe_ask`); Settings → General → Logs has
+Asked once, after the first stream that lasted a minute or more (`maybe_ask`); Settings → General → Privacy has
 the same choice afterwards.
 """
 
@@ -47,7 +47,7 @@ QUESTION = "Help improve SprigCast?"
 EXPLAIN = ("Share SprigCast's log with the developer after each stream, after a crash, and after an import that "
            "missed something, with your PC's details.\n\nStream keys, passwords, names, addresses and chat are "
            "removed first. Nothing is sent while you're live. Logs are kept 30 days. You can change this in "
-           "Settings → General → Logs.")
+           "Settings → General → Privacy.")
 YES, NO = "Share logs automatically", "No thanks"
 LABEL = "Share logs automatically"
 ASK_AFTER_MS = 10_000  # after a stream: once ending it has settled (encoders closed, the report written)

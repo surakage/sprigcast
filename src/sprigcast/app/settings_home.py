@@ -72,7 +72,7 @@ def sound_state(collection) -> tuple[bool, str]:
     kinds = {source.kind for source in collection.sources}
     found = [tr(name) for kind, name in (("audio_input", "Mic"), ("audio_output", "Desktop"), ("app_audio", "Apps"))
              if kind in kinds]
-    return bool(found), " · ".join(found) or tr("No Mic Or Desktop Sound Yet")
+    return bool(found), " · ".join(found) or tr("No Mic or Desktop Sound Yet")
 
 
 def picture_state(collection) -> tuple[bool, str]:
@@ -281,7 +281,7 @@ class SetupPage(QWidget):
         look()
 
     def _say(self) -> None:
-        self.count.setText(tr("{ready} Of {all} Ready", ready=sum(p.ready for p in self.parts), all=len(self.parts)))
+        self.count.setText(tr("{ready} of {all} Ready", ready=sum(p.ready for p in self.parts), all=len(self.parts)))
         self.count.adjustSize()
         self.update()
 

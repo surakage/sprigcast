@@ -1,7 +1,7 @@
 """SprigCast in other languages (user 2026-11-28: Spanish and French first).
 
 Every piece of text the window shows goes through tr("English text"), which gives it back in the language picked
-in Settings → Appearance → Language, or as written when that language has no translation for it yet. Text with
+in Settings → Look → Language, or as written when that language has no translation for it yet. Text with
 something filled in names it: tr("Freeze for {seconds} s", seconds="5"). A person's own names (blooms, leaves,
 places) never go through tr(), so a bloom called "Main" stays "Main".
 

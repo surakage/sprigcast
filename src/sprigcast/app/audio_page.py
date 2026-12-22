@@ -1,4 +1,4 @@
-"""Settings → Audio, in tabs: Devices, Sounds (which go on each track) and Tracks.
+"""Settings → Sound, in tabs: Devices, Sounds (which go on each track) and Tracks.
 
 - Global devices: the Desktop audio and Mic every setup starts with. Switched off, they are not opened
   at all and leave the Sound list, so only the mics and desktop sounds you add yourself play.

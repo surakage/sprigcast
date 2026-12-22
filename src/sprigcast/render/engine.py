@@ -302,7 +302,7 @@ class Engine:
         # so a 1080p canvas shown at 600x340 copies 0.8 MB per frame instead of 8 MB.
         self.preview_sizes: dict[str, tuple[int, int]] = {}
         self._preview_at: dict[str, float] = {}
-        self.preview_fps = PREVIEW_FPS  # 15 with Preview while live: Light (Settings → General → This PC)
+        self.preview_fps = PREVIEW_FPS  # 15 with Preview while live: Light (Settings → Video → This PC)
         self.readbacks = 0  # canvases copied from the GPU, for Stats
         self.late_ticks = 0  # frames not drawn in time so far (as in Stats.dropped_ticks)
         self.wait_free = True  # copy outputs and small previews back a tick late instead of waiting on the GPU

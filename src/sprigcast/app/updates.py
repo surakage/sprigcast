@@ -1,6 +1,6 @@
 """Check for updates: the window side of sprigcast/update.py.
 
-- Two checks only (user 2026-12-02): one when SprigCast opens (after a short wait, if Settings → General → Updates
+- Two checks only (user 2026-12-02): one when SprigCast opens (after a short wait, if Settings → Updates
   allows it), and one whenever you ask. Nothing is looked for on a timer while SprigCast stays open: an update
   that comes out meanwhile is found when you ask, or the next time SprigCast opens.
 - A test build also hears about newer test builds ("Beta 0.5 test build 3 is ready"), so testers update in place.

@@ -78,21 +78,21 @@ def test_tabs_and_apply_writes_everything(app):
     assert not apply_pending_video(col)  # applied once
 
 
-def test_bad_hotkey_blocks_save_in_the_hotkeys_window(app, monkeypatch):
+def test_bad_hotkey_blocks_save_and_shows_the_hotkeys_page(app, monkeypatch):
     from PySide6.QtGui import QKeySequence
     from sprigcast.app import message as msgbox
 
-    from sprigcast.app.hotkeys_dialog import HotkeysWindow
-
     col = _collection()
-    w = HotkeysWindow(col)
-    edits = list(w.page.edits.values())
+    w = _window(col, tab="Hotkeys")
+    w.hotkeys_page.finish()
+    edits = list(w.hotkeys_page.edits.values())
     edits[0].setKeySequence(QKeySequence("Ctrl+Alt+1"))
     edits[1].setKeySequence(QKeySequence("Ctrl+Alt+1"))
     shown = []
     monkeypatch.setattr(msgbox, "warning", staticmethod(lambda *a, **k: shown.append(a[2])))
     w.save_button.click()
     assert "used twice" in shown[0] and col.hotkeys == {} and not w.result()
+    assert w.current_tab() == "Hotkeys"
     edits[1].setKeySequence(QKeySequence("Ctrl+C"))  # every app copies with it
     w.save_button.click()
     assert "copy" in shown[1] and col.hotkeys == {}
@@ -108,7 +108,7 @@ def test_bad_hotkey_blocks_save_in_the_hotkeys_window(app, monkeypatch):
 
 
 def edits_action(w, edit):
-    return next(a for a, e in w.page.edits.items() if e is edit)
+    return next(a for a, e in w.hotkeys_page.edits.items() if e is edit)
 
 
 def test_live_locks_the_places_sending_and_video(app):
@@ -165,7 +165,7 @@ def test_stream_quality_and_recording_encoders(app):
     assert (enc.rate_control, enc.preset, enc.multipass, enc.b_frames, enc.lookahead) == ("cqp", "p7", "qres", 0, True)
     assert col.recording.encoder.keyint_sec == 4 and col.recording.encoder.rate_control == "vbr"
     assert col.recording.encoder.audio_kbps == 320
-    from sprigcast.app.settings_window import stream_delay
+    from sprigcast.app.output_page import stream_delay
 
     assert stream_delay() == 10
 
@@ -184,7 +184,7 @@ def test_one_quality_choice_hides_the_expert_rows(app):
     w.show()
     app.processEvents()
     f = w.stream_quality.stream_form
-    assert not w.expert.isChecked() and f.quick.isVisible() and not f.quality.isVisible()
+    assert not w.expert.isChecked() and not f.quick.isVisible() and not f.quality.isVisible()  # the tiles say it
     assert not f.rate_control.isVisible()
     assert not f.preset.isVisible() and not f.audio.isVisible() and f.quality.currentData() == "balanced"
     assert f.quick.value() == "balanced" and f.chip.text().startswith(("GPU", "CPU"))
@@ -215,6 +215,60 @@ def test_quality_steps_match_make_it_lighter():
     assert quality_of(EncoderSettings(preset="p2"), "h264_nvenc") == "custom"
 
 
+def test_my_setup_is_green_only_for_what_is_really_ready(app, tmp_path):
+    """(0.7) A leaf is read from what's set up now; one that isn't says Set Up and opens the page that does it."""
+    import time
+
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    w = _window(col, tab="My Setup", default_recordings_folder=str(tmp_path / "Rec"))
+    w.show()
+    end = time.monotonic() + 3
+    while time.monotonic() < end and not any(p.key == "recording" and p.ready for p in w.setup_page.parts):
+        app.processEvents()
+        time.sleep(0.01)
+    ready = {p.key: p.ready for p in w.setup_page.parts}
+    assert ready["recording"] and ready["sound"] and ready["picture"] and ready["look"]
+    assert not ready["stream"] and not ready["connections"]
+    col.outputs.append(Output(id="tw", type="stream", service="twitch", canvas="horizontal", key_ref="k/tw", enabled=True))
+    w.setup_page.refresh()
+    assert not next(p.ready for p in w.setup_page.parts if p.key == "stream")  # on, but no key yet
+    w.setup_page.opened.emit("Stream/Destinations")
+    assert w.current_tab() == "Stream"
+    w.close()
+
+
+def test_every_page_fits_its_rail_on_a_short_window(app):
+    """(user) small screens shrink parts, never hide them: all ten pages show in the rail at 1000 x 560."""
+    w = _window(_collection(), tab="My Setup")
+    w.resize(1000, 560)
+    w.show()
+    app.processEvents()
+    app.processEvents()
+    view = w.tabs.viewport().rect()
+    for row in range(w.tabs.count()):
+        assert view.contains(w.tabs.visualItemRect(w.tabs.item(row))), TABS[row]
+    w.close()
+
+
+def test_stream_quality_tiles_set_every_place_the_same(app):
+    """(0.7) Light, Balanced and Sharp set the picture of the places that share it; one of its own stays."""
+    from sprigcast.core.scene import Output
+
+    col = _collection()
+    col.outputs = [Output(id="y", type="stream", service="youtube", canvas="horizontal", enabled=True, bitrate_kbps=6000),
+                   Output(id="k", type="stream", service="kick", canvas="horizontal", enabled=True, bitrate_kbps=6000)]
+    w = _window(col, tab="Stream/Quality")
+    w.show()
+    app.processEvents()
+    w.stream_quality.looks["light"].click()
+    assert w.apply()
+    for out in col.outputs:
+        assert tuple(out.size) == (1280, 720) and out.fps == 30 and out.bitrate_kbps == 3000
+    w.close()
+
+
 def test_startup_options_are_saved(app):
     from sprigcast.app import autostart
 
@@ -231,7 +285,7 @@ def test_clip_length_shapes_and_ready_on_open(app):
     col.recording.replay_seconds = 40  # a length of your own shows as Custom, with its seconds
     w = _window(col, tab="Clips")
     page = w.recording_tabs
-    assert w.current_tab() == "Recording" and page.tabs.currentIndex() == 1
+    assert w.current_tab() == "Recording" and page.tabs.currentIndex() == 2
     assert page.clip_length.checkedId() == 0 and page.clip_seconds.value() == 40
     assert col.recording.clip_shapes == "both"
     page.clip_length.button(15).click()
@@ -246,7 +300,8 @@ def test_clip_length_shapes_and_ready_on_open(app):
 def test_settings_look_titles_pills_and_pages(app):
     from sprigcast.app.settings_window import ABOUT, TABS
 
-    assert TABS == ["General", "Appearance", "Stream", "Audio", "Video", "Recording", "Connections"]
+    assert TABS == ["My Setup", "General", "Look", "Stream", "Sound", "Video", "Recording", "Hotkeys", "Connections",
+                    "Updates"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
     assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Close", "Apply", "Save"]
@@ -265,8 +320,10 @@ def test_settings_look_titles_pills_and_pages(app):
     assert form.quality.currentData() == "better"
     tabs = lambda t: [t.tabText(i) for i in range(t.count())]  # noqa: E731
     assert tabs(w.stream_tabs) == ["Destinations", "Quality"]
-    assert tabs(w.recording_tabs.tabs) == ["Recording", "Clips"]
-    assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera"]
+    assert tabs(w.recording_tabs.tabs) == ["Where", "Quality", "Clips"]
+    from sprigcast.core.lang import tt
+
+    assert tabs(w.video_tabs) == ["Canvases", "Virtual Camera", tt("This PC")]
     assert tabs(w.audio_page.tabs) == ["Devices", "Sounds", "Tracks"]
     assert not w.findChildren(type(w.tabs), "settingsColour")
     w.close()
@@ -274,11 +331,13 @@ def test_settings_look_titles_pills_and_pages(app):
 
 def test_search_jumps_to_the_page_and_turns_expert_on(app):
     w = _window(_collection())
-    w.find("stream delay")
-    assert w.current_tab() == "Stream" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Quality"
     w.find("virtual cam")
     assert w.current_tab() == "Video" and w.video_tabs.currentIndex() == 1
     assert not w.expert.isChecked()
+    w.find("stream delay")
+    assert w.expert.isChecked()  # an expert row: the switch goes on so it's there to find
+    w.expert.setChecked(False)
+    assert w.current_tab() == "Stream" and w.stream_tabs.tabText(w.stream_tabs.currentIndex()) == "Quality"
     w.find("Downscale filter")  # an expert row: the tick goes on so it's there to find
     assert w.current_tab() == "Video" and w.expert.isChecked() and w.video_tabs.currentIndex() == 0
     w.find("zzqx")  # nothing: stays put
@@ -467,10 +526,9 @@ def test_hotkeys_page_cards_search_and_sound_keys(app):
     col = _collection()
     titles = [t for t, _ in sections(col)]
     assert titles[:2] == ["Going live", "Clips and screenshots"] and "Sound" in titles and "SprigCast" in titles
-    from sprigcast.app.hotkeys_dialog import HotkeysWindow
-
-    w = HotkeysWindow(col)
-    page = w.page
+    w = _window(col, tab="Hotkeys")
+    page = w.hotkeys_page
+    page.finish()
     for action in (TOGGLE_CLIPS, TOGGLE_MODE, MUTE_ALL, f"{SOUND_PREFIX}mic-1:toggle"):
         assert action in page.edits
     page.search.setText("mic mute")
@@ -507,9 +565,9 @@ def test_only_the_shown_page_is_made_before_the_window_opens(app, monkeypatch):
     real = settings_window.SettingsWindow.ensure
     monkeypatch.setattr(settings_window.SettingsWindow, "ensure",
                         lambda self, name: (name not in self._built and made.append((self, name)), real(self, name))[1])
-    w = _window(_collection(), tab="Audio/Sounds")
+    w = _window(_collection(), tab="Audio/Sounds")  # (the page's name before 0.7)
     made[:] = [name for who, name in made if who is w]
-    assert made == ["Audio"] and w.current_tab() == "Audio"
+    assert made == ["Sound"] and w.current_tab() == "Sound"
     ducked = []
     w.on_ducking = ducked.append  # set after the page was made: still reaches it
     w.audio_page._more_ducking()
@@ -518,9 +576,10 @@ def test_only_the_shown_page_is_made_before_the_window_opens(app, monkeypatch):
         app.processEvents()
     made[:] = [entry if isinstance(entry, str) else entry[1] for entry in made
                if isinstance(entry, str) or entry[0] is w]
-    assert made == ["Audio"] and w._built == {"Audio"}
+    assert made == ["Sound"] and w._built == {"Sound"}
     w.tabs.setCurrentRow(TABS.index("Connections"))
     assert w.stack.currentIndex() == TABS.index("Connections")
+    w.open_tab("Connections/Remote Control")
     from sprigcast.app.connections_page import ConnectionsPage
 
     assert w.stack.currentWidget().findChild(ConnectionsPage) is not None
@@ -548,8 +607,8 @@ def test_the_audio_page_waits_for_its_device_scan_on_a_worker(app):
         app.processEvents()
     assert w._built == {"General"}  # nothing else is made meanwhile
     threading.Timer(0.05, lambda: scan.set_result({"audio_input": ["USB Mic"], "audio_output": []})).start()
-    w.tabs.setCurrentRow(TABS.index("Audio"))  # clicked before the scan is done: waits, the window drawing
-    assert "Audio" in w._built and w.current_tab() == "Audio"
+    w.tabs.setCurrentRow(TABS.index("Sound"))  # clicked before the scan is done: waits, the window drawing
+    assert "Sound" in w._built and w.current_tab() == "Sound"
 
 
 def test_general_ends_with_clear_all_my_data(app):
@@ -666,7 +725,7 @@ def test_hotkey_cards_are_made_a_tick_apart_and_saving_early_keeps_them_all(app)
     from PySide6.QtGui import QKeySequence
 
     from sprigcast.app.hotkeys import sections
-    from sprigcast.app.hotkeys_dialog import HotkeysPage, HotkeysWindow
+    from sprigcast.app.hotkeys_dialog import HotkeysPage
 
     col = _collection()
     total = len(sections(col))
@@ -680,13 +739,15 @@ def test_hotkey_cards_are_made_a_tick_apart_and_saving_early_keeps_them_all(app)
         app.processEvents()
     assert done == [total]
 
-    w = HotkeysWindow(col, fill_after_show=True)
+    w = _window(col, tab="Hotkeys", fill_after_show=True)
+    w.show()
     w._fill()
-    assert len(w.page.cards) == 1
-    first = next(iter(w.page.edits))
-    w.page.edits[first].setKeySequence(QKeySequence("Ctrl+Alt+9"))
+    page = w.hotkeys_page
+    assert len(page.cards) < total
+    first = next(iter(page.edits))
+    page.edits[first].setKeySequence(QKeySequence("Ctrl+Alt+9"))
     w.save_button.click()  # before the other cards are made: they're made then, and nothing is lost
-    assert len(w.page.cards) == total and w.result() and col.hotkeys == {first: "Ctrl+Alt+9"}
+    assert len(page.cards) == total and w.result() and col.hotkeys == {first: "Ctrl+Alt+9"}
 
 
 def test_plugin_store_window_shows_first_and_fills_after(app):
@@ -743,9 +804,9 @@ def test_the_recording_page_shows_its_boxes(app):
     w.show()
     w._flush_slices()
     app.processEvents()
-    page = w.recording_tabs.tabs.widget(0).widget()  # the scroll area's holder
-    inner = page.layout().itemAt(0).widget()
-    assert not inner.isHidden() and inner.isVisible() and inner.height() > 100
+    assert w.recording_page.container.isVisible() and w.recording_page.container.height() > 20
+    w.open_tab("Recording/Quality")
+    app.processEvents()
     assert w.recording_tabs.same_as_stream.isVisible()
     w.close()
 
@@ -761,7 +822,7 @@ def test_sections_are_titled_cards_with_bold_titles_and_fields_with_an_edge(app)
 
 
 def test_form_labels_sit_level_with_their_boxes(app):
-    from PySide6.QtWidgets import QFormLayout, QPlainTextEdit
+    from sprigcast.app.settings_parts import SetRow
 
     w = _window(_collection(), tab="General")
     w.resize(1000, 760)
@@ -769,17 +830,14 @@ def test_form_labels_sit_level_with_their_boxes(app):
     w.ensure_all()
     app.processEvents()
     checked = 0
-    for form in w.findChildren(QFormLayout):
-        for row in range(form.rowCount()):
-            label = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
-            field = form.itemAt(row, QFormLayout.ItemRole.FieldRole)
-            if label is None or field is None or not label.widget() or not label.widget().isVisible():
+    for page in ("General/Startup", "General/Going Live", "Recording/Where", "Recording/Quality", "Video/This PC"):
+        w.open_tab(page)
+        app.processEvents()
+        for row in w.stack.currentWidget().findChildren(SetRow):
+            if not row.isVisible() or row.control.height() > 48 or row.label.y() + row.label.height() <= row.control.y():
                 continue
-            box = field.geometry()
-            if box.height() > 48 or isinstance(field.widget(), QPlainTextEdit):
-                continue
-            middle = label.widget().geometry().center().y()
-            assert abs(middle - box.center().y()) <= 2, label.widget().text()
+            middle = row.label.geometry().center().y()
+            assert abs(middle - row.control.geometry().center().y()) <= 2, row.label.text()
             checked += 1
     assert checked >= 5
     w.close()
@@ -841,7 +899,7 @@ def test_quality_tab_quick_picks_places_and_delay(app):
     q.change_places.click()
     assert w.stream_tabs.currentIndex() == 0
     assert w.apply()
-    from sprigcast.app.settings_window import stream_delay
+    from sprigcast.app.output_page import stream_delay
 
     assert col.stream_encoder.audio_kbps == 192 and stream_delay() == 30
     f.set_room(40.0, True, "Encoder 40% busy · room for about 2 more")
@@ -878,7 +936,7 @@ def test_general_going_live_snapping_popouts_and_privacy_are_saved(app):
     from PySide6.QtWidgets import QGroupBox
 
     titles = [b.title() for b in w.findChildren(QGroupBox)]
-    for title in ("Going Live", "Snapping", "Projectors", "Privacy"):
+    for title in ("Ask Me First", "Also Start", "Snapping", "Projectors", "On Screen"):
         assert title in titles
     assert not w.confirm_go_live.isChecked() and w.snap_on.isChecked() and w.projector_hide_pointer.isChecked()
     w.confirm_go_live.setChecked(True)
@@ -920,12 +978,12 @@ def test_appearance_page_saves_text_size_and_colors_and_asks_for_a_restart(app):
     from sprigcast.app import theme
     from sprigcast.app.settings_window import appearance_waiting
 
-    w = _window(_collection(), tab="Appearance")
+    w = _window(_collection(), tab="Look")
     w.show()
     app.processEvents()
-    assert w.current_tab() == "Appearance" and w.text_size.value() == "normal" and w.color_preset.value() == "default"
+    assert w.current_tab() == "Look" and w.text_size.value() == "normal" and w.color_preset.value() == "default"
     assert not appearance_waiting() and not w.restart_note.isVisible()
-    w.color_preset.buttons["colorblind"].click()
+    w.color_preset.set_value("colorblind")
     assert w.color_preview.colors["ACCENT"] == theme.PRESET_COLORS["colorblind"]["ACCENT"]
     w.text_size.buttons["large"].click()
     assert w.apply()
@@ -966,17 +1024,19 @@ def test_canvas_cards_pick_a_size_and_a_frame_rate(app):
     w.show()
     app.processEvents()
     enabled, width, height, fps = w.video_fields["horizontal"]
-    size, (big, small) = w.video_sizes["horizontal"], w.video_heads["horizontal"]
+    size, tiles = w.video_sizes["horizontal"], w.video_tiles["horizontal"]
     assert size.currentText() == "1920×1080 (1080p)" and not width.isVisible()
-    assert big.text() == "1920×1080" and small.text().startswith("Landscape")
+    assert [t.isChecked() for t in tiles.values()] == [True, False]  # 1080p, 720p
     assert [f for f, b in fps.buttons.items() if not b.isHidden()] == sorted({30, 60, fps.value()})
     size.setCurrentIndex(size.findText("1280×720 (720p)"))
-    assert (width.value(), height.value()) == (1280, 720) and big.text() == "1280×720"
+    assert (width.value(), height.value()) == (1280, 720) and [t.isChecked() for t in tiles.values()] == [False, True]
     assert [size.itemText(i) for i in range(size.count())] == [
         "1280×720 (720p)", "1366×768", "1600×900", "1920×1080 (1080p)", "2048×1152",
         "2560×1440 (1440p)"]  # 720p to 1440p, nothing of your own
     fps.buttons[30].click()
-    assert small.text().endswith("30 fps") and fps.currentData() == 30
+    assert fps.currentData() == 30
+    tiles["1920x1080"].click()
+    assert size.currentText() == "1920×1080 (1080p)" and width.value() == 1920
     other = w.video_other_fps["horizontal"]
     assert not other.isVisible()  # the rarer frame rates are for experts
     w.expert.setChecked(True)
@@ -984,9 +1044,7 @@ def test_canvas_cards_pick_a_size_and_a_frame_rate(app):
     assert other.isVisible()
     other.setCurrentIndex(other.findData(50))
     assert fps.currentData() == 50 and not fps.buttons[50].isHidden() and other.currentIndex() == 0
-    assert small.text().endswith("50 fps")
     assert w.video_sizes["vertical"].currentText() == "1080×1920 (1080p)"
-    assert w.video_heads["vertical"][1].text().startswith("Portrait")
     w.close()
 
 
@@ -1085,7 +1143,7 @@ def test_appearance_picks_a_theme_from_its_tile_and_previews_it(app):
     from sprigcast.app import theme
     from sprigcast.app.settings_window import appearance_waiting
 
-    w = _window(_collection(), tab="Appearance")
+    w = _window(_collection(), tab="Look")
     w.show()
     app.processEvents()
     assert set(w.theme_tiles) == set(theme.THEMES) and w.theme_tiles["slothbloom"].isChecked()
@@ -1110,7 +1168,7 @@ def test_appearance_switches_between_the_light_and_the_dark_themes(app):
 
     from sprigcast.app import theme
 
-    w = _window(_collection(), tab="Appearance")
+    w = _window(_collection(), tab="Look")
     w.show()
     app.processEvents()
 
@@ -1133,7 +1191,7 @@ def test_appearance_switches_between_the_light_and_the_dark_themes(app):
     assert w.theme.currentData() == "meadow"
     assert w.apply() and QSettings().value(theme.THEME_KEY) == "meadow"
     w.close()
-    again = _window(_collection(), tab="Appearance")  # opens on the list the saved theme is in
+    again = _window(_collection(), tab="Look")  # opens on the list the saved theme is in
     again.show()
     app.processEvents()
     assert again.theme_mode.value() == "light" and again.theme_tiles["meadow"].isChecked()
@@ -1200,9 +1258,9 @@ def test_appearance_choices_are_told_apart_by_screen_readers(app):
     from PySide6.QtGui import QAccessible
 
     from sprigcast.app.segmented import Segmented
-    from sprigcast.app.settings_window import THEMES
+    from sprigcast.app.theme import THEMES
 
-    w = _window(_collection(), tab="Appearance")
+    w = _window(_collection(), tab="Look")
     w.show()
     app.processEvents()
     try:
@@ -1210,9 +1268,8 @@ def test_appearance_choices_are_told_apart_by_screen_readers(app):
         assert names == [f"{label} theme" for label in THEMES.values()] and len(set(names)) == len(names)
         for tile in w.theme_tiles.values():
             assert QAccessible.queryAccessibleInterface(tile).role() == QAccessible.Role.RadioButton
-        for button in w.color_preset.buttons.values():
-            face = QAccessible.queryAccessibleInterface(button)
-            assert face.role() == QAccessible.Role.RadioButton and face.text(QAccessible.Text.Name) == button.text()
+        colors = QAccessible.queryAccessibleInterface(w.color_preset)
+        assert colors.role() == QAccessible.Role.ComboBox and w.color_preset.accessibleName() == "Colors"
     finally:
         w.close()
     pick = Segmented([(1, "One"), (2, "Two")], None)  # still: none lit for a value no button stands for
@@ -1272,10 +1329,10 @@ def test_search_finds_a_setting_in_the_language_picked_and_in_english(app):
     try:
         w = _window(_collection())
         w.find("langue")
-        assert w.current_tab() == "Appearance"
+        assert w.current_tab() == "General"
         w.find("stream delay")
         w.find("language")
-        assert w.current_tab() == "Appearance"
+        assert w.current_tab() == "General"
         w.close()
     finally:
         lang.use("en")
@@ -1288,7 +1345,7 @@ def test_search_scrolls_to_the_row_it_found(app):
     try:
         w.find("stream delay")
         w.find("language")
-        assert w.current_tab() == "Appearance"
+        assert w.current_tab() == "General"
         assert w._reveal("Language") is w.language
     finally:
         w.close()
@@ -1317,7 +1374,7 @@ def test_apply_with_a_new_theme_paints_it_in_place(app):
 
     QSettings().setValue(theme.THEME_KEY, "slothbloom")
     w = _window(_collection())
-    w.open_tab("Appearance")
+    w.open_tab("Look")
     asked, painted = [], []
     w.restart_requested.connect(lambda: asked.append(True))
     real = restyle.apply_new_look
@@ -1343,7 +1400,7 @@ def test_apply_with_a_new_text_size_reopens_sprigcast_on_that_page(app):
 
     QSettings().setValue(theme.TEXT_SIZE_KEY, "normal")
     w = _window(_collection())
-    w.open_tab("Appearance")
+    w.open_tab("Look")
     asked = []
     w.restart_requested.connect(lambda: asked.append(True))
     w.text_size.buttons["large"].click()
@@ -1351,7 +1408,7 @@ def test_apply_with_a_new_text_size_reopens_sprigcast_on_that_page(app):
     for _ in range(5):
         app.processEvents()
     QSettings().setValue(theme.TEXT_SIZE_KEY, "normal")
-    assert asked == [True] and QSettings().value(sw.REOPEN_AT) == "Appearance"
+    assert asked == [True] and QSettings().value(sw.REOPEN_AT) == "Look"
     QSettings().remove(sw.REOPEN_AT)
 
 
@@ -1379,17 +1436,20 @@ def test_stream_place_cards_fit_their_words_and_fields_are_snug(app):
     w = _window(col)
     w.resize(1280, 800)
     w.show()
+    w.open_tab("Stream/Destinations")
     page = w.stream_page
-    page.select_output("tw")
-    page.finish()
-    places = page.list
-    places.item(0).setText(places.item(0).text() + "\nHorizontal · Enhanced · Test · Vertical")
-    end = time.monotonic() + 0.5
-    while time.monotonic() < end:
-        app.processEvents()
-    need = places.sizeHintForIndex(places.model().index(0, 0)).width()
-    assert places.width() >= need  # the row grew with the card's words
-    assert page.add_button.text() and "streamAdd" == page.add_button.objectName()
+
+    def settle(seconds: float = 0.3) -> None:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            app.processEvents()
+
+    settle()
+    card = w.place_grid.cards[0]
+    assert card.isVisible() and card.sizeHint().width() <= card.width()  # its name and state whole
+    card.opened.emit("tw")
+    settle()
+    assert w.places_stack.currentIndex() == 1 and not page.list.isVisible()  # the cards do the picking
     for box in (page.size_box, page.fps, page.bitrate, page.extra_canvas, page.server):
         assert box.minimumWidth() == box.maximumWidth() < 440, box  # snug, not stretched
     assert page.key.width() == page.server.width()

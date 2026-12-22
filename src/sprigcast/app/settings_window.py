@@ -984,10 +984,12 @@ class SettingsWindow(SimplePages, QDialog):
             text = w.title() if isinstance(w, QGroupBox) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
             return text.replace("&", "").rstrip(":").strip().lower()
 
-        found = next((w for w in page.findChildren(QWidget) if w.isVisibleTo(page) and text_of(w) in wanted), None)
+        # (a setting's own row before a card's title: "Language" is both)
+        names = [w for w in page.findChildren(QWidget) if w.isVisibleTo(page) and text_of(w) in wanted]
+        found = next((w for w in names if isinstance(w.parentWidget(), SetRow)), names[0] if names else None)
         if found is None:
             return None
-        target = found
+        target = found.parentWidget().control if isinstance(found.parentWidget(), SetRow) else found
         form = found.parentWidget().layout() if found.parentWidget() is not None else None
         if isinstance(form, QFormLayout) and isinstance(found, QLabel):  # a form's label: its field takes the keys
             for row in range(form.rowCount()):
@@ -1785,7 +1787,7 @@ class SettingsWindow(SimplePages, QDialog):
             enabled.toggled.connect(fade)
             fade(canvas.enabled)
             if locked:
-                for widget in (enabled, size, fps, other, out, *tiles.values()):
+                for widget in (enabled, size, width, height, fps, other, out, *tiles.values()):
                     widget.setEnabled(False)
             page.add(card)
         sent_form.addRow(tt("Scaling"), scaling)

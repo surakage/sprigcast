@@ -1018,7 +1018,8 @@ class MainWindow(QMainWindow):
         if self.browser_host is not None:
             self.browser_host.state_of = self._page_state
         self.engine = Engine(collection.snapshot().with_overlay())  # (as every later send: _with_draft)
-        from sprigcast.app.settings_window import apply_naming, sleep_policy
+        from sprigcast.app.output_page import apply_naming
+        from sprigcast.app.settings_window import sleep_policy
 
         self.engine.sleep_policy = sleep_policy()
         from sprigcast.core import motion
@@ -1044,7 +1045,7 @@ class MainWindow(QMainWindow):
         self._sync_push_key()
         from sprigcast.app.tray import Tray
 
-        self.tray = Tray(self)  # Settings → General → System tray; the icon only while that is on
+        self.tray = Tray(self)  # Settings → General → Startup; the icon only while that is on
         self.tray.sync()
         self.camera = None  # SprigCast Camera (Settings → Video → Virtual camera), see _sync_camera
         self._camera_timer = QTimer(self, interval=1000)
@@ -1992,7 +1993,7 @@ class MainWindow(QMainWindow):
                           zones, fit, self)
 
     def _preview_live_menu(self, menu: QMenu):
-        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings → General → This
+        """Right-click a canvas on Live → Preview, on or off any time: the same switch as Settings → Video → This
         PC → Preview (a tester on a slow PC asked to turn the preview off, 2026-11-27). Both canvases; Preview while
         live (Smooth, Light, Off) is its own setting."""
         from sprigcast.app.settings_window import preview_on
@@ -3480,7 +3481,7 @@ class MainWindow(QMainWindow):
         self._reach_poll = QTimer(self)
         self._reach_poll.setInterval(100)
         self._reach_poll.timeout.connect(self._reach_done)
-        self._apply_features()  # Settings → General → Features: hide what's switched off
+        self._apply_features()  # Settings → General → Startup: hide what's switched off
         QTimer.singleShot(4000, self, self._sync_phones)  # a garden with a Phone Camera: its page server starts
         self.live_side.garden.clicked.connect(lambda: self._open_garden_check())
         self.live_stage = LiveStage(self.live_side)
@@ -5199,7 +5200,7 @@ class MainWindow(QMainWindow):
             elif isinstance(event, AudioLevels):
                 heard = self.__dict__.setdefault("_heard_at", {})
                 now = time.monotonic()
-                self._last_levels = (now, event.levels)  # Settings → Audio → Devices shows them
+                self._last_levels = (now, event.levels)  # Settings → Sound → Devices shows them
                 from sprigcast.app import ready
 
                 ready.note_levels(heard, event.levels, now)  # above the hiss: something was heard
@@ -7290,7 +7291,7 @@ class MainWindow(QMainWindow):
         self._refresh_audio_soon()
 
     def _open_ducking(self, parent: QWidget | None = None) -> None:
-        # Owned by a window, never a widget inside one (Settings → Audio's page): owned by the page it was missing
+        # Owned by a window, never a widget inside one (Settings → Sound's page): owned by the page it was missing
         # for Windows' UI Automation (PC 2026-11-20).
         dialog = DuckingDialog(self.collection, parent.window() if parent is not None else self)
         if modal(dialog):
@@ -11340,7 +11341,7 @@ class MainWindow(QMainWindow):
                 rec.clips_folder)
 
     def _set_encoder_tracks(self) -> None:
-        """New encoders carry the sound tracks recordings keep (Settings → Audio), named as set there."""
+        """New encoders carry the sound tracks recordings keep (Settings → Sound), named as set there."""
         from sprigcast.core.scene import AUDIO_TRACKS
 
         self.encoders.recording_tracks = self.collection.recording.track_ids()
@@ -12190,7 +12191,7 @@ class MainWindow(QMainWindow):
         self._say(tr("Connecting…"))
         self._wake_up()
         try:
-            from sprigcast.app.settings_window import stream_delay
+            from sprigcast.app.output_page import stream_delay
 
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
@@ -12291,7 +12292,7 @@ class MainWindow(QMainWindow):
         target, problem = self._stream_target(output, ask=False)
         if target is None:
             return problem or "Couldn't start it."
-        from sprigcast.app.settings_window import stream_delay
+        from sprigcast.app.output_page import stream_delay
 
         try:
             self.streaming.add(target, resolve_codec(self.collection.stream_encoder, streaming=True),
@@ -12684,7 +12685,7 @@ class MainWindow(QMainWindow):
     # Hotkeys -----------------------------------------------------------------
 
     def _sync_push_key(self) -> None:
-        """Push to talk listens for its key only while it's on (Settings → Audio → Devices)."""
+        """Push to talk listens for its key only while it's on (Settings → Sound → Devices)."""
         push = getattr(self, "push_key", None)
         if push is not None:
             audio = self.collection.audio
@@ -13251,7 +13252,7 @@ class MainWindow(QMainWindow):
         settings_keeper.keep_aside_soon(config_dir())  # the copy that brings settings back if they go missing
 
     def _apply_features(self) -> None:
-        """Settings → General → Features: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
+        """Settings → General → Startup: a feature that's off leaves Live's bar and stops (nothing kept loaded)."""
         from sprigcast.app import features
 
         clips, camera = features.on("clips"), features.on("camera")
@@ -13454,7 +13455,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(750, self, lambda: wayland_screen.set_parent(handle))
 
     def reopen_projectors(self) -> list:
-        """Open the pop-outs that were open last time (Settings → General → Projectors → Reopen them next
+        """Open the pop-outs that were open last time (Settings → General → Editing → Reopen them next
         time). One whose bloom, source, canvas or screen is gone is left out: nothing opens somewhere else."""
         from sprigcast.app import projector as pop_outs
 

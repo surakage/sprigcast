@@ -613,7 +613,7 @@ class AudioSettings(BaseModel):
     # it"): off, its apps go back into desktop sound and their own sounds are silent (audio/split.py set_split_on)
     split_on: bool = True
     web_pages_named: bool = False  # the Browser type was renamed Web Pages once (user 2026-12-15)
-    # Global devices: the Desktop audio and Mic set in Settings → Audio. Off: they are not opened at all
+    # Global devices: the Desktop audio and Mic set in Settings → Sound. Off: they are not opened at all
     # and leave the Sound list, so only the mics and desktop sounds you add yourself play.
     global_devices: bool = True
     global_sources: list[str] | None = None  # their source ids; None (older files): the first desktop and mic
