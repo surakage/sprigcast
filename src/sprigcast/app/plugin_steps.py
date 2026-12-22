@@ -30,6 +30,7 @@ COLOR_LOOK = ("text_color", "card_color", "accent_color")
 MORE_ALWAYS = ("custom_look",)  # Style Rules: for those who want them, folded away
 LOOK_TITLE = "Pick A Look"
 MORE_TITLE = "More"
+NARROW_LEFT = 270  # the Preview's column on a screen under 1600 wide (TAB_LEFT, 340, on bigger ones)
 
 
 def wanted(cls: type) -> bool:
@@ -89,6 +90,13 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     """Lay out the pop-up as steps. made: key -> the field's widget as _field gave it (in the pop-up's own order)."""
     from sprigcast.app.settings_dialog import TAB_LEFT, TAB_RIGHT, _label
 
+    # (Bramble) on a smaller screen the Preview's column is narrower and the steps get the width; the pop-up keeps
+    # its size
+    from sprigcast.app.card import screen_room
+
+    room = screen_room(dialog.parentWidget() or dialog)
+    side = NARROW_LEFT if room is not None and room.width() < 1600 else TAB_LEFT
+    _Wide.WIDTH = TAB_RIGHT + TAB_LEFT - side - 70  # a row's inside: the page less the cards' and rows' padding
     keys = [k for k in made if k not in off_form]
     steps = plan(cls, keys)
     page = QWidget()
@@ -141,14 +149,14 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         column.addWidget(frame)
     column.addStretch(1)
 
-    page.setFixedWidth(TAB_RIGHT)  # the pop-up's own scroll takes a tall page (small screens)
+    page.setFixedWidth(TAB_RIGHT + TAB_LEFT - side)  # the pop-up's own scroll takes a page taller than the screen
 
     left = QVBoxLayout()
     left.setSpacing(14)
     left.addStretch(1)
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
-    holder.setFixedWidth(TAB_LEFT)
+    holder.setFixedWidth(side)
     holder.setLayout(left)
     row = QHBoxLayout()
     row.setSpacing(16)
@@ -212,6 +220,8 @@ def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWi
     grid.setContentsMargins(0, 0, 0, 0)
     grid.setHorizontalSpacing(10)
     grid.setVerticalSpacing(6)
+    grid.setColumnStretch(0, 1)
+    grid.setColumnStretch(1, 1)
     for i, key in enumerate(keys):
         name = QLabel(tt(label(key)))
         name.setObjectName("setRowName")
@@ -221,8 +231,7 @@ def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWi
         cell.addWidget(made[key])
         grid.addLayout(cell, i // 2, i % 2)
         dialog.rows[key] = made[key]
-    row = settings_parts.SetRow(QLabel(tt("Colors")), holder)
-    return row
+    return settings_parts.SetRow(QLabel(tt("Colors")), _Wide(holder))  # (Bramble) two across, the row's full width
 
 
 def _look_extras(dialog, box: QVBoxLayout) -> None:
@@ -233,8 +242,18 @@ def _look_extras(dialog, box: QVBoxLayout) -> None:
         frame, dialog.look_tiles = look_tiles.tiles_card(
             dialog, dialog._cls, dialog.tile_key, dialog._opened_with.get(dialog.tile_key), dialog._use_look)
         box.addWidget(frame)
-    elif dialog.extras is not None:
-        box.addWidget(dialog.extras.looks_card())
+    elif dialog.extras is not None:  # (Bramble) on one row like Font: the name, then the list and its ⋯
+        extras = dialog.extras
+        card = extras.looks_card()  # makes the list, its ⋯ and its note; only they are kept
+        holder = QWidget()
+        line = QHBoxLayout(holder)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        line.addWidget(extras.picker)
+        line.addWidget(extras.more)
+        box.addWidget(settings_parts.SetRow("Looks", holder))
+        box.addWidget(extras.note)
+        card.deleteLater()
 
 
 def label_of(key: str) -> str:
