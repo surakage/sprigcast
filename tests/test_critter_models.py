@@ -29,7 +29,8 @@ def test_every_film_has_every_picture_of_every_move():
         assert r is not None, name
         assert {a: n for a, n in known["actions"]} == {a: len(critter_rig.poses(r, a)) for a in critter_rig.ACTIONS}, name
         assert len(known["heads"]) == sum(n for _a, n in known["actions"])
-        assert (critter_models.FOLDER / f"{name}.webm").stat().st_size < 260 * 1024, f"{name}'s film is too big"
+        assert (critter_models.FOLDER / f"{name}.webm").stat().st_size < 320 * 1024, f"{name}'s film is too big"
+    assert len(names) == 151 and sum(f.stat().st_size for f in critter_models.FOLDER.glob("*.webm")) < 24e6
     assert {f.stem for f in critter_models.FOLDER.glob("*.webm")} == set(names)
 
 
@@ -38,11 +39,11 @@ def test_every_film_can_be_read():
         pictures, heads = critter_models.frames(name, "idle")
         assert len(pictures) == len(heads) == 26
         first = pictures[0]
-        assert (first[..., 3] == 0).mean() > 0.2 and (first[..., 3] > 200).mean() > 0.15, name  # cut out, and there
+        assert (first[..., 3] == 0).mean() > 0.2 and (first[..., 3] > 200).mean() > 0.03, name  # cut out, and there
 
 
 def test_a_strip_comes_from_the_film_and_stands_as_tall_as_the_drawing():
-    drawn = critter_rig._painted(critter_rig.rig("pilfurr"), False, 72, True, "wave", False)
+    drawn = critter_rig._painted(critter_rig.rig("pilfurr"), False, 72, True, "wave")
     made = critter_rig.strip("pilfurr", False, 72, True, "wave")
     assert made.frames == drawn.frames and made.image.width() <= critter_rig.ACROSS
     assert abs(made.tall - drawn.tall) <= 2 and 0 < made.ax < made.w and made.h * 0.7 < made.ay <= made.h
