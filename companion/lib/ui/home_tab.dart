@@ -297,13 +297,15 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     final n = m.live ? states.length : pcPlaces.list.where((p) => p.on).length;
     if (n == 0 && !m.live && !pcPlaces.loaded) return const SizedBox.shrink();
     final bad = m.live && states.any((p) => p['state'] != 'live');
+    final words = n == 1 ? t('1 Place') : t('{0} Places', [n]);
     return Semantics(
       button: true,
+      label: words,
       child: SmallButton(
         key: const Key('homePlaces'),
         icon: Icons.circle,
         iconColor: bad ? Canopy.warn : (n == 0 ? Canopy.muted : const Color(0xFF1FC469)),
-        label: n == 1 ? t('1 Place') : t('{0} Places', [n]),
+        label: m.live && _tight(context) ? '$n' : words, // small and live: the room goes to the bloom's name
         onTap: () => m.live ? showOnAir(context, m) : openPage(context, PlacesPage(model: m)),
       ),
     );
@@ -1467,39 +1469,41 @@ class _PhoneHomeState extends State<PhoneHome> {
               ),
             ],
           ),
-          Container(
-            key: widget.guided ? tourKeys['preview'] : null,
-            height: tight ? 84 : 150,
-            decoration: BoxDecoration(
-              color: Canopy.section,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Image.asset('assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png', height: tight ? 70 : 124),
-                const SizedBox(width: 16),
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(icon, color: Canopy.camera, size: tight ? 24 : 32),
-                      Text(
-                        name,
-                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
-                      ),
-                      Text(
-                        '${q.label} · ${q.fps} fps',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
-                      ),
-                    ],
+          // (a small phone goes straight to the pick, which says the same)
+          if (!tight)
+            Container(
+              key: widget.guided ? tourKeys['preview'] : null,
+              height: 116,
+              decoration: BoxDecoration(
+                color: Canopy.section,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Canopy.sectionEdge, width: 1.5),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Image.asset('assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png', height: 98),
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(icon, color: Canopy.camera, size: 32),
+                        Text(
+                          name,
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
+                        ),
+                        Text(
+                          '${q.label} · ${q.fps} fps',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           Group(
             label: t('Show Viewers'),
             child: Picks<String>(

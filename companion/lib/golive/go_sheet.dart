@@ -365,6 +365,11 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
     );
   }
 
+  /// Up to four places share one row; more wrap.
+  Widget _row(List<Widget> tiles) => tiles.length <= 4
+      ? Row(children: [for (final tile in tiles) Expanded(child: tile)])
+      : Wrap(spacing: 8, runSpacing: 8, children: tiles);
+
   List<Widget> _tiles() => pc
       ? [
           for (final p in pcPlaces.list)
@@ -462,7 +467,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
               style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 15),
             )
           else
-            Wrap(alignment: WrapAlignment.spaceBetween, runSpacing: 8, children: _tiles()),
+            _row(_tiles()),
           if (where.isNotEmpty)
             ListCard(
               children: [

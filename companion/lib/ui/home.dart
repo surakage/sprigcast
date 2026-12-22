@@ -302,12 +302,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         children: [
                           Icon(tabs[i].$2, size: big ? 26 : 20, color: i == at ? Canopy.pickText : Canopy.text),
                           if (big) const SizedBox(height: 3),
-                          Text(
-                            tabs[i].$1,
-                            style: TextStyle(
-                              fontSize: big ? 13 : 11,
-                              fontWeight: FontWeight.w800,
-                              color: i == at ? Canopy.pickText : Canopy.text,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              tabs[i].$1,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: big ? 13 : 11,
+                                fontWeight: FontWeight.w800,
+                                color: i == at ? Canopy.pickText : Canopy.text,
+                              ),
                             ),
                           ),
                         ],
@@ -367,12 +371,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               ),
                               if (!short) ...[
                                 SizedBox(height: 2),
-                                Text(
-                                  tabs[i].$1,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: i == at ? Canopy.pickText : Canopy.text,
+                                FittedBox(
+                                  fit: BoxFit.scaleDown, // a long word (Compartir) gets smaller, never two lines
+                                  child: Text(
+                                    tabs[i].$1,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: i == at ? Canopy.pickText : Canopy.text,
+                                    ),
                                   ),
                                 ),
                               ],

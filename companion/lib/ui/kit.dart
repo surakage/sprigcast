@@ -1,5 +1,7 @@
 // The phone's shared pieces (Petal phone v2, user 2026-12-22): one job per screen, evenly spaced, nothing clipped and
 // no empty space. The layouts are Petal's; the colours, card edges and icons stay SprigCast's own.
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
@@ -99,20 +101,40 @@ class EvenPage extends StatelessWidget {
         ),
       ),
     );
-    if (bottom == null) return page;
-    return Column(
-      children: [
-        Expanded(child: page),
-        Padding(
-          padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: bottom),
+    if (bottom == null) return _Grown(child: page);
+    return _Grown(
+      child: Column(
+        children: [
+          Expanded(child: page),
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: bottom),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
+}
+
+/// A tablet gets the phone's page bigger, instead of the same rows with wide gaps around them.
+class _Grown extends StatelessWidget {
+  const _Grown({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      if (!box.hasBoundedHeight || !box.hasBoundedWidth) return child;
+      final by = min(box.maxWidth / 560, box.maxHeight / 860).clamp(1.0, 1.4);
+      if (by < 1.05) return child;
+      return FittedBox(
+        child: SizedBox(width: box.maxWidth / by, height: box.maxHeight / by, child: child),
+      );
+    },
+  );
 }
 
 /// The small words over a group of rows (left out on small phones: the rows say enough).

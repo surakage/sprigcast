@@ -114,7 +114,7 @@ class TourState extends State<Tour> {
     final box = tourKeys[tourStops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return setState(() => _spot = null);
-    final r = box.localToGlobal(Offset.zero, ancestor: mine) & box.size;
+    final r = MatrixUtils.transformRect(box.getTransformTo(mine), Offset.zero & box.size);
     setState(() => _spot = r.inflate(6).intersect(Offset.zero & mine.size));
   }
 
@@ -177,7 +177,10 @@ class TourState extends State<Tour> {
     final box = tourKeys[tourStops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return;
-    final r = (box.localToGlobal(Offset.zero, ancestor: mine) & box.size).inflate(6).intersect(Offset.zero & mine.size);
+    final r = MatrixUtils.transformRect(
+      box.getTransformTo(mine),
+      Offset.zero & box.size,
+    ).inflate(6).intersect(Offset.zero & mine.size);
     if (_spot == null || (r.topLeft - _spot!.topLeft).distance > 1 || (r.size.height - _spot!.height).abs() > 1) {
       _find();
     }

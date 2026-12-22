@@ -99,7 +99,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
                     KitRow(
                       leading: KitTile(_icons[i].$1, _icons[i].$2, size: tight ? 28 : 36),
                       title: line.split(': ').first,
-                      sub: line.contains(': ') ? line.substring(line.indexOf(': ') + 2) : null,
+                      sub: line.contains(': ') ? _capital(line.substring(line.indexOf(': ') + 2)) : null,
                     ),
                   KitRow(key: const Key('menuWhatsNew'), title: t('See All'), onTap: () => showWhatsNew(context)),
                 ],
@@ -210,3 +210,5 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
     ),
   ),
 );
+
+String _capital(String s) => s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';

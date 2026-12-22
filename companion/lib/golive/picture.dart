@@ -197,11 +197,12 @@ class MorePicturePage extends StatelessWidget {
                 ],
               ),
             ),
-            Text(
-              t('Your stream keeps the same shape the whole time.'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
-            ),
+            if (!small(context))
+              Text(
+                t('Your stream keeps the same shape the whole time.'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
+              ),
           ],
         );
       },
