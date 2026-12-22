@@ -5588,5 +5588,8 @@
  "Move to Folder": "Mover a Carpeta",
  "Snapped · Hold Ctrl to Move Freely": "Ajustado · Mantén Ctrl para Mover Libremente",
  "Snapped · Hold Cmd to Move Freely": "Ajustado · Mantén Cmd para Mover Libremente",
- "In {count} {value}": "En {count} {value}"
+ "In {count} {value}": "En {count} {value}",
+ "Add To": "Añadir A",
+ "Pick Blooms…": "Elegir Blooms…",
+ "In {name}": "En {name}"
 }

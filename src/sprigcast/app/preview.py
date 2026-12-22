@@ -1368,7 +1368,8 @@ class Preview(QWidget):
         """While dragging (user 2026-12-16: placement easy to use): a small pill under the box with where it is
         (moving) or how big it shows (resizing, cropping), in the canvas pixels Place shows."""
         if self._drag is None or self._drag[0] == "move":
-            text = f"X {round(item.x)}  ·  Y {round(item.y)}"
+            x, y = item.pin(size)  # the pin point, as Place's X and Y show it (Petal 371)
+            text = f"X {round(x)}  ·  Y {round(y)}"
         else:
             w, h = item.drawn_size(size)
             text = f"{round(w)} × {round(h)}"
