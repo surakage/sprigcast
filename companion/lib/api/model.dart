@@ -8,7 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../camera/camera_link.dart' show CameraLink;
+import '../camera/camera_link.dart' show CameraLink, isHomeAddress;
 import '../camera/camera_slot.dart';
 import '../camera/camera_sender.dart' show Sending;
 import '../golive/extra_emotes.dart' show withExtras;
@@ -218,6 +218,7 @@ class CompanionModel extends ChangeNotifier {
     });
     PhoneLog.away.addListener(_sightChanged);
     client.note = PhoneLog.add;
+    client.blocked = (host, port) => finder.blocked(host, port);
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
       this.pcId = pcId;
@@ -226,6 +227,17 @@ class CompanionModel extends ChangeNotifier {
   }
 
   final SprigCastClient client;
+
+  /// SprigCast isn't answering though this phone is on the PC's home network: it isn't open there. (The streamer can
+  /// say they aren't home: another place can use the same addresses.)
+  bool get pcClosed => link == Link.reconnecting && (client.why == Why.closed || client.why == Why.refused) && !notHome;
+  bool notHome = false;
+
+  void sayNotHome() {
+    notHome = true;
+    notifyListeners();
+  }
+
   late final logs = LogSender(client.ask, () => features);
   final Map<bool, CameraSlot> _slots = {};
 
@@ -303,6 +315,7 @@ class CompanionModel extends ChangeNotifier {
       PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
     }
     link = next;
+    if (next == Link.connected || next == Link.needsWifi) notHome = false;
     if (next == Link.unpaired) {
       // the PC forgot this phone: its rooms' secrets are no use any more, so the Send From Anywhere button goes too
       final known = {...away.keys};
@@ -542,11 +555,21 @@ class CompanionModel extends ChangeNotifier {
     if (got['usb'] == true) client.preferUsb();
     for (final c in ((got['cameras'] as List?) ?? const []).whereType<Map>()) {
       final code = '${c['code'] ?? ''}';
+      _follow(code, Uri.tryParse('${c['url'] ?? ''}'));
       final fp = '${c['fingerprint'] ?? ''}'.toLowerCase();
       if (code.isEmpty || !RegExp(r'^[0-9a-f]{64}$').hasMatch(fp)) continue;
       for (final slot in _slots.values) {
         if (slot.link?.url.pathSegments.lastOrNull == code) slot.repin(fp);
       }
+    }
+  }
+
+  /// The leaf's link goes where the PC is now: the address this link works at, and the phone page's port from the PC
+  /// (another program can take the old one while SprigCast is closed).
+  void _follow(String code, Uri? url) {
+    if (code.isEmpty || url == null || !url.hasPort || !isHomeAddress(client.host)) return;
+    for (final slot in _slots.values) {
+      if (_codeOf(slot.link) == code) slot.moveTo(client.host, url.port);
     }
   }
 

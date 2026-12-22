@@ -327,6 +327,143 @@ void main() {
     model.dispose();
   });
 
+  test('refused at the saved address: looks for the PC by its id before forgetting it', () async {
+    // the router gave the PC's old address to another PC that runs SprigCast too
+    final pc = FakeSprigCast();
+    final client = SprigCastClient(
+      host: '192.168.1.20',
+      port: 4455,
+      key: 'sc_key',
+      events: const [],
+      socket: (uri) => uri.host == '192.168.1.20' ? RefusingSocket(pc) : pc.connect(uri),
+    )..refind = () async => (host: '192.168.1.44', port: 4455, phonePort: null);
+    client.connect();
+    await settle();
+    expect(client.state, Link.connected);
+    expect(client.host, '192.168.1.44');
+    expect(client.key, 'sc_key');
+    client.close();
+
+    // the same PC says no: it really was removed there
+    final gone = SprigCastClient(
+      host: '192.168.1.20',
+      port: 4455,
+      key: 'sc_key',
+      events: const [],
+      socket: (uri) => RefusingSocket(pc),
+    )..refind = () async => (host: '192.168.1.20', port: 4455, phonePort: null);
+    gone.connect();
+    await settle();
+    expect(gone.state, Link.unpaired);
+    gone.close();
+  });
+
+  test("the cable goes to another PC: the home address decides, the pairing stays", () async {
+    final pc = FakeSprigCast();
+    final client = SprigCastClient(
+      host: '192.168.1.20',
+      port: 4455,
+      key: 'sc_key',
+      events: const [],
+      socket: (uri) => uri.host == '127.0.0.1' ? RefusingSocket(pc) : pc.connect(uri),
+    )..usbFirst = true;
+    client.connect();
+    await settle();
+    expect(client.state, Link.connected);
+    expect(client.viaUsb, isFalse);
+    client.close();
+  });
+
+  test('linking a PC that never answers stops after two tries and says why', () async {
+    for (final (home, near, why) in [
+      (true, false, Why.elsewhere),
+      (true, true, Why.closed),
+      (false, false, Why.offWifi),
+    ]) {
+      final pc = FakeSprigCast();
+      var tries = 0;
+      final client =
+          SprigCastClient(
+              host: '192.168.1.20',
+              port: 4455,
+              code: '123456',
+              events: const [],
+              socket: (uri) {
+                tries++;
+                return DeadSocket(pc);
+              },
+            )
+            ..homeNetwork = (() async => home)
+            ..nearPc = (_) async => near;
+      client.connect();
+      await Future.delayed(const Duration(milliseconds: 1300));
+      expect(client.state, Link.noAnswer);
+      expect(client.why, why);
+      expect(tries, home ? 2 : 1);
+      client.close();
+    }
+  });
+
+  test("on the PC's own network it's home, whatever the phone calls the connection (a VPN)", () async {
+    final pc = FakeSprigCast();
+    final client = SprigCastClient(host: '192.168.1.20', port: 4455, key: 'k', events: const [], socket: pc.connect)
+      ..homeNetwork = (() async => false)
+      ..nearPc = (_) async => true;
+    client.start();
+    await settle();
+    expect(client.state, Link.connected);
+    client.close();
+  });
+
+  test('back on screen: a link that waits tries at once, one that went quiet is replaced', () async {
+    final pc = FakeSprigCast();
+    var dead = false;
+    var tries = 0;
+    final client = SprigCastClient(
+      host: 'pc',
+      port: 4455,
+      key: 'k',
+      events: const [],
+      socket: (uri) {
+        tries++;
+        return dead ? DeadSocket(pc) : pc.connect(uri);
+      },
+    );
+    client.connect();
+    await settle();
+    dead = true;
+    pc.last!.hangUp(1001);
+    await Future.delayed(const Duration(milliseconds: 3200)); // tried after 1 s and 2 s; the next is 4 s off
+    expect(tries, 3);
+    dead = false;
+    client.backInSight();
+    await settle();
+    expect(client.state, Link.connected);
+    client.backInSight(); // it answers: nothing changes
+    await settle();
+    expect(tries, 4);
+    pc.quiet = true; // the socket looks open but nothing comes back
+    client.backInSight();
+    await Future.delayed(const Duration(milliseconds: 4300));
+    expect(tries, 5);
+    expect(client.state, Link.connected);
+    client.close();
+  });
+
+  test('an odd message is skipped, the link stays', () async {
+    final pc = FakeSprigCast();
+    final notes = <String>[];
+    final client = SprigCastClient(host: 'pc', port: 4455, key: 'k', events: const [], socket: pc.connect)
+      ..note = notes.add;
+    client.connect();
+    await settle();
+    pc.last!.push({'event': 7});
+    await settle();
+    expect(client.state, Link.connected);
+    expect(notes.single, contains('could not be read'));
+    client.close();
+  });
+
   test('finds the PC again at its new address after the saved one fails twice', () async {
     final pc = FakeSprigCast();
     String? movedTo;
@@ -424,4 +561,11 @@ class DeadSocket extends FakeSocket {
   }
   @override
   void push(Map<String, dynamic> message) {}
+}
+
+/// Another PC's SprigCast: says no at sign-in.
+class RefusingSocket extends FakeSocket {
+  RefusingSocket(super.server) {
+    Future.microtask(() => hangUp(4009));
+  }
 }

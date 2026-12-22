@@ -183,6 +183,7 @@ class _MenuSheetState extends State<MenuSheet> {
     final linkWords = switch (link) {
       Link.connected => t('My PC · Connected'),
       Link.connecting => t('My PC · Connecting…'),
+      Link.reconnecting when pc?.pcClosed ?? false => t("My PC · SprigCast Isn't Open"),
       Link.reconnecting => t('My PC · Trying Again…'),
       Link.needsWifi => t('My PC · Needs Wi-Fi'),
       _ => t('No PC Paired'),
