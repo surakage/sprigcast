@@ -524,15 +524,16 @@ def _stops() -> list[Stop]:
              "Create also makes its sprig and puts your camera, game and chat in place. On Both, you get a Horizontal and "
              "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
-        Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
-             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more.") + " " + tr(
+        Stop(tr("Build"), tr("Sprigs and leaves"), tr("What's inside the one you picked, top to bottom: a bloom lists its Sprigs, "
+             "and a sprig lists its Leaves. A new bloom comes with a sprig of its own; that's where your leaves go. "
+             "Right-click a row for more.") + " " + tr(
              # (tour rule) leaf Show/Hide transitions, PR 1656
              "Show Transition and Hide Transition there fade or slide a leaf in and out.") + " " + tr(
              # (tour refresh 2026-12-16) find a leaf, Swap With, PRs 1916/1919
              "Swap With trades a leaf for another and keeps its spot. Once the list is long, a search above it finds a leaf by name."),
              _named("leavesCard"),
              mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in Leaves to open it. The canvas then shows "
+        Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in the list to open it. The canvas then shows "
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
              done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then Camera, then New…, and pick "
@@ -560,7 +561,9 @@ def _stops() -> list[Stop]:
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
              "A picked leaf gets a bar to Fit, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
-             "Layouts, above the canvas, puts your camera and game in a common spot in one click."),
+             "Layouts, above the canvas, puts your camera and game in a common spot in one click.") + " " + tr(
+             # (0.7) the path bar
+             "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up."),
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),

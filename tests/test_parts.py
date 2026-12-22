@@ -369,7 +369,7 @@ def test_main_window_edits_a_part_in_place(app, tmp_path, monkeypatch):
         assert w.in_place == ("horizontal", show.id, placement.source, part.id)
         assert w._scene() is part and w.center.currentIndex() == 0  # the canvases stay; no part editor
         assert w.engine.editing_part == part.id  # read back alone, drawn bright over the dimmed show
-        assert preview.scene is part and preview.inner is not None and "›  Webcam frame" in preview.subtitle
+        assert preview.scene is part and preview.inner is not None and preview.subtitle == "Esc to finish"
         assert w.source_list.count() == 1  # the Sources dock lists the part's items
         # clicking an item selects it inside the part, and edits land in the part
         w._on_preview_selected("horizontal", 0)

@@ -1652,7 +1652,6 @@ class MainWindow(QMainWindow):
         add.setAccessibleName(tr("Add"))
         add.setStyleSheet(theme.BARE_ICON_STYLE + "QPushButton::menu-indicator { image: none; width: 0px; }")
         add.setCursor(Qt.CursorShape.PointingHandCursor)
-        add.setToolTip(tr("Add a camera, screen, window, image, text, sound or sprig"))
         # (Dew b19) fill the menu BEFORE Qt places it: QPushButton measures the menu as it opens, and an
         # empty menu was placed as if tiny, so the first open ran off the right edge. Connected before
         # setMenu so this runs ahead of Qt's own pressed -> popup slot.
@@ -3949,16 +3948,8 @@ class MainWindow(QMainWindow):
         # the status pill in Build too.
         over = self.build_stage.tools_row
         shapes.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # every tab in full, never squeezed
-        # (Dew's sweep 7) a sprig open (in place or on its own canvas) has a Back that says where it goes; before,
-        # only Esc left it and nothing on screen said so
-        self.sprig_back = QPushButton(tt("Back"))
-        self.sprig_back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT))
-        self.sprig_back.setStyleSheet(theme.SMALL_PILL_STYLE)
-        self.sprig_back.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.sprig_back.setFixedHeight(38)
-        self.sprig_back.clicked.connect(self._sprig_back_clicked)
-        self.sprig_back.hide()
-        over.addWidget(self.sprig_back)
+        # (Dew's sweep 7: a sprig open says so and has a way back) the path bar over this row, 0.7
+        self.build_stage.path_bar.went.connect(self._go_to_level)
         over.addWidget(shapes)
         over.addStretch(1)
         from sprigcast.app.quick_layout_row import QuickLayoutRow
@@ -5994,8 +5985,8 @@ class MainWindow(QMainWindow):
             preview.part_names = part_names
             scene = self._shown_scene(canvas_id)
             if in_place is not None and in_place[0] == canvas_id:
-                show, placement, layout, size = in_place[1:]
-                preview.subtitle = f"{show.name}  ›  {layout.name}   ·   Esc to finish"
+                _show, placement, layout, size = in_place[1:]
+                preview.subtitle = tr("Esc to finish")  # the path bar over the canvas says which sprig
                 preview.show_title = True
                 preview.set_inner(placement, size)
                 preview.set_scene(layout, self._item_index() if layout.id == self.selected_scene_id else None)
@@ -6146,24 +6137,75 @@ class MainWindow(QMainWindow):
         else:
             self._close_part()
 
-    def _refresh_sprig_back(self, selected) -> None:
-        """The Back beside the shape tabs: shown while a sprig is open, named for where it goes in its tooltip."""
-        back = getattr(self, "sprig_back", None)
-        if back is None:
+    def _refresh_path(self) -> None:
+        """The path bar over the canvas: Bloom › Sprig › Leaf, for what's open and picked now."""
+        from sprigcast.app import build_path
+
+        scene = self._scene()
+        bloom = None
+        if scene is not None and scene.kind == "part":
+            shown = self.in_place[1] if self.in_place is not None else None
+            bloom = next((s for s in self.collection.scenes if s.id == shown), None) or self._back_bloom()
+        self.build_stage.path_bar.show_path(build_path.crumbs_for(self.collection, scene, self._item(), bloom,
+                                                                          self._look_kind))
+
+    def _go_to_level(self, kind: str, target: str) -> None:
+        """A level of the path clicked: that bloom or sprig, with nothing in it picked."""
+        scene = self._scene()
+        if scene is None:
             return
-        open_sprig = selected is not None and selected.kind == "part"
-        back.setVisible(open_sprig)
-        if not open_sprig:
+        if kind == "next" and not target:  # the level after this one is a pick away: to the list
+            self.source_list.setFocus()
             return
-        to = self.in_place[1] if self.in_place is not None else getattr(self, "last_bloom_id", None)
-        bloom = next((s for s in self.collection.scenes if s.id == to), None)
-        back.setToolTip(tr("Back to {name} (Esc)", name=bloom.name) if bloom is not None else tr("Back (Esc)"))
+        if kind in ("bloom", "back") and scene.kind == "part":
+            self._sprig_back_clicked()
+            return
+        if target in (scene.id, self.collection.main_part(scene).id):  # its own level, a leaf in it was picked
+            self.source_list.clearSelection()
+            self.source_list.setCurrentRow(-1)
+            return
+        item = self._item()
+        if kind == "next" and item is not None:
+            self._open_part_item()  # as its row's own tool does: in place when its bloom is on the canvas
+            return
+        part = next((s for s in self.collection.scenes if s.id == target), None)
+        if part is None:
+            return
+        if self.in_place is not None:
+            self._exit_in_place()
+        self.selected_scene_id = self.collection.shape_for(part, self.build_canvas).id
+        self._refresh_scenes()
+        self._refresh_sources()
+        self._show_part_editor()
+
+    def _name_inside(self, bloom: bool) -> None:
+        """(user 2026-12-22 "when on blooms change leaves to sprigs, and when you on sprigs keep it leaves since leaves
+        are the actual sources that go into sprigs") The list on the right, by what it holds."""
+        if getattr(self, "_inside_bloom", None) is bloom:
+            return
+        self._inside_bloom = bloom
+        title = self.build_stage.inside_title
+        title.setText(tr("Sprigs") if bloom else tr("Leaves"))
+        title.setToolTip(tr("The sprigs in this bloom. Leaves (camera, screen, text) go inside a sprig.") if bloom else
+                         tr("The leaves in this sprig: camera, screen, text..."))
+        self.add_button.setToolTip(tr("Add a sprig or a plugin") if bloom else
+                                   tr("Add a camera, screen, window, image, text, sound or sprig"))
+        self.leaf_finder.field.setPlaceholderText(tr("Find a sprig") if bloom else tr("Find a leaf"))
+        self.no_match.setText(tr("No sprig here matches. Clear the search to see them all.") if bloom else
+                              tr("No leaf here matches. Clear the search to see them all."))
+        self.inside_empty.set_text(tr("Nothing here yet. Add a sprig.") if bloom else
+                                   tr("Nothing here yet. Add a camera, screen, text or sprig."))
+        self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
+                                    "which shapes show it.") if bloom else
+                                 tr("Click something on the canvas or in Leaves to move it, change its look, or see "
+                                    "which shapes show it."))
 
     def _refresh_build_bar(self) -> None:
         """Above the canvas: the bloom you're editing and whether it's on air; Inside's heading names it too."""
         active = self.collection.active_scenes.get(self.build_canvas)
         selected = self._scene()
-        self._refresh_sprig_back(selected)
+        self._refresh_path()
+        self._name_inside(selected is not None and selected.kind == "show")
         if selected is None:
             self.build_bar.show_place("", f"Pick {a(SHOW)} or {a(PART)} on the left")
             self.build_stage.inside_note.setText("")
@@ -6953,6 +6995,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_properties(self) -> None:
         item = self._item()
+        self._refresh_path()
         enabled = item is not None
         self._updating = True
         for box in self.spin.values():
@@ -8541,10 +8584,6 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._refresh_previews()
         self.previews[canvas_id].setFocus()
-        uses = len(self.collection.part_uses(part.id))
-        others = f" (also used in {uses - 1} other place{'s' if uses != 2 else ''})" if uses > 1 else ""
-        self._in_place_note = tr("Editing {name} in place{others}. Esc to finish.", name=repr(part.name), others=others)
-        self.statusBar().showMessage(self._in_place_note, 8000)
 
     def _exit_in_place(self) -> None:
         """Finish editing in place: back to the show, with the part's placement selected."""
@@ -8552,8 +8591,6 @@ class MainWindow(QMainWindow):
             return
         canvas_id, show_id, placement_id, _layout = self.in_place
         self.in_place = None
-        if self.statusBar().currentMessage() == getattr(self, "_in_place_note", None):
-            self.statusBar().clearMessage()  # (it stayed up to 8 s after Esc, over the next canvas: Lichen, 0.6-5)
         self.engine.editing_part = None
         show = next((s for s in self.collection.scenes if s.id == show_id), None)
         row = None
@@ -10542,9 +10579,12 @@ class MainWindow(QMainWindow):
                         reverse=True)
         if ask and len(picked) > 1:  # (user 2026-12-17) Shift/Ctrl picked several leaves: one pop-up for them all
             names = [self.collection.source(scene.items[i].source).name for i in sorted(picked, reverse=True)]
-            question = tr("Remove these {count} leaves?", count=len(names)) + "\n\n" + \
+            sprigs = scene.kind == "show"
+            question = (tr("Remove these {count} sprigs?", count=len(names)) if sprigs else
+                        tr("Remove these {count} leaves?", count=len(names))) + "\n\n" + \
                 "\n".join(f"•  {n}" for n in names[:12]) + (f"\n•  … +{len(names) - 12}" if len(names) > 12 else "")
-            if msgbox.question(self, tr("Remove {count} Leaves", count=len(names)), question) \
+            if msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)) if sprigs else
+                               tr("Remove {count} Leaves", count=len(names)), question) \
                     != QMessageBox.StandardButton.Yes:
                 return
             for i in picked:
