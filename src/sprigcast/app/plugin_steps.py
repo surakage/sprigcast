@@ -346,6 +346,11 @@ def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> N
 
     name = PLATFORM_NAMES.get(platform, platform.title())
     rows.setEnabled(False)
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+    fade = QGraphicsOpacityEffect(rows)  # (Petal) every box faded alike, not just the switches
+    fade.setOpacity(0.45)
+    rows.setGraphicsEffect(fade)
     rows.setToolTip(tr("Sign in to {} to use this step").format(name))
     button = QPushButton(tt("Sign In"))
     button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + SMALL_SHAPE)

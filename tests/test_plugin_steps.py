@@ -54,13 +54,13 @@ def test_ad_break_opens_as_steps_and_saves_what_is_set():
 
 
 def test_a_plugin_without_steps_keeps_its_tabs():
-    mod = _plugin("countdown")
+    mod = _plugin("pinned")
     cls = next(c for c in vars(mod).values() if isinstance(c, type) and getattr(c, "kind", "") == "countdown"
                or (isinstance(c, type) and c.__name__.endswith("Source") and getattr(c, "defaults", None)))
     assert not getattr(cls, "steps", None)
     from sprigcast.app.settings_dialog import SettingsDialog
 
-    d = SettingsDialog("Countdown", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d = SettingsDialog("Pinned", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     assert not d.stepped
     d.close()
 

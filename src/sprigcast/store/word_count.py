@@ -169,7 +169,7 @@ class WordCountSource(Source):
     cards = (("Counter", ("word", "label", "once_per_message")),)
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
     steps = (("What It Counts", ("word", "once_per_message")), ("What It Says", ("label",)))
-    labels = {"word": "Words To Count", "once_per_message": "Once Per Message", "label": "Words Under the Number"}
+    labels = {"word": "Words to Count", "once_per_message": "Once Per Message", "label": "Words Under the Number"}
     placeholders = {"word": "GG, GGs (commas between)"}
     sleeps = True
     keeps_picture = True
