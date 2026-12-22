@@ -5712,5 +5712,12 @@
  "Loop the List": "Repetir la lista",
  "+ Add Files": "+ Añadir archivos",
  "Crossfade": "Fundido cruzado",
- "Starts when one of its blooms goes on air (the ones picked in Plays In, else the ones it's placed in) and stops when none is.": "Empieza cuando uno de sus blooms sale al aire (los elegidos en Suena en o, si no, donde está puesto) y para cuando no hay ninguno."
+ "Starts when one of its blooms goes on air (the ones picked in Plays In, else the ones it's placed in) and stops when none is.": "Empieza cuando uno de sus blooms sale al aire (los elegidos en Suena en o, si no, donde está puesto) y para cuando no hay ninguno.",
+ "Your mic, desktop sound and apps, and how loud they are.": "Tu micrófono, el sonido del escritorio y las apps, y qué tan alto suenan.",
+ "Mic, desktop sound and push to talk": "Micrófono, sonido del escritorio y pulsar para hablar",
+ "Apps in channels, each with its own volume": "Apps en canales, cada una con su volumen",
+ "How loud viewers hear you": "Qué tan alto te oyen los espectadores",
+ "Volume, balance and delay of every sound": "Volumen, balance y retardo de cada sonido",
+ "Lower other sounds while you talk": "Baja los demás sonidos mientras hablas",
+ "What each recording track keeps": "Qué guarda cada pista de la grabación"
 }

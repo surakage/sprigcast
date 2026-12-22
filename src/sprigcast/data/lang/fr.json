@@ -5698,5 +5698,12 @@
  "Loop the List": "Boucler la liste",
  "+ Add Files": "+ Ajouter des fichiers",
  "Crossfade": "Fondu enchaîné",
- "Starts when one of its blooms goes on air (the ones picked in Plays In, else the ones it's placed in) and stops when none is.": "Démarre quand un de ses blooms passe à l'antenne (ceux choisis dans Joue dans, sinon ceux où il est placé) et s'arrête quand il n'y en a plus."
+ "Starts when one of its blooms goes on air (the ones picked in Plays In, else the ones it's placed in) and stops when none is.": "Démarre quand un de ses blooms passe à l'antenne (ceux choisis dans Joue dans, sinon ceux où il est placé) et s'arrête quand il n'y en a plus.",
+ "Your mic, desktop sound and apps, and how loud they are.": "Ton micro, le son du bureau et les applis, et leur volume.",
+ "Mic, desktop sound and push to talk": "Micro, son du bureau et appuyer pour parler",
+ "Apps in channels, each with its own volume": "Applis par canaux, chacune avec son volume",
+ "How loud viewers hear you": "À quel volume les spectateurs t'entendent",
+ "Volume, balance and delay of every sound": "Volume, balance et retard de chaque son",
+ "Lower other sounds while you talk": "Baisse les autres sons quand tu parles",
+ "What each recording track keeps": "Ce que garde chaque piste d'enregistrement"
 }
