@@ -335,7 +335,7 @@ Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since
 
 #### `automod.get`
 
-Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
+Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -660,7 +660,7 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `text` | yes | string | what to say |
-| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → TikFinity sends TikTok chat) |
+| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → Chat → TikFinity sends TikTok chat) |
 | `room` | no | string | YouTube: one live stream's chat (a chat.received line's room); without it each live stream's (a YouTube video id (chat.received's room)) |
 | `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
 

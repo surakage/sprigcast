@@ -138,7 +138,7 @@ def _access() -> str:
 
     kept = _kept()
     if not kept.get("refresh"):
-        raise AIError("Sign in with Discord first (Tools > AI, SlothBloom AI).")
+        raise AIError("Sign in with Discord first (Tools > Chat > AI, SlothBloom AI).")
     if kept.get("access") and time.time() < float(kept.get("access_until") or 0):
         return kept["access"]
     try:
@@ -150,7 +150,7 @@ def _access() -> str:
     if not reply.get("access_token"):
         if reply.get("error") == "invalid_grant" or reply.get("status") == 401:  # Discord no longer takes it: only a new sign-in helps
             sign_out()
-            raise AIError("Your Discord sign-in ran out. Sign in again (Tools > AI, SlothBloom AI).")
+            raise AIError("Your Discord sign-in ran out. Sign in again (Tools > Chat > AI, SlothBloom AI).")
         raise AIError("Discord didn't answer. Try again in a moment.")
     _keep(**_tokens(reply))
     return _KEPT["access"]

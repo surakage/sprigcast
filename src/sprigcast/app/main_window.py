@@ -1071,7 +1071,7 @@ class MainWindow(QMainWindow):
 
         self.control = start_for(self)  # Streamer.bot, Stream Deck... (Settings → Connections; off by default)
         self._chat_to_apps()  # (the chat panel was built before the server)
-        # Seeds (Tools → Seeds): small scripts in a helper of their own, which only runs while one is switched on.
+        # Seeds (Tools → Brand Kit → Seeds): small scripts in a helper of their own, which only runs while one is switched on.
         # None in safe mode (one may be what went wrong) and without a settings folder (tests).
         self.seeds = None
         if self.plugins_dir is not None and not safe_mode.on():
@@ -1254,7 +1254,7 @@ class MainWindow(QMainWindow):
         self._chat_sources_changed()
         from sprigcast import chat_bot
 
-        chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat Bot: commands, timed lines
+        chat_bot.start(self.chat_panel.hub, self._chat_sources_changed)  # Tools > Chat > Chat Bot: commands, timed lines
         from sprigcast import sprouts
 
         sprouts.start()  # Sprouts: what they left changed goes back, then their triggers are heard
@@ -1263,14 +1263,14 @@ class MainWindow(QMainWindow):
         extension_link.start()  # the Twitch extension: sends while paired and live (Tools → Twitch Extension)
         from sprigcast import reward_blooms
 
-        reward_blooms.start()  # Tools > Rewards > Show In: rewards on only in the blooms picked
+        reward_blooms.start()  # Tools > Chat > Rewards > Show In: rewards on only in the blooms picked
         from sprigcast import key_lights
 
-        key_lights.start(self)  # Tools > Lights (0.7): nothing runs until a light is added
+        key_lights.start(self)  # Tools > Brand Kit > Lights (0.7): nothing runs until a light is added
         self._chat_to_apps()
 
     def _chat_to_apps(self) -> None:
-        """Chat lines to apps that ask for them (the phone chat page, Tools → Phone Companion). Needs both the chat
+        """Chat lines to apps that ask for them (the phone chat page, Tools → Phone & Guests → Phone Companion). Needs both the chat
         panel's hub and the control server: the panel is built before the server, so this ran with no server and
         the phone page never got a line (user 2026-12-09: "the chat does not show on phone"). Called again once
         the server exists."""
@@ -4462,7 +4462,7 @@ class MainWindow(QMainWindow):
         Build are the header tabs, the canvas choice is the Both/Horizontal/Vertical pills, Pop out is on the
         canvas right-click and each panel's ↗, Settings is the gear, the palette is the search button, the
         selected thing's actions are its right-click menu, switching gardens and paths is the header chip,
-        Stats is the line along the bottom, Optimize and Check for updates are in Settings → General and the
+        Stats is the line along the bottom, Optimize, Hotkeys and Check for updates are in Settings → General and the
         Starter kit is on the + beside Blooms (their keys and the palette still reach them)."""
         from sprigcast.app.menu_look import V1Menu, line_icon
 
@@ -4534,41 +4534,7 @@ class MainWindow(QMainWindow):
 
         self.gardens.build_menus(bar)
 
-        tools_menu = menu(tr("&Tools"))
-        entry(tools_menu, "sprig", tt("Get started…")).triggered.connect(lambda: self._get_started_from_menu())
-        doctor_action = entry(tools_menu, "health", tt("Stream doctor…"))
-        doctor_action.setShortcut(QKeySequence("Ctrl+Shift+D"))
-        doctor_action.triggered.connect(lambda: self._open_doctor())
-        entry(tools_menu, "hotkey", tt("Hotkeys…")).triggered.connect(lambda: self.open_hotkeys())
-        entry(tools_menu, "plug", tt("Plugin store…")).triggered.connect(lambda: self.open_plugin_store())
-        entry(tools_menu, "leaf", tt("Seeds…")).triggered.connect(lambda: self.open_seeds())
-        entry(tools_menu, "palette", tt("Brand Kit…")).triggered.connect(lambda: self.open_brand_kit())
-        entry(tools_menu, "star", tt("Rewards…")).triggered.connect(lambda: self.open_rewards())
-        entry(tools_menu, "phone", tt("Phone Companion…")).triggered.connect(lambda: self.open_phone_chat())
-        # (user 2026-12-14) one place for the guest link: make it, its QR code, let the guest in, add them, end it
-        entry(tools_menu, "link", tt("Guest Link…")).triggered.connect(lambda: self.open_guest_link())
-        # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": pairing lives here too
-        entry(tools_menu, "people", tt("Twitch Extension…")).triggered.connect(lambda: self.open_twitch_extension())
-        # (user 2026-12-16) TikTok chat and events through the TikFinity app: its connection lives here like the rest
-        from sprigcast.chat import tikfinity
-
-        if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
-            entry(tools_menu, "plug", tt("TikFinity…")).triggered.connect(lambda: self.open_tikfinity())
-        from sprigcast.app.chat_bot_window import has_chat_bot
-
-        if has_chat_bot():  # (user 2026-12-08) commands, timed messages, points: made in the window only
-            entry(tools_menu, "chat", tt("Chat Bot…")).triggered.connect(lambda: self.open_chat_bot())
-        # (user 2026-12-19, 0.7) free AI for chat in its own section, beside the Chat Bot rather than inside it
-        entry(tools_menu, "star", tt("AI…")).triggered.connect(lambda: self.open_ai())
-        entry(tools_menu, "mixer", tt("Sound…")).triggered.connect(lambda: self.open_sound())
-        # (0.7, user 2026-12-20) Elgato Key Lights the way Control Center does them; the only place lights show
-        # until one is added
-        entry(tools_menu, "bulb", tt("Lights…")).triggered.connect(lambda: self.open_lights())
-        tools_menu.addSeparator()
-        entry(tools_menu, "refresh", tt("Check for updates…")).triggered.connect(lambda: self.updater.check(manual=True))
-        self._tools_menu = tools_menu
-        self._plugin_tool_actions: list = []
-        tools_menu.aboutToShow.connect(self._fill_plugin_tools)
+        self._build_tools_menu(bar)
 
         help_menu = menu(tr("&Help"))
         help_menu.heading(tt("Learn"))
@@ -4590,6 +4556,80 @@ class MainWindow(QMainWindow):
         entry(help_menu, "health", tt("Support SprigCast")).triggered.connect(lambda: self._open_tip_page())
         self._hide_menu_bar()
 
+    def _build_tools_menu(self, bar) -> None:
+        """Tools: 8 entries in 4 groups, each with the icon it always had (Petal's 0.7 mockup, user OK 2026-12-22; it was 17 in one
+        list). What belongs together is behind one entry, which opens what's in it. Hotkeys and Check for updates
+        are in Settings, and a plugin's own tools are under Plugins."""
+        from sprigcast.app.chat_bot_window import has_chat_bot
+        from sprigcast.app.menu_look import NOTE, tiled, top_list
+        from sprigcast.chat import tikfinity
+
+        tools = self._tools_menu = top_list(self)
+        tools.setTitle(tr("&Tools"))
+        bar.addMenu(tools)
+
+        def words(text: str) -> str:
+            return text.replace("&", "&&")  # a menu's own & is the underlined letter
+
+        # The tiles are drawn the first time Tools opens, not while SprigCast starts (user: windows and menus stay light)
+        tiles: list[tuple[QAction, tuple[str, str | None]]] = []
+
+        def draw_tiles() -> None:
+            for action, (icon, colour) in tiles:
+                action.setIcon(icons.tile_icon(icon, colour, 24))
+            tiles.clear()
+
+        tools.aboutToShow.connect(draw_tiles)
+
+        def one(tile: tuple[str, str | None], text: str, slot):
+            action = tools.addAction(words(text))
+            tiles.append((action, tile))
+            action.triggered.connect(lambda _=False: slot())
+            return action
+
+        def several(tile: tuple[str, str | None], text: str, note: str, inside: list[tuple]):
+            """An entry that opens a short list: (its tile, words, what it does) each."""
+            sub = tiled(tools.addMenu(words(text)))
+            tiles.append((sub.menuAction(), tile))
+            sub.menuAction().setProperty(NOTE, note)
+            for its_tile, label, slot in inside:
+                action = sub.addAction(label)
+                tiles.append((action, its_tile))
+                action.triggered.connect(lambda _=False, f=slot: f())
+            return sub
+
+        tools.heading(tt("Set Up"))
+        one(("sprig", None), tt("Get Started"), self._get_started_from_menu)
+        doctor = one(("health", "green"), tt("Stream Doctor"), self._open_doctor)
+        doctor.setShortcut(QKeySequence("Ctrl+Shift+D"))
+
+        tools.heading(words(tt("Chat & Viewers")))
+        chat = [(("star", None), tt("AI…"), self.open_ai), (("star", None), tt("Rewards…"), self.open_rewards)]
+        if has_chat_bot():
+            chat.insert(0, (("chat", None), tt("Chat Bot…"), self.open_chat_bot))
+        if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
+            chat.append((("plug", None), tt("TikFinity…"), self.open_tikfinity))
+        several(("chat", None), tt("Chat"), tt("Bot · AI · Rewards"), chat)
+        # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
+        one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
+
+        tools.heading(words(tt("Phone & Guests")))
+        several(("phone", "teal"), tt("Phone & Guests"), tt("Phones · Guest Link"), [
+            (("phone", "teal"), tt("Phone Companion…"), self.open_phone_chat),
+            (("link", "teal"), tt("Guest Link…"), self.open_guest_link)])
+
+        tools.heading(words(tt("Look & Sound")))
+        several(("palette", None), tt("Brand Kit"), tt("Seeds · Lights"), [
+            (("palette", None), tt("Brand Kit…"), self.open_brand_kit),
+            (("leaf", "green"), tt("Seeds…"), self.open_seeds),
+            (("bulb", None), tt("Lights…"), self.open_lights)])
+        # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
+        one(("mixer", None), tt("Sound"), self.open_sound)
+        self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
+            (("plug", None), tt("Plugin store…"), self.open_plugin_store)])
+        self._plugin_tool_actions: list = []
+        self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
+
     # (V1 mockup) each menu's tile: icon and its colour
     MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
                   "Gardens": ("garden", "green"), "Paths": ("dest", "amber"), "Tools": ("wrench", "violet"),
@@ -4598,7 +4638,7 @@ class MainWindow(QMainWindow):
     def menus_popup(self) -> QMenu:
         """The menu button's list: each menu of the menu bar, with its icon (File, Edit, Gardens, Paths, Tools,
         Help). The same menus, so everything in them, their keys and plugins' entries, is the same."""
-        from sprigcast.app.menu_look import top_list
+        from sprigcast.app.menu_look import plain_words, top_list
 
         popup = top_list(self)
         theme.rounded_menus(popup)
@@ -4606,7 +4646,7 @@ class MainWindow(QMainWindow):
             menu = action.menu()
             if menu is None:
                 continue
-            name = action.text().replace("&", "")
+            name = plain_words(action.text())
             entry = popup.addMenu(menu)
             entry.setText(name)
             icon, colour = self.MENU_ICONS.get(name, ("shapes", "slate"))
@@ -4646,7 +4686,7 @@ class MainWindow(QMainWindow):
         bar.setVisible(False)
 
     def _fill_plugin_tools(self) -> None:
-        """Tools menu entries that added plugins bring (register_tool), under Plugin store. Left as they are
+        """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
         when the plugins' tools haven't changed, so screen readers keep the items they were told about."""
         from sprigcast.app.menu_refresh import announce
 
@@ -4655,14 +4695,14 @@ class MainWindow(QMainWindow):
             return
         self._plugin_tools_shown = tools
         for action in self._plugin_tool_actions:
-            self._tools_menu.removeAction(action)
+            self._plugins_menu.removeAction(action)
             action.deleteLater()
         self._plugin_tool_actions = []
         for label, fn in tools:
-            action = self._tools_menu.addAction(tr(label))
+            action = self._plugins_menu.addAction(icons.tile_icon("plugleaf", None, 24), tr(label))
             action.triggered.connect(lambda _=False, fn=fn: self._run_plugin_tool(fn))
             self._plugin_tool_actions.append(action)
-        announce(self._tools_menu)
+        announce(self._plugins_menu)
 
     def _run_plugin_tool(self, fn) -> None:
         try:
@@ -6462,7 +6502,7 @@ class MainWindow(QMainWindow):
         self._refresh_scenes()
 
     def open_guest_link(self):
-        """Tools → Guest Link (app/co_stream_card.GuestLinkCard)."""
+        """Tools → Phone & Guests → Guest Link (app/co_stream_card.GuestLinkCard)."""
         from sprigcast.app import co_stream_card
 
         return co_stream_card.open_guest_link(self)
@@ -6611,7 +6651,7 @@ class MainWindow(QMainWindow):
             self._refresh_audio()
 
     def add_guest_here(self) -> bool:
-        """Tools → Guest Link's Add to This Bloom: the guest's leaf in the bloom (its sprig) open in Build. False
+        """Tools → Phone & Guests → Guest Link's Add to This Bloom: the guest's leaf in the bloom (its sprig) open in Build. False
         when it was there already. Raises guest.GuestError with words to show."""
         from sprigcast.app import guest
 
@@ -11206,11 +11246,11 @@ class MainWindow(QMainWindow):
             log.warning("plugin store: %s waits on the %s plugin, not added on this PC", ", ".join(names), plugin.id)
         titles = ", ".join(plugin.name for plugin, _names in plugins)
         self._saved_note(tr("Add {value} for your leaves to work", value=titles),
-                         detail=tr("Tools → Plugin store"), kind="warn", ms=12000)
+                         detail=tr("Tools → Plugins → Plugin store"), kind="warn", ms=12000)
 
     def _plugin_updates(self) -> None:
         """Say which store plugins updated ("Death count updated" + what's new), and put in updates held while
-        live or recording (Tools → Plugin store). Waits while on air, checking every few seconds."""
+        live or recording (Tools → Plugins → Plugin store). Waits while on air, checking every few seconds."""
         from sprigcast import plugin_store
 
         if not plugin_store.updated_at_start and not plugin_store.waiting:
@@ -12960,7 +13000,7 @@ class MainWindow(QMainWindow):
         self._open_settings("Hotkeys")
 
     def open_plugin_store(self) -> None:
-        """Tools → Plugin store."""
+        """Tools → Plugins → Plugin store."""
         from sprigcast.app.plugin_store_page import PluginStoreWindow
 
         window = PluginStoreWindow(self.plugins_dir, self.plugin_report,
@@ -12983,26 +13023,26 @@ class MainWindow(QMainWindow):
         self._refresh_all()  # cards using brand-… names follow the kit
 
     def open_rewards(self) -> None:
-        """Tools → Rewards: your channel point rewards on Twitch and Kick (app/rewards_window.py)."""
+        """Tools → Chat → Rewards: your channel point rewards on Twitch and Kick (app/rewards_window.py)."""
         from sprigcast.app.rewards_window import open_rewards
 
         open_rewards(self)
 
     def open_phone_chat(self) -> None:
-        """Tools → Phone Companion: connect the Companion app or a phone's browser, see and remove phones (app/phone_chat_window.py)."""
+        """Tools → Phone & Guests → Phone Companion: connect the Companion app or a phone's browser, see and remove phones (app/phone_chat_window.py)."""
         from sprigcast.app.phone_chat_window import open_phone_chat
 
         open_phone_chat(self)
 
     def open_chat_bot(self, page: str = "commands") -> None:
-        """Tools → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
+        """Tools → Chat → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
         page "ignore": straight to its Ignore List tab."""
         from sprigcast.app.chat_bot_window import open_chat_bot
 
         open_chat_bot(self, page=page)
 
     def open_ai(self, page: str = "replies") -> None:
-        """Tools → AI (0.7): free AI replies, Chat Summary and Chat Memory (app/ai_window.py on sprigcast/chat_ai.py).
+        """Tools → Chat → AI (0.7): free AI replies, Chat Summary and Chat Memory (app/ai_window.py on sprigcast/chat_ai.py).
         Help's "Go There" for docs/help/ai.md opens it too."""
         from sprigcast.app.ai_window import open_ai
 
@@ -13034,7 +13074,7 @@ class MainWindow(QMainWindow):
         return open_twitch_extension(self)
 
     def open_tikfinity(self):
-        """Tools → TikFinity: TikTok chat and events through the TikFinity app (app/tikfinity_card.py)."""
+        """Tools → Chat → TikFinity: TikTok chat and events through the TikFinity app (app/tikfinity_card.py)."""
         from sprigcast.app.tikfinity_card import open_tikfinity
 
         return open_tikfinity(self)
@@ -13058,7 +13098,7 @@ class MainWindow(QMainWindow):
             log.exception("tiktok send: couldn't start")
 
     def open_lights(self):
-        """Tools → Lights (0.7): Wi-Fi lights on/off, brightness and temperature."""
+        """Tools → Brand Kit → Lights (0.7): Wi-Fi lights on/off, brightness and temperature."""
         from sprigcast.app.lights_window import open_lights
 
         return open_lights(self)
@@ -13068,7 +13108,7 @@ class MainWindow(QMainWindow):
         self.open_sound("loudness")
 
     def open_seeds(self) -> None:
-        """Tools → Seeds."""
+        """Tools → Brand Kit → Seeds."""
         if self.seeds is None:
             self.statusBar().showMessage(tr("Seeds are off in safe mode."), 8000)
             return
@@ -13779,6 +13819,8 @@ class MainWindow(QMainWindow):
         return [c for c in commands if c.title and "Command palette" not in c.title]
 
     def _menu_commands(self, menu, group: str, prefix: str = "") -> list[Command]:
+        from sprigcast.app.menu_look import NOTE, plain_words
+
         out = []
         if menu is None:
             return out
@@ -13786,9 +13828,10 @@ class MainWindow(QMainWindow):
             if action.isSeparator() or not action.isVisible():
                 continue
             label, _, tail = action.text().partition("\t")  # "Main\t✓": the tick on the one in use
-            text = prefix + label.replace("&", "").rstrip("…").strip()
+            text = prefix + plain_words(label).rstrip("…").strip()
             if action.menu() is not None:
-                out += self._menu_commands(action.menu(), group, text + ": ")
+                # (0.7) Tools' groups: each tool keeps its own name here, as before it moved into one
+                out += self._menu_commands(action.menu(), group, prefix if action.property(NOTE) else text + ": ")
             elif action.isEnabled():
                 checked = action.isChecked() if action.isCheckable() else ("✓" in tail or None)
                 out.append(Command(tr(text), tr(group), action.trigger, action.shortcut().toString(), checked))

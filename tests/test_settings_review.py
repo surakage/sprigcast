@@ -121,7 +121,25 @@ def test_hotkeys_open_in_settings_and_plugins_in_their_own_window(window, monkey
     assert opened == ["Hotkeys", "plugins"]
     tools = window._tools_menu
     assert tools.title() == "&Tools"
-    assert {"Hotkeys…", "Plugin Store…"} <= {a.text() for a in tools.actions()}
+    # (Petal's 0.7 mockup, user OK 2026-12-22) 8 entries in 4 groups, what belongs together behind one of them
+    from sprigcast.app.menu_look import GROUP, plain_words
+
+    groups = [plain_words(a.text()) for a in tools.actions() if a.property(GROUP)]
+    assert groups == ["Set Up", "Chat & Viewers", "Phone & Guests", "Look & Sound"]
+    rows = [plain_words(a.text()) for a in tools.actions() if not a.property(GROUP)]
+    assert rows == ["Get Started", "Stream Doctor", "Chat", "Twitch Extension", "Phone & Guests", "Brand Kit", "Sound",
+                    "Plugins"]
+    assert "Plugin Store…" in [a.text() for a in window._plugins_menu.actions()]
+
+
+def test_the_command_search_still_finds_every_tool(window):
+    """What moved into a group (or into Settings) is still found by its own name."""
+    titles = [c.title for c in window._palette_commands()]
+    for name in ("Get Started", "Stream Doctor", "Settings: Hotkeys", "Plugin Store", "Seeds", "Brand Kit", "Rewards", "Chat Bot",
+                 "Phone Companion", "Guest Link", "Twitch Extension", "AI", "Audio Split",
+                 "Loudness Meter", "Lights", "Check for updates"):
+        assert name in titles, name
+
 
 
 def test_snapping_lives_in_builds_right_click(window):
