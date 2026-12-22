@@ -5557,5 +5557,12 @@
  "Muted sounds, and ones turned all the way down": "Sons coupés et sons baissés à fond",
  "{n} more sounds: scroll, or click to see the next ones": "{n} sons de plus : faites défiler ou cliquez pour voir les suivants",
  "Free shape (or keep it, if Keep Its Shape is off)": "Forme libre (ou la garder, si Garder sa forme est désactivé)",
- "Plugin Sprig": "Sprig de plugin"
+ "Plugin Sprig": "Sprig de plugin",
+ "Fit to View": "Ajuster à la vue",
+ "Zoom In": "Zoom avant",
+ "Zoom Out": "Zoom arrière",
+ "Safe Zones": "Zones sûres",
+ "Show What Hangs Off": "Montrer ce qui dépasse",
+ "Show the parts of leaves that hang off the canvas": "Montre les parties des feuilles qui dépassent du canevas",
+ "Canvas size and frame rate": "Taille du canevas et images par seconde"
 }

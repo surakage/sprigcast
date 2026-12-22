@@ -1922,12 +1922,42 @@ class MainWindow(QMainWindow):
             if self.mode == "live":
                 self._live_canvas_menu(menu, canvas_id)
                 return menu
+            if self.mode != "live":
+                self._canvas_view_entries(menu, canvas_id)
             self._fill_projector_menu(self._pop_out_menu(menu), canvas_id)
             if self.mode != "live":
                 self._snap_menu(menu)
-                menu.addAction(tt("Canvas size and frame rate…")).triggered.connect(
+                canvas = menu.addAction(tt("Canvas…"))
+                canvas.setToolTip(tr("Canvas size and frame rate"))
+                canvas.triggered.connect(
                     lambda: QTimer.singleShot(0, self, lambda: self._open_settings("Video")))  # once the menu is gone
+                shot = menu.addAction(tt("Screenshot"))
+                shot.triggered.connect(lambda: QTimer.singleShot(0, self, self.screenshot_button.click))
         return menu
+
+    def _canvas_view_entries(self, menu: QMenu, canvas_id: str) -> None:
+        """(Petal README 13, user OK 2026-12-22) the empty canvas's right-click: Fit to View, Zoom, Safe Zones and
+        Show What Hangs Off, the same switches as the bar over the canvas and Settings → Preview."""
+        from sprigcast.app.preview import OVERFLOW_KEY, show_overflow_setting
+
+        zoom = getattr(self, "zoom_control", None)
+        if zoom is not None:
+            menu.addAction(tt("Fit to View")).triggered.connect(lambda: zoom._fit())
+            sub = menu.addMenu(tt("Zoom"))
+            sub.addAction(tt("Zoom In")).triggered.connect(lambda: zoom._zoom(1.25))
+            sub.addAction(tt("Zoom Out")).triggered.connect(lambda: zoom._zoom(0.8))
+            sub.addAction(tt("Fit")).triggered.connect(lambda: zoom._fit())
+        canvas = next((c for c in self.collection.canvases if c.id == canvas_id), None)
+        if canvas is not None and canvas.height > canvas.width and getattr(self, "zone_actions", None):
+            zones = menu.addMenu(tt("Safe Zones"))
+            for action in self.zone_actions.values():
+                zones.addAction(action)
+        hangs = menu.addAction(tt("Show What Hangs Off"))
+        hangs.setCheckable(True)
+        hangs.setChecked(show_overflow_setting())
+        hangs.setToolTip(tr("Show the parts of leaves that hang off the canvas"))
+        hangs.toggled.connect(lambda on: (QSettings().setValue(OVERFLOW_KEY, bool(on)), self._apply_preview_settings()))
+        menu.addSeparator()
 
     SNAP_DISTANCES = (5, 10, 20, 40)
 
