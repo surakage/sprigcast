@@ -84,6 +84,7 @@ MEMORY_FILE = "chat-ai-memory.jsonl"
 PLACES = ("twitch", "youtube", "kick", "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 RECAP_COOLDOWN_S = 300
+AUTO_MINUTES = (10, 30, 60)  # Chat Summary by itself: how often, and how far back it reads
 
 
 def defaults() -> dict[str, Any]:
@@ -91,7 +92,8 @@ def defaults() -> dict[str, Any]:
             "accounts": {p: {"model": info["model"]} for p, info in PROVIDERS.items()}, "persona": PERSONA, "names": [],
             "who": "everyone", "places": ["twitch", "youtube", "kick"], "cooldown_s": COOLDOWN_S, "timeout_s": 12,
             "max_words": 30, "learn": True,
-            "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S}}
+            "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S},
+            "auto": {"enabled": True, "minutes": 30, "post": False}}
 
 
 def _int(value, default: int, low: int, high: int) -> int:
@@ -127,6 +129,10 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     out["recap"] = {"enabled": bool(recap.get("enabled", False)),
                     "who": recap.get("who") if recap.get("who") in who else "everyone",
                     "cooldown_s": _int(recap.get("cooldown_s"), RECAP_COOLDOWN_S, 30, 3600)}
+    auto = raw.get("auto") if isinstance(raw.get("auto"), dict) else {}
+    out["auto"] = {"enabled": bool(auto.get("enabled", True)),
+                   "minutes": auto.get("minutes") if auto.get("minutes") in AUTO_MINUTES else 30,
+                   "post": bool(auto.get("post", False))}
     return out
 
 
@@ -570,6 +576,31 @@ GATE = _Gate()
 GATE_WAIT_S = 20.0
 
 
+# How the last reply went, for the window ("" why = it answered); never chat words or names.
+LAST: dict[str, Any] = {}
+
+
+def went(why: str = "") -> None:
+    LAST.update(at=time.time(), why=why)
+
+
+# What the bot said lately. With no bot account its lines go out as your own account, and chat shows them back:
+# those must not be answered, summed up or learned from as if you had typed them.
+_SAID: collections.deque = collections.deque(maxlen=20)
+
+
+def _plain(text: Any) -> str:
+    return " ".join(re.findall(r"\w+", str(text or "").lower()))
+
+
+def said(text: str) -> None:
+    _SAID.append(_plain(text))
+
+
+def is_echo(text: str) -> bool:
+    return _plain(text) in _SAID
+
+
 # What chat said (in memory only) ----------------------------------------------------------------------------
 
 RECENT_MAX = 600
@@ -579,12 +610,15 @@ _UNLEARNED = [0]  # lines heard since the model last learned from chat
 
 def hear(message, at: float | None = None) -> None:
     """A chat line (the Chat Bot's once-a-second look, only while AI replies are on). Never written anywhere."""
-    if getattr(message, "notice", False) or getattr(message, "ignored", ""):
+    if getattr(message, "notice", False) or getattr(message, "ignored", "") not in ("", "own"):
+        return
+    if is_echo(getattr(message, "text", "")):
         return
     text = " ".join(_LINK.sub("", str(getattr(message, "text", "") or "")).split())[:300]
     if text:
         RECENT.append((at if at is not None else time.time(), message.platform, str(message.user)[:40], text))
         _UNLEARNED[0] += 1
+        _AUTO_HEARD[0] += 1
 
 
 def transcript(minutes: float | None = None, most_chars: int = 6000, now: float | None = None) -> list[str]:
@@ -611,6 +645,9 @@ RECAP_ASK = ("Here is the recent chat of {channel}'s live stream. In one or two 
 
 def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") -> dict[str, Any]:
     """Tools > AI's Chat Summary: {"ok", "summary", "why", "lines"}. A helper thread only."""
+    if not on():
+        return {"ok": False, "summary": "", "lines": 0,
+                "why": "Turn on AI Replies first. The AI only reads chat while it's on."}
     lines = transcript(minutes)
     if len(lines) < 3:
         return {"ok": False, "summary": "", "why": "Chat hasn't said enough yet to sum up.", "lines": len(lines)}
@@ -624,6 +661,43 @@ def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") 
     summary = "\n".join(points)[:2000]
     return {"ok": bool(summary), "summary": summary, "why": "" if summary else "The model answered with nothing.",
             "lines": len(lines)}
+
+
+# By itself (user 2026-12-22 "it does not do the recap automatically after 30"): every auto.minutes the model sums up
+# that much chat for you, and, only when you turn it on, posts a one-line recap in chat.
+
+AUTO: dict[str, Any] = {}  # the last one: {"summary", "lines", "minutes", "at"}, or {"why", "at"} when it failed
+AUTO_LINES = 5  # fewer new lines than this: nothing to sum up, so it waits
+_AUTO_FROM: list[float | None] = [None]  # time.monotonic() of the last one (or of the first look)
+_AUTO_HEARD = [0]  # lines heard since the last one
+
+
+def auto_wanted(now: float) -> bool:
+    """Time for a summary by itself (the Chat Bot's tick, only while AI replies are on)."""
+    setting = load()["auto"]
+    if not setting["enabled"]:
+        _AUTO_FROM[0] = None
+        return False
+    if _AUTO_FROM[0] is None:
+        _AUTO_FROM[0], _AUTO_HEARD[0] = now, 0
+        return False
+    if now - _AUTO_FROM[0] < setting["minutes"] * 60 or _AUTO_HEARD[0] < AUTO_LINES or GATE.busy:
+        return False
+    _AUTO_FROM[0], _AUTO_HEARD[0] = now, 0
+    return True
+
+
+def auto_summary(bot: str = "the bot", channel: str = "this") -> bool:
+    """Make it and keep it in AUTO for the window. A helper thread only."""
+    minutes = load()["auto"]["minutes"]
+    found = summarize(minutes, bot, channel)
+    AUTO.clear()
+    if found["ok"]:
+        AUTO.update(summary=found["summary"], lines=found["lines"], minutes=minutes, at=time.time())
+    else:
+        AUTO.update(why=found["why"], at=time.time())
+    log.info("chat ai: summary by itself %s", "made" if found["ok"] else f"not made ({found['why']})")
+    return found["ok"]
 
 
 def recap_line(limit: int, channel: str = "this") -> str:
@@ -660,6 +734,9 @@ MEMORY_MAX_BYTES = 5 * 2**20  # about 30,000 notes
 TRIM_TO = 0.8  # past the cap, the oldest go until it's this share of it
 NOTE_LEN = 160
 LEARN_EVERY = 150  # learn after this many new chat lines
+LEARN_FEWEST = 20  # or, in a quiet chat, after this many once LEARN_WAIT_S has passed
+LEARN_WAIT_S = 1800.0
+LEARN_RETRY_S = 300.0  # the model didn't answer: the lines still count, and it tries again after this
 CHANNEL_NOTES = 8  # how many notes about the channel each reply sees
 VIEWER_NOTES = 3
 _MEM_LOCK = threading.Lock()
@@ -820,6 +897,7 @@ def notes_for(viewer: str = "") -> str:
     return out
 
 
+_POINT = re.compile(r"(?:[-*•]+|\d{1,2}[.)])\s*")  # "- ", "* " or "1. " (small models number their points)
 LEARN_ASK = ("Here is recent chat from {channel}'s live stream. Write up to 5 short lasting facts worth remembering "
              "for future streams: running jokes, what the stream is about, what regular viewers like or do. One per "
              "line starting with '- '. When a fact is about one viewer, start it with their name and a colon. Never "
@@ -827,9 +905,18 @@ LEARN_ASK = ("Here is recent chat from {channel}'s live stream. Write up to 5 sh
              "nothing unkind. If nothing is worth keeping, write NONE.")
 
 
-def learn_wanted() -> bool:
+_LEARN_FROM: list[float | None] = [None]  # time.monotonic() of the last time it learned (or of the first look)
+_LEARN_NOT_BEFORE = [-1e9]
+
+
+def learn_wanted(now: float | None = None) -> bool:
     """Enough new chat to learn from, AI on with learning, and the model free right now (the Chat Bot's tick)."""
-    if _UNLEARNED[0] < LEARN_EVERY or GATE.busy:
+    now = time.monotonic() if now is None else now
+    if _LEARN_FROM[0] is None:
+        _LEARN_FROM[0] = now
+    lines = _UNLEARNED[0]
+    enough = lines >= LEARN_EVERY or (lines >= LEARN_FEWEST and now - _LEARN_FROM[0] >= LEARN_WAIT_S)
+    if not enough or GATE.busy or now < _LEARN_NOT_BEFORE[0]:
         return False
     setting = load()
     return bool(setting["enabled"] and setting["learn"]) and allowed(setting)
@@ -838,6 +925,7 @@ def learn_wanted() -> bool:
 def learn(channel: str = "this") -> list[dict[str, Any]]:
     """Ask the model what's worth remembering from the newest chat, and keep it. A helper thread only."""
     count, _UNLEARNED[0] = _UNLEARNED[0], 0
+    _LEARN_FROM[0] = time.monotonic()
     lines = transcript()[-max(count, 20):]
     if len(lines) < 20:
         return []
@@ -848,13 +936,15 @@ def learn(channel: str = "this") -> list[dict[str, Any]]:
         words = _long_ask(load(), LEARN_ASK.format(channel=channel or "this"), lines, 200)
     except AIError as exc:
         log.info("chat ai: didn't learn (%s)", exc)
+        _UNLEARNED[0] += count
+        _LEARN_NOT_BEFORE[0] = time.monotonic() + LEARN_RETRY_S
         return []
     kept = []
     for line in words.splitlines():
         line = line.strip()
-        if not line.startswith(("-", "*", "•")) or "NONE" in line:
+        if not _POINT.match(line) or "NONE" in line:
             continue
-        line = line.lstrip("-*• ").strip()
+        line = _POINT.sub("", line).replace("**", "").strip()
         about = ""
         name, _colon, rest = line.partition(":")
         if rest and name.strip().lstrip("@").lower() in users:

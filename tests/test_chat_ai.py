@@ -332,3 +332,83 @@ def test_a_model_still_loading_gets_time_and_plain_words(runner, monkeypatch):
     assert "Raise the Time Limit" in chat_ai.test(setting)["why"]  # loaded, just slow to answer
     chat_ai._WARM.clear()
     assert "still loading after 120 seconds" in chat_ai.test(setting)["why"]
+
+
+@pytest.fixture
+def bot(runner, monkeypatch):
+    """AI on with a runner; what the bot sent is kept in the list."""
+    from sprigcast.core import workers
+
+    sent = []
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(
+        (text, tuple(places))))
+    monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
+    monkeypatch.setattr(chat_bot, "bot_names", set)  # no bot account: lines go out as your own
+    monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "")
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "me")
+    monkeypatch.setattr(chat_ai, "GATE", chat_ai._Gate())
+    chat_ai.save({"enabled": True, "url": runner, "names": ["sprout"], "cooldown_s": 5})
+    return sent
+
+
+def test_your_own_lines_are_answered_but_never_the_bots_own_answers(bot):
+    """User 2026-12-22: tried from their own chat, no answer came."""
+    _Runner.answer = "@sprout says hello"  # the worst case: the answer itself names the bot
+    mine = ChatMessage(platform="twitch", user="Me", text="@sprout hi", ignored="own")
+    chat_bot.heard(mine, now=100.0, taken={})
+    assert bot == [("@Me @sprout says hello", ("twitch",))]
+    back = ChatMessage(platform="twitch", user="Me", text=bot[0][0], ignored="own")
+    chat_bot.heard(back, now=200.0, taken={})  # sent as you, so chat shows it back
+    chat_ai.hear(back)
+    assert len(bot) == 1 and not chat_ai.RECENT
+
+
+def test_a_summary_by_itself_and_only_posted_when_asked(bot, monkeypatch):
+    """User 2026-12-22: "it does not do the recap automatically after 30"."""
+    monkeypatch.setattr(chat_bot, "_viewers_live", lambda: True)
+    monkeypatch.setattr(chat_bot.chat_extras, "live_places", lambda: {"twitch"})
+    _Runner.answer = "- Chat talked about soup"
+
+    def talk():
+        for i in range(6):
+            chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"soup {i}"))
+
+    assert not chat_ai.auto_wanted(0.0)
+    assert not chat_ai.auto_wanted(1801.0)  # nobody talked
+    talk()
+    assert not chat_ai.auto_wanted(1700.0) and chat_ai.auto_wanted(1802.0)
+    chat_bot._ai_auto()
+    assert chat_ai.AUTO["summary"] == "- Chat talked about soup" and bot == []
+    assert not chat_ai.auto_wanted(1803.0)
+    chat_ai.save({**chat_ai.load(), "auto": {"enabled": True, "minutes": 30, "post": True}})
+    chat_bot._ai_auto()
+    assert len(bot) == 1 and bot[0][1] == ("twitch",)
+    monkeypatch.setattr(chat_bot, "_viewers_live", lambda: False)
+    chat_bot._ai_auto()
+    assert len(bot) == 1  # not live: only for you
+
+
+def test_a_quiet_chat_is_learned_from_and_a_failed_try_loses_nothing(bot, monkeypatch):
+    for i in range(25):
+        chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"line {i}"))
+    assert not chat_ai.learn_wanted(0.0) and chat_ai.learn_wanted(1801.0)
+
+    def closed(*a, **k):
+        raise chat_ai.AIError("The model took longer")
+
+    with monkeypatch.context() as m:
+        m.setattr(chat_ai, "ask", closed)
+        assert chat_ai.learn("me") == [] and chat_ai._UNLEARNED[0] == 25
+    _Runner.answer = "Here are some facts:\n1. **The stream loves soup**\n2) Chat counts every lost boss fight"
+    assert [n["text"] for n in chat_ai.learn("me")] == ["The stream loves soup",
+                                                        "Chat counts every lost boss fight"]
+
+
+def test_the_tick_sums_up_a_chat_gone_quiet(bot, monkeypatch):
+    made = []
+    monkeypatch.setattr(chat_bot, "_ai_auto", lambda: made.append(1))
+    chat_bot.tick(now=10.0)
+    for i in range(6):
+        chat_ai.hear(ChatMessage(platform="twitch", user="V", text=f"hi {i}"))
+    chat_bot.tick(now=1900.0)
+    assert made == [1]

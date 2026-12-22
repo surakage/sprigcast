@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -133,6 +134,7 @@ class AIWindow(CardDialog):
         self._keep_later.timeout.connect(self._keep)
 
         self.fill()
+        self._show_state()
         self._show_use()
         self.show_page(next((i for i, (key, _w) in enumerate(PAGES) if key == page), 0))
         self.run(lambda: _ai().can_run(), self._spec_known)
@@ -203,6 +205,8 @@ class AIWindow(CardDialog):
         self.ai_on = _switch_row(box, "AI Replies", "Answers lines that talk to your bot, like "
                                  "\"@yourbot what game is this?\"")
         self.ai_on.toggled.connect(self._changed)
+        self.state_words = _words_label()
+        box.addWidget(self.state_words)
         self.persona = QPlainTextEdit()
         self.persona.setStyleSheet(FIELD_STYLE)
         self.persona.setFixedHeight(76)
@@ -210,7 +214,7 @@ class AIWindow(CardDialog):
                                    "sentence."))
         self.persona.textChanged.connect(self._changed)
         box.addLayout(_column("Persona", self.persona, fill=True))
-        self.names = _line("sprout, sproutbot")
+        self.names = _line("Example: sprout, sproutbot")
         self.names.setToolTip(tr("Other names it answers to, split by commas (up to 5). Your bot account's name "
                                  "always counts."))
         self.names.editingFinished.connect(self._changed)
@@ -391,10 +395,18 @@ class AIWindow(CardDialog):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet("QScrollArea { background: transparent; }" + theme.SCROLL_BARS)
         scroll.setWidget(self.summary)
+        scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)  # words never grow the window
         box.addWidget(scroll, 1)
         self.summary_count = QLabel()
         self.summary_count.setStyleSheet(QUIET)
         box.addWidget(self.summary_count)
+        self.auto_on = _switch_row(box, "Automatic Summary", "Sums up chat every so often while AI Replies is on. "
+                                   "Only you see it, here.")
+        self.auto_minutes = combo(17)
+        for value in _ai().AUTO_MINUTES:
+            self.auto_minutes.addItem(tr("Every {minutes} minutes", minutes=value), value)
+        self.auto_minutes.currentIndexChanged.connect(self._changed)
+        box.itemAt(box.count() - 1).layout().insertWidget(1, self.auto_minutes)  # beside its switch
         row.addWidget(frame, 3)
 
         frame, box = section(tt("!recap for Viewers"), 10)
@@ -411,6 +423,12 @@ class AIWindow(CardDialog):
         self.recap_wait.valueChanged.connect(self._changed)
         box.addLayout(_column("Everyone Waits", self.recap_wait, unit="sec"))
         box.addWidget(_words_label(tr("A Chat Bot command of your own named !recap wins over this one."), QUIET))
+        self.auto_post = _switch_row(box, "Automatic Recap", "The bot posts a one-line recap in chat with each "
+                                     "Automatic Summary, only while you're live")
+        self.auto_post.toggled.connect(self._changed)
+        box.addWidget(_words_label(tr("Posts a recap in chat with each Automatic Summary while you're live."), QUIET))
+        self.auto_on.toggled.connect(lambda on: (self.auto_minutes.setEnabled(on), self.auto_post.setEnabled(on)))
+        self.auto_on.toggled.connect(self._changed)
         box.addStretch(1)
         row.addWidget(frame, 2)
         return page
@@ -424,7 +442,7 @@ class AIWindow(CardDialog):
         outer = QVBoxLayout(page)
         outer.setContentsMargins(0, 0, 0, 0)
         frame, box = section(tt("Chat Memory"), 12)
-        self.learn = _switch_row(box, "Learn From Chat", "Every 150 lines or so the model keeps a few short notes "
+        self.learn = _switch_row(box, "Learn From Chat", "Every 150 lines, or every 30 minutes in a quieter chat, the model keeps a few short notes "
                                  "worth remembering. Off: no new notes, the ones it has are still used.")
         self.learn.toggled.connect(self._changed)
         tile = QFrame()
@@ -470,6 +488,26 @@ class AIWindow(CardDialog):
         self.pages.setCurrentIndex(index)
         if PAGES[index][0] == "memory":
             self.fill_memory()
+        elif PAGES[index][0] == "summary":
+            self._show_auto()
+
+    def _show_auto(self) -> None:
+        """The newest summary made by itself, unless one you asked for is shown."""
+        import time
+
+        last = _ai().AUTO
+        if not last or self.summary.text():
+            return
+        at = time.strftime("%I:%M %p", time.localtime(last["at"])).lstrip("0")
+        if last.get("summary"):
+            self.summary.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
+            self.summary.setText(last["summary"].replace("- ", "•  "))
+            self.summary_count.setText(tr("Made by itself at {time}, from {count} chat lines", time=at,
+                                          count=last["lines"]))
+        else:
+            self.summary.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
+            self.summary.setText(tr(last["why"]))
+            self.summary_count.setText(tr("Tried by itself at {time}", time=at))
 
     # Filling and keeping ------------------------------------------------------------------------------------
 
@@ -502,6 +540,12 @@ class AIWindow(CardDialog):
             self.recap_on.setChecked(recap["enabled"])
             self.recap_who.setCurrentIndex(max(0, self.recap_who.findData(recap["who"])))
             self.recap_wait.setValue(recap["cooldown_s"])
+            auto = d["auto"]
+            self.auto_on.setChecked(auto["enabled"])
+            self.auto_minutes.setCurrentIndex(max(0, self.auto_minutes.findData(auto["minutes"])))
+            self.auto_post.setChecked(auto["post"])
+            self.auto_minutes.setEnabled(auto["enabled"])
+            self.auto_post.setEnabled(auto["enabled"])
         finally:
             self._filling = False
 
@@ -518,7 +562,9 @@ class AIWindow(CardDialog):
                 "cooldown_s": self.cooldown.value(), "timeout_s": self.timeout.value(),
                 "max_words": self.max_words.value(), "learn": self.learn.isChecked(),
                 "recap": {"enabled": self.recap_on.isChecked(), "who": self.recap_who.currentData(),
-                          "cooldown_s": self.recap_wait.value()}}
+                          "cooldown_s": self.recap_wait.value()},
+                "auto": {"enabled": self.auto_on.isChecked(), "minutes": self.auto_minutes.currentData(),
+                         "post": self.auto_post.isChecked()}}
 
     def _changed(self, *_args) -> None:
         if not self._filling:
@@ -537,7 +583,25 @@ class AIWindow(CardDialog):
                 self._filling = False
             return False
         self._say(tr("Saved."))
+        self._show_state()
         return True
+
+    def _show_state(self) -> None:
+        """(user 2026-12-22 "AI does not work even when setting up ollama") whether chat gets answers right now, how
+        to ask, and what went wrong last time, so a missing switch or name never looks like a broken model."""
+        from sprigcast import chat_bot
+
+        warn = True
+        if not self.data["enabled"]:
+            words = tr("Off: no replies, summaries or new memories.")
+        elif not (names := chat_bot.ai_answers_to()):
+            words = tr("Nobody can ask yet: add a name under Also Answers To, or sign in a bot account.")
+        elif why := _ai().LAST.get("why"):
+            words = tr("Last question got no answer: {why}", why=tr(why))
+        else:
+            words, warn = tr("On. Try it in chat: @{name} hello", name=names[0]), False
+        self.state_words.setText(words)
+        self.state_words.setStyleSheet(NOTE_CSS + f"color: {theme.WARN if warn else theme.TEXT};")
 
     def _say(self, words: str, colour: str | None = None) -> None:
         self.note.setStyleSheet(NOTE_CSS + f"color: {colour or theme.TEXT};")
@@ -684,7 +748,7 @@ class AIWindow(CardDialog):
         size = found["bytes"]
         shown = f"{size / 2**20:.1f} MB" if size >= 2**20 else f"{max(1, round(size / 1024)) if size else 0} KB"
         self.memory_size.setText(tr("{count} notes · {size}", count=found["count"], size=shown)
-                                 if found["count"] else tr("Empty. Notes come as chat talks."))
+                                 if found["count"] else tr("Empty. The first notes need at least 20 chat lines and AI Replies on."))
         self.back_up.setEnabled(bool(found["count"]))
         self.clear_memory.setEnabled(bool(found["count"]))
 

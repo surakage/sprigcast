@@ -1929,15 +1929,20 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
     setting = chat_ai.load()  # its own section, Tools > AI
     if not setting["enabled"] or not chat_ai.allowed(setting) or message.platform not in setting["places"]:
         return ""
-    if getattr(message, "ignored", "") or not _rank_ok(setting.get("who", "everyone"), message.badges):
+    if getattr(message, "ignored", "") not in ("", "own") or not _rank_ok(setting.get("who", "everyone"),
+                                                                          message.badges):
         return ""
     user = str(getattr(message, "user", "")).lower()
     bots = bot_names()
-    if user in bots | {(_channel(message.platform) or "").lower()}:
+    # Your own lines are answered too (user 2026-12-22: tried it from their own chat and nothing came). With no bot
+    # account the answers go out as you, so those coming back from chat are left alone.
+    if user in bots or chat_ai.is_echo(text):
         return ""
     names = set(setting.get("names") or ()) | bots
-    if not names or not chat_ai.addressed(text, names) or not chat_ai.GATE.take(viewer_key(message), now,
-                                                                                 setting["cooldown_s"]):
+    if not names or not chat_ai.addressed(text, names):
+        return ""
+    if not chat_ai.GATE.take(viewer_key(message), now, setting["cooldown_s"]):
+        log.info("chat bot: AI reply skipped on %s (busy, or asked again too soon)", message.platform)
         return ""
     from sprigcast.core import workers
 
@@ -1954,9 +1959,13 @@ def _ai_reply(text: str, message, data: dict, now: float) -> str:
             if words:
                 if not words.lower().startswith(who.lower()):
                     words = f"@{who} {words}"
-                _send_now(words[:CHAT_LIMITS.get(platform, REPLY_MAX)], (platform,), True)
+                words = words[:CHAT_LIMITS.get(platform, REPLY_MAX)]
+                chat_ai.said(words)
+                _send_now(words, (platform,), True)
                 log.info("chat bot: AI reply sent on %s", platform)  # no words or names
+            chat_ai.went("" if words else "The model answered with nothing.")
         except chat_ai.AIError as exc:
+            chat_ai.went(str(exc))
             log.info("chat bot: no AI reply (%s)", exc)
         finally:
             chat_ai.GATE.done()
@@ -1987,11 +1996,40 @@ def _ai_recap(message, now: float) -> str:
     def job() -> None:
         line = chat_ai.recap_line(CHAT_LIMITS.get(platform, REPLY_MAX), channel)
         if line:
+            chat_ai.said(line)
             _send_now(line, (platform,), True)
             log.info("chat bot: recap sent on %s", platform)
 
     workers.run(job, name="chat-ai")
     return ""
+
+
+def ai_answers_to() -> list[str]:
+    """The names a chat line can use to get an AI reply: your bot accounts', then Also Answers To."""
+    return list(dict.fromkeys([*sorted(bot_names()), *(chat_ai.load().get("names") or ())]))
+
+
+def _ai_auto() -> None:
+    """Chat Summary by itself, and the recap in chat when that's turned on and you're live, on a helper thread."""
+    from sprigcast.core import workers
+
+    setting = chat_ai.load()
+    channel = next((c for c in (_channel(p) for p in PLACES) if c), "")
+    places: tuple[str, ...] = ()
+    if setting["auto"]["post"] and _viewers_live():
+        live = chat_extras.live_places()
+        places = tuple(p for p in setting["places"] if live is None or p in live)
+
+    def job() -> None:
+        if not chat_ai.auto_summary(channel=channel) or not places:
+            return
+        line = chat_ai.recap_line(min(CHAT_LIMITS.get(p, REPLY_MAX) for p in places), channel)
+        if line:
+            chat_ai.said(line)
+            _send_now(line, places, True)
+            log.info("chat bot: recap by itself sent on %s", ", ".join(places))
+
+    workers.run(job, name="chat-ai")
 
 
 def _ai_learn() -> None:
@@ -2510,8 +2548,11 @@ def tick(now: float | None = None) -> None:
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
             RUN.newest = newest
-            if ai_on and chat_ai.learn_wanted():
-                _ai_learn()
+    if chat_ai.on():  # by the clock too: a chat gone quiet still gets its summary
+        if chat_ai.auto_wanted(now):
+            _ai_auto()
+        elif chat_ai.learn_wanted(now):
+            _ai_learn()
     from sprigcast.events import EVENTS
 
     if EVENTS.gate is not None:
