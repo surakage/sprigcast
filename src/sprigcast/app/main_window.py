@@ -4585,10 +4585,9 @@ class MainWindow(QMainWindow):
         self._hide_menu_bar()
 
     def _build_tools_menu(self, bar) -> None:
-        """Tools: 8 entries in 4 groups, each with its tile (Petal's 0.7 mockup, user OK 2026-12-22; it was 17 in one
+        """Tools: 8 entries in 4 groups, each with the icon it always had (Petal's 0.7 mockup, user OK 2026-12-22; it was 17 in one
         list). What belongs together is behind one entry, which opens what's in it. Hotkeys and Check for updates
         are in Settings, and a plugin's own tools are under Plugins."""
-        from sprigcast.app import platform_logos
         from sprigcast.app.chat_bot_window import has_chat_bot
         from sprigcast.app.menu_look import NOTE, tiled, top_list
         from sprigcast.chat import tikfinity
@@ -4601,23 +4600,22 @@ class MainWindow(QMainWindow):
             return text.replace("&", "&&")  # a menu's own & is the underlined letter
 
         # The tiles are drawn the first time Tools opens, not while SprigCast starts (user: windows and menus stay light)
-        tiles: list[tuple[QAction, tuple[str, str]]] = []
+        tiles: list[tuple[QAction, tuple[str, str | None]]] = []
 
         def draw_tiles() -> None:
             for action, (icon, colour) in tiles:
-                action.setIcon(QIcon(platform_logos.tile(icon, 24)) if colour == "place"
-                               else icons.tile_icon(icon, colour, 24))
+                action.setIcon(icons.tile_icon(icon, colour, 24))
             tiles.clear()
 
         tools.aboutToShow.connect(draw_tiles)
 
-        def one(tile: tuple[str, str], text: str, slot):
+        def one(tile: tuple[str, str | None], text: str, slot):
             action = tools.addAction(words(text))
             tiles.append((action, tile))
             action.triggered.connect(lambda _=False: slot())
             return action
 
-        def several(tile: tuple[str, str], text: str, note: str, inside: list[tuple]):
+        def several(tile: tuple[str, str | None], text: str, note: str, inside: list[tuple]):
             """An entry that opens a short list: (its tile, words, what it does) each."""
             sub = tiled(tools.addMenu(words(text)))
             tiles.append((sub.menuAction(), tile))
@@ -4629,19 +4627,19 @@ class MainWindow(QMainWindow):
             return sub
 
         tools.heading(tt("Set Up"))
-        one(("target", "green"), tt("Get Started"), self._get_started_from_menu)
+        one(("sprig", None), tt("Get Started"), self._get_started_from_menu)
         doctor = one(("health", "green"), tt("Stream Doctor"), self._open_doctor)
         doctor.setShortcut(QKeySequence("Ctrl+Shift+D"))
 
         tools.heading(words(tt("Chat & Viewers")))
-        chat = [(("avatar", "lime"), tt("AI…"), self.open_ai), (("star", "amber"), tt("Rewards…"), self.open_rewards)]
+        chat = [(("star", None), tt("AI…"), self.open_ai), (("star", None), tt("Rewards…"), self.open_rewards)]
         if has_chat_bot():
-            chat.insert(0, (("chat", "lime"), tt("Chat Bot…"), self.open_chat_bot))
+            chat.insert(0, (("chat", None), tt("Chat Bot…"), self.open_chat_bot))
         if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
-            chat.append((("tiktok", "place"), tt("TikFinity…"), self.open_tikfinity))
-        several(("chat", "lime"), tt("Chat"), tt("Bot · AI · Rewards"), chat)
+            chat.append((("plug", None), tt("TikFinity…"), self.open_tikfinity))
+        several(("chat", None), tt("Chat"), tt("Bot · AI · Rewards"), chat)
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
-        one(("twitch", "place"), tt("Twitch Extension"), self.open_twitch_extension)
+        one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
 
         tools.heading(words(tt("Phone & Guests")))
         several(("phone", "teal"), tt("Phone & Guests"), tt("Phones · Guest Link"), [
@@ -4649,15 +4647,15 @@ class MainWindow(QMainWindow):
             (("link", "teal"), tt("Guest Link…"), self.open_guest_link)])
 
         tools.heading(words(tt("Look & Sound")))
-        several(("palette", "pearl"), tt("Brand Kit"), tt("Seeds · Lights"), [
-            (("palette", "pearl"), tt("Brand Kit…"), self.open_brand_kit),
+        several(("palette", None), tt("Brand Kit"), tt("Seeds · Lights"), [
+            (("palette", None), tt("Brand Kit…"), self.open_brand_kit),
             (("leaf", "green"), tt("Seeds…"), self.open_seeds),
-            (("bulb", "amber"), tt("Lights…"), self.open_lights)])
-        several(("note", "pearl"), tt("Sound"), tt("Split · Loudness"), [
-            (("mixer", "pearl"), tt("Audio Split…"), self.open_audio_split),
-            (("speaker", "pearl"), tt("Loudness Meter…"), self.open_loudness)])
-        self._plugins_menu = several(("plug", "violet"), tt("Plugins"), tt("Store · Yours"), [
-            (("plug", "violet"), tt("Plugin store…"), self.open_plugin_store)])
+            (("bulb", None), tt("Lights…"), self.open_lights)])
+        several(("mixer", None), tt("Sound"), tt("Split · Loudness"), [
+            (("mixer", None), tt("Audio Split…"), self.open_audio_split),
+            (("speaker", None), tt("Loudness Meter…"), self.open_loudness)])
+        self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
+            (("plug", None), tt("Plugin store…"), self.open_plugin_store)])
         self._plugin_tool_actions: list = []
         self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
 
@@ -4730,7 +4728,7 @@ class MainWindow(QMainWindow):
             action.deleteLater()
         self._plugin_tool_actions = []
         for label, fn in tools:
-            action = self._plugins_menu.addAction(icons.tile_icon("plugleaf", "violet", 24), tr(label))
+            action = self._plugins_menu.addAction(icons.tile_icon("plugleaf", None, 24), tr(label))
             action.triggered.connect(lambda _=False, fn=fn: self._run_plugin_tool(fn))
             self._plugin_tool_actions.append(action)
         announce(self._plugins_menu)
