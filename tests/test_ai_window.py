@@ -103,7 +103,7 @@ def test_test_and_find_models_answer_in_the_window(window, monkeypatch):
 def test_sum_up_chat_shows_the_points(window, monkeypatch):
     monkeypatch.setattr(chat_ai, "summarize", lambda minutes, bot, channel: {
         "ok": True, "summary": "- Talked about the boss fight\n- Asked about the next stream", "why": "", "lines": 42})
-    window.show_page(1)
+    window.show_page(2)
     window._sum_up()
     assert "•  Talked about the boss fight" in window.summary.text() and "42" in window.summary_count.text()
 
@@ -112,7 +112,7 @@ def test_memory_is_locked_and_can_only_be_backed_up_or_cleared(window, monkeypat
     """(user 2026-12-19) no note rows to edit: the file's size, Back Up… and Clear Memory."""
     import json
 
-    window.show_page(2)
+    window.show_page(3)
     assert window.memory_size.text().startswith("Empty") and not window.clear_memory.isEnabled()
     chat_ai.remember("Our community is called the Sprouts")
     chat_ai.remember("Running joke: the cat steals the cam")
@@ -186,5 +186,40 @@ def test_the_summary_made_by_itself_is_shown_and_its_settings_kept(window):
     window._keep()
     assert chat_ai.load()["auto"] == {"enabled": True, "minutes": 10, "post": True}
     chat_ai.AUTO.update(summary="- Soup", lines=9, minutes=30, at=0.0)
-    window.show_page(1)
+    window.show_page(2)
     assert "Soup" in window.summary.text() and "9 chat lines" in window.summary_count.text()
+
+
+def test_slothbloom_ai_signs_in_and_shows_whats_left(window, monkeypatch):
+    from sprigcast import slothbloom_ai
+
+    state = {"signed_in": False, "member": False, "usage": None, "why": ""}
+    monkeypatch.setattr(slothbloom_ai, "status", lambda fresh=False: dict(state))
+    monkeypatch.setattr(slothbloom_ai, "sign_out", lambda: state.update(signed_in=False, member=False, usage=None))
+    window.use.group.button(2).click()
+    assert window.member_box.isVisibleTo(window) and not window.local_box.isVisibleTo(window)
+    assert not window.discord_in.isHidden() and window.discord_out.isHidden() and not window.test_button.isEnabled()
+    assert window._keep() and chat_ai.load()["provider"] == "slothbloom"
+    limits = {"replies": 5000, "summaries": 200, "notes": 400}
+    state.update(signed_in=True, member=True, usage={"left": {**limits, "replies": 4812}, "limits": limits,
+                                                     "renews": 1798761600, "paused": False})
+    window._look_for_member(True)
+    assert window.meter["replies"][0].text() == "4,812 of 5,000 left" and window.meter["replies"][1].value() == 4812
+    assert "January 1" in window.member_words.text() and window.test_button.isEnabled()
+    assert window.discord_in.isHidden() and window.get_member.isHidden() and not window.discord_out.isHidden()
+    state["usage"]["paused"] = True
+    window._look_for_member()
+    assert "Paused for everyone" in window.member_words.text()
+    window._discord_sign_out()
+    assert not window.discord_in.isHidden() and window.meters.isHidden()
+
+
+def test_join_in_is_off_until_turned_on(window):
+    window.show_page(1)
+    assert not window.join_on.isChecked() and not window.join_minutes.isEnabled()
+    window.join_on.setChecked(True)
+    window.join_minutes.setCurrentIndex(window.join_minutes.findData(5))
+    window.join_asks.setChecked(False)
+    assert "about 48 messages" in window.join_uses.text()
+    assert window._keep()
+    assert chat_ai.load()["join"] == {"enabled": True, "minutes": 5, "answers": True, "asks": False}

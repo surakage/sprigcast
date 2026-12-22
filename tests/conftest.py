@@ -208,6 +208,12 @@ def _chat_bot_fresh(monkeypatch):
     chat_ai._LEARN_FROM[0] = chat_ai._AUTO_FROM[0] = None
     chat_ai._LEARN_NOT_BEFORE[0] = -1e9
     chat_ai._AUTO_HEARD[0] = 0
+    chat_ai.join_reset()
+    from sprigcast import slothbloom_ai
+
+    slothbloom_ai._READ[0] = False
+    for kept in (slothbloom_ai._KEPT, slothbloom_ai.MONTH, slothbloom_ai._REST):
+        kept.clear()
     for kept in (chat_ai.LAST, chat_ai.AUTO, chat_ai._SAID):
         kept.clear()
     chat_ai.SPEC.clear()

@@ -22,6 +22,12 @@ have the option to add there settings to it like openai"): "provider" picks a ho
 of the free local runner. Then chat lines go to that service under your own key and plan (it may cost money there),
 the key is kept in the system's credential store (entry chat-ai-<provider>), never in chat-ai.json, and only that
 service's own address is ever called. A hosted service needs no can_run(): the model runs there, not on this computer.
+
+SlothBloom AI (user 2026-12-20): the provider SLOTHBLOOM asks through slothbloom_ai.py, a paid membership.
+
+Join In (user 2026-12-22 "it randomly respond to viewers messages with actual answers and questions, just to keep chat
+engaged... but not every message so it does not go over cap"): off until turned on, the bot now and then answers a
+viewer's line nobody aimed at it, or asks chat a question, at a random moment around every join.minutes.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ import collections
 import ipaddress
 import json
 import logging
+import random
 import re
 import sys
 import threading
@@ -72,6 +79,7 @@ PROVIDERS: dict[str, dict[str, str]] = {
                 "keys": "https://console.mistral.ai/api-keys"},
 }
 LOCAL = "local"  # the free runner on this computer or your home network
+SLOTHBLOOM = "slothbloom"  # SlothBloom AI, the paid one that's already set up (slothbloom_ai.py)
 KEY_PREFIX = "chat-ai-"  # credential store entry chat-ai-<provider>
 
 
@@ -84,6 +92,7 @@ MEMORY_FILE = "chat-ai-memory.jsonl"
 PLACES = ("twitch", "youtube", "kick", "tiktok")
 WHO = ("everyone", "subscribers", "vips", "moderators")
 RECAP_COOLDOWN_S = 300
+JOIN_MINUTES = (5, 10, 20, 30)  # Join In: about how often the bot says something by itself
 AUTO_MINUTES = (10, 30, 60)  # Chat Summary by itself: how often, and how far back it reads
 
 
@@ -93,7 +102,8 @@ def defaults() -> dict[str, Any]:
             "who": "everyone", "places": ["twitch", "youtube", "kick"], "cooldown_s": COOLDOWN_S, "timeout_s": 12,
             "max_words": 30, "learn": True,
             "recap": {"enabled": False, "who": "everyone", "cooldown_s": RECAP_COOLDOWN_S},
-            "auto": {"enabled": True, "minutes": 30, "post": False}}
+            "auto": {"enabled": True, "minutes": 30, "post": False},
+            "join": {"enabled": False, "minutes": 10, "answers": True, "asks": True}}
 
 
 def _int(value, default: int, low: int, high: int) -> int:
@@ -110,7 +120,7 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     url = str(raw.get("url") or DEFAULT_URL).strip().rstrip("/")[:200]
     out["url"] = url if local(url) else DEFAULT_URL
     out["model"] = str(raw.get("model") or DEFAULT_MODEL).strip()[:80] or DEFAULT_MODEL
-    out["provider"] = raw.get("provider") if raw.get("provider") in PROVIDERS else LOCAL
+    out["provider"] = raw.get("provider") if raw.get("provider") in (*PROVIDERS, SLOTHBLOOM) else LOCAL
     accounts = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else {}
     for name, info in PROVIDERS.items():
         mine = accounts.get(name) if isinstance(accounts.get(name), dict) else {}
@@ -133,6 +143,10 @@ def clean(raw: Any, places: tuple[str, ...], who: tuple[str, ...]) -> dict[str, 
     out["auto"] = {"enabled": bool(auto.get("enabled", True)),
                    "minutes": auto.get("minutes") if auto.get("minutes") in AUTO_MINUTES else 30,
                    "post": bool(auto.get("post", False))}
+    join = raw.get("join") if isinstance(raw.get("join"), dict) else {}
+    out["join"] = {"enabled": bool(join.get("enabled", False)),
+                   "minutes": join.get("minutes") if join.get("minutes") in JOIN_MINUTES else 10,
+                   "answers": bool(join.get("answers", True)), "asks": bool(join.get("asks", True))}
     return out
 
 
@@ -191,6 +205,11 @@ def on() -> bool:
 def hosted(setting: dict | None) -> bool:
     """Your own account on a hosted service, not the free local runner."""
     return bool(setting) and setting.get("provider") in PROVIDERS
+
+
+def member(setting: dict | None) -> bool:
+    """SlothBloom AI is picked."""
+    return bool(setting) and setting.get("provider") == SLOTHBLOOM
 
 
 def model_of(setting: dict) -> str:
@@ -315,7 +334,7 @@ def allowed(setting: dict | None = None) -> bool:
     said this computer can't (unknown counts as yes until it's looked at)."""
     if setting is None:
         setting = load()
-    return hosted(setting) or SPEC.get("ok") is not False
+    return hosted(setting) or member(setting) or SPEC.get("ok") is not False
 
 
 def local(url: str) -> bool:
@@ -496,8 +515,13 @@ def _answer(found: dict, provider: str) -> str:
     return str(((choices[0] or {}).get("message") or {}).get("content") or "")
 
 
-def ask(setting: dict, system: str, user_line: str, most: int = 400) -> str:
-    """One answer from the model (a helper thread only). Raises AIError worded for you."""
+def ask(setting: dict, system: str, user_line: str, most: int = 400, kind: str = "reply") -> str:
+    """One answer from the model (a helper thread only). Raises AIError worded for you. kind: what SlothBloom AI
+    counts it as (reply, summary or notes)."""
+    if member(setting):
+        from sprigcast import slothbloom_ai
+
+        return slothbloom_ai.ask(kind, system, user_line[-most:], setting["max_words"], float(setting["timeout_s"]))
     provider = setting["provider"] if hosted(setting) else LOCAL
     path, body = _question(setting, provider, system, user_line[-most:])
     url, provider = _checked(setting, path)
@@ -682,7 +706,7 @@ def summarize(minutes: float = 30, bot: str = "the bot", channel: str = "this") 
     setting = load()
     ask_words = SUMMARY_ASK.format(minutes=int(minutes), channel=channel or "this")
     try:
-        words = _long_ask(setting, ask_words, lines, 400)
+        words = _long_ask(setting, ask_words, lines, 400, "summary")
     except AIError as exc:
         return {"ok": False, "summary": "", "why": str(exc), "lines": len(lines)}
     points = [_LINK.sub("", p).strip() for p in words.splitlines() if p.strip()]
@@ -735,20 +759,97 @@ def recap_line(limit: int, channel: str = "this") -> str:
         return ""
     setting = load()
     try:
-        words = _long_ask(setting, RECAP_ASK.format(channel=channel or "this"), lines, 80)
+        words = _long_ask(setting, RECAP_ASK.format(channel=channel or "this"), lines, 80, "reply")
     except AIError as exc:
         log.info("chat ai: no recap (%s)", exc)
         return ""
     return tidy(words, 45, limit)
 
 
-def _long_ask(setting: dict, system: str, lines: list[str], tokens: int) -> str:
+# Join In -----------------------------------------------------------------------------------------------------------
+
+JOIN_LINES = 3  # new lines from viewers since the last time: it never talks to an empty chat, or to itself
+JOIN_FRESH_S = 120.0  # it answers only something just said
+SKIP = "SKIP"
+JOIN_ANSWER = (" Nobody asked you, you are joining in by yourself. Reply to the last line, from {user}, like a regular "
+               "in chat would: a real answer if it's a question, otherwise a short reaction, and a short question back "
+               "when it fits. Never argue, tease or give advice about health or money. If the line is private, sad, "
+               f"an argument, or doesn't need a reply, write only {SKIP}.")
+JOIN_ASK = (" Nobody asked you, you are joining in by yourself. Ask everyone in chat one short, friendly, open "
+            "question that fits what they are talking about and is easy to answer. Nothing personal, no politics or "
+            f"religion. If it's a bad moment for that, write only {SKIP}.")
+_JOIN: dict[str, float | None] = {"due": None, "from": 0.0}  # time.monotonic() of the next one; when it last joined
+
+
+def join_reset() -> None:
+    _JOIN.update({"due": None, "from": 0.0})
+
+
+def join_wanted(now: float) -> bool:
+    """Time to join in (the Chat Bot's tick, only while live with AI replies on). Each wait is a random one around
+    join.minutes, so it never feels like a timer."""
+    setting = load()
+    join = setting["join"]
+    if not join["enabled"] or not (join["answers"] or join["asks"]):
+        _JOIN["due"] = None
+        return False
+    if _JOIN["due"] is None or _JOIN["due"] - now > join["minutes"] * 60 * 1.4:  # (just on, or now more often)
+        _join_later(now, join["minutes"])
+        return False
+    if now < _JOIN["due"] or GATE.busy:
+        return False
+    if member(setting):
+        from sprigcast import slothbloom_ai
+
+        if not slothbloom_ai.room_to_join():
+            _join_later(now, join["minutes"])
+            return False
+    return sum(1 for line in RECENT if line[0] > _JOIN["from"]) >= JOIN_LINES
+
+
+def _join_later(now: float, minutes: int) -> None:
+    _JOIN["due"] = now + minutes * 60 * random.uniform(0.6, 1.4)
+
+
+def join_pick(now: float, skip: set[str], names: set[str]) -> tuple[str, str, str, str] | None:
+    """What to join in with, taking this turn: ("answer", platform, user, line), ("ask", "", "", ""), or None when
+    nothing just said fits. skip: names never answered (bots and you); names: the bot's own (a line that talks to it
+    already gets its AI reply)."""
+    join = load()["join"]
+    lately = time.time() - JOIN_FRESH_S
+    fits = [(platform, user, text) for at, platform, user, text in RECENT
+            if at > max(lately, _JOIN["from"]) and user.lower() not in skip and not text.startswith(("!", "/"))
+            and len(re.findall(r"\w+", text)) >= 3 and not addressed(text, names) and not _PRIVATE.search(text)]
+    answer = join["answers"] and fits and (not join["asks"] or random.random() < 0.7)
+    if not answer and not join["asks"]:
+        return None
+    _JOIN["from"] = time.time()
+    _join_later(now, join["minutes"])
+    return ("answer", *random.choice(fits)) if answer else ("ask", "", "", "")
+
+
+def join_line(setting: dict, system: str, pick: tuple[str, str, str, str], limit: int) -> str:
+    """The words to say, "" when the model would rather not. A helper thread only; raises AIError."""
+    what, _platform, user, text = pick
+    lines = transcript(10, most_chars=1200)
+    if what == "answer":
+        system += JOIN_ANSWER.format(user=user)
+        lines = [line for line in lines if line != f"{user}: {text}"] + [f"{user}: {text}"]
+    else:
+        system += JOIN_ASK
+    words = ask(setting, system, "\n".join(lines), most=1600)
+    if re.search(rf"\b{SKIP}\b", words):
+        return ""
+    return tidy(words, setting["max_words"], limit)
+
+
+def _long_ask(setting: dict, system: str, lines: list[str], tokens: int, kind: str) -> str:
     """Ask with a chat transcript, waiting its turn; summaries get longer than a reply (up to 90 s)."""
     if not GATE.wait_take(GATE_WAIT_S):
         raise AIError("The AI is busy answering chat. Try again in a moment.")
     try:
         roomy = {**setting, "timeout_s": max(int(setting.get("timeout_s", 12)), 90), "max_words": tokens // 2}
-        return ask(roomy, system, "\n".join(lines), most=8000)
+        return ask(roomy, system, "\n".join(lines), most=8000, kind=kind)
     finally:
         GATE.done()
 
@@ -961,7 +1062,7 @@ def learn(channel: str = "this") -> list[dict[str, Any]]:
     for _at, platform, user, _text in RECENT:
         users[user.lower()] = f"{platform}:{user.lower()}"
     try:
-        words = _long_ask(load(), LEARN_ASK.format(channel=channel or "this"), lines, 200)
+        words = _long_ask(load(), LEARN_ASK.format(channel=channel or "this"), lines, 200, "notes")
     except AIError as exc:
         log.info("chat ai: didn't learn (%s)", exc)
         _UNLEARNED[0] += count

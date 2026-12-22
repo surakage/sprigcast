@@ -2032,6 +2032,47 @@ def _ai_auto() -> None:
     workers.run(job, name="chat-ai")
 
 
+def _ai_join(now: float) -> None:
+    """Join In: the bot answers a viewer nobody aimed at it, or asks chat a question, on a helper thread."""
+    from sprigcast.core import workers
+
+    setting = chat_ai.load()
+    live = chat_extras.live_places()
+    places = tuple(p for p in setting["places"] if live is None or p in live)
+    bots, names = bot_names(), set(setting.get("names") or ())
+    mine = {(_channel(p) or "").lower() for p in PLACES}
+    pick = chat_ai.join_pick(now, bots | mine, bots | names) if places else None
+    if pick is None:
+        return
+    what, platform, who, _text = pick
+    if what == "answer":
+        if platform not in places:
+            return
+        places = (platform,)
+    if not chat_ai.GATE.take("join", now, 0):
+        return
+    channel = _channel(places[0]) or ""
+    system = chat_ai.persona_for(setting, bot_account(places[0]) or next(iter(names), "the bot"), channel)
+    system += chat_ai.notes_for(f"{platform}:{who.lower()}" if who else "")
+    limit = min(CHAT_LIMITS.get(p, REPLY_MAX) for p in places)
+
+    def job() -> None:
+        try:
+            words = chat_ai.join_line(setting, system, pick, limit)
+            if words and who and not words.lower().lstrip("@").startswith(who.lower()):
+                words = f"@{who} {words}"[:limit]
+            if words:
+                chat_ai.said(words)
+                _send_now(words, places, True)
+            log.info("chat bot: joined in on %s (%s)", ", ".join(places), what if words else "nothing to add")
+        except chat_ai.AIError as exc:
+            log.info("chat bot: didn't join in (%s)", exc)
+        finally:
+            chat_ai.GATE.done()
+
+    workers.run(job, name="chat-ai")
+
+
 def _ai_learn() -> None:
     """Chat Memory: the model reads the newest chat for notes worth keeping, on a helper thread."""
     from sprigcast.core import workers
@@ -2553,6 +2594,8 @@ def tick(now: float | None = None) -> None:
             _ai_auto()
         elif chat_ai.learn_wanted(now):
             _ai_learn()
+        elif chat_ai.join_wanted(now) and _viewers_live():
+            _ai_join(now)
     from sprigcast.events import EVENTS
 
     if EVENTS.gate is not None:

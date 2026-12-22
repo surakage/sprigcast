@@ -1,9 +1,10 @@
 """Tools → AI (0.7 groundwork, user 2026-12-19 "AI is 0.7, lay the groundwork now"): its own section, not inside the
 Chat Bot, on Fir's sprigcast/chat_ai.py.
 
-Three tabs:
+Four tabs:
 - AI Replies: the free runner on this computer (address, model, Test) beside how the bot answers (persona, names,
   who, places, waits). The setup steps from docs/help/ai.md sit on top until a Test worked.
+- Join In (user 2026-12-22): the bot now and then answers a viewer or asks chat a question by itself.
 - Chat Summary: sum up the last 10, 30 or 60 minutes of chat, just for you, and the !recap switch for viewers.
 - Memory: one locked file only the AI reads and writes (user 2026-12-19): how much it holds, Back Up… and Clear
   Memory, and Learn From Chat. Single notes are never shown or edited here.
@@ -12,7 +13,8 @@ Three tabs:
 AI picks Free on This PC or My Own Account: a service from chat_ai.PROVIDERS (OpenAI, Anthropic, Gemini, Groq,
 OpenRouter, Mistral), the person's own key (kept in the system's password store by chat_ai.set_key, never shown
 again) and a model. On a computer that can't run a model (chat_ai.can_run() on a worker, once), only the free part
-is grayed and says why; My Own Account still works.
+is grayed and says why; My Own Account still works. SlothBloom AI is the paid one (slothbloom_ai.py): sign in with
+Discord, then it shows what's left this month.
 Every model call runs on a worker (_Runner), so the window never waits for the runner.
 """
 
@@ -27,6 +29,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -54,7 +57,7 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-PAGES = (("replies", "AI Replies"), ("summary", "Chat Summary"), ("memory", "Memory"))
+PAGES = (("replies", "AI Replies"), ("join", "Join In"), ("summary", "Chat Summary"), ("memory", "Memory"))
 SUMMARY_MINUTES = ((10, "10 min"), (30, "30 min"), (60, "60 min"))
 SETUP_STEPS = (
     "Install Ollama (free) from ollama.com and leave it open.",
@@ -62,7 +65,9 @@ SETUP_STEPS = (
     "Pick the model here and press Test.",
 )
 WIDTH = 940
-USES = (("local", "Free on This PC"), ("own", "My Own Account"))
+USES = (("local", "Free"), ("own", "My Own Account"), ("member", "SlothBloom AI"))
+
+METERS = (("replies", "Replies"), ("summaries", "Summaries"), ("notes", "Memory Notes"))
 
 
 def _ai():
@@ -105,6 +110,7 @@ class AIWindow(CardDialog):
         self.data: dict[str, Any] = _ai().load()
         self.spec: dict[str, Any] | None = None
         self._filling = False
+        self.member_state: dict[str, Any] | None = None
 
         self.tabs = Choice(PAGES, page, pill=True, stretch=False)
         self.body.insertWidget(1, self.tabs, 0, Qt.AlignmentFlag.AlignLeft)
@@ -112,7 +118,7 @@ class AIWindow(CardDialog):
         self.body.insertWidget(2, self.spec_note)
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
-        for maker in (self._replies_page, self._summary_page, self._memory_page):
+        for maker in (self._replies_page, self._join_page, self._summary_page, self._memory_page):
             self.pages.addWidget(maker())
         self.body.addWidget(self.pages, 1)
         self.tabs.group.idClicked.connect(self.show_page)
@@ -150,10 +156,12 @@ class AIWindow(CardDialog):
 
         frame, box = section(tt("Your AI"), 10)
         self.use = Choice(USES, "local", pill=True, stretch=True)
-        self.use.group.idClicked.connect(lambda _i: (self._show_use(), self._changed()))
+        self.use.group.idClicked.connect(lambda _i: (self._show_use(), self._show_join(), self._changed()))
         box.addWidget(self.use)
         self.own_box = self._own_part()
         box.addWidget(self.own_box)
+        self.member_box = self._member_part()
+        box.addWidget(self.member_box)
         self.local_box = QWidget()
         self.local_box.setStyleSheet("background: transparent;")
         local = QVBoxLayout(self.local_box)
@@ -286,6 +294,131 @@ class AIWindow(CardDialog):
         box.addWidget(self.own_words)
         return part
 
+    def _member_part(self) -> QWidget:
+        """SlothBloom AI: Sign In With Discord, then what's left this month."""
+        part = QWidget()
+        part.setStyleSheet("background: transparent;")
+        box = QVBoxLayout(part)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(10)
+        box.addWidget(_words_label(tr("Claude, already set up. No key and nothing to install, on any computer. "
+                                      "{price} a month, because it costs money to run.", price="$3")))
+        self.member_words = _words_label()
+        box.addWidget(self.member_words)
+        self.meters = QWidget()
+        self.meters.setStyleSheet("background: transparent;")
+        meters = QVBoxLayout(self.meters)
+        meters.setContentsMargins(0, 0, 0, 0)
+        meters.setSpacing(8)
+        self.meter: dict[str, tuple[QLabel, QProgressBar]] = {}
+        for key, words in METERS:
+            row = QHBoxLayout()
+            name, count = QLabel(tt(words)), QLabel()
+            for label in (name, count):
+                label.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
+            row.addWidget(name, 1)
+            row.addWidget(count)
+            bar = QProgressBar()
+            bar.setTextVisible(False)
+            bar.setFixedHeight(8)
+            bar.setAccessibleName(tt(words))
+            bar.setStyleSheet(f"QProgressBar {{ background: {theme.FIELD}; border: none; border-radius: 4px; }}"
+                              f"QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 4px; }}")
+            meters.addLayout(row)
+            meters.addWidget(bar)
+            self.meter[key] = (count, bar)
+        box.addWidget(self.meters)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        self.discord_in = _pill("Sign In With Discord", theme.APPLY_COLORS, "SprigCast only sees which SprigCast "
+                                "Discord roles you have", small=True)
+        self.discord_in.clicked.connect(self._discord_sign_in)
+        self.check_again = _pill("Check Again", theme.APPLY_COLORS, "Ask Discord again, after you join on Ko-fi",
+                                 small=True)
+        self.check_again.clicked.connect(lambda: self._look_for_member(True))
+        self.get_member = _pill("Get It on Ko-fi", theme.INFO_COLORS, "Opens the memberships page", small=True)
+        self.get_member.clicked.connect(self._open_join)
+        self.discord_out = _remove_pill("Sign Out", small=True)
+        self.discord_out.clicked.connect(self._discord_sign_out)
+        for button in (self.discord_in, self.check_again, self.get_member, self.discord_out):
+            row.addWidget(button)
+        row.addStretch(1)
+        box.addLayout(row)
+        self._show_member(None)
+        return part
+
+    def _member(self) -> bool:
+        return self.use.value() == "member"
+
+    def _show_member(self, found: dict[str, Any] | None) -> None:
+        """found: slothbloom_ai.status(), or None while it's being looked up."""
+        self.member_state = found
+        usage = (found or {}).get("usage")
+        signed, active = bool(found and found["signed_in"]), bool(found and found["member"])
+        warn = False
+        if found is None:
+            words = tr("Checking your membership…")
+        elif found["why"]:
+            words, warn = tr(found["why"]), True
+        elif not signed:
+            words = tr("Join on Ko-fi, connect your Discord there, then sign in with the same Discord here.")
+        elif usage and usage.get("paused"):
+            words, warn = tr("Paused for everyone right now. The free AI and My Own Account still work."), True
+        else:
+            words = tr("Active.")
+            if usage and usage.get("renews"):
+                from sprigcast import slothbloom_ai
+
+                words = tr("Active. Starts over on {date}.", date=slothbloom_ai.day(usage["renews"]))
+        self.member_words.setText(words)
+        self.member_words.setStyleSheet(NOTE_CSS + f"color: {theme.WARN if warn else theme.TEXT};")
+        self.meters.setVisible(bool(usage))
+        for key, (count, bar) in self.meter.items():
+            left, most = ((usage or {}).get(part, {}).get(key, 0) for part in ("left", "limits"))
+            count.setText(tr("{left} of {most} left", left=f"{left:,}", most=f"{most:,}"))
+            bar.setRange(0, max(1, most))
+            bar.setValue(left)
+        self.discord_in.setVisible(found is not None and not signed)
+        self.check_again.setVisible(signed and not active)
+        self.get_member.setVisible(found is not None and not active)
+        self.discord_out.setVisible(signed)
+
+    def _look_for_member(self, fresh: bool = False) -> None:
+        from sprigcast import slothbloom_ai
+
+        self._show_member(None)
+
+        def back(found, error) -> None:
+            if error is not None or not isinstance(found, dict):
+                found = {"signed_in": False, "member": False, "usage": None, "why": str(error or "")}
+            self._show_member(found)
+            self._show_blocked()
+
+        self.run(lambda: slothbloom_ai.status(fresh), back)
+
+    def _discord_sign_in(self) -> None:
+        from sprigcast import slothbloom_ai
+        from sprigcast.app.signin_dialog import SignInDialog
+
+        dialog = SignInDialog("discord", self, begin=slothbloom_ai.begin, hint="", label="Discord")
+        try:
+            done = dialog.exec() and dialog.fetched is not None
+        finally:
+            dialog.deleteLater()
+        if done:
+            self._look_for_member(True)
+
+    def _discord_sign_out(self) -> None:
+        from sprigcast import slothbloom_ai
+
+        self.run(slothbloom_ai.sign_out, lambda _found, _error: self._look_for_member())
+
+    def _open_join(self) -> None:
+        from sprigcast import slothbloom_ai
+        from sprigcast.app.signin_dialog import open_in_browser
+
+        open_in_browser(slothbloom_ai.JOIN_URL)
+
     def _own(self) -> bool:
         return self.use.value() == "own"
 
@@ -293,9 +426,10 @@ class AIWindow(CardDialog):
         return str(self.service.currentData() or "openai")
 
     def _show_use(self) -> None:
-        own = self._own()
+        own, member = self._own(), self._member()
         self.own_box.setVisible(own)
-        self.local_box.setVisible(not own)
+        self.member_box.setVisible(member)
+        self.local_box.setVisible(not own and not member)
         if hasattr(self, "test_button"):
             self._show_blocked()
         name = _ai().PROVIDERS[self._provider()]["name"]
@@ -303,12 +437,18 @@ class AIWindow(CardDialog):
             self.where_note.setText("🔑  " + tr("Uses your {service} account.", service=name))
             self.where_note.setToolTip(tr("Chat lines the AI answers go to {service}, which bills your account.",
                                           service=name))
+        elif member:
+            self.where_note.setText("🌱  " + tr("Runs on Claude, through SlothBloom."))
+            self.where_note.setToolTip(tr("Chat lines the AI answers go to Anthropic through SlothBloom, which keeps "
+                                          "counts only, never chat."))
         else:
             self.where_note.setText("🔒  " + tr("Runs on your PC. No account, no key, no cost."))
             self.where_note.setToolTip(tr("The model runs on this computer or one at home. Chat goes nowhere else."))
         self.test_words.clear()
         if own:
             self._look_for_key()
+        if member and self.member_state is None:
+            self._look_for_member()
 
     def _service_changed(self, *_args) -> None:
         if self._filling:
@@ -369,6 +509,64 @@ class AIWindow(CardDialog):
         from PySide6.QtGui import QDesktopServices
 
         QDesktopServices.openUrl(QUrl(_ai().PROVIDERS[self._provider()]["keys"]))
+
+    def _count_down(self) -> None:
+        """After a Test: the month as the service last told it, without asking again."""
+        from sprigcast import slothbloom_ai
+
+        if self.member_state and self.member_state.get("usage"):
+            self._show_member({**self.member_state, "usage": {**self.member_state["usage"], **slothbloom_ai.MONTH}})
+
+    def _join_page(self) -> QWidget:
+        """(user 2026-12-22 "it randomly respond to viewers messages with actual answers and questions, just to keep
+        chat engaged... but not every message so it does not go over cap")"""
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        frame, box = section(tt("Join In"), 12)
+        self.join_on = _switch_row(box, "Join In by Itself", "Now and then the bot says something in chat without "
+                                   "being asked, only while you're live")
+        box.addWidget(_words_label(tr("Now and then the bot picks something a viewer just said, or asks chat a "
+                                      "question, to keep the conversation going. Only while you're live and AI "
+                                      "Replies is on.")))
+        self.join_minutes = combo(20)
+        for value in _ai().JOIN_MINUTES:
+            self.join_minutes.addItem(tr("About every {minutes} minutes", minutes=value), value)
+        box.addLayout(_column("How Often", self.join_minutes))
+        self.join_uses = _words_label(css=QUIET)
+        box.addWidget(self.join_uses)
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        frame, box = section(tt("What It Does"), 12)
+        self.join_answers = _switch_row(box, "Answers Viewers", "Picks one line someone just said and replies to it")
+        box.addWidget(_words_label(tr("Replies to one thing someone just said, with a real answer or a short "
+                                      "question back."), QUIET))
+        self.join_asks = _switch_row(box, "Asks Chat Questions", "Asks everyone something easy to answer")
+        box.addWidget(_words_label(tr("Asks everyone something easy to answer about what chat is talking about."),
+                                   QUIET))
+        box.addWidget(_words_label(tr("It waits until viewers said at least 3 new lines, and stays quiet when a line "
+                                      "is private, sad or an argument. It never answers bots or your own account."),
+                                   QUIET))
+        box.addStretch(1)
+        row.addWidget(frame, 1)
+        for switch in (self.join_on, self.join_answers, self.join_asks):
+            switch.toggled.connect(lambda _on: (self._show_join(), self._changed()))
+        self.join_minutes.currentIndexChanged.connect(lambda _i: (self._show_join(), self._changed()))
+        return page
+
+    def _show_join(self) -> None:
+        on = self.join_on.isChecked()
+        for part in (self.join_minutes, self.join_answers, self.join_asks):
+            part.setEnabled(on)
+        times = round(240 / (self.join_minutes.currentData() or 10))
+        words = tr("The moments are random, so it never feels like a timer. That's up to about {count} messages in a "
+                   "4-hour stream.", count=times)
+        if self._member():
+            words += " " + tr("They count as replies. The last {count} replies of the month are kept for viewers who "
+                              "ask.", count="1,000")
+        self.join_uses.setText(words)
 
     def _summary_page(self) -> QWidget:
         page = QWidget()
@@ -521,7 +719,7 @@ class AIWindow(CardDialog):
                 self.model.addItem(d["model"])
             self.model.setCurrentText(d["model"])
             hosted = _ai().hosted(d)
-            self.use.set_value("own" if hosted else "local")
+            self.use.set_value("own" if hosted else "member" if _ai().member(d) else "local")
             at = self.service.findData(d["provider"]) if hosted else 0
             self.service.setCurrentIndex(max(0, at))
             model = d["accounts"][self._provider()]["model"]
@@ -547,6 +745,12 @@ class AIWindow(CardDialog):
             self.auto_post.setChecked(auto["post"])
             self.auto_minutes.setEnabled(auto["enabled"])
             self.auto_post.setEnabled(auto["enabled"])
+            join = d["join"]
+            self.join_on.setChecked(join["enabled"])
+            self.join_minutes.setCurrentIndex(max(0, self.join_minutes.findData(join["minutes"])))
+            self.join_answers.setChecked(join["answers"])
+            self.join_asks.setChecked(join["asks"])
+            self._show_join()
         finally:
             self._filling = False
 
@@ -556,7 +760,8 @@ class AIWindow(CardDialog):
         provider = self._provider()
         accounts[provider] = {**accounts.get(provider, {}), "model": self.own_model.currentText().strip()}
         return {**self.data, "enabled": self.ai_on.isChecked(), "url": self.url.text().strip(),
-                "provider": provider if self._own() else _ai().LOCAL, "accounts": accounts,
+                "provider": provider if self._own() else _ai().SLOTHBLOOM if self._member() else _ai().LOCAL,
+                "accounts": accounts,
                 "model": self.model.currentText().strip(), "persona": self.persona.toPlainText().strip(),
                 "names": [n.strip() for n in self.names.text().split(",") if n.strip()],
                 "who": self.who.currentData(), "places": self.places.places(),
@@ -565,7 +770,9 @@ class AIWindow(CardDialog):
                 "recap": {"enabled": self.recap_on.isChecked(), "who": self.recap_who.currentData(),
                           "cooldown_s": self.recap_wait.value()},
                 "auto": {"enabled": self.auto_on.isChecked(), "minutes": self.auto_minutes.currentData(),
-                         "post": self.auto_post.isChecked()}}
+                         "post": self.auto_post.isChecked()},
+                "join": {"enabled": self.join_on.isChecked(), "minutes": self.join_minutes.currentData(),
+                         "answers": self.join_answers.isChecked(), "asks": self.join_asks.isChecked()}}
 
     def _changed(self, *_args) -> None:
         if not self._filling:
@@ -639,7 +846,10 @@ class AIWindow(CardDialog):
 
     def _blocked(self) -> bool:
         """The free part is picked on a computer that can't run a model: nothing there can be tried."""
-        return not self._own() and bool(self.spec) and self.spec.get("ok") is False
+        return self.use.value() == "local" and bool(self.spec) and self.spec.get("ok") is False
+
+    def _can_test(self) -> bool:
+        return bool((self.member_state or {}).get("member")) if self._member() else not self._blocked()
 
     def _show_blocked(self) -> None:
         """(Lichen, 0.7 build 1: the steps kept their colours and Test stayed lit) a free part that can't run is
@@ -654,7 +864,7 @@ class AIWindow(CardDialog):
         elif self.local_box.graphicsEffect() is not None:
             self.local_box.setGraphicsEffect(None)
         blocked = self._blocked()
-        self.test_button.setEnabled(not blocked)
+        self.test_button.setEnabled(self._can_test())
         self.test_button.setToolTip(tr("This computer can't run a free model. Pick My Own Account to test one.")
                                     if blocked else tr("The bot asks the model to say hi. Nothing goes to chat."))
 
@@ -705,13 +915,15 @@ class AIWindow(CardDialog):
         self.test_words.setText(tr("Asking the model…"))
 
         def back(found, error) -> None:
-            self.test_button.setEnabled(not self._blocked())
+            self.test_button.setEnabled(self._can_test())
             found = found if isinstance(found, dict) else {"ok": False, "why": str(error or "")}
             if found.get("ok"):
                 self.test_words.setStyleSheet(NOTE_CSS + f"color: {theme.TEXT};")
                 self.test_words.setText(tr("“{reply}”  ({seconds} s)", reply=found["reply"],
                                            seconds=f"{found.get('ms', 0) / 1000:.1f}"))
                 self.steps.hide()  # it works: the steps are done
+                if self._member():
+                    self._count_down()
             else:
                 self.test_words.setStyleSheet(NOTE_CSS + f"color: {theme.WARN};")
                 self.test_words.setText(str(found.get("why") or tr("The model didn't answer.")))

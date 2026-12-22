@@ -2,22 +2,23 @@
 title: AI for your chat
 group: Using SprigCast
 order: 6
-summary: An AI that answers people who talk to your bot, sums up chat for you and remembers your community. Free on your own computer, or with the AI account you already have (OpenAI, Claude, Gemini and more).
-keywords: ai, ai replies, chat bot ai, ollama, llama, local ai, free ai, openai, chatgpt, claude, anthropic, gemini, groq, openrouter, mistral, api key, own account, llm, lm studio, llama.cpp, chatbot ai, chat summary, recap, chat memory
+summary: An AI that answers people who talk to your bot, sums up chat for you and remembers your community. Free on your own computer, with the AI account you already have (OpenAI, Claude, Gemini and more), or with SlothBloom AI, already set up.
+keywords: ai, ai replies, chat bot ai, ollama, llama, local ai, free ai, openai, chatgpt, claude, anthropic, gemini, groq, openrouter, mistral, api key, own account, llm, lm studio, llama.cpp, chatbot ai, chat summary, recap, chat memory, slothbloom ai, membership, ko-fi, discord, join in, random replies, engagement
 opens: tool:ai
 ---
 
-**Tools → AI** gives your chat an AI model. By default it's free and runs on your own computer, or on another computer at home, with no account or key. If you already pay for an AI service such as OpenAI, you can use that account instead (see [Use your own AI account](#use-your-own-ai-account)). It's off until you turn it on.
+**Tools → AI** gives your chat an AI model. By default it's free and runs on your own computer, or on another computer at home, with no account or key. If you already pay for an AI service such as OpenAI, you can use that account instead (see [Use your own AI account](#use-your-own-ai-account)). If you'd rather not set anything up, there's [SlothBloom AI](#slothbloom-ai-already-set-up) for a monthly fee. It's off until you turn it on.
 
-It does three things:
+It does four things:
 
 - **AI Replies:** answers people who talk to your bot, like "@sproutbot what game is this?".
+- **Join In:** now and then the bot answers a viewer or asks chat a question by itself, to keep the conversation going. Off unless you turn it on.
 - **Chat Summary:** sums up what chat said in the last 10, 30 or 60 minutes, just for you. An optional `!recap` lets viewers who just came in ask what's going on.
 - **Chat Memory:** learns short notes from your chat, such as running jokes, what your regulars like and facts about your stream, so replies feel like they know your community. Only the bot writes them; you can back them up or clear them.
 
 ## Can my computer run it?
 
-This is only for the free model on your own computer. With [your own AI account](#use-your-own-ai-account) the model runs at that service, so any computer can use it.
+This is only for the free model on your own computer. With [your own AI account](#use-your-own-ai-account) or [SlothBloom AI](#slothbloom-ai-already-set-up) the model runs somewhere else, so any computer can use it.
 
 SprigCast checks when it opens. If this computer can't run a model next to your stream, the free model in **Tools → AI** is greyed out and says why. You need at least 8 GB of memory, and either:
 
@@ -34,6 +35,16 @@ SprigCast checks when it opens. If this computer can't run a model next to your 
 - The first question after the model has been idle for a few minutes loads it into memory first, which can take up to 2 minutes on a slower computer. That load doesn't count against the time limit. With Ollama, SprigCast asks it to keep the model loaded for 30 minutes after that.
 
 Chat Bot commands, Says phrases and points games still answer first. The AI only answers a line nothing else did. It works even with the Chat Bot turned off.
+
+## Join In: the bot talks by itself
+
+Turn on **Join In by Itself** and the bot now and then says something without being asked, while you're live and AI Replies is on.
+
+- **Answers Viewers:** it picks one thing a viewer just said and replies to it, with a real answer or a short question back.
+- **Asks Chat Questions:** it asks everyone something easy to answer about what chat is talking about.
+- **How Often** sets about how long it waits: 5, 10, 20 or 30 minutes. The exact moment is random, so it doesn't feel like a timer.
+
+It never answers every message. It waits until viewers said at least 3 new lines, so it doesn't talk to an empty chat, and it's told to stay quiet when a line is private, sad or an argument. It never picks bots, accounts on your Ignore List or your own account. With SlothBloom AI, each one counts as a reply, and it stops when a fifth of the month's replies are left, so viewers who ask still get answers.
 
 ## Chat Summary and !recap
 
@@ -88,13 +99,25 @@ Good to know:
 - **Model names change.** If Test says your account doesn't have the model, press **Load Models** and pick one from the list.
 - If the service says you've reached your limit, the bot just skips replies for a while. A longer cooldown helps.
 
+## SlothBloom AI: already set up
+
+SlothBloom AI is Claude, ready to use on any computer, with no key and nothing to install. It costs $3 a month because it costs money to run. Everything else in SprigCast stays free, and so do the free model and your own account.
+
+1. Join on Ko-fi and connect your Discord account there. Ko-fi gives you a role in the SprigCast Discord.
+2. In **Tools → AI**, pick **SlothBloom AI** and press **Sign In With Discord**. Use the same Discord account.
+3. Press **Test**.
+
+Each month includes 5,000 replies, 200 summaries and 400 memory notes. A `!recap` or a Join In message counts as a reply. **Tools → AI** shows what's left, and it starts over on the 1st. When something runs out, the bot goes quiet for that part until then. SlothBloom AI can also pause for everyone if it reaches its own monthly spending limit; the window says so, and the other two choices keep working.
+
+What goes where: the lines the AI answers, recent chat for summaries, and your Persona and matching memory notes go to Anthropic through SlothBloom. SlothBloom keeps your Discord user id and counts of what you used, never chat words or viewers' names. SprigCast only sees which SprigCast Discord roles you have. Your sign-in is kept in your system's password store, and **Sign Out** removes it from this computer.
+
 ## Will it slow my stream down?
 
 It can, so here is what to expect.
 
 - **While it answers**, the model uses a lot of the computer for a few seconds. On a PC or Mac with a recent graphics card, or an Apple Silicon Mac, Ollama uses the graphics chip, and a 1B model answers in about a second with little effect on the stream.
 - **On older computers without a strong graphics chip**, including Intel Macs, the model runs on the processor. Each answer can take 3 to 10 seconds of heavy processor use. If you stream with the processor's own encoder (x264), that can drop frames while it thinks. Use your graphics card's encoder (NVENC, AMF, Quick Sync or VideoToolbox), pick `qwen2.5:0.5b`, and keep the cooldown long.
-- **With your own AI account**, the model runs at that service, so your computer does almost no work.
+- **With your own AI account or SlothBloom AI**, the model runs somewhere else, so your computer does almost no work.
 - **Memory:** the model takes about its download size in memory while loaded. Ollama lets it go after a few idle minutes.
 - **A runner on another computer at home** works too: put that computer's address in step 3, and your streaming computer does no AI work at all. Tools → AI still needs this computer to pass the check above.
 
@@ -103,5 +126,5 @@ SprigCast's own work is tiny: one short request per answer, on a helper thread, 
 ## Good to know
 
 - Small models make mistakes, so don't let the bot answer questions where a wrong answer matters, like money, medical questions or your schedule. Commands with **Says** phrases give exact answers to common questions.
-- With the free model, everything stays on your computer. Chat goes to your own runner and nowhere else. With your own AI account, it goes to that service only.
+- With the free model, everything stays on your computer. Chat goes to your own runner and nowhere else. With your own AI account, it goes to that service only. With SlothBloom AI, it goes to Anthropic through SlothBloom.
 - Platforms may ask that AI replies are labelled. The starting persona says it's a chat bot, and it's good to tell your viewers your bot uses AI.
