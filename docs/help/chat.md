@@ -39,7 +39,7 @@ SprigCast shows chat messages. For alerts, redeems and gifts, let a tool such as
 
 ## Follow floods
 
-Follow bots sometimes follow a channel by the dozen in a few seconds. SprigCast spots this on its own: when 15 follows come from one place within 30 seconds, the follows after that play no alerts, add nothing to follow goals and get no Chat Bot thank-you. The few that came before the flood was spotted still go through. A flood ends after 5 minutes with no more fast follows.
+Follow bots sometimes follow a channel by the dozen in a few seconds. SprigCast spots this on its own: when 15 follows come from one place within 30 seconds, the follows after that play no alerts, add nothing to follow goals and get no Chat Bot thank-you. The few that came before the flood was spotted still go through. A flood ends after 5 minutes with no more fast follows. Follows that come one at a time in between are real viewers, so they go through as usual.
 
 For 3 minutes after a raid, a burst of follows never counts as a flood, because raiders often follow together.
 

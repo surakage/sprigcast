@@ -2,6 +2,7 @@
 #pragma once
 
 #include "base.h"
+#include "card_time.h"
 #include "move.h"
 
 #include <d3d11.h>
@@ -128,6 +129,7 @@ struct Compositor {
     std::unordered_map<uint64_t, Target> parts;          // a sprig's drawing, by snapshot scene id
     std::unordered_map<uint64_t, Drawn> drawn;           // sources drawn from a list (store plugins' animations)
     std::map<std::pair<uint64_t, int>, double> spins;    // (source, run) -> when its barrel roll started
+    std::map<std::pair<uint64_t, int>, double> flashes, shakes;  // the same for look.flash and look.shake
     std::map<std::pair<uint64_t, int>, double> moves;    // (source, run) -> when its move started (Move plugin)
     std::shared_ptr<const Snapshot> snapshot;
     // Items' own shaders (the Prism plugin), made the first time one is drawn.
@@ -177,11 +179,17 @@ double steady_s();
 // passing through memory: copied, then repacked into the compositor's I420 layout (line for line the same as an
 // I420 upload of it). `how` gives the picture's size (format SC_FMT_NV12, height = picture height * 3 / 2), its
 // colours and layout size. SC_ERR_DEVICE when this card can't read NV12 textures in shaders. Takes device.lock.
-int source_nv12(sc_device &device, uint64_t id, ID3D11Texture2D *picture, unsigned slice, const sc_upload &how);
+int source_nv12(sc_device &device, uint64_t id, ID3D11Texture2D *picture, unsigned slice, const sc_upload &how,
+                int fit_w = 0, int fit_h = 0);
 // An SC_FMT_NV12 upload from memory: `done` when it went onto the card as NV12 (source_nv12); otherwise `rows`
 // holds the same picture as I420 rows (width bytes each) for the ordinary upload. Takes device.lock.
 int upload_nv12(sc_device &device, uint64_t id, const uint8_t *data, const sc_upload &how,
-                std::vector<uint8_t> &rows, bool &done);
+                std::vector<uint8_t> &rows, bool &done,
+                int fit_w = 0, int fit_h = 0);
+// sc_source_upload, an NV12 picture shrunk on the card to fit_w x fit_h (at least half its size each way; 0: as it is).
+int source_upload(sc_device *device, uint64_t id, const uint8_t *data, const sc_upload *how, int fit_w, int fit_h);
+// Whether this card can shrink NV12 pictures, and is a real one (the software renderer is the CPU again).
+bool shrinks_nv12(sc_device &device);
 // A browser page's newest picture, drawn by the browser helper into the texture shared as `name`
 // (page_texture.cpp), copied into source `id` (its top-left `width` x `height`). SC_NOT_YET while the helper
 // still holds the texture. `page` keeps the opened texture from one frame to the next. Takes device.lock.

@@ -17,7 +17,7 @@ def test_parts_stack_when_the_row_is_narrow(app):
     from sprigcast.app.wrap_row import WrapRow
 
     row = WrapRow()
-    button, note = QPushButton("Connect Account (recommended)"), QLabel("Not connected")
+    button, note = QPushButton("Connect Account"), QLabel("Not connected")
     row.box.addWidget(button)
     row.box.addWidget(note)
     # As narrow as its widest part, not both side by side: the page around it can then fit its window.

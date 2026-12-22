@@ -56,13 +56,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 18, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 20, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "You hear alert sounds too, videos and phone photos keep their shape, the canvas shows the alert you "
-                 "change, and right-click > Preview plays each one."}
+          "new": "The alert's box fits your picture, GIF or video by itself, the sub message has its own words, font "
+                 "and colors, and its outline and shadow match the big message."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -72,7 +72,10 @@ KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem")
 WORDS = {"follow": "{name} followed!", "sub": "{name} subscribed!", "resub": "{name} subscribed for {months}!",
          "gift": "{name} gifted {subs}!", "cheer": "{name} cheered {bits}!", "raid": "{name} is raiding with {viewers}!",
          "redeem": "{name} redeemed {reward}", "share": "{name} shared the LIVE!", "likes": "{amount} likes!"}
+SUB_WORDS = "{message}"  # the small line under them: what the viewer wrote, if they did
 SOUND_LATE_S = 2.0  # a sound still being read when its alert comes on may start this late
+PLACE_S = 0.35  # an alert's new box is known this long before it shows: its places move first
+BOX_LATE_S = 1.5
 GAP_S = 0.6  # hidden between two alerts, so the next reads as new
 MOST_WAITING = 30  # a raid of follow bots doesn't queue an hour of cards: the oldest waiting go
 SOUND_RATE = 48000
@@ -82,6 +85,12 @@ PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
 MEDIA_KEPT = 4  # pictures kept made (each at most MOST_FRAMES frames)
 MOST_FRAMES = 240  # a long GIF keeps its first 240 frames (it loops on them)
+# Memory: each frame is kept unpacked (width x height x 4 bytes), so a 240-frame GIF at the default 360 px is ~124 MB
+# and at 1080 px over 1 GB. A picture keeps at most PICTURE_BYTES: past that, every 2nd (3rd...) frame is kept, each
+# shown for the frames it stands for, so the loop keeps its length and speed, only fewer steps. All kept pictures
+# together stay under KEPT_BYTES (the newest is always kept).
+PICTURE_BYTES = 48 * 2**20
+KEPT_BYTES = 128 * 2**20
 TEXT_AT = (("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom"))
 # (user 2026-12-06 "for alerts you have twitch youtube and kick tabs and those have sub tabs for the alerts they
 # support") each place's own kinds, words, sounds and pictures. Twitch keeps the plain keys (follow_on), the others a
@@ -167,8 +176,22 @@ def words(event: StreamEvent, settings: dict[str, Any], mark: bool = False) -> t
         big = template.format_map(_Missing(fill))
     except (ValueError, IndexError):  # a stray { in their words: show them as typed
         big = template
-    small = event.text.strip()
-    return big.strip()[:92], small[:120]
+    return big.strip()[:92], sub_words(event, settings, fill)[:120]
+
+
+def sub_words(event: StreamEvent, settings: dict[str, Any], fill: dict[str, str] | None = None) -> str:
+    """The small line: the viewer's message, or the streamer's own words round it (user 2026-12-22 "edit the messages
+    and the sub messages")."""
+    said = event.text.strip()
+    template = str(settings.get(place_key(event.platform, event.kind, "sub_text"), SUB_WORDS))
+    if template.strip() == SUB_WORDS:
+        return said
+    if "{message}" in template and not said and not template.replace("{message}", "").strip(" \"':-\u201c\u201d"):
+        return ""  # only their message was asked for, and they wrote none
+    try:
+        return template.format_map(_Missing({**(fill or {"name": event.user or "Someone"}), "message": said})).strip()
+    except (ValueError, IndexError):
+        return template.strip()
 
 
 class _Missing(dict):
@@ -290,17 +313,29 @@ def read_picture(path: str, tall: int) -> tuple[list[np.ndarray], list[float]]:
 
     frames, seconds = [], []
     with Image.open(path) as image:
+        held = upright(image)  # turned as the phone was held: its width at `tall` is what each frame costs
+        w = max(1, round(held.width * tall / max(1, held.height)))
+        count = min(int(getattr(image, "n_frames", 1) or 1), MOST_FRAMES)
+        step = max(1, -(-count * w * tall * 4 // PICTURE_BYTES))  # every step-th frame fits PICTURE_BYTES
         for i, frame in enumerate(ImageSequence.Iterator(image)):
-            if i >= MOST_FRAMES:
+            if i >= count:
                 break
+            shown = max(0.02, float(frame.info.get("duration", 100) or 100) / 1000)
+            if i % step:  # a frame left out: the kept one before it stays up for its time too
+                seconds[-1] += shown
+                continue
             rgba = upright(frame).convert("RGBA")
             w = max(1, round(rgba.width * tall / max(1, rgba.height)))
             rgba = rgba.resize((w, tall), Image.Resampling.LANCZOS)
             frames.append(premultiplied_bgra(np.asarray(rgba, dtype=np.uint8)))
-            seconds.append(max(0.02, float(frame.info.get("duration", 100) or 100) / 1000))
+            seconds.append(shown)
     if not frames:
         raise ValueError("no picture in it")
     return frames, seconds
+
+
+def _picture_bytes(made) -> int:
+    return sum(frame.nbytes for frame in made[0]) if made else 0
 
 
 class _Pictures:
@@ -336,7 +371,8 @@ class _Pictures:
         with self._lock:
             self._reading.discard(key)
             self._kept[key] = made
-            while len(self._kept) > MEDIA_KEPT:
+            while len(self._kept) > MEDIA_KEPT or (
+                    len(self._kept) > 1 and sum(_picture_bytes(m) for m in self._kept.values()) > KEPT_BYTES):
                 self._kept.popitem(last=False)
 
 
@@ -484,6 +520,8 @@ class Showing:
     player: Any = None  # the video playing while it shows (VideoPlayer)
     sounded: bool = False  # its sound has started (or came too late to)
     made_up: bool = False  # a preview: the next one picked takes its place
+    box: tuple[int, int] | None = None  # how big it will show (alert_box, worked out on a helper), for its places
+    asked: tuple | None = None  # what `box` was worked out for
     extra: list[str] = field(default_factory=list)
 
 
@@ -602,7 +640,7 @@ def alert_card(event: StreamEvent, settings: dict[str, Any], left: float = 1.0, 
     burst = {"sub": "star", "resub": "star", "gift": "star", "cheer": "fly", "redeem": "fly"}.get(kind, "leaf")
     return family.Alert(accent, TOPS.get(place, {}).get(kind, "Alert"), PLACE_NAMES.get(place, ""),
                         family.PLATFORM.get(place, family.TWITCH), family.critter_for(name), name, line, num, unit,
-                        event.text.strip()[:SAY_MOST], left, enter, burst, flag, avatars.ready(event))
+                        sub_words(event, settings)[:SAY_MOST], left, enter, burst, flag, avatars.ready(event))
 
 
 def paint_alert(event: StreamEvent, settings: dict[str, Any], detail: float = 1.0, left: float = 1.0,
@@ -647,25 +685,35 @@ PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (
 # (user 2026-12-20) an alert's stage: its layout, scene, words' style and motion
 STAGE_PARTS = ("layout", "text_place", "picture_x", "picture_y", "text_x", "text_y", "scene", "comes", "text_style", "text_font",
                "text_fill_color", "text_edge_color", "text_edge_size", "text_shadow_color", "text_shadow_size",
-               "text_shadow_soft", "text_size", "text_anim", "text_delay")
+               "text_shadow_soft", "text_size", "text_anim", "text_delay", "sub_font", "sub_fill_color", "sub_edge_color",
+               "sub_size", "sub_match", "sub_edge_size", "sub_shadow_color", "sub_shadow_size", "sub_shadow_soft")
+SUB_OWN = ("sub_edge_size", "sub_shadow_color", "sub_shadow_size", "sub_shadow_soft")  # with Match Outline and Shadow off
 STAGE_DEFAULTS = {"layout": "over", "text_place": "middle", "picture_x": 50, "picture_y": 50, "text_x": 50, "text_y": 50, "scene": "",
                   "comes": "fade", "text_style": "", "text_font": "", "text_fill_color": "", "text_edge_color": "",
                   "text_edge_size": 100, "text_shadow_color": "", "text_shadow_size": 0, "text_shadow_soft": 4,
-                  "text_size": 100, "text_anim": "pop", "text_delay": 0.0}
+                  "text_size": 100, "text_anim": "pop", "text_delay": 0.0, "sub_font": "", "sub_fill_color": "",
+                  "sub_edge_color": "", "sub_size": 100, "sub_match": True, "sub_edge_size": 100,
+                  "sub_shadow_color": "", "sub_shadow_size": 0, "sub_shadow_soft": 4}
 STAGE_LABELS = {"layout": "Layout", "text_place": "Words At", "picture_x": "Picture X", "picture_y": "Picture Y", "text_x": "Text X",
                 "text_y": "Text Y", "scene": "Moving Scene", "comes": "Comes In", "text_style": "Text Style",
                 "text_font": "Font", "text_fill_color": "Text Color", "text_edge_color": "Outline Color",
                 "text_edge_size": "Outline Size", "text_shadow_color": "Shadow Color",
                 "text_shadow_size": "Shadow Distance", "text_shadow_soft": "Shadow Softness",
                 "text_size": "Text Size",
-                "text_anim": "Text Animation", "text_delay": "Text Delay"}
+                "text_anim": "Text Animation", "text_delay": "Text Delay", "sub_font": "Font",
+                "sub_fill_color": "Text Color", "sub_edge_color": "Outline Color", "sub_size": "Text Size",
+                "sub_match": "Match Outline and Shadow", "sub_edge_size": "Outline Size", "sub_shadow_color": "Shadow Color",
+                "sub_shadow_size": "Shadow Distance", "sub_shadow_soft": "Shadow Softness"}
 # (X and Y: small boxes, 0-100). Outline Size: % of the Text Style's own outline, 0 = none
 STAGE_RANGES = {"text_size": (50, 200, 10, "%"), "text_edge_size": (0, alert_stage.EDGE_MOST, 10, "%"),
                 "text_shadow_size": (0, alert_stage.SHADOW_MOST, 1, "px"),
-                "text_shadow_soft": (0, alert_stage.SOFT_MOST, 1, "px"), "text_delay": (0, 5, 0.5, "s")}
+                "text_shadow_soft": (0, alert_stage.SOFT_MOST, 1, "px"), "text_delay": (0, 5, 0.5, "s"),
+                "sub_size": (50, 200, 10, "%"), "sub_edge_size": (0, alert_stage.EDGE_MOST, 10, "%"),
+                "sub_shadow_size": (0, alert_stage.SHADOW_MOST, 1, "px"),
+                "sub_shadow_soft": (0, alert_stage.SOFT_MOST, 1, "px")}
 STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "text_place": TEXT_AT, "scene": alert_stage.SCENE_NAMES, "comes": alert_stage.COMES,
                  "text_style": alert_stage.TEXT_STYLE_NAMES, "text_font": alert_stage.FONTS,
-                 "text_anim": alert_stage.TEXT_ANIMS}
+                 "text_anim": alert_stage.TEXT_ANIMS, "sub_font": (("", "Same as Big Message"), *alert_stage.FONTS[1:])}
 PER_ALERT = PER_ALERT + STAGE_PARTS
 
 
@@ -673,7 +721,7 @@ def _card(p: str, k: str) -> str:
     return f"{PLACE_NAMES[p]} {ALERT_NAMES[p][k]}"
 
 
-CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
+CARDS = (*((_card(p, k), (place_key(p, k, "text"), place_key(p, k, "sub_text"), *(_EXTRA.get(k, ()) if p == "twitch" else ()))) for p, k in _ALL),
          *((f"{_card(p, k)} Media", (place_key(p, k, "media"), place_key(p, k, "layout"), place_key(p, k, "text_place"),
                                      place_key(p, k, "text_at"),
                                      place_key(p, k, "media_size"), place_key(p, k, "picture_x"),
@@ -688,6 +736,9 @@ CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "
          *((f"{_card(p, k)} Shadow", tuple(place_key(p, k, part) for part in
                                            ("text_shadow_color", "text_shadow_size", "text_shadow_soft")))
            for p, k in _ALL),
+         *((f"{_card(p, k)} Sub Message", tuple(place_key(p, k, part) for part in
+                                                ("sub_font", "sub_fill_color", "sub_edge_color", "sub_size", "sub_match",
+                                                 *SUB_OWN))) for p, k in _ALL),
          *((f"Exact Bits {n}", tuple(exact_key(n, part) for part in EXACT_PARTS)) for n in range(1, EXACT_SLOTS + 1)),
          *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
          *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
@@ -695,7 +746,7 @@ CARDS = (*((_card(p, k), (place_key(p, k, "text"), *(_EXTRA.get(k, ()) if p == "
 def _alert_tabs(p: str, k: str) -> tuple:
     card = _card(p, k)
     # Text holds two pills of its own: the words' look, and their shadow (7 top pills didn't fit 500 px)
-    parts = (card, f"{card} Media", f"{card} Motion", ("Text", (f"{card} Text", f"{card} Shadow")),
+    parts = (card, f"{card} Media", f"{card} Motion", ("Text", (f"{card} Text", f"{card} Shadow", f"{card} Sub Message")),
              f"{card} Sound", f"{card} Style")
     if p == "twitch" and k == "cheer":  # Exact Bits: a pill of its own, its slots as pills under it
         parts += (("Exact Bits", tuple(f"Exact Bits {n}" for n in range(1, EXACT_SLOTS + 1))),)
@@ -706,14 +757,15 @@ TABS = (*((PLACE_NAMES[p], tuple((ALERT_NAMES[p][k], _alert_tabs(p, k)) for k in
           for p, ks in PLACE_KINDS.items()),
         ("All Alerts", ("Sound", "Queue", "Looks", "Before and After", "Colors", "Text and Shape", "Style Rules")))
 TAB_NAMES = {f"{_card(p, k)}{part}": name for p, k in _ALL
-             for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Look"),
-                                (" Shadow", "Shadow"), (" Sound", "Sound"),
+             for part, name in (("", "Alert"), (" Media", "Media"), (" Motion", "Motion"), (" Text", "Big Message"),
+                                (" Shadow", "Shadow"), (" Sub Message", "Sub Message"), (" Sound", "Sound"),
                                 (" Style", "Style"))}
 TAB_SAMPLES = {f"Exact Bits {n}": f"twitch:cheer:#{n}" for n in range(1, EXACT_SLOTS + 1)}
 TAB_NAMES.update({f"Exact Bits {n}": f"Amount {n}" for n in range(1, EXACT_SLOTS + 1)})
 CARD_SWITCHES = {**{_card(p, k): place_key(p, k, "on") for p, k in _ALL},
                  **{f"{_card(p, k)} Style": place_key(p, k, "own_look") for p, k in _ALL}}
-LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p, k, "sound"): "Sound" for p, k in _ALL},
+LABELS = {**{place_key(p, k, "text"): "Big Message" for p, k in _ALL},
+          **{place_key(p, k, "sub_text"): "Sub Message" for p, k in _ALL}, **{place_key(p, k, "sound"): "Sound" for p, k in _ALL},
           **{place_key(p, k, "media"): "GIF, Picture or Video" for p, k in _ALL},
           **{place_key(p, k, "text_at"): "Words At" for p, k in _ALL},
           **{place_key(p, k, "media_size"): "Picture Size" for p, k in _ALL},
@@ -725,7 +777,8 @@ LABELS = {**{place_key(p, k, "text"): "Words" for p, k in _ALL}, **{place_key(p,
           **{place_key(p, k, part): part.replace("_color", "").title() for p, k in _ALL for part in OWN_LOOK},
           "min_bits": "Fewest Bits", "min_raid": "Fewest Raiders", "sound_level": "All Alerts Volume",
           **community.WAIT_LABELS}
-SHOWS_WHEN = {**{place_key(p, k, "text"): (place_key(p, k, "on"), (True,)) for p, k in _ALL},
+SHOWS_WHEN = {**{place_key(p, k, part): (place_key(p, k, "on"), (True,)) for p, k in _ALL for part in ("text", "sub_text")},
+              **{place_key(p, k, part): (place_key(p, k, "sub_match"), (False,)) for p, k in _ALL for part in SUB_OWN},
               **{place_key(p, k, part): (place_key(p, k, "own_look"), (True,)) for p, k in _ALL for part in OWN_LOOK},
               **{place_key(p, k, part): (place_key(p, k, "media"), None) for p, k in _ALL
                  for part in ("media_size", "layout")},
@@ -839,7 +892,27 @@ def stage_setup(settings: dict[str, Any]) -> alert_stage.Setup:
         comes=pick("comes", alert_stage.COMES, "fade"), text_delay=_n(settings, "text_delay", 0, 0, 5),
         picture_x=_n(settings, "picture_x", 50, 0, 100), picture_y=_n(settings, "picture_y", 50, 0, 100),
         text_x=_n(settings, "text_x", 50, 0, 100), text_y=_n(settings, "text_y", 50, 0, 100),
-        text_place=pick("text_place", TEXT_AT, "middle"))
+        text_place=pick("text_place", TEXT_AT, "middle"), sub_font=pick("sub_font", alert_stage.FONTS, ""),
+        sub_fill=str(settings.get("sub_fill_color") or ""), sub_edge=str(settings.get("sub_edge_color") or ""),
+        sub_size=_n(settings, "sub_size", 100, 50, 200), sub_match=bool(settings.get("sub_match", True)),
+        sub_edge_size=_n(settings, "sub_edge_size", 100, 0, alert_stage.EDGE_MOST),
+        sub_shadow=str(settings.get("sub_shadow_color") or ""),
+        sub_shadow_size=_n(settings, "sub_shadow_size", 0, 0, alert_stage.SHADOW_MOST),
+        sub_shadow_soft=_n(settings, "sub_shadow_soft", 4, 0, alert_stage.SOFT_MOST))
+
+
+def alert_box(event: StreamEvent, settings: dict[str, Any], media: str) -> tuple[int, int]:
+    """How big this alert shows, in the leaf's own units (`settings`: event_settings'). Reads the picture's or
+    video's first frame: for a helper."""
+    size = None
+    if media:
+        h, w = _first_picture(media, _tall(settings)).shape[:2]
+        size = (w, h)
+    if staged(settings, media):
+        big, small = words(event, settings)
+        made, _words = alert_stage.plan(stage_setup(settings), size, big, small, stage_title(event))
+        return round(made.w), round(made.h)
+    return (max(W, size[0]), max(H, size[1])) if size else (W, H)
 
 
 def sample_stage(event: StreamEvent, settings: dict[str, Any], media: str, detail: float = 1.0):
@@ -878,6 +951,7 @@ class AlertsSource(Source):
     label = "Alerts"
     preview_in_column = True  # its snug card previews beside the settings, not across the top
     defaults = {**{place_key(p, k, "on"): True for p, k in _ALL}, **{place_key(p, k, "text"): _word(p, k) for p, k in _ALL},
+                **{place_key(p, k, "sub_text"): SUB_WORDS for p, k in _ALL},
                 **{place_key(p, k, "media"): "" for p, k in _ALL},
                 **{place_key(p, k, "text_at"): "bottom" for p, k in _ALL},
                 **{place_key(p, k, "media_size"): 360 for p, k in _ALL},
@@ -909,8 +983,11 @@ class AlertsSource(Source):
     # (user 2026-12-20 "the color wheel or color picker") ..._color keys get the colour pill: its dot opens the picker;
     # left empty, the Text Style's own colour is used
     placeholders = {**{place_key(p, k, part): "Style's Color" for p, k in _ALL
-                       for part in ("text_fill_color", "text_edge_color")},
-                    **{place_key(p, k, "text_shadow_color"): "Soft Black" for p, k in _ALL},
+                       for part in ("text_fill_color", "text_edge_color", "sub_fill_color")},
+                    **{place_key(p, k, "sub_edge_color"): "Big Message's" for p, k in _ALL},
+                    **{place_key(p, k, "sub_text"): "Empty: no small line" for p, k in _ALL},
+                    **{place_key(p, k, part): "Soft Black" for p, k in _ALL
+                       for part in ("text_shadow_color", "sub_shadow_color")},
                     **{exact_key(n, "text"): "Empty: the Bits alert's words" for n in range(1, EXACT_SLOTS + 1)},
                     **{exact_key(n, part): "Empty: the Bits alert's" for n in range(1, EXACT_SLOTS + 1)
                        for part in ("media", "sound")}}
@@ -921,6 +998,7 @@ class AlertsSource(Source):
     keeps_picture = True
     sharp = True
     own_sprig = (W, H)
+    box_follows = True  # its box is each alert's own: its places keep their edge or middle (SceneCollection.keep_cards_put)
     own_sprig_corner = "top_right"
     own_sprig_height = 0.14
     channel_order = painted.Frame.channel_order
@@ -982,6 +1060,9 @@ class AlertsSource(Source):
         self._lock = threading.Lock()
         self._waiting: deque[Showing] = deque()
         self._now: Showing | None = None
+        self._readying: Showing | None = None  # the next alert, its box said before it shows (_ready_place)
+        self._ready_since = 0.0
+        self._box_said = False
         self._ended_at = 0.0
         self._skip = False
         self._hidden_key: tuple | None = None
@@ -1038,12 +1119,53 @@ class AlertsSource(Source):
         showing.media = media
         if media and not is_video(media):
             PICTURES.get(media, tall)
+        self._want_box(showing)
 
     # On air and off -----------------------------------------------------------------------------------------
 
     def wake(self) -> None:
         _WALLS.add(self)
         self.update(self.settings)
+
+    def _want_box(self, showing: Showing) -> None:
+        from sprigcast.core import workers
+
+        settings = event_settings(self.settings, showing.event)
+        asked = (showing.media, _tall(settings), repr(stage_setup(settings)), words(showing.event, settings))
+        if asked == showing.asked:
+            return
+        showing.asked, showing.box = asked, None
+
+        def work() -> None:
+            try:
+                box = alert_box(showing.event, settings, showing.media)
+            except Exception as exc:  # noqa: BLE001 (gone, not a picture...): the card's
+                log.info("alert box not known (%s)", type(exc).__name__)
+                box = (W, H)
+            if showing.asked == asked:
+                showing.box = box
+
+        if showing.media:
+            workers.run(work, name="alert-box")
+        else:
+            work()
+
+    def _ready_place(self, showing: Showing, now: float) -> bool:
+        """(user 2026-12-22) an alert of another size than the last one: its box is said first, with nothing on screen,
+        so its places have moved (its edge or middle kept) before it shows. Else it showed off its spot and jumped."""
+        if self._readying is not showing:
+            self._readying, self._ready_since, self._box_said = showing, now, False
+            self._want_box(showing)  # (asked as it came in: only when its words or settings changed since)
+        if self._box_said:
+            return now - self._ready_since >= PLACE_S
+        if showing.box is None:
+            return now - self._ready_since >= BOX_LATE_S  # a big video read slowly: shown anyway
+        if showing.box == (self._w, self._h) and getattr(self, "measured", False):
+            return True
+        self._w, self._h = showing.box
+        self.measured = True  # a real alert's box, not the start size
+        self._box_said, self._ready_since = True, now
+        return False
 
     def sleep(self) -> None:
         _WALLS.discard(self)
@@ -1107,6 +1229,9 @@ class AlertsSource(Source):
                 redeem = self._waiting[0].event.kind == "redeem"
                 if redeem and community.stage_busy(KIND, self.settings, now):
                     return None  # a redemption waits its turn in its queue (user 2026-12-08)
+                if not self._ready_place(self._waiting[0], now):
+                    return None
+                self._readying = None
                 current = self._now = self._waiting.popleft()
                 current.since = now
                 if redeem:
@@ -1130,7 +1255,7 @@ class AlertsSource(Source):
     def video_frame(self) -> np.ndarray | None:
         settings = self.settings
         showing = self._next(time.monotonic())
-        if showing is None and on_screen.EDITING:  # Build, nothing going out: the sample shows where it sits
+        if showing is None and on_screen.EDITING and not (self._readying is not None and self._box_said):  # Build, nothing going out: the sample shows where it sits
             self._hidden_key = None
             frame = self._card.picture(("editing", self.detail), _editing_picture,
                                        type(self), dict(settings), self.detail)

@@ -339,3 +339,36 @@ def test_the_settings_card_holds_the_crossfade():
     one = MediaDialog("Lofi", {"path": FILES[0]}, only="sound")
     one.show()
     assert not one.crossfade_row.isVisible()
+
+
+def test_a_refused_crossfade_leaves_a_shuffled_round_alone():
+    """(Dew, 0.7 deep dive) asked every half second near the end of the last track of a shuffled round and refused
+    each time (a video, the Python player), the round was mixed again at each ask: tracks skipped or played twice."""
+    import random
+
+    from sprigcast.app.playlists import Playlists
+
+    settings = {"path": FILES[0], "playlist": FILES, "crossfade_s": 4, "shuffle": True}
+    window, config, source = _window(settings)
+    lists = Playlists(window)
+    order = lists.orders[config.id] = playlist.Order(random.Random(7))
+    last = order.order(config.settings)[-1]
+    config.settings = {**config.settings, "path": last}
+    source.duration, source.position = 60.0, 57.0
+    source.crossfading = lambda: False
+    source.crossfade_to = lambda path, seconds: None  # this player can't
+    for _ in range(10):
+        lists.look()
+    assert order._order == order.order(config.settings) and order._order[-1] == last  # the round wasn't mixed again
+    first, mix = order.peek(config.settings, last, 1)
+    assert mix is not None and first == mix[0] != last and order._order[-1] == last  # (peeking moves nothing)
+    nxt = order.step(config.settings, last, 1)  # the real step starts a new round
+    assert nxt != last and order._order[0] == nxt
+
+
+def test_peek_says_the_next_file_without_moving_on():
+    order = playlist.Order()
+    settings = {"playlist": FILES}
+    assert order.peek(settings, FILES[0], 1) == (FILES[1], None)
+    assert order.peek(settings, FILES[-1], 1) == (FILES[0], None)
+    assert order.peek({"playlist": FILES, "loop_list": False}, FILES[-1], 1) == (None, None)

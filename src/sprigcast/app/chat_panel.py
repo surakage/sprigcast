@@ -1026,13 +1026,9 @@ def _fitted(image):
 def moving_pictures(data: bytes) -> tuple[list, list[float], float] | None:
     """An animated emote's bytes (GIF or WebP) -> (its pictures, when each ends in seconds, how long it all
     takes), at most MOVING_FRAMES of them; None when it has one picture or can't be read."""
-    from PySide6.QtCore import QBuffer, QByteArray
-    from PySide6.QtGui import QImageReader
+    from sprigcast.sources.image import _reader
 
-    buffer = QBuffer()
-    buffer.setData(QByteArray(data))
-    buffer.open(QBuffer.OpenModeFlag.ReadOnly)
-    reader = QImageReader(buffer)
+    reader = _reader(data)
     if not reader.supportsAnimation():
         return None
     read: list[tuple[object, float]] = []
@@ -1072,8 +1068,19 @@ def saved_names() -> dict[str, str]:
 
 
 def save_names(names: dict[str, str]) -> None:
-    QSettings().setValue(NAMES, json.dumps({k: v for k, v in names.items() if v}))
-    QSettings().remove(OLD_CHANNEL)
+    """Keep the Chat From names. A YouTube or Kick name you clear stays cleared: signing in there doesn't fill it
+    again (service_signin.CHAT_OFF); typing one turns that off."""
+    from sprigcast.output import service_signin
+
+    settings = QSettings()
+    before = saved_names()
+    for service in ("youtube", "kick"):
+        if before.get(service) and not names.get(service):
+            settings.setValue(service_signin.CHAT_OFF.format(service), True)
+        elif names.get(service):
+            settings.remove(service_signin.CHAT_OFF.format(service))
+    settings.setValue(NAMES, json.dumps({k: v for k, v in names.items() if v}))
+    settings.remove(OLD_CHANNEL)
 
 
 

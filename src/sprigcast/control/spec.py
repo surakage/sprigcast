@@ -120,6 +120,8 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     # Build's faster setup (bloom.quickLayout, sprig.addToBlooms...) and the Chat Bot's Saps
     "layout": {"type": "string", "values": ["camCorner", "gameCam", "justChatting"]},
     "blooms": {"type": "array", "items": "string"},
+    "sprout": {"type": "string", "accepts": "name or id"},
+    "viewer": {"type": "string"},
     "sap": {"type": "string", "accepts": "a Sap's name (chatbot.saps)"},
     "field": {"type": "string"},
     "who": {"type": "string", "values": ["everyone", "subscribers", "vips", "moderators"]},
@@ -169,6 +171,7 @@ def _snake(name: str) -> str:
 
 # Where one action uses a field name differently from the rest.
 ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
+    ("sprouts.stop", "waiting"): {"type": "boolean"},
     ("chatbot.quotes", "search"): {"type": "string", "accepts": "words, or #n for one quote"},
     ("chatbot.quotes", "offset"): {"type": "integer", "minimum": 0},
     ("chatbot.quotes", "limit"): {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
@@ -192,6 +195,10 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("media.set", "backOnAir"): {"type": "string", "values": ["restart", "resume"]},
     **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},
     ("media.set", "loopList"): {"type": "boolean"},
+    ("look.flash", "soft"): {"type": "boolean", "default": True},
+    ("look.shake", "strength"): {"type": "string", "values": ["light", "medium", "strong"], "default": "medium"},
+    ("look.tint", "strength"): {"type": "integer", "default": 100},
+    ("look.stop", "look"): {"type": "string", "values": ["flash", "shake", "blur", "tint"]},
 
 }
 
@@ -300,7 +307,9 @@ EVENTS: dict[str, dict[str, Any]] = {
                    "typed); ref is the redemption's id."),
         ("share", "Someone shared your TikTok LIVE (once a viewer a session)."),
         ("likes", "Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it."),
-        ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."))},
+        ("online", "The channel went live on that platform."), ("offline", "The channel went offline there."),
+        ("ad", "An ad break started on Twitch; amount is its seconds."),
+        ("hype", "A Hype Train started on Twitch; amount is its level."))},
     # Chat lines (group "chat": high volume, only for apps that ask for it by name).
     "chat.received": {"group": "chat", "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it "
                       "(parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). "
@@ -319,6 +328,8 @@ EVENTS: dict[str, dict[str, Any]] = {
                     "fields": ["places"]},
     "chat.pinned": {"group": "chat", "about": "A chat line was pinned on stream (chat.pin). until: when it comes down, "
                     "in seconds since 1970, or null until unpinned.", "fields": ["platform", "id", "until"]},
+    "sprouts.changed": {"group": "plugin", "about": "A Sprout started, ended or joined the line, or your Sprouts "
+                        "changed: read sprouts.list again.", "fields": []},
     "chatbot.changed": {"group": "chat", "about": "The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto "
                         "Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list "
                         "again).", "fields": ["timersPaused", "automod"]},
@@ -490,6 +501,10 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "phone.thumb": [("jpeg", "string", "the picture, JPEG as base64"), ("width", "integer", "its width"),
                     ("height", "integer", "its height")],
     "stream.marker": [("ok", "boolean", "marked"), ("where", "array", "what got it: recording, twitch")],
+    "phone.addLeaf": [("source", "string", "the new leaf's name"), ("sourceId", "string", "its id, for phone.cameraKey"),
+                      ("name", "string", "the new leaf's name"), ("kind", "string", "camera or screen"),
+                      ("code", "string", "the leaf's code"), ("bloom", "string", "the bloom it went in"),
+                      ("visible", "boolean", "false when it was added hidden, because SprigCast is live or recording")],
     "phone.cameraKey": [("url", "string", "the phone's page for this leaf (https; empty without a home network)"),
                         ("key", "string", "send it as X-Key, as a phone that typed the pairing code would"),
                         ("fingerprint", "string", "SHA-256 of the page's certificate (DER, hex): trust only that one"),
@@ -533,6 +548,11 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                        ("channels", "array", ("{name, on, mode, mixed, streamDb, headphoneDb, apps, devices "
                                               "[{device, soundId}], soundIds}: Music, SFX, TTS, Voice")),
                        ("modes", "array", "stream, me, both")],
+    "sprouts.list": [("sprouts", "array", "{id, name, on}"),
+                     ("running", "array", "{id, sprout, name, user, platform, step, skipped, trying}"),
+                     ("waiting", "array", "the same, the next first")],
+    "sprouts.run": [("running", "array", "as sprouts.list"), ("waiting", "array", "as sprouts.list")],
+    "sprouts.stop": [("stopped", "integer", "how many were running")],
     "chatbot.stats": [("commands", "object", "{name: {used, top}} this stream"), ("timers", "object", "{id: times sent}"),
                       ("never", "array", "turned-on commands nobody used"), ("last", "object", "the stream before's")],
     "chatbot.try": [("reply", "string", "what the bot would say (empty: nothing)"),
@@ -646,8 +666,10 @@ from sprigcast.control import native
 for m in pkgutil.iter_modules(store.__path__):
     importlib.import_module("sprigcast.store." + m.name)
 importlib.import_module("sprigcast.community")
+from sprigcast import quick_looks
 from sprigcast.events import register_actions
 register_actions()
+quick_looks.register_actions()
 names = native._store_action_plugins()
 json.dump([[a.name, a.about, a.fields, names.get(a.name) or a.module.rsplit(".", 1)[-1]]
            for a in native._PLUGIN_ACTIONS.values()], sys.stdout)

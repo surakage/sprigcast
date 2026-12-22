@@ -239,6 +239,20 @@ def cases(folder: Path) -> list[Case]:
                             SceneItem(source="e", x=100, y=44, scale=0.9, rotation=8, align="top_left")])],
                     lean, times=(1.0, 1.3)))
 
+    # Quick looks (quick_looks.py) part way through: a flash fading in, one at its softer white with a rounded shape,
+    # one over a half blackout, and a shake that is also flashing. The background shows none moved a neighbour.
+    quick = {"a": VideoEffects(flash=(0.8, 0.6, 3.0, 1.0, 5)),
+             "b": VideoEffects(flash=(0.8, 0.1, 3.0, 1.0, 6), shape=SHAPE_IDS["rounded"], roundness=0.2),
+             "c": VideoEffects(flash=(1.0, 0.1, 3.0, 1.0, 7), blackout=0.5),
+             "e": VideoEffects(flash=(1.0, 0.6, 3.0, 1.0, 8), shake=(0.04, 1.0, 9))}
+    out.append(Case("quick_looks", [("a", pic, "RGBA", None), ("b", pic, "RGBA", None), ("c", pic, "RGBA", None),
+                                    ("e", pic, "RGBA", None)],
+                    [bloom([SceneItem(source="a", x=4, y=4, bounds="stretch", bounds_size=(66, 38)),
+                            SceneItem(source="b", x=88, y=4, bounds="stretch", bounds_size=(66, 38)),
+                            SceneItem(source="c", x=4, y=48, bounds="stretch", bounds_size=(66, 38)),
+                            SceneItem(source="e", x=88, y=48, bounds="stretch", bounds_size=(66, 38))])],
+                    quick, times=(1.0, 1.3)))
+
     # Mist's types and areas: a smear along an angle, frosted glass, blocks inside a hard box, a blur everywhere
     # but a soft round area, and a frosted soft box on a see-through picture.
     mist = {"a": VideoEffects(blur=9.0, blur_kind=1, blur_angle=30.0),

@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'pairing.dart';
@@ -11,7 +13,13 @@ import '../i18n.dart';
 /// [needsWifi]: the phone is on mobile data or no network, so the home PC can't be reached; the link waits for Wi-Fi
 /// with a cheap network look every 20 s (no socket) instead of retrying (user 2026-12-17: on the road the "Can't reach
 /// SprigCast" warning made no sense).
-enum Link { connecting, connected, reconnecting, unpaired, codeExpired, needsWifi }
+/// [noAnswer]: linking a new PC got no answer from it; [SprigCastClient.why] says what was found.
+enum Link { connecting, connected, reconnecting, unpaired, codeExpired, needsWifi, noAnswer }
+
+/// Why SprigCast can't be reached, as far as the phone can tell. [closed]: the PC is on this network but SprigCast
+/// doesn't answer there. [elsewhere]: this phone is on another network than the PC. [offWifi]: on mobile data or no
+/// network. [blocked]: the iPhone's Local Network switch is off for this app.
+enum Why { unknown, closed, refused, elsewhere, offWifi, blocked }
 
 class ApiError implements Exception {
   ApiError(this.code, this.message, [this.extra = const {}]);
@@ -39,6 +47,13 @@ class Pairing {
   final String pcId;
 }
 
+/// A phone that lost its Wi-Fi (or a PC that went to sleep) says no goodbye: the socket looks open for minutes. Pings
+/// notice within half a minute.
+const pingEvery = Duration(seconds: 15);
+
+WebSocketChannel _dial(Uri uri) =>
+    kIsWeb ? WebSocketChannel.connect(uri) : IOWebSocketChannel.connect(uri, pingInterval: pingEvery);
+
 typedef SocketMaker = WebSocketChannel Function(Uri uri);
 
 class SprigCastClient {
@@ -50,7 +65,7 @@ class SprigCastClient {
     required this.events,
     this.onKey,
     SocketMaker? socket,
-  }) : _socket = socket ?? WebSocketChannel.connect;
+  }) : _socket = socket ?? _dial;
 
   String host;
   int port;
@@ -92,6 +107,20 @@ class SprigCastClient {
   /// Whether the phone is on a network the PC can be on (not mobile data, not none). Null: always try. A home PC
   /// can't be reached over mobile data, so trying there only fails (S26 log 2026-12-11: 236 tries while live outside).
   Future<bool> Function()? homeNetwork;
+
+  /// Whether the phone's own address is on the PC's home network (near.dart). True counts as home whatever
+  /// [homeNetwork] says: a VPN, or a Wi-Fi without internet, reads as mobile data or nothing there.
+  Future<bool> Function(String host)? nearPc;
+
+  /// iPhone: whether iOS keeps the app off the home network (PcFinder.blocked).
+  Future<bool> Function(String host, int port)? blocked;
+
+  /// What the last failed try found.
+  Why why = Why.unknown;
+
+  /// Failed tries in a row since the link was last up.
+  int get misses => _retry;
+  bool _refused = false;
 
   /// A line for the phone's log (no secrets: only what the link is doing).
   void Function(String line)? note;
@@ -136,7 +165,12 @@ class SprigCastClient {
     final channel = _socket(Uri(scheme: 'ws', host: _tryingUsb ? usbHost : host, port: port, path: '/sprigcast'));
     _channel = channel;
     // a failed connect also fails `ready`; nobody else listens to it, so without this every miss is an uncaught error
-    channel.ready.then((_) {}, onError: (_) {});
+    channel.ready.then(
+      (_) => _refused = false,
+      onError: (Object e) {
+        _refused = '$e'.contains('refused');
+      },
+    );
     // a connect that hangs (phone just woke, Wi-Fi changing) would never call onDone: give up after 10 s and retry
     // (2 s for the cable: over USB the PC answers at once or not at all)
     _again = Timer(Duration(seconds: _tryingUsb ? 2 : 10), () {
@@ -147,7 +181,15 @@ class SprigCastClient {
       }
     });
     _sub = channel.stream.listen(
-      (raw) => _receive(jsonDecode(raw as String) as Map<String, dynamic>),
+      (raw) {
+        try {
+          _receive(jsonDecode(raw as String) as Map<String, dynamic>);
+        } catch (e) {
+          note?.call(
+            'link: a message from SprigCast could not be read (${e.runtimeType})',
+          ); // one odd line, not the link
+        }
+      },
       onDone: () {
         if (_channel == channel) _lost(channel.closeCode);
       },
@@ -176,6 +218,10 @@ class SprigCastClient {
     connect();
   }
 
+  /// The app opened with a PC linked: a cheap look at the network first, so a phone on mobile data says so at once
+  /// instead of after a try that can't work.
+  void start() => _tryAgain();
+
   void _send(Map<String, dynamic> message) => _channel?.sink.add(jsonEncode(message));
 
   void _receive(Map<String, dynamic> message) {
@@ -200,6 +246,7 @@ class SprigCastClient {
       _retry = 0;
       _up = true;
       viaUsb = _tryingUsb;
+      why = Why.unknown;
       _set(Link.connected);
     } else if (message.containsKey('event')) {
       final data = message['data'];
@@ -232,7 +279,8 @@ class SprigCastClient {
     }
     _waiting.clear();
     if (_closed) return;
-    final usbMissed = _tryingUsb && !_up && closeCode != 4009 && closeCode != 4011;
+    // (4009 over the cable: it goes to another PC, which doesn't know this phone. The home address decides)
+    final usbMissed = _tryingUsb && !_up && closeCode != 4011;
     viaUsb = false;
     if (usbMissed) {
       // no cable (or no adb on the PC): straight on to the home address, no wait
@@ -243,8 +291,23 @@ class SprigCastClient {
     }
     _usbNow = true; // the next round tries the cable first again
     if (closeCode == 4009) {
-      key = null; // removed in SprigCast's Settings
-      _set(Link.unpaired);
+      final look = refind;
+      if (_up || look == null) return _unpair();
+      // refused at sign-in: removed in SprigCast, or the router gave this address to another PC that runs SprigCast.
+      // Look for the PC by its id before forgetting it.
+      state = Link.reconnecting;
+      _again?.cancel();
+      look().then(
+        (found) {
+          if (_closed || _channel != null) return;
+          if (found == null || found.host == host && found.port == port) return _unpair();
+          note?.call('link: another PC has the saved address now');
+          _moveTo(found);
+        },
+        onError: (_) {
+          if (!_closed) _unpair();
+        },
+      );
       return;
     }
     if (closeCode == 4011) {
@@ -253,8 +316,8 @@ class SprigCastClient {
       return;
     }
     held = outOfSight() && !keepTrying(); // back in sight tries at once (backInSight)
-    final check = homeNetwork;
-    if (held || check == null) {
+    if (held || homeNetwork == null && nearPc == null) {
+      why = Why.unknown;
       _set(Link.reconnecting);
       if (!held) _backOff();
       return;
@@ -262,13 +325,21 @@ class SprigCastClient {
     // look at the network first, so a phone on mobile data says "needs Wi-Fi" at once instead of "can't reach";
     // the state changes quietly meanwhile (no flash of the warning), and is told once the look answers
     if (state == Link.connected) state = Link.reconnecting;
-    check().then(
+    _home().then(
       (home) {
         if (_closed || held || _channel != null) return;
         if (home) {
           _offHome = false;
+          if (code != null && _retry >= 1) {
+            code = null; // linking a new PC: two tries, then say what's wrong instead of trying for ever
+            _set(Link.noAnswer);
+            return;
+          }
           _set(Link.reconnecting);
           _backOff();
+        } else if (code != null) {
+          code = null;
+          _set(Link.noAnswer);
         } else {
           _waitForWifi();
         }
@@ -279,6 +350,39 @@ class SprigCastClient {
         _backOff();
       },
     );
+  }
+
+  void _unpair() {
+    key = null; // removed in SprigCast's Settings
+    _set(Link.unpaired);
+  }
+
+  void _moveTo(({String host, int port, int? phonePort}) found) {
+    host = found.host;
+    port = found.port;
+    onMoved?.call(host, port, found.phonePort);
+    _again?.cancel();
+    connect();
+  }
+
+  /// Whether the phone is on a network the PC can be on, and [why] it didn't answer.
+  Future<bool> _home() async {
+    final near = await nearPc?.call(host) ?? false;
+    final home = near || (await homeNetwork?.call() ?? true);
+    why = !home
+        ? Why.offWifi
+        : _refused
+        ? Why.refused
+        : near
+        ? Why.closed
+        : nearPc == null
+        ? Why.unknown
+        : Why.elsewhere;
+    // asked now and then only: it opens a connection of its own
+    if (home && !_refused && (_retry == 1 || _retry % 10 == 9) && (await blocked?.call(host, port) ?? false)) {
+      why = Why.blocked;
+    }
+    return home;
   }
 
   void _waitForWifi() {
@@ -302,11 +406,9 @@ class SprigCastClient {
           _finding = false;
           if (found == null || _closed || state == Link.connected) return;
           if (found.host == host && found.port == port) return;
-          host = found.host;
-          port = found.port;
-          onMoved?.call(host, port, found.phonePort);
-          _again?.cancel();
-          connect();
+          _sub?.cancel();
+          _channel?.sink.close(); // (a try at the old address still waiting)
+          _moveTo(found);
         },
         onError: (_) {
           _finding = false;
@@ -342,11 +444,10 @@ class SprigCastClient {
       if (state != Link.needsWifi) _set(Link.reconnecting);
       return;
     }
-    final check = homeNetwork;
-    if (check == null) return connect();
-    check().then(
+    if (homeNetwork == null && nearPc == null) return connect();
+    _home().then(
       (home) {
-        if (_closed || held || state == Link.connected) return;
+        if (_closed || held || _channel != null || state == Link.connected) return;
         if (home) {
           if (_offHome) note?.call('link: back on a home network, trying now');
           _offHome = false;
@@ -357,18 +458,42 @@ class SprigCastClient {
         _waitForWifi();
       },
       onError: (_) {
-        if (!_closed && !held && state != Link.connected) connect();
+        if (!_closed && !held && _channel == null && state != Link.connected) connect();
       },
     );
   }
 
-  /// The app is on screen again: a link held while away tries at once, cable first.
+  /// The app is on screen again: a link that's down tries at once, cable first, instead of waiting out its pause;
+  /// one that looks up is asked, since the phone may have lost it while the app was asleep (iOS stops the app).
   void backInSight() {
-    if (!held || _closed) return;
+    if (_closed || state == Link.unpaired || state == Link.codeExpired || state == Link.noAnswer) return;
+    if (state == Link.connected) {
+      _stillThere();
+      return;
+    }
+    if (_channel != null) return; // trying now
+    final wasHeld = held;
     held = false;
     _retry = 0;
     _usbNow = true;
-    connect();
+    _again?.cancel();
+    wasHeld ? connect() : _tryAgain();
+  }
+
+  void _stillThere() {
+    final channel = _channel;
+    ask('app.info')
+        .timeout(const Duration(seconds: 3))
+        .then(
+          (_) {},
+          onError: (Object e) {
+            if (e is! TimeoutException || _closed || channel == null || _channel != channel) return;
+            note?.call('link: no answer after coming back, connecting again');
+            channel.sink.close();
+            _retry = 0;
+            _lost(null);
+          },
+        );
   }
 
   void close() {

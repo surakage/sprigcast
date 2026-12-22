@@ -16,7 +16,10 @@ viewers can get involved"): a light that takes colors (light_kinds.can_color) ca
 State's color is "#rrggbb", or "" for white at its kelvin. Viewers change them by a chat command or a reward they
 type into (light_viewers.py), and apps by lights.color.
 
-Every call to a light runs on one worker thread, in order. A slider dragged sends only its newest value.
+Every call to a light runs on one worker thread, in order. A slider dragged sends only its newest value. A light
+that misses a call is asked again (TRIES), after the other lights; one that still doesn't answer is looked for at a
+new address, at most every LOOK_AGAIN_S. A light that hasn't been heard from for FRESH_S is read before a change, so
+"Turn On" keeps what the brand's own app set since.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -40,6 +44,9 @@ HOTKEY_PREFIX = "light:"  # "light:<light id or *>:<on|off|toggle|brighter|dimme
 HOTKEY_JOBS = (("toggle", "on / off"), ("on", "on"), ("off", "off"), ("brighter", "brighter"),
                ("dimmer", "dimmer"), ("warmer", "warmer"), ("cooler", "cooler"))
 STEP_BRIGHTNESS, STEP_K = 10, 300
+TRIES, RETRY_S = 3, 0.5  # Wi-Fi drops a call now and then: asked this often, this far apart
+FRESH_S = 5.0
+LOOK_AGAIN_S = 600.0
 __all__ = ["Light", "NotReady", "Pairable", "State"]
 
 
@@ -119,6 +126,7 @@ def save() -> None:
     s = store()
     community.save_json(_file(), to_json(s))
     _sync()
+    _restart_follow()
     for fn in _CHANGED:
         try:
             fn()
@@ -178,7 +186,8 @@ def remove_light(light_id: str) -> None:
     s.rules = {k: r for k, r in s.rules.items() if r["do"] in (OFF, ON) or r["looks"]}
     if not s.lights:
         s.rules = {}  # no lights: nothing left to follow
-    _KNOWN.pop(light_id, None)
+    for told in (_KNOWN, _SAID, _REACHABLE, GOING_BACK, HELD):
+        told.pop(light_id, None)
     save()
 
 
@@ -197,13 +206,21 @@ def set_rule(key: str, do: str | None, looks: dict[str, State] | None = None) ->
     elif do in (OFF, ON):
         s.rules[key] = {"do": do, "looks": {}}
     else:
-        now = looks if looks is not None else {lid: State(**asdict(st)) for lid, st in _KNOWN.items()
-                                               if light(lid) is not None}
+        now = looks if looks is not None else {x.id: State(**asdict(st)) for x in lights()
+                                               if (st := settled(x.id)) is not None}
         if not now:
             return False  # no light has answered yet: nothing to keep
         s.rules[key] = {"do": USE, "looks": now}
     save()
-    _restart_follow()
+    return True
+
+
+def set_bloom_rule(key: str, do: str | None) -> bool:
+    """A bloom's rule from its menu. When that bloom is on air now, its lights change now too."""
+    if not set_rule(key, do):
+        return False
+    if key in on_air(getattr(_API[0], "collection", None)).values():
+        apply_rule(key)
     return True
 
 
@@ -221,6 +238,13 @@ def bloom_key(bloom_id: str, garden: str | None = None) -> str:
     in another."""
     garden = garden_id() if garden is None else garden
     return f"{garden}/{bloom_id}" if garden else bloom_id
+
+
+def blooms() -> list[tuple[str, str]]:
+    """(rule key, name) of every bloom in the garden open now, canvas by canvas."""
+    col = getattr(_API[0], "collection", None)
+    return [(bloom_key(bloom.id), bloom.name) for canvas in getattr(col, "canvases", ())
+            if getattr(canvas, "enabled", True) for bloom in col.scenes_for(canvas.id)]
 
 
 def _adopt_old_rules(garden: str) -> None:
@@ -262,8 +286,16 @@ def apply_rule(key: str) -> bool:
 # Talking to a light (one worker thread) ---------------------------------------------------------------------------
 
 _KNOWN: dict[str, State] = {}  # light id -> what it last said or was told
+_SAID: dict[str, tuple[State, float]] = {}  # light id -> what it last said itself, and when (time.monotonic())
 _REACHABLE: dict[str, bool] = {}
-_WANT: dict[str, dict] = {}  # light id -> the newest change waiting to be sent (a dragged slider)
+# light id -> the newest change waiting to be sent (a dragged slider); its "from" holds, for a change counted from how
+# the light was (toggle, brighter...), what it was counted from
+_WANT: dict[str, dict] = {}
+_MISSED: dict[tuple[str, str], int] = {}  # (read or set, light id) -> calls missed in a row
+_READING: set[str] = set()  # lights with a read already waiting
+GOING_BACK: dict[str, State] = {}  # light id -> how it was before viewers changed it (light_viewers' Go Back After)
+HELD: dict[str, State] = {}  # light id -> how it goes back when a Sprout's Lights step ends (light_steps.py)
+_LOOKED: dict[str, float] = {}  # brand -> when a light that moved was last looked for
 _JOBS: queue.Queue = queue.Queue()
 _WORKER: list[threading.Thread | None] = [None]
 _HEARD: list[Callable[[str, State | None], None]] = []  # (light id, its state or None when it didn't answer)
@@ -272,6 +304,11 @@ _LOCK = threading.Lock()
 
 def known(light_id: str) -> State | None:
     return _KNOWN.get(light_id)
+
+
+def settled(light_id: str) -> State | None:
+    """How it is once a Sprout's Lights step is over; as known() when none is running."""
+    return HELD.get(light_id) or _KNOWN.get(light_id)
 
 
 def reachable(light_id: str) -> bool | None:
@@ -293,6 +330,7 @@ def _tell(light_id: str, state: State | None) -> None:
     _REACHABLE[light_id] = state is not None
     if state is not None:
         _KNOWN[light_id] = state
+        _SAID[light_id] = (state, time.monotonic())
     for fn in _HEARD:
         try:
             fn(light_id, state)
@@ -302,31 +340,109 @@ def _tell(light_id: str, state: State | None) -> None:
 
 def _work() -> None:
     while True:
-        job = _JOBS.get()
-        if job is None:
-            return
-        kind, light_id = job
-        x = light(light_id)
-        if x is None:
-            continue
+        kind, light_id = _JOBS.get()
         try:
-            brand = kind_of(x)
-            if kind == "read":
-                _tell(light_id, brand.read(x))
-            else:
-                with _LOCK:
-                    want = _WANT.pop(light_id, None)
-                if want is None:
-                    continue  # a newer change already went out with this one's values
-                # (not "base": that hid the module from the except below, so a light that timed out ended this thread)
-                now = _KNOWN.get(light_id) or State()
-                st = State(want.get("on", now.on), want.get("brightness", now.brightness),
-                           want.get("kelvin", now.kelvin), want.get("color", now.color))
-                _tell(light_id, brand.write(x, fit(x, st)) or st)
-        except base.NET_ERRORS as exc:
-            if _REACHABLE.get(light_id) is not False:
-                log.info("key lights: %s didn't answer (%s)", x.name, type(exc).__name__)
-            _tell(light_id, None)
+            _do(kind, light_id)
+        except Exception:
+            log.warning("key lights: a call failed", exc_info=True)
+        finally:
+            _JOBS.task_done()
+
+
+def _do(kind: str, light_id: str) -> None:
+    """One call to one light (worker thread)."""
+    if kind == "read":
+        _READING.discard(light_id)
+    x = light(light_id)
+    if x is None:
+        return
+    want = None
+    if kind == "set":
+        with _LOCK:
+            want = _WANT.pop(light_id, None)
+        if want is None:
+            return  # a newer change already went out with this one's values
+    try:
+        state = kind_of(x).read(x) if want is None else _send(x, want)
+    except base.NET_ERRORS as exc:
+        _missed(x, kind, want, type(exc).__name__)
+        return
+    _MISSED.pop((kind, light_id), None)
+    _tell(light_id, state)
+
+
+def _send(x: Light, want: dict) -> State:
+    want = dict(want)  # (a missed call is asked again with the change as it was wanted)
+    brand = kind_of(x)
+    now, said = _KNOWN.get(x.id) or State(), _SAID.get(x.id)
+    whole = all(f in want for f in ("on", "brightness", "kelvin", "color"))
+    if (not whole or want.get("hold")) and (said is None or time.monotonic() - said[1] > FRESH_S):
+        fresh = brand.read(x)
+        if fresh is not None:
+            now = fresh
+            if want.get("hold") and x.id in HELD:  # a step just began: back to how it really was
+                HELD[x.id] = State(**asdict(fresh))
+            for name, was in want.get("from", {}).items():
+                if name == "on":
+                    want["on"] = want["on"] if fresh.on == was else not want["on"]
+                else:
+                    want[name] = getattr(fresh, name) + want[name] - was
+    st = fit(x, State(want.get("on", now.on), want.get("brightness", now.brightness),
+                      want.get("kelvin", now.kelvin), want.get("color", now.color)))
+    return brand.write(x, st) or st
+
+
+def _missed(x: Light, kind: str, want: dict | None, why: str) -> None:
+    """It didn't answer: asked again after the other lights; after TRIES it's shown as it last was."""
+    missed = _MISSED[kind, x.id] = _MISSED.get((kind, x.id), 0) + 1
+    if missed < TRIES:
+        if _JOBS.empty():
+            time.sleep(RETRY_S)
+        if want is None:
+            read(x.id)
+        else:
+            _put(x.id, want, older=True)
+        return
+    _MISSED.pop((kind, x.id), None)
+    if _REACHABLE.get(x.id) is not False:
+        log.info("key lights: %s didn't answer (%s, asked %d times)", x.name, why, TRIES)
+    with _LOCK:
+        newer = x.id in _WANT
+    if want is not None and not newer:  # the change never arrived
+        if x.id in _SAID:
+            _KNOWN[x.id] = _SAID[x.id][0]
+        else:
+            _KNOWN.pop(x.id, None)
+    _tell(x.id, None)
+    _find_again(x, want)
+
+
+def _find_again(x: Light, want: dict | None) -> None:
+    """The router may have given it a new address: its brand is looked for once in a while (LOOK_AGAIN_S), and the
+    change it missed is sent there. (A Hue Bridge or Nanoleaf needs its button: Find Lights only.)"""
+    if x.kind in ("hue", "nanoleaf") or time.monotonic() - _LOOKED.get(x.kind, -LOOK_AGAIN_S) < LOOK_AGAIN_S:
+        return
+    _LOOKED[x.kind] = time.monotonic()
+
+    def look() -> None:
+        try:
+            found = {y.id: y for y in KINDS[x.kind].find(2.5)[0]}
+        except Exception:  # noqa: BLE001 (no network at all, say)
+            log.debug("key lights: looking again failed", exc_info=True)
+            return
+        moved = [y for y in lights() if y.id in found and (y.host, y.port) != (found[y.id].host, found[y.id].port)]
+        for y in moved:
+            y.host, y.port = found[y.id].host, found[y.id].port
+        if moved:
+            log.info("key lights: %d light(s) found at a new address", len(moved))
+            community.save_json(_file(), to_json(store()))  # (not save(): its listeners are the windows')
+        if x.id in found:
+            if want is not None:
+                _put(x.id, want, older=True)
+            for y in moved or [x]:
+                read(y.id)
+
+    threading.Thread(target=look, name="lights-find-again", daemon=True).start()
 
 
 def _queue(job) -> None:
@@ -336,9 +452,22 @@ def _queue(job) -> None:
     _JOBS.put(job)
 
 
+def _put(light_id: str, want: dict, older: bool = False) -> None:
+    """Leave a change for the worker, together with one already waiting: the newer one's values win."""
+    with _LOCK:
+        waiting = _WANT.get(light_id)
+        old, new = (want, waiting or {}) if older else (waiting or {}, want)
+        counted = {k: v for k, v in old.get("from", {}).items() if k not in new or k in new.get("from", {})}
+        _WANT[light_id] = {**old, **new, "from": {**new.get("from", {}), **counted}}
+    if waiting is None:
+        _queue(("set", light_id))
+
+
 def read(light_id: str) -> None:
     """Ask the light what it is doing now; on_heard hears the answer."""
-    _queue(("read", light_id))
+    if light_id not in _READING:
+        _READING.add(light_id)
+        _queue(("read", light_id))
 
 
 def read_all() -> None:
@@ -346,9 +475,12 @@ def read_all() -> None:
         read(x.id)
 
 
-def change(light_id: str, **fields: Any) -> None:
+def change(light_id: str, counted: tuple[str, ...] = (), passing: bool = False, hold: bool = False,
+           **fields: Any) -> None:
     """Turn a light on/off, set brightness (%), kelvin (kept in the light's own range) or color ("#rrggbb", "" for
-    white). A kelvin alone means white light. Only the newest change is sent."""
+    white). A kelvin alone means white light. Only the newest change is sent. counted: the fields worked out from
+    how the light was (toggle, brighter...), worked out again when the light turns out to be otherwise. passing: a Sprout's step, or the end of one, which
+    changes nothing about how the light goes back; hold: that step is the first."""
     fields = {k: v for k, v in fields.items() if k in ("on", "brightness", "kelvin", "color") and v is not None}
     x = light(light_id)
     if x is None or not fields:
@@ -362,31 +494,32 @@ def change(light_id: str, **fields: Any) -> None:
     if "kelvin" in fields:
         fields["kelvin"] = base.clamp(fields["kelvin"], x.warm_k, x.cool_k)
     was = _KNOWN.get(light_id)
+    came_from = {name: getattr(was or State(), name) for name in counted if name in fields}
     if was is not None:  # shown at once in the window; the light's answer corrects it
         _KNOWN[light_id] = State(fields.get("on", was.on), fields.get("brightness", was.brightness),
                                  fields.get("kelvin", was.kelvin), fields.get("color", was.color))
-    with _LOCK:
-        waiting = light_id in _WANT
-        _WANT.setdefault(light_id, {}).update(fields)
-    if not waiting:
-        _queue(("set", light_id))
+    for later in () if passing else (GOING_BACK, HELD):
+        if light_id in later:  # it goes back soon: with what the streamer (or a rule) changed since
+            for name, value in fields.items():
+                setattr(later[light_id], name, value)
+    _put(light_id, {**fields, "from": came_from, "hold": hold})
 
 
 def toggle(light_id: str) -> None:
     st = _KNOWN.get(light_id)
-    change(light_id, on=not (st.on if st else False))
+    change(light_id, ("on",), on=not (st.on if st else False))
 
 
 def step(light_id: str, what: str) -> None:
     st = _KNOWN.get(light_id) or State()
     if what == "brighter":
-        change(light_id, on=True, brightness=st.brightness + STEP_BRIGHTNESS)
+        change(light_id, ("brightness",), on=True, brightness=st.brightness + STEP_BRIGHTNESS)
     elif what == "dimmer":
-        change(light_id, brightness=st.brightness - STEP_BRIGHTNESS)
+        change(light_id, ("brightness",), brightness=st.brightness - STEP_BRIGHTNESS)
     elif what == "warmer":
-        change(light_id, kelvin=st.kelvin - STEP_K)
+        change(light_id, ("kelvin",), kelvin=st.kelvin - STEP_K)
     elif what == "cooler":
-        change(light_id, kelvin=st.kelvin + STEP_K)
+        change(light_id, ("kelvin",), kelvin=st.kelvin + STEP_K)
 
 
 def probe(host: str) -> Light | None:
@@ -449,37 +582,35 @@ def pair(found: Pairable) -> list[Light]:
 # Following blooms, going live and stream end -----------------------------------------------------------------------
 
 _TIMER = None
-_SEEN: list = [None]  # (bloom id on air, live) last looked at
+_SEEN: list = [None]  # ({canvas id: the key of its bloom on air}, live) last looked at
 _API: list = [None]  # the main window (its .collection is the garden on now)
 
 
-def on_air_bloom(col) -> str | None:
-    """The rule key of the first bloom on air with a rule, canvas by canvas (horizontal first), in the garden open
-    now; None when none has one."""
+def on_air(col) -> dict[str, str]:
+    """{canvas id: the rule key of its bloom on air}, horizontal first, in the garden open now."""
+    out = {}
     for canvas in getattr(col, "canvases", ()):
         if getattr(canvas, "enabled", True):
             bloom = col.active_scene(canvas.id)
-            if bloom is not None and bloom_key(bloom.id) in store().rules:
-                return bloom_key(bloom.id)
-    return None
+            if bloom is not None:
+                out[canvas.id] = bloom_key(bloom.id)
+    return out
 
 
 def follow(col, live: bool) -> None:
-    """Once a second while a rule exists: a new bloom on air, or live starting or ending, uses its rule."""
-    bloom = on_air_bloom(col) if col is not None else None
-    key = (bloom, live)
-    last = _SEEN[0]
-    if key == last:
-        return
-    _SEEN[0] = key
-    if last is None:
-        return  # SprigCast just opened: the lights are as the streamer left them
+    """Once a second while a rule exists: a new bloom on air on either canvas, or live starting or ending, uses its
+    rule. When both canvases change together (linked blooms), the first one with a rule has it: horizontal first."""
+    now = on_air(col)
+    last, _SEEN[0] = _SEEN[0], (now, live)
+    if last is None or last == (now, live):
+        return  # (None: SprigCast just opened, so the lights are as the streamer left them)
     if live and not last[1]:
         apply_rule(LIVE)
     elif last[1] and not live:
         apply_rule(END)
-    if bloom is not None and bloom != last[0]:
-        apply_rule(bloom)
+    changed = [bloom for canvas, bloom in now.items() if last[0].get(canvas) != bloom and rule(bloom)]
+    if changed:
+        apply_rule(changed[0])
 
 
 def _look() -> None:
@@ -537,7 +668,7 @@ def hotkey_actions() -> list[tuple[str, str]]:
         return []
     out = []
     if len(items) > 1:
-        out += [(f"{HOTKEY_PREFIX}*:{what}", f"All lights: {label}") for what, label in HOTKEY_JOBS[:3]]
+        out += [(f"{HOTKEY_PREFIX}*:{what}", f"All lights: {label}") for what, label in HOTKEY_JOBS]
     for x in items:
         out += [(f"{HOTKEY_PREFIX}{x.id}:{what}", f"{x.name}: {label}") for what, label in HOTKEY_JOBS]
     return out
@@ -579,6 +710,13 @@ def _api_set(_api, data: dict) -> dict:
     if not targets:
         raise ApiError("not_found", f"No light called {data.get('light')!r}.")
     on = data.get("on")
+    if isinstance(on, str) and on != "toggle":
+        on = on.strip().lower() in ("true", "on", "yes", "1")
+    for name in ("brightness", "kelvin"):
+        try:
+            float(data.get(name) or 0)
+        except (TypeError, ValueError):
+            raise ApiError("bad_request", f"{name} is a number.") from None
     color = data.get("color")
     if color is not None:
         color = _api_color(color)

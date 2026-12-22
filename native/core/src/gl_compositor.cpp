@@ -288,6 +288,7 @@ struct Renderer {
         glUniform1f(p.where("blur"), k.p5[1]);
         glUniform1f(p.where("pixelate"), k.p5[2]);
         glUniform1f(p.where("blackout"), k.p5[3]);
+        glUniform1f(p.where("veil_level"), k.p8[3]);
         glUniform1i(p.where("sil"), static_cast<int>(k.p6[0]));
         glUniform1f(p.where("sil_boost"), k.p6[1]);
         glUniform1f(p.where("sil_px"), k.p6[2]);
@@ -549,6 +550,12 @@ struct Renderer {
             }
         }
 
+        if (fx.shake_seconds > 0.0f) shake_quad(fx, time - began_at(comp.shakes, source, fx.shake_run, time), q);
+        double veil_level = 0.0, veil_amount = fx.blackout;
+        if (fx.flash_seconds > 0.0f)
+            veil(flash_share(fx, time - began_at(comp.flashes, source, fx.flash_run, time)), fx.flash_level, fx.blackout,
+                 veil_level, veil_amount);
+
         double blur = fx.blur, pixelate = fx.pixelate;
         int pic_w, pic_h;
         if (p.detail > 0) {
@@ -605,7 +612,8 @@ struct Renderer {
         }
         set4(k.p4, shape, fx.roundness, fx.stretch ? 1 : 0, fx.feather);
         set4(k.border4, fx.border_color[0], fx.border_color[1], fx.border_color[2], fx.border);
-        set4(k.p5, mask_luma ? 1 : 0, blur, pixelate, fx.blackout);
+        set4(k.p5, mask_luma ? 1 : 0, blur, pixelate, veil_amount);
+        k.p8[3] = static_cast<float>(veil_level);
         set4(k.blur_more, fx.blur_kind, fx.blur_angle * PI / 180.0, fx.blur_area[0], fx.blur_area[5]);
         set4(k.blur_area, fx.blur_area[1], fx.blur_area[2], fx.blur_area[3], fx.blur_area[4]);
 

@@ -1,0 +1,160 @@
+// The Share tab for someone new: no leaf in the garden (one button adds it, or the steps on an older SprigCast), then
+// linked, saying which leaf it sends to; and Home before SprigCast is connected.
+//
+// To also save pictures:  SHOTS=/some/folder flutter test test/share_setup_test.dart
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/client.dart';
+import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/i18n.dart';
+import 'package:sprigcast_companion/ui/camera_tab.dart';
+import 'package:sprigcast_companion/ui/live_tab.dart';
+import 'package:sprigcast_companion/ui/theme.dart';
+
+import 'fit_test.dart' show busyPc, loadFonts;
+
+final shots = Platform.environment['SHOTS'];
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (shots == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('$shots/$name.png').writeAsBytes(png!.buffer.asUint8List());
+  });
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _show(WidgetTester tester, CompanionModel model, Widget page, Size size) async {
+  tester.view.physicalSize = size * 3;
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: const ValueKey('shot'),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: Canopy.theme(),
+        builder: fitTextToScreen,
+        home: ListenableBuilder(
+          listenable: model,
+          builder: (_, _) => Scaffold(
+            backgroundColor: Canopy.bg,
+            body: SafeArea(child: page),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> _end(WidgetTester tester, CompanionModel model) async {
+  model.client.close();
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 10));
+}
+
+void main() {
+  setUpAll(loadFonts);
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    Canopy.use(true);
+  });
+  tearDown(() => appLang.value = 'en');
+
+  for (final (lang, size) in [
+    ('en', const Size(412, 915)),
+    ('es', const Size(320, 640)),
+    ('fr', const Size(320, 640)),
+  ]) {
+    testWidgets('no leaf yet: one button adds it, and the tab says where it goes ($lang)', (tester) async {
+      appLang.value = lang;
+      final pc = busyPc()
+        ..answers['app.info'] = {
+          'features': ['phone.cameras', 'phone.addLeaf'],
+        }
+        ..answers['phone.cameras'] = {'cameras': <Map<String, dynamic>>[]}
+        ..answers['phone.addLeaf'] = {
+          'sourceId': 's9',
+          'name': 'Phone Camera',
+          'kind': 'camera',
+          'code': 'c9',
+          'bloom': 'Gaming',
+          'visible': false,
+        }
+        ..answers['phone.cameraKey'] = {'url': 'https://192.168.1.20:4456/phone/c9', 'key': 'k9'};
+      final model = CompanionModel(
+        SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+      );
+      await _show(tester, model, CameraTab(model: model), size);
+      model.client.connect();
+      await _settle(tester);
+      expect(find.byKey(const Key('addLeaf')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _shot(tester, 'share-add-$lang');
+      await tester.tap(find.byKey(const Key('addLeaf')));
+      await _settle(tester);
+      expect(pc.got.where((m) => m['do'] == 'phone.addLeaf').single['data']['kind'], 'camera');
+      expect(pc.got.where((m) => m['do'] == 'phone.cameraKey').single['data']['source'], 's9');
+      expect(tester.widget<Text>(find.byKey(const Key('goesTo'))).data, t('Goes to {0}', ['Phone Camera']));
+      expect(find.text(t('In {0}', ['Gaming'])), findsOneWidget);
+      // added while live: it's hidden, and the phone says so
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 9));
+      await tester.pump(const Duration(seconds: 1));
+      await _shot(tester, 'share-linked-$lang');
+      await _end(tester, model);
+    });
+  }
+
+  for (final screen in [false, true]) {
+    testWidgets('an older SprigCast: the steps on the PC (${screen ? 'screen' : 'camera'})', (tester) async {
+      final pc = busyPc()
+        ..answers['app.info'] = {
+          'features': ['phone.cameras', 'phone.thumb'],
+        }
+        ..answers['phone.cameras'] = {'cameras': <Map<String, dynamic>>[]};
+      final model = CompanionModel(
+        SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+      );
+      await _show(tester, model, CameraTab(model: model, screen: screen), const Size(412, 915));
+      model.client.connect();
+      await _settle(tester);
+      expect(find.byKey(const Key('addLeaf')), findsNothing);
+      expect(find.text('Click + Add, then Phone ${screen ? 'Screen (Wi-Fi)' : 'Camera'}.'), findsOneWidget);
+      expect(find.text('Name it Phone Screen.'), findsNothing);
+      final asked = pc.got.where((m) => m['do'] == 'phone.cameras').length;
+      await tester.tap(find.text('Look Again'));
+      await _settle(tester);
+      expect(pc.got.where((m) => m['do'] == 'phone.cameras').length, greaterThan(asked));
+      await _shot(tester, 'share-steps-${screen ? 'screen' : 'camera'}');
+      await _end(tester, model);
+    });
+  }
+
+  testWidgets('Home before SprigCast is connected says so, not "Not Live"', (tester) async {
+    final model = CompanionModel(
+      SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: busyPc().connect),
+    );
+    await _show(tester, model, LiveTab(model: model), const Size(412, 915));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('healthLine')), findsNothing);
+    expect(find.text('Your blooms show here when SprigCast is connected.'), findsOneWidget);
+    expect(find.text('Your own buttons show here when SprigCast is connected.'), findsOneWidget);
+    await _shot(tester, 'home-not-connected');
+    await _end(tester, model);
+  });
+}

@@ -66,12 +66,12 @@ void main() {
   test('the picks are kept on the phone', () async {
     final s = GoSetup();
     await s.load();
-    expect((s.standByStyle, s.standByLine), (surprise, 'joke'));
-    s.setStandBy(style: 'paused', line: 'own', own: '  ${'x' * 80}  ');
-    expect(s.standByOwn.length, standByLineMost);
+    expect((s.standBy.style, s.standBy.line), (surprise, 'joke'));
+    s.standBy.set(style: 'paused', line: 'own', own: '  ${'x' * 80}  ');
+    expect(s.standBy.own.length, standByLineMost);
     final again = GoSetup();
     await again.load();
-    expect((again.standByStyle, again.standByLine, again.standByOwn), ('paused', 'own', 'x' * standByLineMost));
+    expect((again.standBy.style, again.standBy.line, again.standBy.own), ('paused', 'own', 'x' * standByLineMost));
   });
 
   test('Go Live hands the stream a card before the first pause, and a new one after each', () async {
@@ -79,7 +79,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
     final s = GoSetup();
     await s.load();
-    s.setStandBy(style: surprise, line: 'own', own: 'Brb');
+    s.standBy.set(style: surprise, line: 'own', own: 'Brb');
     final calls = <MethodCall>[];
     final ch = const MethodChannel('sprigcast/phoneLive');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
@@ -112,7 +112,7 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({'golive.key.kick': 'sk_9', 'golive.on.kick': 'on'});
     final s = GoSetup();
     await s.load();
-    s.setStandBy(style: 'coffee', line: 'none');
+    s.standBy.set(style: 'coffee', line: 'none');
     final calls = <MethodCall>[];
     final ch = const MethodChannel('sprigcast/phoneLive');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
@@ -240,10 +240,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('standByLine-own')));
     await tester.pumpAndSettle();
-    expect((s.standByStyle, s.standByLine), ('bars', 'own'));
+    expect((s.standBy.style, s.standBy.line), ('bars', 'own'));
     await tester.enterText(find.byKey(const Key('standByOwn')), 'Hiding the laundry');
     await tester.pumpAndSettle();
-    expect(s.standByOwn, 'Hiding the laundry');
+    expect(s.standBy.own, 'Hiding the laundry');
     if (shots != null) {
       await tester.runAsync(() async {
         final box = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
@@ -256,7 +256,7 @@ void main() {
     }
     s.setSource('screen');
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('standByStyles')), findsNothing);
+    expect(find.byKey(const Key('standBy-bars')), findsNothing); // (Privacy and Dead Zone cards still show there)
     await tester.binding.setSurfaceSize(null);
   });
 }

@@ -1,12 +1,12 @@
 """The Settings window: one place for every option, a page for each topic picked from the side.
 
-Seven pages, each answering one question: General (how the app behaves, and This PC), Appearance (theme, text
-size and colors), Stream (where you go live and how good), Audio, Video (canvases and the virtual camera), Recording (where recordings and clips
-go, and how good) and Connections. Hotkeys and the plugin store have windows of their own (Tools menu).
+My Setup opens first: your setup as a plant, a leaf for each part, green once it's ready (settings_home.py). Then
+General, Look, Stream, Sound, Video, Recording, Hotkeys, Connections and Updates, each a few short tabs
+(settings_parts.short_tabs) of cards of rows. The plain pages are in settings_pages.py.
 
-Rows most people never need (encoder internals, output scaling, ports...) show only with Expert settings
-on, a tick at the bottom that's remembered. OK and Apply write the changes into the scene collection and
-QSettings; the main window then refreshes itself (see MainWindow._after_settings).
+Rows most people never need (encoder internals, output scaling, ports...) show only with Expert on, a switch at the
+foot of the rail that's remembered. Save and Apply write the changes into the scene collection and QSettings; the
+main window then refreshes itself (see MainWindow._after_settings).
 """
 
 from __future__ import annotations
@@ -17,15 +17,13 @@ import sys
 from typing import Any
 
 from PySide6.QtCore import QSettings, QSize, QStringListModel, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QCompleter,
     QDialog,
-    QBoxLayout,
     QFormLayout,
-    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -42,7 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import autostart, priority, theme
+from sprigcast.app import theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
@@ -54,30 +52,50 @@ from sprigcast.app.output_page import (  # noqa: F401 (stream_delay and apply_na
     RecordingTabs,
     StreamQuality,
     _scrolled,
-    apply_naming,
-    stream_delay,
 )
 from sprigcast.app.recording_dialog import RecordingPage
+from sprigcast.app.settings_pages import SimplePages
+from sprigcast.app.settings_parts import ROW_GAP, Experts, SetRow, row_of, short_tabs
+from sprigcast.app.settings_parts import style as parts_style
 from sprigcast.app.stream_dialog import StreamPage
-from sprigcast.app.theme import THEMES, chosen_theme
+from sprigcast.app.theme import chosen_theme
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-TABS = ["General", "Appearance", "Stream", "Audio", "Video", "Recording", "Connections"]
+TABS = ["My Setup", "General", "Look", "Stream", "Sound", "Video", "Recording", "Hotkeys", "Connections", "Updates"]
 # Older names, and the windows that left Settings, land somewhere sensible ("Tab/Sub": a page's own tab).
 TAB_ALIASES = {"Output": "Stream/Quality", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
-               "Advanced": "General", "Camera": "Video/Virtual camera", "Hotkeys": "General", "Plugins": "General",
-               "Accounts": "Stream/Destinations"}  # sign-in is on each place now (user, 2026-11-19)
-ABOUT = {  # one line under each page's title
-    "General": "How SprigCast behaves, and how much this PC carries.",
-    "Appearance": "How SprigCast looks: theme, text size and colors.",
+               "Advanced": "General", "Camera": "Video/Virtual Camera", "Plugins": "General",
+               "Accounts": "Stream/Destinations",  # sign-in is on each place now (user, 2026-11-19)
+               "General/This PC": "Video/This PC", "General/Updates": "Updates", "About": "Updates/About"}
+PAGE_ALIASES = {"Appearance": "Look", "Audio": "Sound", "Home": "My Setup"}  # pages renamed in 0.7, any tab of theirs
+SUB_ALIASES = {"places": "destinations", "recording/recording": "recording/where"}
+
+
+def where_is(tab: str) -> tuple[str, str]:
+    """(page, its tab or "") for a page's name, today's or an older one."""
+    tab = TAB_ALIASES.get(tab, tab)
+    page, _, sub = tab.partition("/")
+    page = PAGE_ALIASES.get(page, page)
+    if page not in TABS:
+        return "General", ""
+    sub = SUB_ALIASES.get(sub.lower(), SUB_ALIASES.get(f"{page}/{sub}".lower(), sub).rpartition("/")[2])
+    return page, sub
+
+
+ABOUT = {  # one line about each page, for screen readers
+    "My Setup": "What's ready, and what still needs setting up.",
+    "General": "How SprigCast starts, asks, snaps and keeps your data.",
+    "Look": "How SprigCast looks: theme, text size and colors.",
     "Stream": "Where you go live, and how good it looks.",
     "Recording": "Where recordings and clips go, and how good they look.",
-    "Audio": "Devices, sounds and the tracks they go on.",
-    "Video": "Your canvases and the virtual camera.",
+    "Sound": "Devices, sounds and the tracks they go on.",
+    "Video": "Your canvases, the virtual camera, and how much this PC carries.",
+    "Hotkeys": "Keys for going live, blooms, sounds and plugins.",
     "Connections": "Let other apps control SprigCast, and pair the Twitch extension.",
+    "Updates": "This version, what's new in it, and newer ones.",
 }
 EXPERT = "settings/expert"  # QSettings: show the expert rows
 PREVIEW_LIVE = "general/preview_live"  # QSettings: how the previews draw while live or recording
@@ -88,25 +106,34 @@ PREVIEW_FPS = {"smooth": 30, "light": 15, "off": 0}
 
 # Settings search: what you might type, and where it lives ("Tab/Sub"). expert: shown only with Expert on.
 SEARCH: list[tuple[str, str, bool]] = [
-    ("Theme", "Appearance", False), ("Text size", "Appearance", False), ("Colors", "Appearance", False),
-    ("Language", "Appearance", False),
-    ("Color-Blind friendly", "Appearance", False), ("High contrast", "Appearance", False), ("Start with Windows", "General", False), ("Start minimized", "General", False),
-    ("Updates", "General", False), ("Ask before ending the stream", "General", False),
-    ("Ask before going live", "General", False), ("Keep recording when the stream ends", "General", False),
-    ("Start Instant replay when I go live", "General", False), ("Snapping", "General", False),
-    ("Snap distance", "General", False),
-    ("Outside canvas", "General", False), ("Projectors", "General", False),
-    ("Always on top", "General", False), ("Reopen projectors", "General", False), ("Hide the mouse pointer", "General", False),
-    ("Hide from screen capture", "General", False), ("Privacy", "General", False),
-    ("System tray", "General", False), ("Import from OBS", "General", False),
-    ("Import from Streamlabs", "General", False), ("Import from Meld", "General", False), ("Minimize to the tray", "General", False),
-    ("Close to the tray", "General", False),
-    ("Ask before stopping a recording", "General", False), ("Keep logs", "General", False),
-    ("This PC", "General", False), ("Optimize for this PC", "General", False),
-    ("Priority", "General", False), ("Graphics card", "General", False),
-    ("Hidden sources", "General", False),
-    ("Preview", "General", False), ("Preview while live", "General", False), ("Preview speed", "General", False),
-    ("Plugin motion", "General", False),
+    ("My setup", "My Setup", False),
+    ("Theme", "Look/Theme", False), ("Text size", "Look/Theme", False), ("Colors", "Look/Theme", False),
+    ("Color-Blind friendly", "Look/Theme", False), ("High contrast", "Look/Theme", False),
+    ("Spacing", "Look/Theme", False), ("Look preview", "Look/Preview", False),
+    ("Language", "General/Startup", False), ("Open SprigCast", "General/Startup", False),
+    ("Start with Windows", "General/Startup", False), ("Start minimized", "General/Startup", False),
+    ("System tray", "General/Startup", False), ("Keep running in the tray", "General/Startup", False),
+    ("Close to the tray", "General/Startup", False), ("Minimize to the tray", "General/Startup", False),
+    ("Features", "General/Startup", False),
+    ("Before going live", "General/Going Live", False), ("Before ending the stream", "General/Going Live", False),
+    ("Before stopping a recording", "General/Going Live", False), ("Ask me first", "General/Going Live", False),
+    ("Keep recording after the stream", "General/Going Live", False), ("Record when I go live", "General/Going Live", False),
+    ("Instant replay", "General/Going Live", False),
+    ("Snapping", "General/Editing", False), ("Snap distance", "General/Editing", False),
+    ("Outside canvas", "General/Editing", False), ("Plugin samples", "General/Editing", False),
+    ("Projectors", "General/Editing", False), ("Always on top", "General/Editing", False),
+    ("Reopen next time", "General/Editing", False), ("Hide the mouse pointer", "General/Editing", False),
+    ("Hide SprigCast from capture", "General/Privacy", False), ("Privacy", "General/Privacy", False),
+    ("Share logs", "General/Privacy", False), ("Keep logs", "General/Privacy", False),
+    ("Install ID", "General/Privacy", False),
+    ("Backup", "General/Backup", False), ("Export settings", "General/Backup", False),
+    ("Import settings", "General/Backup", False), ("Import from OBS", "General/Backup", False),
+    ("Import from Streamlabs", "General/Backup", False), ("Import from Meld", "General/Backup", False),
+    ("Clear my data", "General/Backup", False),
+    ("This PC", "Video/This PC", False), ("Optimize for this PC", "Video/This PC", False),
+    ("Priority", "Video/This PC", False), ("Graphics card", "Video/This PC", False),
+    ("Hidden sources", "Video/This PC", False), ("Preview while live", "Video/This PC", False),
+    ("Preview speed", "Video/This PC", False), ("Plugin motion", "Video/This PC", False),
     ("Places to stream", "Stream/Destinations", False), ("Stream key", "Stream/Destinations", False),
     ("Server", "Stream/Destinations", False), ("Resolution", "Stream/Destinations", False),
     ("Frame rate (stream)", "Stream/Destinations", False), ("Bitrate (stream)", "Stream/Destinations", False),
@@ -117,38 +144,46 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Keyframe interval", "Stream/Quality", True), ("Preset", "Stream/Quality", True),
     ("B-frames", "Stream/Quality", True), ("Look-ahead", "Stream/Quality", True),
     ("Audio bitrate (stream)", "Stream/Quality", True),
-    ("Recordings folder", "Recording", False), ("File type", "Recording", False), ("Repot as MP4", "Recording", False),
-    ("Recording size", "Recording", False), ("Recording bitrate", "Recording", False),
-    ("Same as stream", "Recording", False), ("Record when I go live", "General", False),
-    ("Split files", "Recording", False), ("Leaf record", "Recording", False), ("Recording encoder", "Recording", False),
-    ("Recording quality", "Recording", False), ("Space", "Recording", False), ("Keep screenshots", "Recording", False),
-    ("File names", "Recording", True), ("Audio bitrate (recordings)", "Recording", True),
+    ("Recordings folder", "Recording/Where", False), ("File type", "Recording/Where", False),
+    ("Split files", "Recording/Where", False),
+    ("Repot as MP4", "Recording/Where", False),
+    ("Space", "Recording/Where", False), ("Keep screenshots", "Recording/Where", False),
+    ("File names", "Recording/Where", True), ("Sound only", "Recording/Where", False),
+    ("Leaf record", "Recording/Where", False),
+    ("Recording size", "Recording/Quality", False), ("Recording bitrate", "Recording/Quality", False),
+    ("Same as stream", "Recording/Quality", False), ("Recording encoder", "Recording/Quality", False),
+    ("Recording quality", "Recording/Quality", False), ("Audio bitrate (recordings)", "Recording/Quality", True),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
     ("Replay buffer", "Recording/Clips", False), ("Clips folder", "Recording/Clips", False),
-    ("Sound devices", "Audio/Devices", False), ("Mic", "Audio/Devices", False), ("Desktop sound", "Audio/Devices", False),
-    ("Tracks", "Audio/Tracks", False), ("Advanced audio", "Audio/Sounds", False), ("Ducking", "Audio/Sounds", False),
-    ("Volume", "Audio/Sounds", False), ("Balance", "Audio/Sounds", False),
-    ("Push to talk", "Audio/Devices", False), ("Push to mute", "Audio/Devices", False),
-    ("Listen through", "Audio/Devices", False), ("Monitoring device", "Audio/Devices", False),
-    ("Windows ducking", "Audio/Devices", False),
+    ("Sound devices", "Sound/Devices", False), ("Mic", "Sound/Devices", False), ("Desktop sound", "Sound/Devices", False),
+    ("Tracks", "Sound/Tracks", False), ("Advanced audio", "Sound/Sounds", False), ("Ducking", "Sound/Sounds", False),
+    ("Volume", "Sound/Sounds", False), ("Balance", "Sound/Sounds", False),
+    ("Push to talk", "Sound/Devices", False), ("Push to mute", "Sound/Devices", False),
+    ("Listen through", "Sound/Devices", False), ("Monitoring device", "Sound/Devices", False),
+    ("Windows ducking", "Sound/Devices", False),
     ("Canvas size", "Video/Canvases", False), ("Canvas frame rate", "Video/Canvases", False),
     ("Vertical canvas", "Video/Canvases", False), ("Sent out at", "Video/Canvases", True),
     ("Output size", "Video/Canvases", True),
     ("Scaling", "Video/Canvases", True), ("Downscale filter", "Video/Canvases", True),
-    ("Virtual camera", "Video/Virtual camera", False),
+    ("Virtual camera", "Video/Virtual Camera", False),
     ("Accounts", "Stream/Destinations", False), ("Sign in", "Stream/Destinations", False), ("Sign out", "Stream/Destinations", False),
     ("Twitch account", "Stream/Destinations", False), ("YouTube account", "Stream/Destinations", False),
     ("Kick account", "Stream/Destinations", False),
-    ("Control API", "Connections", False), ("Password (API)", "Connections", False),
-    ("Pair a device", "Connections", False), ("Streamer.bot", "Connections", False),
-    ("OBS-style connection", "Connections", False), ("Port", "Connections", False),
-    ("Phones on my network", "Connections", True), ("Web links", "Connections", True),
-    ("Twitch extension", "Connections", False),
+    ("Hotkeys", "Hotkeys", False), ("Keyboard shortcuts", "Hotkeys", False),
+    ("Apps", "Connections/Apps", False), ("Stream Deck", "Connections/Apps", False),
+    ("StreamBridge", "Connections/Apps", False), ("Streamer.bot", "Connections/Apps", False),
+    ("Control API", "Connections/Remote Control", False), ("Password (API)", "Connections/Remote Control", False),
+    ("Pair a device", "Connections/Remote Control", False),
+    ("OBS-style connection", "Connections/Remote Control", False), ("Port", "Connections/Remote Control", False),
+    ("Phones on my network", "Connections/Remote Control", True), ("Web links", "Connections/Remote Control", True),
+    ("Twitch extension", "Connections/Remote Control", False),
+    ("Updates", "Updates/Updates", False), ("Check for updates", "Updates/Updates", False),
+    ("What's new", "Updates/Updates", False), ("About SprigCast", "Updates/About", False),
 ]
 # Each system shows only what works there (user 2026-11-29): a setting that isn't here isn't found either.
 ONLY_WITH = {"Priority": "process_priority", "Twitch Enhanced Broadcasting": "enhanced_broadcasting",
-             "Virtual camera": "virtual_camera", "Windows ducking": "windows", "Hide from screen capture": "windows",
-             "Privacy": "windows", "Graphics card": "graphics_card"}
+             "Virtual camera": "virtual_camera", "Windows ducking": "windows", "Hide SprigCast from capture": "windows",
+             "Start with Windows": "windows", "Graphics card": "graphics_card"}
 
 
 def searchable() -> list[tuple[str, str, bool]]:
@@ -185,7 +220,7 @@ def window_style() -> str:
     return f"""
 #settingsWindow {{ background: {t.BG}; border: none; }}
 #settingsSide {{ background: {t.SECTION}; border: 1px solid {t.SECTION_EDGE}; border-radius: 20px; }}
-#settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; }}
+#settingsNav {{ background: transparent; border: none; padding: 0px; outline: none; font-weight: 700; }}
 #settingsNav::item {{ color: {t.TEXT_BRIGHT}; padding: 9px 10px; margin: 3px 0px; border-radius: 12px; border: none; }}
 #settingsNav::item:hover {{ background: {t.PANEL}; }}
 #settingsNav::item:selected {{ background: {t.SELECT_BG}; color: {t.SELECT_TEXT}; }}
@@ -237,6 +272,8 @@ AUDIO_KINDS = ("audio_input", "audio_output", "app_audio")
 # QSettings keys
 SAVE_STYLE = theme.PILL_STYLE + theme.SAVE_COLORS  # every Save is the same light green (user 2026-12-02)
 APPLY_STYLE = theme.PILL_STYLE + theme.APPLY_COLORS
+FOOT_STYLE = ("QPushButton { font-size: 15px; font-weight: 900; min-height: 24px; border-radius: 18px;"
+              " padding: 5px 20px; }")  # Close, Apply and Save: one size, bold
 
 CONFIRM_STREAM = "general/confirm_end_stream"
 CONFIRM_GO_LIVE = "general/confirm_go_live"  # off unless picked: Go live has always gone at once
@@ -376,20 +413,6 @@ def _devices(devices) -> dict[str, list[str]]:
     return devices
 
 
-class _TierLabel(QLabel):
-    """This PC's tier, read again each time it's shown: Optimize run after the page was made left it saying
-    "(not optimized yet)" until a restart (Ubuntu VM, build 32, Dew row 178)."""
-
-    def showEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        super().showEvent(event)
-        from sprigcast.app import lowend
-
-        stored = lowend.stored_tier()
-        if stored:
-            self.setText(tr(lowend.TIERS[stored]))
-            self.setToolTip("")
-
-
 class _DeviceScan:
     """The audio devices for the Audio page: called, they're waited for (_devices); ready() says whether that's
     without a wait, so the page can make its Devices tab once they're found instead of holding the window."""
@@ -476,45 +499,10 @@ class FpsPick(Segmented):
             self._label()
 
 
-class CanvasShape(QWidget):
-    """A canvas's shape in small: an outlined box, wide for horizontal and tall for vertical."""
-
-    def __init__(self, width: int, height: int, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setFixedSize(100, 56)
-        self.shape = (width, height)
-
-    def set_size(self, width: int, height: int) -> None:
-        if (width, height) != self.shape:
-            self.shape = (width, height)
-            self.update()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QColor, QPainter, QPen
-
-        w, h = self.shape
-        k = min((self.width() - 2) / max(1, w), (self.height() - 2) / max(1, h))  # (as big as the tile allows)
-        box = QRectF(0, 0, w * k, h * k)
-        box.moveCenter(QRectF(self.rect()).center())
-        box.moveLeft(1)  # lined up on the left, beside its size (V1 mockup 34)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # Filled like a small picture of the canvas (V1 mockup 34): deep green, a soft light from the top left.
-        from PySide6.QtGui import QLinearGradient
-
-        fill = QLinearGradient(box.topLeft(), box.bottomRight())
-        fill.setColorAt(0, QColor(theme.SELECT_BG).lighter(118))
-        fill.setColorAt(1, QColor(theme.SELECT_BG).darker(135))
-        p.setPen(QPen(QColor(theme.FIELD_EDGE), 1))
-        p.setBrush(fill)
-        p.drawRoundedRect(box, 5, 5)
-        p.end()
-
-
+TAB_GAP = 6  # under a page's short tabs
 SECTION_GAP = 14  # between a page's section cards
-SHORT_STYLE = (f"#settingsWindow QGroupBox {{ padding: 44px 16px 10px 16px; }}"
-               f"#settingsWindow QGroupBox::title {{ top: 12px; left: 16px; }}")
+SHORT_STYLE = ("#settingsWindow QGroupBox { padding: 44px 16px 10px 16px; }"
+               "#settingsWindow QGroupBox::title { top: 12px; left: 16px; }")
 
 
 def _page(*widgets: QWidget, stretch: bool = True) -> QWidget:
@@ -557,10 +545,12 @@ class CardColumns(QWidget):
         later, Audio → Devices' Hearing It Yourself, still lands beside Devices); None: after the others."""
         for box in card.findChildren(QComboBox):  # a long choice never widens its column past the other
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            box.setMinimumContentsLength(8)
+            longest = max((len(box.itemText(i)) for i in range(box.count())), default=8)
+            in_row = row_of(box) is not box  # beside its name: there's room for its choices' own words
+            box.setMinimumContentsLength(max(8, min(longest * 3 // 4, 22)) if in_row else 8)
         card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         inside = card.layout()
-        if isinstance(inside, QBoxLayout):  # beside a taller card, its rows stay together at the top
+        if isinstance(inside, QVBoxLayout):  # beside a taller card, its rows stay together at the top
             inside.addStretch(1)
         elif isinstance(inside, QFormLayout):
             spacer = QWidget()
@@ -652,22 +642,21 @@ class _Picks(Segmented):
             self.set_value(keys[index])
 
 
-PLACE_ROW_HEIGHT = 66  # Stream → Places: the row of place cards along the top
-PLACE_GAP = 6  # between place cards
-THEME_TILES_ACROSS = 3  # theme tiles a row: the Theme card is half the page (two columns)
+THEME_TILES_ACROSS = 6  # theme tiles a row: the Theme card is the page wide
 SECTION_TITLE_PX = 17  # card titles: bold, no leaf (V1 mockup 26)
 SIDE_WIDTH = 236  # the side panel (V1 mockup 26)
 SIDE_COMPACT = 76  # folded to its icon tiles on a narrow window
 NAV_ICON = 28
-NAV_ICONS = {"General": "home", "Appearance": "palette", "Stream": "live", "Audio": "mixer", "Video": "monitor",
-             "Recording": "record", "Connections": "plug"}
+RAIL_ROW = 54  # a page's row in the rail, on a window tall enough for all of them
+NAV_ICONS = {"My Setup": "sprig", "General": "home", "Look": "palette", "Stream": "live", "Sound": "mixer",
+             "Video": "monitor", "Recording": "record", "Hotkeys": "keyboard", "Connections": "plug", "Updates": "refresh"}
 FILL_AFTER_MS = 30  # the window shows first, then its page is made (fill_after_show)
 STAND_IN = "settingsStandIn"
 PAGE_LATE_MS = 400  # a picked page still not in its place this long after: put it in now (_make_sure_shown)
 SLICE_GAP_MS = 20  # between the parts of a page made a tick apart (SettingsWindow._slice)
 
 
-class SettingsWindow(QDialog):
+class SettingsWindow(SimplePages, QDialog):
     applied = Signal()
     optimize_requested = Signal()  # This PC → Optimize again (the main window opens it once Settings closes)
     restart_requested = Signal()  # the restart bar's Restart now
@@ -703,7 +692,7 @@ class SettingsWindow(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tt("Settings"))
         self.setObjectName("settingsWindow")
-        self.setStyleSheet(window_style())
+        self.setStyleSheet(window_style() + parts_style())
         self._size_to_screen(parent)
         self.collection = collection
         self.default_recordings_folder = default_recordings_folder
@@ -729,25 +718,36 @@ class SettingsWindow(QDialog):
         # Each page is made when it's first shown, the rest one at a time once the window is up: making all
         # of them before showing anything kept the window from answering 2.4 s on the PC (2026-11-16).
         self._makers = {
+            "My Setup": lambda: self._setup_page(control),
             "General": self._general_page,
-            "Appearance": self._appearance_page,
+            "Look": self._look_page,
             "Stream": lambda: self._stream_page(encoder),
             "Recording": lambda: self._recording_page(encoder),
-            "Audio": lambda: self._audio_page(_DeviceScan(audio_devices)),
+            "Sound": lambda: self._audio_page(_DeviceScan(audio_devices)),
             "Video": self._video_page,
+            "Hotkeys": self._hotkeys_page,
             "Connections": lambda: self._connections_page(control),
+            "Updates": self._updates_page,
         }
         self._built: set[str] = set()
+        self._tabs_of: dict[str, QTabWidget] = {}  # page -> its short tabs
+        self._late: dict[str, dict[int, Any]] = {}  # page -> the tabs not opened yet: their makers
+        self._saves: dict[tuple[str, str], Any] = {}  # (page, tab) made so far -> how it saves itself
+        self.experts = Experts(self._expert)
         self._slices: list = []  # parts of pages still to make, one per tick (_slice)
         self._audio_devices = audio_devices
         self._subs: dict[str, str] = {}  # page -> its own tab to open on once it's made
         self.on_ducking = None  # passed on to the Audio page (the main window opens the Ducking window)
         self.on_clear_data = None  # the main window's clear_all_data(parent)
+        self.on_export_settings = self.on_import_settings = None  # the main window's: settings to and from a file
+        self.on_tikfinity = None  # the main window's TikFinity window
         self.on_import = None  # the main window's: closes Settings, then offers what can be imported
         from sprigcast.app import icons
 
         for name in TABS:
-            QListWidgetItem(icons.tile_icon(NAV_ICONS[name], size=NAV_ICON), tr(name), self.tabs)
+            tile = icons.tile_icon(NAV_ICONS[name], size=NAV_ICON)
+            tile.addPixmap(tile.pixmap(QSize(NAV_ICON, NAV_ICON)), QIcon.Mode.Selected)  # its own colors, never dimmed
+            QListWidgetItem(tile, tr(name), self.tabs)
             stand_in = QWidget()  # stands in until the page is made
             stand_in.setObjectName(STAND_IN)
             self.stack.addWidget(stand_in)
@@ -775,90 +775,91 @@ class SettingsWindow(QDialog):
         if self._fill_tab is None:
             self.open_tab(tab)
         else:
-            name = TAB_ALIASES.get(tab, tab).partition("/")[0]
-            row = TABS.index(name) if name in TABS else 0
+            row = TABS.index(where_is(tab)[0])
             self.tabs.blockSignals(True)
             self.tabs.setCurrentRow(row)
             self.tabs.blockSignals(False)
             self.stack.setCurrentIndex(row)
 
-        # V1 mockup 26: a side panel (title, search, the pages with their icon tiles, Expert at the foot) with an
-        # edge on its right; the page's title, the restart note and Close / Apply / Save across the top.
+        # The title and the search across the top, the rail of pages (Expert at its foot) beside the page, and the
+        # restart note with Close / Apply / Save along the bottom (0.7, mockup set-*.png).
         side_panel = QWidget()
         side_panel.setObjectName("settingsSide")
         side_panel.setFixedWidth(SIDE_WIDTH)
         side_panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         side = QVBoxLayout(side_panel)
-        side.setContentsMargins(16, 22, 16, 18)
-        side.setSpacing(14)
-        self._side_title = heading(tr("Settings"), 20)
-        side.addWidget(self._side_title)
-        side.addWidget(self.search)
-        side.addSpacing(2)
+        side.setContentsMargins(12, 12, 12, 14)
+        side.setSpacing(10)
         side.addWidget(self.tabs, 1)
         self.expert = Switch()
         self.expert.setToolTip(tr("Encoder internals, output scaling, ports and other rows most people never need"))
+        self.expert.setAccessibleName(tr("Expert settings"))
         self.expert.setCursor(Qt.CursorShape.PointingHandCursor)
         self.expert.setChecked(self._expert)
         self.expert.toggled.connect(self.set_expert)
-        expert_label = QLabel(tt("Expert settings"))
+        expert_label = QLabel(tt("Expert"))
         expert_label.setObjectName("expertLabel")
         expert_label.setToolTip(self.expert.toolTip())
         expert_label.setCursor(Qt.CursorShape.PointingHandCursor)
         expert_label.mousePressEvent = lambda _event: self.expert.toggle()
         expert_row = QHBoxLayout()
+        expert_row.setContentsMargins(6, 0, 6, 0)
         expert_row.setSpacing(10)
-        expert_row.addWidget(self.expert)
         expert_row.addWidget(expert_label)
-        self._expert_label = expert_label
         expert_row.addStretch(1)
+        expert_row.addWidget(self.expert)
+        self._expert_label, self._expert_row = expert_label, expert_row
         side.addLayout(expert_row)
 
-        self.page_title = heading(tr(self.current_tab()), 24)
+        self.page_title = heading(tr("Settings"), 24)
         self.page_title.setMinimumWidth(0)
         top = QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(16)
         top.addWidget(self.page_title)
-        top.addSpacing(16)
+        top.addStretch(1)
+        self.search.setFixedWidth(280)
+        top.addWidget(self.search)
         self.restart_note = QLabel("")
-        self.restart_note.setStyleSheet(f"color: {theme.MUTED}")
+        self.restart_note.setStyleSheet(f"color: {theme.LABEL}")
         # Wraps (and gives up its width first) so a long note never pushes Close / Apply / Save off a small
         # screen (1024x768, Dew's V1 check row 4).
         self.restart_note.setWordWrap(True)
         self.restart_note.setMinimumWidth(0)
         self.restart_note.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        top.addWidget(self.restart_note, 1)
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        foot.addWidget(self.restart_note, 1)
         self.restart_button = QPushButton(tt("Restart now"))
         self.restart_button.setStyleSheet(theme.SMALL_PILL_STYLE)
         self.restart_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.restart_button.setAutoDefault(False)
         self.restart_button.clicked.connect(self._restart)
-        top.addWidget(self.restart_button)
-        top.addStretch(1)
+        foot.addWidget(self.restart_button)
+        foot.addStretch(1)
         self.cancel_button = QPushButton(tt("Close"))
         self.apply_button = QPushButton(tt("Apply"))
         self.save_button = QPushButton(tt("Save"))
         for button, style, slot in ((self.cancel_button, theme.REMOVE_PILL + theme.CANCEL_COLORS, self.reject),  # slate (user 2026-12-03)
                                     (self.apply_button, APPLY_STYLE, self.apply),
                                     (self.save_button, SAVE_STYLE, self._ok)):
-            button.setStyleSheet(style)
-            button.setMinimumWidth(88)
+            button.setStyleSheet(style + FOOT_STYLE)
+            button.setMinimumWidth(104)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
             button.clicked.connect(slot)
-            top.addWidget(button)
+            foot.addWidget(button)
         self.save_button.setDefault(True)
-        main = QVBoxLayout()
         short = getattr(self, "_short", False)
-        main.setContentsMargins(*((22, 14, 22, 12) if short else (26, 20, 26, 18)))
-        main.setSpacing(10 if short else 16)
-        main.addLayout(top)
-        main.addWidget(self.stack, 1)
-        root = QHBoxLayout(self)
-        root.setContentsMargins(14, 14, 0, 14)  # the side panel is a card of its own, off the window's edges
-        root.setSpacing(0)
-        root.addWidget(side_panel)
-        root.addLayout(main, 1)
+        middle = QHBoxLayout()
+        middle.setSpacing(16)
+        middle.addWidget(side_panel)
+        middle.addWidget(self.stack, 1)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(*((18, 12, 18, 12) if short else (24, 20, 24, 18)))
+        root.setSpacing(10 if short else 16)
+        root.addLayout(top)
+        root.addLayout(middle, 1)
+        root.addLayout(foot)
         self._side_panel, self._side_layout = side_panel, side
         self._compact: bool | None = None
         self._show_restart_note()
@@ -870,20 +871,39 @@ class SettingsWindow(QDialog):
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt
         super().resizeEvent(event)
         self._set_compact(event.size().width() < self.COMPACT_BELOW)
+        QTimer.singleShot(0, self, self._fit_rail)
+
+    def _fit_rail(self) -> None:
+        """Every page's row shows whole however short the window is: the rows close up, none scrolls out of sight."""
+        height = min(RAIL_ROW, (self.tabs.viewport().height() - 2) // max(1, self.tabs.count()))
+        if height == self.__dict__.get("_rail_row") or height < 20:
+            return
+        self._rail_row = height
+        icon = min(NAV_ICON, height - 8)
+        self.tabs.setIconSize(QSize(icon, icon))
+        self.tabs.setStyleSheet("" if height == RAIL_ROW else "#settingsNav::item { padding: 2px 10px; margin: 1px 0px; }")
+        for row in range(self.tabs.count()):
+            self.tabs.item(row).setSizeHint(QSize(0, height))
 
     def _set_compact(self, compact: bool) -> None:
         if compact == self._compact or not hasattr(self, "_side_panel"):
             return
         self._compact = compact
         self._side_panel.setFixedWidth(SIDE_COMPACT if compact else SIDE_WIDTH)
-        self._side_layout.setContentsMargins(*((10, 22, 10, 18) if compact else (16, 22, 16, 18)))
-        for widget in (self._side_title, self.search, self._expert_label):
-            widget.setVisible(not compact)
+        self._side_layout.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
+        self._expert_label.setVisible(not compact)
+        self._say_page()
         for row, name in enumerate(TABS):
             item = self.tabs.item(row)
             if item is not None:
                 item.setText("" if compact else tr(name))
                 item.setToolTip(tr(name) if compact else "")
+
+    def _say_page(self) -> None:
+        """"Settings"; with the rail folded to its icons, the open page's name after it."""
+        if "page_title" in self.__dict__:
+            name = tr(self.current_tab()) if self.__dict__.get("_compact") else ""
+            self.page_title.setText(f"{tr('Settings')} › {name}" if name else tr("Settings"))
 
     def _size_to_screen(self, parent) -> None:
         """Wide enough for the cards side by side (V1 mockup 26), never past the screen it opens on."""
@@ -902,7 +922,7 @@ class SettingsWindow(QDialog):
         # snugger, so a page's last card shows whole rather than below the fold (PC check, V1 build 3).
         self._short = room is not None and room.height() < 900
         if self._short:
-            self.setStyleSheet(window_style() + SHORT_STYLE)
+            self.setStyleSheet(window_style() + parts_style() + SHORT_STYLE)
 
     @staticmethod
     def _titled(name: str, page: QWidget) -> QWidget:
@@ -919,10 +939,7 @@ class SettingsWindow(QDialog):
 
     def open_tab(self, tab: str) -> None:
         """Show a page, or one of its own tabs ("Audio/Sounds"). Older names are taken too."""
-        tab = TAB_ALIASES.get(tab, tab)
-        tab, _, sub = tab.partition("/")
-        if tab not in TABS:
-            tab = "General"
+        tab, sub = where_is(tab)
         if sub:
             self._subs[tab] = sub
             if tab in self._built:
@@ -969,10 +986,12 @@ class SettingsWindow(QDialog):
             text = w.title() if isinstance(w, QGroupBox) else w.text() if isinstance(w, (QLabel, QAbstractButton)) else ""
             return text.replace("&", "").rstrip(":").strip().lower()
 
-        found = next((w for w in page.findChildren(QWidget) if w.isVisibleTo(page) and text_of(w) in wanted), None)
+        # (a setting's own row before a card's title: "Language" is both)
+        names = [w for w in page.findChildren(QWidget) if w.isVisibleTo(page) and text_of(w) in wanted]
+        found = next((w for w in names if isinstance(w.parentWidget(), SetRow)), names[0] if names else None)
         if found is None:
             return None
-        target = found
+        target = found.parentWidget().control if isinstance(found.parentWidget(), SetRow) else found
         form = found.parentWidget().layout() if found.parentWidget() is not None else None
         if isinstance(form, QFormLayout) and isinstance(found, QLabel):  # a form's label: its field takes the keys
             for row in range(form.rowCount()):
@@ -996,26 +1015,81 @@ class SettingsWindow(QDialog):
 
     def _show_sub(self, tab: str) -> None:
         sub = self._subs.pop(tab, "")
-        sub = {"Places": "Destinations"}.get(sub, sub)  # the tab's old name (renamed 2026-12-03)
-        holder = {"Stream": "stream_tabs", "Recording": "recording_tabs", "Audio": "audio_page",
-                  "Video": "video_tabs"}.get(tab)
-        page = self.__dict__.get(holder) if holder else None
-        if page is None or not sub:
+        if not sub:
             return
-        if isinstance(page, QTabWidget):
-            for i in range(page.count()):
-                if page.tabText(i).lower() == sub.lower():  # (tabs are in Title Case; links may not be)
-                    page.setCurrentIndex(i)
-        elif hasattr(page, "show_tab"):
-            page.show_tab(sub)
+        if tab == "Sound":
+            page = self.__dict__.get("audio_page")
+            if page is not None:
+                page.show_tab(sub)
+            return
+        tabs = self._tabs_of.get(tab)
+        if tabs is not None:
+            for i in range(tabs.count()):
+                if str(tabs.tabBar().tabData(i)).lower() == sub.lower():
+                    tabs.setCurrentIndex(i)
+
+    def _short_tabs(self, page: str, parts) -> QTabWidget:
+        """A page's short tabs, [(name, maker)]: the one asked for (or the first) is made now, each other when it's
+        first picked. Each scrolls on its own."""
+        tabs = self._tabs_of[page] = short_tabs()
+        late = self._late[page] = {}
+        for i, (name, make) in enumerate(parts):
+            stand_in = QWidget()  # the tab's own holder: its cards go in it once they're made
+            box = QVBoxLayout(stand_in)
+            box.setContentsMargins(0, TAB_GAP, 0, 0)
+            tabs.addTab(stand_in, tt(name))
+            tabs.tabBar().setTabData(i, name)
+            late[i] = make
+        asked = self._subs.get(page, "").lower()
+        first = next((i for i, (name, _m) in enumerate(parts) if name.lower() == asked), 0)
+        tabs.setCurrentIndex(first)
+        self._make_tab(page, first)
+        tabs.currentChanged.connect(lambda i: self._make_tab(page, i))
+        return tabs
+
+    def _make_tab(self, page: str, index: int) -> None:
+        make = self._late[page].pop(index, None)
+        if make is None:
+            return
+        import time
+
+        began = time.perf_counter()
+        inner = _scrolled(make())
+        self._tabs_of[page].widget(index).layout().addWidget(inner)
+        line_up_labels(inner)
+        if self.isVisible():
+            QTimer.singleShot(0, self, self._fit_page_texts)
+        took = 1000 * (time.perf_counter() - began)
+        if took >= 100:
+            log.info("settings: %s's tab %d took %.0f ms to make", page, index, took)
+
+    def _make_tabs_for(self, name: str) -> bool:
+        """The tabs not opened yet of the pages made so far, until one has `name`."""
+        for page in list(self._late):
+            for index in list(self._late[page]):
+                self._make_tab(page, index)
+                if name in self.__dict__:
+                    return True
+        return False
 
     # Making pages ------------------------------------------------------------------
 
     _PAGE_OF = {"stream_page": "Stream", "stream_quality": "Stream", "stream_tabs": "Stream",
-                "recording_tabs": "Recording", "recording_page": "Recording", "audio_page": "Audio",
+                "recording_tabs": "Recording", "recording_page": "Recording", "audio_page": "Sound",
                 "video_tabs": "Video", "camera_tab": "Video", "video_fields": "Video", "video_output": "Video",
-                "connections_page": "Connections", "theme": "Appearance", "text_size": "Appearance", "spacing": "Appearance",
-                "color_preset": "Appearance"}
+                "tier": "Video", "priority": "Video", "priority_row": "Video", "optimize_button": "Video",
+                "sleep_sources": "Video", "preview_live": "Video", "preview_live_on": "Video", "plugin_motion": "Video",
+                "graphics_card": "Video", "connections_page": "Connections", "app_cards": "Connections",
+                "hotkeys_page": "Hotkeys", "setup_page": "My Setup", "theme": "Look", "text_size": "Look",
+                "spacing": "Look", "color_preset": "Look", "color_preview": "Look", "theme_tiles": "Look",
+                "theme_mode": "Look", "auto_updates": "Updates", "update_channel": "Updates",
+                "check_updates_button": "Updates", "go_back_button": "Updates", "stable_button": "Updates",
+                **dict.fromkeys(("start_with_windows", "start_minimized", "tray_show", "tray_close", "tray_minimize",
+                                 "language", "feature_ticks", "confirm_go_live", "confirm_stream", "confirm_recording",
+                                 "record_with_live", "keep_recording", "replay_on_live", "snap_on", "snap_distance",
+                                 "snap_to", "projector_on_top", "projector_hide_pointer", "projector_reopen",
+                                 "show_overflow", "show_samples", "hide_from_capture", "keep_logs", "share_streams",
+                                 "import_button", "clear_data_button", "export_button"), "General")}
 
     def __getattr__(self, name: str):
         """A page's widgets asked for before the page was made: make that page (not knowing which: up to the one)."""
@@ -1026,11 +1100,15 @@ class SettingsWindow(QDialog):
             self._flush_slices()
             if name in self.__dict__:
                 return self.__dict__[name]
+        page = self._PAGE_OF.get(name)
+        if (page is None or page in self._built) and self._make_tabs_for(name):  # on a tab not opened yet
+            return self.__dict__[name]
         if len(self.__dict__.get("_built", ())) == len(TABS):
             raise AttributeError(name)
-        page = self._PAGE_OF.get(name)
         if page is not None and page not in self._built:
             self.ensure(page)
+            if name not in self.__dict__:
+                self._make_tabs_for(name)
         else:  # page by page, stopping at the one that has it
             if name not in self.__dict__.setdefault("_asked_blind", set()):
                 self._asked_blind.add(name)  # said once: a probe from outside made every page at once (2026-11-19)
@@ -1039,6 +1117,7 @@ class SettingsWindow(QDialog):
                 if name in self.__dict__:
                     break
                 self.ensure(page)
+                self._make_tabs_for(name)
         return object.__getattribute__(self, name)
 
     def ensure(self, name: str) -> None:
@@ -1050,11 +1129,11 @@ class SettingsWindow(QDialog):
 
         began = time.perf_counter()
         page = self._makers[name]()
-        if name == "Audio":
+        if name == "Sound":
             self.audio_page.on_ducking = lambda page: self.on_ducking and self.on_ducking(page)
         if hasattr(page, "set_expert"):
             page.set_expert(self._expert)
-        if name not in ("Stream", "Recording", "Video"):  # those scroll each of their own tabs
+        if name in ("My Setup", "Sound", "Hotkeys"):  # the others scroll each of their own tabs
             page = _scrolled(page)
 
         def put_in() -> None:
@@ -1205,6 +1284,8 @@ class SettingsWindow(QDialog):
     def ensure_all(self) -> None:
         for name in TABS:
             self.ensure(name)
+            for index in list(self._late.get(name, ())):
+                self._make_tab(name, index)
         self._flush_slices()
 
     def _show_row(self, row: int) -> None:
@@ -1215,8 +1296,7 @@ class SettingsWindow(QDialog):
                 self._fill_tab = TABS[row]
             self.ensure(TABS[row])
             self.stack.setCurrentIndex(row)
-            if "page_title" in self.__dict__:
-                self.page_title.setText(tr(TABS[row]))
+            self._say_page()
             self._tab_changed(row)
             if self.isVisible() and self._stand_in(row):
                 from PySide6.QtCore import QTimer
@@ -1248,537 +1328,14 @@ class SettingsWindow(QDialog):
             page = self.__dict__.get(holder)
             if page is not None and hasattr(page, "set_expert"):
                 page.set_expert(self._expert)
+        self.experts.show(self._expert)
         if "Video" in self._built:
             self._video_expert()
 
     # Pages -------------------------------------------------------------------------
 
-    def _general_page(self) -> QWidget:
-        q = QSettings()
-        startup = QGroupBox(tt("Startup"))
-        start_box = QVBoxLayout(startup)
-        on_windows = sys.platform == "win32"
-        self.start_with_windows = QCheckBox(tt("Start SprigCast when Windows starts") if on_windows
-                                            else tr("Start SprigCast when you sign in"))
-        self.start_with_windows.setChecked(autostart.enabled())
-        self.start_with_windows.setEnabled(autostart.supported())
-        self.start_with_windows.setToolTip(tr("When Windows starts it, SprigCast always opens minimized to the taskbar")
-                                           if on_windows else tr("Started this way, SprigCast opens minimized"))
-        start_box.addWidget(self.start_with_windows)
-        if not autostart.supported():
-            self.start_with_windows.hide()
-        self.start_minimized = QCheckBox(tt("Start minimized"))
-        self.start_minimized.setChecked(q.value(autostart.START_MINIMIZED, False, type=bool))
-        start_box.addWidget(self.start_minimized)
-
-        page = CardColumns()
-        page.add(self._this_pc_card())
-
-        def rest() -> None:
-            """Features, Updates, Confirmations, Logs and Your data: a tick after the page (Save, or asking for one
-            of their boxes, makes them first)."""
-            import shiboken6
-
-            if not shiboken6.isValid(page):
-                return
-            from sprigcast import build_label, display_version
-            from sprigcast.app.updates import CHANNEL_NAMES, auto_check_enabled, channel, channel_choice_shown
-
-            updates = QGroupBox(tt("Updates"))
-            up_box = QVBoxLayout(updates)
-            self.auto_updates = QCheckBox(tt("Check automatically"))
-            self.auto_updates.setChecked(auto_check_enabled())
-            self.auto_updates.setToolTip(tr("Updates never install while you're live or recording"))
-            up_box.addWidget(self.auto_updates)
-            self.update_channel = None
-            if channel_choice_shown():
-                self.update_channel = QComboBox()
-                for text, value in CHANNEL_NAMES:
-                    self.update_channel.addItem(tr(text), value)
-                self.update_channel.setCurrentIndex(max(0, self.update_channel.findData(channel())))
-                channel_row = QHBoxLayout()
-                channel_row.setSpacing(12)
-                channel_row.addWidget(QLabel(tr("Get")))
-                # (user 2026-12-10, "is the length needed") as wide as its longest choice, not the whole card
-                from sprigcast.app.card import snug_combo
-
-                snug_combo(self.update_channel)
-                channel_row.addWidget(self.update_channel)
-                channel_row.addStretch(1)
-                up_box.addLayout(channel_row)
-            up_row = QHBoxLayout()
-            up_row.setSpacing(12)
-            self.check_updates_button = QPushButton(tt("Check now"))
-            self.check_updates_button.setStyleSheet(theme.SMALL_PILL_STYLE)
-            self.check_updates_button.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.check_updates_button.setAutoDefault(False)
-            self.check_updates_button.setEnabled(self.check_updates is not None)
-            self.check_updates_button.clicked.connect(lambda: self.check_updates and self.check_updates())
-            shown = build_label()
-            from sprigcast import build_stamp
-            from sprigcast.update import private_copy
-
-            stamp = build_stamp()
-            if stamp and private_copy(stamp):  # not the run's long id (Dew, V1 build 2 on the PC, 2026-12-04)
-                commit = str(stamp.get("commit") or "").strip()
-                name = str(stamp.get("name") or "").strip()  # Pollen's build_name, e.g. "V1 build 6" (#1184)
-                shown = f"{display_version()} · " + (name or tt("Private build")) + (f" ({commit})" if commit else "")
-            up_row.addWidget(_hint(shown))
-            up_row.addWidget(self.check_updates_button)
-            up_row.addStretch(1)
-            up_box.addLayout(up_row)
-            self._add_go_back(up_box)
-
-            safety = QGroupBox(tt("Going live"))
-            box = QVBoxLayout(safety)
-            self.confirm_go_live = QCheckBox(tt("Ask before going live"))
-            self.confirm_go_live.setChecked(q.value(CONFIRM_GO_LIVE, False, type=bool))
-            box.addWidget(self.confirm_go_live)
-            self.confirm_stream = QCheckBox(tt("Ask before ending the stream"))
-            self.confirm_stream.setChecked(confirm_enabled(CONFIRM_STREAM))
-            box.addWidget(self.confirm_stream)
-            self.confirm_recording = QCheckBox(tt("Ask before stopping a recording"))
-            self.confirm_recording.setChecked(confirm_enabled(CONFIRM_RECORDING))
-            box.addWidget(self.confirm_recording)
-            # Going live and recording together (user 2026-12-02): only here now, not on the Recording page.
-            self.record_with_live = QCheckBox(tt("Record when I go live"))
-            self.record_with_live.setToolTip(tr("Recording starts with the stream and stops when it ends."))
-            self.record_with_live.setChecked(self.collection.recording.record_when_live)
-            box.addWidget(self.record_with_live)
-            self.keep_recording = QCheckBox(tt("Keep recording when the stream ends"))
-            self.keep_recording.setToolTip(tr("With \"Record when I go live\": the recording carries on"))
-            self.keep_recording.setChecked(q.value(KEEP_RECORDING, False, type=bool))
-            box.addWidget(self.keep_recording)
-            self.replay_on_live = QCheckBox(tt("Start Instant replay when I go live"))
-            self.replay_on_live.setChecked(q.value(REPLAY_ON_LIVE, False, type=bool))
-            box.addWidget(self.replay_on_live)
-
-            from sprigcast.app.preview import snap_settings
-
-            snap_now = snap_settings()
-            snapping = QGroupBox(tt("Snapping"))
-            sform = QFormLayout(snapping)
-            sform.setVerticalSpacing(12)
-            self.snap_on = Switch()
-            self.snap_on.setToolTip(tr("Hold Ctrl while dragging to place a part without snapping"))
-            self.snap_on.setChecked(snap_now["enabled"])
-            self.snap_distance = QComboBox()
-            self.snap_distance.setToolTip(tr("How close a part comes before it snaps"))
-            for px in SNAP_DISTANCES:
-                self.snap_distance.addItem(tr("{px} px", px=px), float(px))
-            near = min(SNAP_DISTANCES, key=lambda px: abs(px - snap_now["distance"]))
-            self.snap_distance.setCurrentIndex(SNAP_DISTANCES.index(near))
-            on_row = QHBoxLayout()
-            on_row.setSpacing(12)
-            on_row.addWidget(self.snap_on)
-            on_row.addWidget(self.snap_distance)
-            on_row.addStretch(1)
-            sform.addRow(tt("Snap"), on_row)
-            snap_row = QHBoxLayout()
-            snap_row.setSpacing(18)
-            self.snap_to: dict[str, QCheckBox] = {}
-            for key, label in (("edges", "Edges"), ("sources", "Parts"), ("center", "Center")):
-                tick = QCheckBox(tt(label))
-                tick.setProperty("tick", True)  # three picks in a row: tick boxes read better than switches
-                tick.setChecked(snap_now[key])
-                snap_row.addWidget(tick)
-                self.snap_to[key] = tick
-            snap_row.addStretch(1)
-            sform.addRow(tt("Snap to"), snap_row)
-
-            def snap_follow(on: bool) -> None:
-                self.snap_distance.setEnabled(on)
-                for tick in self.snap_to.values():
-                    tick.setEnabled(on)
-            self.snap_on.toggled.connect(snap_follow)
-            snap_follow(self.snap_on.isChecked())
-
-            from sprigcast.app import projector, privacy
-
-            popouts = QGroupBox(tt("Projectors"))
-            pbox = QVBoxLayout(popouts)
-            self.projector_hide_pointer = QCheckBox(tt("Hide the mouse pointer"))
-            self.projector_hide_pointer.setToolTip(tr("On full-screen projectors"))
-            self.projector_hide_pointer.setChecked(projector.hide_pointer())
-            pbox.addWidget(self.projector_hide_pointer)
-            self.projector_on_top = QCheckBox(tt("Always on top"))
-            self.projector_on_top.setToolTip(tr("Projector windows stay above other windows"))
-            self.projector_on_top.setChecked(projector.on_top())
-            pbox.addWidget(self.projector_on_top)
-            self.projector_reopen = QCheckBox(tt("Reopen them next time"))
-            self.projector_reopen.setToolTip(tr("The projectors open when you close SprigCast come back when it starts"))
-            self.projector_reopen.setChecked(projector.reopen())
-            pbox.addWidget(self.projector_reopen)
-
-            from sprigcast.app import tray
-
-            # (user 2026-12-18: each system's own words) a Mac calls it the menu bar
-            mac = sys.platform == "darwin"
-            in_tray = QGroupBox(tt("Menu bar") if mac else tt("System tray"))
-            tbox = QVBoxLayout(in_tray)
-            self.tray_show = QCheckBox(tt("Show in the menu bar") if mac else tt("Show in the tray"))
-            self.tray_show.setChecked(tray.wanted())
-            tbox.addWidget(self.tray_show)
-            self.tray_minimize = QCheckBox(tt("Minimize to the menu bar") if mac else tt("Minimize to the tray"))
-            self.tray_minimize.setToolTip(tr("With Start minimized, SprigCast starts there"))
-            self.tray_minimize.setChecked(q.value(tray.MINIMIZE_TO, False, type=bool))
-            tbox.addWidget(self.tray_minimize)
-            self.tray_close = QCheckBox(tt("Close to the menu bar") if mac else tt("Close to the tray"))
-            self.tray_close.setToolTip(tr("The window's × hides it and SprigCast keeps running. Quit is on its menu "
-                                          "bar icon.") if mac else
-                                       tr("The window's × hides it and SprigCast keeps running. Quit is on the tray icon."))
-            self.tray_close.setChecked(q.value(tray.CLOSE_TO, False, type=bool))
-            tbox.addWidget(self.tray_close)
-
-            kept = self._tray_kept = {}  # what the two were before the tray was unticked
-
-            def tray_on(on: bool) -> None:
-                # Without the tray icon there's nowhere to go: the two show as off, and come back as they
-                # were when it's ticked again.
-                for tick in (self.tray_minimize, self.tray_close):
-                    if on:
-                        tick.setChecked(kept.pop(tick, tick.isChecked()))
-                    else:
-                        kept[tick] = tick.isChecked()
-                        tick.setChecked(False)
-                    tick.setEnabled(on)
-
-            self.tray_show.toggled.connect(tray_on)
-            tray_on(self.tray_show.isChecked())
-            from PySide6.QtWidgets import QSystemTrayIcon
-
-            if not QSystemTrayIcon.isSystemTrayAvailable():
-                # (Lichen, build 19 Ubuntu) GNOME shows no tray icons on its own: say why the three do nothing
-                for tick in (self.tray_show, self.tray_minimize, self.tray_close):
-                    tick.setEnabled(False)
-                no_tray = QLabel(tr("This desktop has no tray. On GNOME, turn on the AppIndicator extension, "
-                                    "then open Settings again."))
-                no_tray.setWordWrap(True)
-                no_tray.setStyleSheet(f"color: {theme.LABEL};")
-                tbox.addWidget(no_tray)
-
-            private = QGroupBox(tt("Privacy"))
-            prbox = QVBoxLayout(private)
-            self.hide_from_capture = QCheckBox(tt("Hide SprigCast from screen capture"))
-            self.hide_from_capture.setToolTip(tr("Display captures and screen sharing leave out SprigCast's own windows."
-                                              "\nProjectors still show."))
-            self.hide_from_capture.setChecked(privacy.hidden())
-            self.hide_from_capture.setEnabled(privacy.supported())
-            prbox.addWidget(self.hide_from_capture)
-            if not privacy.supported():  # Windows' own window setting. Only ever hidden here: shown before it has a
-                private.hide()  # parent, Windows flashed it as a window of its own (Dew, build 15)
-
-            from sprigcast.app import logbook
-
-            logs = QGroupBox(tt("Logs"))
-            lform = QFormLayout(logs)
-            self.keep_logs = QComboBox()
-            for days in logbook.KEEP_CHOICES:
-                self.keep_logs.addItem((tr("{days} days", days=days) if days else tr("Forever")), tr(days))
-            self.keep_logs.setCurrentIndex(max(0, self.keep_logs.findData(logbook.keep_days())))
-            lform.setVerticalSpacing(12)
-            keep_row = QHBoxLayout()
-            keep_row.addWidget(self.keep_logs)
-            keep_row.addStretch(1)
-            lform.addRow(tt("Keep for"), keep_row)
-            from sprigcast.app import share_reports
-
-            self.share_streams = Switch()
-            self.share_streams.setAccessibleName(tr(share_reports.LABEL))
-            self.share_streams.setChecked(share_reports.enabled())
-            self.share_streams.setToolTip(tr("After each stream, a crash, or an import that missed something: the log "
-                                          "and your PC's details. Keys, passwords, names, addresses and chat are "
-                                          "removed first. Kept 30 days"))
-            lform.addRow(tt("Share logs"), self.share_streams)
-            install = QLabel(share_reports.install_id()[:8] + "…")
-            install.setToolTip(share_reports.install_id())
-            install.setStyleSheet(f"color: {theme.MUTED}")
-            copy = QPushButton(tt("Copy"))
-            copy.setStyleSheet(theme.SMALL_PILL_STYLE)
-            copy.setCursor(Qt.CursorShape.PointingHandCursor)
-            copy.setAutoDefault(False)
-            copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(share_reports.install_id()))
-            install_row = QHBoxLayout()
-            install_row.setSpacing(12)
-            install_row.addWidget(install)
-            install_row.addWidget(copy)
-            install_row.addStretch(1)
-            lform.addRow(tt("Install ID"), install_row)
-
-            from sprigcast.app import features
-
-            used = QGroupBox(tt("Features"))
-            used_box = QVBoxLayout(used)
-            off = features.off()
-            self.feature_ticks: dict[str, QCheckBox] = {}
-            for name, label in sorted(features.FEATURES.items(), key=lambda kv: kv[1]):
-                tick = QCheckBox(tt(label))
-                tick.setChecked(name not in off)
-                tick.setToolTip(tr("Off: hidden from Live and nothing of it is loaded"))
-                used_box.addWidget(tick)
-                self.feature_ticks[name] = tick
-
-            for card in (safety, startup, updates, snapping, used, in_tray, popouts, self._data_card(), logs, private):
-                page.add(card)  # in order of importance, two to a row
-
-        if self.isVisible():
-            self._slice(rest)
-        else:
-            rest()
-        return page
-
-    def _appearance_page(self) -> QWidget:
-        """Appearance: the theme, text size and a color preset. Text size and colors show after a restart: every
-        style in the app is built from them as SprigCast starts (theme.py)."""
-
-        from sprigcast.app.look_preview import LookPreview, ThemeTile
-
-        look = QGroupBox(tt("Theme"))
-        box = QVBoxLayout(look)
-        box.setSpacing(14)
-        self.theme = QComboBox()  # what is picked; the tiles below are how you pick it
-        for key, label in THEMES.items():
-            self.theme.addItem(tr(label), key)
-        self.theme.setCurrentIndex(max(0, self.theme.findData(chosen_theme())))
-        self.theme.hide()
-        box.addWidget(self.theme)
-        # Dark or Light: each has its own themes, and only that list shows (user 2026-11-28).
-        self.theme_mode = Segmented(list(theme.MODES.items()), theme.mode_of(self.theme.currentData()))
-        mode_row = QHBoxLayout()
-        mode_row.setContentsMargins(0, 0, 0, 0)
-        mode_row.addWidget(self.theme_mode)
-        mode_row.addStretch(1)
-        box.addLayout(mode_row)
-        tiles = QGridLayout()
-        tiles.setContentsMargins(0, 0, 0, 0)
-        tiles.setSpacing(10)
-        self.theme_tiles: dict[str, ThemeTile] = {}
-        for i, (key, label) in enumerate(THEMES.items()):
-            tile = ThemeTile(key, label, theme.chosen_colors())
-            tile.setChecked(key == self.theme.currentData())
-            tile.clicked.connect(lambda _=False, k=key: self.theme.setCurrentIndex(self.theme.findData(k)))
-            self.theme_tiles[key] = tile
-        for column in range(THEME_TILES_ACROSS):
-            tiles.setColumnStretch(column, 1)
-        box.addLayout(tiles)
-        last_in: dict[str, str] = {theme.mode_of(self.theme.currentData()): self.theme.currentData()}
-
-        def show_mode(mode: str, pick: bool = True) -> None:
-            shown = [key for key in self.theme_tiles if theme.mode_of(key) == mode]
-            for tile in self.theme_tiles.values():
-                tiles.removeWidget(tile)
-                tile.hide()
-            for i, key in enumerate(shown):
-                tiles.addWidget(self.theme_tiles[key], i // THEME_TILES_ACROSS, i % THEME_TILES_ACROSS)
-                self.theme_tiles[key].show()
-            if pick and theme.mode_of(self.theme.currentData()) != mode:  # the theme last picked in this mode
-                self.theme.setCurrentIndex(self.theme.findData(last_in.get(mode, shown[0])))
-
-        show_mode(self.theme_mode.value() or "dark", pick=False)
-        self.theme_mode.picked.connect(show_mode)
-        self.theme.currentIndexChanged.connect(  # coming back to a mode brings back the theme last picked in it
-            lambda *_: last_in.__setitem__(theme.mode_of(self.theme.currentData()), self.theme.currentData()))
-        self.color_preview = LookPreview(self.theme.currentData(), theme.chosen_colors(), theme.chosen_text_size())
-
-        def theme_picked() -> None:
-            key = self.theme.currentData()
-            last_in[theme.mode_of(key)] = key
-            for name, tile in self.theme_tiles.items():
-                tile.setChecked(name == key)
-            self.color_preview.show_theme(key)
-
-        self.theme.currentIndexChanged.connect(theme_picked)
-
-        text = QGroupBox(tt("Text and colors"))
-        form = QFormLayout(text)
-        form.setVerticalSpacing(12)
-        self.text_size = Segmented([(key, label) for key, (label, _scale) in theme.TEXT_SIZES.items()],
-                                   theme.chosen_text_size())
-        self.text_size.picked.connect(self.color_preview.show_text_size)
-        form.addRow(tt("Text size"), self.text_size)
-        self.spacing = Segmented([(key, label) for key, (label, _scale) in theme.SPACINGS.items()],
-                                 theme.chosen_spacing())
-        self.spacing.setToolTip(tr("The room between and around things. Takes effect the next time SprigCast opens."))
-        form.addRow(tt("Spacing"), self.spacing)
-        self.color_preset = Segmented(list(theme.COLOR_PRESETS.items()), theme.chosen_colors())
-        self.color_preset.picked.connect(self.color_preview.show_preset)
-        self.color_preset.picked.connect(lambda preset: [t.show_preset(preset) for t in self.theme_tiles.values()])
-        form.addRow(tt("Colors"), self.color_preset)
-        from sprigcast.core import lang
-
-        self.language = _FitCombo()
-        self.language.setObjectName("languagePick")
-        self.language.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        for code, name in lang.LANGUAGES.items():  # each by its own name, so anyone finds theirs
-            self.language.addItem(name, code)
-        saved = str(QSettings().value(lang.KEY, lang.chosen()) or lang.ENGLISH)
-        self.language.setCurrentIndex(max(0, self.language.findData(saved)))
-        language_row = QHBoxLayout()
-        language_row.addWidget(self.language)
-        language_row.addStretch(1)
-        form.addRow(tt("Language"), language_row)
-        preview = QGroupBox(tt("Preview"))  # how the picked theme, size and colors look (not in mockup 27: kept)
-        preview_box = QVBoxLayout(preview)
-        preview_box.addWidget(self.color_preview)
-        page = CardColumns()
-        for card in (look, text):
-            page.add(card)
-        page.add(preview, wide=True)
-        return page
-
-    def _apply_appearance(self) -> None:
-        settings = QSettings()
-        def looks() -> list[str]:  # as SprigCast reads them (a setting never saved counts as its default)
-            return [theme.chosen_theme(), theme.chosen_text_size(), theme.chosen_spacing(), theme.chosen_colors()]
-
-        before = looks()
-        settings.setValue(theme.THEME_KEY, self.theme.currentData())
-        settings.setValue(theme.TEXT_SIZE_KEY, self.text_size.value() or "normal")
-        settings.setValue(theme.SPACING_KEY, self.spacing.value() or "normal")
-        settings.setValue(theme.COLORS_KEY, self.color_preset.value() or "default")
-        after = looks()
-        # (user 2026-12-04) a new theme or colors only: painted in place on Apply (restyle.py), live or not; text
-        # size and spacing are measured into every layout, so those still reopen SprigCast
-        self._looks_live = after != before and after[1:3] == before[1:3]
-        self._looks_changed = after != before and not self._looks_live
-        from sprigcast.core import lang
-
-        settings.setValue(lang.KEY, self.language.currentData() or lang.ENGLISH)
-
-    def _data_card(self) -> QGroupBox:
-        """Your Data: scenes from OBS, Streamlabs or Meld (where people look for it, beside the Gardens menu's
-        Import), and Clear My Data (keys, sign-ins, settings and files go, then SprigCast closes)."""
-        card = QGroupBox(tt("Your data"))
-        box = QVBoxLayout(card)
-        box.setSpacing(12)
-        box.addWidget(_hint("Bring your scenes over from OBS, Streamlabs or Meld."))
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        self.import_button = QPushButton(tt("Import"))
-        self.import_button.setStyleSheet(theme.SMALL_PILL_STYLE)
-        self.import_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.import_button.setAutoDefault(False)
-        self.import_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
-        self.import_button.clicked.connect(lambda: self.on_import and self.on_import(self))
-        row.addWidget(self.import_button)
-        self.clear_data_button = QPushButton(tt("Clear my data…"))
-        self.clear_data_button.setStyleSheet(theme.REMOVE_PILL)
-        self.clear_data_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.clear_data_button.setAutoDefault(False)
-        self.clear_data_button.setToolTip(tr("Delete everything SprigCast keeps on this PC."))
-        self.clear_data_button.clicked.connect(lambda: self.on_clear_data and self.on_clear_data(self))
-        row.addWidget(self.clear_data_button)
-        row.addStretch(1)
-        box.addLayout(row)
-        box.addStretch(1)
-        return card
-
-    def _this_pc_card(self) -> QGroupBox:
-        """This PC: the tier Optimize picked, and the settings that decide how much of the PC SprigCast uses."""
-        from sprigcast.app import lowend
-
-        card = QGroupBox(tt("This PC"))
-        form = QFormLayout(card)
-        form.setVerticalSpacing(12)
-        tier_row = QHBoxLayout()
-        tier_row.setSpacing(12)
-        self.tier = _TierLabel(tr("Checking…"))
-        self.tier.setObjectName("valueChip")
-        tier_row.addWidget(self.tier)
-        self.optimize_button = QPushButton(tt("Optimize again"))
-        self.optimize_button.setStyleSheet(theme.SMALL_PILL_STYLE)
-        self.optimize_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.optimize_button.setAutoDefault(False)
-        self.optimize_button.setToolTip(tr("Check this PC and pick stream and recording settings that fit it"))
-        self.optimize_button.setEnabled(not (self.streaming or self.recording))
-        self.optimize_button.clicked.connect(self._optimize)
-        tier_row.addWidget(self.optimize_button)
-        tier_row.addStretch(1)
-        form.addRow(tt("Settings for"), tier_row)
-        stored = lowend.stored_tier()
-        if stored:
-            self.tier.setText(tr(lowend.TIERS[stored]))
-        else:  # never optimized: worked out from the PC on a worker (reading the registry can take a moment)
-            from sprigcast.core import workers
-
-            found: list[str] = []
-            workers.run(lambda: found.append(lowend.tier(lowend.pc_facts())), name="pc-tier")
-
-            def show() -> None:
-                if found:
-                    self._tier_poll.stop()
-                    stored_now = lowend.stored_tier()  # Optimize may have run meanwhile (row 178)
-                    self.tier.setText(tr(lowend.TIERS[stored_now] if stored_now else lowend.TIERS[found[0]]))
-                    self.tier.setToolTip("" if stored_now else tr("Not optimized yet: Optimize again checks this PC "
-                                                                  "and picks settings that fit it"))
-
-            self._tier_poll = QTimer(self, interval=100)
-            self._tier_poll.timeout.connect(show)
-            self._tier_poll.start()
-
-        self.priority = QComboBox()
-        for key, label in priority.LEVELS.items():
-            self.priority.addItem(tr(label), key)
-        self.priority.setCurrentIndex(max(0, self.priority.findData(priority.chosen())))
-        self.priority.setToolTip(tr("Above normal keeps the stream smooth while a game uses the CPU"))
-        if systems.has("process_priority"):  # a Mac or Linux won't raise an app's priority without admin rights
-            form.addRow(tt("Priority"), self.priority)
-        from sprigcast.core import graphics_card
-
-        self.graphics_card = None
-        gpus = graphics_card.cards()
-        if graphics_card.offered(gpus):  # two or more cards, on Windows or Linux (core/graphics_card.py)
-            self.graphics_card = QComboBox()
-            self.graphics_card.addItem(tr("Automatic"), graphics_card.AUTOMATIC)
-            for gpu in sorted(gpus, key=lambda c: c.name.lower()):
-                self.graphics_card.addItem(gpu.name, gpu.key)
-            self.graphics_card.setCurrentIndex(max(0, self.graphics_card.findData(graphics_card.chosen())))
-            self.graphics_card.setToolTip(tr("Automatic uses the fastest card.\nA new choice is used after a restart."))
-            self.graphics_card.currentIndexChanged.connect(lambda _i: self._show_restart_note())
-            form.addRow(tt("Graphics card"), self.graphics_card)
-        self.sleep_sources = QComboBox()
-        for key, label in SLEEP_CHOICES.items():
-            self.sleep_sources.addItem(tr(label), key)
-        self.sleep_sources.setCurrentIndex(max(0, self.sleep_sources.findData(sleep_policy())))
-        self.sleep_sources.setToolTip(tr("Paused sources use no memory or CPU and start again when their bloom is "
-                                      "shown.\nA paused camera takes about a second to come back, unless it's set to stay ready."))
-        form.addRow(tt("Hidden sources"), self.sleep_sources)
-        now = preview_choice()
-        self.preview_live_on = Switch()  # Preview while live: on or off, then how smooth (user 2026-11-27)
-        self.preview_live_on.setChecked(now != "off")
-        self.preview_live_on.setToolTip(tr("Off: the previews stop drawing while you're live or recording, leaving more\n"
-                                        "of the graphics card for the stream. Your stream looks the same."))
-        form.addRow(tt("Preview while live"), self.preview_live_on)
-        self.preview_live = _Picks(list(PREVIEW_PICKS.items()), now if now != "off" else "smooth")
-        self.preview_live.setToolTip(tr("Light draws the preview half as often: lighter on a slower PC."))
-        form.addRow(tt("Preview speed"), self.preview_live)
-        speed_row = form.rowCount() - 1
-        self.preview_live_on.toggled.connect(lambda on: form.setRowVisible(speed_row, on))
-        form.setRowVisible(speed_row, now != "off")
-        from sprigcast.core import motion
-
-        self.plugin_motion = _Picks([(k, tr(v)) for k, v in motion.PICKS.items()], motion.chosen())
-        self.plugin_motion.setToolTip(tr("Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, "
-                                         "Audio visualizer)\ndraw fewer pictures a second. Lighter on a slower PC."))
-        form.addRow(tt("Plugin motion"), self.plugin_motion)
-        from sprigcast.app.preview import show_overflow_setting
-
-        self.show_overflow = Switch()
-        self.show_overflow.setToolTip(tr("In Build, the parts of things hanging off the canvas are drawn hatched"))
-        self.show_overflow.setChecked(show_overflow_setting())
-        form.addRow(tt("Outside canvas"), self.show_overflow)
-        from sprigcast.app.preview import show_samples_setting
-
-        self.show_samples = Switch()
-        self.show_samples.setToolTip(tr("In an open sprig, plugins with nothing to show yet are drawn as a faded sample. "
-                                        "Off: they show only when they pop up, or while picked."))
-        self.show_samples.setChecked(show_samples_setting())
-        form.addRow(tt("Plugin samples"), self.show_samples)
-        return card
-
     def _v1_stream_places(self) -> None:
-        """Stream → Places as V1 mockup 28 (user's Settings layout, 2026-12-02): the places as a row of cards
-        along the top with the add tile; the picked place's logo, name and a ▾ for its service, Active, Test only
+        """One place's form as V1 mockup 28 (user's Settings layout, 2026-12-02): its logo, name and a ▾ for its service, Active, Test only
         and a red Remove; Connection, Picture and Enhanced Broadcasting in two columns of same-height cards. The
         rows, rules and saving are StreamPage's own (and the place pop-up's)."""
         import shiboken6
@@ -1807,72 +1364,12 @@ class SettingsWindow(QDialog):
         root.removeItem(left)
         while root.count():
             root.takeAt(0)
-        holder = QWidget()
-        column = QVBoxLayout(holder)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(14)
-        top = QHBoxLayout()
-        top.setSpacing(10)
-        places = page.list
-        places.setFlow(QListWidget.Flow.LeftToRight)
-        places.setWrapping(False)
-        places.setMinimumWidth(0)
-        places.setMaximumWidth(16777215)
-        places.setSpacing(4)
-        places.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        places.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        places.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustIgnored)
-        def row_width() -> int:
-            """Every card at the width its words need (the delegate's own measure, which counts the card's padding
-            and the bold-free text), plus their gaps: a card was cut off ("Horizontal · Enhanced · Test" lost its
-            end on Windows, user 2026-12-10) when the row was measured before its words changed or were laid out."""
-            model, total = places.model(), 0
-            for i in range(places.count()):
-                hint = places.sizeHintForIndex(model.index(i, 0)).width()
-                total += max(hint, places.visualItemRect(places.item(i)).width()) + 2 * places.spacing()
-            return total + 4
-
-        def fit_row(*_args) -> None:  # as wide as its cards, so the Add Place button sits just after the last one
-            QTimer.singleShot(0, places, lambda: places.setFixedWidth(min(row_width(), max(200, holder.width() - 180))))
-
-        page._fit_list = fit_row  # (it fitted the list's height to a column of cards)
-        places.setMaximumHeight(16777215)
-        # Two lines of the card's words (name, then shape) plus its padding and edge, at the system's text size: at
-        # a fixed 66 px GNOME's 11 pt text (Lichen's Ubuntu, build 19) left room for one, so it read "Twitch…"
-        places.ensurePolished()
-        row_h = max(PLACE_ROW_HEIGHT, 2 * places.fontMetrics().lineSpacing() + 2 * 10 + 2 + 14)
-        places.setFixedHeight(row_h)
-        places.setStyleSheet(f"#placeCards::item {{ margin-bottom: 0px; margin-right: {PLACE_GAP}px; min-width: 150px; }}")
-        places.model().dataChanged.connect(fit_row)  # a card's words changed (Enhanced, Test): it's measured again
-        top.addWidget(places)
-        # Add Place: a button of its own beside the cards, not a green tile glued to them (user 2026-12-10). A dashed
-        # outline in the card's shape says "a new card goes here"; no fill colour, so no colour of another job.
-        page.add_button.setText(tt("Add Place"))
-        page.add_button.setObjectName("streamAdd")
-        page.add_button.setIcon(icons.icon("plus", theme.LABEL, 16))
-        page.add_button.setIconSize(QSize(16, 16))
-        page.add_button.setMinimumSize(0, 0)
-        page.add_button.setMaximumSize(16777215, 16777215)
-        page.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        page.add_button.setStyleSheet(
-            f"QPushButton#streamAdd {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.FIELD_EDGE};"
-            f" border-radius: 14px; padding: 0px 18px; font-weight: 600;"
-            f" min-height: {row_h - 14}px; max-height: {row_h - 14}px; }}"
-            f"QPushButton#streamAdd:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.LABEL};"
-            f" background: {theme.RAISED_HOVER}; }}")
-        page.add_button.setToolTip(tr("Add place"))
-        page.add_button.setAccessibleName(tr("Add place"))
-        top.addSpacing(4)
-        top.addWidget(page.add_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addStretch(1)
-        column.addLayout(top)
-        line = QFrame()
-        line.setFixedHeight(1)
-        line.setStyleSheet(f"background: {theme.EDGE};")
-        column.addWidget(line)
-        column.addWidget(scroll, 1)
-        root.addWidget(holder, 1)
-        fit_row()
+        # (0.7) the places are cards of their own on Destinations (settings_places.py), which this form opens from: the
+        # list and its button stay out of sight, still what says which place is shown
+        for widget in (page.list, page.add_button):
+            widget.setParent(page)
+            widget.hide()
+        root.addWidget(scroll, 1)
 
         # The picked place's heading: logo, name ▾ (its service), Active, Test only … Remove
         form = page.form_widget
@@ -1939,6 +1436,7 @@ class SettingsWindow(QDialog):
         for combo in (page.size_box, page.fps):
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(8)
+        groups.setContentsMargins(0, 2, 8, 12)  # its cards line up with the tabs above
         at = groups.indexOf(page._connection)
         for card in cards:
             groups.removeWidget(card)
@@ -1947,26 +1445,6 @@ class SettingsWindow(QDialog):
             columns.add(card)
         groups.insertWidget(at, columns)
         self.stream_cards = columns
-
-    def _v1_stream_quality(self) -> None:
-        """Stream → Quality in the Settings layout (mockup 29, user 2026-12-02): Encoder and Per Place side by side,
-        Sound and Delay under them, Fine tuning (Expert) across the page; Twitch's note stays on top."""
-        quality = self.stream_quality
-        box = quality.layout()
-        cards = [quality.stream_form, quality.places_box]
-        sound_delay = [box.itemAt(i).widget() for i in range(box.count())
-                       if isinstance(box.itemAt(i).widget(), QGroupBox) and box.itemAt(i).widget() not in
-                       (quality.stream_form, quality.places_box, quality.stream_form.fine)]
-        at = box.indexOf(quality.stream_form)
-        for card in [*cards, *sound_delay, quality.stream_form.fine]:
-            box.removeWidget(card)
-        quality.places_box.setTitle(tt("Per place"))
-        columns = CardColumns()
-        for card in [*cards, *sound_delay]:
-            columns.add(card)
-        columns.add(quality.stream_form.fine, wide=True)
-        box.insertWidget(at, columns)
-        self.quality_cards = columns
 
     def _service_menu(self, button: QPushButton) -> None:
         """The ▾ beside a place's name: its service (Stream's Service list, the same choices)."""
@@ -1988,60 +1466,123 @@ class SettingsWindow(QDialog):
         self.reject()
 
     def _stream_page(self, encoder: str) -> QWidget:
-        self.stream_page = StreamPage(self.collection, later=True)  # the list now, the form a part a tick
-        for _part in range(StreamPage.PARTS):
-            self._slice(self.stream_page.take_part)
-        self._slice(self._v1_stream_places)  # once the form is all made: laid out as mockup 28
+        """Destinations: a card for each place (settings_places.py); a card opens that place's own form (StreamPage,
+        made the first time one is opened). Quality: how it looks, the encoder and what each place gets."""
+        def places() -> QWidget:
+            from sprigcast.app.settings_places import PlaceGrid
+
+            self.place_grid = PlaceGrid()
+            self.place_grid.opened.connect(self.open_place)
+            self.place_grid.add_wanted.connect(self.add_place)
+            self.place_grid.switched.connect(self.stream_page.set_enabled)
+            self.place_grid.moved.connect(self._place_moved)
+            self.place_grid.show_places(self.stream_page)
+            form = self._place_form = QWidget()
+            col = QVBoxLayout(form)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(10)
+            back = self.all_places = QPushButton(tt("All places"))
+            from sprigcast.app import icons
+
+            back.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, 16))
+            back.setStyleSheet(theme.SMALL_PILL_STYLE)
+            back.setCursor(Qt.CursorShape.PointingHandCursor)
+            back.setAutoDefault(False)
+            back.clicked.connect(self.show_all_places)
+            col.addWidget(back, 0, Qt.AlignmentFlag.AlignLeft)
+            col.addWidget(self.stream_page, 1)
+            stack = self.places_stack = QStackedWidget()
+            stack.addWidget(_scrolled(self.place_grid))
+            stack.addWidget(form)
+            return stack
+
+        def quality() -> QWidget:
+            q = self.stream_quality = StreamQuality(self.collection, encoder, streaming=self.streaming)
+            q.set_expert(self._expert)
+            q.live_ids = self.live_places
+            q.go_to_places = lambda: (self.show_all_places(), self.stream_tabs.setCurrentIndex(0))
+            q.looks_changed = self.stream_page.show_outputs
+            q.optimize.setEnabled(not (self.streaming or self.recording))
+            q.optimize.clicked.connect(self._optimize)
+            q.show_places(self.stream_page.outputs, self.collection.canvases)
+            self._show_encoder_room()
+            QTimer.singleShot(0, self, lambda: self._tab_changed(self.stack.currentIndex()))
+            return q
+
+        self.stream_page = StreamPage(self.collection, later=True, parent=self.stack)  # the list; its form when wanted
+        self.stream_page.hide()
+        self.stream_page.set_expert(self._expert)
         gardens = getattr(self.parent(), "gardens", None)
         if gardens is not None:
             self.stream_page.other_paths_ids = gardens.taken_output_ids()
-        places = QWidget()
-        box = QVBoxLayout(places)
-        box.setContentsMargins(0, 4, 0, 0)
         if self.streaming:  # only the places sending right now are locked; the rest can be fixed and started
             self.stream_page.set_live(self.live_places)
-        box.addWidget(self.stream_page, 1)
-        self.stream_tabs = QTabWidget()
-        self.stream_tabs.addTab(places, tt("Destinations"))
-        self.stream_tabs.addTab(QWidget(), tr("Quality"))  # made a tick later (_slice), or now if it's the one asked
+        self.stream_tabs = self._short_tabs("Stream", (("Destinations", places), ("Quality", quality)))
         self.stream_tabs.currentChanged.connect(self._stream_tab_changed)
-
-        def quality(now: bool = False):
-            # Owned by the page from the start: made a tick before it's put in its tab, it was left behind (with
-            # its drop-downs' lists) when the window went in between (the warm-up one, on a busy PC).
-            self.stream_quality = StreamQuality(self.collection, encoder, streaming=self.streaming,
-                                                parent=self.stream_tabs)
-            self.stream_quality.hide()
-            if hasattr(self.stream_quality, "set_expert"):
-                self.stream_quality.set_expert(self._expert)
-            self.stream_quality.go_to_places = lambda: self.stream_tabs.setCurrentIndex(0)
-            self._v1_stream_quality()
-            self.stream_quality.show_places(self.stream_page.outputs, self.collection.canvases)
-            self._show_encoder_room()
-            if now:
-                put_in()
-            else:  # made, then put in its tab (laid out and styled) a tick later: both at once were 150 ms
-                self._slice(put_in)
-
-        def put_in():
-            import shiboken6
-
-            if not shiboken6.isValid(self.stream_tabs):
-                return
-            tabs = self.stream_tabs
-            current = tabs.currentIndex()
-            stand_in = tabs.widget(1)
-            tabs.removeTab(1)
-            self.stream_quality.setHidden(False)  # (hidden while it waited to be put in)
-            tabs.insertTab(1, _scrolled(self.stream_quality), tr("Quality"))
-            tabs.setCurrentIndex(current)
-            stand_in.deleteLater()
-            self._tab_changed(self.stack.currentIndex())
-        if self._subs.get("Stream") == "Quality":
-            quality(now=True)
-        else:
-            self._slice(quality)
         return self.stream_tabs
+
+    def open_place(self, output_id: str) -> None:
+        """That place's own form, over the cards."""
+        self._show_place_form()
+        self.stream_page.select_output(output_id)
+
+    def _place_moved(self, output_id: str, to: int) -> None:
+        self.stream_page.place_at(output_id, to)
+        self.place_grid.show_places(self.stream_page)
+        self.place_grid.cards[to].setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def add_place(self) -> None:
+        """Add Place: which one first (the everyday places, then every place), then its own page, filled in for it."""
+        from sprigcast.app import platform_logos
+        from sprigcast.output.stream import SERVICES, SHOW_ALL, TOP_SERVICES
+
+        self.open_tab("Stream/Destinations")
+        self.show_all_places()
+        button = self.place_grid.add_button
+        menu = V1Menu("", self)
+        theme.rounded_menus(menu)
+        for key in (*TOP_SERVICES, "custom"):
+            label = SERVICES[key].label
+            icon = platform_logos.icon(key, 18, "RT" if key == "custom" else label[:2])
+            menu.addAction(icon, tr(label)).triggered.connect(lambda _=False, key=key: self._add_place_on(key))
+        menu.addSeparator()
+        menu.addAction(tt(SHOW_ALL)).triggered.connect(lambda: self._add_place_on(None))
+        menu.aboutToHide.connect(menu.deleteLater)  # (after the pick, which Qt hands on first)
+        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def _add_place_on(self, key: str | None) -> None:
+        if key is None:
+            from sprigcast.app.place_picker import pick_place
+
+            key = pick_place(self)
+            if not key:
+                return
+        page = self.stream_page
+        page.finish()  # (the form is made a part a tick when a card opens it: all of it now)
+        self._show_place_form()
+        page.add_output()
+        page.service.setCurrentIndex(page._service_row(key))
+
+    def _show_place_form(self) -> None:
+        self.open_tab("Stream/Destinations")
+        self.ensure("Stream")
+        if "places_stack" not in self.__dict__:  # (Quality was opened first)
+            self.stream_tabs.setCurrentIndex(0)
+        if not getattr(self, "_form_asked", False):
+            self._form_asked = True
+            if self.isVisible():  # a part a tick: the window answers in between
+                for _part in range(StreamPage.PARTS):
+                    self._slice(self.stream_page.take_part)
+                self._slice(self._v1_stream_places)  # once the form is all made: laid out as mockup 28
+            else:
+                self._v1_stream_places()
+        self.stream_page.setHidden(False)
+        self.places_stack.setCurrentIndex(1)
+
+    def show_all_places(self) -> None:
+        if "places_stack" in self.__dict__:
+            self.place_grid.show_places(self.stream_page)
+            self.places_stack.setCurrentIndex(0)
 
     def _stream_tab_changed(self, index: int) -> None:
         """Quality shows what each place gets from the place list as it is now, unsaved choices too."""
@@ -2072,13 +1613,11 @@ class SettingsWindow(QDialog):
                                             parts_later=True)
         for _part in self.recording_tabs.later:  # one part a tick (_slice); Save makes any left first
             self._slice(self.recording_tabs.take_part)
-        tabs = self.recording_tabs.tabs
+        tabs = self._tabs_of["Recording"] = self.recording_tabs.tabs
         for i in range(tabs.count()):  # each of its tabs scrolls on its own
-            name, widget = tabs.tabText(i), tabs.widget(i)
-            tabs.removeTab(i)
-            widget.setHidden(False)  # (taking a tab out hides its page: left hidden, the Recording page was blank)
-            tabs.insertTab(i, _scrolled(widget), name)
-        tabs.setCurrentIndex(0)
+            holder, inner = tabs.widget(i), self.recording_tabs.insides[i]
+            holder.layout().setContentsMargins(0, TAB_GAP, 0, 0)
+            holder.layout().addWidget(_scrolled(inner))
         return self.recording_tabs
 
     def _tab_changed(self, row: int) -> None:
@@ -2093,7 +1632,7 @@ class SettingsWindow(QDialog):
         from sprigcast.app.audio_page import AudioPage
 
         # The tab asked for (the Sound card's gear: Sounds) now, the others a tick apart (_slice)
-        first = self._subs.get("Audio") or "Devices"
+        first = self._subs.get("Sound") or "Devices"
         main = self.parent()
         levels = (lambda: main._last_levels) if hasattr(main, "_last_levels") else None  # the Devices meters
         # Made inside its page from the start: put in afterwards, Qt went through every field again to hand it the
@@ -2124,24 +1663,34 @@ class SettingsWindow(QDialog):
         label.setVisible(bool(why))
 
     def _video_page(self) -> QWidget:
-        """Canvases (a card each, side by side: on, size, frame rate; "Sent out at" for experts) and the camera."""
-        from sprigcast.app.live_stage import Switch
+        parts = [("Canvases", self._canvases_part)]
+        if systems.has("virtual_camera"):
+            def camera() -> QWidget:
+                self.camera_tab = CameraTab(self.collection)
+                self._saves["Video", "Virtual Camera"] = self.camera_tab.apply
+                return self.camera_tab
+
+            parts.append(("Virtual Camera", camera))
+        parts.append(("This PC", self._this_pc_part))
+        self.video_tabs = self._short_tabs("Video", parts)
+        return self.video_tabs
+
+    def _canvases_part(self) -> QWidget:
+        """A card for each canvas: two sizes to pick from, its every size, its frame rate and whether it's used;
+        Expert adds the rarer rates and what's sent out."""
+        from sprigcast.app.settings_parts import ChoiceTile, tile_row
 
         pending = pending_video()
         locked = self.streaming or self.recording
         self.video_fields: dict[str, tuple[QCheckBox, QSpinBox, QSpinBox, FpsPick]] = {}
         self.video_output: dict[str, tuple[QComboBox, QComboBox]] = {}
         self.video_sizes: dict[str, QComboBox] = {}
+        self.video_tiles: dict[str, dict[str, ChoiceTile]] = {}
         self.video_other_fps: dict[str, QComboBox] = {}
-        self.video_heads: dict[str, tuple[QLabel, QLabel]] = {}
         self._fps_warnings: dict[str, QLabel] = {}
-        side_by_side = QHBoxLayout()
-        side_by_side.setContentsMargins(0, 0, 0, 0)
-        side_by_side.setSpacing(SECTION_GAP)
-        sent = self.sent_out = BadgedGroup("Sent out at", "Expert")
+        page = CardColumns()
+        sent = self.sent_out = BadgedGroup("Sent Out At", "Expert")
         sent_form = QFormLayout(sent)
-        sent_form.setVerticalSpacing(12)
-        sent_form.setHorizontalSpacing(18)
         scaling = self.scaling = QComboBox()
         for key, label in DOWNSCALE_LABELS.items():
             scaling.addItem(tr(label), key)
@@ -2155,60 +1704,28 @@ class SettingsWindow(QDialog):
         for canvas in self.collection.canvases:
             values = {"width": canvas.width, "height": canvas.height, "fps": canvas.fps}
             values.update({k: v for k, v in pending.get(canvas.id, {}).items() if k in values})
-            card = QGroupBox(tt("{value} canvas", value=canvas.id.capitalize()))
+            name = canvas.id.capitalize()
+            card = QGroupBox(tt(name))
             box = QVBoxLayout(card)
-            box.setSpacing(14)
-            head = QHBoxLayout()
-            head.setSpacing(14)
-            shape = CanvasShape(int(values["width"]), int(values["height"]))
-            head.addWidget(shape)
-            words = QVBoxLayout()
-            words.setSpacing(2)
-            big, small = QLabel(), QLabel()
-            big.setObjectName("canvasSize")
-            small.setObjectName("canvasNote")
-            words.addWidget(big)
-            words.addWidget(small)
-            head.addLayout(words)
-            head.addStretch(1)
-            enabled = Switch()
-            enabled.setChecked(canvas.enabled)
-            enabled.setToolTip(tr("Off: this canvas stops rendering and leaves the window right away"))
-            on_text = QLabel((tr("On") if canvas.enabled else tr("Off")))
-            enabled.toggled.connect(lambda on, label=on_text: label.setText((tr("On") if on else tr("Off"))))
-            head.addWidget(enabled)
-            head.addWidget(on_text)
-            box.addLayout(head)
-            form = QFormLayout()
-            form.setVerticalSpacing(12)
-            form.setHorizontalSpacing(18)
-            form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(ROW_GAP)
             size = QComboBox()
-            size.setFixedWidth(250)  # the mockup's width, not the card's (V1 mockup 34)
-            for w, h, name in canvas_sizes(int(values["width"]), int(values["height"])):
-                size.addItem(f"{w}×{h} ({name})" if name else f"{w}×{h}", f"{w}x{h}")
-            form.addRow(tt("Size"), size)
-            width, height = QSpinBox(), QSpinBox()
+            for w, h, label in canvas_sizes(int(values["width"]), int(values["height"])):
+                size.addItem(f"{w}×{h} ({label})" if label else f"{w}×{h}", f"{w}x{h}")
+            tiles = self.video_tiles[canvas.id] = {}
+            for wanted in ("1080p", "720p"):
+                w, h, _label = next(s for s in canvas_sizes(int(values["width"]), int(values["height"])) if s[2] == wanted)
+                tile = tiles[f"{w}x{h}"] = ChoiceTile(wanted, f"{w} × {h}")
+                tile.clicked.connect(lambda _=False, at=f"{w}x{h}", size=size: size.setCurrentIndex(size.findData(at)))
+            row = tile_row(list(tiles.values()))
+            box.addWidget(row)
+            size_row = SetRow("Size", size)  # every size; the tiles are the two most people want
+            box.addWidget(size_row)
+            width, height = QSpinBox(card), QSpinBox(card)  # no sizes of your own: they only carry the picked size
             for number, value in ((width, values["width"]), (height, values["height"])):
                 number.setRange(16, 7680)
-                number.setSingleStep(2)
                 number.setValue(int(value))
-                number.setFixedWidth(96)
-                # NoButtons + the window stylesheet collapses the text to nothing, so hide the arrows instead.
-                number.setStyleSheet("QSpinBox { padding: 7px 14px; }"
-                                     " QSpinBox::up-button, QSpinBox::down-button { width: 0px; border: none; }")
-                number.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            custom = QWidget()
-            size_row = QHBoxLayout(custom)
-            size_row.setContentsMargins(0, 0, 0, 0)
-            size_row.setSpacing(10)
-            size_row.addWidget(width)
-            times = QLabel("×")
-            times.setStyleSheet(f"color: {theme.MUTED}")
-            size_row.addWidget(times)
-            size_row.addWidget(height)
-            size_row.addStretch(1)
-            form.addRow("", custom)
+                number.hide()
             fps = FpsPick(int(values["fps"]))
             other = QComboBox()  # the rarer frame rates, for experts
             other.addItem(tr("Other"), None)
@@ -2229,23 +1746,23 @@ class SettingsWindow(QDialog):
             fps_row.setSpacing(10)
             fps_row.addWidget(fps)
             fps_row.addWidget(other)
-            fps_row.addStretch(1)
-            form.addRow(tt("Frame rate"), fps_row)
+            box.addWidget(SetRow("Frame rate", fps_row))
             too_much = QLabel()  # a weak PC encoding on its CPU: 60 fps comes out choppy (report 2026-12-13)
             too_much.setStyleSheet(f"color: {theme.WARN}")
-            form.addRow("", too_much)
+            box.addWidget(too_much)
             self._fps_warnings[canvas.id] = too_much
-            self._show_fps_warning(canvas.id, int(values["fps"]))
-            box.addLayout(form)
-            box.addStretch(1)
+            enabled = Switch()
+            enabled.setChecked(canvas.enabled)
+            enabled.setToolTip(tr("Off: this canvas stops rendering and leaves the window right away"))
+            use_row = SetRow(tt("Use {value} canvas", value=name), enabled)
+            box.addWidget(use_row)
             out = QComboBox()
-            out.setMinimumWidth(240)
             out.setToolTip(tr("What viewers and recordings get. Smaller is lighter on the encoder and upload.\n"
                            "Each place in Stream can still pick its own size."))
-            sent_form.addRow(canvas.id.capitalize(), out)
+            sent_form.addRow(name, out)
 
-            def fill(_=None, out=out, width=width, height=height, current=canvas.output_short_side,
-                     shape=shape, big=big, small=small, fps=fps, canvas_id=canvas.id):
+            def fill(_=None, out=out, width=width, height=height, current=canvas.output_short_side, fps=fps,
+                     canvas_id=canvas.id, tiles=tiles):
                 keep = out.currentData() if out.count() else current
                 w, h = width.value(), height.value()
                 short = min(w, h)
@@ -2258,9 +1775,8 @@ class SettingsWindow(QDialog):
                         out.addItem(tr("{value}×{value2}", value=round(w * k / 2) * 2, value2=round(h * k / 2) * 2), side)
                 out.setCurrentIndex(max(0, out.findData(keep)))
                 out.blockSignals(False)
-                shape.set_size(w, h)
-                big.setText(f"{w}×{h}")
-                small.setText(tr("{value} · {value2} fps", value=tr('Landscape' if w > h else 'Portrait' if h > w else 'Square'), value2=fps.value()))
+                for at, tile in tiles.items():
+                    tile.setChecked(at == f"{w}x{h}")
                 scaling_needed()
                 self._show_fps_warning(canvas_id, fps.value())
 
@@ -2271,7 +1787,6 @@ class SettingsWindow(QDialog):
                     width.setValue(int(w))
                     height.setValue(int(h))
 
-            form.setRowVisible(custom, False)  # no sizes of your own: the boxes only carry the picked size
             at = size.findData(f"{int(values['width'])}x{int(values['height'])}")
             if at < 0:  # any other size (4K, an old custom one) comes back to 1080p when you save
                 at = next(i for i in range(size.count()) if size.itemText(i).endswith(f"({DEFAULT_CANVAS})"))
@@ -2284,44 +1799,35 @@ class SettingsWindow(QDialog):
             self.video_fields[canvas.id] = (enabled, width, height, fps)
             self.video_output[canvas.id] = (out, scaling)
             self.video_sizes[canvas.id] = size
-            self.video_heads[canvas.id] = (big, small)
             picked()
             fill()
-            if locked:
-                for widget in (enabled, size, width, height, fps, other, out):
-                    widget.setEnabled(False)
-            side_by_side.addWidget(card, 1)
-        sent_form.addRow(tt("Scaling"), scaling)
-        scaling_needed()
-        canvases = QWidget()
-        canvases.setLayout(side_by_side)
-        canvases.setStyleSheet(
-            f"QLabel#canvasSize {{ color: {theme.TEXT_BRIGHT}; font-size: 16px; font-weight: 700; }}"
-            f"QLabel#canvasNote {{ color: {theme.MUTED}; }}")
-        widgets: list[QWidget] = [canvases, sent]
-        if locked:
-            widgets.insert(0, _hint(tr("Stop streaming and recording to change the canvases.")))
-        self._video_expert()
-        self.video_tabs = QTabWidget()
-        self.video_tabs.addTab(_scrolled(_page(*widgets)), tr("Canvases"))
-        if not systems.has("virtual_camera"):
-            return self.video_tabs
-        self.video_tabs.addTab(QWidget(), tt("Virtual camera"))  # made a tick later (_slice), or now if it's asked
 
-        def camera():
-            self.camera_tab = CameraTab(self.collection)
-            tabs = self.video_tabs
-            current = tabs.currentIndex()
-            stand_in = tabs.widget(1)
-            tabs.removeTab(1)
-            tabs.insertTab(1, _scrolled(self.camera_tab), tt("Virtual camera"))
-            tabs.setCurrentIndex(current)
-            stand_in.deleteLater()
-        if self._subs.get("Video", "").lower() == "virtual camera":
-            camera()
-        else:
-            self._slice(camera)
-        return self.video_tabs
+            def fade(on: bool, row=row) -> None:  # a canvas that's off reads as off, its sizes still pickable
+                from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+                effect = None
+                if not on:
+                    effect = QGraphicsOpacityEffect(row)
+                    effect.setOpacity(0.55)
+                row.setGraphicsEffect(effect)
+
+            enabled.toggled.connect(fade)
+            fade(canvas.enabled)
+            if locked:
+                for widget in (enabled, size, width, height, fps, other, out, *tiles.values()):
+                    widget.setEnabled(False)
+            page.add(card)
+        sent_form.addRow(tt("Scaling"), scaling)
+        from sprigcast.app.settings_parts import rows_of
+
+        rows_of(sent_form)
+        scaling_needed()
+        page.add(sent)
+        self._video_expert()
+        self._saves["Video", "Canvases"] = self._apply_video
+        if not locked:
+            return page
+        return _page(_hint(tr("Stop streaming and recording to change the canvases.")), page)
 
     def _video_expert(self) -> None:
         """Sent out at (output size and scaling): for experts, unless a size is already set (then it's shown, so
@@ -2332,80 +1838,11 @@ class SettingsWindow(QDialog):
         for other in self.__dict__.get("video_other_fps", {}).values():
             other.setVisible(self._expert)
 
-    def _connections_page(self, control) -> QWidget:
-        from sprigcast.app.connections_page import ConnectionsPage
-
-        self.connections_page = ConnectionsPage(control)
-        return _page(self.connections_page)
-
     # Restart -----------------------------------------------------------------------
 
-    def _apply_general(self) -> None:
-        settings = QSettings()
-        self.collection.recording.record_when_live = self.record_with_live.isChecked()
-        settings.setValue(CONFIRM_STREAM, self.confirm_stream.isChecked())
-        settings.setValue(CONFIRM_RECORDING, self.confirm_recording.isChecked())
-        settings.setValue(CONFIRM_GO_LIVE, self.confirm_go_live.isChecked())
-        settings.setValue(KEEP_RECORDING, self.keep_recording.isChecked())
-        settings.setValue(REPLAY_ON_LIVE, self.replay_on_live.isChecked())
-        settings.setValue("editing/snap", self.snap_on.isChecked())
-        settings.setValue("editing/snap_distance", self.snap_distance.currentData())
-        for key, tick in self.snap_to.items():
-            settings.setValue(f"editing/snap_{key}", tick.isChecked())
-        from sprigcast.app.preview import OVERFLOW_KEY
-
-        settings.setValue(OVERFLOW_KEY, self.show_overflow.isChecked())
-        from sprigcast.app.preview import set_show_samples
-
-        set_show_samples(self.show_samples.isChecked())
-        from sprigcast.app import projector, privacy
-
-        settings.setValue(projector.HIDE_POINTER, self.projector_hide_pointer.isChecked())
-        settings.setValue(projector.ON_TOP, self.projector_on_top.isChecked())
-        settings.setValue(projector.REOPEN, self.projector_reopen.isChecked())
-        settings.setValue(privacy.HIDE_FROM_CAPTURE, self.hide_from_capture.isChecked())
-        from sprigcast.app import tray
-
-        settings.setValue(tray.SHOW, self.tray_show.isChecked())
-        for key, tick in ((tray.MINIMIZE_TO, self.tray_minimize), (tray.CLOSE_TO, self.tray_close)):
-            settings.setValue(key, self._tray_kept.get(tick, tick.isChecked()))  # kept for when the tray is back
-        settings.setValue(autostart.START_MINIMIZED, self.start_minimized.isChecked())
-        from sprigcast.app.updates import AUTO_CHECK, CHANNEL
-
-        settings.setValue(AUTO_CHECK, self.auto_updates.isChecked())
-        if getattr(self, "update_channel", None) is not None:
-            settings.setValue(CHANNEL, self.update_channel.currentData())
-        if autostart.supported() and self.start_with_windows.isChecked() != autostart.enabled():
-            try:
-                autostart.set_enabled(self.start_with_windows.isChecked())
-            except OSError as exc:
-                msgbox.warning(self, tr("Startup"), tr("That couldn't be changed: {exc}", exc=exc))
-        settings.setValue(SLEEP_SETTING, self.sleep_sources.currentData())
-        settings.setValue(PREVIEW_LIVE, self.preview_live.currentData() if self.preview_live_on.isChecked() else "off")
-        from sprigcast.core import motion
-
-        motion.save(self.plugin_motion.currentData())
-        from sprigcast.app import features
-
-        features.set_off({name for name, tick in self.feature_ticks.items() if not tick.isChecked()}, settings)
-        from sprigcast.app import logbook
-
-        settings.setValue(logbook.KEEP_SETTING, self.keep_logs.currentData())
-        from sprigcast.app import share_reports
-
-        if self.share_streams.isChecked() != share_reports.enabled(settings):  # untouched: still asked after a stream
-            share_reports.set_enabled(self.share_streams.isChecked(), settings)
-        from sprigcast.core import graphics_card
-
-        if self.graphics_card is not None and self.graphics_card.currentData() != graphics_card.chosen():
-            graphics_card.choose(self.graphics_card.currentData(), settings)
-            log.info("graphics card: %s chosen, used from the next start", self.graphics_card.currentText())
-        level = self.priority.currentData()
-        if level != priority.chosen():
-            priority.remember(level, settings)
-            priority.set_cpu_priority(level)
-
     def _apply_video(self) -> None:
+        if self.streaming or self.recording:
+            return  # locked while they run
         settings = QSettings()
         on = {cid for cid, fields in self.video_fields.items() if fields[0].isChecked()}
         if on:  # switching a canvas on or off happens right away; at least one stays on
@@ -2541,27 +1978,29 @@ class SettingsWindow(QDialog):
         (and shows why) if something can't be saved. Making every page here held Save up for seconds while live."""
         self._flush_slices()  # the parts of made pages still waiting for their tick
         built = self._built
+        if "Hotkeys" in built:
+            problem = self.hotkeys_page.problem()
+            if problem:
+                self.open_tab("Hotkeys")
+                msgbox.warning(self, tr("Hotkeys"), tr(problem))
+                return False
+            self.collection.hotkeys = self.hotkeys_page.result_hotkeys()
         if "Stream" in built:
             if not self.stream_page.apply_to(self.collection):
-                self.open_tab("Stream/Destinations")
+                self._show_place_form()
                 return False
-            self.stream_quality.apply_to(self.collection)
+            if "stream_quality" in self.__dict__:
+                self.stream_quality.apply_to(self.collection)
         if "Recording" in built:
             if not self.recording:
                 self.recording_page.apply_to(self.collection.recording, self.default_recordings_folder)
             self.recording_tabs.apply_to(self.collection)
-        if "Video" in built and systems.has("virtual_camera"):
-            self.camera_tab.apply()
-        if "Connections" in built:
-            self.connections_page.apply()
-        if "Audio" in built:
+        if "Sound" in built:
             self.audio_page.apply_to(self.collection, recording=self.recording)
-        if "General" in built:
-            self._apply_general()
-        if "Appearance" in built:
-            self._apply_appearance()
-        if "Video" in built and not (self.streaming or self.recording):
-            self._apply_video()
+        for save in list(self._saves.values()):  # the plain pages' tabs, those that were opened
+            save()
+        if "setup_page" in self.__dict__:
+            self.setup_page.refresh()
         # (user 2026-12-04 "if i am streaming then no ... recording yes incase i want to showcase it") never while
         # live: the new look waits (the restart note says so); while recording it is painted straight away
         if getattr(self, "_looks_live", False) and not self.streaming:

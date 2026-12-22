@@ -17,6 +17,7 @@ struct MediaDue {
     unsigned slice = 0;
     std::shared_ptr<const void> keep;   // holds `data` for as long as the caller needs it
     int turn = 0;                       // quarter turns clockwise that stand it upright (phone_turn.h)
+    int fit_w = 0, fit_h = 0;           // NV12 to be shrunk to this on the card (media_card_shrinks), 0: as it is
     int pic_w = 0, pic_h = 0;           // the picture's laid-out size as it comes (not turned)
 };
 
@@ -28,6 +29,8 @@ void media_due(const std::shared_ptr<void> &player, uint64_t *seen, MediaDue *ou
 // decode on it from their next opening, and their pictures stay there for media_due. Each new device (a rebuild)
 // is given again; pictures decoded on an older one are copied to memory.
 void media_card(void *device);
+// Whether that device can shrink pictures: a camera bigger than it shows then comes whole, with MediaDue::fit_w x fit_h.
+void media_card_shrinks(bool can);
 // That device is going away: forgotten if it is the one given.
 void media_card_gone(void *device);
 // The engine couldn't use a picture on the card: pictures come in memory until the next media_card.

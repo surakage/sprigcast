@@ -79,6 +79,15 @@ String nextPrivacyJoke({String last = ''}) {
 /// Its own art (signal bars with one left), not the privacy pictures: nothing on it hints at a privacy break.
 const deadZoneStyles = ['signal', 'signalNight'];
 
+Map<String, String> get deadZoneNames => {'signal': t('Lost Signal'), 'signalNight': t('Lost Signal, Night')};
+
+/// The chosen dead zone style, or for Surprise Me one that isn't [last].
+String pickDeadZoneStyle(String chosen, {String last = ''}) {
+  if (deadZoneStyles.contains(chosen)) return chosen;
+  final choices = deadZoneStyles.where((s) => s != last).toList();
+  return choices[_random.nextInt(choices.length)];
+}
+
 List<String> get deadZoneJokes => [
   t('The signal took a scenic detour.'),
   t('Somewhere between two cell towers.'),

@@ -26,7 +26,7 @@ from pathlib import Path
 
 log = logging.getLogger("sprigcast.native")
 
-INTERFACE_VERSION = 56  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
+INTERFACE_VERSION = 57  # include/sprigcore.h SC_INTERFACE_VERSION this module was written for
 PUSH_OFF, PUSH_TALK, PUSH_MUTE = 0, 1, 2  # sc_mixer_push_set modes
 DLL_NAME = "sprigcore.dll"
 
@@ -117,6 +117,9 @@ class Effects(ctypes.Structure):
         ("shader", ctypes.c_uint64), ("shader_live", ctypes.c_int), ("shader_numbers", ctypes.c_ubyte * (SHADER_SLOTS * 16)),
         ("tilt", ctypes.c_float * 3), ("tilt_depth", ctypes.c_float), ("tilt_spin", ctypes.c_float),
         ("blur_kind", ctypes.c_int), ("blur_angle", ctypes.c_float), ("blur_area", ctypes.c_float * 6),
+        ("flash_level", ctypes.c_float), ("flash_in", ctypes.c_float), ("flash_seconds", ctypes.c_float),
+        ("flash_out", ctypes.c_float), ("flash_run", ctypes.c_int),
+        ("shake_size", ctypes.c_float), ("shake_seconds", ctypes.c_float), ("shake_run", ctypes.c_int),
     ]
 
 

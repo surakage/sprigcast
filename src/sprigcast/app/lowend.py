@@ -551,7 +551,7 @@ def waiting_fps() -> dict[str, int]:
     return {cid: int(change["fps"]) for cid, change in pending_video().items() if "fps" in change}
 
 
-# How much this PC can carry, shown on Settings → General → This PC. Optimize and Light settings store
+# How much this PC can carry, shown on Settings → Video → This PC. Optimize and Light settings store
 # the tier they set; until then it's worked out from the PC itself.
 TIERS = {"light": "Light", "balanced": "Balanced", "best": "Best"}
 TIER_SETTING = "general/pc_tier"
