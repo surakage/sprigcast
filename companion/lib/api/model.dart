@@ -299,6 +299,13 @@ class CompanionModel extends ChangeNotifier {
       PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
     }
     link = next;
+    if (next == Link.unpaired) {
+      // the PC forgot this phone: its rooms' secrets are no use any more, so the Send From Anywhere button goes too
+      for (final code in {...away.keys, ..._ownCodes}) {
+        awayKeeper.forget(code).catchError((_) {});
+      }
+      away.clear();
+    }
     if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
     if (next != Link.connected) {
       _healthTimer?.cancel();
@@ -440,7 +447,8 @@ class CompanionModel extends ChangeNotifier {
       leafNames[code] = '${c['name'] ?? ''}';
       away[code] = (on: on, state: '${a['state'] ?? (on ? 'connecting' : 'off')}');
       final have = await awayKeeper.secret(code) != null;
-      if (on && !have && link == Link.connected) {
+      // only this phone's own leaf: every paired phone hears every leaf, and another phone's secret isn't ours to keep
+      if (on && !have && link == Link.connected && _ownCodes.contains(code)) {
         await setAway(code, true).catchError((_) {});
       } else if (!on && have) {
         await awayKeeper.forget(code);
@@ -449,6 +457,12 @@ class CompanionModel extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// The leaves this phone feeds (its Camera and Screen tabs' links).
+  Set<String> get _ownCodes => {
+    for (final slot in _slots.values)
+      if (slot.link?.url.pathSegments.lastOrNull case final String code) code,
+  };
 
   /// Turns Camera From Anywhere on or off for a leaf (home link only: the PC refuses it from anywhere else).
   Future<void> setAway(String code, bool on) async {

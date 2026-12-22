@@ -60,6 +60,27 @@ void main() {
     expect(AwayRoom.fromSecret('not base64 !!'), isNull);
   });
 
+  test('away call: SprigCast never comes, so it stops instead of running the battery down', () async {
+    final socket = FakeSocket();
+    final call = GuestCall(
+      wantRoom,
+      pass: wantPass,
+      awayWaitS: 0,
+      awayGiveUpS: 0,
+      socket: (_) => socket,
+      peer: (c) async => FakePeer(),
+      media: (_) async => FakeStream(),
+    );
+    await call.join('Phone Camera');
+    socket.say({'type': 'admitted'});
+    await flush();
+    await Future.delayed(const Duration(milliseconds: 20));
+    expect(call.state, GuestState.ended);
+    expect(call.note, awayGaveUp);
+    expect(call.inCall, isFalse);
+    call.dispose();
+  });
+
   test('away call: brings its pass, no pass handed back keeps it, waits for SprigCast with its own words', () async {
     final socket = FakeSocket();
     final peers = [FakePeer()];
