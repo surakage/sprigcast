@@ -42,13 +42,13 @@ def style() -> str:
 #settingsWindow QTabBar#trackBar::tab:last {{ margin-right: 4px; }}
 #settingsWindow QTabBar#trackBar::tab:only-one {{ margin-left: 4px; margin-right: 4px; }}
 #settingsWindow QTabBar#trackBar::tab:selected {{ background: {t.pick_fill()}; color: {t.PICK_TEXT}; font-weight: 800; }}
-#settingsWindow QFrame#setRow {{ background: {t.RAISED}; border: none; border-radius: 12px; }}
+#settingsWindow QFrame#setRow {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px; }}
 #settingsWindow QLabel#setRowName {{ color: {t.TEXT_BRIGHT}; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#setRowName:disabled {{ color: {t.LABEL}; }}
 #settingsWindow QPushButton#choiceTile, #settingsWindow QFrame#placeCard {{ background: {t.RAISED};
-    border: 2px solid {t.RAISED}; border-radius: 14px; padding: 0px; min-height: 0px; }}
-#settingsWindow QPushButton#choiceTile:hover, #settingsWindow QFrame#placeCard:hover {{ border-color: {t.FIELD_EDGE}; }}
-#settingsWindow QPushButton#choiceTile:checked {{ border-color: {t.TEXT_BRIGHT}; }}
+    border: 1px solid {t.CARD_EDGE}; border-radius: 14px; padding: 0px; min-height: 0px; }}
+#settingsWindow QPushButton#choiceTile:hover, #settingsWindow QFrame#placeCard:hover {{ background: {t.RAISED_HOVER}; }}
+#settingsWindow QPushButton#choiceTile:checked {{ border: 2px solid {t.TEXT_BRIGHT}; }}
 #settingsWindow QLabel#tileName {{ color: {t.TEXT_BRIGHT}; font-size: 16px; font-weight: 800; background: transparent; }}
 #settingsWindow QLabel#tileNote {{ color: {t.LABEL}; font-size: 13px; font-weight: 700; background: transparent; }}
 #settingsWindow QLabel#tileNote[good="true"] {{ color: {t.ACCENT}; }}
