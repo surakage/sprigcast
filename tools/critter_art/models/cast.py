@@ -1,7 +1,7 @@
 """Every modelled critter by name."""
 import importlib
 ALL = {}
-for name in ("critters", "wood", "water", "bugs", "beasts", "sky", "things"):
+for name in ("critters", "wood", "water", "bugs", "beasts", "sky", "things", "folk"):
     try:
         m = importlib.import_module(name)
     except ModuleNotFoundError as e:
