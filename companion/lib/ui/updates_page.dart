@@ -145,7 +145,7 @@ Future<void> showWhatsNew(BuildContext context) => showModalBottomSheet<void>(
   builder: (context) => SafeArea(
     top: false,
     child: Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: 560),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85, maxWidth: widest),
       margin: EdgeInsets.fromLTRB(8, 0, 8, 8),
       decoration: BoxDecoration(
         color: Canopy.chrome,

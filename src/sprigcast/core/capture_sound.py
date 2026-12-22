@@ -86,7 +86,7 @@ def set_capture_sound(collection: SceneCollection, capture: SourceConfig, choice
         return None
     from sprigcast.audio.split import capture_channel
 
-    # A game, a window or a game capture card starts in Game (Audio Split); a Cam Link-style capture keeps its own
+    # A game, a window or a game capture card starts in Game (App Split); a Cam Link-style capture keeps its own
     # row, by what it is. Moving it to another type sticks when the choice changes.
     group = (current.settings.get("group") if current else None) or capture_channel(capture)
     base = {"capture_of": capture.id, **({"group": group} if group else {}), **kept}

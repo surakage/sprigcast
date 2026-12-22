@@ -234,7 +234,7 @@ The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Previe
 
 #### `audioSplit.addApp`
 
-Put an app in an Audio Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.
+Put an app in an App Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -247,11 +247,11 @@ Put an app in an Audio Split channel (out of any other): its sound plays there a
 
 #### `audioSplit.get`
 
-Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
+App Split (Tools → Sound → App Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `on` | boolean | Audio Split is on |
+| `on` | boolean | App Split is on |
 | `channels` | array | {name, on, mode, mixed, streamDb, headphoneDb, apps, devices [{device, soundId}], soundIds}: Music, SFX, TTS, Voice |
 | `modes` | array | stream, me, both |
 
@@ -261,7 +261,7 @@ Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, S
 
 #### `audioSplit.removeApp`
 
-Take an app out of every Audio Split channel: desktop sound has it again.
+Take an app out of every App Split channel: desktop sound has it again.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -273,7 +273,7 @@ Take an app out of every Audio Split channel: desktop sound has it again.
 
 #### `audioSplit.set`
 
-Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.
+Turn App Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -285,7 +285,7 @@ Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent
 
 #### `audioSplit.setChannel`
 
-Change one Audio Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.
+Change one App Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -301,7 +301,7 @@ Change one Audio Split channel: on or off, who hears it (stream, me or both), it
 
 #### `audioSplit.toggle`
 
-Turn Audio Split off if it's on, on if it's off.
+Turn App Split off if it's on, on if it's off.
 
 ```json
 {"id": "1", "do": "audioSplit.toggle"}
@@ -2191,7 +2191,7 @@ Mute it if it's on, unmute it if it's muted. *(can be in one_step)*
 
 #### `sound.type`
 
-Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). The old name Browser means Web Pages.
+Put a sound in one of your Sound types, as the Sound card's Type does (App Split's channels and Live's main types follow it). The old name Browser means Web Pages.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

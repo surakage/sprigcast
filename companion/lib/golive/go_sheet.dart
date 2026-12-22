@@ -10,6 +10,7 @@ import '../api/model.dart';
 import '../feel.dart';
 import '../i18n.dart';
 import '../log.dart';
+import '../ui/form.dart' show tabletScreen;
 import '../ui/kit.dart';
 import '../ui/me_tab.dart' show showStreamFrom;
 import '../ui/theme.dart';
@@ -228,7 +229,9 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
       if (s.heatC >= 40) {
         return (
           Icons.device_thermostat_rounded,
-          s.heatC >= 43 ? t('Your Phone Is Hot') : t('Your Phone Is Warm'),
+          tabletScreen()
+              ? (s.heatC >= 43 ? t('Your Tablet Is Hot') : t('Your Tablet Is Warm'))
+              : (s.heatC >= 43 ? t('Your Phone Is Hot') : t('Your Phone Is Warm')),
           goSetup.longStream ? t('Long Stream is on, so it eases off sooner.') : t('Long Stream keeps it cooler.'),
           goSetup.longStream ? t('Picture') : t('Turn On'),
           () => goSetup.longStream ? showPictureSheet(context) : goSetup.setLongStream(true),

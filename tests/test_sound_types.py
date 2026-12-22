@@ -161,7 +161,7 @@ def test_types_from_a_sound_menu_and_rename(window, monkeypatch):
     monkeypatch.setattr(mw, "modal", answer)
     menu = QMenu(w)
     w._fill_sound_menu(menu, "game")
-    kinds = next(a.menu() for a in menu.actions() if a.text() == "Type")
+    kinds = next(a.menu() for a in menu.actions() if a.text().startswith("Type"))
     assert "Types…" in [a.text() for a in kinds.actions()]
     w._edit_sound_type("Game")
     assert seen == ["Game"]
@@ -170,7 +170,7 @@ def test_types_from_a_sound_menu_and_rename(window, monkeypatch):
     assert w.collection.source("desk").settings["group"] == "Game"  # every sound's type is kept by name
     menu = QMenu(w)
     w._fill_sound_menu(menu, "game")
-    kinds = next(a.menu() for a in menu.actions() if a.text() == "Type")
+    kinds = next(a.menu() for a in menu.actions() if a.text().startswith("Type"))
     assert [a.text() for a in kinds.actions() if a.isChecked()] == ["Background"]
 
     w.sound_strips.kind_actions["Background"].trigger()

@@ -103,6 +103,8 @@ class Details:
     vertical_key_name: str = ""  # YouTube Dual stream: what the vertical key is called in YouTube Studio
     video_category: str = ""  # YouTube: the category id (YOUTUBE_CATEGORIES); "" = leave it as it is
     unread: bool = False  # Kick sent nothing back, so what's typed is all there is (tags are always sent)
+    language: str = ""  # Twitch: its code (TWITCH_LANGUAGES)
+    old_language: str = ""  # as read, so a language nobody touched is never sent
     note: str = ""  # what didn't go through although the rest did (the thumbnail), or where these came from
     youtube_privacy: str = ""  # YouTube: what the waiting stream has there, when it isn't the choice shown
     latency: str = "normal"  # YouTube: LATENCY, your last saved choice (chosen_latency)
@@ -504,11 +506,24 @@ def tag_problem(tags: list[str]) -> str | None:
     return None
 
 
+# The languages a Twitch stream can be in, by code, each as its own speakers write it (Twitch's language filter).
+TWITCH_LANGUAGES = {
+    "en": "English", "id": "Bahasa Indonesia", "ms": "Bahasa Melayu", "ca": "Català", "cs": "Čeština", "da": "Dansk",
+    "de": "Deutsch", "es": "Español", "fr": "Français", "it": "Italiano", "hu": "Magyar", "nl": "Nederlands",
+    "no": "Norsk", "pl": "Polski", "pt": "Português", "ro": "Română", "sk": "Slovenčina", "fi": "Suomi",
+    "sv": "Svenska", "tl": "Tagalog", "vi": "Tiếng Việt", "tr": "Türkçe", "el": "Ελληνικά", "bg": "Български",
+    "ru": "Русский", "uk": "Українська", "ar": "العربية", "hi": "हिन्दी", "th": "ภาษาไทย", "zh": "中文",
+    "zh-hk": "粵語", "ja": "日本語", "ko": "한국어", "asl": "American Sign Language", "other": "Other",
+}
+
+
 def _twitch_load() -> Details:
     def call(token, cid, user_id):
         data = (_helix("GET", f"/channels?broadcaster_id={user_id}", token, cid).get("data") or [{}])[0]
         return Details(title=data.get("title", ""), category=data.get("game_name", ""),
-                       category_id=str(data.get("game_id") or ""), tags=list(data.get("tags") or []))
+                       category_id=str(data.get("game_id") or ""), tags=list(data.get("tags") or []),
+                       language=data.get("broadcaster_language") or "",
+                       old_language=data.get("broadcaster_language") or "")
 
     return _twitch(call)
 
@@ -523,6 +538,8 @@ def _twitch_save(details: Details) -> None:
         body["game_id"] = details.category_id
     elif not details.category.strip():
         body["game_id"] = "0"  # no category
+    if details.language and details.language != details.old_language:
+        body["broadcaster_language"] = details.language
 
     def call(token, cid, user_id):
         _helix("PATCH", f"/channels?broadcaster_id={user_id}", token, cid, body)

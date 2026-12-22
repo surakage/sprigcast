@@ -129,7 +129,7 @@ def test_a_fifine_card_pairs_with_its_own_sound_not_the_fifine_microphone():
 
 
 def test_a_cam_link_sound_keeps_its_own_row_and_a_moved_card_sound_stays_moved():
-    """Audio Split (user 2026-12-06): game capture cards start in Game; a Cam Link is a camera, its own row."""
+    """App Split (user 2026-12-06): game capture cards start in Game; a Cam Link is a camera, its own row."""
     col = _collection()
     col.sources.append(SourceConfig(id="link", kind="camera", name="Cam", settings={"name": "Cam Link 4K"}))
     sound = set_capture_sound(col, col.source("link"), INPUT + "Cam Link 4K")
