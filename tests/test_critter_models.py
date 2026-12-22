@@ -1,0 +1,76 @@
+"""The 3D critters (critter_models): their films hold every picture of every move, and Chat Walkers shows them."""
+
+import numpy as np
+import pytest
+
+from sprigcast import critter_models, critter_rig
+
+
+@pytest.fixture(autouse=True)
+def app(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    monkeypatch.setattr(critter_models, "_BROKEN", set())
+    critter_rig._STRIPS.clear()
+    yield QApplication.instance() or QApplication([])
+    critter_rig._STRIPS.clear()
+
+
+def modelled():
+    critter_models.info("-")
+    return [n for n in critter_models._INDEX if n != "-"]
+
+
+def test_every_film_has_every_picture_of_every_move():
+    names = modelled()
+    assert {"pilfurr", "burrbit", "lichenail"} <= set(names)
+    for name in names:
+        known, r = critter_models.info(name), critter_rig.rig(name)
+        assert r is not None, name
+        assert {a: n for a, n in known["actions"]} == {a: len(critter_rig.poses(r, a)) for a in critter_rig.ACTIONS}, name
+        assert len(known["heads"]) == sum(n for _a, n in known["actions"])
+        assert (critter_models.FOLDER / f"{name}.webm").stat().st_size < 260 * 1024, f"{name}'s film is too big"
+    assert {f.stem for f in critter_models.FOLDER.glob("*.webm")} == set(names)
+
+
+def test_every_film_can_be_read():
+    for name in modelled():
+        pictures, heads = critter_models.frames(name, "idle")
+        assert len(pictures) == len(heads) == 26
+        first = pictures[0]
+        assert (first[..., 3] == 0).mean() > 0.2 and (first[..., 3] > 200).mean() > 0.15, name  # cut out, and there
+
+
+def test_a_strip_comes_from_the_film_and_stands_as_tall_as_the_drawing():
+    drawn = critter_rig._painted(critter_rig.rig("pilfurr"), False, 72, True, "wave", False)
+    made = critter_rig.strip("pilfurr", False, 72, True, "wave")
+    assert made.frames == drawn.frames and made.image.width() <= critter_rig.ACROSS
+    assert abs(made.tall - drawn.tall) <= 2 and 0 < made.ax < made.w and made.h * 0.7 < made.ay <= made.h
+    assert abs(made.heads[0][1] - made.tall) < 12
+    assert made.image != drawn.image
+
+
+def test_the_other_way_is_its_mirror_and_a_glimmer_has_other_colours():
+    right, left = (critter_rig.strip("burrbit", False, 60, way, "guard") for way in (True, False))
+    assert left.w == right.w and abs(left.ax - (right.w - right.ax)) < 0.01 and left.heads[0][0] == -right.heads[0][0]
+
+    def picture(s):
+        image = s.image
+        return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4)[:s.h, :s.w]
+
+    assert (picture(left)[:, ::-1] == picture(right)).all()
+    glimmer = picture(critter_rig.strip("burrbit", True, 60, True, "guard"))
+    assert (glimmer[..., 3] == picture(right)[..., 3]).all()
+    assert np.abs(glimmer.astype(int) - picture(right)).mean() > 5
+
+
+def test_a_film_that_cannot_be_read_leaves_the_critter_drawn(monkeypatch, caplog):
+    monkeypatch.setattr(critter_models, "_read", lambda *a: (_ for _ in ()).throw(OSError("no AV1 here")))
+    made = critter_rig.strip("pilfurr", False, 72, True, "idle")
+    assert made is not None and made.frames == 26 and "drawn instead" in caplog.text
+    assert critter_models.info("pilfurr") is None  # not tried again
+
+
+def test_a_critter_without_a_film_is_drawn():
+    assert critter_models.frames("auroray", "idle") is None or "auroray" in modelled()
+    assert critter_models.frames("nobody", "idle") is None and critter_models.frames("pilfurr", "swim") is None

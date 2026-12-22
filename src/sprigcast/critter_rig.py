@@ -27,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import critter_light
+from sprigcast import critter_light, critter_models
 
 log = logging.getLogger(__name__)
 
@@ -793,7 +793,7 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str, gray: b
         r = rig(name)
     if r is None or action not in ACTIONS:
         return None
-    made = _painted(r, glimmer, side, right, action, gray)
+    made = _modelled(r, glimmer, side, right, action, gray) or _painted(r, glimmer, side, right, action, gray)
     with _LOCK:
         _STRIPS[key] = made
         MADE[0] += 1
@@ -806,7 +806,12 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str, gray: b
 def half(name: str) -> float:
     """Half its body's width as a share of the walkers' size (0.45 until its drawing is loaded, never from here)."""
     r = _RIGS.get(name)
-    return min(0.8, r.half / r.full) if r else 0.45
+    if r is None:
+        return 0.45
+    film = critter_models.info(name)
+    if film:
+        return min(0.8, film["half"] / film["tall"] * (r.ground - r.top) / r.full)
+    return min(0.8, r.half / r.full)
 
 
 def ready(name: str, glimmer: bool, side: int, right: bool, action: str, gray: bool = False) -> Strip | None:
@@ -837,6 +842,74 @@ def _work() -> None:
             continue  # (still in _WANTED: not tried again)
         with _LOCK:
             _WANTED.discard(key)
+
+
+def _palette(r: Rig) -> list[tuple[tuple, tuple]]:
+    """The drawn critter's colours and what each turns into when it's a glimmer: (plain, glimmer) RGB, 0..255."""
+    pairs = {}
+    for item in r.items:
+        plain, glimmer = item.paints
+        for a, b in zip(plain[:2], glimmer[:2], strict=True):
+            if isinstance(a, str) and isinstance(b, str) and a[6:] != "00":
+                pairs.setdefault(tuple(int(a[i:i + 2], 16) for i in (0, 2, 4)), tuple(int(b[i:i + 2], 16) for i in (0, 2, 4)))
+            elif isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):  # gradients: stop by stop
+                for one, two in zip(_stops(a), _stops(b), strict=False):
+                    pairs.setdefault(one, two)
+    return list(pairs.items())
+
+
+def _stops(fill) -> list[tuple]:
+    """Every colour named in a gradient."""
+    out = []
+    for part in fill:
+        if isinstance(part, str) and len(part) == 8:
+            out.append(tuple(int(part[i:i + 2], 16) for i in (0, 2, 4)))
+        elif isinstance(part, (list, tuple)):
+            out += _stops(part)
+    return out
+
+
+def _modelled(r: Rig, glimmer: bool, side: int, right: bool, action: str, gray: bool) -> Strip | None:
+    """The move from the critter's 3D film (critter_models), or None when it has none. It stands as tall as its
+    drawing does."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    film = critter_models.frames(r.name, action)
+    if film is None:
+        return None
+    pictures, heads = film
+    known = critter_models.info(r.name)
+    if glimmer:
+        pictures = critter_models.recoloured(pictures, _palette(r))
+    seen = pictures[..., 3].max(axis=0) > 6
+    rows, cols = np.flatnonzero(seen.any(axis=1)), np.flatnonzero(seen.any(axis=0))
+    y0, y1, x0, x1 = int(rows[0]), int(rows[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
+    size = r.ground - r.top
+    scale = side * size / r.full / known["tall"]
+    w, h = max(1, math.ceil((x1 - x0) * scale)), max(1, math.ceil((y1 - y0) * scale))
+    n = len(pictures)
+    across = max(1, min(n, ACROSS // w))
+    rows = math.ceil(n / across)
+    grid = np.zeros((rows * across, h, w, 4), np.uint8)
+    for i, picture in enumerate(pictures):
+        cut = np.ascontiguousarray(picture[y0:y1, x0:x1])
+        image = QImage(cut.data, x1 - x0, y1 - y0, (x1 - x0) * 4, QImage.Format.Format_ARGB32)
+        image = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied).scaled(
+            w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        grid[i] = np.frombuffer(image.constBits(), np.uint8).reshape(h, w, 4)
+    if not right:
+        grid = grid[:, :, ::-1]
+    if gray:
+        grid = _grayed(grid)
+    grid = np.ascontiguousarray(grid.reshape(rows, across, h, w, 4).transpose(0, 2, 1, 3, 4).reshape(rows * h, across * w, 4))
+    image = QImage(grid.data, across * w, rows * h, across * w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
+    sx, sy = w / (x1 - x0), h / (y1 - y0)
+    foot_x, foot_y = (known["foot"][0] - x0) * sx, (known["foot"][1] - y0) * sy
+    way = 1 if right else -1
+    return Strip(f"critter:{r.name}:{int(glimmer)}:{side}:{int(right)}:{action}:{int(gray)}", image, n, w, h,
+                 foot_x if right else w - foot_x, foot_y, [(x * sx * way, y * sy) for x, y in heads],
+                 known["half"] * sx, known["tall"] * sy)
 
 
 def _painted(r: Rig, glimmer: bool, side: int, right: bool, action: str, gray: bool) -> Strip:

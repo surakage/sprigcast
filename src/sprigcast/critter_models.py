@@ -1,0 +1,101 @@
+"""Village Critters as 3D characters (user 2026-12-22: "look like actual characters ... instead of random shapes").
+
+Each is modelled and posed in Blender (tools/critter_art/models) in the same poses the drawn critters use
+(critter_rig.poses), and kept as one small film: every picture of every move, colour on the left half and its cut-out
+on the right. critter_rig.strip() asks here first; a critter without a film stays drawn. A film is only read when a
+move is first shown, on critter_rig's own thread, so a stream pays what it did for the drawn ones.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+log = logging.getLogger(__name__)
+
+FOLDER = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "models"
+_INDEX: dict[str, Any] = {}
+_BROKEN: set[str] = set()  # films this computer couldn't read: those critters are drawn
+
+
+def info(name: str) -> dict[str, Any] | None:
+    """What models.json says of a critter: size, foot, tall, half, actions, heads. None: it's drawn."""
+    if not _INDEX:
+        try:
+            _INDEX.update(json.loads((FOLDER / "models.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            _INDEX["-"] = None
+    return None if name in _BROKEN else _INDEX.get(name)
+
+
+def frames(name: str, action: str) -> tuple[np.ndarray, list[list[float]]] | None:
+    """A move's pictures (n, high, wide, 4; blue, green, red, alpha, not premultiplied) and where each one's head is."""
+    known = info(name)
+    if known is None:
+        return None
+    first = 0
+    for made, count in known["actions"]:
+        if made == action:
+            break
+        first += count
+    else:
+        return None
+    try:
+        pictures = _read(FOLDER / f"{name}.webm", first, count, *known["size"])
+    except Exception:  # noqa: BLE001 (no AV1 reader here, or a damaged file: the drawn critter stands in)
+        log.warning("chat walkers: %s's film couldn't be read; it's drawn instead", name, exc_info=True)
+        _BROKEN.add(name)
+        return None
+    return pictures, known["heads"][first:first + count]
+
+
+def _read(file: Path, first: int, count: int, wide: int, high: int) -> np.ndarray:
+    import av
+
+    out = np.empty((count, high, wide, 4), np.uint8)
+    at = 0
+    with av.open(str(file)) as film:
+        film.streams.video[0].thread_type = "AUTO"
+        for i, frame in enumerate(film.decode(video=0)):
+            if i < first:
+                continue
+            whole = frame.to_ndarray(format="bgr24")
+            out[at, ..., :3] = whole[:, :wide]
+            out[at, ..., 3] = whole[:, wide:, 1]
+            at += 1
+            if at == count:
+                break
+    if at != count:
+        raise ValueError(f"{at} pictures, not {count}")
+    out[..., 3][out[..., 3] < 6] = 0  # the film's own faint noise
+    return out
+
+
+def recoloured(pictures: np.ndarray, pairs: list[tuple[tuple, tuple]]) -> np.ndarray:
+    """Its glimmer: every colour moved the way the drawn critter's nearest colours move. pairs: (plain, glimmer) RGB."""
+    if not pairs:
+        return pictures
+    steps = np.arange(32) * 255 / 31
+    cube = np.stack(np.meshgrid(steps, steps, steps, indexing="ij"), -1).reshape(-1, 3)  # b, g, r
+    plain, glimmer = (np.array([p[k][::-1] for p in pairs], float) for k in (0, 1))
+    # each colour is some drawn colour in more or less light: which one, and how lit
+    light = np.clip((cube @ plain.T + 900) / ((plain ** 2).sum(1) + 900), 0.35, 1.7)
+    far = ((cube[:, None] - light[..., None] * plain[None]) ** 2).sum(-1) + 2600 * np.log(light) ** 2
+    weight = np.exp(-(far - far.min(axis=1, keepdims=True)) / (2 * 16.0 ** 2))
+    weight /= weight.sum(1, keepdims=True)
+    lit = np.where(light[..., None] > 1, 255 - (255 - glimmer[None]) / light[..., None] ** 1.5, glimmer[None] * light[..., None])
+    table = (weight[..., None] * lit).sum(1) - cube
+    # what no drawn colour comes near (the model's own touches) keeps its colour
+    table *= np.clip(1.6 - np.sqrt(far.min(axis=1)) / 70, 0, 1)[:, None]
+    table = table.reshape(32, 32, 32, 3).astype(np.int16)
+    out = pictures.copy()
+    colour = pictures[..., :3]
+    # each picture on its own: a whole move at once would want a few hundred MB
+    for i in range(len(out)):
+        b, g, r = (colour[i, ..., k] >> 3 for k in range(3))
+        out[i, ..., :3] = np.clip(colour[i].astype(np.int16) + table[b, g, r], 0, 255)
+    return out

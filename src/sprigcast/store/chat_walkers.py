@@ -48,7 +48,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community, critter_rig, extension_link, walker_arena
+from sprigcast import community, critter_models, critter_rig, extension_link, walker_arena
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -59,7 +59,7 @@ from sprigcast.plugin_hooks import output_since
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 27, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 28, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
@@ -1018,7 +1018,9 @@ def _put(d, num: int, glimmer: bool, side: int, right: bool, action: str, at: fl
     if made is None and action != "idle":  # its moves are still being painted (a moment): standing, meanwhile
         made, at = _strip(num, glimmer, side, right, "idle"), 0.0
     if made is None:
-        still = PICTURES.sprite(num, glimmer, side, right, gray=gray)
+        kind = find(str(num))
+        filmed = kind is not None and critter_models.info(kind.name.lower()) is not None
+        still = None if filmed else PICTURES.sprite(num, glimmer, side, right, gray=gray)  # (a 3D one is never flat first)
         if still is not None:
             d.image(f"walker:{num}:{int(glimmer)}:{side}:{int(right)}:{int(gray)}", still, x - still.width() / 2,
                     floor - lift - still.height(), still.width(), still.height())
