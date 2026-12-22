@@ -21,7 +21,15 @@ log = logging.getLogger(__name__)
 
 TIMEOUT_S = 2.0
 NET_ERRORS = (OSError, ValueError, urllib.error.URLError, struct.error, KeyError, TypeError, IndexError)
-http_open = urllib.request.urlopen  # tests swap it
+_OPENER: list = [None]
+
+
+def http_open(request, timeout: float):
+    """A web call straight to the light: never through a proxy this computer is set to use for the internet, which
+    can't reach the home network. (Tests swap it.)"""
+    if _OPENER[0] is None:
+        _OPENER[0] = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return _OPENER[0].open(request, timeout=timeout)
 
 
 @dataclass
@@ -96,12 +104,12 @@ def url_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
-def http_json(url: str, body=None, method: str | None = None, timeout: float = TIMEOUT_S):
+def http_json(url: str, body=None, method: str | None = None, timeout: float | None = None):
     """A JSON web call on the home network: the answer read as JSON ({} for an empty one)."""
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(url, data=data, method=method or ("PUT" if body is not None else "GET"),
                                      headers={"Content-Type": "application/json"} if body is not None else {})
-    with http_open(request, timeout=timeout) as reply:
+    with http_open(request, timeout=timeout or TIMEOUT_S) as reply:
         text = reply.read(262144)
     return json.loads(text) if text and text.strip() else {}
 
