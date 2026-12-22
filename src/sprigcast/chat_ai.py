@@ -368,9 +368,9 @@ def _headers(provider: str) -> dict[str, str]:
     key = _key_of(provider)
     if not key:
         raise AIError(f"Add your {PROVIDERS[provider]['name']} key first.")
-    out = {"Authorization": f"Bearer {key}"}
     if provider == "anthropic":
-        out.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+        return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    out = {"Authorization": f"Bearer {key}"}
     if provider == "openrouter":
         out["X-Title"] = "SprigCast"
     return out
@@ -466,12 +466,41 @@ def warm(setting: dict) -> bool:
     return True
 
 
+THINK_ROOM = 2000  # tokens a hosted model may spend thinking before it answers; the instructions keep the answer short
+
+
+def _question(setting: dict, provider: str, system: str, line: str) -> tuple[str, dict]:
+    """(path, body) of one question, the way this service takes it. The newer hosted models think first, and that
+    counts against the limit (a limit sized for the answer alone came back empty), and they refuse a temperature;
+    OpenAI's also refuse "max_tokens". Claude is asked through its own Messages API."""
+    model, tokens = model_of(setting), max(16, setting["max_words"] * 2)
+    ask_line = {"role": "user", "content": line}
+    if provider == "anthropic":
+        body = {"model": model, "max_tokens": tokens + THINK_ROOM, "system": system, "messages": [ask_line]}
+        if model == PROVIDERS["anthropic"]["model"]:
+            body["output_config"] = {"effort": "low"}  # quick chat answers (older Claude models don't take it)
+        return "/messages", body
+    body = {"model": model, "stream": False, "messages": [{"role": "system", "content": system}, ask_line]}
+    if provider == LOCAL:
+        body.update(temperature=0.7, max_tokens=tokens)
+    else:
+        body["max_completion_tokens" if provider == "openai" else "max_tokens"] = tokens + THINK_ROOM
+    return "/chat/completions", body
+
+
+def _answer(found: dict, provider: str) -> str:
+    if provider == "anthropic":  # thinking blocks can come first; a declined question has no text
+        return "".join(str(b.get("text") or "") for b in found.get("content") or []
+                       if isinstance(b, dict) and b.get("type") == "text")
+    choices = found.get("choices") or [{}]
+    return str(((choices[0] or {}).get("message") or {}).get("content") or "")
+
+
 def ask(setting: dict, system: str, user_line: str, most: int = 400) -> str:
     """One answer from the model (a helper thread only). Raises AIError worded for you."""
-    url, provider = _checked(setting, "/chat/completions")
-    body = {"model": model_of(setting), "stream": False, "temperature": 0.7,
-            "max_tokens": max(16, setting["max_words"] * 2),
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_line[-most:]}]}
+    provider = setting["provider"] if hosted(setting) else LOCAL
+    path, body = _question(setting, provider, system, user_line[-most:])
+    url, provider = _checked(setting, path)
     wait = float(setting["timeout_s"])
     where = (str(setting.get("url", "")).rstrip("/"), model_of(setting))
     loading = provider == LOCAL and not _is_warm(where) and not warm(setting)
@@ -495,8 +524,7 @@ def ask(setting: dict, system: str, user_line: str, most: int = 400) -> str:
         raise AIError("The AI runner's answer couldn't be read.") from exc
     if provider == LOCAL:
         _mark_warm(where)
-    choices = found.get("choices") or [{}]
-    return str(((choices[0] or {}).get("message") or {}).get("content") or "")
+    return _answer(found, provider)
 
 
 def models(where: str | dict, timeout: float = 6.0) -> list[str]:

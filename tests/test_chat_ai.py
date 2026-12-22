@@ -222,8 +222,8 @@ def test_ai_answers_with_the_chat_bot_off(runner, monkeypatch):
 class _Hosted:
     """Stands in for a hosted AI service (nothing leaves the test)."""
 
-    def __init__(self, code: int = 200):
-        self.code, self.seen = code, []
+    def __init__(self, code: int = 200, data: dict | None = None):
+        self.code, self.seen, self.data = code, [], data
 
     def open(self, request, timeout=None):
         import io
@@ -232,7 +232,7 @@ class _Hosted:
         self.seen.append(request)
         if self.code != 200:
             raise urllib.error.HTTPError(request.full_url, self.code, "no", {}, io.BytesIO(b"{}"))
-        data = ({"data": [{"id": "gpt-5-mini"}, {"id": "gpt-5"}]} if request.get_method() == "GET"
+        data = self.data or ({"data": [{"id": "gpt-5-mini"}, {"id": "gpt-5"}]} if request.get_method() == "GET"
                 else {"choices": [{"message": {"content": "Hey chat! Glad you're here."}}]})
         return io.BytesIO(json.dumps(data).encode())
 
@@ -279,15 +279,34 @@ def test_your_own_account_on_a_hosted_service(monkeypatch, tmp_path):
         chat_ai.set_key("somewhere", "x")
 
 
-def test_anthropic_gets_its_own_key_header(monkeypatch):
-    service = _Hosted()
+def test_claude_is_asked_through_its_own_api(monkeypatch):
+    """Newer Claude models refuse a temperature and think before they answer, so the limit leaves room for that."""
+    service = _Hosted(data={"content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": "Hey chat!"}],
+                            "stop_reason": "end_turn"})
     monkeypatch.setattr(chat_ai, "_OUT", service)
     monkeypatch.setattr(chat_ai, "_key_of", lambda provider: "key-1")
     setting = chat_ai.clean({"provider": "anthropic"}, chat_ai.PLACES, chat_ai.WHO)
-    chat_ai.ask(setting, "be nice", "hi")
+    assert chat_ai.ask(setting, "be nice", "hi") == "Hey chat!"
     sent = service.seen[-1]
-    assert sent.full_url == "https://api.anthropic.com/v1/chat/completions"
-    assert sent.get_header("X-api-key") == "key-1" and sent.get_header("Authorization") == "Bearer key-1"
+    assert sent.full_url == "https://api.anthropic.com/v1/messages"
+    assert sent.get_header("X-api-key") == "key-1" and not sent.get_header("Authorization")
+    body = json.loads(sent.data)
+    assert body["system"] == "be nice" and body["messages"] == [{"role": "user", "content": "hi"}]
+    assert "temperature" not in body and body["max_tokens"] > 1000 and body["output_config"] == {"effort": "low"}
+    setting["accounts"]["anthropic"]["model"] = "claude-haiku-4-5"  # doesn't take an effort
+    chat_ai.ask(setting, "be nice", "hi")
+    assert "output_config" not in json.loads(service.seen[-1].data)
+
+
+def test_hosted_models_get_only_what_they_take(monkeypatch):
+    service = _Hosted()
+    monkeypatch.setattr(chat_ai, "_OUT", service)
+    monkeypatch.setattr(chat_ai, "_key_of", lambda provider: "key-1")
+    for provider, limit in (("openai", "max_completion_tokens"), ("gemini", "max_tokens"), ("groq", "max_tokens")):
+        chat_ai.ask(chat_ai.clean({"provider": provider}, chat_ai.PLACES, chat_ai.WHO), "be nice", "hi")
+        body = json.loads(service.seen[-1].data)
+        assert "temperature" not in body and body[limit] > 1000
+        assert ("max_tokens" in body) == (limit == "max_tokens")
 
 
 def test_save_keeps_no_key_and_allows_hosted_on_any_computer(monkeypatch, tmp_path):
