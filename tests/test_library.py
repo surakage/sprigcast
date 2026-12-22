@@ -478,7 +478,7 @@ def test_a_sprigs_right_click_names_where_it_is_used_and_deletes_in_red(tmp_path
         used = next(a.menu() for a in menu.actions() if a.text() == "Used In")
         assert [a.text() for a in used.actions()] == ["Just Chatting"]
         gone = next(a for a in menu.actions() if a.text() == "Delete")
-        assert gone.property(menu_look.NOTE) == "In 1"
+        assert gone.property(menu_look.NOTE) == "In 1 Bloom"
         assert "Move to Folder" in texts and "Remove" not in texts
         used.actions()[0].trigger()
         assert w.selected_scene_id == "h2"

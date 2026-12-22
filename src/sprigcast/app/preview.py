@@ -1074,6 +1074,7 @@ class Preview(QWidget):
         """While dragging: the lines the item has snapped to, across the whole canvas."""
         self._paint_even(p)
         self._paint_thirds(p)
+        self._paint_start(p)
         guides = getattr(self, "_guides", None) if self._drag is not None else None
         if not guides:
             return
@@ -1082,6 +1083,51 @@ class Preview(QWidget):
         for axis, at in guides:
             a, b = ((at, 0), (at, bh)) if axis == 0 else ((0, at), (bw, at))
             p.drawLine(self.to_widget(*a), self.to_widget(*b))
+        self._paint_snap_hint(p)
+
+    def _paint_start(self, p: QPainter) -> None:
+        """While moving a leaf (Petal README 13 cv=drag): a faint dashed outline of where it started."""
+        if self._drag is None or self._drag[0] != "move":
+            return
+        selected = self._selected_item()
+        if selected is None:
+            return
+        box = self._drag[3].box(selected[1])
+        if not box or self._drag[3].x == selected[0].x and self._drag[3].y == selected[0].y:
+            return
+        a, b, c, d = (self.to_widget(x, y) for x, y in box)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 110), 1, Qt.PenStyle.DashLine))
+        p.drawPolygon(QPolygonF([a, b, d, c]))
+        p.restore()
+
+    def _paint_snap_hint(self, p: QPainter) -> None:
+        """Snapped: a small pill at the canvas foot saying so and how to move freely (Ctrl turns snapping off)."""
+        if self._drag is None or self._drag[0] != "move":
+            return
+        text = tr("Snapped · Hold Cmd to Move Freely") if sys.platform == "darwin" \
+            else tr("Snapped · Hold Ctrl to Move Freely")  # (Qt's Control is the Mac's Cmd key)
+        font = QFont(p.font())
+        font.setPointSizeF(max(8.0, font.pointSizeF() * 0.85))
+        p.save()
+        p.setFont(font)
+        metrics = QFontMetricsF(font)
+        width, height = metrics.horizontalAdvance(text) + 20.0, metrics.height() + 8.0
+        if width > self.width() - 16:
+            p.restore()
+            return  # no room for it whole: leave it out, never cut it
+        foot = self.to_widget(*self._bounds())
+        top = min(foot.y(), self.height()) - height - 10
+        pill = QRectF((self.width() - width) / 2, max(4.0, top), width, height)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.ACCENT), 1))
+        p.setBrush(QColor(theme.PANEL))
+        p.drawRoundedRect(pill, height / 2, height / 2)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
 
     def _paint_even(self, p: QPainter) -> None:
         """Equal gaps the dragged leaf sits in: a solid line across each gap with end ticks, so even spacing

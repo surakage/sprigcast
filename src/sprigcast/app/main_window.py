@@ -2585,7 +2585,7 @@ class MainWindow(QMainWindow):
             if scene.kind != "show":
                 uses = len(self.collection.part_uses(self.collection.main_part(scene).id))
                 if uses:
-                    gone.setProperty(NOTE, tt("In {count}", count=uses))
+                    gone.setProperty(NOTE, tt("In {count} {value}", count=uses, value=cap(SHOW if uses == 1 else SHOWS)))
                     gone.setToolTip(tr("It leaves the {count} {SHOWS} it's in", count=uses, SHOWS=SHOWS))
             gone.triggered.connect(self._remove_scene)
             menu.addSeparator()

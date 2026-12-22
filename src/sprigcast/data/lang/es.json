@@ -5584,7 +5584,9 @@
  "{count} On": "{count} activos",
  "Used In": "Usado En",
  "No {SHOW} Yet": "Aún Sin {SHOW}",
- "In {count}": "En {count}",
  "It leaves the {count} {SHOWS} it's in": "Sale de los {count} {SHOWS} donde está",
- "Move to Folder": "Mover a Carpeta"
+ "Move to Folder": "Mover a Carpeta",
+ "Snapped · Hold Ctrl to Move Freely": "Ajustado · Mantén Ctrl para Mover Libremente",
+ "Snapped · Hold Cmd to Move Freely": "Ajustado · Mantén Cmd para Mover Libremente",
+ "In {count} {value}": "En {count} {value}"
 }

@@ -241,6 +241,8 @@ class V1Menu(QMenu):
                 continue
             if action.property(DANGER):
                 self._paint_danger(p, r, action, picked)
+                if action.property(NOTE):  # "Keeps Its Sprigs", "In 2": the red row still says what it does
+                    self._paint_note(p, r, action, picked)
                 continue
             if action.property(NOTE):
                 self._paint_note(p, r, action, picked)

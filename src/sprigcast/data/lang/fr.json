@@ -5570,7 +5570,9 @@
  "{count} On": "{count} actifs",
  "Used In": "Utilisé Dans",
  "No {SHOW} Yet": "Pas Encore de {SHOW}",
- "In {count}": "Dans {count}",
  "It leaves the {count} {SHOWS} it's in": "Il quitte les {count} {SHOWS} où il est",
- "Move to Folder": "Déplacer vers un Dossier"
+ "Move to Folder": "Déplacer vers un Dossier",
+ "Snapped · Hold Ctrl to Move Freely": "Aimanté · Maintenez Ctrl pour Bouger Librement",
+ "Snapped · Hold Cmd to Move Freely": "Aimanté · Maintenez Cmd pour Bouger Librement",
+ "In {count} {value}": "Dans {count} {value}"
 }
