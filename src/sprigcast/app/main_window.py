@@ -1171,7 +1171,7 @@ class MainWindow(QMainWindow):
         self.panels.shelve(bar)  # the list itself is Build's left rail; its old buttons stay off screen
 
     def _sound_strip_menu(self, source_id: str | None, at) -> None:
-        """Right-click a sound strip, or a sound on Live. None: the + beside Sound, Add A Sound's sheet."""
+        """Right-click a sound strip, or a sound on Live. None: the + beside Sound, Add a Sound's sheet."""
         if source_id is None:
             from sprigcast.app import add_sound
 
@@ -1180,7 +1180,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app.menu_look import V1Menu
 
         menu = V1Menu("", self)  # (V1 mockup 40)
-        self._fill_sound_menu(menu, source_id)
+        self._fill_sound_menu(menu, source_id, live=self.mode == "live")
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
         menu.exec(at)
         menu.deleteLater()  # a new menu each time: kept, each held a window handle for good
@@ -2493,9 +2493,10 @@ class MainWindow(QMainWindow):
 
     # Sounds in Build's library --------------------------------------------------------
 
-    def _fill_sound_menu(self, menu: QMenu, source_id: str) -> None:
+    def _fill_sound_menu(self, menu: QMenu, source_id: str, live: bool = False) -> None:
         """A sound's right-click menu, on Build's strips and Live's card (Petal's 0.7 mockup, user OK 2026-12-22): its mute
-        and Monitor on top, its windows, its type and where it plays by name, Keep On Live, then Remove in red."""
+        and Monitor on top, its windows, its type and where it plays by name, Keep On Live, then Remove in red. live: only
+        what you'd touch mid-show (user 2026-12-22: Live shows sound, with no editing there)."""
         from sprigcast.app import sound_menu
         from sprigcast.app.menu_look import V1Menu, danger, line_icon
         from sprigcast.app.sound_strips import group_colour
@@ -2510,6 +2511,9 @@ class MainWindow(QMainWindow):
         later = lambda f: QTimer.singleShot(0, self, f)  # noqa: E731
         sound_menu.add_top(menu, sound, lambda changes: self._build_tune_changed(source_id, changes))
         menu.addSeparator()
+        if live:
+            self._add_keep_on_live(menu, sound)
+            return
         menu.addAction(line_icon("gear"), tt("Settings…")).triggered.connect(
             lambda _=False: later(lambda: self._select_sound(source_id)))
         menu.addAction(line_icon("tune"), tt("Filters…")).triggered.connect(
@@ -2533,12 +2537,7 @@ class MainWindow(QMainWindow):
             playback.setIcon(line_icon("clock"))
             menu.addMenu(playback)
             self._fill_media_menu(playback, source_id)
-        card = getattr(getattr(self, "live_side", None), "sound", None)
-        if card is not None:
-            group = type_of(sound.group)
-            sound_menu.add_switch(menu, "pack:pin", tr("Keep {type} On Live", type=tt(group)), group in card.main_types(),
-                                  lambda on: card.set_main(group, on),
-                                  tr("Shown on the Live screen even when quiet. Off: it waits under More."))
+        self._add_keep_on_live(menu, sound)
         menu.addSeparator()
         remove = danger(menu.addAction(tt("Remove")))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
@@ -2547,6 +2546,17 @@ class MainWindow(QMainWindow):
             remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(placed)))
         else:
             remove.triggered.connect(lambda _=False: self._remove_sound(source_id))
+
+    def _add_keep_on_live(self, menu: QMenu, sound: Sound) -> None:
+        from sprigcast.app import sound_menu
+
+        card = getattr(getattr(self, "live_side", None), "sound", None)
+        if card is None:
+            return
+        group = type_of(sound.group)
+        sound_menu.add_switch(menu, "pack:pin", tr("Keep {type} On Live", type=tt(group)), group in card.main_types(),
+                              lambda on: card.set_main(group, on),
+                              tr("Shown on the Live screen even when quiet. Off: it waits under More."))
 
     def _fill_type_menu(self, menu: QMenu, source_id: str) -> None:
         """Put a sound in one of your types (the Sound card's groups and Build's Type filter), or a new one."""
@@ -9371,7 +9381,7 @@ class MainWindow(QMainWindow):
         open_folder(self.plugins_dir)
 
 
-    def _add_media(self, sound: bool = False, video: bool = False) -> None:
+    def _add_media(self, sound: bool = False, video: bool = False, path: str = "") -> None:
         """A video goes into the selected bloom like a picture; a sound file goes into Sound (every bloom).
         + Add lists them apart (user, 2026-11-20): Video file picks videos (played with their sound), Sound file
         picks sound files. With neither, either kind of file (older callers)."""
@@ -9380,8 +9390,9 @@ class MainWindow(QMainWindow):
         from sprigcast.app.open_folder import pick_start
 
         # (Dew, build 18) the user's Music or Videos folder, not SprigCast's own program folder
-        path, _ = QFileDialog.getOpenFileName(self, tr(title), pick_start("", "sound" if only == "sound" else "video"),
-                                              media_file_filter(only))
+        if not path:  # (dropped on Add a Sound: already picked)
+            path, _ = QFileDialog.getOpenFileName(self, tr(title), pick_start("", "sound" if only == "sound" else "video"),
+                                                  media_file_filter(only))
         if not path:
             return
         stem = Path(path).stem

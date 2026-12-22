@@ -1,4 +1,4 @@
-"""Add A Sound's sheet and a sound's right-click menu (0.7)."""
+"""Add a Sound's sheet and a sound's right-click menu (0.7)."""
 
 import threading
 import time
@@ -193,3 +193,31 @@ def test_live_rows_open_the_same_menu(window):
     row.sid = "mic"
     row.customContextMenuRequested.emit(QPoint(1, 1))
     assert asked == ["mic"]
+
+
+def test_live_offers_only_what_you_touch_mid_show(window):
+    from sprigcast.app.menu_look import V1Menu
+
+    menu = V1Menu("", window)
+    window._fill_sound_menu(menu, "mic", live=True)
+    assert [a.text() for a in menu.actions() if not a.isSeparator()] == ["", "Keep Voice On Live"]
+
+
+def test_a_song_dropped_on_the_sheet_is_added(window):
+    from PySide6.QtCore import QMimeData, QPoint, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+
+    sheet = _sheet(window)
+    try:
+        sheet.show_page(A.FILE)
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile("/music/notes.txt"), QUrl.fromLocalFile("/music/Song.mp3")])
+        event = QDropEvent(QPoint(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        asked = []
+        window._add_media = lambda **k: asked.append(k)
+        sheet.scroll.widget().dropEvent(event)
+        assert not sheet.isVisible()
+        sheet.then()
+        assert asked == [{"sound": True, "path": "/music/Song.mp3"}]
+    finally:
+        sheet.done(0)

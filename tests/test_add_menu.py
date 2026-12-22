@@ -299,7 +299,7 @@ def test_the_inspector_fits_beside_its_scroll_bar(tmp_path, monkeypatch):
 
 def test_a_sounds_source_drop_down_switches_its_device(tmp_path, monkeypatch):
     """(user 2026-12-05) "a drop down would be better… save space and time": every mic, Default first; one click
-    switches, with no picker window. (Adding one is Add A Sound's sheet: test_add_sound.)"""
+    switches, with no picker window. (Adding one is Add a Sound's sheet: test_add_sound.)"""
     from types import SimpleNamespace
 
     from sprigcast.app import main_window

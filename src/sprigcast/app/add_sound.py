@@ -1,6 +1,6 @@
-"""Add A Sound (Petal's 0.7 mockup, user OK 2026-12-22): the + beside Build's Sound opens this sheet.
+"""Add a Sound (Petal's 0.7 mockup, user OK 2026-12-22): the + beside Build's Sound opens this sheet.
 
-    [Mic Or Input ]   Mic Or Input                        3 Found
+    [Mic or Input ]   Mic or Input                        3 Found
     [Desktop Sound]   Shure MV7     ▮▮▮▮▮▮▯▯▯▯▯▯▯▯   ✓ In Use
     [App Sound    ]   HD60 X        ▮▮▯▯▯▯▯▯▯▯▯▯▯▯      Add
     [Audio File   ]   Meters Move So You Can Tell Which Mic Is Which
@@ -24,7 +24,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import PRIMARY_PILL, SMALL_SHAPE, CardDialog, browse_look, screen_room, section, section_title
+from sprigcast.app.card import PRIMARY_PILL, SMALL_SHAPE, CardDialog, screen_room, section, section_title
 from sprigcast.app.live_stage import Elided, ThinMeter
 from sprigcast.core import systems
 from sprigcast.core.lang import tr, tt
@@ -41,9 +41,9 @@ log = logging.getLogger(__name__)
 
 MIC, DESKTOP, APPS, FILE = "audio_input", "audio_output", "apps", "file"
 # (key, name, small line, tile)
-KINDS = ((MIC, "Mic Or Input", "Mics, Capture Cards, Mixers", ("mic", "green")),
+KINDS = ((MIC, "Mic or Input", "Mics, Capture Cards, Mixers", ("mic", "green")),
          (DESKTOP, "Desktop Sound", "Everything Your Speakers Play", ("speaker", "blue")),
-         (APPS, "App Sound", "Music, Voice Chat, Alerts", ("appsound", "violet")),
+         (APPS, "App Sound", "Music, Voice Chat, SFX", ("appsound", "violet")),
          (FILE, "Audio File", "MP3, WAV, OGG, FLAC", ("note", "orange")))
 NAMES = {key: name for key, name, _small, _tile in KINDS}
 
@@ -108,7 +108,7 @@ def rows_for(kind: str, names: list[str], default: str = "") -> list[Device]:
             name, small = small, name
         if mic and is_capture_card(full):
             small = tt("Capture Card Sound")
-        rows.append(Device(full, name, small or tt("Mic Or Input" if mic else "Speakers Or Headphones"), device_label(full)))
+        rows.append(Device(full, name, small or tt("Mic or Input" if mic else "Speakers or Headphones"), device_label(full)))
     return rows
 
 
@@ -301,6 +301,7 @@ class SoundRow(QFrame):
         self.meter = None
         if meter:
             self.meter = ThinMeter()
+            self.meter.banded = True
             self.meter.setMinimumWidth(70)
             row.addWidget(self.meter, 3)
         if tip:
@@ -330,12 +331,66 @@ class SoundRow(QFrame):
         self.chip.setVisible(on)
 
 
+class DropBox(QFrame):
+    """The Audio File page: a dashed box to drop a song or clip on, with a button that opens the file picker."""
+
+    dropped = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("soundDrop")
+        self.setAcceptDrops(True)
+        col = QVBoxLayout(self)
+        col.setSpacing(10)
+        mark = QLabel()
+        mark.setPixmap(icons.tile_icon("note", "orange", 40).pixmap(40, 40))
+        words = QLabel(tt("Drop a File Here"))
+        words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 14px; background: transparent;")
+        self.choose = QPushButton(tt("Choose a File…"))
+        self.choose.setStyleSheet(PRIMARY_PILL)
+        self.choose.setIcon(icons.icon("folder", theme.ACCENT_TEXT, 18))
+        self.choose.setAutoDefault(False)
+        self.choose.setCursor(Qt.CursorShape.PointingHandCursor)
+        col.addStretch(1)
+        for widget in (mark, words, self.choose):
+            col.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
+        col.addStretch(1)
+        mark.setStyleSheet("background: transparent;")
+        self._light(False)
+
+    def _light(self, on: bool) -> None:
+        self.setStyleSheet(f"#soundDrop {{ background: {theme.RAISED if on else 'transparent'}; border-radius: 14px;"
+                           f" border: 2px dashed {theme.ACCENT if on else theme.EDGE_STRONG}; }}")
+
+    @staticmethod
+    def _sound(event) -> str:
+        from sprigcast.sources.media import is_sound_file
+
+        files = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        return next((f for f in files if is_sound_file(f)), "")
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        if self._sound(event):
+            event.acceptProposedAction()
+            self._light(True)
+
+    def dragLeaveEvent(self, _event) -> None:  # noqa: N802
+        self._light(False)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        self._light(False)
+        path = self._sound(event)
+        if path:
+            event.acceptProposedAction()
+            self.dropped.emit(path)
+
+
 class AddSoundSheet(CardDialog):
     WIDE = 980
 
     def __init__(self, window, *, look: Callable[..., list[Device]] = find, listener: Listener | None = None):
         room = screen_room(window)
-        super().__init__("Add A Sound", window, width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
+        super().__init__("Add a Sound", window, width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
         self.window_, self.look = window, look
         self.listener = listener or Listener()
         self.then: Callable[[], None] | None = None  # what runs once the sheet has closed (the file picker, App Split)
@@ -425,12 +480,12 @@ class AddSoundSheet(CardDialog):
         elif key in self._found:
             self._show_devices(key)
         else:
-            self._fill([self._say(tt("Looking For Devices…"))])
+            self._fill([self._say(tt("Looking for Devices…"))])
             if self.isVisible():
                 self._finder.start(key, self.look)
         self._listen()
 
-    def _fill(self, widgets: list[QWidget], centre: bool = False) -> None:
+    def _fill(self, widgets: list[QWidget]) -> None:
         """What the right side holds now; the page before it goes."""
         inner = QWidget()
         inner.setObjectName("soundRows")
@@ -438,10 +493,8 @@ class AddSoundSheet(CardDialog):
         col = QVBoxLayout(inner)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
-        if centre:
-            col.addStretch(1)
         for widget in widgets:
-            col.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter if centre else Qt.AlignmentFlag(0))
+            col.addWidget(widget)
         col.addStretch(1)
         self.scroll.setWidget(inner)  # (Qt lets the old one go)
 
@@ -471,7 +524,7 @@ class AddSoundSheet(CardDialog):
         n = len(self._found[kind]) - 1
         self.count.setText(tt("{n} found", n=n))
         self.note.setText(tt("Meters Move So You Can Tell Which Mic Is Which" if kind == MIC
-                             else "Plays On Every Bloom Unless You Pick Some"))
+                             else "Plays on Every Bloom Unless You Pick Some"))
         self._fill(list(self.rows.values()))
         self._show_used()
 
@@ -489,18 +542,17 @@ class AddSoundSheet(CardDialog):
             self._fill(list(self.rows.values()))
             self._show_used()
         else:
-            self._fill([self._say(tr("Put your music, voice chat or alert apps in a channel in App Split first. Each one "
+            self._fill([self._say(tr("Put your music, voice chat or SFX apps in a channel in App Split first. Each one "
                                      "then gets its own volume and mute here."))])
 
     def _show_file(self) -> None:
         self.rows = {}
-        choose = browse_look(QPushButton(tt("Choose A File…")))
-        choose.setStyleSheet(PRIMARY_PILL)
-        choose.setIcon(icons.icon("folder", theme.ACCENT_TEXT, 18))
-        choose.clicked.connect(lambda: self._leave_for(lambda: self.window_._add_media(sound=True)))
-        self.choose = choose
-        self.note.setText(tt("Plays While The Bloom You're In Is On Air"))
-        self._fill([choose], centre=True)
+        drop = DropBox()
+        drop.dropped.connect(lambda path: self._leave_for(lambda: self.window_._add_media(sound=True, path=path)))
+        self.choose = drop.choose
+        self.choose.clicked.connect(lambda: self._leave_for(lambda: self.window_._add_media(sound=True)))
+        self.note.setText(tt("Plays While the Bloom You're In Is On Air"))
+        self.scroll.setWidget(drop)
 
     # Adding
 

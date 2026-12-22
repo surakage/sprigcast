@@ -59,7 +59,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/about.py`](../src/sprigcast/app/about.py) [125] | Help → About SprigCast: the sloth, the S logo, the version, the code, the licenses and a tip link. |
 | [`app/accounts_page.py`](../src/sprigcast/app/accounts_page.py) [85] | Accounts: who is signed in to Twitch, YouTube and Kick, and signing out. |
 | [`app/activity_panel.py`](../src/sprigcast/app/activity_panel.py) [272] | Activity: the built-in tab beside Chat (Version 1). Follows, subs, gift subs, raids, cheers, Super Chats and memberships from the chats you read, newest first, each on a small card: the platform's logo, what it was, who and how much, and how long ago. Filter … |
-| [`app/add_sound.py`](../src/sprigcast/app/add_sound.py) [586] | Add A Sound, the sheet behind the + beside Build's Sound: mics, desktop sound, app sounds and audio files, with live meters. |
+| [`app/add_sound.py`](../src/sprigcast/app/add_sound.py) [586] | Add a Sound, the sheet behind the + beside Build's Sound: mics, desktop sound, app sounds and audio files, with live meters. |
 | [`app/android_screen_dialog.py`](../src/sprigcast/app/android_screen_dialog.py) [263] | The Phone Screen leaf's pop-up: which phone, how big, and how to switch on USB debugging. |
 | [`app/audio_page.py`](../src/sprigcast/app/audio_page.py) [1673] | The pages of Tools → Sound that set your sounds up: Devices, All Sounds, Ducking and Tracks. |
 | [`app/app_split_page.py`](../src/sprigcast/app/app_split_page.py) [677] | Tools → Sound → App Split: your sound split into channels the way Wave Link does it, with no virtual driver. |

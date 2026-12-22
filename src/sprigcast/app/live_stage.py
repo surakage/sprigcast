@@ -626,6 +626,7 @@ class ThinMeter(QWidget):
         self.level = 0.0  # 0..1 of -60..0 dBFS
         self.muted = False
         self.colour: str | None = None  # one calm colour (a sound group's) instead of green/yellow
+        self.banded = False  # green, then yellow, then red along the bar, so only its loud end is ever yellow
         self.setFixedHeight(10)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
@@ -654,7 +655,14 @@ class ThinMeter(QWidget):
         p.drawRoundedRect(r, 4.5, 4.5)
         p.setPen(Qt.PenStyle.NoPen)
         r = r.adjusted(1, 1, -1, -1)
-        if self.level > 0 and not self.muted:
+        if self.level > 0 and not self.muted and self.banded:
+            bar = QPainterPath()
+            bar.addRoundedRect(QRectF(r.left(), r.top(), max(7.0, r.width() * self.level), r.height()), 3.5, 3.5)
+            p.setClipPath(bar)
+            for start, end, colour in ((0.0, theme.LOUD_LEVEL, theme.ACCENT), (theme.LOUD_LEVEL, theme.CLIP_LEVEL, theme.WARN),
+                                       (theme.CLIP_LEVEL, 1.0, theme.LIVE)):
+                p.fillRect(QRectF(r.left() + r.width() * start, r.top(), r.width() * (end - start), r.height()), QColor(colour))
+        elif self.level > 0 and not self.muted:
             if self.colour:
                 colour = self.colour if self.level < theme.CLIP_LEVEL else theme.LIVE  # pink only near clipping
             else:
