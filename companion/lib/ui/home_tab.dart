@@ -1,6 +1,7 @@
 // Home (Petal phone v2, user 2026-12-22): what viewers see now, a swipe of blooms, a peek at chat, three big mutes, and
 // Go Live (or Clip and Mark while live). This Phone Only: what the phone shows, its places and its checks.
 import 'dart:async';
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -20,6 +21,7 @@ import '../golive/place_sheets.dart' show showOwnSheet;
 import '../i18n.dart';
 import '../log.dart';
 import 'chat_tab.dart' show PlatformMark;
+import 'deck_tab.dart' show Dashed;
 import 'details_sheet.dart';
 import 'form.dart' show thisDevice;
 import 'kit.dart';
@@ -29,7 +31,7 @@ import 'theme.dart';
 import 'tour.dart';
 
 class HomeTab extends StatelessWidget {
-  const HomeTab({super.key, this.model, this.onChat, this.shown = true});
+  const HomeTab({super.key, this.model, this.onChat, this.shown = true, this.tablet = false});
   final CompanionModel? model;
 
   /// Opens the Chat tab (null where Chat already has its own pane).
@@ -38,11 +40,14 @@ class HomeTab extends StatelessWidget {
   /// This tab is the one on screen (the preview only asks the PC then).
   final bool shown;
 
+  /// A tablet's side: every bloom, New Bloom, and On Air where it's tall.
+  final bool tablet;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([goSetup, ?model]),
     builder: (context, _) =>
-        pcRuns(model) ? _PcHome(model: model!, onChat: onChat, shown: shown) : PhoneHome(model: model),
+        pcRuns(model) ? _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet) : PhoneHome(model: model),
   );
 }
 
@@ -89,10 +94,10 @@ class _Head extends StatelessWidget {
 bool _tight(BuildContext context) => small(context);
 
 class _PcHome extends StatefulWidget {
-  const _PcHome({required this.model, this.onChat, required this.shown});
+  const _PcHome({required this.model, this.onChat, required this.shown, required this.tablet});
   final CompanionModel model;
   final VoidCallback? onChat;
-  final bool shown;
+  final bool shown, tablet;
 
   @override
   State<_PcHome> createState() => _PcHomeState();
@@ -213,7 +218,12 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final scale = MediaQuery.textScalerOf(context).scale(1);
           final least = (tight ? 408.0 : 560.0) * (0.55 + 0.45 * scale);
           final peek = widget.onChat != null && box.maxHeight >= 600 * (0.55 + 0.45 * scale);
-          final rows = box.maxHeight > 900 && m.blooms.length > 3 ? 2 : 1;
+          // a tablet shows every bloom at once where they fit, and New Bloom after them
+          final add = widget.tablet && connected && m.features.contains('bloom.new');
+          final tiles = m.blooms.length + (add ? 1 : 0);
+          final across = widget.tablet ? max(3, min(tiles, min(6, wide ~/ 92))) : 3;
+          final rows = box.maxHeight > 900 ? (tiles / across).ceil().clamp(1, widget.tablet ? 3 : 2) : 1;
+          final air = widget.tablet && connected && box.maxHeight > 1000;
           final gap = SizedBox(height: tight ? 6 : 10);
           final cover = box.maxHeight < 400;
           final fits = box.maxHeight >= least || cover && box.maxHeight >= least - 150;
@@ -258,7 +268,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             else
               AspectRatio(aspectRatio: 16 / 9, child: view),
             gap,
-            _blooms(connected, tight, rows),
+            _blooms(connected, tight, rows, across, add),
+            if (air) ...[gap, _onAirCard()],
             if (peek) ...[gap, _peek()],
             gap,
             _mutes(connected, tight),
@@ -318,10 +329,11 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _blooms(bool connected, bool tight, int rows) {
+  Widget _blooms(bool connected, bool tight, int rows, int across, bool add) {
     final blooms = m.blooms;
-    final each = 3 * rows;
-    final count = (blooms.length / each).ceil();
+    final tiles = [for (final b in blooms) _tile(b, connected), if (add) _NewBloomTile(onTap: _newBloom)];
+    final each = across * rows;
+    final count = (tiles.length / each).ceil();
     final words = MediaQuery.textScalerOf(context).scale(13) * 1.25;
     final tall = (tight ? 50.0 : 66.0) + 5 + words;
     return Column(
@@ -356,7 +368,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           ),
         ),
         SizedBox(height: tight ? 2 : 5),
-        if (blooms.isEmpty)
+        if (tiles.isEmpty)
           Container(
             height: tall,
             alignment: Alignment.center,
@@ -392,12 +404,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
                       height: tall,
                       child: Row(
                         children: [
-                          for (var i = 0; i < 3; i++) ...[
+                          for (var i = 0; i < across; i++) ...[
                             if (i > 0) const SizedBox(width: 9),
                             Expanded(
-                              child: p * each + r * 3 + i >= blooms.length
-                                  ? const SizedBox.shrink()
-                                  : _tile(blooms[p * each + r * 3 + i], connected),
+                              child: tiles.elementAtOrNull(p * each + r * across + i) ?? const SizedBox.shrink(),
                             ),
                           ],
                         ],
@@ -410,6 +420,42 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           ),
         if (count > 1) ...[SizedBox(height: tight ? 4 : 8), Dots(count: count, at: page.clamp(0, count - 1))],
       ],
+    );
+  }
+
+  Future<void> _newBloom() async {
+    final name = await showKitSheet<String>(context, (context) => const _NewBloomSheet());
+    if (name != null) await _run('bloom.new', {'name': name});
+  }
+
+  /// A tall tablet has room for what a phone keeps behind the timer: live, how each place is doing; before that,
+  /// what the stream needs.
+  Widget _onAirCard() {
+    const good = Color(0xFF1FC469);
+    Widget dot(Color color) => Icon(Icons.circle, size: 13, color: color);
+    final places = pcPlaces.list.where((p) => p.on).toList();
+    return Group(
+      key: const Key('homeOnAir'),
+      label: m.live ? t('On Air') : t('Before You Go'),
+      child: ListCard(
+        children: m.live
+            ? airRows(m)
+            : [
+                KitRow(
+                  leading: Icon(Icons.desktop_windows_rounded, color: Canopy.text),
+                  title: t('My PC'),
+                  value: linkWords(m).$1,
+                  trailing: dot(good),
+                ),
+                KitRow(
+                  leading: Icon(Icons.sensors_rounded, color: Canopy.text),
+                  title: t('Places'),
+                  value: places.isEmpty ? t('None') : '${places.length}',
+                  trailing: dot(places.isEmpty ? Canopy.warn : good),
+                  onTap: () => openPage(context, PlacesPage(model: m)),
+                ),
+              ],
+      ),
     );
   }
 
@@ -818,6 +864,92 @@ class _Preview extends StatelessWidget {
 }
 
 /// One bloom: its last picture (or its shape), its name, a ring when viewers see it.
+/// After the last bloom on a tablet: makes an empty one.
+class _NewBloomTile extends StatelessWidget {
+  const _NewBloomTile({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: t('New Bloom'),
+    excludeSemantics: true,
+    child: GestureDetector(
+      key: const Key('newBloom'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        children: [
+          Expanded(
+            child: CustomPaint(
+              painter: Dashed(Canopy.muted.withValues(alpha: 0.6)),
+              child: SizedBox.expand(child: Icon(Icons.add_rounded, color: Canopy.text, size: 26)),
+            ),
+          ),
+          const SizedBox(height: 5),
+          OneLine(
+            t('New Bloom'),
+            least: 0.75,
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: Canopy.text),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// The new bloom's name; what goes in it is added on the PC.
+class _NewBloomSheet extends StatefulWidget {
+  const _NewBloomSheet();
+
+  @override
+  State<_NewBloomSheet> createState() => _NewBloomSheetState();
+}
+
+class _NewBloomSheetState extends State<_NewBloomSheet> {
+  final name = TextEditingController();
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  void _add() => Navigator.pop(context, name.text.trim());
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: name,
+    builder: (context, _) => KitSheet(
+      title: t('New Bloom'),
+      sub: t('It starts empty. Add leaves to it on your PC.'),
+      bottom: BigButton(
+        key: const Key('newBloomAdd'),
+        icon: Icons.add_rounded,
+        label: t('Add Bloom'),
+        job: Canopy.save,
+        onTap: name.text.trim().isEmpty ? null : _add,
+      ),
+      children: [
+        Group(
+          label: t('Name'),
+          keep: true,
+          child: TextField(
+            key: const Key('newBloomName'),
+            controller: name,
+            autofocus: true,
+            maxLength: 40,
+            textCapitalization: TextCapitalization.words,
+            style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
+            decoration: kitBox(hint: 'Just Chatting', counter: ''),
+            onSubmitted: (_) => name.text.trim().isEmpty ? null : _add(),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class BloomTile extends StatelessWidget {
   const BloomTile({super.key, required this.bloom, this.picture, required this.live, this.onTap, this.onHold});
   final Bloom bloom;
@@ -1318,7 +1450,6 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
     (context) => ListenableBuilder(
       listenable: m,
       builder: (context, _) {
-        final dropped = m.health.droppedPercent;
         return KitSheet(
           title: m.live
               ? t('On Air')
@@ -1342,27 +1473,7 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
                         },
                 ),
           children: [
-            if (m.live)
-              ListCard(
-                children: [
-                  for (final p in m.health.places)
-                    KitRow(
-                      leading: PlaceLogo('${p['service'] ?? p['name'] ?? ''}'.toLowerCase(), size: 32),
-                      title: '${p['name'] ?? p['service'] ?? ''}',
-                      value: _state('${p['state']}'),
-                      trailing: Icon(
-                        Icons.circle,
-                        size: 12,
-                        color: p['state'] == 'live' ? const Color(0xFF1FC469) : Canopy.warn,
-                      ),
-                    ),
-                  KitRow(
-                    title: t('Dropped Frames'),
-                    value: '${decimal(dropped)}%',
-                    trailing: Icon(Icons.speed_rounded, size: 20, color: dropped >= 1 ? Canopy.warn : Canopy.muted),
-                  ),
-                ],
-              ),
+            if (m.live) ListCard(children: airRows(m)),
             ListCard(
               children: [
                 KitRow(
@@ -1392,6 +1503,25 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
       },
     ),
   );
+}
+
+/// While live: how each place is doing, and the frames dropped on the way.
+List<Widget> airRows(CompanionModel m) {
+  final dropped = m.health.droppedPercent;
+  return [
+    for (final p in m.health.places)
+      KitRow(
+        leading: PlaceLogo('${p['service'] ?? p['name'] ?? ''}'.toLowerCase(), size: 32),
+        title: '${p['name'] ?? p['service'] ?? ''}',
+        value: _state('${p['state']}'),
+        trailing: Icon(Icons.circle, size: 12, color: p['state'] == 'live' ? const Color(0xFF1FC469) : Canopy.warn),
+      ),
+    KitRow(
+      title: t('Dropped Frames'),
+      value: '${decimal(dropped)}%',
+      trailing: Icon(Icons.speed_rounded, size: 20, color: dropped >= 1 ? Canopy.warn : Canopy.muted),
+    ),
+  ];
 }
 
 String _state(String state) => switch (state) {

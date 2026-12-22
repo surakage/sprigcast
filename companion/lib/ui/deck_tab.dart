@@ -642,7 +642,7 @@ class _NewPage extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
       child: CustomPaint(
-        painter: _Dashed(Canopy.muted.withValues(alpha: 0.6)),
+        painter: Dashed(Canopy.muted.withValues(alpha: 0.6)),
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -863,7 +863,7 @@ class _EmptySlot extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
         child: CustomPaint(
-          painter: _Dashed(Canopy.muted.withValues(alpha: 0.6)),
+          painter: Dashed(Canopy.muted.withValues(alpha: 0.6)),
           child: Center(child: Icon(Icons.add_rounded, size: 30, color: Canopy.muted)),
         ),
       ),
@@ -871,8 +871,8 @@ class _EmptySlot extends StatelessWidget {
   }
 }
 
-class _Dashed extends CustomPainter {
-  _Dashed(this.color);
+class Dashed extends CustomPainter {
+  Dashed(this.color);
   final Color color;
 
   @override
@@ -890,7 +890,7 @@ class _Dashed extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Dashed old) => old.color != color;
+  bool shouldRepaint(Dashed old) => old.color != color;
 }
 
 /// Add a Button (Petal deckplus): Find, then Stream, Blooms, Sound, Leaves (pick a bloom, then what's in it) and

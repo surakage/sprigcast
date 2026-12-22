@@ -38,6 +38,7 @@ const es = <String, String>{
   'Act': 'Actuar',
   'Actions': 'Acciones',
   'Add A Title': 'Añadir un título',
+  'Add Bloom': 'Añadir bloom',
   'Add It To Another Bloom': 'Añadir a otro bloom',
   'Add My Camera': 'Añadir mi cámara',
   'Add My Screen': 'Añadir mi pantalla',
@@ -382,6 +383,7 @@ const es = <String, String>{
   'In use now.': 'En uso ahora.',
   'In {0}': 'En {0}',
   'It lowers your picture.': 'Baja la calidad de tu imagen.',
+  'It starts empty. Add leaves to it on your PC.': 'Empieza vacío. Añádele leaves en tu PC.',
   'It streams by itself with its camera or screen. No PC needed.':
       'Emite por sí solo con su cámara o pantalla. Sin PC.',
   'Its buttons go with it.': 'Sus botones se van con ella.',
@@ -540,6 +542,7 @@ const es = <String, String>{
   'Network Slow · {0} Until It Recovers': 'Red lenta · {0} hasta que se recupere',
   'Never Went Live: {0}': 'No llegó a estar en directo: {0}',
   'New Answer': 'Respuesta nueva',
+  'New Bloom': 'Nuevo bloom',
   'New Page': 'Nueva página',
   'News & Politics': 'Noticias y política',
   'Next': 'Siguiente',

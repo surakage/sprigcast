@@ -92,7 +92,7 @@ class EvenPage extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: 560,
+                maxWidth: widest,
                 minHeight: box.maxHeight.isFinite
                     ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
                         0,
@@ -121,7 +121,10 @@ class EvenPage extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
             child: Center(
               heightFactor: 1,
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: bottom),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: widest),
+                child: bottom,
+              ),
             ),
           ),
         ],
@@ -141,8 +144,15 @@ class _Rows extends InheritedWidget {
   bool updateShouldNotify(_Rows old) => old.least != least;
 }
 
-/// Taller rows where the phone has the room for them: tall phones only.
-double? roomyRows(BuildContext context) => MediaQuery.sizeOf(context).height >= 780 ? 64 : null;
+/// How wide a page's rows and a sheet get: one side of a sideways tablet, filled.
+const widest = 660.0;
+
+/// Taller rows where there's room for them: tall phones, and taller still on an upright tablet.
+double? roomyRows(BuildContext context) => switch (MediaQuery.sizeOf(context).height) {
+  >= 1040 => 80,
+  >= 780 => 64,
+  _ => null,
+};
 
 /// A tablet gets the phone's page bigger, instead of the same rows with wide gaps around them.
 class _Grown extends StatelessWidget {
@@ -684,7 +694,7 @@ class KitPage extends StatelessWidget {
               Center(
                 heightFactor: 1,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
+                  constraints: const BoxConstraints(maxWidth: widest),
                   child: Padding(padding: EdgeInsets.fromLTRB(18, 4, 18, tight ? 10 : 16), child: bottom),
                 ),
               ),
@@ -742,7 +752,7 @@ class KitSheet extends StatelessWidget {
     final side = tight ? 14.0 : 18.0;
     // the panel reaches the screen's edge; only what's on it stays clear of an iPhone's home bar
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: 560),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: widest),
       decoration: BoxDecoration(
         color: Canopy.panel,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),

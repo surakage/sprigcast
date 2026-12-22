@@ -88,7 +88,7 @@ class _MeTabState extends State<MeTab> {
         final tile = small(context) ? 30.0 : 36.0;
         return EvenPage(
           // every row in sight on a small phone
-          rows: small(context) ? 40 : null,
+          rows: small(context) ? 40 : (MediaQuery.sizeOf(context).height >= 1040 ? 76 : null),
           children: [
             ListCard(
               key: widget.guided ? tourKeys['mypc'] : null,

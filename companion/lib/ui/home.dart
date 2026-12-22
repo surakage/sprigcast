@@ -2,15 +2,14 @@
 // menu, as a page). The top of each tab shows the LIVE timer
 // (pink) or a REC pill (pink outline) on every tab, and the connection when it isn't steady.
 //
-// Wider screens (a Fold or Flip opened wide, a Surface Duo across both screens, tablets, phones turned sideways at
-// 600 dp or more) get two panes: the picked tab on the left and Chat always on the right, split at the hinge when
-// there is one. Short screens (the Z Flip cover screen) get a slimmer top bar and icon-only tabs.
+// Wider screens get two sides, each a phone screen of its own (Petal, approved by the user 2026-12-22): the picked tab
+// with Chat beside it, or Me with its picked page. Tablets have their tabs down the left and no Chat tab, since Chat
+// never leaves; open folds keep the phone's bottom bar and are split at the hinge when there is one. Short screens (the Z Flip cover screen) get a slimmer top bar and icon-only tabs.
 import 'dart:async';
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
@@ -63,6 +62,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     (t('Me'), Icons.person_rounded),
   ];
   static const order = [0, 1, 4, 2, 6];
+
+  /// A tablet's: Chat is always beside them.
+  static const tabletOrder = [0, 4, 2, 6];
 
   /// What Share sends: the camera or the phone's screen.
   late bool shareScreen = widget.startTab == 3;
@@ -216,8 +218,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// Something is over the tabs (the tour's dark layer is not: it points at them).
   bool get _covered => false;
 
-  Widget _page(CompanionModel m, int tab, {bool wide = false, bool beside = false}) => switch (tab) {
-    0 => HomeTab(model: m, shown: !_covered, onChat: wide ? null : () => setState(() => this.tab = 1)),
+  Widget _page(CompanionModel m, int tab, {bool beside = false, bool tablet = false}) => switch (tab) {
+    0 => HomeTab(
+      model: m,
+      shown: !_covered,
+      onChat: beside ? null : () => setState(() => this.tab = 1),
+      tablet: tablet,
+    ),
     1 => KeyedSubtree(
       key: tourKeys['chat'],
       child: ChatTab(model: m),
@@ -365,14 +372,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           );
   }
 
-  // An open fold or iPhone Duo: two phone screens (Petal, approved by the user 2026-12-22) ---------------------------
+  // Two sides: tablets, open folds and iPhone Duo (Petal, approved by the user 2026-12-22) ---------------------------
 
   /// The page beside Me, and how many were shown (each gets a fresh side).
   Widget? _beside;
   int _shown = 0;
 
   /// One side with a tab in it. [pill]: the time while live shows on it.
-  Widget _side(CompanionModel m, int at, {bool pill = true, bool bar = false}) => Pane(
+  Widget _side(CompanionModel m, int at, {bool pill = true, bool bar = false, bool tablet = false}) => Pane(
     name: 'tab-$at',
     child: Builder(
       builder: (context) => Scaffold(
@@ -380,38 +387,50 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           children: [
             _head(context, m, at, pill: pill, beside: true),
             if (bar) _LinkBar(m),
-            Expanded(child: _page(m, at, wide: true, beside: true)),
+            Expanded(child: _page(m, at, beside: true, tablet: tablet)),
           ],
         ),
       ),
     ),
   );
 
-  /// Home, Deck and Share have Chat beside them; Me has the page picked in it; the Chat tab is Chat over both sides.
-  Widget _openFold(CompanionModel m, Shape shape, {required bool bar}) {
-    final at = tab == 3 ? 2 : (order.contains(tab) ? tab : 0);
+  /// Home, Deck and Share have Chat beside them; Me has the page picked in it. An open fold's Chat tab is Chat over
+  /// both sides; a tablet has no Chat tab.
+  Widget _twoSides(CompanionModel m, Shape shape, int at, {required bool bar}) {
+    final tablet = shape.form.tablet;
     final beside = _beside ?? PlacesPage(model: m);
+    final left = _side(m, at, bar: bar, tablet: tablet);
+    final sides = at == 1
+        ? left
+        : SideBySide(
+            hinge: shape.hinge,
+            drags: tablet,
+            left: at == 6
+                ? OtherSide(
+                    showing: beside.runtimeType,
+                    show: (page) => setState(() {
+                      _beside = page;
+                      _shown++;
+                    }),
+                    child: left,
+                  )
+                : left,
+            right: at == 6 ? Pane(name: 'beside-$_shown', child: beside) : _side(m, 1, pill: false),
+          );
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: at == 1
-            ? _side(m, 1, bar: bar)
-            : SideBySide(
-                hinge: shape.hinge,
-                left: at == 6
-                    ? OtherSide(
-                        showing: beside.runtimeType,
-                        show: (page) => setState(() {
-                          _beside = page;
-                          _shown++;
-                        }),
-                        child: _side(m, 6, bar: bar),
-                      )
-                    : _side(m, at, bar: bar),
-                right: at == 6 ? Pane(name: 'beside-$_shown', child: beside) : _side(m, 1, pill: false),
-              ),
+        child: tablet
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _rail(tabletOrder, at, big: true),
+                  Expanded(child: sides),
+                ],
+              )
+            : sides,
       ),
-      bottomNavigationBar: _nav(order, at, shape.short),
+      bottomNavigationBar: tablet ? null : _nav(order, at, shape.short),
     );
   }
 
@@ -421,86 +440,47 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     goForget = widget.onForget; // the Go Live pages' menus forget through Home too
     final media = MediaQuery.of(context);
     final shape = Shape.of(media);
-    // the Deck turns the phone sideways and takes the whole width (no Chat pane beside it), unless a hinge splits it
-    // a tablet's side rail takes 92 points: Chat gets its own pane only when the tab still has room beside it
-    // (iPad 13" Split View big side, 639 wide: rail + one page with a Chat tab). Upright tablets always get one page
-    // with a Chat tab (user 2026-12-15 "in portrait make nothing overlap", "Chat side is squeezed" on an iPad
-    // upright); turned sideways, Chat sits beside the page.
-    final roomBeside =
-        !shape.form.tablet || (media.size.width >= Shape.tabletPanesFrom && media.size.width > media.size.height);
-    final wide = shape.wide && roomBeside && !(tab == 4 && shape.hinge == null);
     final short = shape.short;
-    // Chat has its own pane when wide, so the tabs leave it out.
-    final shown = [
-      for (final i in order)
-        if (!wide || i != 1) i,
-    ];
-    final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
-    // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height. A tablet always has its
-    // tabs down the side (user 2026-12-15: "tablet looks like it was built for that"). Upright screens, a half-open
-    // flip included, show one page at a time with Chat as its own tab (user 2026-12-15: "dont do chat like that on
-    // portrait better to have its own tab no overlapping").
     final tablet = shape.form.tablet;
-    final rail = tablet || (!wide && at == 4 && media.size.width > media.size.height);
+    // the Deck turns a phone sideways and takes the whole width, with no Chat beside it
+    final two = shape.sides && !(tab == 4 && !shape.form.roomy);
+    final shown = two && tablet ? tabletOrder : order;
+    final at = tab == 3 ? 2 : (shown.contains(tab) ? tab : 0);
+    // sideways Deck (Petal deck2): the tabs go down the left so the keys get the height. A tablet always has its tabs
+    // down the side (user 2026-12-15: "tablet looks like it was built for that"); one with no room for two sides (in
+    // split screen, or with big text) shows one page at a time with a Chat tab.
+    final rail = tablet || (at == 4 && media.size.width > media.size.height);
     return ListenableBuilder(
       listenable: Listenable.merge([m, if (GoSetup.supported) goSetup]),
       builder: (context, _) {
         // This Phone mode streams on its own and reads chat itself: no PC warning on Home or Chat (user 2026-12-17:
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
         final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
-        final header = _head(context, m, at, short: short);
         final bar = m.link != Link.connected && !phoneOnly;
-        final page = shape.form.foldOpen && shape.wide
-            ? _openFold(m, shape, bar: bar)
+        final page = two
+            ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
                 body: SafeArea(
                   bottom: false,
                   child: Column(
                     children: [
-                      header,
+                      _head(context, m, at, short: short),
                       if (bar) _LinkBar(m),
                       Expanded(
-                        child: tablet
+                        child: rail
                             ? Row(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  _rail(shown, at, big: true),
-                                  Expanded(
-                                    child: wide
-                                        ? _TwoPanes(
-                                            shape: shape,
-                                            left: _page(m, at, wide: wide),
-                                            right: _page(m, 1),
-                                          )
-                                        : _page(m, at, wide: wide),
-                                  ),
+                                  _rail(shown, at, big: tablet),
+                                  Expanded(child: _page(m, at)),
                                 ],
                               )
-                            : wide
-                            ? _TwoPanes(
-                                shape: shape,
-                                left: Column(
-                                  children: [
-                                    Expanded(child: _page(m, at, wide: wide)),
-                                    _nav(shown, at, short),
-                                  ],
-                                ),
-                                right: _page(m, 1),
-                              )
-                            : rail
-                            ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  _rail(shown, at),
-                                  Expanded(child: _page(m, at, wide: wide)),
-                                ],
-                              )
-                            : _page(m, at, wide: wide),
+                            : _page(m, at),
                       ),
                     ],
                   ),
                 ),
-                bottomNavigationBar: wide || rail ? null : _nav(shown, at, short),
+                bottomNavigationBar: rail ? null : _nav(shown, at, short),
               );
         if (!_touring) return page;
         return Stack(
@@ -530,7 +510,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
 /// How much room the screen gives, and where a hinge or fold splits it.
 class Shape {
-  const Shape({required this.wide, required this.short, this.hinge, this.form = const FormOf(FormFactor.phone)});
+  const Shape({
+    required this.wide,
+    required this.short,
+    this.sides = false,
+    this.hinge,
+    this.form = const FormOf(FormFactor.phone),
+  });
   final bool wide, short;
   final Rect? hinge; // a vertical hinge or fold, in screen points, when it splits left from right
 
@@ -540,8 +526,8 @@ class Shape {
   static const wideFrom = 600.0;
   static const shortUnder = 520.0;
 
-  /// A tablet's width from which the tab and Chat sit side by side next to the rail.
-  static const tabletPanesFrom = 720.0;
+  /// Room for two sides: next to the tabs on a tablet, each at least as wide as a small phone for the text size.
+  final bool sides;
 
   static Shape of(MediaQueryData media) {
     final size = media.size;
@@ -553,167 +539,14 @@ class Shape {
           f.type == DisplayFeatureType.hinge || f.state == DisplayFeatureState.postureHalfOpened || b.width > 0;
       if (splitsSides && real) hinge = b;
     }
+    final wide = hinge != null || size.width >= wideFrom;
+    final form = FormOf.of(media);
     return Shape(
-      wide: hinge != null || size.width >= wideFrom,
+      wide: wide,
+      sides: form.tablet ? (size.width - TabRail.bigWide) / media.textScaler.scale(1) >= SideBySide.least * 2 : wide,
       short: size.height < shortUnder,
       hinge: hinge,
-      form: FormOf.of(media),
-    );
-  }
-}
-
-/// Where the streamer dragged the line between the page and Chat (user 2026-12-15: "can that side be resized to be
-/// smaller so that chat can have more space?"): the page's share of the width, kept on this device apart for a
-/// tablet and for a phone or open foldable; null = the usual split. A double tap on the line puts it back.
-class PaneSplit {
-  PaneSplit._();
-  static const _s = FlutterSecureStorage();
-  static final tablet = ValueNotifier<double?>(null);
-  static final other = ValueNotifier<double?>(null);
-
-  static Future<void> load() async {
-    for (final (key, n) in [('split.tablet', tablet), ('split.other', other)]) {
-      final v = double.tryParse(await _s.read(key: key).catchError((_) => null) ?? '');
-      if (v != null && v > 0.1 && v < 0.9) n.value = v;
-    }
-  }
-
-  static void save(bool isTablet) {
-    final n = isTablet ? tablet : other;
-    final key = isTablet ? 'split.tablet' : 'split.other';
-    final v = n.value;
-    (v == null ? _s.delete(key: key) : _s.write(key: key, value: v.toStringAsFixed(3))).catchError((_) {});
-  }
-}
-
-/// The picked tab and Chat side by side. With a hinge, each pane gets its own screen; without, Chat takes about
-/// two fifths (never under 300 or over 460 points). On a tablet the page takes 45% (420 to 500 points) and Chat the
-/// rest. Without a hinge the line between them drags (the page keeps 380 points, Chat 320).
-class _TwoPanes extends StatelessWidget {
-  const _TwoPanes({required this.shape, required this.left, required this.right});
-  final Shape shape;
-  final Widget left, right;
-
-  /// The grip's width: a thin line in the middle, wide enough to catch a finger.
-  static const grip = 14.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final split = shape.form.tablet ? PaneSplit.tablet : PaneSplit.other;
-    return ValueListenableBuilder<double?>(
-      valueListenable: split,
-      builder: (context, picked, _) => LayoutBuilder(
-        builder: (context, box) {
-          final hinge = shape.hinge;
-          final double leftWidth, gap;
-          if (hinge != null) {
-            leftWidth = hinge.left;
-            gap = hinge.width;
-          } else {
-            final double usual;
-            if (shape.form.tablet) {
-              // a tablet on its side (user 2026-12-15 iPad: "the chat is still squeezed in landscape and the home is
-              // wide when it doesn't have to be that wide"): the page takes 45%, 420 to 500 points, Chat the rest
-              usual = (box.maxWidth * 0.45).clamp(420.0, 500.0);
-            } else {
-              usual = box.maxWidth - (box.maxWidth * 0.4).clamp(300.0, 460.0);
-            }
-            // the page keeps room for its bloom tiles' badges, Chat for its top row; both grow with bigger text
-            final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
-            final least = 380 * scale;
-            final most = box.maxWidth - grip - 320 * scale;
-            final want = picked == null ? usual : picked * box.maxWidth;
-            leftWidth = most < least ? usual : want.clamp(least, most);
-            gap = grip;
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(width: leftWidth, child: left),
-              if (hinge != null)
-                Container(width: gap, color: Canopy.chrome)
-              else
-                _Grip(
-                  onDrag: (dx) => split.value = ((leftWidth + dx) / box.maxWidth).clamp(0.1, 0.9),
-                  onDone: () => PaneSplit.save(shape.form.tablet),
-                  onReset: () {
-                    split.value = null;
-                    PaneSplit.save(shape.form.tablet);
-                  },
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-                      color: Canopy.chrome,
-                      child: Row(
-                        children: [
-                          Icon(Icons.chat_bubble_rounded, size: 18, color: Canopy.chat.edge),
-                          const SizedBox(width: 8),
-                          Text(
-                            t('Chat'),
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Canopy.bright),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Expanded(child: right),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// The line between the page and Chat: drag it, double tap it to put it back; screen readers move it by steps.
-class _Grip extends StatelessWidget {
-  const _Grip({required this.onDrag, required this.onDone, required this.onReset});
-  final void Function(double dx) onDrag;
-  final VoidCallback onDone, onReset;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: t('Resize Chat'),
-      hint: t('Drag, or double tap to reset'),
-      onIncrease: () {
-        onDrag(-40);
-        onDone();
-      },
-      onDecrease: () {
-        onDrag(40);
-        onDone();
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.resizeColumn,
-        child: GestureDetector(
-          key: const Key('paneGrip'),
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragUpdate: (d) => onDrag(d.delta.dx),
-          onHorizontalDragEnd: (_) => onDone(),
-          onDoubleTap: onReset,
-          child: SizedBox(
-            width: _TwoPanes.grip,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Center(child: Container(width: 1, color: Canopy.edge)),
-                Container(
-                  width: 6,
-                  height: 44,
-                  decoration: BoxDecoration(color: Canopy.muted, borderRadius: BorderRadius.circular(3)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      form: form,
     );
   }
 }
