@@ -28,7 +28,7 @@ SprigCast checks when it opens. If this computer can't run a model next to your 
 
 - Only lines that talk to the bot: its name with an @ anywhere in the line, or its name as the first word ("sproutbot, are you real?"). Your bot account's name always counts, and you can add other names.
 - One reply at a time. Each viewer gets at most one AI reply per cooldown (30 seconds unless you change it). If the bot is still thinking, new questions are skipped instead of piling up.
-- Never for bots, accounts on your Ignore List or your own lines.
+- Never for bots, accounts on your Ignore List or your own account. To try it in chat, ask from another account, or use **Test**.
 - Replies are one short line, with links removed. They never start with "!" or "/", so the bot can't run a command or a mod action by accident.
 - A reply that takes longer than the time limit (12 seconds unless you change it) is dropped quietly.
 - The first question after the model has been idle for a few minutes loads it into memory first, which can take up to 2 minutes on a slower computer. That load doesn't count against the time limit. With Ollama, SprigCast asks it to keep the model loaded for 30 minutes after that.
@@ -39,13 +39,15 @@ Chat Bot commands, Says phrases and points games still answer first. The AI only
 
 Press **Sum Up Chat** and pick how far back to look. The summary is a few short points: what chat talked about, questions still waiting for an answer, and the mood. Only you see it.
 
+**Automatic Summary** does this for you every 10, 30 or 60 minutes while AI Replies is on, when chat said at least 5 new lines. Open **Chat Summary** to read the newest one. Turn on **Automatic Recap** to also have the bot post a one-line recap in chat each time, only while you're live. It's off unless you turn it on.
+
 Turn on **!recap** to let viewers ask too. The bot answers in chat with one or two sentences about what's going on, once every 5 minutes for the whole chat. A Chat Bot command of your own named `!recap` wins over this one.
 
 Summaries can miss a joke or get something wrong, so read them as a quick guide.
 
 ## Chat Memory
 
-While AI is on, the model reads the newest chat every 150 lines or so and keeps up to 5 short notes worth remembering. Notes about one viewer are only used when that viewer talks to the bot.
+While AI is on, the model reads the newest chat every 150 lines, or every 30 minutes in a quieter chat with at least 20 new lines, and keeps up to 5 short notes worth remembering. Notes about one viewer are only used when that viewer talks to the bot.
 
 - The memory is locked: only the bot writes notes. In **Tools → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**.
 - Notes are kept one per line in a small text file (`chat-ai-memory.jsonl`). Each new note is added to the end of it. Once the file passes about 5 MB (about 30,000 notes), the oldest notes go.
@@ -63,7 +65,7 @@ The notes and your settings stay in SprigCast's own folder on this computer. Cha
 3. **Point SprigCast at it.** In **Tools → AI**, the address starts as `http://127.0.0.1:11434`, which is Ollama on this computer. For LM Studio use `http://127.0.0.1:1234`. For a runner on another computer at home, use that computer's address, such as `http://192.168.1.20:11434`. Then pick the model.
 4. **Press Test.** The bot asks the model to say hi and shows the answer and how long it took. If it says "No AI runner answered", the runner isn't open. If it says to pull the model, go back to step 2.
 5. **Give it a personality** in the Persona box if you like. `{bot}` is the bot's name and `{channel}` is yours. Keep it short, and ask for one sentence.
-6. Turn **AI** on.
+6. Turn **AI Replies** on. Replies, summaries and memory all need it. The line under the switch shows the name to use in chat, or what's missing.
 
 ## Use your own AI account
 
