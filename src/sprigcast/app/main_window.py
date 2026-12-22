@@ -5375,7 +5375,7 @@ class MainWindow(QMainWindow):
             picked = previewing.get(source.id)
             if picked is not None and time.monotonic() < picked[1]:  # right-click > Preview of one asleep
                 moment = picked[0]
-            looks[source.id] = (settings, moment)
+            looks[source.id] = (settings, moment) if moment else (settings,)
             key = (source.kind, repr(sorted(settings.items(), key=lambda kv: kv[0])), moment)
             got = kept.get(source.id)
             if got is not None:

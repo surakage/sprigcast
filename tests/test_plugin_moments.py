@@ -20,6 +20,17 @@ SETS = {"ad_break": 3, "break_guard": 4, "hydration": 1, "pinned": 2, "live_coun
         "death_count": 2, "snap": 1, "clip_player": 2, "next_stream": 2, "word_count": 2}
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _put_away(tmp_path_factory):
+    """The store plugins loaded here leave with the file: other tests expect none added."""
+    had = {n for n in sys.modules if n.startswith("sprigcast_plugin_")}
+    yield
+    from sprigcast import plugin_store
+
+    for name in [n for n in sys.modules if n.startswith("sprigcast_plugin_") and n not in had]:
+        plugin_store.remove(tmp_path_factory.getbasetemp(), name.removeprefix("sprigcast_plugin_"))
+
+
 @pytest.fixture
 def clock(monkeypatch):
     """The time as the leaf sees it, moved by hand; cards painted at once."""

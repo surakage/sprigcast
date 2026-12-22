@@ -2,6 +2,7 @@
 show there before Save. The Preview card and Simulate button are gone from plugin settings."""
 
 import os
+import sys
 
 import pytest
 
@@ -9,6 +10,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig  # noqa: E402
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _put_away(tmp_path_factory):
+    """The store plugins loaded here leave with the file: other tests expect none added."""
+    had = {n for n in sys.modules if n.startswith("sprigcast_plugin_")}
+    yield
+    from sprigcast import plugin_store
+
+    for name in [n for n in sys.modules if n.startswith("sprigcast_plugin_") and n not in had]:
+        plugin_store.remove(tmp_path_factory.getbasetemp(), name.removeprefix("sprigcast_plugin_"))
 
 
 class Leaf:
