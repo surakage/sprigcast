@@ -122,6 +122,11 @@ final class PhoneLiveStream {
   /// bring it back (Android S26 2026-12-13: climbs see-sawed 720p/360p every 15 s on mobile data).
   private var climbWait: Double = 30
   private var lastUp: Double = 0
+  /// Last second the picture was paused (Stand By, away or Privacy Lock). A paused stream sends a still card at a few
+  /// hundred kbps whatever the quality, so its calm proves nothing: climbs wait [climbWait] of live calm after it
+  /// (Briar's Android tester log 2026-12-21: the camera came back at a rung climbed while paused, into the same weak
+  /// upload, and hit a dead zone).
+  private var pausedAt: Double = 0
   private var hotStepped = false
   private var sumKbps = 0
   private var kbpsSamples = 0
@@ -503,6 +508,7 @@ final class PhoneLiveStream {
       )
     }
     let now = ProcessInfo.processInfo.systemUptime
+    if paused { pausedAt = now }
     let placeKbps = outs.isEmpty ? 0 : (sent - lastSent) * 8 / 1000 / outs.count
     lastSent = sent
     let behindMs = kbps > 0 ? waiting * 8 / kbps : 0
@@ -537,7 +543,9 @@ final class PhoneLiveStream {
           : lighterWhy == "battery" ? "battery at \(battery)% (Long Stream)" : "Low Power Mode"
         ShareLog.write("go live: \(why): quality lowered to \(kbps) kbps")
       }
-    } else if lighterWhy == "", kbps < plan.kbps, now - calmSince > climbWait, now - lastStep > climbWait {
+    } else if lighterWhy == "", kbps < plan.kbps, now - calmSince > climbWait, now - lastStep > climbWait,
+      now - pausedAt > climbWait
+    {
       hotStepped = false
       let up = min(plan.kbps, kbps * 11 / 10)
       kbps = up

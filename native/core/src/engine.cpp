@@ -700,7 +700,7 @@ void at(sc_engine &e, const char *what, uint64_t id = 0) {
             e.cost_run[e.cost_id] += now - e.cost_from;
             e.cost_id = 0;
         }
-        if (sc::late_steps_on()) e.late_steps.step(what, qpc_ms(now));
+        if (sc::late_steps_on()) e.late_steps.step(what, qpc_ms(now), id);
     }
     e.doing_id.store(id, std::memory_order_relaxed);
     e.doing.store(what, std::memory_order_release);

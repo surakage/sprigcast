@@ -367,3 +367,30 @@ def test_bloom_menu_sets_this_gardens_rule(fresh, monkeypatch):
     fill_bloom_menu(menu, "b1", QWidget())
     menu.actions()[2].trigger()
     assert kl.rule("main/b1") == kl.OFF and kl.rule("b1") is None
+
+
+def test_a_light_that_times_out_is_not_reachable_and_the_next_still_changes(fresh, monkeypatch):
+    """(Dew, PC logs 2026-12-21, 5 times) a light that timed out ended the worker thread: it stayed shown as
+    answering, and the other light's change waited in the queue with nobody to send it."""
+    crashes = []
+    monkeypatch.setattr(kl.threading, "excepthook", lambda args: crashes.append(args.exc_type.__name__))
+    kl.add_light(kl.Light("A1", "Slow", "10.0.0.5"))
+    kl.add_light(kl.Light("B2", "Fine", "10.0.0.6"))
+    _settle()
+    sent = []
+
+    def answer(x, *state):
+        if x.id == "A1":
+            raise TimeoutError("timed out")
+        sent.append((x.id, *state))
+        return state[0] if state else kl.State()
+
+    monkeypatch.setattr(kl, "kind_of", lambda _x: SimpleNamespace(read=answer, write=answer, MIN_BRIGHTNESS=3))
+    kl.read("A1")  # as at start-up
+    _settle()
+    assert crashes == [] and kl.reachable("A1") is False
+    kl.set_rule(kl.LIVE, kl.OFF)
+    kl.apply_rule(kl.LIVE)
+    _settle()
+    assert crashes == [] and kl.reachable("A1") is False
+    assert [(i, st.on) for i, st in sent] == [("B2", False)]

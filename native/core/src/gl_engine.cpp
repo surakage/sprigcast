@@ -662,7 +662,7 @@ double qpc_ms(int64_t ticks) { return static_cast<double>(ticks) * 1000.0 / stat
 
 void at(sc_engine &e, const char *what, uint64_t id = 0) {
     const int64_t now = qpc();
-    if (sc::late_steps_on()) e.late_steps.step(what, qpc_ms(now));
+    if (sc::late_steps_on()) e.late_steps.step(what, qpc_ms(now), id);
     if (e.step_what && now - e.step_start > e.slowest) {
         e.slowest = now - e.step_start;
         e.slowest_what = e.step_what;
