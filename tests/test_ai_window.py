@@ -161,3 +161,30 @@ def test_read_the_setup_guide_opens_over_the_ai_window(window):
     assert getattr(main, "_help_window", None) is None
     card._keep_later.stop()
     main.close()
+
+
+def test_the_window_says_whether_chat_gets_answers(window, monkeypatch):
+    """User 2026-12-22: Ollama was set up, but nothing said the switch was off or that no name was set."""
+    from sprigcast import chat_bot
+
+    monkeypatch.setattr(chat_bot, "bot_names", set)
+    assert window.state_words.text().startswith("Off")
+    window.ai_on.setChecked(True)
+    window._keep()
+    assert "Also Answers To" in window.state_words.text()
+    window.names.setText("sprout")
+    window._keep()
+    assert "@sprout" in window.state_words.text()
+    chat_ai.went("No AI runner answered there.")
+    window._show_state()
+    assert "No AI runner answered" in window.state_words.text()
+
+
+def test_the_summary_made_by_itself_is_shown_and_its_settings_kept(window):
+    window.auto_minutes.setCurrentIndex(0)
+    window.auto_post.setChecked(True)
+    window._keep()
+    assert chat_ai.load()["auto"] == {"enabled": True, "minutes": 10, "post": True}
+    chat_ai.AUTO.update(summary="- Soup", lines=9, minutes=30, at=0.0)
+    window.show_page(1)
+    assert "Soup" in window.summary.text() and "9 chat lines" in window.summary_count.text()

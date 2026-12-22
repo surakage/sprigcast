@@ -122,7 +122,7 @@ platform:
 | `reward`, `reward_id`, `ref` | The reward and the redemption's id (redeem). API 1: `rewardId` |
 | `tier` | `1`, `2`, `3` or `prime` (subs) |
 | `id` | The platform's own id: the same event seen twice (a reconnect) has the same `id` |
-| `test` | true when it came from `events.test` or a plugin's Simulate button |
+| `test` | true when it came from `events.test` or a plugin's Preview |
 
 `{"do": "events.test", "kind": "raid"}` sends a made-up one to every plugin and app. The high-volume group `chat`
 is sent only to apps that ask for it by name.

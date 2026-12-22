@@ -46,7 +46,7 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import ApiError, commit_settings, register_action, send_event
-from sprigcast.core import cards, family, painted
+from sprigcast.core import cards, family, moments, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
@@ -54,10 +54,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 13, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 14, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "A new card starts at the same base size as the others. New card look like the other overlays. Only Counts While Live: it starts 2 seconds after you go live, never before."}
+          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -659,3 +659,23 @@ def _menu(api, source, add):
 
 
 register_item_menu(_menu)
+
+
+# Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
+
+
+def _previews(settings: dict[str, Any]) -> list[tuple[str, str]]:
+    return [("counting", "Counting Down"), ("last", "Last Seconds"), ("done", "Time's Up")]
+
+
+def _moment(settings, moment, gone, detail, _size):
+    label, done = str(settings.get("label", "") or "").strip(), str(settings.get("done_text", "") or "").strip()
+    has_vine = bool(settings.get("vine", True))
+    whole = max(1.0, float(seconds_of(settings)))
+    left = max(0.0, whole * 0.66 - gone if moment == "counting" else 5.0 - gone if moment == "last" else 0.0)
+    if left <= 0:
+        return paint_fitted(done or clock_text(0), "" if done else label, settings, False, None, has_vine, detail)
+    return paint_fitted(clock_text(left), label, settings, True, left / whole if has_vine else None, has_vine, detail)
+
+
+moments.add(CountdownSource, _previews, _moment)

@@ -188,6 +188,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/sound_pop.py`](../src/sprigcast/app/sound_pop.py) [508] | A sound's settings as a pop-up (Version 1 mockup 41, "spop"): the user moved them out of the card into a pop-up (2026-12-02). Live's Sound card opens it when a sound is clicked. |
 | [`app/sound_strips.py`](../src/sprigcast/app/sound_strips.py) [809] | Build's sound strips: every sound as a small upright strip under the canvas. |
 | [`app/sound_type_dialog.py`](../src/sprigcast/app/sound_type_dialog.py) [557] | Types (V1, Petal's sound-types v1 / add v2 / rename v1, user OK 2026-12-02): one pop-up for every sound type. |
+| [`app/preview_menu.py`](../src/sprigcast/app/preview_menu.py) [48] | Right-click > Preview: a plugin's own moments, played on the canvas. |
 | [`app/source_preview.py`](../src/sprigcast/app/source_preview.py) [512] | A live picture inside a leaf's pop-up, drawn from the pop-up's unsaved choices (user 2026-11-28: "the pop up should have preview so you can see what it happening before saving and applying it"). |
 | [`app/source_record_box.py`](../src/sprigcast/app/source_record_box.py) [74] | Settings → Recording: Source record, a second file without the sources you pick. |
 | [`app/starter.py`](../src/sprigcast/app/starter.py) [665] | Starter kit: a ready set of blooms from a few choices, so a first stream needs no building. |
@@ -249,6 +250,7 @@ What a garden is made of (blooms, sprigs, leaves, filters, outputs) and how it i
 | [`core/memory_map.py`](../src/sprigcast/core/memory_map.py) [369] | Where SprigCast's committed memory is, beyond what Python itself can see: for the 10-minute memory line. |
 | [`core/pacing.py`](../src/sprigcast/core/pacing.py) [1526] | Keep the render thread on time: Python's garbage collector and Windows' thread scheduling. |
 | [`core/pack.py`](../src/sprigcast/core/pack.py) [303] | Garden packs: a garden together with the files it uses, so it moves to another PC complete. |
+| [`core/moments.py`](../src/sprigcast/core/moments.py) [110] | A plugin's own set of previews (Ads Coming Soon, On Break...), shown on its leaf for a few seconds. |
 | [`core/painted.py`](../src/sprigcast/core/painted.py) [251] | Helpers for sources that draw their frames with QPainter (store plugins like Snap and Death count). |
 | [`core/password_store.py`](../src/sprigcast/core/password_store.py) [101] | Asking the system's password store (Secret Service, the Mac's Keychain) without ever waiting on it. |
 | [`core/privacy.py`](../src/sprigcast/core/privacy.py) [397] | Nothing personal in a log: one scrubber for every line SprigCast writes about itself. |
