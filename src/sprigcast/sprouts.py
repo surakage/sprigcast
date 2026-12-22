@@ -1,0 +1,1270 @@
+"""Sprouts (user 2026-12-22): "when this happens, do these things". A viewer redeems Flash Bang and a sound plays, the
+game goes white, the camera shakes; you go live and Shield Mode comes on for five minutes.
+
+A Sprout is saved in plugins-data/sprouts.json:
+
+    {"id", "name", "icon", "on", "when": [...], "do": [...], "viewer_wait_s", "one_at_a_time"}
+
+When (any of them starts it), each {"kind": ...} with the fields WHENS lists: a reward, a chat command, money (a Super
+Chat, cheer or Kicks), a TikTok gift; going live or offline, a bloom, recording, an ad break, every few minutes; a
+follow, sub, raid, first-time chatter, hype train or clip. Do: the steps, in order, with the fields STEPS lists.
+
+How it runs:
+- Each run has a thread of its own (a Wait of five minutes must not hold a shared worker). The window is only ever
+  asked for short jobs.
+- Steps with "For" (for_s) start, and the next step goes on at once; what they changed goes back when their time is up,
+  also when a later step fails or the run is stopped. HELD keeps what to go back to, on disk too, so a muted
+  microphone or a hidden leaf comes back after a crash. Two runs holding the same thing: it goes back when the last one
+  ends. Something the streamer changed meanwhile is left as they put it.
+- One At A Time: runs wait in one line, which shares the Redemptions queue with the redemption plugins (Streamer
+  Punishments and others), so two never play over each other. Stream things (going live, a bloom, an ad...) never wait.
+- A reward or a points command that can't run gives its points back. Money and gifts can't be given back, so those are
+  never dropped: they wait however long the line is, and pass the viewer's wait.
+- A step whose plugin isn't added is skipped. A step that fails ends a viewer's run (and refunds it); in a stream
+  Sprout the rest still run, so Shield Mode still goes off again.
+- A Sprout never sets itself off: what a run causes (a bloom, a clip) can't start a Sprout already in that chain.
+
+The log says which kind of step ran and never a name or what anyone wrote.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import math
+import threading
+import time
+import uuid
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+FILE, HELD_FILE = "sprouts.json", "sprouts-held.json"
+PLACES = ("twitch", "youtube", "kick", "tiktok")
+MOST_SPROUTS, MOST_WHENS, MOST_STEPS = 100, 12, 30
+MOST_WAITING = 20  # more than this many that can be refunded (or are free): refunded, or left out
+MOST_RUNNING = 8
+LONGEST_S = 3600
+TICK_MS, FAST_MS = 1000, 250  # fast only while a run is on, or a Sprout watches blooms or recording
+REWARDS_EVERY_S = 10.0
+QUEUE = {"queue": "Redemptions", "other_redeem_wait": 0}
+SAID_S = 15.0
+
+# When ---------------------------------------------------------------------------------------------------------
+
+_ALL = list(PLACES)
+_WHO = ("everyone", "subscribers", "vips", "moderators")
+# kind: (label, group, {field: (type, default, ...)}). Types: text (longest), num (least, most), pick (choices),
+# flag, places (which there are)
+WHENS: dict[str, tuple[str, str, dict[str, tuple]]] = {
+    "reward": ("Reward", "viewers", {"platform": ("pick", "twitch", ("twitch", "kick")), "reward": ("text", "", 80)}),
+    "command": ("Chat Command", "viewers", {"word": ("text", "", 30), "places": ("places", _ALL, PLACES),
+                                            "who": ("pick", "everyone", _WHO), "cost": ("num", 0, 0, 1_000_000)}),
+    "money": ("Super Chat / Cheer", "viewers", {"platform": ("pick", "youtube", ("twitch", "youtube", "kick")),
+                                                "least": ("num", 0, 0, 1_000_000), "most": ("num", 0, 0, 1_000_000)}),
+    "gift": ("TikTok Gift", "viewers", {"gift": ("text", "", 60), "least": ("num", 0, 0, 1_000_000)}),
+    "live": ("Goes Live", "stream", {"places": ("places", _ALL, PLACES)}),
+    "offline": ("Goes Offline", "stream", {"places": ("places", _ALL, PLACES)}),
+    "bloom": ("Bloom Changes", "stream", {"bloom": ("text", "", 120)}),
+    "record": ("Recording Starts / Stops", "stream", {"state": ("pick", "starts", ("starts", "stops"))}),
+    "ad": ("Ad Break Starts / Ends", "stream", {"state": ("pick", "starts", ("starts", "ends"))}),
+    "every": ("Every Few Minutes", "stream", {"minutes": ("num", 15, 1, 720)}),
+    "follow": ("Follow", "community", {"places": ("places", _ALL, PLACES)}),
+    "sub": ("Sub / Gift Sub", "community", {"places": ("places", _ALL, PLACES),
+                                            "what": ("pick", "any", ("any", "sub", "resub", "gift")),
+                                            "least": ("num", 0, 0, 10_000)}),
+    "raid": ("Raid", "community", {"places": ("places", ["twitch", "kick"], ("twitch", "kick")),
+                                   "least": ("num", 0, 0, 1_000_000)}),
+    "first": ("First-Time Chatter", "community", {"places": ("places", _ALL, PLACES)}),
+    "hype": ("Hype Train", "community", {}),
+    "clip": ("Clip Made", "community", {}),
+}
+STREAM = tuple(k for k, (_l, group, _f) in WHENS.items() if group == "stream")  # never wait in the line
+_EVENT_WHENS = ("reward", "money", "gift", "ad", "follow", "sub", "raid", "hype")  # come from the shared stream events
+_WATCHED = ("bloom", "record")
+
+# Do -----------------------------------------------------------------------------------------------------------
+
+_ON = {"on_kind": ("pick", "source", ("source", "sprig")), "on": ("text", "", 120), "in": ("text", "", 120)}
+
+
+def _for(default: float, least: float = 0.5, most: float = 600) -> dict[str, tuple]:
+    return {"for_s": ("num", default, least, most)}
+
+
+# for_s 0 on a step below means it stays that way
+STEPS: dict[str, tuple[str, str, dict[str, tuple]]] = {
+    "brightness": ("Brightness", "look", {**_ON, **_for(3, 0.5, 10), "soft": ("flag", True)}),
+    "blur": ("Blur", "look", {**_ON, **_for(10), "size": ("num", 16, 1, 100)}),
+    "pixelate": ("Pixelate", "look", {**_ON, **_for(10), "size": ("num", 32, 2, 200)}),
+    "freeze": ("Freeze", "look", {**_ON, **_for(5)}),
+    "spin": ("Spin", "look", {**_ON, **_for(5), "speed": ("num", 0.5, 0.1, 3)}),
+    "flip": ("Flip", "look", {**_ON, **_for(10), "how": ("pick", "upside_down", ("sideways", "upside_down", "both"))}),
+    "shake": ("Shake", "look", {**_ON, **_for(1), "strength": ("pick", "medium", ("light", "medium", "strong"))}),
+    "tint": ("Color Tint", "look", {**_ON, **_for(10), "color": ("color", "#ff4040"),
+                                    "strength": ("num", 100, 1, 100)}),
+    "picture": ("Picture", "show", {"item": ("text", "", 120), "in": ("text", "", 120), **_for(5, 0, LONGEST_S)}),
+    "video": ("Video", "show", {"item": ("text", "", 120), "in": ("text", "", 120), **_for(10, 0, LONGEST_S)}),
+    "text": ("Text", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "words": ("text", "", 300),
+                              **_for(5, 0, LONGEST_S)}),
+    "leaf": ("Show / Hide Leaf", "show", {"item": ("text", "", 120), "in": ("text", "", 120), "show": ("flag", True),
+                                          **_for(0, 0, LONGEST_S)}),
+    "sound": ("Play Sound", "sound", {"sound": ("text", "", 120)}),
+    "mute": ("Mute", "sound", {"sound": ("text", "", 120), "muted": ("flag", True), **_for(10, 0, LONGEST_S)}),
+    "read": ("Read Aloud", "sound", {"words": ("text", "", 300)}),
+    "volume": ("Volume", "sound", {"sound": ("text", "", 120), "db": ("num", -10, -100, 26),
+                                   **_for(10, 0, LONGEST_S)}),
+    "bloom": ("Switch Bloom", "stream", {"bloom": ("text", "", 120), **_for(0, 0, LONGEST_S)}),
+    "clip": ("Clip", "stream", {}),
+    "say": ("Say In Chat", "stream", {"words": ("text", "", 400), "places": ("places", [], PLACES)}),
+    "chat_mode": ("Chat Mode", "stream", {"mode": ("pick", "shield", ("shield", "slow", "followers", "emote", "subs")),
+                                          "turn_on": ("flag", True), "amount": ("num", 0, 0, 129_600)}),
+    "live": ("Go Live / End", "stream", {"go": ("pick", "live", ("live", "end"))}),
+    "record": ("Record", "stream", {"go": ("pick", "start", ("start", "stop"))}),
+    "shoutout": ("Shoutout", "stream", {"who": ("text", "", 60)}),
+    "wait": ("Wait", "stream", {"seconds": ("num", 5, 0.1, LONGEST_S)}),
+    "lights": ("Lights", "stream", {}),  # light_steps.clean keeps its fields
+    "punishment": ("Punishment", "stream", {"name": ("text", "", 60)}),
+}
+_NAMED = {"sound": "sound", "mute": "sound", "volume": "sound", "bloom": "bloom", "picture": "item", "video": "item",
+          "text": "item", "leaf": "item", "say": "words", "read": "words", "punishment": "name"}
+_LOOKS = ("brightness", "blur", "pixelate", "freeze", "spin", "flip", "shake", "tint")
+BIG = ("bloom", "chat_mode", "live", "record")  # a command with one of these starts as Mods only
+# Try It leaves these out: other people would see them, or they change the stream itself
+NOT_TRIED = ("say", "chat_mode", "live", "record", "shoutout", "clip", "punishment")
+
+
+class Missing(Exception):
+    """This step can't run here (its plugin isn't added, no lights): it's skipped, and the run goes on."""
+
+
+def _clean_fields(raw: dict[str, Any], fields: dict[str, tuple]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name, (kind, default, *rest) in fields.items():
+        value = raw.get(name, default)
+        if kind == "text":
+            out[name] = " ".join(str(value or "").split())[:rest[0]]
+        elif kind == "num":
+            try:
+                number = float(value)
+                number = float(default) if math.isnan(number) else number
+            except (TypeError, ValueError):
+                number = float(default)
+            number = max(rest[0], min(rest[1], number))
+            out[name] = int(number) if number == int(number) else round(number, 2)
+        elif kind == "pick":
+            out[name] = value if value in rest[0] else default
+        elif kind == "flag":
+            out[name] = bool(value)
+        elif kind == "color":
+            text = str(value or "").lower()
+            ok = len(text) == 7 and text[0] == "#" and all(c in "0123456789abcdef" for c in text[1:])
+            out[name] = text if ok else default
+        elif kind == "places":
+            out[name] = [p for p in rest[0] if p in (value if isinstance(value, (list, tuple)) else default)]
+    return out
+
+
+def clean_when(raw: dict[str, Any]) -> dict[str, Any] | None:
+    kind = (raw or {}).get("kind")
+    if kind not in WHENS:
+        return None
+    out = {"kind": kind, **_clean_fields(raw, WHENS[kind][2])}
+    if kind == "command":
+        out["word"] = out["word"].lstrip("!").split(" ")[0].lower()
+    return out
+
+
+def clean_step(raw: dict[str, Any]) -> dict[str, Any] | None:
+    kind = (raw or {}).get("kind")
+    if kind not in STEPS:
+        return None
+    if kind == "lights":
+        from sprigcast import light_steps
+
+        return {"kind": kind, **light_steps.clean(raw)}
+    return {"kind": kind, **_clean_fields(raw, STEPS[kind][2])}
+
+
+def clean(raw: dict[str, Any]) -> dict[str, Any]:
+    """A Sprout with safe values. A new one's command is Mods only when a step is a big one (BIG)."""
+    steps = [s for s in (clean_step(x) for x in raw.get("do") or [] if isinstance(x, dict)) if s][:MOST_STEPS]
+    whens = []
+    for row in raw.get("when") or []:
+        if not isinstance(row, dict):
+            continue
+        if row.get("kind") == "command" and row.get("who") not in _WHO and any(s["kind"] in BIG for s in steps):
+            row = {**row, "who": "moderators"}
+        when = clean_when(row)
+        if when:
+            whens.append(when)
+    rest = _clean_fields(raw, {"name": ("text", "New Sprout", 60), "icon": ("text", "", 40), "on": ("flag", True),
+                               "viewer_wait_s": ("num", 60, 0, 86_400), "one_at_a_time": ("flag", True)})
+    return {"id": str(raw.get("id") or uuid.uuid4().hex[:12]), **rest, "name": rest["name"] or "New Sprout",
+            "when": whens[:MOST_WHENS], "do": steps}
+
+
+# The saved Sprouts --------------------------------------------------------------------------------------------
+
+_LOCK = threading.RLock()
+_DATA: dict[str, Any] = {}
+_LINKS: dict[tuple[str, str, str], Any] = {}  # (Sprout id, platform, reward id) -> sprout_rewards.RewardLink
+
+
+def _path(name: str = FILE):
+    from sprigcast import community
+
+    return community.data_file(name)
+
+
+def _items() -> list[dict[str, Any]]:
+    """The Sprouts themselves (not a copy): read only."""
+    with _LOCK:
+        if not _DATA:
+            from sprigcast import community
+
+            saved = community.load_json(_path()).get("sprouts")
+            _DATA["sprouts"] = [clean(s) for s in saved if isinstance(s, dict)] if isinstance(saved, list) else []
+        return _DATA["sprouts"]
+
+
+def all_sprouts() -> list[dict[str, Any]]:
+    with _LOCK:
+        return copy.deepcopy(_items())
+
+
+def get(sprout_id: str) -> dict[str, Any] | None:
+    return next((s for s in all_sprouts() if s["id"] == sprout_id), None)
+
+
+def _taken_words(but: str = "") -> set[str]:
+    return {w["word"] for s in _items() if s["id"] != but for w in s["when"] if w["kind"] == "command" and w["word"]}
+
+
+def why_not(sprout: dict[str, Any]) -> str:
+    """What's wrong with it, in plain words for the window ("" when nothing): asked before save()."""
+    from sprigcast import chat_bot
+
+    taken = _taken_words(str(sprout.get("id") or ""))
+    commands = {n for c in chat_bot.load()["commands"] for n in (c["name"], *c["aliases"])}
+    for when in clean(sprout)["when"]:
+        if when["kind"] == "command":
+            if not when["word"]:
+                return "Give the command a word."
+            if when["word"] in taken:
+                return f"Another Sprout already uses !{when['word']}."
+            if when["word"] in commands:
+                return f"The Chat Bot already has a !{when['word']} command."
+        if when["kind"] == "reward" and not when["reward"]:
+            return "Pick a reward."
+    return ""
+
+
+def save(sprout: dict[str, Any]) -> dict[str, Any]:
+    """Keep this Sprout (a new one, or its new version) and hear its triggers from now on. The window's thread."""
+    new = clean(sprout)
+    with _LOCK:
+        items = _items()
+        at = next((n for n, s in enumerate(items) if s["id"] == new["id"]), None)
+        if at is None:
+            if len(items) >= MOST_SPROUTS:
+                raise ValueError(f"That's {MOST_SPROUTS} Sprouts, the most there can be.")
+            items.append(new)
+        else:
+            items[at] = new
+        _keep()
+    _changed()
+    return copy.deepcopy(new)
+
+
+def delete(sprout_id: str) -> None:
+    """Remove a Sprout: its runs stop, what they changed goes back, and its waiting viewers get their points back."""
+    with _LOCK:
+        items = _items()
+        items[:] = [s for s in items if s["id"] != sprout_id]
+        _keep()
+    stop(sprout_id, waiting=True)
+    _changed()
+
+
+def reorder(ids: list[str]) -> None:
+    with _LOCK:
+        _items().sort(key=lambda s: ids.index(s["id"]) if s["id"] in ids else len(ids))
+        _keep()
+
+
+def _keep() -> None:
+    from sprigcast import community
+
+    community.save_json(_path(), {"sprouts": _DATA["sprouts"]})
+
+
+def wants(kind: str) -> bool:
+    """Is a Sprout that's on waiting for this kind of thing?"""
+    return any(w["kind"] == kind for s in _items() if s["on"] for w in s["when"])
+
+
+def chat_words() -> dict[str, str]:
+    """{word: "Sprouts"}: the commands Sprouts answer, so the Chat Bot leaves them alone and lists them."""
+    return {w["word"]: "Sprouts" for s in _items() if s["on"] for w in s["when"] if w["kind"] == "command" and w["word"]}
+
+
+def needs(step: dict[str, Any]) -> str:
+    """The plugin a step needs that isn't added ("" when it's ready), for "Needs Barrel Roll" and Add Plugin."""
+    from sprigcast.control import native
+
+    action = {"pixelate": "hide.pixelate", "freeze": "freeze.start", "spin": "roll.spin", "flip": "hang.start",
+              "read": "tts.say", "punishment": "punish.add"}.get(step.get("kind", ""))
+    if not action or action in native._PLUGIN_ACTIONS:
+        return ""
+    return native._store_action_plugins().get(action, "")
+
+
+def when_needs(when: dict[str, Any]) -> str:
+    """Why this trigger can't be heard yet, in plain words ("" when it can)."""
+    scope = {"hype": "HYPE_SCOPE", "ad": "ADS_SCOPE"}.get(when.get("kind", ""))
+    if not scope:
+        return ""
+    from sprigcast.output import twitch_auth
+
+    tokens = twitch_auth._load() or {}
+    if not tokens:
+        return "Sign in to Twitch"
+    return "" if getattr(twitch_auth, scope) in (tokens.get("scope") or []) else "Connect Twitch again"
+
+
+# What a run holds, to put back ----------------------------------------------------------------------------------
+
+_CLOSING = threading.Event()
+HELD: dict[tuple[str, ...], dict[str, Any]] = {}  # what -> {"was", "ours", "runs"}
+
+
+def _api():
+    from sprigcast import community
+    from sprigcast.chat_actions import ActionError
+
+    api = community.window_api()
+    if api is None:
+        raise ActionError("SprigCast isn't ready yet.")
+    return api
+
+
+def _on_window(job: Callable[[], Any]) -> Any:
+    from sprigcast import chat_actions
+    from sprigcast.control.native import ApiError
+
+    try:
+        return chat_actions._on_window(job)
+    except ApiError as exc:
+        if exc.code in ("plugin_missing", "unknown_action"):
+            raise Missing(exc.message) from exc
+        raise chat_actions.ActionError(exc.message) from exc
+
+
+def _do(name: str, data: dict[str, Any]) -> Any:
+    return _on_window(lambda: _api().run(name, data))
+
+
+def _read(api, key: tuple[str, ...]) -> Any:
+    """How the thing held is now. The window's thread."""
+    kind, *who = key
+    if kind == "mute":
+        return bool(api._sound({"sound": who[0]}).settings.get("muted", False))
+    if kind == "volume":
+        return float(api._sound({"sound": who[0]}).settings.get("volume_db", 0.0))
+    if kind == "leaf":
+        return bool(api.run("item.status", {"item": who[0], who[1]: who[2]})["visible"])
+    scene = api.col.active_scene(who[0])  # bloom: one shape's
+    return scene.id if scene is not None else None
+
+
+def _write(api, key: tuple[str, ...], value: Any) -> None:
+    kind, *who = key
+    if kind == "mute":
+        api.run("sound.mute", {"sound": who[0], "muted": bool(value)})
+    elif kind == "volume":
+        api.run("sound.volume", {"sound": who[0], "db": float(value)})
+    elif kind == "leaf":
+        api.run("item.show" if value else "item.hide", {"item": who[0], who[1]: who[2]})
+    elif value:
+        api.run("bloom.show", {"bloom": value, "shape": who[0]})
+
+
+def _keep_held() -> None:
+    from sprigcast import community
+
+    with _LOCK:
+        rows = [{"key": list(k), "was": h["was"], "ours": h["ours"]} for k, h in HELD.items()]
+    community.save_json(_path(HELD_FILE), {"held": rows})
+
+
+def _change(run: Run, key: tuple[str, ...], value: Any, for_s: float) -> None:
+    """Set it, and put it back after for_s (0: it stays)."""
+    def job():
+        api = _api()
+        before = _read(api, key)
+        with _LOCK:
+            held = HELD.get(key)
+        if before != value:
+            _write(api, key, value)
+        now = _read(api, key)
+        with _LOCK:
+            if for_s:
+                if held is None:
+                    if before == now:
+                        return  # it was that way already: nothing to put back
+                    HELD[key] = held = {"was": before, "ours": now, "runs": 0}
+                held["ours"] = now
+                held["runs"] += 1
+                run.ends.append((time.monotonic() + for_s, lambda: _put_back(key), True))
+            elif held is not None:
+                held["was"] = held["ours"] = now  # this one stays: the others' end leaves it so
+
+    _on_window(job)
+    if for_s:
+        _keep_held()
+
+
+def _put_back(key: tuple[str, ...]) -> None:
+    if _CLOSING.is_set():
+        return  # the garden is saved already: put_back_leftovers does it next time
+    def job():
+        with _LOCK:
+            held = HELD.get(key)
+            if held is None:
+                return
+            held["runs"] -= 1
+            if held["runs"] > 0:
+                return
+            del HELD[key]
+        api = _api()
+        if _read(api, key) == held["ours"]:  # changed by hand since: left as it is now
+            _write(api, key, held["was"])
+
+    try:
+        _on_window(job)
+    except Exception as exc:  # noqa: BLE001 (the leaf or sound was removed, the window closed)
+        log.info("sprouts: a %s couldn't go back (%s)", key[0], exc)
+    _keep_held()
+
+
+def put_back_leftovers() -> None:
+    """What a crash or a closed SprigCast left muted, hidden or turned down goes back. The window's thread, once the
+    garden is loaded. A bloom isn't: SprigCast opens on the one you left on."""
+    from sprigcast import community
+
+    rows = community.load_json(_path(HELD_FILE)).get("held") or []
+    for row in rows:
+        try:
+            key = tuple(row["key"])
+            if key in HELD or key[0] == "bloom":
+                continue
+            api = _api()
+            if _read(api, key) == row["ours"]:
+                _write(api, key, row["was"])
+                log.info("sprouts: a %s left from last time went back", key[0])
+        except Exception as exc:  # noqa: BLE001 (gone since, another garden)
+            log.info("sprouts: something left from last time couldn't go back (%s)", exc)
+    if rows:
+        _keep_held()
+
+
+# The steps ----------------------------------------------------------------------------------------------------
+
+def _where(step: dict[str, Any]) -> dict[str, Any]:
+    out = {step["on_kind"]: step["on"]}
+    if step["in"]:
+        out["in"] = step["in"]
+    return out
+
+
+def _look(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast.chat_actions import ActionError
+
+    if not step["on"]:
+        raise ActionError("it has nothing picked to change")
+    kind, where, seconds = step["kind"], _where(step), step["for_s"]
+    do, more, ends = {
+        "brightness": ("look.flash", {"soft": step.get("soft", True)}, ("look.stop", {"look": "flash"})),
+        "shake": ("look.shake", {"strength": step.get("strength")}, ("look.stop", {"look": "shake"})),
+        "blur": ("look.blur", {"size": step.get("size")}, ("look.stop", {"look": "blur"})),
+        "tint": ("look.tint", {"color": step.get("color"), "strength": step.get("strength")},
+                 ("look.stop", {"look": "tint"})),
+        "pixelate": ("hide.pixelate", {"size": step.get("size")}, ("hide.show", {})),
+        "freeze": ("freeze.start", {}, ("freeze.stop", {})),
+        "spin": ("roll.spin", {"speed": step.get("speed")}, None),  # a roll ends by itself, always upright
+        "flip": ("hang.start", {"how": step.get("how")}, ("hang.stop", {})),
+    }[kind]
+    out = _do(do, {**where, **more, "seconds": seconds})
+    starts_in = float((out or {}).get("startsIn") or 0) if isinstance(out, dict) else 0.0
+    if starts_in:  # flashes take turns over the whole canvas: the next step waits for this one
+        run.sleep(starts_in)
+    stop_it = (lambda: _do(ends[0], {**where, **ends[1]})) if ends else (lambda: None)
+    run.ends.append((time.monotonic() + seconds, stop_it, False))
+
+
+def _leaf_key(step: dict[str, Any]) -> tuple[str, ...]:
+    """The leaf and the bloom or sprig it's in now, so it goes back there also after a bloom switch."""
+    def job():
+        api = _api()
+        data: dict[str, Any] = {"item": step["item"]}
+        if step["in"]:
+            sprigs = {s.id for s in api.col.scenes if s.kind == "part"} | {
+                s.name for s in api.col.scenes if s.kind == "part"}
+            data["sprig" if step["in"] in sprigs else "bloom"] = step["in"]
+        holder, _found = api._items(data)
+        return ("leaf", step["item"], "sprig" if holder.kind == "part" else "bloom", holder.id)
+
+    return _on_window(job)
+
+
+def _leaf(run: Run, step: dict[str, Any]) -> None:
+    key = _leaf_key(step)
+    if step["kind"] == "text" and step["words"]:
+        words = run.fill(step["words"])
+        _do("source.set", {"source": step["item"], "settings": {"text": words}})
+    _change(run, key, step.get("show", True), step["for_s"])
+    if step["kind"] == "video":
+        _do("media.play", {"media": step["item"]})
+
+
+def _sound(run: Run, step: dict[str, Any]) -> None:
+    _do("media.play", {"media": step["sound"]})
+    run.stops.append(lambda: _do("media.stop", {"media": step["sound"]}))
+
+
+def _mute(run: Run, step: dict[str, Any]) -> None:
+    _change(run, ("mute", step["sound"]), step["muted"], step["for_s"])
+
+
+def _volume(run: Run, step: dict[str, Any]) -> None:
+    _change(run, ("volume", step["sound"]), float(step["db"]), step["for_s"])
+
+
+def _read_aloud(run: Run, step: dict[str, Any]) -> None:
+    _do("tts.say", {"text": run.fill(step["words"])})
+
+
+def _bloom(run: Run, step: dict[str, Any]) -> None:
+    run.causes("bloom", 5.0)
+
+    def job():
+        api = _api()
+        before = {shape: (scene or {}).get("id") for shape, scene in api.run("bloom.current", {})["onAir"].items()}
+        api.run("bloom.show", {"bloom": step["bloom"]})
+        after = {shape: (scene or {}).get("id") for shape, scene in api.run("bloom.current", {})["onAir"].items()}
+        with _LOCK:
+            for shape, now in after.items():
+                key, held = ("bloom", shape), HELD.get(("bloom", shape))
+                if not step["for_s"]:
+                    if held is not None:
+                        held["was"] = held["ours"] = now
+                    continue
+                if held is None:
+                    if before.get(shape) == now:
+                        continue
+                    HELD[key] = held = {"was": before.get(shape), "ours": now, "runs": 0}
+                held["ours"] = now
+                held["runs"] += 1
+                run.ends.append((time.monotonic() + step["for_s"], lambda k=key: (run.causes("bloom", 5.0),
+                                                                                  _put_back(k)), True))
+
+    _on_window(job)
+
+
+def _clip(run: Run, _step: dict[str, Any]) -> None:
+    from sprigcast import chat_actions
+
+    run.causes("clip", 60.0)
+    chat_actions.clip(None, [])
+
+
+def _say(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import chat_bot, chat_extras
+
+    words = run.fill(step["words"])[:chat_bot.REPLY_MAX]
+    if not words:
+        return
+    if step["places"]:
+        live = _on_window(chat_extras.live_places)
+        places = [p for p in step["places"] if not live or p in live or p == run.who.platform]
+    elif run.who.place:
+        places = [run.who.place]
+    else:
+        places = sorted((_on_window(chat_extras.live_places) or set()) & set(PLACES))
+    if places:
+        now = time.monotonic()
+        _SAID.append((now, words))
+        chat_bot.say(words, places)
+
+
+def _chat_mode(_run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import chat_modes
+    from sprigcast.chat_actions import ActionError
+
+    on, amount = step["turn_on"], int(step["amount"])
+    change = {"shield": {"shield": on}, "slow": {"slow": (amount or 30) if on else 0},
+              "followers": {"followersOnly": amount if on else -1}, "emote": {"emoteOnly": on},
+              "subs": {"subsOnly": on}}[step["mode"]]
+    try:
+        chat_modes.set_modes(change, "twitch")
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+
+
+def _live(run: Run, step: dict[str, Any]) -> None:
+    if not run.trusted:
+        raise Missing("Only you, a moderator or the stream itself can go live or end the stream.")
+    run.causes("live", 60.0)
+    run.causes("offline", 60.0)
+    _do("stream.start" if step["go"] == "live" else "stream.stop", {})
+
+
+def _record(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast.plugin_hooks import output_since
+
+    run.causes("record", 30.0)
+    if (output_since("record") is not None) != (step["go"] == "start"):
+        _do(f"record.{step['go']}", {})
+
+
+def _shoutout(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import chat_actions
+
+    name = run.fill(step["who"] or "{user}").lstrip("@").strip()
+    if not name:
+        raise Missing("Nobody to shout out.")
+    chat_actions.shoutout(SimpleNamespace(platform="twitch", user=""), [name])
+
+
+def _wait(run: Run, step: dict[str, Any]) -> None:
+    run.sleep(step["seconds"])
+
+
+def _lights(run: Run, step: dict[str, Any]) -> None:
+    from sprigcast import light_steps
+    from sprigcast.chat_actions import ActionError
+
+    if not light_steps.available():
+        raise Missing("No lights added.")
+    why = light_steps.run(step)
+    if why:
+        raise ActionError(why)
+    if step["for_s"]:
+        end_now = getattr(light_steps, "stop", None)  # they go back by themselves; stop: sooner
+        run.ends.append((time.monotonic() + step["for_s"], end_now or (lambda: None), False))
+
+
+def _punishment(run: Run, step: dict[str, Any]) -> None:
+    _do("punish.add", {"name": step["name"], "viewer": run.who.user or "Someone"})
+
+
+RUNNERS: dict[str, Callable[[Any, dict[str, Any]], None]] = {
+    **{kind: _look for kind in _LOOKS}, "picture": _leaf, "video": _leaf, "text": _leaf, "leaf": _leaf,
+    "sound": _sound, "mute": _mute, "read": _read_aloud, "volume": _volume, "bloom": _bloom, "clip": _clip,
+    "say": _say, "chat_mode": _chat_mode, "live": _live, "record": _record, "shoutout": _shoutout, "wait": _wait,
+    "lights": _lights, "punishment": _punishment}
+
+
+# A run --------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Who:
+    """Who or what set a Sprout off."""
+
+    platform: str = ""
+    user: str = ""
+    user_id: str = ""
+    place: str = ""  # where its chat replies go ("" for the places you're live on)
+    text: str = ""
+    amount: int = 0
+    what: str = ""  # "$5.00", "Rose ×5"
+    mod: bool = False
+
+    @property
+    def key(self) -> str:
+        return f"{self.platform}:{self.user_id or self.user.lower()}" if self.user or self.user_id else ""
+
+
+@dataclass(eq=False)
+class Run:
+    sprout: dict[str, Any]
+    kind: str  # the When that started it; "you": the window, a hotkey or an app
+    who: Who = field(default_factory=Who)
+    refund: Callable[[bool], None] | None = None  # called once: True keeps the viewer's points, False gives them back
+    paid: bool = False  # it can't be refunded, so it's never dropped
+    chain: frozenset = frozenset()
+    trying: bool = False
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    step: int = -1
+    skipped: list[int] = field(default_factory=list)
+    problem: str = ""
+    ends: list[tuple[float, Callable[[], Any], bool]] = field(default_factory=list)  # (when, how, also at its time?)
+    stops: list[Callable[[], Any]] = field(default_factory=list)  # only when stopped
+    stopped: threading.Event = field(default_factory=threading.Event)
+
+    @property
+    def lined_up(self) -> bool:
+        return self.sprout["one_at_a_time"] and self.kind not in STREAM
+
+    @property
+    def trusted(self) -> bool:
+        return self.who.mod or self.kind == "you" or self.kind in STREAM
+
+    def causes(self, kind: str, for_s: float) -> None:
+        """What this run does next may set Sprouts off: they join its chain."""
+        with _LOCK:
+            _CAUSED[kind] = (self.chain | {self.sprout["id"]}, time.monotonic() + for_s)
+
+    def fill(self, words: str) -> str:
+        """The fill-ins ({user}, {amount}, {what}, {message} and the Chat Bot's own). A viewer's words go in last, so
+        nothing they typed is read as a fill-in."""
+        from sprigcast import chat_bot
+
+        theirs = {"{user}": self.who.user or "Someone", "{message}": self.who.text, "{what}": self.who.what,
+                  "{amount}": f"{self.who.amount:,}" if self.who.amount else ""}
+        marks = {}
+        for n, (name, value) in enumerate(theirs.items()):
+            marks[chr(0xE000 + n)] = value
+            words = words.replace(name, chr(0xE000 + n))
+        if "{" in words:
+            words = chat_bot.fill_words(words, self.who.platform or "twitch", slow=True)
+        for mark, value in marks.items():
+            words = words.replace(mark, value)
+        return " ".join(words.split())
+
+    def sleep(self, seconds: float) -> None:
+        """Wait, putting back whatever's time is up meanwhile. Ends at once when stopped."""
+        until = time.monotonic() + seconds
+        while not self.stopped.is_set():
+            now = time.monotonic()
+            for row in [e for e in self.ends if e[0] <= now]:
+                self.ends.remove(row)
+                if row[2]:  # (a look or a light ends by itself)
+                    self._quietly(row[1])
+            if now >= until:
+                return
+            self.stopped.wait(max(0.01, min([until, *(e[0] for e in self.ends)]) - now))
+
+    def _quietly(self, job: Callable[[], Any]) -> None:
+        try:
+            job()
+        except Exception as exc:  # noqa: BLE001 (the rest still go back)
+            log.info("sprouts: something couldn't go back (%s)", exc)
+
+    def settle(self, ran: bool) -> None:
+        refund, self.refund = self.refund, None
+        if refund is not None and not self.trying:
+            self._quietly(lambda: refund(ran))
+
+    def work(self) -> None:
+        """The steps, in order, on this run's own thread."""
+        worked = 0
+        try:
+            for n, step in enumerate(self.sprout["do"]):
+                if self.stopped.is_set():
+                    break
+                self.step = n
+                _moved()
+                if self.trying and step["kind"] in NOT_TRIED:
+                    self.skipped.append(n)
+                    continue
+                self.sleep(0)
+                try:
+                    RUNNERS[step["kind"]](self, step)
+                    worked += step["kind"] != "wait"
+                except Missing as exc:
+                    self.skipped.append(n)
+                    log.info("sprouts: a %s step was skipped (%s)", step["kind"], exc)
+                except Exception as exc:  # noqa: BLE001 (worded by the step)
+                    self.problem = str(exc) or "it didn't work"
+                    log.info("sprouts: a %s step didn't work (%s)", step["kind"], self.problem)
+                    if self.kind not in STREAM:
+                        break
+            if not worked and not self.problem:
+                self.problem = "its steps can't run here yet"
+            ran = self.stopped.is_set() or (worked > 0 and (not self.problem or self.kind in STREAM))
+            if not ran and self.refund is not None and not self.trying:
+                _tell(self.who, f"{self.sprout['name']} couldn't run. Your points are back.")
+            self.settle(ran)
+            while self.ends and not self.stopped.is_set():
+                self.sleep(max(0.0, max(e[0] for e in self.ends) - time.monotonic()))
+        except Exception:
+            log.exception("sprouts: a run failed")
+        finally:
+            if self.stopped.is_set():
+                for job in self.stops:
+                    self._quietly(job)
+            for _at, job, _own in reversed(self.ends):
+                self._quietly(job)
+            self.ends.clear()
+            self.settle(False)  # (only when it broke off before it was settled)
+            with _LOCK:
+                if self in RUNNING:
+                    RUNNING.remove(self)
+            log.info("sprouts: a run %s (%s)", "was stopped" if self.stopped.is_set() else "ended", self.kind)
+            _moved()
+
+
+def length(sprout: dict[str, Any]) -> float:
+    """About how long a run takes: its waits, and its last look to end."""
+    at = end = 0.0
+    for step in sprout["do"]:
+        if step["kind"] == "wait":
+            at += step["seconds"]
+        end = max(end, at + float(step.get("for_s") or 0))
+    return max(at, end, 1.0)
+
+
+def _tell(who: Who, words: str) -> None:
+    from sprigcast import chat_bot
+
+    if who.place and who.user:
+        chat_bot.say(f"{who.user}, {words}", [who.place])
+
+
+# The line -----------------------------------------------------------------------------------------------------
+
+RUNNING: list[Run] = []
+WAITING: deque[Run] = deque()
+version = 0  # moves when a run starts, moves on, waits or ends: the window reads state() again
+_LAST: dict[tuple[str, str], float] = {}  # (Sprout, viewer) -> when it last went for them
+_CAUSED: dict[str, tuple[frozenset, float]] = {}
+_SAID: deque[tuple[float, str]] = deque(maxlen=20)  # what Say In Chat said: never heard as a command
+
+
+def _moved() -> None:
+    global version
+    version += 1
+
+
+def state() -> dict[str, Any]:
+    """What's running and who's waiting, for the window and apps."""
+    def row(run: Run) -> dict[str, Any]:
+        return {"id": run.id, "sprout": run.sprout["id"], "name": run.sprout["name"], "user": run.who.user,
+                "platform": run.who.platform, "step": run.step, "skipped": list(run.skipped), "trying": run.trying}
+
+    with _LOCK:
+        return {"running": [row(r) for r in RUNNING], "waiting": [row(r) for r in WAITING]}
+
+
+def _go(run: Run) -> None:
+    if run.lined_up:
+        from sprigcast import community
+
+        community.stage_hold("Sprouts", length(run.sprout), settings=QUEUE)
+    with _LOCK:
+        RUNNING.append(run)
+    log.info("sprouts: a run started (%s, %d steps)", run.kind, len(run.sprout["do"]))
+    _moved()
+    threading.Thread(target=run.work, name="sprout", daemon=True).start()
+
+
+def _line_free() -> bool:
+    from sprigcast import community
+
+    with _LOCK:
+        if any(r.lined_up for r in RUNNING) or len(RUNNING) >= MOST_RUNNING:
+            return False
+    return not community.stage_busy("Sprouts", QUEUE)
+
+
+def _next() -> None:
+    """Start the ones whose turn it is. The window's thread."""
+    while WAITING:
+        first = WAITING[0]
+        if not (_line_free() if first.lined_up else len(RUNNING) < MOST_RUNNING):
+            return
+        WAITING.popleft()
+        _go(first)
+
+
+def offer(run: Run) -> str:
+    """Start this run or put it in the line: "" or why not (its points are given back). The window's thread."""
+    now, sid = time.monotonic(), run.sprout["id"]
+    why = ""
+    if sid in run.chain:
+        why = "it would set itself off"
+    elif run.kind in STREAM and any(r.sprout["id"] == sid and r.kind in STREAM for r in RUNNING):
+        why = "it's still running"
+    elif not run.paid and run.kind != "you":
+        key, wait = (sid, run.who.key), run.sprout["viewer_wait_s"]
+        if run.who.key and wait and not run.who.mod and now - _LAST.get(key, -1e9) < wait:
+            why = f"you can use it again in {max(1, round(wait - (now - _LAST[key])))} s"
+        elif len(WAITING) >= MOST_WAITING:
+            why = "too many are waiting"
+    if why:
+        log.info("sprouts: one wasn't started (%s)", "the viewer's wait" if why.startswith("you can") else why)
+        if run.refund is not None:
+            run.settle(False)
+            _tell(run.who, f"{why[0].upper()}{why[1:]}. Your points are back.")
+        return why
+    if run.who.key:
+        if len(_LAST) > 5000:
+            for old in [k for k, at in _LAST.items() if now - at > 86_400]:
+                del _LAST[old]
+        _LAST[(sid, run.who.key)] = now
+    if run.kind in STREAM:
+        _go(run)
+    else:
+        WAITING.append(run)
+        _moved()
+        _next()
+        _pace()
+    return ""
+
+
+def start_now(sprout_id: str, kind: str = "you") -> str:
+    """Run it for real, from a hotkey or an app: "" or why not."""
+    sprout = get(sprout_id) or next((s for s in all_sprouts() if s["name"] == sprout_id), None)
+    if sprout is None:
+        return "There's no Sprout called that."
+    return offer(Run(sprout, kind))
+
+
+def try_it(sprout: dict[str, Any]) -> str:
+    """Try It: the steps as they are in the window, saved or not, for a made-up viewer. Nothing is said in chat, and
+    going live, recording, chat modes, clips and shoutouts are left out (NOT_TRIED; the run's "skipped")."""
+    run = Run(clean(sprout), "you", Who(platform="twitch", user="SprigTester", text="Hello!", amount=100,
+                                        what="$5.00"), trying=True)
+    stop(run.sprout["id"])
+    _go(run)
+    _pace()
+    return run.id
+
+
+def stop(sprout_id: str = "", waiting: bool = False) -> int:
+    """Stop this Sprout's runs now ("" for every Sprout's): what they changed goes back at once. waiting: those in
+    the line too, with their points back. How many were running."""
+    with _LOCK:
+        gone = [r for r in WAITING if waiting and sprout_id in ("", r.sprout["id"])]
+        for run in gone:
+            WAITING.remove(run)
+        runs = [r for r in RUNNING if sprout_id in ("", r.sprout["id"])]
+    for run in gone:
+        run.settle(False)
+    for run in runs:
+        run.stopped.set()
+    if gone:
+        _moved()
+    return len(runs)
+
+
+def drop(run_id: str) -> bool:
+    """Take one out of the line (its points go back)."""
+    with _LOCK:
+        run = next((r for r in WAITING if r.id == run_id), None)
+        if run is None:
+            return False
+        WAITING.remove(run)
+    run.settle(False)
+    _moved()
+    return True
+
+
+# Hearing the triggers -----------------------------------------------------------------------------------------
+
+def _matching(kind: str, ok: Callable[[dict[str, Any]], bool]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """(Sprout, the When that matched) for each one that's on: a Sprout once, however many of its Whens match."""
+    with _LOCK:
+        out = []
+        for sprout in _items():
+            when = next((w for w in sprout["when"] if w["kind"] == kind and ok(w)), None) if sprout["on"] else None
+            if when is not None:
+                out.append((copy.deepcopy(sprout), when))
+        return out
+
+
+def _chain(kind: str) -> frozenset:
+    chain, until = _CAUSED.get(kind, (frozenset(), 0.0))
+    return chain if time.monotonic() < until else frozenset()
+
+
+def fire(kind: str, ok: Callable[[dict[str, Any]], bool] = lambda _w: True, who: Who | None = None) -> int:
+    """Something happened: start every Sprout waiting for it. How many."""
+    found = _matching(kind, ok)
+    for sprout, _when in found:
+        offer(Run(sprout, kind, who or Who(), paid=kind in ("money", "gift"), chain=_chain(kind)))
+    return len(found)
+
+
+def _gift_name(reward: str) -> str:
+    return reward.rpartition(" ×")[0].strip().lower() or reward.strip().lower()
+
+
+def heard_event(event) -> None:
+    """A stream event (EVENTS.listen, the window's thread)."""
+    if event.test or not _items():
+        return  # Simulate shows alerts; Try It is a Sprout's own
+    if event.kind == "redeem":
+        _redeemed(event)
+        return
+    from sprigcast import community
+
+    if event.kind == "ad":
+        _AD[0] = time.monotonic() + max(0, event.amount)
+        fire("ad", lambda w: w["state"] == "starts")
+        _pace()
+        return
+    if event.kind == "hype":
+        fire("hype", who=Who(platform=event.platform, amount=event.amount))
+        return
+    if community.ignored_event(event):
+        return
+    who = Who(event.platform, event.user, event.user_id, event.platform, event.text, event.amount,
+              event.money or event.reward or (f"{event.amount:,} bits" if event.kind == "cheer" else ""))
+    here = lambda w: event.platform in w["places"]
+    if event.kind == "cheer" and event.platform == "tiktok":
+        fire("gift", lambda w: (not w["gift"] or w["gift"].lower() == _gift_name(event.reward))
+             and event.amount >= w["least"], who)
+    elif event.kind == "cheer":
+        fire("money", lambda w: w["platform"] == event.platform and event.amount >= w["least"]
+             and (not w["most"] or event.amount <= w["most"]), who)
+    elif event.kind == "follow":
+        fire("follow", here, who)
+    elif event.kind in ("sub", "resub", "gift"):
+        many = event.amount if event.kind != "sub" else 1
+        fire("sub", lambda w: here(w) and w["what"] in ("any", event.kind) and many >= w["least"], who)
+    elif event.kind == "raid":
+        fire("raid", lambda w: here(w) and event.amount >= w["least"], who)
+
+
+def _redeemed(event) -> None:
+    for (sid, _platform, _reward), link in list(_LINKS.items()):
+        if not link.matches(event):
+            continue
+        sprout = next((s for s in _items() if s["id"] == sid and s["on"]), None)
+        if sprout is None:
+            continue  # turned off just now: left for the streamer in Twitch's queue
+        why = link.admit(event, f"sprout:{sid}")
+        if why:
+            continue
+        who = Who(event.platform, event.user, event.user_id, event.platform, event.text, event.amount, event.reward)
+        run = Run(copy.deepcopy(sprout), "reward", who, paid=link.no_refunds)
+        if not link.no_refunds:
+            run.refund = lambda ran, link=link: link.done(event, ran)
+        offer(run)
+
+
+def heard_line(message) -> bool:
+    """A chat line: does it start a Sprout? (From the Chat Bot's look at new lines, the window's thread.)"""
+    text = str(getattr(message, "text", "") or "").strip()
+    if not text.startswith("!") or len(text) < 2:
+        return False
+    word = text[1:].split()[0].lower() if text[1:].split() else ""
+    found = _matching("command", lambda w: w["word"] == word and message.platform in w["places"])
+    if not found:
+        return False
+    from sprigcast import chat_bot
+
+    now = time.monotonic()
+    if any(now - at < SAID_S and " ".join(text.split()) == said for at, said in _SAID) \
+            or str(message.user).lower() in chat_bot.bot_names():
+        return False  # a Sprout's own line: it never sets one off
+    badges = set(getattr(message, "badges", ()) or ())
+    mod = bool(badges & chat_bot.MODS)
+    key = chat_bot.viewer_key(message)
+    for sprout, when in found:
+        if not chat_bot._rank_ok(when["who"], badges):
+            continue
+        wait = sprout["viewer_wait_s"]
+        if not mod and wait and now - _LAST.get((sprout["id"], key), -1e9) < wait:
+            continue  # quiet, as the Chat Bot's own commands are
+        cost = 0 if mod else int(when["cost"])
+        place = chat_bot.reply_place(message)
+        who = Who(message.platform, message.user, str(getattr(message, "user_id", "") or ""), place,
+                  " ".join(text.split()[1:])[:300], cost, mod=mod)
+        run = Run(sprout, "command", who)
+        if cost:
+            if not chat_bot.spend(key, cost):
+                unit = chat_bot.load()["points"]["name"]
+                _tell(who, f"!{word} costs {cost:,} {unit} (you have {chat_bot.points_of(key):,}).")
+                continue
+            run.refund = lambda ran, key=key, cost=cost, name=message.user: None if ran else _give_back(key, cost, name)
+        offer(run)
+    return True
+
+
+def _give_back(key: str, cost: int, name: str) -> None:
+    from sprigcast import chat_bot
+
+    chat_bot.refund(key, cost, name)
+
+
+def first_chat(message) -> None:
+    """A viewer's first line ever (chat_bot._first_time)."""
+    from sprigcast import chat_bot
+
+    fire("first", lambda w: message.platform in w["places"],
+         Who(message.platform, message.user, str(getattr(message, "user_id", "") or ""),
+             chat_bot.reply_place(message), message.text))
+
+
+def clip_made() -> None:
+    fire("clip")
+
+
+# The look at the stream ---------------------------------------------------------------------------------------
+
+_AD = [0.0]  # when the ad break playing ends
+_SEEN: dict[str, Any] = {"live": None, "places": set(), "blooms": None, "record": None, "rewards": -1e9, "told": 0}
+_EVERY: dict[str, float] = {}
+_TIMER: list = [None]
+
+
+def tick(now: float | None = None) -> None:
+    """Goes live, blooms, recording, ads, every few minutes, and the line. The window's thread."""
+    from sprigcast import chat_extras
+    from sprigcast.plugin_hooks import output_since
+
+    now = time.monotonic() if now is None else now
+    if _AD[0] and now >= _AD[0]:
+        _AD[0] = 0.0
+        fire("ad", lambda w: w["state"] == "ends")
+    since = output_since("stream")
+    places = chat_extras.live_places() if since is not None else set()
+    here = set(PLACES) if places is None else places  # not known yet: every place
+    if since is not None and since != _SEEN["live"] and here:
+        _SEEN.update(live=since, places=set(here))
+        _EVERY.clear()
+        fire("live", lambda w: bool(here & set(w["places"])))
+    elif since is None and _SEEN["live"] is not None:
+        were = _SEEN["places"]
+        _SEEN.update(live=None, places=set())
+        fire("offline", lambda w: bool(were & set(w["places"])))
+    elif since is not None:
+        new = here - _SEEN["places"]
+        if new:  # a place that came on later: only for the Sprouts that hadn't one yet
+            before, _SEEN["places"] = _SEEN["places"], _SEEN["places"] | here
+            fire("live", lambda w: bool(new & set(w["places"])) and not before & set(w["places"]))
+    record = output_since("record") is not None
+    if _SEEN["record"] is not None and record != _SEEN["record"]:
+        fire("record", lambda w: w["state"] == ("starts" if record else "stops"))
+    _SEEN["record"] = record
+    if wants("bloom"):
+        blooms = chat_extras.blooms_on_air()
+        if _SEEN["blooms"] is not None and blooms:
+            new = {x for bloom in blooms if bloom not in _SEEN["blooms"] for x in bloom}
+            if new:
+                fire("bloom", lambda w: not w["bloom"] or w["bloom"] in new)
+        _SEEN["blooms"] = blooms or _SEEN["blooms"]
+    else:
+        _SEEN["blooms"] = None
+    if _SEEN["live"] is not None:
+        for sprout, when in _matching("every", lambda _w: True):
+            due = _EVERY.setdefault(sprout["id"], now + when["minutes"] * 60)
+            if now >= due:
+                _EVERY[sprout["id"]] = now + when["minutes"] * 60
+                offer(Run(sprout, "every"))
+    if now - _SEEN["rewards"] >= REWARDS_EVERY_S:
+        _SEEN["rewards"] = now
+        _show_rewards()
+    _next()
+    if version != _SEEN["told"]:
+        _SEEN["told"] = version
+        _tell_apps()
+    _pace()
+
+
+def _safe_tick() -> None:
+    try:
+        tick()
+    except Exception:
+        log.info("sprouts: a look failed", exc_info=True)
+
+
+def _pace() -> None:
+    """How often to look: four times a second while something runs or a bloom is watched, else once, and never with
+    no Sprout on."""
+    timer = _TIMER[0]
+    if timer is None:
+        return
+    busy = bool(RUNNING or WAITING) or any(wants(k) for k in _WATCHED)
+    if not busy and not _AD[0] and not any(s["on"] for s in _items()):
+        if version == _SEEN["told"]:
+            timer.stop()
+        return
+    if not timer.isActive() or timer.interval() != (FAST_MS if busy else TICK_MS):
+        timer.start(FAST_MS if busy else TICK_MS)
+
+
+def _links() -> None:
+    """One reward link for each reward a Sprout waits for (sprout_rewards), made and forgotten as they change."""
+    from sprigcast.sprout_rewards import RewardLink
+
+    wanted = {(s["id"], w["platform"], w["reward"]) for s in _items() for w in s["when"]
+              if w["kind"] == "reward" and w["reward"]}
+    for key in [k for k in _LINKS if k not in wanted]:
+        _LINKS.pop(key).forget()
+    for sid, platform, reward in sorted(wanted):
+        if (sid, platform, reward) not in _LINKS:
+            link = RewardLink(f"{sid}:{reward}", platform)
+            if link.pick(reward):
+                link.forget()  # not one of SprigCast's: the picker says why
+            else:
+                _LINKS[(sid, platform, reward)] = link
+
+
+def _show_rewards() -> None:
+    """A Sprout's reward shows while the Sprout is on (one that two share: while either is)."""
+    on = {(w["platform"], w["reward"]) for s in _items() if s["on"] for w in s["when"] if w["kind"] == "reward"}
+    for (_sid, platform, reward), link in _LINKS.items():
+        link.set_on((platform, reward) in on)
+
+
+def _tell_apps() -> None:
+    from sprigcast import community
+    from sprigcast.control.native import send_event
+
+    try:
+        api = community.window_api()
+        if api is not None:
+            send_event(api, "sprouts.changed", {})
+    except Exception:
+        log.debug("sprouts: apps weren't told", exc_info=True)
+
+
+def _changed() -> None:
+    """The Sprouts changed: listen for what they wait for, and for nothing else."""
+    from sprigcast import chat_bot
+    from sprigcast.events import EVENTS
+
+    _links()
+    _SEEN["rewards"] = -1e9
+    EVENTS.want("sprouts", any(wants(k) for k in _EVENT_WHENS))
+    chat_bot._chat_wanted_changed()
+    _moved()
+    _pace()
+
+
+def start() -> None:
+    """The main window, once its garden is loaded."""
+    from sprigcast.events import EVENTS
+
+    EVENTS.listen(heard_event)
+    if _TIMER[0] is None:
+        from PySide6.QtCore import QCoreApplication, QTimer
+
+        timer = QTimer()
+        timer.timeout.connect(_safe_tick)
+        _TIMER[0] = timer
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(_CLOSING.set)
+    put_back_leftovers()
+    _changed()
+
+
+def reset() -> None:
+    """Forget everything in memory (tests)."""
+    stop()
+    for link in _LINKS.values():
+        link.forget()
+    for kept in (_DATA, _LINKS, _LAST, _CAUSED, _EVERY, HELD, WAITING, RUNNING, _SAID):
+        kept.clear()
+    _AD[0] = 0.0
+    _SEEN.update(live=None, places=set(), blooms=None, record=None, rewards=-1e9, told=0)

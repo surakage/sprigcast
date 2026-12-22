@@ -111,6 +111,43 @@
       }
     },
     {
+      "name": "alert.ad",
+      "group": "alert",
+      "about": "An ad break started on Twitch; amount is its seconds.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
       "name": "alert.cheer",
       "group": "alert",
       "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward).",
@@ -188,6 +225,43 @@
       "name": "alert.gift",
       "group": "alert",
       "about": "Someone gifted subs; amount says how many (user empty: anonymous).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.hype",
+      "group": "alert",
+      "about": "A Hype Train started on Twitch; amount is its level.",
       "fields": [
         "platform",
         "kind",
@@ -1410,6 +1484,13 @@
       }
     },
     {
+      "name": "sprouts.changed",
+      "group": "plugin",
+      "about": "A Sprout started, ended or joined the line, or your Sprouts changed: read sprouts.list again.",
+      "fields": [],
+      "fieldTypes": {}
+    },
+    {
       "name": "stream.changed",
       "group": "output",
       "about": "The stream started or ended.",
@@ -1661,6 +1742,7 @@
     "chatbot.saps",
     "chatbot.extras",
     "chatbot.quotes",
+    "sprouts",
     "chatbot.unfollows",
     "bloom.rename",
     "details.edit",
@@ -4027,7 +4109,7 @@
         {
           "name": "kind",
           "required": false,
-          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline",
+          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online, offline, ad or hype",
           "type": "string"
         },
         {
@@ -7211,6 +7293,28 @@
       "plugin": "PNGtuber"
     },
     {
+      "name": "punish.add",
+      "group": "punish",
+      "about": "Put an exercise on the owed list, as its reward does.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "an exercise of yours",
+          "type": "string"
+        },
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "who it's from",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
       "name": "punish.clear",
       "group": "punish",
       "about": "Clear the owed list.",
@@ -8283,6 +8387,88 @@
           "name": "sprigs",
           "type": "array",
           "about": "{id, name, state, states, shapes}"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.list",
+      "group": "sprout",
+      "about": "Your Sprouts (when this happens, do these things): id, name and on; what's running and who's waiting in line.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "sprouts",
+          "type": "array",
+          "about": "{id, name, on}"
+        },
+        {
+          "name": "running",
+          "type": "array",
+          "about": "{id, sprout, name, user, platform, step, skipped, trying}"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "the same, the next first"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.run",
+      "group": "sprout",
+      "about": "Start a Sprout, or put it in the line.",
+      "fields": [
+        {
+          "name": "sprout",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "running",
+          "type": "array",
+          "about": "as sprouts.list"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "as sprouts.list"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.stop",
+      "group": "sprout",
+      "about": "Stop a Sprout (none named: all of them): what it changed goes back at once.",
+      "fields": [
+        {
+          "name": "sprout",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "waiting",
+          "required": false,
+          "about": "true: the ones waiting in line too (their points go back)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "stopped",
+          "type": "integer",
+          "about": "how many were running"
         }
       ]
     },
