@@ -17,15 +17,16 @@ def lights(monkeypatch, tmp_path):
     monkeypatch.setattr(kl.community, "data_file", lambda name: tmp_path / name)
     monkeypatch.setattr(kl, "_STORE", None)
     monkeypatch.setattr(kl, "_REGISTERED", [False])
-    kl._KNOWN.clear()
-    kl._REACHABLE.clear()
+    for told in (kl._KNOWN, kl._SAID, kl._REACHABLE, kl._WANT, kl._MISSED, kl._READING):
+        told.clear()
     sent = []
     monkeypatch.setattr(kl, "_queue", lambda job: sent.append(job))  # nothing goes to the network
     monkeypatch.setattr(kl, "_restart_follow", lambda: None)
     replies = []
     monkeypatch.setattr(lv, "_reply", lambda platform, text, s: replies.append((platform, text)))
     lv._USED.clear()
-    lv._BACK.update(at=None, looks={})
+    lv._BACK["at"] = None
+    kl.GOING_BACK.clear()
     for x in (Light("elgato:a", "Key Light", "h", 9123),
               Light("lifx:b", "Strip", "h", 56700, "lifx", 2500, 9000, {"mac": "00"})):
         kl.store().lights.append(x)
@@ -62,6 +63,8 @@ def test_white_only_lights_and_unknown_words_say_so(lights):
     ok, reply = lv.ask("red", "Moplet", s=s)
     assert not ok and "white only" in reply
     ok, reply = lv.ask("banana", "Moplet", s=s)
+    assert not ok and "warm, cool or 4000K" in reply and "red" not in reply  # nothing a white light can't show
+    ok, reply = lv.ask("banana", "Moplet", s=lv.set_settings(lights=[]))
     assert not ok and "don't know" in reply
     s = lv.set_settings(only_live=True)
     ok, reply = lv.ask("warm", "Moplet", live=False, s=s)

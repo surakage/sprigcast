@@ -123,7 +123,7 @@ final class PhoneLiveStream {
   private var climbWait: Double = 30
   private var lastUp: Double = 0
   /// Last second the picture was paused (Stand By, away or Privacy Lock). A paused stream sends a still card at a few
-  /// hundred kbps whatever the quality, so its calm proves nothing: climbs wait [climbWait] of live calm after it
+  /// hundred kbps whatever the quality, so its calm proves nothing: climbs and the 5 steady minutes count live calm only
   /// (Briar's Android tester log 2026-12-21: the camera came back at a rung climbed while paused, into the same weak
   /// upload, and hit a dead zone).
   private var pausedAt: Double = 0
@@ -555,7 +555,7 @@ final class PhoneLiveStream {
       ShareLog.write("go live: calm \(Int(climbWait)) s, quality back up to \(up) kbps")
       onEvent?(["type": "stepdown", "kbps": up, "up": true, "label": Self.label(up), "why": "calm"])
     }
-    if climbWait > 30, now - calmSince > 300 {
+    if climbWait > 30, now - calmSince > 300, now - pausedAt > 300 {
       climbWait = 30
       ShareLog.write("go live: 5 steady minutes; climbs wait 30 s again")
     }

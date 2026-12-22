@@ -42,6 +42,7 @@ UNKNOWN = "{name}, I don't know that color. Try " + ", ".join(colors.SAMPLE[:-1]
 WHITE_ONLY = "{name}, these lights show white only: try warm, cool or 4000K."
 CLOSED = "{name}, light colors open when the stream does."
 HOW = "Change the lights: !{word} red, !{word} #ff8800 or !{word} warm."
+HOW_WHITE = "Change the lights: !{word} warm, !{word} cool or !{word} 4000K."
 POINTS_BACK = " Your points are back."
 
 REWARD = community.OwnReward("Light Color", 300, "Type a color: red, purple, #ff8800 or warm", key=KIND,
@@ -76,7 +77,8 @@ def set_settings(**changes: Any) -> dict[str, Any]:
     s.viewers = {**settings(), **{k: v for k, v in changes.items() if k in DEFAULTS}}
     s.viewers = settings()
     key_lights.save()
-    key_lights._restart_follow()
+    if not s.viewers["on"]:  # turned off before the time was up: back now (nothing looks at the time after this)
+        go_back(float("inf"))
     return s.viewers
 
 
@@ -93,6 +95,11 @@ def targets(s: dict[str, Any] | None = None) -> list:
     return picked or every
 
 
+def shows_color(s: dict[str, Any] | None = None) -> bool:
+    """Whether any light viewers may change shows colors (a Key Light is white only)."""
+    return any(can_color(x) for x in targets(s))
+
+
 def chat_words() -> dict[str, str]:
     """{word: "Lights"} for chat_bot.plugin_words while the chat command is on: a custom command can't take it."""
     s = settings()
@@ -101,7 +108,7 @@ def chat_words() -> dict[str, str]:
 
 # A viewer asks ------------------------------------------------------------------------------------------------------
 
-_BACK: dict[str, Any] = {"at": None, "looks": {}}  # when the lights go back, and how they were before
+_BACK: dict[str, Any] = {"at": None}  # when the lights go back to key_lights.GOING_BACK
 
 
 def ask(text: str, name: str, live: bool = True, now: float | None = None,
@@ -113,7 +120,7 @@ def ask(text: str, name: str, live: bool = True, now: float | None = None,
         return False, community.words(CLOSED, name=name)
     said = colors.words(text)
     if said is None:
-        return False, community.words(UNKNOWN, name=name)
+        return False, community.words(UNKNOWN if shows_color(s) else WHITE_ONLY, name=name)
     what, value = said
     lights = targets(s)
     if what == "color":
@@ -121,15 +128,20 @@ def ask(text: str, name: str, live: bool = True, now: float | None = None,
         if not lights:
             return False, community.words(WHITE_ONLY, name=name)
     now = time.monotonic() if now is None else now
-    if s["back_s"] and _BACK["at"] is None:  # the look before the first change goes back, not a viewer's
-        _BACK["looks"] = {x.id: State(**asdict(st)) for x in lights if (st := key_lights.known(x.id)) is not None}
+    before = dict(key_lights.GOING_BACK)  # each light's look before its first change goes back, not a viewer's
     if s["back_s"]:
         _BACK["at"] = now + s["back_s"]
+        for x in lights:
+            st = key_lights.known(x.id)
+            if st is not None:
+                before.setdefault(x.id, State(**asdict(st)))
+    key_lights.GOING_BACK.clear()
     for x in lights:
         if what == "color":
             key_lights.change(x.id, on=True, color=value)
         else:
             key_lights.change(x.id, on=True, kelvin=value)
+    key_lights.GOING_BACK.update(before)
     shown = colors.plain(text) if colors.plain(text) in colors.NAMES or colors.plain(text) in colors.WHITES \
         else (value if what == "color" else f"{value} K")
     log.info("lights: a viewer changed %d light(s)", len(lights))
@@ -141,7 +153,8 @@ def go_back(now: float | None = None) -> bool:
     now = time.monotonic() if now is None else now
     if _BACK["at"] is None or now < _BACK["at"]:
         return False
-    looks, _BACK["at"], _BACK["looks"] = _BACK["looks"], None, {}
+    looks, _BACK["at"] = dict(key_lights.GOING_BACK), None
+    key_lights.GOING_BACK.clear()
     for light_id, st in looks.items():
         key_lights.change(light_id, on=st.on, brightness=st.brightness, kelvin=st.kelvin, color=st.color)
     log.info("lights: back as they were (%d)", len(looks))
@@ -166,6 +179,8 @@ def _reply(platform: str, text: str, s: dict[str, Any]) -> None:
 
 _SEEN: list = [-1, None]  # chat FEED version, and the newest line's time read (None: not read yet)
 _USED: dict[str, float] = {}  # "" (the whole chat) or a viewer -> when they last changed the lights
+_HELPED = "?"  # in _USED: when chat was last told how (one answer for everyone, not one for each try)
+QUIET_S = 10
 
 
 def heard_line(message, s: dict[str, Any], live: bool, now: float) -> str | None:
@@ -182,15 +197,24 @@ def heard_line(message, s: dict[str, Any], live: bool, now: float) -> str | None
     if not chat_bot._rank_ok(s["who"], badges):
         return None
     user = str(getattr(message, "user", "") or "")
+    mod = bool(badges & chat_bot.MODS)
+    quiet = not mod and now - _USED.get(_HELPED, -1e9) < max(QUIET_S, s["cooldown_s"])
     if len(words) < 2:
-        return community.words(HOW, word=s["word"])
+        if quiet:
+            return None
+        _USED[_HELPED] = now
+        return community.words(HOW if shows_color(s) else HOW_WHITE, word=s["word"])
     viewer = f"{platform}:{getattr(message, 'user_id', '') or user.lower()}"
     waiting = now - _USED.get("", -1e9) < s["cooldown_s"] or now - _USED.get(viewer, -1e9) < s["viewer_cooldown_s"]
-    if waiting and not badges & chat_bot.MODS:
+    if waiting and not mod:
         return None  # waits quietly, as Chat Bot commands do
     changed, reply = ask(words[1], user, live, now, s)
     if changed:
         _USED[""] = _USED[viewer] = now
+    elif quiet:
+        return None
+    else:
+        _USED[_HELPED] = now
     return reply
 
 

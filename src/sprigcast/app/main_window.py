@@ -5769,6 +5769,9 @@ class MainWindow(QMainWindow):
             self._save_pending()
             self._save_thumbs()
             self.gardens.close()
+        away = sys.modules.get("sprigcast.app.phone_away")
+        if away is not None and away._away is not None:
+            away._away.close()  # Camera From Anywhere's sockets and timers
         self.hotkeys.stop()
         self.push_key.stop()
         self.meter.stop()
@@ -6644,6 +6647,8 @@ class MainWindow(QMainWindow):
         from sprigcast.app import phone_away
 
         if phone_away._away is None:
+            # phone.away makes it later: wired at once then (a knock must switch the leaf from the first switch-on)
+            phone_away.on_made = lambda made: QTimer.singleShot(0, self, self._sync_phones)
             if getattr(self, "_away_looked", False):
                 return False
             self._away_looked = True  # the saved switches are read once; phone.away makes it after that

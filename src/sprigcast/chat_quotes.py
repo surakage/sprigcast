@@ -115,6 +115,12 @@ def count() -> int:
         return _conn().execute("SELECT COUNT(*) FROM quotes").fetchone()[0]
 
 
+def _number(word: Any) -> int | None:
+    """The quote number in "12" or "#12", None when it isn't one. A number too long for the book is 0: no quote has it."""
+    found = re.fullmatch(r"#?(\d+)", str(word or "").strip())
+    return None if found is None else int(found[1]) if len(found[1]) <= 18 else 0
+
+
 def get(number: int) -> dict[str, Any] | None:
     with _LOCK:
         r = _conn().execute("SELECT * FROM quotes WHERE id = ?", (int(number),)).fetchone()
@@ -139,8 +145,8 @@ def _search(search: str) -> tuple[str, tuple]:
     words = str(search or "").strip()
     if not words:
         return "", ()
-    if re.fullmatch(r"#?\d+", words):
-        return "WHERE id = ?", (int(words.lstrip("#")),)
+    if (number := _number(words)) is not None:
+        return "WHERE id = ?", (number,)
     like = "%" + words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     return ("WHERE text LIKE ? ESCAPE '\\' OR game LIKE ? ESCAPE '\\' OR added_by LIKE ? ESCAPE '\\'",
             (like, like, like))
@@ -219,9 +225,9 @@ def pick(args: list[str]) -> str:
     with _LOCK:
         if not count():
             return "No quotes yet. Mods can add one with !addquote."
-        if re.fullmatch(r"#?\d+", wanted):
-            row = get(int(wanted.lstrip("#")))
-            return said(row) if row else f"There's no quote #{wanted.lstrip('#')}."
+        if (number := _number(wanted)) is not None:
+            row = get(number)
+            return said(row) if row else f"There's no quote #{wanted.lstrip('#')[:18]}."
         where, params = _search(wanted)
         conn = _conn()
         found = conn.execute(f"SELECT COUNT(*) FROM quotes {where}", params).fetchone()[0]
@@ -240,16 +246,17 @@ def chat_add(args: list[str], by: str, platform: str = "", game: str = "") -> st
 
 
 def chat_edit(args: list[str]) -> str:
-    if len(args) < 2 or not str(args[0]).lstrip("#").isdigit():
+    number = _number(args[0]) if len(args) > 1 else None
+    if number is None:
         return "Say the quote's number and its new words, like !editquote 12 new words."
     try:
-        return f"Quote #{edit(int(str(args[0]).lstrip('#')), ' '.join(str(a) for a in args[1:]))['id']} changed."
+        return f"Quote #{edit(number, ' '.join(str(a) for a in args[1:]))['id']} changed."
     except ValueError as exc:
         return str(exc)
 
 
 def chat_delete(args: list[str]) -> str:
-    if not args or not str(args[0]).lstrip("#").isdigit():
+    number = _number(args[0]) if args else None
+    if number is None:
         return "Say the quote's number, like !subquote 12."
-    n = int(str(args[0]).lstrip("#"))
-    return f"Quote #{n} deleted." if delete(n) else f"There's no quote #{n}."
+    return f"Quote #{number} deleted." if delete(number) else f"There's no quote #{str(args[0]).lstrip('#')[:18]}."

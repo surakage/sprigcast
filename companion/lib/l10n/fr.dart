@@ -698,6 +698,7 @@ const fr = <String, String>{
   'SprigCast may not use the camera. Type the code instead.': 'SprigCast ne peut pas utiliser la caméra. Tapez le code à la place.',
   'SprigCast offers no actions here.': 'SprigCast ne propose aucune action ici.',
   'SprigCast on your PC isn\'t answering yet. Make sure it\'s open and Camera From Anywhere is on for this phone. Still waiting…': 'SprigCast sur votre PC ne répond pas encore. Vérifiez qu\'il est ouvert et que Caméra De Partout est activée pour ce téléphone. Toujours en attente…',
+  'SprigCast on your PC never answered, so the camera stopped to save your battery. Tap Send Again when it\'s open.': 'SprigCast sur votre PC n\'a jamais répondu, la caméra s\'est donc arrêtée pour économiser la batterie. Touchez Envoyer à nouveau quand il est ouvert.',
   'SprigCast stopped taking the camera.': 'SprigCast a cessé de prendre la caméra.',
   'SprigCast stopped taking the screen.': 'SprigCast a cessé de prendre l\'écran.',
   'SprigCast took too long to answer.': 'SprigCast a mis trop de temps à répondre.',

@@ -290,7 +290,7 @@ def test_the_setup_page_points_at_the_tools_item():
     page = Path(__file__).parents[1] / "integrations/twitch-extension/frontend/config.html"
     assert "Tools → Twitch Extension" in page.read_text(encoding="utf-8")
     main = Path(__file__).parents[1] / "src/sprigcast/app/main_window.py"
-    assert 'tt("Twitch Extension…")' in main.read_text(encoding="utf-8")
+    assert 'tt("Twitch Extension"), self.open_twitch_extension' in main.read_text(encoding="utf-8")
 
 
 def test_an_older_helper_without_the_points_part_still_gets_the_rest(monkeypatch):
