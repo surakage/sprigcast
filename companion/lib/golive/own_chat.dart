@@ -51,6 +51,9 @@ class OwnChat extends ChangeNotifier {
   final List<ChatLine> lines = [];
   static const keep = 100;
 
+  /// Every line since the stream began, also those no longer kept (Stream Ended's Chat Lines).
+  int total = 0;
+
   /// Each place's state for the status line, in chat.recent's words (live, connecting, waiting: why, offline: why).
   final Map<String, String> reading = {};
   final List<_Reader> _readers = [];
@@ -156,6 +159,7 @@ class OwnChat extends ChangeNotifier {
   /// Hard to miss: a fresh stream starts with an empty list.
   void clear() {
     lines.clear();
+    total = 0;
     notifyListeners();
   }
 
@@ -166,12 +170,21 @@ class OwnChat extends ChangeNotifier {
     final parts = withExtras(l.text, l.parts, extras.of(l.platform), bits: bits);
     if (!identical(parts, l.parts)) l = l.withParts(parts);
     lines.add(l);
+    total++;
     _count[l.platform] = (_count[l.platform] ?? 0) + 1;
     if (lines.length > keep) lines.removeRange(0, lines.length - keep);
     notifyListeners();
   }
 
+  /// A chatter was banned or timed out (or, with no [user], a place's whole chat was cleared): their lines go, as on
+  /// the PC. Events stay.
+  void _clear(String place, [String user = '']) {
+    lines.removeWhere((o) => o.platform == place && !o.isEvent && (user.isEmpty || o.userId == user));
+    notifyListeners();
+  }
+
   void _remove(String place, String id) {
+    if (id.isEmpty) return;
     lines.removeWhere((o) => o.platform == place && o.id == id);
     notifyListeners();
   }
@@ -380,6 +393,8 @@ class _Twitch extends _SocketReader {
       } else if (raw.contains(' CLEARMSG ')) {
         final id = _tags(raw)['target-msg-id'] ?? '';
         chat._remove('twitch', id);
+      } else if (raw.contains(' CLEARCHAT ')) {
+        chat._clear('twitch', _tags(raw)['target-user-id'] ?? '');
       }
     }
   }
@@ -523,6 +538,11 @@ class _Kick extends _SocketReader {
       case 'event':
         final room = ((d['data'] as Map?)?['broadcaster'] as Map?)?['user_id'];
         if (room != null) chat.extras.want('kick', '$room');
+        if (d['event'] == 'moderation.banned') {
+          final user = ((d['data'] as Map?)?['banned_user'] as Map?)?['user_id'];
+          if (user != null) chat._clear('kick', '$user');
+          return;
+        }
         final l = kickLine('${d['event']}', d['data'], '${d['id'] ?? ''}');
         if (l != null) chat._add(l);
     }
@@ -720,6 +740,13 @@ class _YouTube extends _Reader {
       if (_seen.length > 500) _seen.removeAt(0);
       chat._add(l);
     }
+    final (gone, banned) = youtubeRemoved(text);
+    for (final id in gone) {
+      chat._remove('youtube', id);
+    }
+    for (final user in banned) {
+      chat._clear('youtube', user);
+    }
     if (next == null) {
       chat._state('youtube', 'waiting: stream ended');
       return _later(60, _find);
@@ -807,6 +834,22 @@ String? youtubeFirstContinuation(String page) {
     );
   }
   return (lines, next, min(10, max(2, wait.round())));
+}
+
+/// get_live_chat's answer -> the ids of lines taken down, and the channels whose lines all go (as the PC reads them).
+@visibleForTesting
+(List<String>, List<String>) youtubeRemoved(String body) {
+  final ids = <String>[], users = <String>[];
+  try {
+    final chat = ((jsonDecode(body) as Map)['continuationContents'] as Map?)?['liveChatContinuation'] as Map?;
+    for (final a in (chat?['actions'] as List? ?? const []).whereType<Map>()) {
+      if ((a['markChatItemAsDeletedAction'] as Map?)?['targetItemId'] case final String id) ids.add(id);
+      if ((a['markChatItemsByAuthorAsDeletedAction'] as Map?)?['externalChannelId'] case final String user) {
+        if (user.isNotEmpty) users.add(user);
+      }
+    }
+  } catch (_) {}
+  return (ids, users);
 }
 
 /// A message's runs -> its words, and where custom emotes sit (start, end, url) in code points.

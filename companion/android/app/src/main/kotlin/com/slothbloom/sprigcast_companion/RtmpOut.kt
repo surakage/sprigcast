@@ -26,7 +26,7 @@ import kotlin.concurrent.thread
  * all it waits for the signal (no tries used) and reconnects the moment it's back ([NetWatch]); with signal it tries
  * again after 1, 2, 4 then every 5 s. A new network, or an upload stuck for [STALL_MS], closes the old connection
  * so the place reconnects instead of waiting minutes for it to time out. A place that never went live keeps its
- * [MAX_TRIES] (a wrong server or key shouldn't retry for ever), and a refused key always ends it.
+ * [MAX_TRIES] (a wrong server or key shouldn't retry for ever), and a key refused then ends it at once.
  */
 class RtmpOut(
     val name: String,
@@ -148,7 +148,9 @@ class RtmpOut(
                 if (!running) break
                 val words = refusal(e)
                 AppLog.w(TAG, "$name: $e${if (step.isEmpty()) "" else " (while $step)"}")
-                if (wrongKey(e)) {
+                // once live, the key was right: a server that still holds the dropped connection answers "already
+                // publishing" (BadName) for a while, so it is tried again like any other drop
+                if (wrongKey(e) && !everLive) {
                     say("failed", words)
                     running = false
                     break
@@ -188,7 +190,7 @@ class RtmpOut(
     }
 
     private fun refusal(e: Exception): String = when {
-        wrongKey(e) -> Tr.t("Wrong key? {0} turned the stream away.", name)
+        wrongKey(e) && !everLive -> Tr.t("Wrong key? {0} turned the stream away.", name)
         e is java.net.UnknownHostException -> Tr.t("No internet, or {0}'s server can't be found.", name)
         e is java.net.SocketTimeoutException -> Tr.t("{0} isn't answering.", name)
         else -> Tr.t("Lost {0}.", name)
@@ -214,7 +216,8 @@ class RtmpOut(
         val uri = URI(server.trim().trimEnd('/'))
         val tls = uri.scheme.equals("rtmps", ignoreCase = true)
         val port = if (uri.port > 0) uri.port else if (tls) 443 else 1935
-        val app = uri.path.trim('/')
+        // some servers want a sign-in word behind the app's name (rtmp://host/app?token=…)
+        val app = uri.path.orEmpty().trim('/') + (uri.rawQuery?.let { "?$it" } ?: "")
         val tcUrl = "${uri.scheme}://${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}/$app"
         step = "reaching the server"
         val plain = Socket()

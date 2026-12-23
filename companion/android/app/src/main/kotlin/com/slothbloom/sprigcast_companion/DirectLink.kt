@@ -352,6 +352,7 @@ class DirectLink(
                     if (got > 0 && silent) java.util.Arrays.fill(pcm, 0, got, 0.toByte())
                     if (got <= 0) {
                         if (soundRecord !== record) break
+                        if (got < 0) Thread.sleep(20) // the mic went away: no spinning on it
                         continue
                     }
                     if (muted) java.util.Arrays.fill(pcm, 0, got, 0.toByte())

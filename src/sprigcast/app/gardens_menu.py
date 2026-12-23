@@ -583,7 +583,9 @@ class GardenControl:
         from sprigcast.app.menu_look import V1Menu
 
         menu = V1Menu("", chip)  # (user 2026-12-03) the V1 menu: headings, and the picked one's ✓ at the right
-        menu.aboutToShow.connect(lambda: self._fill_chip(menu))
+        # (Petal's Build pop-ups s14, user OK 2026-12-22) it holds the two-column Gardens | Paths panel: switching,
+        # renaming in place and every garden and path job in the one drop-down (the ≡ menus keep theirs)
+        menu.aboutToShow.connect(lambda: self._fill_panel(menu))
         chip.setMenu(menu)
         self.chip = chip
         self.refresh_chip()
@@ -607,6 +609,11 @@ class GardenControl:
                 chip.setStyleSheet(style)
             chip.updateGeometry()
             chip.setToolTip(tr("{value}: {garden}\n{value2}: {path}", value=cap(COLLECTION), garden=garden, value2=cap(PROFILE), path=path))
+
+    def _fill_panel(self, menu: QMenu) -> None:
+        from sprigcast.app import gardens_panel
+
+        self.panel = gardens_panel.fill(self, menu)
 
     def _fill_chip(self, menu: QMenu) -> None:
         menu.clear()

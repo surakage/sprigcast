@@ -73,8 +73,10 @@ object DirectCamera {
     fun start(
         context: Context, textures: TextureRegistry, url: String, key: String, fingerprint: String?, front: Boolean,
         mic: Boolean, maxLongSide: Int, fps: Int, hevc: Boolean, turnNotes: Boolean = false,
+        muted: Boolean = false,
     ): Long {
         stop()
+        if (muted) this.muted = true // from the first sound on
         val app = context.applicationContext
         this.context = app
         this.front = front
@@ -92,7 +94,7 @@ object DirectCamera {
         preview = textures.createSurfaceProducer()
         val direct = DirectLink(TAG, "camera", hevc, { s, n, st, f -> tell(s, n, st, f) }, { main.post { stop() } })
         link = direct
-        direct.muted = muted
+        direct.muted = this.muted
         direct.useTurnNotes(turnNotes)
         openVideo(app)
         overUsb = android.net.Uri.parse(url).host == "127.0.0.1"

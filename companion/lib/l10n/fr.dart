@@ -844,6 +844,7 @@ const fr = <String, String>{
   'Send Logs': 'Journaux',
   'Send Logs and Report A Problem show here, with our answers.':
       'Journaux et Signaler un problème s\'affichent ici, avec nos réponses.',
+  'Send To': 'Envoyer à',
   'Send Your Camera To': 'Envoyer votre caméra vers',
   'Send Your Screen To': 'Envoyer votre écran vers',
   'Send to {0}': 'Envoyer sur {0}',
@@ -879,6 +880,7 @@ const fr = <String, String>{
   'Show Another Sound Here': 'Afficher un autre son ici',
   'Show Bloom': 'Afficher le bloom',
   'Show Chat': 'Afficher le chat',
+  'Show Chat From': 'Afficher le chat de',
   'Show Chat Over The Deck': 'Afficher le chat sur le Deck',
   'Show Chat, {0} New': 'Afficher le chat, {0} nouveaux',
   'Show Emotes': 'Afficher les emotes',

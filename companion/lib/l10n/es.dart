@@ -838,6 +838,7 @@ const es = <String, String>{
   'Send Logs': 'Registros',
   'Send Logs and Report A Problem show here, with our answers.':
       'Registros e Informar de un problema aparecen aquí, con nuestras respuestas.',
+  'Send To': 'Enviar a',
   'Send Your Camera To': 'Envía tu cámara a',
   'Send Your Screen To': 'Envía tu pantalla a',
   'Send to {0}': 'Enviar a {0}',
@@ -873,6 +874,7 @@ const es = <String, String>{
   'Show Another Sound Here': 'Mostrar otro sonido aquí',
   'Show Bloom': 'Mostrar bloom',
   'Show Chat': 'Mostrar chat',
+  'Show Chat From': 'Mostrar chat de',
   'Show Chat Over The Deck': 'Mostrar el chat sobre el Deck',
   'Show Chat, {0} New': 'Mostrar chat, {0} nuevos',
   'Show Emotes': 'Mostrar emotes',
