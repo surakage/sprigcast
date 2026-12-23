@@ -17,11 +17,13 @@ Tabs, most wanted first (each shows only while its plugin is added):
 - **Dex**: their own Critter Catch Field Journal (after they press Share My Twitch ID).
 - **Boards**: this month's Critter Catch, Fan Crown, Roll Call and First Five leaderboards, and the Chat Bot's
   points board (the top 25, named as the streamer names their points, "Leaves"), one sub-tab each. After Share My
-  Twitch ID a viewer sees their own place on the points board, even below the top 25, and what they have to spend.
+  Twitch ID a viewer sees their own place on the points board, even below the top 25, and what they have to spend. While the
+  Chat Bot's levels are on for Twitch: a Levels board with every title and its level, and the viewer's own level, XP
+  and next title (also at the top of Home).
 
 It wears SprigCast V1's look (Night Canopy colours, titled cards, raised pills, a pearl pick, Nunito, gold for
 channel points). Only the tabs for plugins the streamer has added show (Commands and the points board: while the
-Chat Bot has them). Nothing is sent while the streamer is off air. It needs no plugin: Chat Walkers is only needed
+Chat Bot has them). Nothing viewers see is sent while the streamer is off air. It needs no plugin: Chat Walkers is only needed
 for the Walker tab.
 
 ```
@@ -33,7 +35,9 @@ tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run
 
 ## How the pieces talk
 
-1. The streamer installs the extension on Twitch. Its setup page shows a 6-letter code (it lasts 10 minutes).
+1. The streamer installs the extension on Twitch. Its setup page (Configure) shows a 6-letter code (it lasts 10 minutes), and
+   says Connected by itself once SprigCast has used it. Connected, it has a switch for each thing viewers can see; what's
+   off never leaves the helper.
 2. In SprigCast: Tools → Twitch Extension → type the code → Connect (Settings → Connections and
    Chat Walkers' settings have the same card). SprigCast gets a key for that channel, kept like the streamer's other keys.
 3. While live and paired, SprigCast sends what changed every 5 s (which plugins are on and the boards with the Chat
@@ -71,6 +75,8 @@ makes https://extension.slothbloom.com (slothbloom.com's DNS is on Cloudflare). 
 https://extension.slothbloom.com/v1/health.
 
 ### 3. Upload the pages
+
+When both changed, put the helper live first: the pages work with an older helper, but only hand out a code.
 
 ```
 python integrations/twitch-extension/tools/pack.py
