@@ -64,9 +64,20 @@ def _fade(sp, t: float, tail: float = 0.5) -> float:
 
 
 def _put(d, key: str, image, cx: float, cy: float, width: float, turn: float = 0.0, opacity: float = 1.0,
-         sx: float = 1.0, sy: float = 1.0) -> None:
-    """A painted picture centred on (cx, cy), `width` pixels wide (its own shape kept)."""
+         sx: float = 1.0, sy: float = 1.0, shadow: float = 0.0) -> None:
+    """A painted picture centred on (cx, cy), `width` pixels wide (its own shape kept); `shadow`: how far below it
+    falls its soft shadow (a share of its width), for things stuck on the streamer."""
     high = width * image.height() / max(1, image.width())
+    if shadow and width > 4:
+        d.save()
+        d.translate(cx + width * shadow * 0.4, cy + width * shadow)
+        if turn:
+            d.rotate(turn)
+        if sx != 1.0 or sy != 1.0:
+            d.scale(sx, sy)
+        d.opacity(opacity * 0.3)
+        d.image(f"prank:shadow:{key}", _shadow(key, image), -width / 2, -high / 2, width, high)
+        d.restore()
     d.save()
     d.translate(cx, cy)
     if turn:
@@ -186,7 +197,7 @@ def shades(d, sp, t: float, w: int, h: int) -> None:
     cx, cy = sp.x * w, sp.y * h - 0.12 * s
     land = 1.2
     y = -0.1 * h + (cy + 0.1 * h) * min(1.0, t / land)  # slow and steady, then there
-    _put(d, "shades", _shades(), cx, y, 1.05 * s, opacity=_fade(sp, t))
+    _put(d, "shades", _shades(), cx, y, 1.05 * s, opacity=_fade(sp, t), shadow=0.04 * min(1.0, t / 1.2))
 
 
 def clown(d, sp, t: float, w: int, h: int) -> None:
@@ -194,15 +205,16 @@ def clown(d, sp, t: float, w: int, h: int) -> None:
     k = 1 + 0.45 * math.exp(-6 * t) * math.sin(t * 22)
     if t > 0.5:
         k += 0.3 * math.exp(-6 * (t - 0.5)) * math.sin((t - 0.5) * 22)
-    _put(d, "nose", _nose(), sp.x * w, sp.y * h, 0.3 * s * min(1.0, t / 0.08), sx=k, sy=2 - k, opacity=_fade(sp, t))
+    _put(d, "nose", _nose(), sp.x * w, sp.y * h, 0.3 * s * min(1.0, t / 0.08), sx=k, sy=2 - k, opacity=_fade(sp, t), shadow=0.12)
 
 
 def party(d, sp, t: float, w: int, h: int) -> None:
     s = face(sp, h)
-    cx, cy = sp.x * w, sp.y * h - 0.78 * s
+    cx, cy = sp.x * w, sp.y * h - 0.7 * s
     land = 0.4
     y = -0.2 * h + (cy + 0.2 * h) * _ease(t / land)
-    _put(d, "hat", _hat(), cx, y, 0.7 * s, turn=-8 + math.sin(t * 3) * 3, opacity=_fade(sp, t))
+    _put(d, "hat", _hat(), cx, y, 0.8 * s, turn=-8 + math.sin(t * 3) * 3, opacity=_fade(sp, t),
+         shadow=0.05 * _ease(t / land))
     if t > land:
         rnd = random.Random(sp.seed)
         age = t - land
@@ -213,7 +225,7 @@ def party(d, sp, t: float, w: int, h: int) -> None:
             y2 = cy + math.sin(ang) * speed * age + 500 * age * age
             if y2 > h + 40:
                 continue
-            _put(d, f"confetti{n % 5}", _confetti(n % 5), x, y2, 22, turn=age * rnd.uniform(200, 600),
+            _put(d, f"confetti{n % 5}", _confetti(n % 5), x, y2, 34, turn=age * rnd.uniform(200, 600),
                  sy=abs(math.cos(age * rnd.uniform(5, 12))) + 0.1, opacity=_fade(sp, t, 1.0))
 
 
@@ -222,7 +234,8 @@ def crown(d, sp, t: float, w: int, h: int) -> None:
     cx, cy = sp.x * w, sp.y * h - 0.72 * s
     land = 0.8
     y = -0.2 * h + (cy + 0.2 * h) * _ease(t / land)
-    _put(d, "crown", _crown(), cx, y, 0.8 * s, turn=math.sin(t * 2.5) * 2, opacity=_fade(sp, t))
+    _put(d, "crown", _crown(), cx, y, 0.95 * s, turn=math.sin(t * 2.5) * 2, opacity=_fade(sp, t),
+         shadow=0.05 * _ease(t / land))
     if t > land:
         rnd = random.Random(sp.seed)
         for n in range(6):  # sparkles round it
@@ -235,7 +248,7 @@ def stache(d, sp, t: float, w: int, h: int) -> None:
     s = face(sp, h)
     k = 1.6 - 0.6 * _ease(t / 0.15)
     _put(d, "stache", _stache(), sp.x * w, sp.y * h + 0.16 * s, 0.75 * s * k, turn=math.sin(t * 6) * 4 * math.exp(-t),
-         opacity=_fade(sp, t))
+         opacity=_fade(sp, t), shadow=0.05)
 
 
 def googly(d, sp, t: float, w: int, h: int) -> None:
@@ -245,7 +258,7 @@ def googly(d, sp, t: float, w: int, h: int) -> None:
     for n, side in enumerate((-1, 1)):
         ex = sp.x * w + side * 0.22 * s
         size = 0.36 * s * pop
-        _put(d, "googly", _googly(), ex, cy, size, opacity=_fade(sp, t))
+        _put(d, "googly", _googly(), ex, cy, size, opacity=_fade(sp, t), shadow=0.08)
         since = t % 2.0  # a jiggle every 2 s, damped
         swing = math.exp(-3 * since) * math.sin(since * 14 + n)
         ang = math.pi / 2 + swing * 1.4  # the pupil hangs at the bottom and swings
@@ -258,13 +271,9 @@ def airhorn(d, sp, t: float, w: int, h: int) -> None:
     blast = 0.1 <= t < 0.45 or 0.55 <= t < 0.9 or 1.0 <= t < 2.0
     shake = math.sin(t * 70) * 10 if blast else 0.0
     pop = _ease(t / 0.12) * _fade(sp, t, 0.4)
-    _put(d, "horn", _horn(), cx - 0.24 * h + shake, cy + 0.04 * h + shake * 0.5, 0.26 * h * pop, turn=-12)
-    if blast:
-        for n in range(3):
-            k = (t * 3 + n / 3) % 1
-            _put(d, "waves", _waves(), cx + 0.06 * h + k * 0.25 * h, cy - 0.05 * h, 0.12 * h * (0.6 + k),
-                 opacity=1 - k)
-    _say(d, "bwamp", _word("BWAAAMP!", "#ffd23c", 1200), cx + 0.05 * h, cy - 0.24 * h, 0.17 * h * pop,
+    _put(d, "horn", _horn(), cx - 0.3 * h + shake, cy + 0.06 * h + shake * 0.5, 0.3 * h * pop, turn=-4)
+    beat = 1.0 + (0.08 * abs(math.sin(t * 30)) if blast else 0.0)
+    _say(d, "bwamp", _word("BWAAAMP!", "#ffd23c", 1200), cx + 0.02 * h, cy - 0.27 * h, 0.2 * h * pop * beat,
          turn=-6 + shake * 0.3)
 
 
@@ -275,8 +284,8 @@ def rimshot(d, sp, t: float, w: int, h: int) -> None:
     for n, (at, word) in enumerate(((0.12, "BA"), (0.42, "DUM"), (0.72, "TSS!"))):
         if t >= at:
             k = 1 + 0.25 * math.exp(-10 * (t - at))
-            _say(d, f"word{n}", _word(word, "#fff6e6", 700), cx + (n - 1) * 0.24 * h, cy - 0.2 * h - (n == 2) * 0.02 * h,
-                 0.14 * h * k * (1.25 if n == 2 else 1.0), turn=(n - 1) * 6, opacity=_fade(sp, t, 0.4))
+            _say(d, f"word{n}", _word(word, "#fff6e6", 700), cx + (n - 1) * 0.28 * h, cy - 0.2 * h - (n == 2) * 0.02 * h,
+                 0.17 * h * k * (1.25 if n == 2 else 1.0), turn=(n - 1) * 6, opacity=_fade(sp, t, 0.4))
 
 
 def womp(d, sp, t: float, w: int, h: int) -> None:
@@ -286,12 +295,12 @@ def womp(d, sp, t: float, w: int, h: int) -> None:
     _put(d, "cloud", _cloud(), cx, cy - (1 - come) * 0.3 * h, 0.4 * h, opacity=fade)
     rnd = random.Random(sp.seed)
     if t > 0.4:
-        for n in range(16):
+        for n in range(12):
             k = ((t - 0.4) * 1.6 + rnd.random()) % 1
-            _put(d, "drop", _drop(), cx + rnd.uniform(-0.16, 0.16) * h, cy + 0.05 * h + k * 0.3 * h, 0.018 * h,
+            _put(d, "drop", _drop(), cx + rnd.uniform(-0.16, 0.16) * h, cy + 0.05 * h + k * 0.3 * h, 0.028 * h,
                  opacity=fade * (1 - k))
     if t > 0.3:
-        _say(d, "wompword", _word("womp womp", "#c9d6e8", 1200), cx, cy + 0.52 * h, 0.13 * h * _ease((t - 0.3) / 0.3),
+        _say(d, "wompword", _word("womp womp", "#c9d6e8", 1200), cx, cy + 0.53 * h, 0.16 * h * _ease((t - 0.3) / 0.3),
              opacity=fade)
 
 
@@ -311,6 +320,33 @@ def _paint(key: str, w: int, h: int, how):
             p.end()
         _PAINTED[key] = image
     return _PAINTED[key]
+
+
+def _asset(name: str):
+    """A prop modelled in Blender (tools/critter_art/models/props.py), or None (then it's painted here)."""
+    key = f"asset:{name}"
+    if key not in _PAINTED:
+        from PySide6.QtGui import QImage
+
+        path = _base()._art(f"pranks/{name}")
+        image = QImage(str(path))
+        _PAINTED[key] = None if image.isNull() else image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    return _PAINTED[key]
+
+
+def _shadow(key: str, image):
+    """The picture's own shape in soft black: its shadow on the streamer."""
+    name = f"shadow:{key}"
+    if name not in _PAINTED:
+        from PySide6.QtGui import QColor, QPainter
+
+        made = image.copy()
+        p = QPainter(made)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        p.fillRect(made.rect(), QColor(10, 6, 4))
+        p.end()
+        _PAINTED[name] = made
+    return _PAINTED[name]
 
 
 def _pen(colour: str = INK, width: float = 8):
@@ -365,33 +401,62 @@ def _eyes():
 
 
 def _word(text: str, colour: str, width: int):
+    """Comic lettering: a heavy rounded face filled light to rich, a thick ink line, a solid dropped edge below it
+    (so it stands off the stream) and a glint along the top of each letter."""
     key = f"word:{text}:{colour}:{width}"
     if key in _PAINTED:
         return _PAINTED[key]
-    from PySide6.QtCore import QPointF
-    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import (
+        QColor,
+        QFont,
+        QFontMetricsF,
+        QLinearGradient,
+        QPainterPath,
+        QPainterPathStroker,
+    )
 
-    font = QFont("Nunito")
-    font.setPixelSize(160)
+    from sprigcast.core import painted
+
+    font = QFont((painted.brand_fonts() or ["Nunito"])[0])
+    font.setPixelSize(200)
     font.setWeight(QFont.Weight.Black)
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 6)
     m = QFontMetricsF(font)
-    tw = m.horizontalAdvance(text)
-    high = int(m.height() + 60)
-    wide = int(tw + 60)
+    pad, drop = 46, 18
+    wide, high = int(m.horizontalAdvance(text) + 2 * pad), int(m.ascent() + m.descent() + 2 * pad + drop)
+    path = QPainterPath()
+    path.addText(QPointF(pad, pad + m.ascent()), font, text)
+    top, bottom = path.boundingRect().top(), path.boundingRect().bottom()
+    face = QColor(colour)
+    deep = face.darker(165)
+    light = face.lighter(135)
 
     def how(p):
-        path = QPainterPath()
-        path.addText(QPointF(30, 30 + m.ascent()), font, text)
-        p.setPen(_pen(INK, 22))
-        p.setBrush(QColor(INK))
-        p.drawPath(path)
+        stroker = QPainterPathStroker()
+        stroker.setWidth(34)
+        stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+        outline = stroker.createStroke(path).united(path)
         p.setPen(_pen("#00000000", 0))
-        p.setBrush(QColor(colour))
+        for k in range(drop, 0, -2):  # the dropped edge, in ink
+            p.setBrush(QColor(INK))
+            p.drawPath(outline.translated(k * 0.35, k))
+        p.setBrush(QColor(INK))
+        p.drawPath(outline)
+        for k in range(10, 0, -2):  # the letters' own side, a darker tone
+            p.setBrush(deep)
+            p.drawPath(path.translated(k * 0.35, k))
+        g = QLinearGradient(0, top, 0, bottom)
+        g.setColorAt(0.0, light)
+        g.setColorAt(0.55, face)
+        g.setColorAt(1.0, face.darker(118))
+        p.setBrush(g)
         p.drawPath(path)
+        p.setBrush(QColor(255, 255, 255, 150))
+        p.drawPath(path.subtracted(path.translated(3, 9)))  # the glint along the top of each letter
 
     image = _paint(key, wide, high, how)
-    from PySide6.QtCore import Qt
-
     if wide > width:
         image = image.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
         _PAINTED[key] = image
@@ -400,6 +465,9 @@ def _word(text: str, colour: str, width: int):
 
 def _shades():
     """Pixel shades: square black pixels with a few white glints, our own drawing."""
+    found = _asset("shades")
+    if found is not None:
+        return found
     from PySide6.QtGui import QColor
 
     rows = ("XXXXXXXXXXXXXXXXXXXXXX",
@@ -422,6 +490,9 @@ def _shades():
 
 
 def _nose():
+    found = _asset("clown")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QRadialGradient
 
@@ -441,6 +512,9 @@ def _nose():
 
 
 def _hat():
+    found = _asset("party")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QPainterPath
 
@@ -479,6 +553,9 @@ def _hat():
 
 
 def _crown():
+    found = _asset("crown")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QLinearGradient, QPainterPath
 
@@ -522,6 +599,9 @@ def _spark():
 
 
 def _stache():
+    found = _asset("stache")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QPainterPath
 
@@ -548,6 +628,9 @@ def _stache():
 
 
 def _googly():
+    found = _asset("googly")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor
 
@@ -563,6 +646,9 @@ def _googly():
 
 
 def _pupil():
+    found = _asset("pupil")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor
 
@@ -577,6 +663,9 @@ def _pupil():
 
 
 def _confetti(n: int):
+    found = _asset(f"confetti{n}")
+    if found is not None:
+        return found
     from PySide6.QtGui import QColor
 
     colour = ("#f6c445", "#f06292", "#5a7df0", "#4fd88f", "#ff8a3d")[n]
@@ -584,6 +673,9 @@ def _confetti(n: int):
 
 
 def _horn():
+    found = _asset("airhorn")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QLinearGradient, QPainterPath
 
@@ -615,20 +707,10 @@ def _horn():
     return _paint("horn", 420, 400, how)
 
 
-def _waves():
-    from PySide6.QtCore import QRectF
-    from PySide6.QtGui import QColor
-
-    def how(p):
-        for width, colour in ((22, INK), (12, "#ffd23c")):
-            p.setPen(_pen(colour, width))
-            p.setBrush(QColor(0, 0, 0, 0))
-            p.drawArc(QRectF(-140, 20, 260, 260), -60 * 16, 120 * 16)
-
-    return _paint("waves", 140, 300, how)
-
-
 def _drums():
+    found = _asset("drums")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF, QRectF
     from PySide6.QtGui import QColor, QLinearGradient
 
@@ -656,6 +738,9 @@ def _drums():
 
 
 def _cloud():
+    found = _asset("cloud")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor
 
@@ -676,6 +761,9 @@ def _cloud():
 
 
 def _drop():
+    found = _asset("drop")
+    if found is not None:
+        return found
     from PySide6.QtCore import QPointF
     from PySide6.QtGui import QColor, QPainterPath
 
