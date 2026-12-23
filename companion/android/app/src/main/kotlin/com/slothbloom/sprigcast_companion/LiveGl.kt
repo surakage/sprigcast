@@ -385,7 +385,10 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             }
             // postDelayed takes milliseconds: gap is nanoseconds, so this ran once and then waited ~9 hours (S26
             // 2026-12-12: 0 fps for 17 min once another app took the camera, Stand By card included)
-            handler.postDelayed(this, max(1L, gap / 4 / 1_000_000L)) // a quarter frame: repeats land close to due
+            // The next look is when a repeat would be due, not every quarter frame: while pictures come by themselves
+            // that is about one wake a frame instead of four, for as long as the stream runs
+            val due = if (encoder == EGL14.EGL_NO_SURFACE) gap else nextDrawNs + gap * 3 / 4 - System.nanoTime()
+            handler.postDelayed(this, (due / 1_000_000L + 1).coerceIn(1L, max(1L, gap / 1_000_000L)))
         }
     }
 
