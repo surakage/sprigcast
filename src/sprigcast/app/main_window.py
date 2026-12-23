@@ -726,8 +726,16 @@ def recording_start_words(session, settings) -> str:
             full = (getattr(rec, "width", 0), getattr(rec, "height", 0))
             sizes.append(f"{out[0]}x{out[1]}" + (f" (canvas {full[0]}x{full[1]})" if all(full) and full != out else ""))
     size = " and ".join(sizes) or (f"{settings.short_side}p" if settings.short_side else "each canvas's output size")
+    # The sound asked of the files' encoders (Dew, 0.7 build 3: Music Mode's 320 kbps of #2277 couldn't be checked)
+    sound = []
+    for _, rec in recorders:
+        kbps = getattr(getattr(rec, "encoder", None), "audio_kbps", None)
+        tracks = len(getattr(rec, "tracks", ()) or ()) or 1
+        if kbps:
+            sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
+    sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
     return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
-            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
+            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
 
 
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
@@ -4737,9 +4745,11 @@ class MainWindow(QMainWindow):
         self.screen_record_action = entry(file_menu, "monitor", tt("Record My Screen"))
         self.screen_record_action.triggered.connect(lambda: self._record_my_screen_clicked())
         file_menu.aboutToShow.connect(self._name_screen_record)
-        file_menu.heading(tt("Settings"))
-        entry(file_menu, "out", tt("Export settings…")).triggered.connect(lambda: self.export_settings())
-        entry(file_menu, "in", tt("Import settings…")).triggered.connect(lambda: self.import_settings())
+        # (user, 0.7-3: "import settings and export settings wording makes no sense since it does not actually open
+        # a settings") they save your choices to a file and load them back: said so, the same words everywhere
+        file_menu.heading(tt("Settings File"))
+        entry(file_menu, "out", tt("Save Settings to a File…")).triggered.connect(lambda: self.export_settings())
+        entry(file_menu, "in", tt("Load Settings from a File…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
         quit_action = QAction(line_icon("power"), tt("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
@@ -11771,6 +11781,40 @@ class MainWindow(QMainWindow):
         self._warn_note(f"Your new canvas settings start after a restart (this {what} uses the old ones). Stop, "
                         "then restart SprigCast from Settings to use them.", 15000)
 
+    def _record_path_name(self) -> str:
+        try:
+            return self.gardens.shelf.path().name
+        except Exception:
+            return ""
+
+    def _tick_a_canvas_to_record(self) -> bool:
+        """Record pressed with no canvas ticked on this path (the user, 0.7 test build 3: Main had none ticked since a
+        Settings save a week before, and the pop-up had only OK). Names the path, and records a canvas with one
+        press or opens Recording Settings. True when a canvas was ticked here and recording can go on."""
+        shown = [c for c in self.collection.canvases if c.enabled]
+        path = self._record_path_name()
+        text = (tr("The {path} path has no canvas ticked for recording. Tick one now, or pick in Recording "
+                   "Settings.", path=path) if path else
+                tr("No canvas is ticked for recording. Tick one now, or pick in Recording Settings."))
+        box = msgbox.MessageCard(tt("Nothing to Record"), text, self, "warn")
+        cancel = box.add_button(tr("Cancel"))
+        settings_button = box.add_button(tt("Recording Settings…"))
+        # the first canvas (the main one) is the go button, at the right; the others sit before it
+        picks = {box.add_button(tt("Record {canvas}", canvas=tt(c.id.capitalize())), primary=(c is shown[0])): c
+                 for c in [*shown[1:], *shown[:1]]}
+        cancel.setFocus()
+        modal(box)
+        if box.clicked in picks:
+            canvas = picks[box.clicked]
+            self.collection.recording.canvases = [canvas.id]
+            log.info("recording: %s ticked to record from the Nothing to Record card", canvas.id)
+            self._changed()
+            return True
+        if box.clicked is settings_button:
+            # straight to the tab with the Record row (Dew: it opened on Where and the user had to hunt)
+            QTimer.singleShot(0, self, lambda: self._open_settings("Recording/Quality"))
+        return False
+
     def _start_recording(self, remote: bool = False, force: bool = False) -> dict:
         """Start recording. From an app (remote) nothing waits on a pop-up: a problem or the low-space warning
         comes back in the answer ({"problem"} / {"warnings"}), and force records anyway."""
@@ -11780,9 +11824,11 @@ class MainWindow(QMainWindow):
             return self._start_sound_recording(remote)
         canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         if not canvases:
-            if not remote:
-                msgbox.information(self, tr("SprigCast"), tr("Tick at least one canvas to record."))
-            return {"problem": "Tick at least one canvas to record."}
+            if remote or not self._tick_a_canvas_to_record():
+                log.info("recording: not started: no canvas is ticked to record on this path (%s)",
+                         ", ".join(settings.canvases) or "none ticked")
+                return {"problem": "Tick at least one canvas to record."}
+            canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         from sprigcast.output import storage
 
         # Room on the drive for every file this recording writes (each canvas, twice with source record).
@@ -13467,15 +13513,16 @@ class MainWindow(QMainWindow):
         if path is None:
             start = str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
                         / "SprigCast settings.json")
-            path, _ = QFileDialog.getSaveFileName(over or self, tr("Export settings"), start, tr("SprigCast settings (*.json)"))
+            path, _ = QFileDialog.getSaveFileName(over or self, tt("Save Settings to a File"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             settings_file.export_settings(self.collection, Path(path))
         except OSError as exc:
-            msgbox.warning(over or self, tr("Export settings"), tr("Couldn't save it: {exc}", exc=exc))
+            msgbox.warning(over or self, tt("Save Settings to a File"), tr("Couldn't save it: {exc}", exc=exc))
             return False
-        self._saved_note(tr("Settings exported"), Path(path).parent, detail="No stream keys or passwords are in it")
+        self._saved_note(tr("Settings saved to a file"), Path(path).parent,
+                         detail="Your choices only: no gardens, blooms, sprigs, stream keys or passwords")
         return True
 
     def import_settings(self, path: str | None = None) -> bool:
@@ -13485,22 +13532,22 @@ class MainWindow(QMainWindow):
         from sprigcast.app import settings_file
 
         if self.streaming is not None or self.recording is not None:
-            msgbox.information(self, tr("Import settings"), tr("Stop streaming and recording first."))
+            msgbox.information(self, tt("Load Settings from a File"), tr("Stop streaming and recording first."))
             return False
         if path is None:
             start = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
-            path, _ = QFileDialog.getOpenFileName(self, tr("Import settings"), start, tr("SprigCast settings (*.json)"))
+            path, _ = QFileDialog.getOpenFileName(self, tt("Load Settings from a File"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             done = settings_file.import_settings(self.collection, Path(path))
         except ValueError as exc:
-            msgbox.warning(self, tr("Import settings"), str(exc))
+            msgbox.warning(self, tt("Load Settings from a File"), str(exc))
             return False
         log.info("settings imported from %s: %s", Path(path).name, ", ".join(done) or "nothing")
         self.collection.save(self.scenes_path)
         self._after_settings()
-        self._saved_note(tr("Settings imported"), detail=", ".join(done) or "Nothing in it to change")
+        self._saved_note(tr("Settings loaded from a file"), detail=", ".join(done) or "Nothing in it to change")
         return True
 
     def open_hotkeys(self) -> None:

@@ -150,3 +150,19 @@ def test_a_recording_started_before_the_restart_is_told_the_new_canvas_waits(mon
     monkeypatch.setattr(settings_window, "pending_video", lambda: {"horizontal": {"fps": 30}})
     main_window.MainWindow._remind_pending_video(w, "recording")
     assert len(said) == 1 and said[0].startswith("Your new canvas settings start after a restart (this recording")
+
+
+def test_the_start_line_says_the_sound_bitrate_asked():
+    # (Dew, 0.7 build 3 PC) Music Mode's 320 kbps couldn't be checked: no line said what the sound was set to
+    from sprigcast.app.main_window import recording_start_words
+    from sprigcast.core.scene import EncoderSettings
+
+    settings = SimpleNamespace(bitrate_kbps=8000, container="mkv", short_side=0, encoder=EncoderSettings())
+    music = EncoderSettings(audio_kbps=320)
+    one = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="h264_nvenc", encoder=music,
+                                                                    tracks=("recording",)))])
+    assert recording_start_words(one, settings).endswith(", sound 320 kbps")
+    two = SimpleNamespace(recorders=[
+        ("horizontal", SimpleNamespace(codec="h264_nvenc", encoder=music, tracks=("recording", "mic"))),
+        ("vertical", SimpleNamespace(codec="h264_nvenc", encoder=music, tracks=("recording", "mic")))])
+    assert recording_start_words(two, settings).endswith(", sound 320 kbps x 2 tracks")

@@ -372,3 +372,18 @@ def test_peek_says_the_next_file_without_moving_on():
     assert order.peek(settings, FILES[0], 1) == (FILES[1], None)
     assert order.peek(settings, FILES[-1], 1) == (FILES[0], None)
     assert order.peek({"playlist": FILES, "loop_list": False}, FILES[-1], 1) == (None, None)
+
+
+def test_a_video_in_the_list_is_left_out_and_never_stops_it(caplog):
+    # (Dew, 0.7 build 3 PC) a video typed into a sound playlist sat at 0:00 for good, after Next too
+    from sprigcast.app.playlists import Playlists
+
+    caplog.set_level("INFO", logger="sprigcast.playlist")
+    playlist._SAID_LEFT_OUT.clear()
+    listed = FILES[:2] + ["C:/m/c-video.mp4"]
+    assert playlist.tracks({"playlist": listed}) == FILES[:2]
+    assert "a .mp4 file was left out" in caplog.text and "c-video" not in caplog.text  # no file names
+    window, config, source = _window({"path": "C:/m/c-video.mp4", "playlist": listed})
+    lists = Playlists(window)
+    lists.look()  # the leaf is on the video: on to the list's first sound file
+    assert config.settings["path"] == FILES[0]

@@ -170,6 +170,7 @@ def align_share(align: str) -> tuple[float, float]:
 HUG = "hug"  # a plugin sprig's placement: the crop SprigCast last set so its box hugs the card (hug_cards)
 HUG_PAD = 2  # canvas pixels kept round the card, so an edge's soft shadow isn't cut
 CARD_H = "card_h"  # the same for its height, for a box that is each picture's own (box_follows)
+CARD_PUSHED = "card_pushed"  # a corner card's settings: how far each place was pushed left to stay on the canvas
 CARD_W = "card_w"  # a clock card's settings: the box width its places are laid out for (keep_cards_put)
 
 
@@ -2059,10 +2060,15 @@ class SceneCollection(BaseModel):
             if abs(new_w - laid_w) >= 0.5:
                 if laid is not None:  # (Dew 2026-12-08: card size changes weren't in the log)
                     log.info("card size: %s %s is %.0f wide (was %.0f)", config.kind, config.id, new_w, laid_w)
+                pushed = dict(config.settings.get(CARD_PUSHED) or {}) if box is None else {}
                 for scene in self.scenes:
                     canvas = canvases.get(scene.canvas)
+                    nth = -1
                     for item in scene.items:
-                        if item.source != config.id or item.bounded or canvas is None:
+                        if item.source != config.id:
+                            continue
+                        nth += 1
+                        if item.bounded or canvas is None:
                             continue
                         grow = (new_w - laid_w) * item.scale
                         where = side
@@ -2078,11 +2084,39 @@ class SceneCollection(BaseModel):
                             over = item.x + new_w * item.scale - canvas.width
                             shift = max(shift, over) if over > 0.5 else 0.0
                             shift = min(shift, max(0.0, item.x))  # never past its left edge
+                            # and a card pushed in that way goes back as it shrinks, never further than it was
+                            # pushed nor past the right edge (Dew, 0.7 build 3: Ad Break's Ads Playing grew it from
+                            # 560 to 638, x 1402 -> 1336, and it stayed at 1336 once it shrank again)
+                            # (only while it's still where the push left it: one moved by hand since stays put)
+                            key = f"{scene.id}:{nth}"
+                            try:
+                                owed, at = (float(v) for v in pushed.get(key, (0.0, item.x)))
+                            except (TypeError, ValueError):
+                                owed, at = 0.0, item.x
+                            if abs(at - item.x) > 0.5:
+                                owed = 0.0
+                            pushed.pop(key, None)
+                            if shift > 0:
+                                pushed[key] = [owed + shift, item.x - shift]
+                            elif owed > 0.5:
+                                back = 0.0
+                                if grow < 0:
+                                    room = canvas.width - (item.x + new_w * item.scale)
+                                    back = min(owed, -grow, max(0.0, room))
+                                if back > 0.5:
+                                    shift = -back
+                                if owed - max(back, 0.0) > 0.5:
+                                    pushed[key] = [owed - max(back, 0.0), item.x + max(back, 0.0)]
                         if shift:
                             item.x -= shift
                             moved = True
             if laid is None or abs(new_w - laid_w) >= 0.5:
                 config.settings = {**config.settings, CARD_W: new_w}
+                if box is None and abs(new_w - laid_w) >= 0.5:
+                    if pushed:
+                        config.settings[CARD_PUSHED] = pushed
+                    else:
+                        config.settings.pop(CARD_PUSHED, None)
                 touched.append(config)
         return moved, touched
 

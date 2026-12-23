@@ -13,10 +13,13 @@ Light: nothing runs for a leaf without a list; with one, a look twice a second a
 
 from __future__ import annotations
 
+import logging
 import random
 from typing import Any
 
 CROSSFADE_MAX_S = 12.0  # (user 2026-12-20 via Maple) `crossfade_s`: seconds the next track fades in over this one
+log = logging.getLogger(__name__)
+
 PREVIOUS_RESTARTS_S = 3.0  # Previous this far into a file starts it over, as music players do; sooner, the one before
 
 
@@ -69,14 +72,32 @@ def tracks(settings: dict[str, Any] | None) -> list[str]:
     names = (settings or {}).get("playlist")
     if not isinstance(names, (list, tuple)):
         return []
+    from sprigcast.sources.media import is_sound_file
+
     out: list[str] = []
     seen: set[str] = set()  # (Mike export 2026-12-19-2305) a set: "not in out" made a big list's every look slow
     for name in names:
         name = str(name or "").strip()
         if name and name not in seen:
             seen.add(name)
+            if not is_sound_file(name):  # (Dew, 0.7 build 3) a video typed in stopped the list on it for good
+                _left_out(name)
+                continue
             out.append(name)
     return out
+
+
+_SAID_LEFT_OUT: set[str] = set()
+
+
+def _left_out(name: str) -> None:
+    """Said once a file: only sound files play in a playlist (no file names in the log)."""
+    if name not in _SAID_LEFT_OUT:
+        _SAID_LEFT_OUT.add(name)
+        from pathlib import Path
+
+        log.info("playlist: a %s file was left out (a playlist plays sound files only)",
+                 Path(name).suffix.lower() or "file without a type")
 
 
 def crossfade_seconds(settings: dict[str, Any] | None) -> float:

@@ -102,6 +102,20 @@ def folder_state(folder: Path) -> tuple[bool, str]:
     return True, crumb(folder)
 
 
+def recording_state(collection, folder: tuple[bool, str]) -> tuple[bool, str]:
+    """Ready: the folder takes recordings AND a canvas is ticked to record (Dew's settings review 12-23: a green tick
+    on Recording while Record could record nothing, the user's Main path for a week)."""
+    ready, detail = folder
+    if not ready:
+        return ready, detail
+    settings = getattr(collection, "recording", None)
+    if settings is not None and getattr(settings, "sound_only", "off") == "off":
+        ticked = [c for c in collection.canvases if c.enabled and c.id in settings.canvases]
+        if not ticked:
+            return False, tr("No Canvas Ticked")
+    return ready, detail
+
+
 def crumb(folder: Path) -> str:
     """The folder's last two names: "Videos › SprigCast"."""
     names = [p for p in folder.parts if p != folder.anchor]
@@ -284,7 +298,7 @@ class SetupPage(QWidget):
                 QTimer.singleShot(60, self, look)
                 return
             try:
-                self._put("recording", *asked.result())
+                self._put("recording", *recording_state(self.collection, asked.result()))
             except Exception:  # noqa: BLE001 (a drive that can't be read)
                 self._put("recording", False, tr("Folder Not Found"))
             self._say()
