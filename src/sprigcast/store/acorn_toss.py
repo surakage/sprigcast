@@ -69,7 +69,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 80, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 81, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
           "new": "New: set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
