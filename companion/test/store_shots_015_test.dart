@@ -38,7 +38,7 @@ final deck = jsonEncode([
   {'name': 'Sounds', 'slots': []},
 ]);
 
-FakeSprigCast nicePc({bool live = true}) {
+FakeSprigCast nicePc({bool live = true, String first = 'Starting Soon'}) {
   final pc = gardenPc(live: live);
   pc.answers['screenshot.take'] = {
     'shots': [
@@ -72,7 +72,7 @@ FakeSprigCast nicePc({bool live = true}) {
   };
   pc.answers['blooms.list'] = {
     'blooms': [
-      for (final (i, n) in ['Starting Soon', 'Just Chatting', 'Gameplay', 'Be Right Back', 'Ending Soon'].indexed)
+      for (final (i, n) in [first, 'Just Chatting', 'Gameplay', 'Be Right Back', 'Ending Soon'].indexed)
         {
           'id': 'b$i',
           'name': n,
@@ -142,6 +142,8 @@ void main() {
   for (final (kind, size, scale, top, bottom) in [
     ('iphone-6.3', const Size(402, 874), 3.0, 62.0, 34.0),
     ('iphone-6.9', const Size(440, 956), 3.0, 62.0, 34.0),
+    ('duo-outer', const Size(466, 678), 3.0, 30.0, 24.0),
+    ('duo-inner', const Size(669, 951), 3.0, 30.0, 24.0),
     ('ipad-13-side', const Size(1366, 1024), 2.0, 24.0, 20.0),
     ('ipad-13-up', const Size(1024, 1366), 2.0, 24.0, 20.0),
   ]) {
@@ -154,7 +156,7 @@ void main() {
         goSetup.on.add('kick');
         GoSetup.testAndroid = false;
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-        final model = await openHome(tester, nicePc(live: name != 'phone'), size: size, tab: tab);
+        final model = await openHome(tester, nicePc(live: name != 'phone', first: kind == 'duo-inner' ? 'Intro' : 'Starting Soon'), size: size, tab: tab, folds: kind == 'duo-inner');
         tester.view.padding = FakeViewPadding(top: top * 2, bottom: bottom * 2);
         tester.view.viewPadding = tester.view.padding;
         await settle(tester);
