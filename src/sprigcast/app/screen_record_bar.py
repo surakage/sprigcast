@@ -7,9 +7,12 @@ While Record My Screen runs, a small bar says so, with the time, whether the mic
 anywhere.
 
 Where it can be kept out of the recording (Windows 10 2004 or newer: SetWindowDisplayAffinity), it floats over the
-screen on top of everything. Elsewhere it sits on SprigCast's own window, because nothing keeps it out of the
-picture there (Linux has no such switch; on macOS 15.4 and newer, ScreenCaptureKit records windows marked
-"sharing none" anyway). Its hint says which, so it never claims what isn't true.
+screen on top of everything. On a Mac (Oak's PR 2267) SprigCast's own screen helper can leave a window out of every
+Display Capture: the bar floats there too, but stays see-through until the helper says it is out, and if that hasn't
+come within MAC_WAIT_MS it moves onto SprigCast's window instead. Elsewhere it sits on SprigCast's own window,
+because nothing keeps it out of the picture there (Linux has no such switch; on macOS 15.4 and newer,
+ScreenCaptureKit records windows marked "sharing none" anyway). Its hint says which, so it never claims what isn't
+true.
 
 Light: made when the recording starts and gone when it stops; one 1 s timer for the time while it shows.
 """
@@ -20,11 +23,14 @@ from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 from sprigcast.app import icons, privacy, theme
 from sprigcast.core.lang import tr, tt
+from sprigcast.sources import mac_screen
 
 MIC_KIND = "audio_input"
 PAUSE_AMBER = "#f2c230"  # Pause, bright on both themes (theme.WARN is brown in Light)
 UNDER_HEADER = 66  # on SprigCast's window when no card is found: just under the header
 INSIDE = 8  # (Petal) fully inside the top card, this far below its top edge
+MAC_WAIT_MS = 3000  # how long the Mac helper gets to say the bar is out of the recording
+MAC_LOOK_MS = 100  # how often it is asked meanwhile
 
 
 def clock(seconds: float) -> str:
@@ -59,8 +65,9 @@ def mic_picture(on: bool, ratio: float = 1.0, size: int = 16):
 class ScreenRecordBar(QWidget):
     """The bar and its hint. floating: its own window over the screen, kept out of captures."""
 
-    def __init__(self, window, floating: bool | None = None):
-        self.floating = privacy.supported() if floating is None else floating
+    def __init__(self, window, floating: bool | None = None, mac: bool = False):
+        self.mac = mac  # floats on a Mac: shown only once the screen helper leaves it out
+        self.floating = (privacy.supported() or mac) if floating is None else floating
         if self.floating:
             super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                              | Qt.WindowType.WindowStaysOnTopHint)
@@ -133,7 +140,10 @@ class ScreenRecordBar(QWidget):
             if screen is not None:
                 self.move(screen.center().x() - self.width() // 2, screen.top() + 12)
             self.show()
-            privacy.apply_to(self, True)  # out of every capture, this recording's too
+            if self.mac:
+                self._leave_out_on_mac()
+            else:
+                privacy.apply_to(self, True)  # out of every capture, this recording's too
         else:
             top = UNDER_HEADER
             for name in ("live_stage", "build_stage"):  # the big card on screen now: the bar sits inside it
@@ -147,6 +157,43 @@ class ScreenRecordBar(QWidget):
             self.show()
             self.raise_()
         self._tick.start()
+
+    def _leave_out_on_mac(self) -> None:
+        """See-through until the Mac screen helper says the bar is out of every Display Capture; then shown, with
+        its hint. No word in time: back onto SprigCast's window (swap_to_window), where its hint says so."""
+        self.setWindowOpacity(0.0)
+        self.hint.hide()
+        self._wid = mac_screen.window_id(self)
+        if self._wid is None:
+            QTimer.singleShot(0, self, self.swap_to_window)
+            return
+        mac_screen.leave_out([self._wid])
+        self._waited = 0
+        self._look = QTimer(self, interval=MAC_LOOK_MS)
+        self._look.timeout.connect(self._mac_answer)
+        self._look.start()
+
+    def _mac_answer(self) -> None:
+        if mac_screen.left_out(self._wid):
+            self._look.stop()
+            self.setWindowOpacity(1.0)
+            self.hint.show()
+            QTimer.singleShot(6000, self, self.hint.hide)
+            return
+        self._waited += MAC_LOOK_MS
+        if self._waited >= MAC_WAIT_MS:
+            self._look.stop()
+            self.swap_to_window()
+
+    def swap_to_window(self) -> None:
+        """(Mac) the helper didn't leave the bar out: the same bar, on SprigCast's window."""
+        mac_screen.leave_out(())
+        window = self.window_
+        self.finish()
+        bar = ScreenRecordBar(window, floating=False)
+        bar.start()
+        if getattr(window, "_screen_bar", None) is self:
+            window._screen_bar = bar
 
     def refresh(self) -> None:
         session = getattr(self.window_, "recording", None)
@@ -183,6 +230,11 @@ class ScreenRecordBar(QWidget):
         self._drag = None
 
     def finish(self) -> None:
+        if self.mac:
+            look = getattr(self, "_look", None)
+            if look is not None:
+                look.stop()
+            mac_screen.leave_out(())  # nothing left out once the bar is gone
         self._tick.stop()
         self.hide()
         self.deleteLater()
@@ -191,6 +243,7 @@ class ScreenRecordBar(QWidget):
 def show(window) -> ScreenRecordBar | None:
     if not isinstance(window, QWidget):  # (a stand-in window in a test: no bar)
         return None
-    bar = ScreenRecordBar(window)
+    mac = not privacy.supported() and mac_screen.supported()
+    bar = ScreenRecordBar(window, mac=mac)
     bar.start()
     return bar

@@ -37,3 +37,60 @@ def test_the_bar_shows_while_record_my_screen_runs(tmp_path, monkeypatch):
         assert w._screen_bar is None
     finally:
         w.close()
+
+
+def _mac_bar(monkeypatch, says_out):
+    from PySide6.QtWidgets import QApplication, QWidget
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import screen_record_bar as sb
+
+    told = []
+    monkeypatch.setattr(sb.mac_screen, "window_id", lambda w: 77)
+    monkeypatch.setattr(sb.mac_screen, "leave_out", lambda ids: told.append(tuple(ids)))
+    monkeypatch.setattr(sb.mac_screen, "left_out", lambda wid: says_out())
+    window = QWidget()
+    window.resize(1000, 700)
+    window.collection = type("C", (), {"sources": [], "scenes": []})()
+    window.recording = None
+    bar = sb.ScreenRecordBar(window, mac=True)
+    window._screen_bar = bar
+    bar.start()
+    return sb, window, bar, told
+
+
+def _wait(ms):
+    from PySide6.QtCore import QEventLoop, QTimer
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+def test_on_a_mac_the_bar_floats_only_once_the_helper_leaves_it_out(monkeypatch):
+    """(Oak PR 2267) see-through until the Mac helper says it's out, then shown with 'Never in the Recording'."""
+    answer = {"out": False}
+    sb, window, bar, told = _mac_bar(monkeypatch, lambda: answer["out"])
+    try:
+        assert bar.floating and told == [(77,)]
+        assert bar.windowOpacity() == 0.0 and bar.hint.isHidden()  # not claimed yet
+        answer["out"] = True
+        _wait(sb.MAC_LOOK_MS * 3)
+        assert bar.windowOpacity() == 1.0 and not bar.hint.isHidden()
+        assert "Never in the Recording" in bar.hint.text()
+        bar.finish()
+        assert told[-1] == ()  # nothing left out after
+    finally:
+        window.close()
+
+
+def test_on_a_mac_with_no_answer_the_bar_moves_onto_the_window(monkeypatch):
+    sb, window, bar, told = _mac_bar(monkeypatch, lambda: False)
+    monkeypatch.setattr(sb, "MAC_WAIT_MS", 300)
+    try:
+        _wait(700)
+        now = window._screen_bar
+        assert now is not bar and not now.floating and now.parentWidget() is window
+        assert "Never in the Recording" not in now.hint.text()
+        assert told[-1] == ()
+        now.finish()
+    finally:
+        window.close()
