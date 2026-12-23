@@ -18,7 +18,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import settings_parts, theme
@@ -30,7 +30,6 @@ COLOR_LOOK = ("text_color", "card_color", "accent_color")
 MORE_ALWAYS = ("custom_look",)  # Style Rules: for those who want them, folded away
 LOOK_TITLE = "Pick a Look"
 MORE_TITLE = "More"
-STEPS_CARD_FROM = 1100  # (Petal 12-23) a screen narrower than this shows the steps as chips, not a card
 NARROW_LEFT = 270  # the Preview's column on a screen under 1600 wide (TAB_LEFT, 340, on bigger ones)
 
 
@@ -181,30 +180,6 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
     return frame
 
 
-def _step_chips(dialog, numbered: list[tuple[str, QWidget]]) -> QWidget:
-    """A short window: each step's number as a small chip over the steps; a click scrolls to it."""
-    holder = QWidget()
-    row = QHBoxLayout(holder)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(8)
-    n = 0
-    for i, (title, step) in enumerate(numbered):
-        if title == MORE_TITLE:
-            continue
-        n += 1
-        chip = QPushButton(str(n))
-        chip.setAutoDefault(False)
-        chip.setFixedSize(30, 30)
-        chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        chip.setToolTip(tt(title))
-        chip.setStyleSheet(f"QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_TEXT}; border: none;"
-                           " border-radius: 15px; font-weight: 800; }")
-        chip.clicked.connect(lambda _=False, at=i, f=step: _go_to_step(dialog, at, f))
-        row.addWidget(chip)
-    row.addStretch(1)
-    return holder
-
-
 def _follow_steps(dialog, tabs: bool) -> None:
     """The step you're on stays lit as the right side scrolls, and a box changed puts its step's ✓ on."""
     from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QSpinBox
@@ -238,6 +213,65 @@ def _follow_steps(dialog, tabs: bool) -> None:
     scroll.verticalScrollBar().valueChanged.connect(on)
 
 
+class _ShownStack(QWidget):
+    """The tabbed steps, one page shown, as big as that page. (A QStackedWidget is as tall as its tallest page,
+    even through height-for-width, so a short tab left an empty patch under its card.) The pages not shown are
+    hidden, so Qt neither lays them out nor paints them."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pages: list[QWidget] = []
+        self._at = -1
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+
+    def addWidget(self, page: QWidget) -> None:  # noqa: N802 (QStackedWidget's names)
+        self._pages.append(page)
+        self.layout().addWidget(page)
+        page.setVisible(len(self._pages) == 1)
+        if self._at < 0:
+            self._at = 0
+
+    def count(self) -> int:
+        return len(self._pages)
+
+    def widget(self, index: int) -> QWidget | None:
+        return self._pages[index] if 0 <= index < len(self._pages) else None
+
+    def indexOf(self, page: QWidget) -> int:  # noqa: N802
+        return self._pages.index(page) if page in self._pages else -1
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return self._at
+
+    def currentWidget(self) -> QWidget | None:  # noqa: N802
+        return self.widget(self._at)
+
+    def setCurrentIndex(self, index: int) -> None:  # noqa: N802
+        if index == self._at or not 0 <= index < len(self._pages):
+            return
+        self._pages[self._at].setVisible(False)
+        self._pages[index].setVisible(True)
+        self._at = index
+        self.currentChanged.emit(index)
+
+
+def _fit_height(dialog) -> None:
+    """As tall as its taller column, at most the screen, its top kept where it is (only once it's on screen)."""
+    if not dialog.isVisible():
+        return
+    from sprigcast.app.card import keep_on_screen
+
+    top_left = dialog.pos()
+    if dialog.layout() is not None:
+        dialog.layout().activate()
+    dialog.adjustSize()
+    dialog.move(top_left)
+    keep_on_screen(dialog)
+
+
 def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     """A long page's steps as tabs (user 2026-12-23): a pill of short names over the steps, one step shown at a
     time; More stays under them. The steps not shown are hidden, so Qt skips laying them out and painting them."""
@@ -248,11 +282,10 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     for chip in pill.group.buttons():
         chip.setMinimumHeight(30)
 
-    # (Lichen, 0.7-3: Chat Walkers' pop-up grew and moved with each tab, so the tab bar jumped) the tabbed steps
-    # share one stack, as tall as the tallest: a tab changes what's in it, never the pop-up's size
-    from PySide6.QtWidgets import QStackedWidget
-
-    stack = QStackedWidget()
+    # (Petal 12-23) the stack is as tall as the tab shown, so a short tab leaves no empty patch: the pop-up then
+    # follows the taller column (often the Steps card). It grows and shrinks downward from where its top sits,
+    # so the Steps list (the tab list) never moves under the pointer (Lichen, 0.7-3: Chat Walkers' tab bar jumped)
+    stack = _ShownStack()
     stack.setStyleSheet("background: transparent;")
     at = column.indexOf(tabbed[0][1])
     for _t, frame in tabbed:
@@ -266,6 +299,8 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
         lay.addStretch(1)
         stack.addWidget(holder)
     column.insertWidget(at, stack)
+
+    stack.currentChanged.connect(lambda _i: (stack.updateGeometry(), _fit_height(dialog)))
 
     def show(index: int) -> None:
         stack.setCurrentIndex(index)
@@ -379,13 +414,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
     dialog.step_page = page
     numbered = [(title, frame) for title, frame in dialog.step_cards.items()]
-    if room is not None and room.width() < STEPS_CARD_FROM:
-        if not tabbed:  # (Petal) a short window: the numbers as small chips over the steps, the room to the rows
-            column.insertWidget(0, _step_chips(dialog, numbered))
-    else:
-        left.addWidget(_steps_card(dialog, numbered, bool(tabbed)))
-        if tabbed:  # the Steps card is the tab list now
-            dialog.step_pill.hide()
+    # (Petal 12-23) the Steps card at every width: the Preview column stays on small screens too, so chips would
+    # leave an empty patch under the Preview. Chips only if that column ever folds away (none does today).
+    left.addWidget(_steps_card(dialog, numbered, bool(tabbed)))
+    if tabbed:  # the Steps card is the tab list now
+        dialog.step_pill.hide()
     left.addStretch(1)
 
 
