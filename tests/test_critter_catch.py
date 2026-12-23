@@ -2,6 +2,7 @@
 
 import random
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -466,10 +467,10 @@ def test_every_moment_of_every_move_has_its_picture(cc):
     used, baskets = set(), set()
     for look in ("critter", "card"):
         cc.STATE.look = look
-        for kind, result, flung in (("spawn", "", False), ("call", "", False), ("run", "", False),
-                                    ("throw", "caught", False), ("throw", "missed", False), ("throw", "fled", True)):
+        for kind, result in (("spawn", ""), ("call", ""), ("run", ""), ("throw", "caught"), ("throw", "missed"),
+                             ("throw", "fled")):
             for i in range(int(cc._move_length(kind, result) * 60)):
-                pose = cc._pose(card, (kind, i / 60, "jar", result, "Fern", flung), look, 0.0)
+                pose = cc._pose(card, (kind, i / 60, "jar", result, "Fern"), look, 0.0)
                 move, picture = pose.act
                 assert 0 <= picture < critter[move], (kind, i, move, picture)
                 used.add(move)
@@ -485,29 +486,28 @@ def test_a_film_that_cannot_be_read_leaves_the_still_picture(cc, monkeypatch):
     monkeypatch.setattr(cc.critter_stage, "film", lambda *a: None)
     shown = painted.Frame()(cc.paint(card, s, 0.5, (), 0.0))
     assert np.asarray(shown)[..., 3].any()
-    assert not np.asarray(painted.Frame()(cc.paint(card, s, 0.5, ("throw", 3.0, "jar", "caught", "F", False), 0.0)))[..., 3].max() > 200
+    assert not np.asarray(painted.Frame()(cc.paint(card, s, 0.5, ("throw", 3.0, "jar", "caught", "F"), 0.0)))[..., 3].max() > 200
 
 
 def test_the_basket_breaks_before_the_critter_shows_again(cc):
-    """User 2026-12-08: the Basket falls from the sky; on a break-out it breaks (or flies away) first, then the
+    """User 2026-12-08: the Basket falls from the sky; on a break-out it breaks first (never flies away: user 2026-12-23), then the
     critter springs back from small; a fled one hops off only once it's back."""
     cc.spawn(cc._SETTINGS, 0.0, cc.find("Moplet"), rng=Rolls())
     card = cc.card_now(cc._SETTINGS, 1.0)
-    start = cc._pose(card, ("throw", 0.05, "jar", "missed", "Fern", False))
+    start = cc._pose(card, ("throw", 0.05, "jar", "missed", "Fern"))
     assert start.basket[1] - cc.BASKET_H < -100  # above the stage: it comes from the sky
     out = cc.PRE_S + cc.STRUGGLE_WAIT_S + cc.STRUGGLE_S
-    for flung in (False, True):
-        breaking = cc._pose(card, ("throw", out + 0.3, "jar", "fled", "Fern", flung))
-        assert not breaking.shown  # the critter isn't out yet
-        assert breaking.basket[4] == ("tumble" if flung else "burst")
-        grown = cc._pose(card, ("throw", out + cc.BREAK_S + cc.OUT_GAP_S + 0.1, "jar", "fled", "Fern", flung))
-        assert grown.shown and grown.basket is None and grown.critter[2] < 1  # growing
-        assert grown.critter[0] == 0  # still where it was: no running off yet
+    breaking = cc._pose(card, ("throw", out + 0.3, "jar", "fled", "Fern"))
+    assert not breaking.shown  # the critter isn't out yet
+    assert breaking.basket[4] == "burst" and breaking.basket[0] == start.basket[0]  # it breaks where it stands
+    grown = cc._pose(card, ("throw", out + cc.BREAK_S + cc.OUT_GAP_S + 0.1, "jar", "fled", "Fern"))
+    assert grown.shown and grown.basket is None and grown.critter[2] < 1  # growing
+    assert grown.critter[0] == 0  # still where it was: no running off yet
     hop = cc._pose(card, ("throw", out + cc.BREAK_S + cc.OUT_GAP_S + cc.GROW_S + cc.OUT_HOLD_S + 0.3, "jar",
-                          "fled", "Fern", False))
+                          "fled", "Fern"))
     assert hop.critter[0] < 0
-    names = [n for _, n in cc.cues("throw", "fled", True)]
-    assert names.index("fling") < names.index("pop") < names.index("escape") and "crack" not in names
+    names = [n for _, n in cc.cues("throw", "fled")]
+    assert names.index("crack") < names.index("pop") < names.index("escape")
     assert [n for _, n in cc.cues("throw", "caught")][-1] == "caught"
 
 
@@ -535,10 +535,10 @@ def test_looking_again_makes_no_new_jar_rewards(cc, monkeypatch):
     good: about 34,000 more Python objects an hour."""
     monkeypatch.setattr(community, "settings_of", lambda api, kind, defaults: dict(defaults))
     monkeypatch.setattr(cc, "tick", lambda *a: None)
-    cc.look_now(None)
+    cc.look_now(object())
     before = len(community._REWARDS)
     for _ in range(5):
-        cc.look_now(None)
+        cc.look_now(object())
     assert len(community._REWARDS) == before
 
 
@@ -718,9 +718,72 @@ def test_the_words_over_the_stage_come_at_their_moment_and_are_never_cut_short(c
     for result, word in (("caught", "Caught!"), ("missed", "Broke free!"), ("fled", "It ran off!")):
         length = cc._move_length("throw", result)
         shown = [(t, pose) for t in (i / 30 for i in range(int(length * 30) + 1)) if t < length
-                 if (pose := cc._pose(card, ("throw", t, "jar", result, "Fern", False), "card", 0.0)).banner]
+                 if (pose := cc._pose(card, ("throw", t, "jar", result, "Fern"), "card", 0.0)).banner]
         assert {pose.banner[0] for _, pose in shown} == {word}
         assert max(pose.banner[3] / pose.banner[4] for _, pose in shown) > 0.97  # it rises away before the move ends
         if result == "fled":
             assert shown[0][1].act[0] == "run"
             assert min(age for _, age in shown[-1][1].dust) > 0.7  # no new dust once it's gone
+
+
+def test_a_critter_still_there_never_blinks_out(cc):
+    s = cc._SETTINGS
+    gone = ("moplet", False, "A wild Moplet", "Uncommon · Moss", "uncommon", 0.0, False)  # its visit is over
+    assert cc._pose(gone, ("call", 0.3, "", "", ""), "critter", 0.0).shown  # time ran out as it called
+    end = cc._move_length("throw", "caught") - 0.1
+    assert not cc._pose(gone, ("throw", end, "jar", "caught", "Fern", False)).shown  # caught for good
+    assert cc._pose(gone, ("throw", end, "jar", "caught", "Fern", True)).shown  # it has another move to play yet
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc._queue("run", now=0.5)
+    assert cc.moving(0.6)[5] is True
+
+
+def test_too_late_is_still_said_once_it_has_run_off_the_stage(cc):
+    s = cc._SETTINGS
+    visit = cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.tick(s, visit.ends + 0.1)
+    cc.tick(s, visit.ends + 4.0)
+    assert cc.STATE.visit is None and cc.STATE.card == ()
+    assert cc.throw(s, "twitch:1", "Fern", "jar", visit.ends + 5.0, paid=False) == "too late"
+    assert cc.throw(s, "twitch:1", "Fern", "jar", visit.ends + cc.TOO_LATE_S + 1, paid=False) == "none"
+
+
+def test_taken_off_the_garden_with_a_critter_out_hides_its_rewards(cc, monkeypatch):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.open_rewards(s)
+    assert cc._OPEN["jar"] is True
+    told = []
+    monkeypatch.setattr(community.OwnReward, "change", lambda self, **what: told.append(what))
+    monkeypatch.setattr(community, "settings_of", lambda *a: None)
+    cc.look_now(object())
+    assert told == [{"paused": False, "enabled": False}] * 3 and cc.STATE.card == () and cc.STATE.visit is None
+    cc.look_now(object())
+    assert len(told) == 3  # told once
+
+
+def test_the_tallest_critters_and_biggest_paws_fit_the_stage(cc):
+    """Drawn as they stand and as they leap in: nothing cut off below, and the name above the antlers."""
+    s = {"look": "critter"}
+    for name in ("mosslow", "shellskip", "oakenhart"):
+        card = (name, False, "A wild One", "Rare · Moss", "rare", 0.5, True)
+        film = cc.critter_stage.film(name)
+        deadline = time.time() + 10
+        while not film.at("run", 15) and time.time() < deadline:
+            time.sleep(0.01)
+        for move in ((), ("spawn", 0.2, "", "", ""), ("run", 1.5, "", "", "")):
+            alpha = np.asarray(painted.Frame()(cc.paint(card, s, 0.25, move, 0.0)))[..., 3]
+            assert alpha[-1].max() < 150, (name, move)
+
+
+def test_a_look_changed_as_it_walks_in_waits_for_the_next_move(cc):
+    s = cc._SETTINGS
+    s["look"] = "card"
+    cc.tick(s, 0.0)
+    cc.spawn(s, 0.5, cc.find("Moplet"), rng=Rolls())
+    cc.throw(s, "twitch:1", "Fern", "jar", 0.6, paid=False, rng=Rolls([0.99]))
+    s["look"] = "critter"
+    cc.tick(s, 1.0)
+    (_, began, *_), (_, thrown, *_) = cc.STATE.moves
+    assert thrown == pytest.approx(began + cc._move_length("spawn"))  # no gap: it never blinks out between them

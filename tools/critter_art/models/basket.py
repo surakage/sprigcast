@@ -20,7 +20,7 @@ LOOK = {
                  gem="#cfe6ff", gem2="#8fb6ea", petal="#e4ecff", mid="#ffe9a0"),
 }
 MOVES = {"fall": 14, "open": 6, "hover": 8, "shut": 8, "land": 8, "rock1": 14, "rock2": 14, "rock3": 14, "caught": 16,
-         "sit": 12, "struggle": 14, "burst": 22, "tumble": 16}
+         "sit": 12, "struggle": 14, "burst": 22}
 
 
 def round_at(z):
@@ -267,9 +267,6 @@ class Basket:
             self.bud.rotation_euler = (0, -side * .5 * hit, 0)
         elif action == "burst":
             self.burst(i / 30.0)
-        elif action == "tumble":  # thrown off, end over end
-            self._about((0, -go, 0), 1)
-            self.body.rotation_euler = (0, 0, go)
         bpy.context.view_layer.update()
 
     def _about(self, turn, k=1.0):

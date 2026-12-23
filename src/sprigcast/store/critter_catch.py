@@ -27,8 +27,8 @@ again 2026-12-23 as the animated critters Chat Walkers has, with 3D Baskets: cri
 with a puff, a sparkle and its own call (a short chirp made from its number, type and rarity), then breathes, blinks,
 looks about and calls out now and then. A throw is a Woven Basket: it tumbles from the sky while the critter stares up at
 it, its lids open and a beam of light pulls the critter up inside, kicking; it drops over the spot and rocks three times,
-harder each time; caught, the flower on top opens with stars and it sits a few seconds; broke out, it bursts strand by
-strand or is thrown aside (a random pick), and only then the critter springs back; a fled one bolts. Time's up: it looks
+harder each time; caught, the flower on top opens with stars and it sits a few seconds; broke out, the Basket
+breaks apart, and only then the critter springs back; a fled one bolts. Time's up: it looks
 around and scurries off. Every moment has its own sound, all made from tones and noise (no sound files; Sounds, Sound
 Level). Moves are drawn about 30 times a second, a waiting critter only when its picture changes (about 4 times a second,
 12 while it looks about); nothing is drawn while no critter is out.
@@ -302,11 +302,12 @@ class State:
     paused: bool = False
     live: bool = False
     card: tuple = ()  # what the stage shows now (card_now) or ()
-    moves: list = field(default_factory=list)  # moves to draw: (kind, start, jar, result, Keeper, flung)
+    moves: list = field(default_factory=list)  # moves to draw: (kind, start, jar, result, Keeper)
     call: tuple = ()  # the newest call: (count, sound) — each leaf plays a new one once
     look: str = "critter"  # "critter" (Just the Critter) or "card" (Name and Timer): how long a walk-in takes
     next_call: float | None = None  # when the waiting critter calls out again
     later: list = field(default_factory=list)  # chat lines held until their throw has played: (at, text, place)
+    gone: Visit | None = None  # the last one that ran off by itself (a !catch just after is told it was too late)
     coming: tuple = ()  # a critter asked for while the last one's move still plays: (Critter or None for any,)
     still: float = 0.0  # when the last move ended and it stood still again
 
@@ -404,13 +405,13 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         JOURNAL.save()
     STATE.visit = Visit(critter, glimmer, now + STAY_S[critter.rarity])
     STATE.next_at = None
-    STATE.coming = ()
+    STATE.coming, STATE.gone = (), None
     _queue("spawn", now=now)
     STATE.card = card_now(settings, now)  # at once: the leaf drew the last critter, or none, till the next look
     STATE.next_call = now + rng.uniform(*CALL_EVERY)
     try:  # made here, not on the mixer thread
         STATE.call = (STATE.call[0] + 1 if STATE.call else 1, spawn_sound(critter, glimmer))
-        for name in ("whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "fling", "pop", "escape", "runaway"):
+        for name in ("whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "pop", "escape", "runaway"):
             sfx(name)  # the mixer thread only plays them
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
@@ -439,7 +440,7 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
     "cooldown")."""
     rng = rng or random
-    visit = STATE.visit
+    visit = STATE.visit or STATE.gone
     place = key.partition(":")[0] or "twitch"
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
         _say(settings, text, place)
@@ -541,10 +542,12 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     thrown = result in ("caught", "missed", "fled")
     own[jar].settle(event.ref, thrown)
     if not thrown:
+        here = STATE.visit or STATE.gone
+        named = here.critter.name if here else "it"
         reason = {"already": "you caught it already",
-                  "too late": f"too late, {STATE.visit.critter.name if STATE.visit else 'it'} already wandered off",
-                  "in a basket": f"{STATE.visit.critter.name if STATE.visit else 'it'} is in a Basket right now",
-                  "have it": f"{STATE.visit.critter.name if STATE.visit else 'it'} is already in your Field Journal"
+                  "too late": f"too late, {named} already wandered off",
+                  "in a basket": f"{named} is in a Basket right now",
+                  "have it": f"{named} is already in your Field Journal"
                   }.get(result, "no critter is here right now")
         _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
     return result
@@ -661,6 +664,8 @@ def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
     live(output_since("stream") is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
     say_due(settings, now)
+    if not busy(now):  # a look changed halfway through a move left a gap before the next one
+        STATE.look = _look(settings)
     visit = STATE.visit
     if visit is not None and visit.status == "wild" and now >= visit.ends and not throw_playing(now):
         end(settings, now)  # (user 2026-12-19) a Jar thrown just before time's up plays out before it runs off
@@ -669,7 +674,6 @@ def tick(settings: dict[str, Any], now: float) -> None:
             spawn(settings, now, STATE.coming[0])
         elif STATE.live and not STATE.paused and STATE.next_at is not None and now >= STATE.next_at:
             spawn(settings, now)
-    STATE.look = _look(settings)
     visit = STATE.visit
     if (visit is not None and visit.status == "wild" and STATE.next_call is not None and now >= STATE.next_call
             and not STATE.moves and _standing(now) < 8):  # (never halfway through a look about) it calls out now and then while it waits
@@ -730,7 +734,7 @@ def card_now(settings: dict[str, Any], now: float) -> tuple:
         return critter.art, visit.glimmer, name, chip, critter.rarity, round(share, 2), True
     if moving(now):
         return critter.art, visit.glimmer, name, chip, critter.rarity, 0.0, False
-    STATE.visit = None
+    STATE.visit, STATE.gone = None, visit if visit.status == "left" else None
     return ()
 
 
@@ -741,10 +745,21 @@ def _heard(event: StreamEvent) -> None:
 EVENTS.listen(_heard)
 
 
+def clear_out() -> None:
+    """Critter Catch was taken off the garden: nothing is left waiting on a stage, and its rewards are hidden (left
+    open, viewers' points went into Baskets nobody threw)."""
+    if STATE.visit is not None or STATE.moves or STATE.card or STATE.next_at is not None or any(_OPEN.values()):
+        STATE.visit = STATE.gone = STATE.next_at = None
+        STATE.moves, STATE.later, STATE.card, STATE.coming, STATE.live = [], [], (), (), False
+        open_rewards({})
+
+
 def look_now(api) -> None:
     settings = community.settings_of(api, KIND, CritterCatchSource.defaults)
     _SETTINGS.clear()
     if settings is None:
+        if api is not None:  # (None: no window yet, so nothing is known)
+            clear_out()
         return
     _SETTINGS.update(settings)
     if settings.get("jar_rewards", True):
@@ -823,14 +838,15 @@ STRIDE_S = 0.5
 
 # The Woven Basket (user 2026-12-08, picked over the Jar; "falls from the sky"): it falls from above and stops over the
 # critter, a beam of light pulls the critter up inside, it drops over the spot and rocks three times. Caught: a click,
-# its flower opens with stars, and it sits a few seconds. Broke out: it struggles, then bursts or is thrown aside
-# (a random pick each time), and only once it's gone does the critter spring back; a fled one then bolts.
+# its flower opens with stars, and it sits a few seconds. Broke out: it struggles, then the Basket breaks apart
+# (always: user 2026-12-23, thrown aside "flies away awkwardly"), and only once it's gone does the critter spring back;
+# a fled one then bolts.
 FALL_S, BEAM_S, PULL_S, BEAM_OFF_S, DROP_S, SQUASH_S = 0.8, 0.22, 0.65, 0.32, 0.3, 0.24
 ROCK_WAIT_S, ROCK_S, ROCKS = 0.32, 0.52, 3
 PRE_S = FALL_S + BEAM_S + PULL_S + BEAM_OFF_S + DROP_S + SQUASH_S + ROCKS * (ROCK_WAIT_S + ROCK_S)  # 5.05 s
 CAUGHT_WAIT_S, SETTLE_S, SIT_S, FADE_S, GROW_S = 0.25, 0.55, 2.8, 0.5, 0.65
 CAUGHT_S = CAUGHT_WAIT_S + SETTLE_S + SIT_S + FADE_S + GROW_S
-STRUGGLE_WAIT_S, STRUGGLE_S, BREAK_S, OUT_GAP_S, OUT_HOLD_S = 0.2, 0.6, 0.9, 0.15, 0.35
+STRUGGLE_WAIT_S, STRUGGLE_S, BREAK_S, OUT_GAP_S, OUT_HOLD_S = 0.2, 0.6, 1.15, 0.15, 0.35
 OUT_S = STRUGGLE_WAIT_S + STRUGGLE_S + BREAK_S + OUT_GAP_S + GROW_S + OUT_HOLD_S
 FREE_S = BREAK_S + OUT_GAP_S + GROW_S + OUT_HOLD_S  # "Broke free!": from the Basket's break to the move's end
 RAN_S = 1.8  # "It ran off!": from when it bolts (SCURRY_S), so it's read before it goes
@@ -839,7 +855,7 @@ BASKET_W = ART * 0.66
 BASKET_H = BASKET_W * 62 / 66
 BASKET_UNIT = BASKET_W / 2.12 / 84  # box units for one pixel of a Basket's film (its mouth is 2.12 units of 84 across)
 SCALE = 1.5 / critter_stage.UNIT  # box units for one pixel of a critter's film: as tall as its drawing in an ART square
-GROUND = TALL - ART * 0.07  # where feet and Baskets stand
+GROUND = TALL - ART * 0.09  # where feet and Baskets stand (big paws reach a little below it)
 
 
 def _move_length(kind: str, result: str = "") -> float:
@@ -860,17 +876,15 @@ QUEUE_MOST = 12  # throws waiting their turn; dropping the one playing left the 
 
 def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: float | None = None) -> float:
     """A move to play, and when it starts: a walk-in plays now; throws and the walk-off wait for the move before
-    them. A throw that breaks out picks here whether the Basket cracks or is thrown aside, so every leaf shows the
-    same."""
+    them."""
     now = time.monotonic() if now is None else now  # the caller's clock, so moves and visits keep one time
-    flung = kind == "throw" and result != "caught" and random.random() < 0.5
     if kind == "spawn":
-        STATE.moves = [(kind, now, jar, result, keeper, flung)]
+        STATE.moves = [(kind, now, jar, result, keeper)]
         return now
     if kind == "throw" and result == "missed" and len(STATE.moves) >= QUEUE_MOST:
         return max(m[1] + _move_length(m[0], m[3]) for m in STATE.moves)  # a long wait already: said, not drawn
     start = max(now, max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now))
-    STATE.moves = STATE.moves + [(kind, start, jar, result, keeper, flung)]
+    STATE.moves = STATE.moves + [(kind, start, jar, result, keeper)]
     return start
 
 
@@ -886,15 +900,16 @@ def busy(now: float) -> bool:
 
 
 def moving(now: float | None = None) -> tuple:
-    """The move being drawn now, as (kind, seconds into it, jar, result, Keeper, flung), or () when still."""
+    """The move being drawn now, as (kind, seconds into it, jar, result, Keeper, whether another
+    move follows), or () when still."""
     t = time.monotonic() if now is None else now
     while STATE.moves and t - STATE.moves[0][1] >= _move_length(STATE.moves[0][0], STATE.moves[0][3]):
         last = STATE.moves.pop(0)
         STATE.still = last[1] + _move_length(last[0], last[3])
     if not STATE.moves or t < STATE.moves[0][1]:
         return ()
-    kind, started, jar, result, keeper, *rest = STATE.moves[0]
-    return kind, t - started, jar, result, keeper, bool(rest and rest[0])
+    kind, started, jar, result, keeper = STATE.moves[0]
+    return kind, t - started, jar, result, keeper, len(STATE.moves) > 1
 
 
 def _peek(now: float) -> tuple:
@@ -921,7 +936,7 @@ def _bezier(x1: float, y1: float, x2: float, y2: float):
 EASE = {"linear": lambda x: max(0.0, min(1.0, x)), "ease": _bezier(.25, .1, .25, 1), "in": _bezier(.42, 0, 1, 1),
         "out": _bezier(0, 0, .58, 1), "in-out": _bezier(.42, 0, .58, 1), "pop": _bezier(.3, 1.6, .6, 1),
         "spark": _bezier(.2, .7, .3, 1), "fall": _bezier(.3, .6, .4, 1), "drop": _bezier(.55, 0, 1, .45),
-        "fling": _bezier(.3, .6, .5, 1), "shard": _bezier(.2, .6, .4, 1), "grow": _bezier(.3, 1.4, .5, 1)}
+        "shard": _bezier(.2, .6, .4, 1), "grow": _bezier(.3, 1.4, .5, 1)}
 
 
 def _keys(frames: list, at: float, ease: str = "linear") -> tuple:
@@ -1007,10 +1022,10 @@ def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> 
     if not move:
         return pose
     kind, at, jar, result, keeper = move[:5]
-    flung = bool(move[5]) if len(move) > 5 else False
     cx, ground, top, _hover = _spot(card)
     twinkle = (cx, (ground + top) / 2, ART * 0.7, ("#fff3b0", "#ffd36e", "#ffffff"), 14, 3)
-    if kind == "call":  # its head back, it calls out
+    if kind == "call":  # its head back, it calls out (its time may run out meanwhile: it's still there)
+        pose.shown, pose.shadow = True, 1.0
         pose.act = ("call", _film_at(at, CALL_S, 0, 8))
         return pose
     if kind == "spawn" and look == "critter":  # a puff, then it leaps out and lands with a squash
@@ -1020,7 +1035,7 @@ def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> 
         if t < 0:
             pose.shown, pose.shadow = False, 0.0
             return pose
-        dy, size = _keys([(0, (20 * M, 0.25)), (0.5, (-62 * M, 0.95)), (1, (0, 1))], t / LEAP_S, "out" if t < LEAP_S / 2
+        dy, size = _keys([(0, (8 * M, 0.25)), (0.5, (-62 * M, 0.95)), (1, (0, 1))], t / LEAP_S, "out" if t < LEAP_S / 2
                          else "in")
         pose.act = ("spawn", _film_at(t, LEAP_S, 0, 9) if t < LEAP_S else _film_at(t - LEAP_S, LAND_S, 10, 16))
         pose.shown, pose.shadow, pose.critter = True, min(1.0, t / 0.3), (0.0, dy, size, size, 0.0, 1.0)
@@ -1047,7 +1062,7 @@ def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> 
         else:
             _scurry(pose, at - LOOK_AROUND_S)
         return pose
-    _basket_pose(pose, card, at, jar, result, keeper, flung, look)
+    _basket_pose(pose, card, at, jar, result, keeper, look, here or len(move) > 5 and bool(move[5]))
     return pose
 
 
@@ -1056,17 +1071,16 @@ def _thump(t: float, wide: float = ART * 0.16) -> list:
     return [(side * (wide + ART * (0.10 + 0.05 * i) * min(1.0, t / 0.35)), t + 0.05 * i) for side in (-1, 1) for i in range(2)]
 
 
-def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, keeper: str, flung: bool,
-                 look: str) -> None:
+def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, keeper: str, look: str,
+                 stays: bool) -> None:
     """One frame of a Basket throw (see the Woven Basket note above)."""
     cx, ground, _top, hover = _spot(card)
-    here = card[6] if len(card) > 6 else True
     glimmer = bool(card[1])
     pose.shown, pose.plate, pose.shadow = True, 1.0 if look == "card" else 0.0, 1.0
     pose.keeper = (keeper or JARS.get(jar, JARS["jar"])[0]) if look == "card" else ""
 
-    def basket(y: float, move: str, i: int, op: float = 1.0, size: float = 1.0, dx: float = 0.0) -> None:
-        pose.basket = (cx + dx, y, op, size, move, i)
+    def basket(y: float, move: str, i: int, op: float = 1.0, size: float = 1.0) -> None:
+        pose.basket = (cx, y, op, size, move, i)
 
     t = at
     if look == "card":  # the plate makes room for the Basket
@@ -1149,12 +1163,12 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
             return
         t -= FADE_S
         pose.keeper = ""
-        if here:  # still wild: it's back for the next Keeper
+        if stays:  # still wild, or it has another move to play: it's back
             _grow(pose, t, look, "spawn", 8, GROW_S)
         else:
             pose.shadow = 0.0
         return
-    # It breaks out: a struggle, then the Basket bursts or is thrown aside; once it's gone the critter springs back
+    # It breaks out: a struggle, then the Basket breaks apart; once it's gone the critter springs back
     if t < STRUGGLE_WAIT_S:
         basket(ground, "struggle", 0)
         return
@@ -1167,15 +1181,10 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         pose.banner = ("Broke free!", f"{name} · {keeper}" if keeper else name, "#ffd2c8", t, FREE_S)
     if t < BREAK_S:
         k = t / BREAK_S
-        fade = min(1.0, (1 - k) / 0.3)
+        fade = min(1.0, (1 - k) / 0.26)  # its pieces land, lie there a moment, and fade
         pose.shadow = 1 - min(1.0, k / 0.4)
-        if flung:  # thrown aside, end over end to the left
-            dx, dy, size = _keys([(0, (0, 0, 1)), (0.35, (-60 * M, -120 * M, 1)), (1, (-(cx + 200 * M), -40 * M, 0.7))], k,
-                                 "fling")
-            basket(ground + dy, "tumble", int(t * 26) % 16, op=fade, size=size, dx=dx)
-        else:  # every strand flies its own way
-            basket(ground, "burst", _film_at(t, BREAK_S * 0.85, 0, 21), op=fade)
-            pose.dust = _thump(t, BASKET_W * 0.42) if t < 0.5 else []
+        basket(ground, "burst", _film_at(t, BREAK_S * 0.67, 0, 21), op=fade)  # its walls fly apart
+        pose.dust = _thump(t, BASKET_W * 0.42) if t < 0.5 else []
         pose.keeper = "" if k > 0.5 else pose.keeper
         return
     t -= BREAK_S
@@ -1437,7 +1446,7 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         bar_h = max(5.0, ART * 0.022)
         chip_text = chip.upper()
         chip_h = cm.height() + 4
-        bottom = TALL - ART * 0.98
+        bottom = min(TALL - ART * 0.98, top - ART * 0.02)  # over the tallest antlers and ears too
         bar_top = bottom - bar_h
         chip_top = bar_top - gap - chip_h
         name_base = chip_top - gap - nm.descent()
@@ -1661,7 +1670,7 @@ def sfx(name: str) -> np.ndarray:
     if name in _SFX:
         return _SFX[name]
     length = {"sparkle": 0.5, "whoosh": 0.4, "suck": 0.4, "hum": 0.95, "thud": 0.25, "tock": 0.12, "caught": 0.6,
-              "crack": 0.35, "fling": 0.5, "pop": 0.2, "escape": 0.5, "runaway": 1.0}.get(name, 0.5)
+              "crack": 0.35, "pop": 0.2, "escape": 0.5, "runaway": 1.0}.get(name, 0.5)
     buf = np.zeros(int(length * SAMPLE_RATE), np.float32)
     if name == "sparkle":
         for i in range(4):
@@ -1688,9 +1697,6 @@ def sfx(name: str) -> np.ndarray:
         _noise(buf, 0.18, 0.3, 0, 900, 9000, 4)
         for i in range(5):
             _tone(buf, 1800 - i * 230, 900 - i * 120, 0.05, "square", 0.05, i * 0.03)
-    elif name == "fling":
-        _noise(buf, 0.45, 0.16, 0, 600, 4000, 5)
-        _tone(buf, 600, 1400, 0.4, "sine", 0.06)
     elif name == "pop":
         _noise(buf, 0.12, 0.25, 0, 300, 8000, 6)
         _tone(buf, 300, 900, 0.12, "triangle", 0.14)
@@ -1704,7 +1710,7 @@ def sfx(name: str) -> np.ndarray:
     return _SFX[name]
 
 
-SFX_NAMES = ("sparkle", "whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "fling", "pop", "escape",
+SFX_NAMES = ("sparkle", "whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "pop", "escape",
              "runaway")
 _warming: list = []
 
@@ -1747,10 +1753,10 @@ def spawn_sound(critter: Critter, glimmer: bool = False) -> np.ndarray:
     return _mix((0.0, sfx("sparkle")), (0.42, call_of(critter, glimmer)))
 
 
-def cues(kind: str, result: str = "", flung: bool = False) -> list[tuple[float, str]]:
+def cues(kind: str, result: str = "") -> list[tuple[float, str]]:
     """A move's sounds and when each plays (seconds into it). "call" is the critter's own call, "angry" it higher."""
     if kind == "run":
-        return [(0.0, "runaway"), (0.1, "low call")]
+        return [(0.1, "low call"), (LOOK_AROUND_S, "runaway")]  # it looks about first, then it's off
     if kind != "throw":
         return []
     out = [(0.0, "whoosh"), (FALL_S, "hum"), (FALL_S + BEAM_S, "suck")]
@@ -1763,7 +1769,7 @@ def cues(kind: str, result: str = "", flung: bool = False) -> list[tuple[float, 
     t = PRE_S + STRUGGLE_WAIT_S
     out += [(t + i * STRUGGLE_S / 3, "tock") for i in range(3)]
     t += STRUGGLE_S
-    out.append((t, "fling" if flung else "crack"))
+    out.append((t, "crack"))
     t += BREAK_S + OUT_GAP_S
     out += [(t, "pop"), (t + 0.1, "angry")]
     if result == "fled":
@@ -1857,7 +1863,7 @@ class CritterCatchSource(Source):
         if simulation and not simulation.endswith(":visit"):  # the moment it's caught
             at = PRE_S + CAUGHT_WAIT_S + 0.5
             return paint(card, {**cls.defaults, **settings}, detail,
-                         ("throw", at, "jar", "caught", SAMPLE_NAMES[1], False))
+                         ("throw", at, "jar", "caught", SAMPLE_NAMES[1]))
         return paint(card, {**cls.defaults, **settings}, detail)
 
     @classmethod
@@ -1965,7 +1971,7 @@ class CritterCatchSource(Source):
         length = _move_length(kind, "caught")
         if at >= length:
             return ()
-        return (kind, at, "jar", "caught", keeper, False) if kind == "throw" else (kind, at, "", "", "", False)
+        return (kind, at, "jar", "caught", keeper) if kind == "throw" else (kind, at, "", "", "")
 
     # Sound (mixer thread) -------------------------------------------------------------------------------------
 
@@ -2000,13 +2006,13 @@ class CritterCatchSource(Source):
         if not move:
             self._cued = ()
             return
-        kind, started, _jar, result, _keeper, *rest = move
+        kind, started, _jar, result, _keeper = move
         at = now - started
         which = (kind, started, result)
         last = self._cued[1] if self._cued and self._cued[0] == which else (-1.0 if at < 0.25 else at)
         self._cued = (which, at)
         visit = STATE.visit
-        for when, name in cues(kind, result, bool(rest and rest[0])):
+        for when, name in cues(kind, result):
             if not last < when <= at:
                 continue
             if name in ("angry", "low call"):

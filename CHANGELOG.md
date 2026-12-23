@@ -49,7 +49,7 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
   move, and settings in tabs (#2226, #2259).
 - Critter Catch v72: the same critters, larger, with moves of their own (they walk in, look about, call, spot the
   Basket, kick in its light, burst free and run), and three Baskets in 3D that fall, open, wobble, bloom on a catch,
-  break apart or get kicked away. Chat, alerts, plugin previews and the Twitch extension show the new critters, and in
+  break apart on an escape. Chat, alerts, plugin previews and the Twitch extension show the new critters, and in
   the extension a critter moves when it's pointed at (#2292).
 
 ### Fixed
@@ -65,7 +65,9 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
 - Critter Catch: Simulate's catch no longer brings the critter back; a critter sent by hand waits for the last one's move
   and shows from its first moment; a rush of throws no longer drops the Basket playing; one that only some caught runs
   off when time's up; "Broke free!" and "It ran off!" show at their moment and aren't cut short; a throw while the last
-  Basket plays is told the critter is in a Basket (#2292).
+  Basket plays is told the critter is in a Basket; the running sound plays as it runs, not while it looks about; a
+  !catch just after it left is told it was too late; taking Critter Catch off the garden hides its rewards; big paws,
+  antlers and ears are never cut off or behind the name (#2292).
 - The Twitch extension's upload file can be made again after the font was split into weights (#2292).
 
 ## Beta 0.6.1 (2026-12-20)

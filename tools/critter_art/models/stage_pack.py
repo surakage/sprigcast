@@ -21,7 +21,7 @@ from sprigcast import critter_models, critter_rig  # noqa: E402
 ASSETS = HERE.parents[2] / "src" / "sprigcast" / "store" / "assets" / "critters"
 OUT = ASSETS / "stage"
 MOVES = ("idle", "spawn", "call", "alarm", "flail", "burst", "look", "run")  # in the order they're wanted
-BASKET = ("fall", "open", "hover", "shut", "land", "rock1", "rock2", "rock3", "caught", "sit", "struggle", "burst", "tumble")
+BASKET = ("fall", "open", "hover", "shut", "land", "rock1", "rock2", "rock3", "caught", "sit", "struggle", "burst")
 UNIT, BASKET_UNIT = 110, 84  # pixels for one unit of the models
 QUALITY = 52  # about 90 KB a critter
 STILL = 256  # a still picture's side
