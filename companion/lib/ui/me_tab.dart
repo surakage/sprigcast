@@ -15,6 +15,7 @@ import '../golive/cards_page.dart';
 import '../golive/phone_live.dart';
 import '../golive/picture.dart';
 import '../golive/places_page.dart';
+import '../golive/setup.dart' show ReadAloudSwitch;
 import '../i18n.dart';
 import '../log.dart';
 import '../main.dart' show look;
@@ -600,6 +601,7 @@ class LookPage extends StatelessWidget {
                     value: feel.lockCard,
                     onChanged: (v) => feel.set(lockCard: v),
                   ),
+                  if (GoSetup.supported) const ReadAloudSwitch(key: Key('readAloudSwitch')),
                 ],
               ),
             ),
