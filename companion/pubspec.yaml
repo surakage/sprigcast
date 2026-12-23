@@ -42,6 +42,7 @@ flutter:
   assets:
     - assets/brand/
     - assets/pip/
+    - assets/privacy/
   fonts:
     - family: Nunito
       fonts:
