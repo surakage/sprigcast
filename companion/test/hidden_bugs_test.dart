@@ -89,6 +89,23 @@ class LockedStore implements PairingStore {
 Future<void> settle([int ms = 30]) => Future<void>.delayed(Duration(milliseconds: ms));
 
 void main() {
+  test('My Own Place: a server link with a sign-in word is fine, one with an impossible port or a space is not', () {
+    for (final good in [
+      'rtmp://live.example.com/app?token=a1',
+      'rtmps://live.example.com:443/app/',
+      ' rtmp://1.2.3.4/x ',
+    ]) {
+      expect(goodServer(good), isTrue, reason: good);
+    }
+    for (final bad in [
+      'rtmp://live.example.com:70000/app',
+      'rtmp://live.example.com/a b',
+      'rtmp://live.example.com/a\nb',
+    ]) {
+      expect(goodServer(bad), isFalse, reason: bad);
+    }
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const camera = MethodChannel('sprigcast/directCamera');

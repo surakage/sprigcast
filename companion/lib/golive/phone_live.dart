@@ -33,7 +33,12 @@ String get ownPlaceName => t('My Own Place');
 /// A server link My Own Place can send to: rtmp:// or rtmps://, a host, and no sign-in inside the link.
 bool goodServer(String link) {
   final u = Uri.tryParse(link.trim());
-  return u != null && (u.scheme == 'rtmp' || u.scheme == 'rtmps') && u.host.isNotEmpty && u.userInfo.isEmpty;
+  return u != null &&
+      (u.scheme == 'rtmp' || u.scheme == 'rtmps') &&
+      u.host.isNotEmpty &&
+      u.userInfo.isEmpty &&
+      u.port < 65536 &&
+      !link.trim().contains(RegExp(r'\s'));
 }
 
 final goPlaces = [

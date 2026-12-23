@@ -216,7 +216,8 @@ class RtmpOut(
         val uri = URI(server.trim().trimEnd('/'))
         val tls = uri.scheme.equals("rtmps", ignoreCase = true)
         val port = if (uri.port > 0) uri.port else if (tls) 443 else 1935
-        val app = uri.path.trim('/')
+        // some servers want a sign-in word behind the app's name (rtmp://host/app?token=…)
+        val app = uri.path.orEmpty().trim('/') + (uri.rawQuery?.let { "?$it" } ?: "")
         val tcUrl = "${uri.scheme}://${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}/$app"
         step = "reaching the server"
         val plain = Socket()

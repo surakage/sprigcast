@@ -683,7 +683,7 @@ class CompanionModel extends ChangeNotifier {
       s = await client.ask('stream.status');
     } catch (_) {
       // one slow answer (a weak moment on Wi-Fi) must not stop the health reading for the rest of the stream
-      if (live && link == Link.connected) _healthSoon();
+      if (live && link == Link.connected && !client.closed) _healthSoon();
       rethrow;
     }
     final on = s['on'] == true;
