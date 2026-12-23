@@ -117,6 +117,7 @@ def test_detail_gives_the_mesh_and_openness(lib, astronaut):
     xs = np.array(mesh[0::3])
     assert (xs > face["box"][0] - 0.01).all() and (xs < face["box"][0] + face["box"][2] + 0.01).all()
     assert 0.0 <= face["mouth_open"] <= 1.0 and face["eye_open"][0] > 0.3  # her eyes are open
+    assert 0.3 < face["skin"] < 0.9
 
 
 def test_steady_on_a_still_face(lib, astronaut):

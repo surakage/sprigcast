@@ -545,7 +545,7 @@ Finder::~Finder() {
 namespace {
 
 // The values a Found carries as one list, for smoothing.
-constexpr int FLAT = 4 + 4 + 2 + 2 + 4 + 2 + 2 + 3 + 1 + 3;
+constexpr int FLAT = 4 + 4 + 2 + 2 + 4 + 2 + 2 + 3 + 1 + 3 + 1;
 
 void flatten(const Found &f, float *v) {
     float *p = v;
@@ -567,6 +567,7 @@ void flatten(const Found &f, float *v) {
     *p++ = f.mouth_open;
     *p++ = f.eye_open[0];
     *p++ = f.eye_open[1];
+    *p++ = f.skin;
 }
 
 void unflatten(const float *v, Found &f) {
@@ -589,6 +590,7 @@ void unflatten(const float *v, Found &f) {
     f.mouth_open = *p++;
     f.eye_open[0] = *p++;
     f.eye_open[1] = *p++;
+    f.skin = *p++;
 }
 
 // The picture's left and right eye from the model's person's-right and person's-left one: the one with the
@@ -718,6 +720,33 @@ void roi_from_mesh(const std::vector<float> &m, float &cx, float &cy, float &siz
     size = std::max(x1 - x0, y1 - y0) * 1.5f;
 }
 
+// How bright the cheeks are, 0 to 1 (the middle of six small patches, so a hand or a shadow on one doesn't count),
+// so a plugin can pick colours that show on any skin.
+float cheeks(const uint8_t *rgba, int width, int height, int stride, const std::vector<float> &m, float face) {
+    static constexpr int kCheeks[] = {50, 280, 205, 425, 117, 346};
+    const int r = std::max(1, static_cast<int>(face * 0.02f));
+    float vals[6];
+    int n = 0;
+    for (int i : kCheeks) {
+        const int cx = static_cast<int>(m[size_t(i) * 3]), cy = static_cast<int>(m[size_t(i) * 3 + 1]);
+        float sum = 0;
+        int count = 0;
+        for (int y = std::max(0, cy - r); y <= std::min(height - 1, cy + r); ++y) {
+            const uint8_t *row = rgba + size_t(y) * stride;
+            for (int x = std::max(0, cx - r); x <= std::min(width - 1, cx + r); ++x) {
+                const uint8_t *px = row + size_t(x) * 4;
+                sum += 0.2126f * px[0] + 0.7152f * px[1] + 0.0722f * px[2];
+                ++count;
+            }
+        }
+        if (count) vals[n++] = sum / (255.0f * count);
+    }
+    if (!n) return 0;
+    for (int i = 1; i < n; ++i)  // a few values: insertion sort
+        for (int j = i; j > 0 && vals[j - 1] > vals[j]; --j) std::swap(vals[j - 1], vals[j]);
+    return n % 2 ? vals[n / 2] : 0.5f * (vals[n / 2 - 1] + vals[n / 2]);
+}
+
 }  // namespace
 
 bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double time, bool detail, int most,
@@ -751,6 +780,7 @@ bool Finder::look(const uint8_t *rgba, int width, int height, int stride, double
                 t->mesh_px[i * 3 + 2] = res[0][i * 3 + 2] / 192 * t->roi_size;
             }
             from_mesh(t->mesh_px, W, H, presence, t->raw);
+            t->raw.skin = cheeks(rgba, width, height, stride, t->mesh_px, t->roi_size);
             roi_from_mesh(t->mesh_px, t->roi_cx, t->roi_cy, t->roi_size, t->roi_angle);
             t->seen = time;
         }
@@ -1054,6 +1084,7 @@ void fill(const Found &f, const Leaf &leaf, sc_face &o) {
     o.mouth_open = f.mouth_open;
     o.eye_open[0] = f.eye_open[0];
     o.eye_open[1] = f.eye_open[1];
+    o.skin = f.skin;
     o.time = leaf.time;
     auto m = leaf.motion.find(f.id);
     if (m != leaf.motion.end()) {

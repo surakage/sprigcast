@@ -45,7 +45,8 @@ class Face(ctypes.Structure):
                 ("mouth", ctypes.c_float * 2), ("ears", ctypes.c_float * 4), ("top", ctypes.c_float * 2),
                 ("chin", ctypes.c_float * 2), ("roll", ctypes.c_float), ("yaw", ctypes.c_float),
                 ("pitch", ctypes.c_float), ("size", ctypes.c_float), ("mouth_open", ctypes.c_float),
-                ("eye_open", ctypes.c_float * 2), ("speed", ctypes.c_float * 2), ("time", ctypes.c_double)]
+                ("eye_open", ctypes.c_float * 2), ("speed", ctypes.c_float * 2), ("time", ctypes.c_double),
+                ("skin", ctypes.c_float)]
 
 
 class FacesStatus(ctypes.Structure):
@@ -96,7 +97,8 @@ def as_dict(face: Face) -> dict:
             "top": _pairs(face.top)[0], "chin": _pairs(face.chin)[0], "roll": float(face.roll),
             "yaw": float(face.yaw), "pitch": float(face.pitch), "size": float(face.size),
             "mouth_open": float(face.mouth_open), "eye_open": (float(face.eye_open[0]), float(face.eye_open[1])),
-            "speed": (float(face.speed[0]), float(face.speed[1])), "time": float(face.time)}
+            "speed": (float(face.speed[0]), float(face.speed[1])), "time": float(face.time),
+            "skin": float(face.skin)}
 
 
 def look(rgba, detail: bool = False, source: int = 1, at: float | None = None, lib=None) -> list[dict]:

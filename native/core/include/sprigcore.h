@@ -1289,6 +1289,7 @@ typedef struct sc_face {
     float mouth_open, eye_open[2];  /* 0 to 1 */
     float speed[2];      /* how fast the box's middle moves, picture widths/heights a second */
     double time; /* when the picture looked at was drawn, on sc_faces_clock (sc_faces_look: the time given) */
+    float skin;          /* the cheeks' brightness 0 to 1, with detail (for colours that show on any skin) */
 } sc_face;
 typedef struct sc_faces_status {
     int running;         /* 1 while the finder's thread is up */

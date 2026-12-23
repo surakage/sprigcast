@@ -38,6 +38,7 @@ struct Found {
     float roll = 0, yaw = 0, pitch = 0;  // degrees: tilt (clockwise on the picture), turn (to the picture's right), nod (down)
     float size = 0;              // the face's width, a share of the picture's width
     float mouth_open = 0, eye_open[2] = {};  // 0 to 1, with detail
+    float skin = 0;  // the cheeks' brightness 0 to 1 (0 until the mesh has run)
     bool ears_seen = false, detail = false;
     std::vector<float> mesh;     // 468 x (x, y, z), with detail (z: toward the camera is less, a share of the width)
     uint32_t id = 0;             // the same face keeps its number from look to look
