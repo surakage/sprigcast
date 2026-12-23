@@ -3096,6 +3096,8 @@ Show a meme with Critter Memes.
 | `top` | no | string | top line |
 | `bottom` | no | string | bottom line |
 | `name` | no | string | who made it |
+| `mood` | no | `random` \| `shocked` \| `angry` \| `crying` \| `dizzy` \| `hyped` \| `love` \| `sleepy` \| `confused` \| `dancing` \| `nervous` | random, shocked, angry, crying, dizzy, hyped, love, sleepy, confused, dancing or nervous |
+| `look` | no | `classic` \| `bubble` \| `polaroid` | classic, bubble or polaroid |
 
 ```json
 {"id": "1", "do": "memes.show"}
