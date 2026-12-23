@@ -1,0 +1,123 @@
+"""(Petal's Build pop-ups, user OK 2026-12-22) Add a Leaf: the + beside Leaves while a sprig is open."""
+
+import os
+
+import pytest
+
+from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneFolder, SceneItem, SourceConfig
+
+
+def _collection():
+    S = SourceConfig
+    return SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        sources=[S(id="cam", kind="camera", name="Face Cam", settings={}), S(id="game", kind="game_capture", name="Game", settings={}),
+                 S(id="al", kind="color", name="Alerts Box", settings={}), S(id="pa", kind="scene", name="Alerts", settings={"scene": "alerts"}),
+                 S(id="sx", kind="text", name="Handle", settings={}), S(id="ps", kind="scene", name="Socials", settings={"scene": "soc"}),
+                 S(id="mic", kind="audio_input", name="Mic", settings={})],
+        scenes=[Scene(id="b1", name="Gaming", canvas="horizontal", items=[SceneItem(source="cam"), SceneItem(source="pa")]),
+                Scene(id="gp", name="Gameplay", canvas="horizontal", kind="part", items=[SceneItem(source="game")]),
+                Scene(id="alerts", name="Alerts", canvas="horizontal", kind="part", folder="fp", items=[SceneItem(source="al")]),
+                Scene(id="soc", name="Socials", canvas="horizontal", kind="part", items=[SceneItem(source="sx")])],
+        folders=[SceneFolder(id="fp", name="Plugins", canvas="horizontal", holds="part")],
+        active_scenes={"horizontal": "b1"},
+    )
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("add-leaf")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    w.selected_scene_id = "gp"
+    yield w
+    w.close()
+    QSettings().clear()
+
+
+def test_plugin_sprigs_and_what_can_be_used_again(window):
+    from sprigcast.app import add_leaf
+
+    plugins, again = add_leaf.offers(window)
+    assert [(c.what, c.id) for c in plugins] == [("sprig", "alerts")]
+    # other sprigs, then leaves from elsewhere; never this sprig's own, a plugin's leaves, or a sound
+    assert [(c.what, c.id) for c in again] == [("sprig", "soc"), ("leaf", "cam"), ("leaf", "sx")]
+
+
+def test_the_plus_opens_the_sheet_in_a_sprig_and_the_menu_in_a_bloom(window, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import add_leaf
+
+    asked = []
+    monkeypatch.setattr(add_leaf, "ask", lambda w: asked.append(w) or add_leaf.Picked(kind=add_leaf.SHOW_ME[0]))
+    added = []
+    monkeypatch.setattr(window, "_add_new", lambda kind, label: added.append((kind, label)))
+    window.add_button.pressed.emit()
+    assert window.add_button.menu() is None  # Qt's own press opens nothing
+    for _ in range(3):
+        QApplication.processEvents()
+    assert asked == [window] and added == [("camera:camera", "Camera")]
+    window.selected_scene_id = "b1"
+    window.add_button.pressed.emit()
+    assert window.add_button.menu() is window.add_source_menu and window.add_source_menu.actions()
+
+
+def test_a_chip_nests_its_sprig_or_shares_its_leaf(window, monkeypatch):
+    from sprigcast.app import add_leaf
+
+    picks = iter([add_leaf.Picked(chip=add_leaf.Chip("sprig", "soc", "Socials", "sprig")),
+                  add_leaf.Picked(chip=add_leaf.Chip("leaf", "cam", "Face Cam", "camera"))])
+    monkeypatch.setattr(add_leaf, "ask", lambda w: next(picks))
+    window.open_add_leaf()
+    window.open_add_leaf()
+    sprig = window.collection.scene("gp")
+    sources = [i.source for i in sprig.items]
+    assert "cam" in sources and any(window.collection.part_of(window.collection.source(s)) is not None
+                                    and window.collection.part_of(window.collection.source(s)).id == "soc" for s in sources)
+
+
+def test_the_sheet_picks_finds_and_names_phones(window):
+    from sprigcast.app import add_leaf
+
+    plugins, again = add_leaf.offers(window)
+    sheet = add_leaf.AddLeafSheet(window, "Gameplay", plugins=plugins, again=again)
+    try:
+        assert len(sheet.tiles) == 12 and sheet.add.text() == "Add Camera"
+        sheet.tiles["browser:phone"].click()
+        assert sheet.phone.isVisibleTo(sheet) and sheet.add.text() == "Add Phone"
+        sheet.phone.buttons["android_screen"].click()
+        sheet.add_picked()
+        assert add_leaf.label_of(sheet.picked) == ("android_screen", "Phone Screen (USB)")
+        sheet.find.setText("pict")
+        assert [k for k, t in sheet.tiles.items() if t.isEnabled()] == ["image"] and sheet.current().kind.key == "image"
+        sheet.find.setText("zzz")
+        assert sheet.current() is None and not sheet.add.isEnabled()
+    finally:
+        sheet.deleteLater()
+
+
+def test_chips_keep_to_one_line_and_the_rest_go_under_more(window):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import add_leaf
+
+    chips = [add_leaf.Chip("leaf", f"l{i}", f"Leaf Number {i}", "text") for i in range(12)]
+    line = add_leaf.ChipLine(chips, "None", lambda c: None)
+    line.resize(500, 38)
+    line.show()
+    QApplication.processEvents()
+    shown = [c for b, c in line.buttons if b.isVisibleTo(line)]
+    assert 0 < len(shown) < 12 and len(shown) + len(line.rest) == 12
+    assert line.more.isVisibleTo(line) and line.more.text() == f"+{len(line.rest)} More"
+    line.close()

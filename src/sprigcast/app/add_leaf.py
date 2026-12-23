@@ -1,0 +1,505 @@
+"""Add a Leaf (Petal's 0.7 Build pop-ups, user OK 2026-12-22): the + beside Leaves opens this sheet while a sprig is open.
+
+    Add a Leaf  To Gameplay Sprig                                  [Find Anything]
+    Show Me    [Camera] [Capture Card] [Game] [Screen] [Window] [Phone]    Co-Stream Bloom…
+    Decorate   [Text] [Picture] [Video] [Web Page] [Chat] [Color]
+    Plugins  (the plugin sprigs)  Get More     Use Again  (leaves and sprigs)  Same Leaf, Shared
+    Camera: Your Webcam or Any Camera Plugged In · Opens Its Settings Next          Cancel  [Add Camera]
+
+A tile is a kind (it goes in the way + Add's New… does: the leaf, then its picker). A chip goes in at once: a plugin's
+sprig or another sprig nested here, or a leaf from another bloom shared (the same leaf, nothing new running). The sheet
+only says what to do; MainWindow does it once the sheet has closed. Plugins stay sprigs (user 2026-12-06): Get More is
+the Plugin Sprig list from + beside Sprigs."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from sprigcast.app import icons, theme
+from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, SMALL_SHAPE, CardDialog, keep_on_screen, screen_room, section, section_title
+from sprigcast.app.segmented import Segmented
+from sprigcast.core.lang import tr, tt
+
+
+@dataclass(frozen=True)
+class Kind:
+    key: str  # + Add's kind (main_window.BLANK_KINDS)
+    name: str  # the tile's name
+    small: str  # what it is, on the line beside Cancel
+    label: str  # the new leaf's name, as + Add has always named it
+    icon: str  # the Leaves list's chip for it
+    picks: bool = True  # opens its settings (picker) next
+
+
+SHOW_ME = (
+    Kind("camera:camera", "Camera", "Your Webcam or Any Camera Plugged In", "Camera", "camera"),
+    Kind("camera:card", "Capture Card", "A Console or Second PC Through a Capture Card", "Capture Card", "capture_card"),
+    Kind("game_capture", "Game", "The Game in Front, With Its Own Sound", "Game Capture", "game_capture"),
+    Kind("display_capture", "Screen", "A Whole Screen", "Display Capture", "display_capture"),
+    Kind("window_capture", "Window", "One App's Window", "Window Capture", "window_capture"),
+    Kind("browser:phone", "Phone", "Your Phone's Camera or Screen", "Phone Camera", "phone"),
+)
+DECORATE = (
+    Kind("text", "Text", "Words on Screen: Titles, Names, Notes", "Text", "text"),
+    Kind("image", "Picture", "A Logo, a Frame or Any Picture", "Image", "image"),
+    Kind("media:video", "Video", "A Video File, With Its Own Sound", "Video File", "media"),
+    Kind("browser", "Web Page", "Alerts, Widgets and Overlays", "Web Pages", "browser"),
+    Kind("chat", "Chat", "Your Twitch, YouTube and Kick Chat", "Chat", "chat", picks=False),
+    Kind("color", "Color", "A Block of Color", "Color", "color"),
+)
+# Phone's three ways in (all three were + Add entries): its camera, its screen over Wi-Fi, its screen over USB
+PHONES = (("browser:phone", "Camera", "Phone Camera"), ("browser:phone_screen", "Screen Over Wi-Fi", "Phone Screen (Wi-Fi)"),
+          ("android_screen", "Screen Over USB", "Phone Screen (USB)"))
+
+
+@dataclass(frozen=True)
+class Chip:
+    """Something that goes in at once: what it is ("sprig" nests a sprig, "leaf" shares a leaf) and its id."""
+    what: str
+    id: str
+    name: str
+    icon: str  # a kind for the Leaves list chip, or "sprig"
+
+
+@dataclass
+class Picked:
+    """What the sheet was left with: a kind to add (key, the leaf's name), or a chip, or Get More / Co-Stream."""
+    kind: Kind | None = None
+    phone: str = ""
+    chip: Chip | None = None
+    then: str = ""  # "plugins" (Get More) or "co_stream"
+
+
+def _kind_pixmap(kind: str, size: int):
+    from PySide6.QtGui import QPixmap
+
+    from sprigcast.app.build_stage import paint_kind_icon
+
+    pix = QPixmap(size * 2, size * 2)
+    pix.setDevicePixelRatio(2)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    paint_kind_icon(p, QRectF(0, 0, size, size), kind)
+    p.end()
+    return pix
+
+
+class LeafTile(QAbstractButton):
+    """A kind: its Leaves list chip over its name, ringed when picked. Too narrow for the name (a small screen), the
+    chip alone, with the name as its tooltip."""
+
+    TALL = 96
+    MARK = 40
+
+    def __init__(self, kind: Kind):
+        super().__init__()
+        self.kind = kind
+        self.setText(tt(kind.name))
+        self.setAccessibleName(self.text())
+        self.setAccessibleDescription(tt(kind.small))
+        self.setCheckable(True)
+        self.setAutoExclusive(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(self.TALL)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(self.MARK + 28)
+        self._mark = None  # drawn once, at the first paint
+
+    def _font(self):
+        font = self.font()
+        font.setPixelSize(15)
+        font.setWeight(font.Weight.ExtraBold)
+        return font
+
+    def tight(self) -> bool:
+        return self.width() < QFontMetrics(self._font()).horizontalAdvance(self.text()) + 24
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(QFontMetrics(self._font()).horizontalAdvance(self.text()) + 40, self.TALL)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.setToolTip(self.text() if self.tight() else "")
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        self.setChecked(True)
+        self.clicked.emit()
+        top = self.window()
+        if hasattr(top, "add_picked"):
+            top.add_picked()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        picked, on = self.isChecked(), self.isEnabled()
+        edge = theme.TEXT_BRIGHT if picked else theme.ACCENT if self.hasFocus() else theme.CARD_EDGE
+        p.setOpacity(1.0 if on else 0.4)  # (Find Anything) one that doesn't match stays put, faded
+        p.setBrush(QColor(theme.RAISED_HOVER if self.underMouse() and not picked and on else theme.RAISED))
+        p.setPen(QPen(QColor(edge), 2 if picked else 1))
+        p.drawRoundedRect(self.rect().toRectF().adjusted(1.5, 1.5, -1.5, -1.5), 14, 14)
+        if self._mark is None:
+            self._mark = _kind_pixmap(self.kind.icon, self.MARK)
+        tight = self.tight()
+        top = (self.height() - self.MARK) // 2 if tight else 16
+        p.drawPixmap((self.width() - self.MARK) // 2, top, self._mark)
+        if not tight:
+            p.setFont(self._font())
+            p.setPen(QColor(theme.TEXT_BRIGHT))
+            p.drawText(QRectF(6, top + self.MARK + 6, self.width() - 12, 24), Qt.AlignmentFlag.AlignCenter, self.text())
+        p.end()
+
+
+def chip_button(chip: Chip) -> QPushButton:
+    """A chip: its icon and name, raised like the app's other pills."""
+    button = QPushButton(chip.name.replace("&", "&&"))
+    button.setIcon(icons.tile_icon("sprig", "green", 22) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 22)))
+    button.setIconSize(QSize(22, 22))
+    button.setStyleSheet(theme.button_style(14, "6px 14px 6px 8px") + "QPushButton { font-size: 15px; font-weight: 800; }")
+    button.setFixedHeight(38)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.setToolTip(tr("Shares {name}: the same leaf, change one and both change", name=chip.name)
+                      if chip.what == "leaf" else tr("Puts the sprig {name} in here", name=chip.name))
+    return button
+
+
+class ChipLine(QWidget):
+    """One line of chips: as many as fit, and "+N More" listing the rest (so Plugins and Use Again stay level, with no
+    empty patch under the shorter one and nothing scrolling on a short screen)."""
+
+    def __init__(self, chips: list[Chip], none: str, take: Callable[[Chip], None]):
+        super().__init__()
+        self.setObjectName("leafChips")
+        self.setStyleSheet("#leafChips { background: transparent; }")
+        self.setFixedHeight(38)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.take = take
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.buttons: list[tuple[QPushButton, Chip]] = []
+        for chip in chips:
+            button = chip_button(chip)
+            button.clicked.connect(lambda _=False, c=chip: take(c))
+            row.addWidget(button)
+            self.buttons.append((button, chip))
+        self.more = QPushButton()
+        self.more.setStyleSheet(theme.button_style(14, "6px 14px") + "QPushButton { font-size: 15px; font-weight: 800; }")
+        self.more.setFixedHeight(38)
+        self.more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.more.setAutoDefault(False)
+        self.more.clicked.connect(self._more_menu)
+        row.addWidget(self.more)
+        self._none = none
+        self.none = QLabel(tt(none))
+        self.none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 14px; background: transparent;")
+        row.addWidget(self.none)
+        row.addStretch(1)
+        self.matching = [c for _b, c in self.buttons]
+        self.rest: list[Chip] = []
+        self._fit()
+
+    def show_only(self, chips: list[Chip]) -> None:
+        self.matching = chips
+        self._fit()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        room = self.width()
+        wanted = {id(c) for c in self.matching}
+        mine = [(b, c) for b, c in self.buttons if id(c) in wanted]
+        self.more.setText(tt("+{n} More", n=99))
+        reserve = self.more.sizeHint().width() + 8
+        used, shown, self.rest = 0, set(), []
+        for index, (button, chip) in enumerate(mine):
+            need = button.sizeHint().width() + (8 if used else 0)
+            last = index == len(mine) - 1
+            if not self.rest and used + need <= room - (0 if last else reserve):
+                used += need
+                shown.add(id(chip))
+            else:
+                self.rest.append(chip)
+        for button, chip in self.buttons:
+            button.setVisible(id(chip) in shown)
+        self.more.setText(tt("+{n} More", n=len(self.rest)))
+        self.more.setVisible(bool(self.rest))
+        self.none.setText(tt(self._none) if not self.buttons else tt("Nothing Here Matches"))
+        self.none.setVisible(not mine)
+
+    def _more_menu(self) -> None:
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", self)
+        for chip in self.rest:
+            icon = icons.tile_icon("sprig", "green", 24) if chip.icon == "sprig" else QIcon(_kind_pixmap(chip.icon, 24))
+            menu.addAction(icon, chip.name.replace("&", "&&")).triggered.connect(lambda _=False, c=chip: self.take(c))
+        menu.exec(self.more.mapToGlobal(self.more.rect().bottomLeft()))
+        menu.deleteLater()
+
+
+class AddLeafSheet(CardDialog):
+    WIDE = 1100
+
+    def __init__(self, window, sprig_name: str, *, plugins: list[Chip], again: list[Chip],
+                 shown: Callable[[str], bool] = lambda key: True):
+        room = screen_room(window)
+        super().__init__("Add a Leaf", window, width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
+        self.picked = Picked()
+        self.tiles: dict[str, LeafTile] = {}
+        self.chips: list[tuple[QPushButton, Chip]] = []
+        self.lines: list[ChipLine] = []  # Plugins' and Use Again's chips
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
+        self.body.removeWidget(self.heading)
+        self.heading.setWordWrap(False)
+        mark = QLabel()
+        mark.setPixmap(icons.tile_icon("sprig", "orange", 24).pixmap(24, 24))
+        mark.setStyleSheet("background: transparent;")
+        top.addWidget(mark)
+        top.addWidget(self.heading)
+        self.to = QLabel(tt("To {name}", name=sprig_name) if sprig_name else "")
+        self.to.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 15px; background: transparent;")
+        top.addWidget(self.to)
+        top.addStretch(1)
+        self.find = QLineEdit()
+        self.find.setPlaceholderText(tt("Find Anything"))
+        self.find.setClearButtonEnabled(True)
+        self.find.setStyleSheet(FIELD_STYLE)
+        self.find.setFixedHeight(38)
+        self.find.setMinimumWidth(180)
+        self.find.setMaximumWidth(340)
+        self.find.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.find.textChanged.connect(self._filter)
+        self.find.returnPressed.connect(self.add_picked)
+        top.addWidget(self.find, 1)
+        self.body.addLayout(top)
+
+        co = QPushButton(tt("Co-Stream Bloom…"))
+        co.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
+        co.setIcon(icons.tile_icon("people", None, 18))
+        co.setToolTip(tr("One bloom with both screens on top and both cameras below"))
+        co.setAutoDefault(False)
+        co.setCursor(Qt.CursorShape.PointingHandCursor)
+        co.clicked.connect(lambda: self._leave("co_stream"))
+        self.body.addWidget(self._tile_card("Show Me", [k for k in SHOW_ME if shown(k.key)], co))
+        self.body.addWidget(self._tile_card("Decorate", [k for k in DECORATE if shown(k.key)]))
+
+        lower = self.lower = QHBoxLayout()
+        lower.setSpacing(14)
+        more = QPushButton(tt("Get More"))
+        more.setStyleSheet(theme.button_style(16, "6px 18px") + SMALL_SHAPE)
+        more.setIcon(icons.tile_icon("add", "green", 18))
+        more.setToolTip(tr("Every plugin: one picked gets a sprig of its own in Plugins"))
+        more.setAutoDefault(False)
+        more.setCursor(Qt.CursorShape.PointingHandCursor)
+        more.clicked.connect(lambda: self._leave("plugins"))
+        self.more = more
+        # each its share of the width by how much it holds, so neither wraps to a second line while the other has room
+        lower.addWidget(self._chip_card("Plugins", "", plugins, "No Plugin Sprigs Yet", more), 2 + min(len(plugins), 4))
+        lower.addWidget(self._chip_card("Use Again", "Same Leaf, Shared", again, "Nothing to Use Again Yet"),
+                        2 + min(len(again), 8))
+        self.body.addLayout(lower)
+
+        self.add = self.add_buttons("Add")
+        self.add.clicked.disconnect()
+        self.add.clicked.connect(self.add_picked)
+        from sprigcast.app.live_stage import Elided
+
+        self.sum = Elided()  # ends in "…" with the whole line as its tooltip when Phone's picks take the room
+        self.sum.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+        stretch = self.button_row.itemAt(0)  # (add_buttons' own: the line takes that room instead)
+        if stretch is not None and stretch.spacerItem() is not None:
+            self.button_row.removeItem(stretch)
+        self.button_row.insertWidget(0, self.sum, 1)
+        self.phone = Segmented([(key, name) for key, name, _label in PHONES], PHONES[0][0])
+        self.phone.picked.connect(lambda _v: self._say())
+        self.phone.hide()
+        self.button_row.insertWidget(1, self.phone)
+        first = next(iter(self.tiles.values()), None)
+        if first is not None:
+            first.setChecked(True)
+        self._say()
+
+    # Parts
+
+    def _tile_card(self, title: str, kinds: list[Kind], extra: QWidget | None = None):
+        card, col = section(spacing=12)
+        col.setContentsMargins(18, 14, 18, 18)
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.addWidget(section_title(title))
+        head.addStretch(1)
+        if extra is not None:
+            head.addWidget(extra)
+        col.addLayout(head)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        for kind in kinds:
+            tile = self.tiles[kind.key] = LeafTile(kind)
+            tile.clicked.connect(self._say)
+            row.addWidget(tile, 1)
+        for _ in range(6 - len(kinds)):  # a kind this computer can't add leaves its spot, so both rows line up
+            row.addStretch(1)
+        col.addLayout(row)
+        return card
+
+    def _chip_card(self, title: str, small: str, chips: list[Chip], none: str, extra: QWidget | None = None):
+        card, col = section(spacing=12)
+        col.setContentsMargins(18, 14, 18, 18)
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(10)
+        head.addWidget(section_title(title))
+        if small:
+            note = QLabel(tt(small))
+            note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            head.addWidget(note)
+        head.addStretch(1)
+        if extra is not None:
+            head.addWidget(extra)
+        col.addLayout(head)
+        line = ChipLine(chips, none, self._take)
+        self.lines.append(line)
+        self.chips.extend((button, chip) for button, chip in line.buttons)
+        col.addWidget(line)
+        return card
+
+    # Picking
+
+    def current(self) -> LeafTile | None:
+        return next((t for t in self.tiles.values() if t.isChecked() and t.isEnabled()), None)
+
+    def _say(self) -> None:
+        tile = self.current()
+        phone = tile is not None and tile.kind.key == "browser:phone"
+        self.phone.setVisible(phone)
+        self.add.setEnabled(tile is not None)
+        if tile is None:
+            self.add.setText(tt("Add"))
+            self.sum.setText(tt("Nothing Here Matches"))
+            return
+        self.add.setText(f"{tt('Add')} {tile.text()}")
+        then = tt("Opens Its Settings Next") if tile.kind.picks else tt("Shows Here Right Away")
+        self.sum.setText(f"{tile.text()}: {tt(tile.kind.small)} · {then}")
+
+    def _filter(self, text: str) -> None:
+        """Find Anything: the kinds that don't match fade where they are; chips that don't match step aside."""
+        words = text.strip().lower()
+
+        def hit(*names: str) -> bool:
+            return not words or any(words in tr(n).lower() or words in n.lower() for n in names)
+
+        for tile in self.tiles.values():
+            tile.setEnabled(hit(tile.kind.name, tile.kind.small, tile.kind.label))
+        for line in self.lines:
+            line.show_only([c for _b, c in line.buttons if hit(c.name)])
+        if self.current() is None:
+            first = next((t for t in self.tiles.values() if t.isEnabled()), None)
+            if first is not None:
+                first.setChecked(True)
+        self._say()
+
+    def add_picked(self) -> None:
+        tile = self.current()
+        if tile is None:
+            shown = [c for line in self.lines for c in line.matching]
+            if len(shown) == 1:  # Enter on a search that found one chip only
+                self._take(shown[0])
+            return
+        self.picked = Picked(kind=tile.kind, phone=self.phone.value() if tile.kind.key == "browser:phone" else "")
+        self.accept()
+
+    def _take(self, chip: Chip) -> None:
+        self.picked = Picked(chip=chip)
+        self.accept()
+
+    def _leave(self, then: str) -> None:
+        self.picked = Picked(then=then)
+        self.accept()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        QTimer.singleShot(0, self, lambda: (self.adjustSize(), keep_on_screen(self)))
+        self.find.setFocus()
+
+
+# What's offered ---------------------------------------------------------------------------------------------
+
+def offers(window) -> tuple[list[Chip], list[Chip]]:
+    """The plugin sprigs and what can be used again here: other sprigs made for this shape, then leaves placed in other
+    blooms or sprigs (+ Add's Mirror and its per-kind lists), A to Z. Never the sprig itself, one holding it, or a
+    leaf already here."""
+    from sprigcast.core.scene import PART_KIND
+
+    collection = window.collection
+    scene = window._scene()
+    if scene is None:
+        return [], []
+    plugins_folder = next((f.id for f in collection.part_folders() if f.name.strip().lower() == "plugins"), None)
+    by_id = {c.id: c for c in collection.sources}
+    here_parts = set()
+    for item in scene.items:
+        owner = collection.part_of(by_id[item.source]) if item.source in by_id else None
+        if owner is not None:
+            here_parts.add(owner.id)
+    plugins, sprigs = [], []
+    for part in sorted(collection.parts(), key=lambda p: p.name.lower()):
+        if part.id == scene.id or part.id in here_parts or collection.contains(part, scene.id):
+            continue
+        if not any(s.canvas == scene.canvas for s in collection.shapes(part)):
+            continue  # (user 2026-11-20) only the sprigs made for the shape you're editing
+        if plugins_folder is not None and part.folder == plugins_folder:
+            kinds = [by_id[i.source].kind for i in part.items if i.source in by_id]
+            plugins.append(Chip("sprig", part.id, part.name, kinds[0] if kinds else "sprig"))
+        else:
+            sprigs.append(Chip("sprig", part.id, part.name, "sprig"))
+    here = {i.source for i in scene.items}
+    placed = {i.source for s in collection.scenes for i in s.items}
+    in_plugins = {i.source for p in collection.parts() if plugins_folder is not None and p.folder == plugins_folder
+                  for i in p.items}  # a plugin's leaves come with its sprig (user 2026-12-06: plugins are sprigs)
+    leaves = [c for c in collection.sources if c.id in placed and c.id not in here and c.id not in in_plugins
+              and c.kind != PART_KIND
+              and c.kind not in window.AUDIO_KINDS and window._shows_on_canvas(c)]
+    shared = [Chip("leaf", c.id, c.name, c.kind) for c in sorted(leaves, key=lambda c: c.name.lower())]
+    return plugins, sprigs + shared
+
+
+def ask(window) -> Picked | None:
+    """The sheet over the main window; what was picked, or None for Cancel."""
+    from sprigcast.app.main_window import kind_here
+    from sprigcast.app.modal import modal
+
+    scene = window._scene()
+    plugins, again = offers(window)
+    sheet = AddLeafSheet(window, scene.name if scene is not None else "", plugins=plugins, again=again, shown=kind_here)
+    if not modal(sheet):
+        return None
+    return sheet.picked
+
+
+def label_of(picked: Picked) -> tuple[str, str]:
+    """(+ Add's kind, the new leaf's name) for a picked kind."""
+    if picked.kind is None:
+        return "", ""
+    if picked.kind.key == "browser:phone":
+        key, _name, label = next((p for p in PHONES if p[0] == picked.phone), PHONES[0])
+        return key, label
+    return picked.kind.key, picked.kind.label
