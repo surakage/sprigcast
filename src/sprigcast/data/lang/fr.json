@@ -5860,5 +5860,6 @@
  "A Block of Color": "Un bloc de couleur",
  "Shares {name}: the same leaf, change one and both change": "Partage {name} : la même feuille, en changer une change les deux",
  "Puts the sprig {name} in here": "Met le brin {name} ici",
- "Every plugin: one picked gets a sprig of its own in Plugins": "Tous les modules : celui choisi a son propre brin dans Modules"
+ "Every plugin: one picked gets a sprig of its own in Plugins": "Tous les modules : celui choisi a son propre brin dans Modules",
+ "Phone Sends": "Le téléphone envoie"
 }

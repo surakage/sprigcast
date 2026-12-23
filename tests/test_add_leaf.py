@@ -95,7 +95,7 @@ def test_the_sheet_picks_finds_and_names_phones(window):
     try:
         assert len(sheet.tiles) == 12 and sheet.add.text() == "Add Camera"
         sheet.tiles["browser:phone"].click()
-        assert sheet.phone.isVisibleTo(sheet) and sheet.add.text() == "Add Phone"
+        assert sheet.phone_row.isVisibleTo(sheet) and sheet.add.text() == "Add Phone"
         sheet.phone.buttons["android_screen"].click()
         sheet.add_picked()
         assert add_leaf.label_of(sheet.picked) == ("android_screen", "Phone Screen (USB)")

@@ -282,6 +282,8 @@ class AddLeafSheet(CardDialog):
         self.find = QLineEdit()
         self.find.setPlaceholderText(tt("Find Anything"))
         self.find.setClearButtonEnabled(True)
+        # (Petal 2026-12-23) the magnifier on the left, like the app's other search boxes
+        self.find.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.find.setStyleSheet(FIELD_STYLE)
         self.find.setFixedHeight(38)
         self.find.setMinimumWidth(180)
@@ -299,7 +301,8 @@ class AddLeafSheet(CardDialog):
         co.setAutoDefault(False)
         co.setCursor(Qt.CursorShape.PointingHandCursor)
         co.clicked.connect(lambda: self._leave("co_stream"))
-        self.body.addWidget(self._tile_card("Show Me", [k for k in SHOW_ME if shown(k.key)], co))
+        show_me = self._tile_card("Show Me", [k for k in SHOW_ME if shown(k.key)], co)
+        self.body.addWidget(show_me)
         self.body.addWidget(self._tile_card("Decorate", [k for k in DECORATE if shown(k.key)]))
 
         lower = self.lower = QHBoxLayout()
@@ -329,10 +332,23 @@ class AddLeafSheet(CardDialog):
         if stretch is not None and stretch.spacerItem() is not None:
             self.button_row.removeItem(stretch)
         self.button_row.insertWidget(0, self.sum, 1)
+        # (Petal 2026-12-23) Phone's three ways in, a row under the tiles while Phone is picked: the line by the buttons
+        # keeps its whole hint
+        self.phone_row = QWidget()
+        self.phone_row.setObjectName("phoneSends")
+        self.phone_row.setStyleSheet("#phoneSends { background: transparent; }")
+        sends = QHBoxLayout(self.phone_row)
+        sends.setContentsMargins(0, 2, 0, 0)
+        sends.setSpacing(12)
+        words = QLabel(tt("Phone Sends"))
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        sends.addWidget(words)
         self.phone = Segmented([(key, name) for key, name, _label in PHONES], PHONES[0][0])
         self.phone.picked.connect(lambda _v: self._say())
-        self.phone.hide()
-        self.button_row.insertWidget(1, self.phone)
+        sends.addWidget(self.phone)
+        sends.addStretch(1)
+        self.phone_row.hide()
+        show_me.layout().addWidget(self.phone_row)
         first = next(iter(self.tiles.values()), None)
         if first is not None:
             first.setChecked(True)
@@ -390,7 +406,13 @@ class AddLeafSheet(CardDialog):
     def _say(self) -> None:
         tile = self.current()
         phone = tile is not None and tile.kind.key == "browser:phone"
-        self.phone.setVisible(phone)
+        if self.phone_row.isHidden() == phone:
+            self.phone_row.setVisible(phone)
+            if self.isVisible():  # the sheet grows by the row, its top staying put
+                top = self.y()
+                self.adjustSize()
+                self.move(self.x(), top)
+                keep_on_screen(self)
         self.add.setEnabled(tile is not None)
         if tile is None:
             self.add.setText(tt("Add"))
