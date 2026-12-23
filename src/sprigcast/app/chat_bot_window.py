@@ -175,6 +175,7 @@ def _fill_menu(button: QPushButton, put) -> None:
     from sprigcast.app.menu_look import V1Menu
 
     menu = V1Menu("", button)
+    menu.setProperty("menuPlain", True)  # a list of names: no job tiles
     for text, about in _bot().FILLS:
         action = menu.addAction(f"{text}    {tr(about)}")
         action.triggered.connect(lambda _c=False, t=text: put(t))

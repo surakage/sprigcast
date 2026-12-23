@@ -473,8 +473,10 @@ def test_a_sprigs_right_click_names_where_it_is_used_and_deletes_in_red(tmp_path
         monkeypatch.setattr(menu_look.V1Menu, "exec", lambda self, *a: seen.append(self))
         w._scene_context_menu(tree.visualItemRect(row).center())
         menu = seen[0]
-        texts = [a.text() for a in menu.actions() if not a.isSeparator()]
+        texts = [a.text() for a in menu.actions() if not a.isSeparator() and not a.property(menu_look.GROUP)]
         assert texts[0] == "Rename…"
+        # (user 2026-12-23 menus "categorized with icons") headed groups, each row on its job's tile
+        assert [a.text() for a in menu.actions() if a.property(menu_look.GROUP)][0] == "Set Up"
         used = next(a.menu() for a in menu.actions() if a.text() == "Used In")
         assert [a.text() for a in used.actions()] == ["Just Chatting"]
         gone = next(a for a in menu.actions() if a.text() == "Delete")
