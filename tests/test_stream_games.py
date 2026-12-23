@@ -1,4 +1,4 @@
-"""The chat games: Tier Vote, Picture Peek, Letter Race, Pond Cast, Seed Race, and what they share."""
+"""The chat games: Tier Vote, Picture Peek, Letter Race, Pond Cast, and what they share."""
 
 from __future__ import annotations
 
@@ -183,8 +183,8 @@ def test_pond_cast_line_and_catches(monkeypatch, quiet):
 
     feed = Feed()
     _fresh(pc, monkeypatch, feed)
-    monkeypatch.setattr(pc, "POND", pc.Pond(random.Random(3)))
-    settings = dict(pc.PondCastSource.defaults)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(3)))
+    settings = {**pc.PondCastSource.defaults, "spot": "garden"}
     pc.tick(settings, 0.0)
     feed.say(_message("!cast"), _message("!cast", "kick", "Ivy", "2"), _message("!cast"))
     pc.tick(settings, 1.0)
@@ -192,22 +192,156 @@ def test_pond_cast_line_and_catches(monkeypatch, quiet):
     for second in range(2, 40):
         pc.tick(settings, float(second))
     assert {k for k, _ in quiet.given} == {"twitch:1", "kick:2"}
-    assert pc.BOARD.rows["twitch:1"]["score"] >= 1 and pc._book("twitch:1")
+    assert pc.BOARD.rows["twitch:1"]["score"] >= 1 and pc.BOARD.extra["books"]["twitch:1"]
     assert pc.POND.cast("twitch:1", "Fern", "twitch", 10.0, settings) == "waiting"  # Cast Wait
     assert pc.POND.cast("twitch:1", "Fern", "twitch", 70.0, settings) == "cast"
 
 
 def test_every_fish_is_drawn_and_catches_are_fair():
-    from sprigcast.store import pond_cast as pc
+    from sprigcast import pond_game as pg
 
     rng = random.Random(4)
-    caught = [pc.catch(rng) for _ in range(3000)]
-    common = sum(c["rarity"] == "common" for c in caught) / len(caught)
-    assert 0.5 < common < 0.7 and any(c["rarity"] == "legendary" for c in caught)
-    assert all(c["leaves"] >= 1 for c in caught)
+    for spot in pg.SPOTS:
+        caught = [pg.catch(rng, spot) for _ in range(3000)]
+        common = sum(c["rarity"] == "common" for c in caught) / len(caught)
+        assert 0.45 < common < 0.65 and any(c["rarity"] == "legendary" for c in caught)
+        assert all(c["leaves"] >= 1 and c["spot"] == spot for c in caught)
+        assert {c["id"] for c in caught} <= {"boot", *pg.SPOTS[spot]["fish"]}
+    assert all(f[0] in pg.FISH_BY_ID for s in pg.SPOTS.values() for f in [(i,) for i in s["fish"]])
+    assert all(len(s["fish"]) == 9 for s in pg.SPOTS.values())
 
 
-# Seed Race --------------------------------------------------------------------------------------------------
+def test_better_rods_and_bait_bring_rarer_fish():
+    from sprigcast import pond_game as pg
+
+    def share(rod, bait, spot="garden", rarities=("rare", "epic", "legendary")):
+        table = pg.weights(spot, rod, bait)
+        total = sum(w for _f, w in table)
+        return sum(w for f, w in table if pg.FISH_BY_ID[f][2] in rarities) / total
+
+    assert share("twig", "") < share("bamboo", "") < share("willow", "") < share("moon", "")
+    assert share("twig", "star", rarities=("legendary",)) > 3 * share("twig", "", rarities=("legendary",))
+    assert share("twig", "bug", "lantern") > share("twig", "bug", "garden")  # bait works best at its own spot
+    assert share("twig", "worm", rarities=("junk",)) < share("twig", "", rarities=("junk",))
+    assert pg.find("honey", pg.BAIT) == "honey" and pg.find("Moon Rod", pg.RODS) == "moon"
+    assert pg.find("nope", pg.BAIT) == "" and pg.fish_of("koi") == "koi" and pg.fish_of("Lily Koi") == "koi"
+
+
+def test_the_shop_takes_leaves_and_bait_is_paid_each_cast(monkeypatch, quiet):
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(5)))
+    wallet = {"twitch:1": 1000}
+
+    def spend(key, amount):
+        if wallet.get(key, 0) < amount:
+            return False
+        wallet[key] -= amount
+        return True
+
+    monkeypatch.setattr(pc.sg, "spend", spend)
+    settings = {**pc.PondCastSource.defaults, "spot": "garden"}
+    pc.tick(settings, 0.0)
+    feed.say(_message("!pond buy moon"))
+    pc.tick(settings, 1.0)
+    assert wallet["twitch:1"] == 1000 and pc._gear().rod("twitch:1") == "twig"  # too dear
+    feed.say(_message("!pond buy bamboo"))
+    pc.tick(settings, 2.0)
+    assert wallet["twitch:1"] == 600 and pc._gear().rod("twitch:1") == "bamboo"
+    feed.say(_message("!pond rod twig"), _message("!pond rod willow"))
+    pc.tick(settings, 3.0)
+    assert pc._gear().rod("twitch:1") == "twig"
+    feed.say(_message("!pond rod bamboo"), _message("!cast honey"))
+    pc.tick(settings, 4.0)
+    assert pc.POND.now["bait"] == "honey" and pc.POND.now["rod"] == "bamboo" and wallet["twitch:1"] == 540
+    feed.say(_message("!cast mystery", "kick", "Ivy", "2"))
+    pc.tick(settings, 5.0)
+    assert not any(c["key"] == "kick:2" for c in pc.POND.line)  # unknown bait: told the shop, no cast
+    pc.POND.now = None
+    pc.POND.cast("kick:2", "Ivy", "kick", 6.0, settings, "star")
+    pc.tick(settings, 6.0)
+    assert pc.POND.now["key"] == "kick:2" and pc.POND.now["bait"] == ""  # couldn't pay: fishes without
+    assert any("not enough Leaves" in s for s in quiet.said)
+
+
+def test_the_book_pages_and_records():
+    from sprigcast import pond_game as pg
+
+    book = pg.Book({}, {}, {})
+    spot = "frost"
+    marks = []
+    for i, fish in enumerate(pg.SPOTS[spot]["fish"]):
+        rarity = pg.FISH_BY_ID[fish][2]
+        marks.append(book.add("k", "Fern", {"id": fish, "cm": pg.RARITY[rarity][3], "spot": spot, "rarity": rarity}))
+    assert all(m["new"] for m in marks) and marks[-1]["page"] == spot and not any(m["page"] for m in marks[:-1])
+    assert not any(m["record"] for m in marks)  # the first of each kind sets the record quietly
+    assert book.found("k", spot) == 9 and book.found("k") == 9 and book.total() == len(pg.FISH) - 1
+    again = book.add("j", "Ivy", {"id": "yeti", "cm": 200, "spot": spot, "rarity": "legendary"})
+    assert again["record"] and book.records["yeti"]["name"] == "Ivy" and not again["page"]
+    assert not book.add("j", "Ivy", {"id": "boot", "cm": 30, "spot": spot, "rarity": "junk"})["new"]
+
+
+def test_a_tournament_pays_the_biggest_catches(monkeypatch, quiet):
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(8)))
+    settings = {**pc.PondCastSource.defaults, "spot": "garden", "tournament_prizes": "100, 50"}
+    pc.tick(settings, 0.0)
+    feed.say(_message("!pond tournament 2"))  # not a mod
+    pc.tick(settings, 1.0)
+    assert pc.POND.tournament is None
+    feed.say(_message("!pond tournament 2", badges=("moderator",)))
+    pc.tick(settings, 2.0)
+    t = pc.POND.tournament
+    assert t is not None and t.until == 122.0 and t.prizes == (100, 50)
+    t.add("twitch:1", "Fern", "twitch", {"rarity": "rare", "cm": 30, "name": "Lily Koi"})
+    t.add("kick:2", "Ivy", "kick", {"rarity": "common", "cm": 12, "name": "Moss Minnow"})
+    assert not t.add("kick:2", "Ivy", "kick", {"rarity": "common", "cm": 9, "name": "Moss Minnow"})
+    assert not t.add("kick:3", "Oak", "kick", {"rarity": "junk", "cm": 40, "name": "Old Garden Boot"})
+    quiet.given.clear()
+    pc.tick(settings, 130.0)
+    assert pc.POND.tournament is None and quiet.given == [("twitch:1", 100), ("kick:2", 50)]
+    total = pc.pg.Tournament(10.0, "total")
+    total.add("a", "A", "twitch", {"rarity": "common", "cm": 10, "name": "x"})
+    total.add("a", "A", "twitch", {"rarity": "common", "cm": 5, "name": "x"})
+    assert total.rows["a"]["points"] == 15
+
+
+def test_the_pond_moves_between_spots(monkeypatch, quiet):
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(9)))
+    settings = {**pc.PondCastSource.defaults, "spot": "rotate", "spot_minutes": 10}
+    pc.tick(settings, 0.0)
+    assert pc.POND.spot == "garden"
+    pc.tick(settings, 601.0)
+    assert pc.POND.spot == "lantern" and any("Lantern Pond" in s for s in quiet.said)
+    feed.say(_message("!pond move marsh", badges=("moderator",)))
+    pc.tick(settings, 602.0)
+    assert pc.POND.spot == "marsh"
+    pc.tick({**settings, "spot": "frost"}, 603.0)
+    assert pc.POND.spot == "frost"
+
+
+@pytest.mark.parametrize("spot", ["garden", "lantern", "frost", "marsh"])
+def test_each_spot_draws(spot):
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import pond_cast as pc
+
+    QApplication.instance() or QApplication([])
+    view = {**pc.sample_view(), "spot": spot, "tourney": (90, "biggest", (("Fern", 30),))}
+    image = pc.paint(view, dict(pc.PondCastSource.defaults), 0.5)
+    assert (image.width(), image.height()) == (pc.W // 2, pc.H // 2)
+
+
+# All four --------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", ["tier_vote", "picture_peek", "letter_race", "pond_cast"])
 def test_each_card_paints_and_is_wired(name):
