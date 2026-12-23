@@ -64,6 +64,7 @@ const CALM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: re
 function portrait(critter, glimmer, attrs = {}, always = false) {
   const still = art(critter, glimmer);
   const image = el("img", { src: still, ...attrs });
+  if (always) image.dataset.always = "1";  // moves while shown (not only under the pointer)
   if (!CALM && always && (document.hidden || panelHidden)) image.classList.add("resting");
   else if (!CALM && always) comeAlive(image, true);
   return image;
@@ -80,8 +81,9 @@ function comeAlive(image, on) {
 // again when it's back (user 2026-12-23 "make sure its light weight")
 function restAll(hidden) {
   for (const image of document.querySelectorAll(hidden ? "img.alive" : "img.resting")) {
-    image.classList.toggle("resting", hidden);
-    comeAlive(image, !hidden);
+    const always = image.dataset.always === "1";  // a hover cell just goes still and waits for the pointer
+    image.classList.toggle("resting", hidden && always);
+    comeAlive(image, !hidden && always);
   }
 }
 let panelHidden = false;
