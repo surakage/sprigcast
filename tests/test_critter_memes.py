@@ -251,3 +251,18 @@ def test_meme_pictures_share_the_helpers_one_limit():
     sent = json.loads(text)
     assert len(sent["throws"]) == 8 and 0 < len(sent["memes"]) < 8
     assert json.loads(extension_link.pictures_text(throws)) == {"throws": throws}
+
+
+def test_a_viewer_can_leave_their_name_off(memes):
+    """(user 2026-12-23 "give them the option add there name or not")"""
+    m, vr, _wallet, said = memes
+    assert m.split_credit("!meme anon moplet hi / there") == ("!meme moplet hi / there", False)
+    assert m.split_credit("!meme moplet anon / there") == ("!meme moplet anon / there", True)  # only right after !meme
+    m._LAST.clear()
+    m.QUEUE.clear()
+    m.from_viewer("twitch:1", "Fern", "c:moplet", "hi", "there", credit=False)
+    row = [r for r in vr.waiting() if r.get("key") == "twitch:1"][-1]
+    assert row["name"] == "Fern" and row["anon"] is True  # you still see who sent it
+    assert m.show(row) and m.QUEUE[-1]["name"] == ""  # the meme doesn't
+    m.CritterMemesSource._started(type("S", (), {"settings": dict(m._SETTINGS)})(), {"name": ""})
+    assert said[-1] == "A new meme is on screen!"

@@ -437,6 +437,7 @@ export class ChannelData {
       row.bottom = short(body.bottom, 60);
       const mood = short(body.mood, 12).toLowerCase().replace(/[^a-z]/g, "");
       if (mood) row.mood = mood;  // the critter's pose and face (SprigCast knows which there are)
+      if (body.credit === false) row.credit = false;  // the viewer leaves their name off the meme
       if (!row.id || !(row.top || row.bottom)) return "pick a picture and write a caption";
     } else if (kind === "bingo") {
       row.round = short(body.round, 20);

@@ -54,7 +54,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 72, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
@@ -262,8 +262,10 @@ def _snap(api, source_id: str, snap: str) -> None:
 
 
 def from_viewer(key: str, name: str, picture: str, top: str, bottom: str, mood: str = "random",
-                place: str = "twitch", now: float | None = None, api=None) -> str:
-    """A meme from the Twitch extension or !meme (the UI thread): what to tell the viewer."""
+                place: str = "twitch", now: float | None = None, api=None, credit: bool = True) -> str:
+    """A meme from the Twitch extension or !meme (the UI thread): what to tell the viewer. credit False: the viewer
+    chose to leave their name off (not under the meme, not said in chat, not on the Meme Wall; only you see it, on
+    the Yes card)."""
     from sprigcast import viewer_requests
 
     settings = dict(_SETTINGS)
@@ -303,8 +305,10 @@ def from_viewer(key: str, name: str, picture: str, top: str, bottom: str, mood: 
     look = str(settings.get("look") or "classic")
     look = random.Random(seed).choice(LOOK_IDS) if look not in LOOK_IDS else look
     mood = mood if mood in meme_moods.MOOD_IDS else "random"
-    meme = {"id": picture, "top": top, "bottom": bottom, "name": str(name)[:40], "mood": mood, "seed": seed,
-            "look": look}
+    meme = {"id": picture, "top": top, "bottom": bottom, "name": str(name)[:40] if credit else "", "mood": mood,
+            "seed": seed, "look": look}
+    if not credit:
+        meme["anon"] = True
     if webcam:
         meme["snap"] = f"cam{seed}"
     if ask:
@@ -333,6 +337,8 @@ def show(meme: dict) -> bool:
         return False  # Blocked Words changed since it was sent
     row = {k: str(meme.get(k) or "") for k in ("id", "top", "bottom", "name", "mood", "look", "snap")}
     row["seed"] = int(meme.get("seed") or 0)
+    if meme.get("anon"):
+        row["name"] = ""  # (the Yes card's row still names the viewer for you; the meme doesn't)
     if row["snap"]:
         with _LOCK:
             still = _SNAPS.pop(row["snap"], None)
@@ -834,10 +840,10 @@ class CritterMemesSource(Source):
     def _started(self, meme: dict) -> None:
         """A meme's first moment on screen: said in chat, kept on the Meme Wall (both off this thread)."""
         settings = dict(self.settings)
-        if settings.get("say_chat", True) and meme.get("name"):
+        if settings.get("say_chat", True):
             from sprigcast import community
 
-            community.say(f"A meme from {meme['name']} is on screen!")
+            community.say(f"A meme from {meme['name']} is on screen!" if meme.get("name") else "A new meme is on screen!")
         if settings.get("wall"):
             from sprigcast.core import workers
 
@@ -868,7 +874,17 @@ class CritterMemesSource(Source):
 # !meme in chat (user list item 10): YouTube and Kick viewers, and Twitch chat too, with Chat Bot points -------------
 
 _CHAT: dict[str, Any] = {"version": -1, "seen": None}
-HOW = "Make a meme: !meme <critter> <mood> top line / bottom line (try !meme moplet shocked me / when the stream ends)"
+HOW = ("Make a meme: !meme <critter> <mood> top line / bottom line (try !meme moplet shocked me / when the stream "
+       "ends). Start with !meme anon to leave your name off.")
+NO_NAME = ("anon", "noname", "nameless")
+
+
+def split_credit(text: str) -> tuple[str, bool]:
+    """!meme anon ... -> ("!meme ...", False): the viewer leaves their name off the meme."""
+    words = str(text or "").split()
+    if len(words) > 1 and words[1].lower() in NO_NAME:
+        return " ".join(words[:1] + words[2:]), False
+    return str(text or ""), True
 
 
 def parse_command(text: str, settings: dict[str, Any]) -> tuple[str, str, str, str] | None:
@@ -926,13 +942,14 @@ def read_chat(api, now: float) -> None:
             continue
         from sprigcast import chat_bot
 
-        parsed = parse_command(message.text, settings)
+        text, credit = split_credit(message.text)
+        parsed = parse_command(text, settings)
         if parsed is None:
             told = HOW
         else:
             picture, mood, top, bottom = parsed
             told = from_viewer(chat_bot.viewer_key(message), str(message.user), picture, top, bottom, mood=mood,
-                               place=place, now=now, api=api)
+                               place=place, now=now, api=api, credit=credit)
         chat_bot.say(f"@{message.user} {told}", (place,))
     _CHAT["seen"] = newest
 

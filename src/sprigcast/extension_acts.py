@@ -60,7 +60,7 @@ def one(act: dict[str, Any], found: dict[str, dict]) -> str:
         return module.from_stamp(key, name, bits=bits)
     if kind == "meme":
         return module.from_viewer(key, name, str(act.get("id", "")), str(act.get("top", "")), str(act.get("bottom", "")),
-                                  mood=str(act.get("mood") or "random"))
+                                  mood=str(act.get("mood") or "random"), credit=act.get("credit") is not False)
     if kind == "guess":
         return module.extension_guess(key, name, str(act.get("word", "")))
     return module.from_viewer(key, name, str(act.get("round", "")))

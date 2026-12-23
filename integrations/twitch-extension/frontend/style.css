@@ -267,3 +267,7 @@ img.tiny { width: 26px; height: 26px; object-fit: contain; }
 /* a throwable's or special's name is never cut: a long one takes two lines */
 .cell button span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; min-height: 2.3em;
   display: flex; align-items: center; justify-content: center; }
+
+/* Critter Memes: "Show my name on the meme" */
+label.check { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 12px; cursor: pointer; }
+label.check input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }

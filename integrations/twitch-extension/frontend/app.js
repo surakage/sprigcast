@@ -24,7 +24,7 @@ const state = { token: "", linked: false, snapshot: {}, journal: null, walker: n
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
                 memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
                 productsAsked: false, pending: null, pay: "", saved: false, acorn: null, many: 1, fromPouch: "",
-                pictures: {}, picturesAsked: "", memePictures: {}, memeMood: "random", memeFind: "",
+                pictures: {}, picturesAsked: "", memePictures: {}, memeMood: "random", memeFind: "", memeCredit: true,
                 message: "" };
 
 const $ = (id) => document.getElementById(id);
@@ -1042,9 +1042,13 @@ function drawMemes(view) {
   }
   const note = state.meme === "cam" ? "A picture of the streamer's webcam is taken as you send it. The streamer sees it first."
     : memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.";
+  const credit = el("input", { type: "checkbox", checked: state.memeCredit });
+  credit.addEventListener("change", () => { state.memeCredit = credit.checked; });
   parts.push(top, bottom,
+    el("label", { class: "check" }, credit, "Show my name on the meme"),
     el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "meme", id: state.meme,
-      mood: state.meme.startsWith("c:") ? state.memeMood : "", top: top.value.trim(), bottom: bottom.value.trim() },
+      mood: state.meme.startsWith("c:") ? state.memeMood : "", top: top.value.trim(), bottom: bottom.value.trim(),
+      credit: state.memeCredit },
       "Sending your meme…") },
       memes.cost ? `Send · ${memes.cost.toLocaleString()} ${pointsUnit()}` : "Send"),
     el("p", { class: "quiet small" }, note + (memes.wait ? ` You can send one every ${memes.wait} s.` : "")));
