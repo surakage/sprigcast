@@ -5828,5 +5828,14 @@
  "Shows Horizontal and Vertical": "S'affiche à l'horizontale et à la verticale",
  "Shows on Every Canvas": "S'affiche sur chaque canevas",
  "Shows {shape} Only": "S'affiche seulement en {shape}",
- "You Can Change All of This Later": "Vous pourrez tout changer plus tard"
+ "You Can Change All of This Later": "Vous pourrez tout changer plus tard",
+ "No Sounds Yet · Add a Mic, Desktop Sound, App Sound or Audio File": "Pas encore de sons · Ajoutez un micro, le son du bureau, celui d’une app ou un fichier audio",
+ "Empty Sprig": "Sprig vide",
+ "Add a Camera, Screen, Text or Another Sprig": "Ajoutez une caméra, un écran, du texte ou un autre sprig",
+ "Empty Bloom": "Bloom vide",
+ "Add a Sprig to Fill It": "Ajoutez un sprig pour le remplir",
+ "Nothing Here Yet": "Rien ici pour l’instant",
+ "Nothing Here Yet · Add a Camera, Screen, Text or Sprig": "Rien ici pour l’instant · Ajoutez une caméra, un écran, du texte ou un sprig",
+ "Add a Sprig": "Ajouter un sprig",
+ "Add a Leaf": "Ajouter une feuille"
 }

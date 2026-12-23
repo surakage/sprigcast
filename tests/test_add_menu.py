@@ -96,7 +96,7 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
     col, w = _window(tmp_path, monkeypatch)
     try:
         w.selected_scene_id = "b"
-        assert w._empty_hint(col.scene("b"))[0] == "Empty bloom"
+        assert w._empty_hint(col.scene("b"))[0] == "Empty Bloom"
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
         # (user 2026-12-11) Co-Stream; Guest Link's place is Tools now (user 2026-12-14)
