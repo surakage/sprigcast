@@ -6,18 +6,19 @@ RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['ident
 echo "$RT"; xcrun simctl list devicetypes | grep iPhone | tail -12
 keys() { osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e "tell application \"System Events\" to $1" || echo "keys refused: $1"; }
 shot() { sleep "${2:-3}"; xcrun simctl io "$D" screenshot "$OUT/$1.png"; }
-swiftc "$(dirname "$0")/hold.swift" -o /tmp/hold
-# long press on the island: tries a few heights, since the window's bezel size isn't known; keeps every picture
-island() {
+swiftc "$(dirname "$0")/drag.swift" -o /tmp/drag
+defaults write com.apple.iphonesimulator ShowChrome -bool false  # the window is then only its title bar and the screen
+# pulls the lock screen down over the Home Screen: the card in full brightness, on phones with and without always-on
+cover() {
   R=$(osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to tell process "Simulator" to get {position, size} of window 1')
-  echo "simulator window: $R"; screencapture -x "$OUT/desktop-$1.png"
-  read -r X Y W H <<< "$(echo "$R" | tr -d ' ' | tr ',' ' ')"
-  for part in 0.135 0.148 0.161; do
-    PX=$(echo "$X + $W / 2" | bc); PY=$(echo "$Y + $H * $part" | bc)
-    /tmp/hold "$PX" "$PY" 1.5 & sleep 1.3; xcrun simctl io "$D" screenshot "$OUT/big-$1-expanded-$part.png"; wait; sleep 1
-    xcrun simctl io "$D" screenshot "$OUT/big-$1-expanded-$part-after.png"
-    keys 'keystroke "h" using {command down, shift down}'; sleep 2
-  done
+  xcrun simctl io "$D" screenshot /tmp/now.png >/dev/null 2>&1
+  read -r PW PH <<< "$(sips -g pixelWidth -g pixelHeight /tmp/now.png | awk '/pixel/{print $2}' | tr '\n' ' ')"
+  P=$(python3 -c "
+x,y,w,h=map(int,'$R'.split(','))
+s=w*$PH/$PW; top=y+h-s
+print(x+w*.2, top+3, x+w*.2, top+s*.85)")
+  echo "window $R, drag $P"; /tmp/drag $P; sleep 2
+  xcrun simctl io "$D" screenshot "$OUT/$1.png"; screencapture -x "$OUT/desktop-$1.png"
 }
 for kind in big small; do
   T=$(xcrun simctl list devicetypes -j | python3 -c "
@@ -29,20 +30,14 @@ print(next(i for w in want for i in ids if i.endswith(w)))")
   xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b >/dev/null
   open -a Simulator --args -CurrentDeviceUDID "$D"; sleep 15
   xcrun simctl install "$D" /tmp/Demo.app
-  for look in dark light; do
-    xcrun simctl ui "$D" appearance $look
-    for state in fresh phone stale; do
-      xcrun simctl launch --terminate-running-process "$D" $ID
-      shot "$kind-$look-$state-app" 9
-      keys 'keystroke "h" using {command down, shift down}'
-      [ $kind = big ] && [ $state = fresh ] && shot "$kind-$look-island" 3
-      [ $kind = big ] && [ $state = fresh ] && island "$look"
-      [ $state = stale ] && sleep 45
-      keys 'keystroke "l" using command down'; shot "$kind-$look-$state-lock1" 3
-      # Home wakes the lock screen: full brightness, with the seconds
-      keys 'keystroke "h" using {command down, shift down}'; shot "$kind-$look-$state-awake" 1
-      keys 'keystroke "h" using {command down, shift down}'; sleep 2
-    done
+  for turn in dark-fresh dark-phone dark-stale light-fresh; do
+    xcrun simctl ui "$D" appearance "${turn%-*}"
+    xcrun simctl launch --terminate-running-process "$D" $ID; sleep 9
+    keys 'keystroke "h" using {command down, shift down}'; sleep 2
+    # iOS turns a card old about 2 minutes after its last word at the earliest, however short staleAfter is
+    [ $turn = dark-stale ] && sleep 150
+    cover "$kind-$turn-bright"
+    keys 'keystroke "h" using {command down, shift down}'; sleep 2
   done
   xcrun simctl shutdown "$D"
 done
