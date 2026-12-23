@@ -1458,5 +1458,6 @@
  "Resume first, then turn the mic on.": "Reanuda primero y luego activa el micrófono.",
  "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast no respondió, así que el micrófono sigue desactivado. Inténtalo de nuevo en un momento.",
  "Mic Muted": "Micro silenciado",
- "Sound Muted": "Sonido silenciado"
+ "Sound Muted": "Sonido silenciado",
+ "Kick doesn't send these while you're offline, so these are your last ones.": "Kick no envía estos datos mientras estás sin conexión, así que estos son los últimos."
 }

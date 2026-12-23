@@ -853,7 +853,7 @@
  "Screen sharing stopped.": "Le partage d'écran s'est arrêté.",
  "Search for a category": "Chercher une catégorie",
  "Search games": "Rechercher un jeu",
- "Search to change it": "Cherchez pour la changer",
+ "Search to change it": "Chercher une autre",
  "Security is on it. Security is a sloth.": "La sécurité s'en occupe. La sécurité est un paresseux.",
  "See All": "Tout voir",
  "See replies to what you sent": "Voir les réponses à vos envois",
@@ -1458,5 +1458,6 @@
  "Resume first, then turn the mic on.": "Reprenez d'abord, puis activez le micro.",
  "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast n'a pas répondu, donc le micro est toujours coupé. Réessayez dans un instant.",
  "Mic Muted": "Micro coupé",
- "Sound Muted": "Son coupé"
+ "Sound Muted": "Son coupé",
+ "Kick doesn't send these while you're offline, so these are your last ones.": "Kick n'envoie pas ces infos quand vous êtes hors ligne, voici donc les dernières."
 }

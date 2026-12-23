@@ -302,8 +302,8 @@ class DetailsSheetState extends State<DetailsSheet> {
     ),
   );
 
-  Widget _label(String text) => Padding(
-    padding: EdgeInsets.only(bottom: 6),
+  Widget _label(String text, {double under = 6}) => Padding(
+    padding: EdgeInsets.only(bottom: under),
     child: Text(
       text,
       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
@@ -410,12 +410,15 @@ class DetailsSheetState extends State<DetailsSheet> {
   }
 
   List<Widget> _form(StreamDetails d, Widget gap) => [
-    Row(
-      children: [
-        PlaceLogo(platform, size: 24),
-        SizedBox(width: 8),
-        Expanded(child: _label(t('Title'))),
-      ],
+    Padding(
+      padding: const EdgeInsets.only(bottom: 8), // the logo is taller than the word: it touched the box
+      child: Row(
+        children: [
+          PlaceLogo(platform, size: 24),
+          const SizedBox(width: 8),
+          Expanded(child: _label(t('Title'), under: 0)),
+        ],
+      ),
     ),
     TextField(
       key: const Key('detailsTitle'),

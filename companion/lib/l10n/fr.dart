@@ -406,6 +406,8 @@ const fr = <String, String>{
       'Kick n\'a pas renvoyé votre chaîne. Acceptez toutes les autorisations demandées par Kick.',
   'Kick didn\'t share the stream key. Sign in again and allow it.':
       'Kick n\'a pas partagé la clé de stream. Reconnectez-vous et autorisez-le.',
+  'Kick doesn\'t send these while you\'re offline, so these are your last ones.':
+      'Kick n\'envoie pas ces infos quand vous êtes hors ligne, voici donc les dernières.',
   'Kick has no tags.': 'Kick n\'a pas de tags.',
   'LIVE {0}': 'LIVE {0}',
   'LOADING... 99%': 'CHARGEMENT... 99%',
@@ -834,7 +836,7 @@ const fr = <String, String>{
   'Screen sharing stopped.': 'Le partage d\'écran s\'est arrêté.',
   'Search for a category': 'Chercher une catégorie',
   'Search games': 'Rechercher un jeu',
-  'Search to change it': 'Cherchez pour la changer',
+  'Search to change it': 'Chercher une autre',
   'Security is on it. Security is a sloth.': 'La sécurité s\'en occupe. La sécurité est un paresseux.',
   'See All': 'Tout voir',
   'See replies to what you sent': 'Voir les réponses à vos envois',
