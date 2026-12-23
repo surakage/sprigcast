@@ -9606,6 +9606,22 @@
       "plugin": "Chat Walkers"
     },
     {
+      "name": "walkers.teams",
+      "group": "walker",
+      "about": "Open a Team Battle now: viewers !join (or !join acorn / !join dew), Acorn vs Dew.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": false,
+          "about": "points to get in (default 0)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
       "name": "walkers.test",
       "group": "walker",
       "about": "Made-up walkers come in (even off air), to see how it looks.",
@@ -9614,6 +9630,22 @@
           "name": "count",
           "required": false,
           "about": "how many (default 10)",
+          "type": "integer"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Chat Walkers"
+    },
+    {
+      "name": "walkers.tourney",
+      "group": "walker",
+      "about": "Open a Tournament now: up to 16 viewers !join a bracket, one match at a time.",
+      "fields": [
+        {
+          "name": "entry",
+          "required": false,
+          "about": "points to get in (default 0)",
           "type": "integer"
         }
       ],

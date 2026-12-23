@@ -191,6 +191,8 @@ ACTION_FIELD_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("hide.toggle", "how"): {"type": "string", "values": ["pixelate", "blackout"], "default": "pixelate"},
     ("bloom.new", "shape"): {"type": "string", "values": list(SHAPES), "default": "both"},
     ("walkers.royale", "entry"): {"type": "integer"},  # points, not Video Requests' request id
+    ("walkers.teams", "entry"): {"type": "integer"},
+    ("walkers.tourney", "entry"): {"type": "integer"},
     ("media.set", "plays"): {"type": "string", "values": ["bloom", "hand", "open"]},
     ("media.set", "backOnAir"): {"type": "string", "values": ["restart", "resume"]},
     **{("media.set", f): {"type": "number"} for f in ("fadeIn", "fadeOut", "crossfade")},

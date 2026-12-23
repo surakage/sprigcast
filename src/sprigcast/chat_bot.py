@@ -124,7 +124,8 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
 # A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
-                                            "chat_walkers": ("jump", "wave", "dance", "sleep"),
+                                            "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
+                                                             "dodge", "punch", "wins", "champions"),
                                             "video_requests": ("skip",)}
 # Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
 # must be on for chat to use it ("" = always).
@@ -624,6 +625,8 @@ def plugin_words(api=None) -> dict[str, str]:
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
         if kind == "chat_walkers" and settings.get("royale"):
             words["royale"] = name  # not "join": the ready-made !join raffle keeps it (Walkers hears it only mid-royale)
+        if kind == "chat_walkers":
+            words.update({w: name for w, on in (("teams", "teams"), ("tourney", "tourney")) if settings.get(on)})
     try:  # Tools > Lights' viewer colours (!light purple), while they're on
         from sprigcast import light_viewers
 
