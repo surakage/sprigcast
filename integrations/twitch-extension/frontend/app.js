@@ -1042,8 +1042,12 @@ function drawMemes(view) {
   }
   const note = state.meme === "cam" ? "A picture of the streamer's webcam is taken as you send it. The streamer sees it first."
     : memes.ask ? "It shows on stream once the streamer says yes." : "It shows on stream in turn.";
-  const credit = el("input", { type: "checkbox", checked: state.memeCredit });
-  credit.addEventListener("change", () => { state.memeCredit = credit.checked; });
+  const credit = el("input", { type: "checkbox", class: "switch", role: "switch", checked: state.memeCredit,
+                              "aria-checked": state.memeCredit ? "true" : "false" });
+  credit.addEventListener("change", () => {
+    state.memeCredit = credit.checked;
+    credit.setAttribute("aria-checked", credit.checked ? "true" : "false");
+  });
   parts.push(top, bottom,
     el("label", { class: "check" }, credit, "Show my name on the meme"),
     el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "meme", id: state.meme,
