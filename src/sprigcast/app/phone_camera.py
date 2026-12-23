@@ -345,6 +345,23 @@ def _pin_text(pin: str) -> str:
     return f"{pin[:3]} {pin[3:]}"
 
 
+def quiet_words(collection, source_id: str) -> str:
+    """(user 2026-12-23) "the mic does not transfer": a phone leaf placed only in blooms that aren't on air is left
+    out of the mix (Collection.sounds_quiet_now: hidden mics never reach a stream). Say where it plays, so the
+    leaf's line never says "sound on" while nothing is heard. "" when its sound is in the mix."""
+    if collection is None or not source_id:
+        return ""
+    try:
+        if source_id not in collection.sounds_quiet_now():
+            return ""
+        homes = [b.name for b in collection.bloom_choices() if source_id in collection.sounds_in(b.id)]
+    except Exception:  # never let the status line fail over a reading
+        return ""
+    if len(homes) == 1:
+        return tr("sound plays when {bloom} is on air", bloom=homes[0])
+    return tr("sound plays when its bloom is on air")
+
+
 class PhoneDialog(CardDialog):
     """Scan to connect, then the 6-digit code; whether the phone is sending, and what SprigCast shows of it.
     Landscape or portrait sets the leaf's shape."""
@@ -644,7 +661,13 @@ class PhoneDialog(CardDialog):
 
         h = phone_stream.health(self.view.source_id) if on else None
         if h is not None:  # the engine reads the phone's own stream: how it's coming, measured
-            self.status.setText(phone_stream.health_words(h))
+            # (user 2026-12-23, iPhone on the Mac) the battery stays on this line too, and when the mix leaves this
+            # leaf's sound out (no bloom it's in is on air) it says so instead of "sound on"
+            quiet = quiet_words(getattr(self.parent(), "collection", None), self.view.source_id)
+            words = phone_stream.health_words(h)
+            if quiet:
+                words = words.replace(tr("sound on"), quiet)
+            self.status.setText(words + (f" · {battery}" if battery else ""))
             self.status.setToolTip(tr("The ms is how long SprigCast holds the phone's pictures before showing them."))
         self.test.setVisible(h is not None and self._test is None)
         self.reach.refresh(on)
