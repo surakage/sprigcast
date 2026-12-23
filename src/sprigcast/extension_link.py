@@ -49,6 +49,7 @@ BOT = "chat_points"  # the Chat Bot's points board (not a leaf: on while the bot
 LEVELS = "levels"  # the Chat Bot's levels board (on while levels are on for Twitch)
 LEVEL_ROWS = 15
 LEVELS_PER_ROUND = 500  # viewers' levels sent in one round at most, beside their points
+GAMES = "chat_games"  # the points games' Biggest Wins board (chat_games !wins: on while the games are on for Twitch)
 POINTS_ROWS = 25  # the points board holds more than a plugin's: it's the one most viewers look for themselves on
 MAX_COMMANDS = 4096
 COMMAND_ROWS = 40
@@ -152,13 +153,11 @@ def stream_view(guard: dict, picks: list[str], pick_cost: int | None, now_mono: 
 def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], live: dict | None = None) -> str:
     """What every viewer sees, as the JSON sent; trimmed to fit 4 KB. `live`: the "punish" and "stream" parts,
     made on the UI thread from the plugins' own state, and "bot" (bot_view) for the points board."""
-    shown: dict[str, Any] = {"on": sorted(on & {*KINDS, BOT, LEVELS}), "boards": boards(on, files, monthly)}
-    board = ((live or {}).get("bot") or {}).get("board")
-    if BOT in on and board is not None:
-        shown["boards"][BOT] = {**board, "rows": [list(r) for r in board.get("rows") or []]}
-    levels = ((live or {}).get("bot") or {}).get("levels")
-    if LEVELS in on and levels is not None:
-        shown["boards"][LEVELS] = {**levels, "rows": [list(r) for r in levels.get("rows") or []]}
+    shown: dict[str, Any] = {"on": sorted(on & {*KINDS, BOT, LEVELS, GAMES}), "boards": boards(on, files, monthly)}
+    for kind, part in ((BOT, "board"), (LEVELS, "levels"), (GAMES, "games_board")):
+        board = ((live or {}).get("bot") or {}).get(part)
+        if kind in on and board is not None:
+            shown["boards"][kind] = {**board, "rows": [list(r) for r in board.get("rows") or []]}
     for key, kind in (("punish", "punishments"), ("stream", "break_guard")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
@@ -303,14 +302,19 @@ def commands_text(rows: list[list]) -> str:
 
 
 def bot_view(data: dict, ranked: list[dict], balances: dict[str, int], month: str,
-             everyone: list[dict] | None = None) -> dict:
-    """The Chat Bot's part of a round: {"commands"}, plus {"board", "ranks"} while its points are on for Twitch, and
-    {"levels", "xp"} while its levels are (`everyone`: chat_bot.level_standings())."""
+             everyone: list[dict] | None = None, wins: list[dict] | None = None) -> dict:
+    """The Chat Bot's part of a round: {"commands"}, plus {"board", "ranks"} while its points are on for Twitch,
+    {"levels", "xp"} while its levels are (`everyone`: chat_bot.level_standings()), and {"games_board"} (this
+    month's biggest wins, `wins`: chat_bot.games_board) while its points games are on too."""
     out: dict[str, Any] = {"commands": bot_commands(data)}
     points = data.get("points") or {}
     if data.get("enabled", True) and points.get("enabled") and "twitch" in (points.get("places") or ()):
         out["board"] = points_board(ranked, str(points.get("name") or "points"), month)
         out["ranks"] = twitch_ranks(ranked, balances)
+        if (data.get("games") or {}).get("enabled") and wins is not None:
+            out["games_board"] = {"rows": [[str(r.get("name", ""))[:25], int(r.get("best", 0))] for r in wins][:BOARD_ROWS],
+                                  "unit": str(points.get("name") or "points")[:20],
+                                  **({"resets": next_reset(month)} if month else {})}
     if _levels_on(data):
         out["levels"], out["xp"] = levels_view(everyone or [], data["levels"])
     return out
@@ -323,7 +327,8 @@ def live_bot() -> dict | None:
 
         ranked, balances, month = chat_bot.standings()
         data = chat_bot.load()
-        return bot_view(data, ranked, balances, month, chat_bot.level_standings() if _levels_on(data) else None)
+        return bot_view(data, ranked, balances, month, chat_bot.level_standings() if _levels_on(data) else None,
+                        chat_bot.games_board("", BOARD_ROWS)["wins"])
     except Exception:  # noqa: BLE001 (the rest of the round still goes)
         log.debug("twitch extension: the chat bot's part couldn't be read", exc_info=True)
         return None
@@ -678,6 +683,8 @@ def look(api) -> None:
             on.add(BOT)
         if "levels" in bot:
             on.add(LEVELS)
+        if "games_board" in bot:
+            on.add(GAMES)
     LINK.tick(on, monthly, live=live)
 
 

@@ -33,7 +33,7 @@ HOLD_ON_AIR = "plugins/hold_on_air"
 CATEGORIES = (("all", "All"), ("overlays", "Overlays"), ("community", "Chat && Community"), ("clips", "Clips"),
               ("effects", "Effects"), ("added", "Added"))
 COMMUNITY = {"alerts", "chat_walkers", "critter_catch", "emote_wall", "fan_crown", "first_five", "roll_call",
-             "punishments", "pinned", "word_count", "video_requests", "text_to_speech", "live_count"}
+             "punishments", "pinned", "points_games", "word_count", "video_requests", "text_to_speech", "live_count"}
 CLIPS = {"instant_replay", "clip_player", "snap"}
 # (a few the store shows first in its banner, one a day; an update waiting always goes first)
 FEATURED = ("alerts", "chat_walkers", "critter_catch", "goal_tracker", "live_captions", "video_requests",

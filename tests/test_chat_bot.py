@@ -529,6 +529,82 @@ def test_every_bot_reply_is_said_once(sent, monkeypatch):
     chat_games.TABLE.reset()
 
 
+def test_game_wins_never_climb_the_boards_and_help_lines_give_no_xp(sent, monkeypatch):
+    """A win at the points games is points moved, not earned: betting often can't climb this month's board. And
+    XP per game comes only from a game really played, not from "Use !slots <bet>"."""
+    from sprigcast import chat_games
+
+    chat_games.TABLE.reset()
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    monkeypatch.setattr(chat_games.random, "random", lambda: 0.0)  # roulette wins
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["levels"]["enabled"] = True
+    data["games"] = {"enabled": True, "min_bet": 10, "cooldown_s": 0}
+    chat_bot.save(data, taken={})
+    chat_bot.add_points("twitch:f", 100, "Fern")
+    month = chat_bot._ledger()["viewers"]["twitch:f"]["month"]
+    for at in (1.0, 2.0, 3.0):
+        chat_bot.heard(msg("!roulette 50", user_id="f"), now=at, taken={})
+    row = chat_bot._ledger()["viewers"]["twitch:f"]
+    assert row["points"] > 100 and row["month"] == month and row["earned"] == month
+    if "twitch" in chat_bot.load()["levels"]["places"]:
+        xp = chat_bot.xp_of("twitch:f")
+        assert xp > 0  # games really played give XP
+        chat_bot.heard(msg("!slots", user_id="f"), now=20.0, taken={})  # a help line
+        assert chat_bot.xp_of("twitch:f") == xp
+    chat_games.TABLE.reset()
+
+
+def test_the_games_board_keeps_biggest_wins_and_streaks_and_starts_each_month(sent, monkeypatch, tmp_path):
+    """(user 2026-12-23 "implement all") !wins: biggest single win this month, streaks, and the asker's own."""
+    from sprigcast import chat_games
+
+    chat_games.TABLE.reset()
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    monkeypatch.setattr(chat_bot, "_ledger_path", lambda: tmp_path / "chat-bot-points.json")
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["games"] = {"enabled": True, "min_bet": 10, "cooldown_s": 0}
+    chat_bot.save(data, taken={})
+    chat_bot.add_points("twitch:f", 1000, "Fern")
+    chat_bot.add_points("twitch:m", 1000, "Moss")
+    for net in (200, 50, 80):
+        chat_bot.games_record("twitch:f", net, "Fern")
+    chat_bot.games_record("twitch:m", 500, "Moss")
+    chat_bot.games_record("twitch:m", -100, "Moss")
+    board = chat_bot.games_board("twitch:m")
+    assert [(r["name"], r["best"]) for r in board["wins"]] == [("Moss", 500), ("Fern", 200)]
+    assert board["streak"] == {"name": "Fern", "best": 3} and board["mine"] == {"best": 500, "streak": 0}
+    answer = chat_bot.heard(msg("!bigwins", user="Moss", user_id="m"), now=5.0, taken={})
+    assert answer.startswith("🏆 Biggest wins this month: 1. Moss 500")
+    chat_bot.save_points()
+    chat_bot._LEDGER.clear()  # read back from the file: the board's fields are kept
+    chat_bot._STORE.clear()
+    assert chat_bot.games_board()["wins"][0]["best"] == 500
+    chat_bot.reset_points("month")
+    row = chat_bot._ledger()["viewers"]["twitch:m"]
+    assert chat_bot.games_board()["wins"] == [] and row["win_ever"] == 500  # all-time best stays
+    chat_games.TABLE.reset()
+
+
+def test_your_own_wins_command_keeps_its_word_and_apps_turn_the_games_on_and_off():
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["games"] = {"enabled": True}
+    data["commands"] = [{"name": "bigwins", "reply": "We won 3 matches today!"}]
+    out = chat_bot.save(data, taken={})
+    games = chat_bot.load()["games"]
+    assert games["on"]["wins"] is False and games["on"]["slots"] is True  # no error, the board steps aside
+    assert chat_bot.set_games_on(False) == {"on": False, "pointsOn": True}
+    assert chat_bot.load()["games"]["enabled"] is False
+    assert chat_bot.set_games_on(None)["on"] is False and chat_bot.set_games_on(True)["on"] is True
+    assert chat_bot.phone_list()["games"] == {"on": True}
+    assert out is None or isinstance(out, dict)
+
+
 def test_plugins_reward_chat_bot_points_only_while_points_are_on():
     data = chat_bot.defaults()
     chat_bot.save(data, taken={})
