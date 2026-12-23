@@ -247,6 +247,8 @@ def _arms(c, action, i, P, side):
                 if side and s == lead:  # past a round body, not inside it
                     y = min(y, shoulder.y - .10, -1.08 * c.half)
                 z = up * H * (.92 if up > .7 else 1)
+                if side and s == lead and not c.head and up < .7:  # its face is on its body: the arm swings below it
+                    x, z = x * .72, min(z * .55, H * .26)
                 wrist = frame @ Vector((x, y, z))
                 pole = Vector((.4 * (1 if x > 0 else -1), -.9 if side and s == lead else .1, -1))
                 look = "fist" if action in ("guard", "punch", "hit", "dodge") else "open" if up > .55 else "relax"
