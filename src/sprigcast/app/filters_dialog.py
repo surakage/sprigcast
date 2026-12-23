@@ -1355,6 +1355,33 @@ class CanvasSwitch(QWidget):
             button.setChecked(name == canvas)
 
 
+PREVIEW_TALL = 200
+LEFT = 266  # the list's width (Petal 2026-12-23: Quick Looks' names whole, three across)
+_WHAT = {"camera": "Camera", "display_capture": "Screen", "window_capture": "Window", "game_capture": "Game",
+         "image": "Picture", "media": "Video", "browser": "Page", "text": "Text", "color": "Color", "chat": "Chat",
+         "scene": "Sprig", "android_screen": "Phone"}
+
+
+def _what(source: SourceConfig, media: str) -> str:
+    """What the list's filters are on, for "On This Camera" (Petal): its kind's plain name, Sound for sounds."""
+    if media == "audio":
+        return "Sound"
+    return _WHAT.get(source.kind, "Leaf")
+
+
+def _tile_pixmap(kind: str, size: int):
+    from PySide6.QtGui import QPixmap
+
+    pix = QPixmap(size * 2, size * 2)
+    pix.setDevicePixelRatio(2)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    paint_filter_tile(p, QRectF(0, 0, size, size), kind)
+    p.end()
+    return pix
+
+
 class FiltersDialog(CardWindow):
     """Edits `source.filters` in place and calls on_change(save=False) after every edit, so the
     preview updates live. Closing calls on_change(save=True).
@@ -1373,7 +1400,7 @@ class FiltersDialog(CardWindow):
         sound = self.media == "audio"
         live_sound = sound and hear is not None
         super().__init__(tr("Filters for “{name}”", name=source.name), parent,
-                         (920, 640) if picture else (920, 760) if live_sound else (820, 540))  # (mockup 42) every setting shows
+                         (980, 720) if picture else (920, 760) if live_sound else (820, 540))  # (mockup 42) every setting shows
         edge = QColor(theme.ACCENT)
         edge.setAlpha(80)  # a soft green edge, so the window stands off whatever is behind it
         self.card.setStyleSheet(f"#windowCard {{ background: {theme.PANEL}; border: 1px solid {edge.name(QColor.NameFormat.HexArgb)};"
@@ -1445,10 +1472,17 @@ class FiltersDialog(CardWindow):
             mark.setStyleSheet("background: transparent;")
             header.addWidget(mark)
             header.addSpacing(-6)
+        else:  # (Petal's Build pop-ups, user OK 2026-12-22) the leaf's own kind tile before the title
+            from sprigcast.app.build_stage import kind_icon
+
+            mark = QLabel()
+            mark.setPixmap(kind_icon(source.kind, 26).pixmap(26, 26))
+            mark.setStyleSheet("background: transparent;")
+            header.insertWidget(0, mark)
         header.addWidget(whose)
 
         self.list = QListWidget()
-        self.list.setFixedWidth(236)
+        self.list.setFixedWidth(LEFT)
         self.list.setItemDelegate(FilterRow(self.list))
         self.list.setMouseTracking(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1481,8 +1515,12 @@ class FiltersDialog(CardWindow):
         add.setAccessibleName(tt("Add filter"))
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._open_picker)
-        header.addWidget(add)
         header.addStretch(1)
+        if self.preview_first:  # (Petal) what the window promises, where the × was: Cancel is the one way out
+            first = QLabel(tt("Changes Show Here First"))
+            first.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 14px; background: transparent;")
+            header.addWidget(first)
+            close.hide()
         header.addWidget(close)
         self.empty = QLabel(tr("No filters yet"))
         self.empty.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
@@ -1508,12 +1546,58 @@ class FiltersDialog(CardWindow):
         self.list_card.setStyleSheet(SECTION_STYLE.format(name="filterListCard"))
         left = QVBoxLayout(self.list_card)
         left.setContentsMargins(12, 14, 12, 14)
-        self.list_card.setFixedWidth(236 + 24)  # the list's width, whether or not there are filters yet
+        self.list_card.setFixedWidth(LEFT + 24)  # the list's width, whether or not there are filters yet
         left.setSpacing(10)
+        # (Petal) "On This Camera 3" with the green Add tile at its end
+        on_this = QHBoxLayout()
+        on_this.setContentsMargins(4, 0, 0, 0)
+        on_this.setSpacing(8)
+        self.on_this = QLabel(tt("On This {what}", what=tt(_what(source, self.media))))
+        self.on_this.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                                   " background: transparent;")
+        self.count = QLabel()
+        self.count.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; font-size: 14px; background: transparent;")
+        on_this.addWidget(self.on_this)
+        on_this.addWidget(self.count)
+        on_this.addStretch(1)
+        on_this.addWidget(add)
+        left.addLayout(on_this)
         left.addWidget(self.canvas_switch)
         left.addWidget(self.list, 1)
         left.addWidget(self.empty, 1)
+        # true of this list: sound filters run top to bottom (drag them); picture ones in their own fixed places
+        self.hint = QLabel(tt("Top Runs First · Drag to Reorder") if self.media == "audio"
+                           else tt("Switch One Off to See Without It"))
+        self.hint.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+        self.hint.setContentsMargins(4, 0, 0, 0)
+        left.addWidget(self.hint)
         left.addWidget(self.same)
+        # Quick Looks (Petal, user OK): set the Tone filter (and Crisp) to a look; picture leaves only
+        self.looks = None
+        if picture and filter_kind("color_correction") is not None:
+            from sprigcast.app.filter_looks import LookGrid
+
+            self.looks_card = QFrame()
+            self.looks_card.setObjectName("filterLooksCard")
+            self.looks_card.setStyleSheet(SECTION_STYLE.format(name="filterLooksCard"))
+            self.looks_card.setFixedWidth(LEFT + 24)
+            looks_box = QVBoxLayout(self.looks_card)
+            looks_box.setContentsMargins(12, 14, 12, 14)
+            looks_box.setSpacing(10)
+            looks_head = QHBoxLayout()
+            looks_head.setContentsMargins(4, 0, 0, 0)
+            looks_head.setSpacing(8)
+            looks_title = QLabel(tt("Quick Looks"))
+            looks_title.setStyleSheet(self.on_this.styleSheet())
+            looks_note = QLabel(tt("Sets Tone"))
+            looks_note.setToolTip(tr("A look sets the Tone filter (Crisp sets Crisp too); fine-tune it after"))
+            looks_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            looks_head.addWidget(looks_title)
+            looks_head.addWidget(looks_note)
+            looks_head.addStretch(1)
+            looks_box.addLayout(looks_head)
+            self.looks = LookGrid(self.use_look)
+            looks_box.addWidget(self.looks)
 
         # The picked filter's name (and a plugin's note), over its settings.
         self.title = QLabel("")
@@ -1530,7 +1614,8 @@ class FiltersDialog(CardWindow):
         self.form_area.setFrameShape(QScrollArea.Shape.NoFrame)
         self.form_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.form_area.setStyleSheet(theme.CLEAR_SCROLL)
-        self.reset_button = QPushButton(tt("Defaults"))
+        self.reset_button = QPushButton(tt("Put Back"))  # (Petal) was Defaults: the same amber, the same job
+        self.reset_button.setIcon(icons.icon("pack:undo", theme.TEXT, 14))
         self.reset_button.setStyleSheet(RESET_SMALL)
         self.reset_button.setToolTip(tr("Put this filter's settings back to their defaults"))
         self.reset_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1557,7 +1642,29 @@ class FiltersDialog(CardWindow):
         if picture:
             self.preview = BeforeAfter(source.id, grab,
                                        draft=lambda: [f.model_copy(deep=True) for f in self._drawn_filters()])
-            right.addWidget(self.preview)
+            # (Petal) the picture on a card of its own, saying what to do with it
+            self.preview_card = QFrame()
+            self.preview_card.setObjectName("filterPreviewCard")
+            self.preview_card.setStyleSheet(SECTION_STYLE.format(name="filterPreviewCard"))
+            seen = QVBoxLayout(self.preview_card)
+            seen.setContentsMargins(14, 12, 14, 14)
+            seen.setSpacing(10)
+            seen_head = QHBoxLayout()
+            seen_head.setContentsMargins(4, 0, 0, 0)
+            seen_head.setSpacing(8)
+            seen_title = QLabel(tt("Before and After"))
+            seen_title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX}px;"
+                                     " background: transparent;")
+            seen_note = QLabel(tt("Drag the Line"))
+            seen_note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            seen_head.addWidget(seen_title)
+            seen_head.addWidget(seen_note)
+            seen_head.addStretch(1)
+            seen.addLayout(seen_head)
+            seen.addWidget(self.preview, 1)
+            self.preview.setFixedHeight(PREVIEW_TALL)  # a little shorter in its card, so Tone's settings keep their room
+            self.preview_card.setFixedHeight(12 + 22 + 10 + PREVIEW_TALL + 14)  # never squeezed: the picture whole
+            right.addWidget(self.preview_card)
         if live_sound:
             try:
                 self.hearing = hear(source.id, self._draft())
@@ -1577,6 +1684,11 @@ class FiltersDialog(CardWindow):
         form_box.setContentsMargins(18, 14, 14, 14)
         form_box.setSpacing(12)
         title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        self.title_mark = QLabel()  # (Petal) the picked filter's tile before its name
+        self.title_mark.setStyleSheet("background: transparent;")
+        self.title_mark.setFixedSize(26, 26)
+        title_row.addWidget(self.title_mark)
         title_row.addWidget(self.title, 1)
         title_row.addWidget(self.save_look_button)
         title_row.addWidget(self.reset_button)
@@ -1587,7 +1699,14 @@ class FiltersDialog(CardWindow):
 
         body = QHBoxLayout()
         body.setSpacing(16)
-        body.addWidget(self.list_card, 0)
+        if self.looks is not None:
+            column = QVBoxLayout()
+            column.setSpacing(14)
+            column.addWidget(self.list_card, 1)
+            column.addWidget(self.looks_card, 0)
+            body.addLayout(column, 0)
+        else:
+            body.addWidget(self.list_card, 0)
         body.addWidget(card, 1)
         root = QVBoxLayout(self.card)
         root.setContentsMargins(24, 20, 24, 22)
@@ -1605,12 +1724,34 @@ class FiltersDialog(CardWindow):
             cancel.setCursor(Qt.CursorShape.PointingHandCursor)
             cancel.clicked.connect(self.reject)
             footer = QHBoxLayout()
+            promise = QLabel(tt("Nothing Changes on Stream Until You Press Apply") if picture
+                             else tt("Nothing Changes on Stream Until You Press Apply"))
+            promise.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 13px; background: transparent;")
+            footer.addWidget(promise)
             footer.addStretch(1)
             footer.addWidget(cancel)
             footer.addWidget(self.apply_button)
             root.addLayout(footer)
         self._refresh(0)
         self.list.setFocus()  # (not the Add tile, which drew its focus ring as the window opened)
+
+    def use_look(self, look) -> None:
+        """A Quick Look: Tone (made if there's none, switched on) set to the look over its defaults; Crisp's sharpness
+        too for Crisp. Nothing else changes, and nothing goes on stream until Apply."""
+        from sprigcast.app.filter_looks import CRISP, TONE, tone_for
+
+        filters = self._editing()
+        tone = next((f for f in filters if f.kind == TONE), None)
+        if tone is None:
+            tone = self.add(TONE)
+        tone.settings = {**_unshown(tone), **tone_for(look)}
+        tone.enabled = True
+        if look.sharpness is not None:
+            crisp = next((f for f in filters if f.kind == CRISP), None) or self.add(CRISP)
+            crisp.settings = {**crisp.settings, "sharpness": look.sharpness}
+            crisp.enabled = True
+        self._refresh(self._shown().index(tone))
+        self.on_change(save=False)
 
     def _draft(self) -> list[Filter]:
         return [f.model_copy(deep=True) for f in self.source.filters]
@@ -1673,6 +1814,10 @@ class FiltersDialog(CardWindow):
         self.list.blockSignals(False)
         self.empty.setVisible(not shown)
         self.list.setVisible(bool(shown))
+        self.count.setText(str(len(shown)) if shown else "")
+        self.hint.setVisible(len(shown) > 1 or (bool(shown) and self.media != "audio"))
+        if self.looks is not None:
+            self.looks.mark(self._editing())
         if shown:
             self.list.setCurrentRow(max(0, min(select or 0, len(shown) - 1)))
         self._show_selected(self.list.currentRow())
@@ -1851,6 +1996,7 @@ class FiltersDialog(CardWindow):
         for view in (self.preview, self.sound_view):
             if view is not None:
                 view.setVisible(flt is not None)
+        self.title_mark.setVisible(flt is not None)
         if flt is None:
             self.save_look_button.hide()
             self._set_title("")
@@ -1864,6 +2010,7 @@ class FiltersDialog(CardWindow):
             self.form = None
             return
         info = filter_kind(flt.kind)
+        self.title_mark.setPixmap(_tile_pixmap(flt.kind, 26))
         self.save_look_button.setVisible(flt.kind == "color_correction")
         self._set_title(info.label if info else flt.kind)
         self._show_status()
@@ -1904,6 +2051,8 @@ class FiltersDialog(CardWindow):
         if flt is not None and self.form is not None:
             flt.settings = {**_unshown(flt), **self.form.values()}
             self.on_change(save=False)
+            if self.looks is not None:
+                self.looks.mark(self._editing())
             info = filter_kind(flt.kind)
             if info is not None and info.more is not None and \
                     [f.key for f in fields_for(flt.kind, flt.settings)] != self._form_keys:
