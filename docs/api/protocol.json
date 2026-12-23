@@ -3448,7 +3448,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Random clip player"
+      "plugin": "Random Clip Player"
     },
     {
       "name": "clips.next",
@@ -3457,7 +3457,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Random clip player"
+      "plugin": "Random Clip Player"
     },
     {
       "name": "clips.set",
@@ -6130,7 +6130,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Live count"
+      "plugin": "Live Count"
     },
     {
       "name": "livecount.set",
@@ -6152,7 +6152,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Live count"
+      "plugin": "Live Count"
     },
     {
       "name": "look.blur",
@@ -6934,7 +6934,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Name tag"
+      "plugin": "Name Tag"
     },
     {
       "name": "nowplaying.get",
@@ -7284,7 +7284,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Pinned message"
+      "plugin": "Pinned Message"
     },
     {
       "name": "pin.get",
@@ -7293,7 +7293,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Pinned message"
+      "plugin": "Pinned Message"
     },
     {
       "name": "pin.set",
@@ -7315,7 +7315,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Pinned message"
+      "plugin": "Pinned Message"
     },
     {
       "name": "place.set",
@@ -8914,7 +8914,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.get",
@@ -8931,7 +8931,7 @@
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.hide",
@@ -8960,7 +8960,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.remove",
@@ -8989,7 +8989,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.set",
@@ -9016,7 +9016,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.show",
@@ -9045,7 +9045,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.toggle",
@@ -9074,7 +9074,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "timer.add",

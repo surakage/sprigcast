@@ -15,7 +15,7 @@ stream):
     and the card says "Ending in 1:00". Goodbye minutes (3) before the limit, your Goodbye bloom goes on air (empty
     finds one with "just chatting", "chatting" or "goodbye" in its name; none found or 0: nothing changes), so you
     can say your goodbyes. At the limit, with Switch to ending on, your Ending bloom goes on air (put
-    the Random clip player there and your clips play). Then, with Go offline on:
+    the Random Clip Player there and your clips play). Then, with Go offline on:
         an ad at the end    a Twitch ad of Ad length; while it runs your Ending bloom stays on, and the raid
                             happens within it
                             (Twitch won't run one: not Affiliate yet, or ads cooling down: No-ad wait, 90 s, instead)
@@ -32,9 +32,9 @@ stream):
         offline             every place ends at the same moment (Stop recording too, off: a recording stops
                             with it; left off, a recording keeps going)
     Raid clip on: while Twitch counts the raid down, one of the raided channel's most-watched clips plays on your
-    Ending bloom in a browser leaf called Raid clip (made the first time, fitted where your Random clip player
+    Ending bloom in a browser leaf called Raid clip (made the first time, fitted where your Random Clip Player
     sits on that bloom, else in the middle; move and size it as you like after), with
-    Twitch's own clip player. Your Random clip player stops for it and goes on after.
+    Twitch's own clip player. Your Random Clip Player stops for it and goes on after.
     TikTok: the guard never stops or starts TikTok (user, 2026-12-11); TikTok stays on whatever
     bloom shows, like every other place. Older TikTok settings are kept but do nothing.
     The note at the limit has Stop: SprigCast stays live and nothing more happens.
@@ -852,7 +852,7 @@ def _on_window(job) -> None:
 
 
 def _hold_own_clips(on: bool) -> None:
-    """Tell the Random clip player (a plugin of its own, when added) to stop and wait, or go on."""
+    """Tell the Random Clip Player (a plugin of its own, when added) to stop and wait, or go on."""
     import sys
 
     for name in ("sprigcast_plugin_clip_player", "sprigcast.store.clip_player"):
@@ -863,7 +863,7 @@ def _hold_own_clips(on: bool) -> None:
 
 def show_raid_clip(api, settings: dict[str, Any], clip: dict) -> None:
     """Put the clip on the Ending bloom in a browser leaf called Raid clip (made the first time, so you can move
-    and size it), and stop your own Random clip player while it plays."""
+    and size it), and stop your own Random Clip Player while it plays."""
     from sprigcast.output import clip_page
 
     bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro"))
@@ -895,7 +895,7 @@ def show_raid_clip(api, settings: dict[str, Any], clip: dict) -> None:
 
 
 def size_raid_clip(api, bloom, source_id: str) -> None:
-    """Fit the new Raid clip leaf where the Random clip player sits on that bloom (its clip window), on each shape;
+    """Fit the new Raid clip leaf where the Random Clip Player sits on that bloom (its clip window), on each shape;
     with no clip player there, a 16:9 box 60% of the canvas wide in the middle."""
     try:
         shapes = api.layout_get({"bloom": bloom.id, "flat": True}).get("shapes") or {}

@@ -431,7 +431,7 @@ Each file is one plugin from Tools → Plugin store. They ship switched off; ins
 | [`store/barrel_roll.py`](../src/sprigcast/store/barrel_roll.py) [144] | Barrel Roll: spin a sprig (or anything in a bloom) round and round, then land exactly where it was. |
 | [`store/break_guard.py`](../src/sprigcast/store/break_guard.py) [1176] | Break & End Guard: breaks while you're live, and a heads-up before your stream limit. |
 | [`store/chat_walkers.py`](../src/sprigcast/store/chat_walkers.py) [798] | Chat Walkers: everyone who chats walks along the bottom of your stream as a Village Critter. |
-| [`store/clip_player.py`](../src/sprigcast/store/clip_player.py) [896] | Random clip player: your own Twitch clips, played one after another by SprigCast itself (no browser window, no black box), with a small title card. |
+| [`store/clip_player.py`](../src/sprigcast/store/clip_player.py) [896] | Random Clip Player: your own Twitch clips, played one after another by SprigCast itself (no browser window, no black box), with a small title card. |
 | [`store/countdown.py`](../src/sprigcast/store/countdown.py) [645] | Countdown: a countdown on stream, for a "Starting soon" bloom or a break, on SprigCast's clock card. |
 | [`store/cover_art.py`](../src/sprigcast/store/cover_art.py) [302] | Cover art: the box art of the category (game) you're streaming in, kept up to date by itself. |
 | [`store/critter_catch.py`](../src/sprigcast/store/critter_catch.py) [1119] | Critter Catch: wild Village Critters wander onto the stream now and then, and viewers throw Jars to catch them. |

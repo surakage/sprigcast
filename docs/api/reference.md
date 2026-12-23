@@ -63,13 +63,13 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Hide It](#hide-it)**: [`hide.blackout`](#hideblackout), [`hide.pixelate`](#hidepixelate), [`hide.show`](#hideshow), [`hide.toggle`](#hidetoggle)
   - **[Hydration](#hydration)**: [`hydrate.get`](#hydrateget), [`hydrate.show`](#hydrateshow), [`hydrate.snooze`](#hydratesnooze)
   - **[Instant Replay](#instant-replay)**: [`replay.play`](#replayplay), [`replay.save`](#replaysave), [`replay.status`](#replaystatus), [`replay.stop`](#replaystop)
-  - **[Live count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
+  - **[Live Count](#live-count)**: [`livecount.get`](#livecountget), [`livecount.set`](#livecountset)
   - **[Move](#move)**: [`move.camera`](#movecamera), [`move.play`](#moveplay), [`move.toggle`](#movetoggle), [`move.value`](#movevalue)
-  - **[Name tag](#name-tag)**: [`nametag.show`](#nametagshow)
-  - **[News ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
+  - **[Name Tag](#name-tag)**: [`nametag.show`](#nametagshow)
+  - **[News Ticker](#news-ticker)**: [`ticker.add`](#tickeradd), [`ticker.get`](#tickerget), [`ticker.hide`](#tickerhide), [`ticker.remove`](#tickerremove), [`ticker.set`](#tickerset), [`ticker.show`](#tickershow), [`ticker.toggle`](#tickertoggle)
   - **[PNGtuber](#pngtuber)**: [`pngtuber.expression`](#pngtuberexpression), [`pngtuber.expressions`](#pngtuberexpressions), [`pngtuber.next`](#pngtubernext), [`pngtuber.outfit`](#pngtuberoutfit), [`pngtuber.outfits`](#pngtuberoutfits), [`pngtuber.react`](#pngtuberreact), [`pngtuber.reset`](#pngtuberreset)
-  - **[Pinned message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
-  - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
+  - **[Pinned Message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
+  - **[Random Clip Player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
@@ -3428,7 +3428,7 @@ End a replay that's playing (it wipes out).
 {"id": "1", "do": "replay.stop"}
 ```
 
-### Live count
+### Live Count
 
 #### `livecount.get`
 
@@ -3512,7 +3512,7 @@ Slide a setting the way the thing's Move Value filter says (or back).
 {"id": "1", "do": "move.value"}
 ```
 
-### Name tag
+### Name Tag
 
 #### `nametag.show`
 
@@ -3522,7 +3522,7 @@ Slide the name tag in again.
 {"id": "1", "do": "nametag.show"}
 ```
 
-### News ticker
+### News Ticker
 
 #### `ticker.add`
 
@@ -3709,7 +3709,7 @@ Back to the PNGtuber's default expression.
 {"id": "1", "do": "pngtuber.reset"}
 ```
 
-### Pinned message
+### Pinned Message
 
 #### `pin.clear`
 
@@ -3740,7 +3740,7 @@ Pin a message on stream (Pinned message).
 {"id": "1", "do": "pin.set", "text": "Name"}
 ```
 
-### Random clip player
+### Random Clip Player
 
 #### `clips.get`
 
