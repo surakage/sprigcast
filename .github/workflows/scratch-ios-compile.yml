@@ -16,7 +16,15 @@ jobs:
         working-directory: companion
     steps:
       - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - name: Compile the app
+        run: flutter build ios --debug --no-codesign
       - name: Sound and picture code on the Mac
+        if: always()
         working-directory: companion/ios/tools
         run: |
           xcodebuild -version
