@@ -861,6 +861,7 @@ class SettingsDialog(CardDialog):
         defaults = {k: v for k, v in defaults.items() if k not in hides}  # drawn from their defaults (text plugins)
         self.defaults = defaults
         self._opened_with = {k: settings.get(k, v) for k, v in defaults.items()}  # for the log line on OK
+        self._saved_keys = set(settings) if settings is not defaults else set()  # (the Steps card's ✓: set before)
         self.fields: dict[str, Any] = {}
         self.look_note: QLabel | None = None
         self.tabs: QTabWidget | None = None
@@ -1046,6 +1047,10 @@ class SettingsDialog(CardDialog):
             text.setFocus()
         # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
         self._shown_values = self.values()
+        if getattr(self, "step_lines", None):  # the Steps card's ✓ now there's a "before" to compare with
+            from sprigcast.app import plugin_steps as steps_page
+
+            steps_page._mark_step(self, 0)
 
     def to_save(self, before: dict[str, Any]) -> dict[str, Any]:
         """The leaf's settings after Save: what it had, with every box the person changed, and the boxes it already
