@@ -182,6 +182,9 @@ class RecordingPage(QWidget):
             # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
             self.sound_only_now = settings.sound_only != "off"
 
+            # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
+            self.sound_only_now = settings.sound_only != "off"
+
             def say_none() -> None:
                 form.setRowVisible(self.none_ticked, not self.sound_only_now
                                    and not any(b.isChecked() for b in self.canvas_boxes.values()))
