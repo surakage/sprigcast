@@ -155,6 +155,38 @@ void main() {
     });
   }
 
+  // Hawthorn 2026-12-23: opened before the PC's blooms came, the first deck was saved without them for good
+  testWidgets('a first Deck opened before the blooms are here gets them when they come', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final (model, _) = await connect(tester);
+    final blooms = [...model.blooms];
+    expect(blooms, isNotEmpty);
+    model.blooms.clear();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: DeckTab(model: model, turn: false)),
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Go Live'), findsWidgets);
+    expect(await const DeckKeeper().load(), isNull, reason: 'nothing is kept without the blooms');
+    model.blooms.addAll(blooms);
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    model.notifyListeners();
+    await settle(tester);
+    final kept = (await const DeckKeeper().load())!;
+    expect(
+      [
+        for (final k in kept.first.slots)
+          if (k?.kind == KeyKind.bloom) k!.id,
+      ],
+      [for (final b in blooms) b.id],
+    );
+    expect(find.text(blooms.first.name), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    model.dispose();
+  });
+
   // 313 bug: turning sideways moves the Deck beside the tab rail, so a new Deck started before the old one went, and
   // the old one's "back upright" came last: the app flipped back and stayed upright.
   testWidgets('the Deck stays sideways when it moves beside the rail', (tester) async {
