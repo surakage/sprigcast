@@ -6897,19 +6897,20 @@
           "name": "picture",
           "required": false,
           "about": "c:<critter> or my:<your picture>",
-          "type": "any"
+          "type": "string",
+          "accepts": "c:<critter> or my:<your picture>"
         },
         {
           "name": "top",
           "required": false,
           "about": "top line",
-          "type": "any"
+          "type": "string"
         },
         {
           "name": "bottom",
           "required": false,
           "about": "bottom line",
-          "type": "any"
+          "type": "string"
         },
         {
           "name": "name",

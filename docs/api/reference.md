@@ -3092,9 +3092,9 @@ Show a meme with Critter Memes.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `picture` | no | any | c:<critter> or my:<your picture> |
-| `top` | no | any | top line |
-| `bottom` | no | any | bottom line |
+| `picture` | no | string | c:<critter> or my:<your picture> |
+| `top` | no | string | top line |
+| `bottom` | no | string | bottom line |
 | `name` | no | string | who made it |
 
 ```json
