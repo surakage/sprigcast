@@ -167,12 +167,23 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     return AVAudioSession.sharedInstance().currentRoute.outputs.contains { kinds.contains($0.portType) }
   }
 
-  @objc private func routeChanged() {
+  /// iOS calls these off the main thread; the line and its state live on it.
+  @objc private func routeChanged() { DispatchQueue.main.async { self.checkRoute() } }
+
+  /// Other headphones took over mid-line: iOS stops our engine and the rest of the line would never play.
+  @objc private func engineChanged() {
+    DispatchQueue.main.async {
+      guard self.loudPending, self.engine?.isRunning == false else { return }
+      self.stopAll()
+    }
+  }
+
+  private func checkRoute() {
     let on = Self.headphones()
     if !on { stopAll() }
     guard on != lastOn else { return }
     lastOn = on
-    DispatchQueue.main.async { self.channel?.invokeMethod("headphones", arguments: ["on": on]) }
+    channel?.invokeMethod("headphones", arguments: ["on": on])
   }
 
   /// The app's default sound session is "solo ambient", which the silent switch mutes (user 2026-12-12: "I did
@@ -249,6 +260,8 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
       engine.connect(limiter, to: engine.mainMixerNode, format: mono)
       playerFormat = mono
       self.engine = engine
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(engineChanged), name: .AVAudioEngineConfigurationChange, object: engine)
     }
     do {
       try engine.start()
@@ -646,11 +659,16 @@ enum PhoneLog {
       .appendingPathComponent("screen-share.log")
   }
 
+  /// One for all lines: making a formatter costs far more than writing the line (it is safe from any thread).
+  private static let stamp: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+    return f
+  }()
+
   static func write(_ text: String) {
     guard let url else { return }
-    let stamp = DateFormatter()
-    stamp.locale = Locale(identifier: "en_US_POSIX")
-    stamp.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
     let line = Data("\(stamp.string(from: Date())) app: \(text)\n".utf8)
     // Same rule as the extension's appendShared(): flock + O_APPEND, never replace the file.
     let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)

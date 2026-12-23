@@ -1016,6 +1016,7 @@ class MainWindow(QMainWindow):
         self.meter_label.setToolTip(tr(self._meter_tip))
         self.stats_strip = StatsStrip(self.status, self.meter_label, self.stats_panel)
         self.stats_strip.on_open = self._refresh_stats_panel
+        self.stats_panel.on_garden_check = lambda: (self.stats_strip.card.hide(), self._open_garden_check())
         # Version 1: no status bar. Its messages show in a small card at the bottom (app/notes.py); the numbers it
         # showed are in the status pill, which (and Ctrl+Shift+S) opens the same "all the numbers" card.
         from sprigcast.app.notes import Notes
@@ -2339,6 +2340,7 @@ class MainWindow(QMainWindow):
             self.engine.set_view(view, canvas_id, kind, ref)
             self.engine.add_frame_tap(f"view:{view}", projector.tap)
         projector.target = (kind, ref or canvas_id)
+        projector.host = self
         self.projectors.append(projector)
         QTimer.singleShot(0, self, self._pace_poll)  # once it's shown: a projector wants every picture
         return projector
@@ -5111,6 +5113,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_meter(self) -> None:
         self.last_resources = self.meter.sample()
+        self.stats_panel.remember(cpu=self.last_resources.get("cpu"))
         self._watch_encoders()
         self.meter_label.setText(describe(self.last_resources))
         self.live_side.stats.setText(describe(self.last_resources))
@@ -5434,6 +5437,7 @@ class MainWindow(QMainWindow):
                 break
             if isinstance(event, Stats):
                 self._last_stats = event
+                self.stats_panel.remember(frame_ms=event.render_ms)
                 if self.stats_strip.is_open():
                     self._refresh_stats_panel()
                 self._show_render_health(event)
@@ -6767,6 +6771,10 @@ class MainWindow(QMainWindow):
         answer = self._start_recording(remote=True, force=True)
         if not answer.get("started"):
             self._end_screen_recording()
+        else:  # (Petal's Build pop-ups s16) a small bar says it's recording, with Pause and Stop
+            from sprigcast.app import screen_record_bar
+
+            self._screen_bar = screen_record_bar.show(self)
         return answer
 
     def _record_my_screen_clicked(self) -> None:
@@ -6791,6 +6799,9 @@ class MainWindow(QMainWindow):
     def _end_screen_recording(self) -> None:
         """Record My Screen stopped: its blooms and leaves go, and the blooms on screen before come back."""
         session, self._screen_session = getattr(self, "_screen_session", None), None
+        bar, self._screen_bar = getattr(self, "_screen_bar", None), None
+        if bar is not None:
+            bar.finish()
         if session is None:
             return
         from sprigcast.app import record_screen
@@ -11747,10 +11758,10 @@ class MainWindow(QMainWindow):
                 kept = settings.track_ids()  # tracks picked after going live aren't there: its own encoder then
                 borrowed = {cid: enc for cid, enc in self.streaming.encoders_by_canvas().items()
                             if all(t in getattr(enc, "tracks", ()) for t in kept)}
-            from sprigcast.audio.mixer import is_music
+            from sprigcast.audio.mixer import is_music_mode
 
             encoder = settings.encoder
-            if encoder.audio_kbps < MUSIC_KBPS and any(is_music(s) for s in self.collection.sources):
+            if encoder.audio_kbps < MUSIC_KBPS and any(is_music_mode(s) for s in self.collection.sources):
                 encoder = encoder.model_copy(update={"audio_kbps": MUSIC_KBPS})  # Music Mode: 320 kbps sound
             self.recording = SharedRecording.start(
                 self.encoders, canvases, self._recordings_folder(), settings.bitrate_kbps, settings.container,
@@ -12248,6 +12259,8 @@ class MainWindow(QMainWindow):
         log.info("recording %s at %.0f s", "paused" if pause else "resumed", session.elapsed)
         self._say((tr("Recording paused") if pause else tr("Recording again")))
         self.live_side.set_recording(True, paused=pause)
+        if getattr(self, "_screen_bar", None) is not None:
+            self._screen_bar.refresh()
         plugin_hooks.output_changed("record", getattr(session, "started_at", time.monotonic()), session)
         self._refresh_recording_status()
         return None
@@ -15328,12 +15341,32 @@ class MainWindow(QMainWindow):
         modal(doctor.DoctorDialog(self._checkup, self))
 
     def _refresh_stats_panel(self) -> None:
+        """All the Numbers (Ctrl+Shift+S): only while it is open (once a second, with the engine's numbers)."""
+        from sprigcast.core.scene import drawing_fps
+
+        services = {o.id: o.service for o in self.collection.outputs if o.type == "stream"}
         outputs = []
         if self.streaming is not None:
-            outputs += [(f"Stream: {st.name}", st) for _, st in self.streaming.streamers]
+            for _, st in self.streaming.streamers:
+                outputs.append((st.name, st, services.get(getattr(st, "output_id", None)) or "custom"))
         if self.recording is not None:
-            outputs += [(f"Recording: {canvas_id}", rec) for canvas_id, rec in self.recording.recorders]
-        self.stats_panel.refresh(self._last_stats, outputs, self._recordings_folder())
+            recorders = list(self.recording.recorders)
+            for canvas_id, rec in recorders:
+                label = tt("Recording") if len(recorders) == 1 else f"{tt('Recording')} · {tt(str(canvas_id).title())}"
+                outputs.append((label, rec))
+        parts = getattr(self, "_side_parts", None) or {}
+        clock = ""
+        for kind, word in (("live", "Live"), ("rec", "Recording")):
+            if kind in parts:
+                top = parts[kind][0]
+                clock = f"{tt(word)} {top // 3600}:{top // 60 % 60:02d}:{top % 60:02d}"
+                break
+        judge = getattr(self, "_judge", None)
+        canvases = self.collection.canvases
+        self.stats_panel.refresh(self._last_stats, outputs, self._recordings_folder(),
+                                 resources=getattr(self, "last_resources", None),
+                                 word=getattr(judge, "word", "") or "Starting", clock=clock,  # (no word before the first second is judged)
+                                 canvas=canvases[0] if canvases else None, drawing_fps=drawing_fps(canvases))
 
 
 class _RowsNeed(QObject):

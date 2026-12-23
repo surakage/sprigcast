@@ -24,7 +24,7 @@ from sprigcast.core.filters import Field, register_filter
 from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air, place_on_air,
                                     place_targets, register_hotkeys, register_place_menu, target_by_id)
 
-PLUGIN = {"id": "hide_it", "name": "Hide It", "version": 70, "adds": "Effect",
+PLUGIN = {"id": "hide_it", "name": "Hide It", "version": 71, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "about": "Pixelate a camera, game or screen, or black it out, for a set time. Great for redeems.",
           "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
@@ -91,7 +91,10 @@ def _seconds(data) -> float | None:
 def _pixelate(api, data):
     extra = {}
     if data.get("size") is not None:
-        extra["size"] = max(2, int(data["size"]))
+        try:
+            extra["size"] = max(2, min(200, int(data["size"])))
+        except (TypeError, ValueError, OverflowError):
+            raise ApiError("bad_request", "size must be a whole number (2 or more).") from None
     seconds = _seconds(data)
     return _each(_targets(api, data), lambda t: hide(api, t, "pixelate", seconds, **extra))
 

@@ -138,6 +138,9 @@ class GuestCall extends ChangeNotifier {
   Timer? _ping, _connectTimer, _retryTimer, _iceTimer, _awayTimer;
   bool _done = false;
 
+  /// The page closed (disposed).
+  bool _gone = false;
+
   String _name = '';
 
   /// This link's pass, once the streamer let this phone in: a drop comes straight back in, with nobody at the PC to
@@ -175,12 +178,22 @@ class GuestCall extends ChangeNotifier {
   Future<bool> preview() async {
     if (stream != null) return true;
     try {
-      stream = await _media(_constraints());
+      final got = await _media(_constraints());
+      if (_gone) {
+        // the page closed while the camera was still opening: it must not stay on
+        for (final track in got.getTracks()) {
+          await track.stop();
+        }
+        await got.dispose();
+        return false;
+      }
+      stream = got;
       _applyMic();
       notifyListeners();
       return true;
     } catch (e) {
       debugPrint('GuestCall: no camera or mic: $e');
+      if (_gone) return false;
       _set(GuestState.failed, t('The camera or mic didn\'t start. Allow both for SprigCast Companion and try again.'));
       return false;
     }
@@ -197,6 +210,7 @@ class GuestCall extends ChangeNotifier {
     _set(GuestState.starting, t('Starting…'));
     PhoneLog.add('guest: joining a link');
     if (!await preview()) {
+      if (_gone) return;
       PhoneLog.add('guest: camera or mic did not start');
       return;
     }
@@ -376,6 +390,7 @@ class GuestCall extends ChangeNotifier {
       ],
       'sdpSemantics': 'unified-plan',
     });
+    if (_done) return pc.close(); // left meanwhile
     _pc = pc;
     _ours.clear();
     _theirs.clear();
@@ -540,6 +555,7 @@ class GuestCall extends ChangeNotifier {
   @override
   void dispose() {
     _done = true;
+    _gone = true;
     _retryTimer?.cancel();
     _iceTimer?.cancel();
     _drop();

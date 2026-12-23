@@ -263,3 +263,57 @@ def test_rewards_follow_the_signed_in_twitch_account(window):
     window.account[0] = "suraruisuh"
     window.show_place("twitch")
     assert [row.reward.title for row in window.rows] == ["Hydrate!", "Highlight"]
+
+
+def test_find_a_reward_shows_only_the_ones_with_the_words(window):
+    window.find.setText("hydr")
+    shown = [row.reward.title for row in window.rows if not row.isHidden()]
+    assert shown == ["Hydrate!"]
+    window.find.setText("nothing like it")
+    assert all(row.isHidden() for row in window.rows) and window.empty.text() == "No reward has those words."
+    window.find.setText("")
+    assert not any(row.isHidden() for row in window.rows) and window.empty.isHidden()
+
+
+def test_this_session_lists_this_streams_redemptions_newest_first(window):
+    import time
+    from types import SimpleNamespace as NS
+
+    from sprigcast import community, plugin_hooks
+
+    reward = window.rows[0].reward
+    assert community.session_redeems("twitch", reward.id) == []  # offline: nothing kept
+    plugin_hooks.output_changed("stream", time.monotonic() - 600)
+    try:
+        for who, ago in (("fern", 300), ("moss", 60)):
+            community._keep_redeem(NS(platform="twitch", reward_id=reward.id, user=who, at=time.monotonic() - ago))
+        community._keep_redeem(NS(platform="twitch", reward_id=reward.id, user="tester", at=time.monotonic(), test=True))
+        assert [r["user"] for r in community.session_redeems("twitch", reward.id)] == ["moss", "fern"]
+        window.pick(reward)
+        assert window.session.count.text() == "2 Redeemed"
+        assert window.session.lines[0][0].text() == "moss" and window.session.lines[0][1].text() == "1 min ago"
+        plugin_hooks.output_changed("stream", None)
+        plugin_hooks.output_changed("stream", time.monotonic())  # the next stream starts empty
+        assert community.session_redeems("twitch", reward.id) == []
+    finally:
+        plugin_hooks.output_changed("stream", None)
+
+
+def test_small_screens_fold_what_viewers_see_behind_the_eye(monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import rewards_window
+
+    monkeypatch.setattr(rewards_window, "_widths", lambda _parent: rewards_window.FOLDED_W)
+    monkeypatch.setattr(rewards, "list_rewards", lambda place: [R("twitch", "1", "Hydrate!", 500, ours=True)])
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "_account", lambda: "suraruisuh")
+    monkeypatch.setattr(rewards_window, "fetch_icon", lambda *a: None)
+    w = rewards_window.RewardsWindow(None, run=lambda job, back: back(job(), None))
+    assert w.folded and w.eye is not None and w.viewer_frame.parent() is w.viewer_pop
+    w.show_viewer_card()
+    assert w.viewer_pop.isVisible() and w.viewer.title.text() == "Hydrate!"
+    w.show_viewer_card()
+    assert not w.viewer_pop.isVisible()

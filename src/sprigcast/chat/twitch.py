@@ -20,6 +20,9 @@ log = logging.getLogger(__name__)
 
 URL = "wss://irc-ws.chat.twitch.tv:443"
 BACKOFF = (2, 4, 8, 15, 30, 60)  # seconds between reconnect tries
+# A link that hasn't opened in this long is given up and tried again: a stuck handshake (Wi-Fi coming back after
+# sleep) has no time limit of its own, and chat stayed "connecting" until the 7-minute silence check.
+CONNECT_LIMIT_S = 30
 CHANNEL_RE = re.compile(r"^[a-z0-9_]{2,25}$")
 _TWITCH_URL = re.compile(r"^(?:https?://)?(?:www\.|m\.)?twitch\.tv/(?:popout/|embed/)?([A-Za-z0-9_]{2,25})(?:[/?#].*)?$", re.I)
 
@@ -183,6 +186,10 @@ class TwitchChat(QObject):
         self._quiet.setSingleShot(True)
         self._quiet.setInterval(7 * 60 * 1000)
         self._quiet.timeout.connect(lambda: self._dropped("no word from Twitch"))
+        self._connecting = QTimer(self)
+        self._connecting.setSingleShot(True)
+        self._connecting.setInterval(CONNECT_LIMIT_S * 1000)
+        self._connecting.timeout.connect(lambda: self._dropped("Twitch chat didn't answer"))
 
     def start(self, channel: str) -> None:
         channel = channel.lower().lstrip("#")
@@ -196,6 +203,7 @@ class TwitchChat(QObject):
         self._wanted = False
         self._retry.stop()
         self._quiet.stop()
+        self._connecting.stop()
         if self.socket is not None:
             socket, self.socket = self.socket, None
             try:
@@ -217,8 +225,10 @@ class TwitchChat(QObject):
         socket.disconnected.connect(lambda s=socket: self._dropped("disconnected") if s is self.socket else None)
         socket.textMessageReceived.connect(self._on_text)
         socket.open(QUrl(URL))
+        self._connecting.start()
 
     def _on_connected(self) -> None:
+        self._connecting.stop()
         nick = f"justinfan{random.randint(10000, 99999)}"
         for line in ("CAP REQ :twitch.tv/tags twitch.tv/commands", "PASS SCHMOOPIIE", f"NICK {nick}",
                      f"JOIN #{self.channel}"):
@@ -235,6 +245,7 @@ class TwitchChat(QObject):
             socket.abort()
             socket.deleteLater()
         self._quiet.stop()
+        self._connecting.stop()
         if not self._wanted:
             return
         wait = BACKOFF[min(self._tries, len(BACKOFF) - 1)]

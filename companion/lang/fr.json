@@ -1444,5 +1444,14 @@
  "{0}: Add Your Channel On The PC (Chat, Names)": "{0} : ajoutez votre chaîne sur le PC (chat, noms)",
  "{0}: Chat Connected": "{0} : chat connecté",
  "{0}: What Words?": "{0} : quels mots ?",
- "{0}: Who?": "{0} : qui ?"
+ "{0}: Who?": "{0} : qui ?",
+ "Send To": "Envoyer à",
+ "Show Chat From": "Afficher le chat de",
+ "{0} on {1}": "{0} sur {1}",
+ "on {0}": "sur {0}",
+ "hidden": "masquée",
+ "Sign-in didn't finish": "La connexion n'a pas abouti",
+ "{0} was not sent.": "{0} n'a pas été envoyée.",
+ "Your PC Didn't Answer": "Votre PC n'a pas répondu",
+ "{0} Look again in a moment.": "{0} Cherchez à nouveau dans un instant."
 }

@@ -8,15 +8,41 @@ import 'pairing.dart';
 typedef Found = ({String host, int port, int? phonePort});
 
 class PcFinder {
-  const PcFinder([this.browse = _browse]);
+  const PcFinder([this.browse]);
 
-  /// [{name, host, port, txt: {id, v, phone, fp}}] seen within [timeoutMs].
-  final Future<List<Map>> Function(int timeoutMs) browse;
+  /// [{name, host, port, txt: {id, v, phone, fp}}] seen within [timeoutMs] (tests answer for the phone).
+  final Future<List<Map>> Function(int timeoutMs)? browse;
 
   static const _channel = MethodChannel('sprigcast/find');
 
-  static Future<List<Map>> _browse(int timeoutMs) async =>
-      (await _channel.invokeMethod<List>('browse', {'timeoutMs': timeoutMs}))?.whereType<Map>().toList() ?? const [];
+  /// With [id] the phone answers as soon as that PC is seen, not after the whole time.
+  static Future<List<Map>> _browse(int timeoutMs, String id) async =>
+      (await _channel.invokeMethod<List>('browse', {'timeoutMs': timeoutMs, 'id': id}))?.whereType<Map>().toList() ??
+      const [];
+
+  static Object? _watcher;
+
+  /// Tells [changed] each time the phone joins, leaves or switches networks, so a lost link tries again at once. One
+  /// [owner] at a time: the last to ask.
+  static void watch(Object owner, void Function(bool online) changed) {
+    _watcher = owner;
+    try {
+      _channel.setMethodCallHandler((call) async {
+        if (call.method != 'network' || !identical(_watcher, owner)) return;
+        changed((call.arguments as Map?)?['online'] == true);
+      });
+      _channel.invokeMethod<void>('watch', {'on': true}).catchError((_) {});
+    } catch (_) {} // no phone underneath (tests)
+  }
+
+  static void unwatch(Object owner) {
+    if (!identical(_watcher, owner)) return;
+    _watcher = null;
+    try {
+      _channel.setMethodCallHandler(null);
+      _channel.invokeMethod<void>('watch', {'on': false}).catchError((_) {});
+    } catch (_) {}
+  }
 
   /// iPhone: whether iOS keeps this app off the home network (Settings, Local Network), asked at the PC's address.
   /// False on Android (it has no such switch) and with an older iPhone part.
@@ -39,7 +65,7 @@ class PcFinder {
   Future<Found?> find(String pcId, {int timeoutMs = 3000}) async {
     if (pcId.isEmpty) return null;
     try {
-      for (final entry in await browse(timeoutMs)) {
+      for (final entry in await (browse?.call(timeoutMs) ?? _browse(timeoutMs, pcId))) {
         final txt = (entry['txt'] as Map?)?.cast<String, dynamic>() ?? const {};
         final host = '${entry['host'] ?? ''}';
         if ('${txt['id'] ?? ''}' != pcId || host.isEmpty) continue;

@@ -6,11 +6,12 @@
 // WebRTC for PCs whose /caps don't list "mpegts-h264" (Dart decides, camera_sender.dart).
 //
 // Channel "sprigcast/directCamera" (Dart side: Briar):
-//   start {url, key, fingerprint, video?: "hevc", front?: Bool, audio?: Bool, maxLongSide?: Int, fps?: Int}
+//   start {url, key, fingerprint, video?: "hevc", front?: Bool, audio?: Bool, muted?: Bool, maxLongSide?: Int, fps?: Int}
 //         -> {textureId: Int} (the preview, a Flutter Texture)
 //   flip  -> switches front/back camera while sending
 //   stop  -> ends the stream
 //   pause {on} -> Privacy Pause: SprigCast gets a dark "Camera paused" picture and silence, the stream stays up
+//   mute {on} -> the mic goes as silence, the picture goes on
 //   keyframe {} / health {behindMs} -> from SprigCast's Control API events phone.keyframe / phone.health
 // and calls Dart's "event" {state: "live"|"waiting"|"paused"|"ended"|"size", note: String, forget: Bool}; "size" has the
 // preview's "WxH" as its note, sent first and again whenever the phone turns; "level" has the mic's loudest
@@ -55,11 +56,12 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
           hevc: (args["video"] as? String) == "hevc")
         let camera = DirectCamera(
           link: link, front: (args["front"] as? Bool) ?? false,
-          longSide: CGFloat((args["maxLongSide"] as? Int) ?? 1920), fps: (args["fps"] as? Int) ?? 30)
+          longSide: CGFloat((args["maxLongSide"] as? Int) ?? 1920), fps: (args["fps"] as? Int) ?? 30,
+          muted: (args["muted"] as? Bool) ?? false)
         current = camera
         camera.begin { id, error in
           if let error {
-            current = nil
+            if current === camera { current = nil }
             result(FlutterError(code: "camera", message: error, details: nil))
           } else {
             result(["textureId": id])
@@ -70,6 +72,12 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
           return result(FlutterError(code: "idle", message: "the camera isn't sending", details: nil))
         }
         stream.setPaused(((call.arguments as? [String: Any])?["on"] as? Bool) ?? false)
+        result(nil)
+      case "mute":
+        guard let stream = current?.stream else {
+          return result(FlutterError(code: "idle", message: "the camera isn't sending", details: nil))
+        }
+        stream.setMuted(((call.arguments as? [String: Any])?["on"] as? Bool) ?? false)
         result(nil)
       case "keyframe":
         current?.stream?.keyframeNow()
@@ -100,6 +108,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
   private var front: Bool
   private let longSide: CGFloat
   private let fps: Int
+  private let startMuted: Bool
   private let session = AVCaptureSession()
   private let queue = DispatchQueue(label: "sprigcast.camera.capture", qos: .userInitiated)
   private let audioQueue = DispatchQueue(label: "sprigcast.camera.mic", qos: .userInitiated)
@@ -114,11 +123,12 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
   private var shape = ""  // "WxH" last told to Dart
   private var ended = false
 
-  private init(link: DirectLink, front: Bool, longSide: CGFloat, fps: Int) {
+  private init(link: DirectLink, front: Bool, longSide: CGFloat, fps: Int, muted: Bool) {
     self.link = link
     self.front = front
     self.longSide = longSide
     self.fps = max(15, min(60, fps))
+    startMuted = muted
   }
 
   // MARK: Start and stop
@@ -141,6 +151,12 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
             return DispatchQueue.main.async { done(0, problem) }
           }
           DispatchQueue.main.async {
+            guard !self.ended else {
+              // stopped while the camera was still opening: nothing may go out
+              self.stream?.stop()
+              self.stream = nil
+              return done(0, "Stopped.")
+            }
             self.textureId = Self.textures?.register(self) ?? -1
             self.watch()
             self.queue.async { self.session.startRunning() }
@@ -193,6 +209,7 @@ final class DirectCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputSamp
       on ? Self.event("waiting", DirectStream.waitingNote) : Self.event("live", "Live in SprigCast")
     }
     self.stream = stream
+    if startMuted { stream.setMuted(true) }
     stream.start()
     ShareLog.write(
       "sending the \(front ? "front" : "back") camera straight to SprigCast (\(link.hevc ? "HEVC" : "H.264"), "

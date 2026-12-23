@@ -90,19 +90,20 @@ class LinkWatch:
 
     def _run(self) -> None:
         idle = 0
-        while idle < 3:  # ends by itself a little after the last stream has gone
+        while True:
             # (Mike, build 20) a wait, not time.sleep: a sleep is C code with no frame of its own, so the stall
             # watch saw this thread "at link_watch.py _run" and named it busy in every "everything waited" line
             self._rest_wait.wait(PROBE_S)
             with self._lock:
                 links = list(self._links)
-            idle = 0 if links else idle + 1
+                idle = 0 if links else idle + 1
+                if idle >= 3:  # ends by itself a little after the last stream has gone; said under the lock, or a
+                    self._thread = None  # stream added just as it ended would never be watched
+                    return
             try:
                 self.check(links)
             except Exception:
                 log.exception("link watch: check failed")
-        with self._lock:
-            self._thread = None
 
     def quiet(self, link, now: float) -> bool:
         """Whether this live link has sent less than QUIET_KBPS since it was last looked at."""
@@ -112,6 +113,23 @@ class LinkWatch:
         if before is None or now <= before[1] or sent < before[0]:
             return False  # first look, or a new connection: wait for the next one
         return (sent - before[0]) * 8 / 1000 / (now - before[1]) < QUIET_KBPS
+
+    def _ask_all(self, servers) -> dict[tuple[str, int], bool]:
+        """Every server asked at the same time: one after another, six silent ones took 24 s a round."""
+        found: dict[tuple[str, int], bool] = {}
+        servers = list(servers)
+
+        def ask(server) -> None:
+            found[server] = self._ask(server)
+
+        others = [threading.Thread(target=ask, args=(s,), name="sprigcast-link-ask", daemon=True) for s in servers[1:]]
+        for other in others:
+            other.start()
+        for server in servers[:1]:
+            ask(server)
+        for other in others:
+            other.join()
+        return found
 
     def check(self, links) -> list:
         """One round: ask each quiet live link's server, and tell the links of a server lost FAILS times in a
@@ -132,8 +150,9 @@ class LinkWatch:
         for server in [s for s in self._fails if s not in quiet]:
             del self._fails[server]  # busy again, or gone: start counting afresh
         told = []
+        answered = self._ask_all(quiet)
         for server, members in quiet.items():
-            if self._ask(server):
+            if answered.get(server, True):  # (an ask that failed in itself says nothing about the server)
                 self._fails.pop(server, None)
                 if server in self._rest and now - self._steady.setdefault(server, now) >= STEADY_S:
                     del self._rest[server]  # answering steadily again: the next outage is a first one

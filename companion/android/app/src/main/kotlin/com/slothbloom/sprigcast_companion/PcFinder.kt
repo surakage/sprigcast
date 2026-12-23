@@ -10,19 +10,21 @@ import java.util.ArrayDeque
 /**
  * Finds SprigCast PCs on the home network by their mDNS advert (Root PR 1601: _sprigcast._tcp, TXT id/v/phone/fp),
  * so a paired phone finds its PC again after the PC's address changes, instead of "pair again". Only runs when the
- * saved address stops answering; answers [{name, host, port, txt}] after [timeoutMs] (resolved ones only).
+ * saved address stops answering; answers [{name, host, port, txt}] after [timeoutMs] (resolved ones only), or as soon
+ * as the PC whose TXT id is [wanted] is found.
  */
 object PcFinder {
     private const val TAG = "PcFinder"
     private const val TYPE = "_sprigcast._tcp."
     private val main = Handler(Looper.getMainLooper())
 
-    fun browse(context: Context, timeoutMs: Long, done: (List<Map<String, Any>>) -> Unit) {
+    fun browse(context: Context, timeoutMs: Long, wanted: String = "", done: (List<Map<String, Any>>) -> Unit) {
         val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
         val found = mutableListOf<Map<String, Any>>()
         val toResolve = ArrayDeque<NsdServiceInfo>()
         var resolving = false
         var finished = false
+        var finish: () -> Unit = {}
 
         fun resolveNext() {
             if (finished || resolving) return
@@ -41,6 +43,7 @@ object PcFinder {
                     main.post {
                         if (host != null && !finished) {
                             found.add(mapOf("name" to info.serviceName, "host" to host, "port" to info.port, "txt" to txt))
+                            if (wanted.isNotEmpty() && txt["id"] == wanted) finish()
                         }
                         resolving = false
                         resolveNext()
@@ -68,11 +71,14 @@ object PcFinder {
             done(emptyList())
             return
         }
-        main.postDelayed({
-            finished = true
-            try { nsd.stopServiceDiscovery(listener) } catch (_: Exception) {}
-            AppLog.i(TAG, "found ${found.size} SprigCast PC(s)")
-            done(found.toList())
-        }, timeoutMs.coerceIn(500, 15_000))
+        finish = {
+            if (!finished) {
+                finished = true
+                try { nsd.stopServiceDiscovery(listener) } catch (_: Exception) {}
+                AppLog.i(TAG, "found ${found.size} SprigCast PC(s)")
+                done(found.toList())
+            }
+        }
+        main.postDelayed({ finish() }, timeoutMs.coerceIn(500, 15_000))
     }
 }

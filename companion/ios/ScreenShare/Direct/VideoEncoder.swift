@@ -24,6 +24,15 @@ final class VideoEncoder {
   /// The newest encoded keyframe. While the encoder can't run (iOS stops the hardware encoder when the app leaves
   /// the screen) it goes out again with new times, so the places keep getting pictures and don't drop the stream.
   private var lastKey: CMSampleBuffer?
+  private var lastKeyCovers = false  // [lastKey] is a cover or a card, not the real picture
+  /// Privacy Pause or Privacy Lock is on: only a cover or a card may go out again as [lastKey]. The keyframe from
+  /// just before it would show what the streamer hid.
+  var hideReal: Bool {
+    get { keyLock.withLock { hidden } }
+    set { keyLock.withLock { hidden = newValue } }
+  }
+  private var hidden = false
+  private let keyLock = NSLock()  // [lastKey] is set on the encoder's own thread, [hideReal] on the stream's
   private var failing = false
   /// Set by the encoder's callback when a picture came back with an error (iOS can shut the session down so that
   /// encoding still "starts" fine but every picture fails, build 13 log 2026-12-11: 0 kbps at 60 fps).
@@ -226,7 +235,7 @@ final class VideoEncoder {
       by: CGAffineTransform(translationX: (size.width - image.extent.width) / 2, y: (size.height - image.extent.height) / 2))
     image = image.composited(over: CIImage(color: CIColor(red: 10 / 255, green: 14 / 255, blue: 12 / 255)).cropped(to: box))
     context.render(image.cropped(to: box), to: out)
-    return submit(out, time: time)
+    return submit(out, time: time, covers: true)
   }
 
   /// Privacy Pause: a plain dark picture (#0A0E0C) with [text] in the middle, at the size being sent now, in
@@ -256,7 +265,7 @@ final class VideoEncoder {
       image = words.composited(over: image)
     }
     context.render(image, to: out)
-    return submit(out, time: time)
+    return submit(out, time: time, covers: true)
   }
 
   /// Send the last picture again (still screen), with a new time.
@@ -265,7 +274,7 @@ final class VideoEncoder {
     return submit(last, time: time)
   }
 
-  private func submit(_ buffer: CVPixelBuffer, time: Double) -> Bool {
+  private func submit(_ buffer: CVPixelBuffer, time: Double, covers: Bool = false) -> Bool {
     if callbackFailed != noErr, size != .zero {
       let now = ProcessInfo.processInfo.systemUptime
       guard now - lastReopen >= 2 else {
@@ -297,7 +306,7 @@ final class VideoEncoder {
         if status != noErr { self.callbackFailed = status }
         return
       }
-      if Self.isKey(sample) { self.lastKey = sample }
+      if Self.isKey(sample) { self.keep(sample, covers: covers) }
       self.deliver(sample)
     }
     if status == noErr {
@@ -322,7 +331,7 @@ final class VideoEncoder {
           frameProperties: nil, infoFlagsOut: nil
         ) { [weak self] status, _, sample in
           guard status == noErr, let sample, let self else { return }
-          if Self.isKey(sample) { self.lastKey = sample }
+          if Self.isKey(sample) { self.keep(sample, covers: covers) }
           self.deliver(sample)
         }
         if again == noErr {
@@ -341,15 +350,25 @@ final class VideoEncoder {
     return !((attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)
   }
 
+  private func keep(_ key: CMSampleBuffer, covers: Bool) {
+    keyLock.lock()
+    lastKey = key
+    lastKeyCovers = covers
+    keyLock.unlock()
+  }
+
   /// The last keyframe again at [time] (keyframes stand alone, so a player shows it as a still picture).
   private func resendKey(time: Double) {
-    guard let lastKey else { return }
+    keyLock.lock()
+    let key = !hidden || lastKeyCovers ? lastKey : nil
+    keyLock.unlock()
+    guard let key else { return }
     var timing = CMSampleTimingInfo(
       duration: .invalid, presentationTimeStamp: CMTime(seconds: time, preferredTimescale: 90_000),
       decodeTimeStamp: .invalid)
     var copy: CMSampleBuffer?
     guard CMSampleBufferCreateCopyWithNewTiming(
-      allocator: nil, sampleBuffer: lastKey, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+      allocator: nil, sampleBuffer: key, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
       sampleBufferOut: &copy) == noErr, let copy
     else { return }
     deliver(copy)

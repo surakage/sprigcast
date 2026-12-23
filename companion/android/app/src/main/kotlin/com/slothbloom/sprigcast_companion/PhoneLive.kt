@@ -1315,7 +1315,7 @@ object PhoneLive {
             } catch (_: Exception) {
                 break
             }
-            if (m == null && ph == null) {
+            if ((m == null && ph == null) || gotMic < 0) { // no sound source, or the mic went away
                 try { Thread.sleep(BLOCK * 1000L / RATE) } catch (_: InterruptedException) { break } // silence keeps places happy
             }
             if (firstNs == 0L) firstNs = System.nanoTime() - BLOCK * 1_000_000_000L / RATE

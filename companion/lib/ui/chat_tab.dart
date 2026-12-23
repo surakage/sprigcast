@@ -159,12 +159,12 @@ class _ChatTabState extends State<ChatTab> {
   }
 
   Future<void> _pickTarget() async {
-    final picked = await _placeSheet('Send To', sendTo, sending: true);
+    final picked = await _placeSheet(t('Send To'), sendTo, sending: true);
     if (picked != null && mounted) setState(() => sendTo = picked);
   }
 
   Future<void> _pickShow() async {
-    final picked = await _placeSheet('Show Chat From', show);
+    final picked = await _placeSheet(t('Show Chat From'), show);
     if (picked != null && mounted) {
       setState(() {
         show = picked;
@@ -1082,7 +1082,11 @@ class _EventCard extends StatelessWidget {
     final (:colours, :icon, :title, :more) = eventLook(line);
     final (fill, edge) = colours;
     return Semantics(
-      label: [title, if (more.isNotEmpty) more, 'on ${Canopy.platformName(line.platform)}'].join(', '),
+      label: [
+        title,
+        if (more.isNotEmpty) more,
+        t('on {0}', [Canopy.platformName(line.platform)]),
+      ].join(', '),
       excludeSemantics: true,
       child: Container(
         margin: EdgeInsets.only(bottom: 7),

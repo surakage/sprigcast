@@ -4,6 +4,7 @@
 //   isPad -> Bool   for the words ("This iPad"): an open iPhone Duo is as wide as a small iPad, so size can't tell
 //   fold  -> {x, y, width, height, active: Bool} in points, or nil when this window has no fold in it. active: the
 //            phone is partly closed, so nothing to tap or read belongs inside the frame. Not active: it lies flat.
+//   battery {on: Bool} -> nil. While on, Dart gets "battery" {pct, charging} now and at each change (the PC shows it).
 // Dart gets "fold" with the same value whenever it changes, once it has asked for it.
 //
 // The fold needs iOS 27.1 and a build made with Xcode 27.1 or newer; an older Xcode builds this file without it.
@@ -12,6 +13,7 @@ import UIKit
 
 enum DeviceChannel {
   private static var watcher: FoldWatcher?
+  private static var battery: [NSObjectProtocol] = []
 
   static func register(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "sprigcast/device", binaryMessenger: messenger)
@@ -21,10 +23,33 @@ enum DeviceChannel {
         result(UIDevice.current.userInterfaceIdiom == .pad)
       case "fold":
         result(watch { channel.invokeMethod("fold", arguments: $0) })
+      case "battery":
+        let on = (call.arguments as? [String: Any])?["on"] as? Bool == true
+        watchBattery(on) { channel.invokeMethod("battery", arguments: $0) }
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  /// iOS tells of each change itself, so nothing is asked on a timer.
+  private static func watchBattery(_ on: Bool, _ changed: @escaping ([String: Any]) -> Void) {
+    let center = NotificationCenter.default
+    battery.forEach(center.removeObserver)
+    battery = []
+    let device = UIDevice.current
+    guard on else { return }
+    device.isBatteryMonitoringEnabled = true  // left on after: Go Live's own stats read the level too
+    let tell = {
+      guard device.batteryLevel >= 0 else { return }  // unknown (a simulator)
+      let charging = device.batteryState == .charging || device.batteryState == .full
+      changed(["pct": Int((device.batteryLevel * 100).rounded()), "charging": charging])
+    }
+    battery = [UIDevice.batteryLevelDidChangeNotification, UIDevice.batteryStateDidChangeNotification].map {
+      center.addObserver(forName: $0, object: device, queue: .main) { _ in tell() }
+    }
+    tell()
   }
 
   /// Starts watching (once there is a window) and returns the fold as it is now.

@@ -62,9 +62,9 @@ def test_trim_picks_times_and_exports_a_clip_with_a_saved_note(app, tmp_path):
     assert w.times() == (0.0, w.length)
     w.start_slider.setValue(4)
     w.end_slider.setValue(2)
-    assert not w.export_button.isEnabled() and "after the start" in w.length_words.text()
+    assert not w.export_button.isEnabled() and w.length_words.text() == "End Before Start"
     w.end_slider.setValue(5)
-    assert w.export_button.isEnabled() and w.length_words.text() == "Clip: 0:01"
+    assert w.export_button.isEnabled() and w.length_words.text() == "0:01"
     _wait(app, lambda: w._picture_job is None, 10)
     assert w.picture.image is not None, "the picture at the start shows"
     w._shape_picked("vertical")
@@ -96,7 +96,7 @@ def test_stop_cancels_and_the_window_can_try_again(app, tmp_path, monkeypatch):
     w._export_or_stop()
     w._export_or_stop()  # Stop
     _wait(app, lambda: w._job is None, 5)
-    assert w.made is None and w.export_button.text() == "Export" and w.export_button.isEnabled()
+    assert w.made is None and w.export_button.text() == "Export Clip" and w.export_button.isEnabled()
     assert w.start_slider.isEnabled()
 
 
@@ -139,3 +139,30 @@ def test_layouts_move_resize_and_export_a_round_cam_clip(app, tmp_path):
     with av.open(str(w.made)) as f:
         video = f.streams.video[0]
         assert (video.width, video.height) == (720, 1280)
+
+
+def test_strip_boxes_whole_and_play_clip(app, tmp_path):
+    """(Petal's Build pop-ups s16) The film strip's handles and the Start / End boxes move the times; Whole Recording
+    puts them back; Play Clip plays from the start and ends by itself."""
+    from sprigcast.app.trim_window import TrimWindow, parse_clock
+
+    assert (parse_clock("1:41"), parse_clock("1:02:03"), parse_clock("7"), parse_clock("x")) == (101, 3723, 7, None)
+    src = _video(tmp_path / "Clip.mp4")
+    w = TrimWindow(src)
+    w.strip.moved.emit("start", 2.2)
+    w.strip.moved.emit("end", 4.0)
+    assert w.times() == (2.0, 4.0) and w.start_box.text() == "0:02" and w.strip.start == 2.0
+    w.end_box.setText("0:05")
+    w.end_box.editingFinished.emit()
+    assert w.times()[1] == 5.0
+    w.start_box.setText("nonsense")
+    w.start_box.editingFinished.emit()
+    assert w.times()[0] == 2.0 and w.start_box.text() == "0:02"
+    w._whole()
+    assert w.times() == (0.0, w.length)
+    _wait(app, lambda: all(p is not None for p in w.strip.pictures), 20)
+    w.end_slider.setValue(1)
+    w._play_or_stop()
+    assert w.play_button.text() == "Stop"
+    _wait(app, lambda: w._play_stop is None, 10)
+    assert w.play_button.text() == "Play Clip" and w.strip.play > 0

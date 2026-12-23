@@ -187,8 +187,10 @@ class DetailsSheetState extends State<DetailsSheet> {
 
   void _pick(String which) {
     Buzz.selectionClick();
+    _searchTimer?.cancel();
     setState(() {
       platform = which;
+      searching = false;
       result = null;
       found = [];
       search.clear();
@@ -201,7 +203,10 @@ class DetailsSheetState extends State<DetailsSheet> {
     _searchTimer?.cancel();
     final q = text.trim();
     if (q.length < 2) {
-      setState(() => found = []);
+      setState(() {
+        found = [];
+        searching = false;
+      });
       return;
     }
     _searchTimer = Timer(const Duration(milliseconds: 350), () async {
@@ -215,6 +220,7 @@ class DetailsSheetState extends State<DetailsSheet> {
             if (c is Map) Map<String, dynamic>.from(c),
         ];
       } catch (_) {
+        if (!mounted || which != platform || search.text.trim() != q) return;
         found = [];
       }
       if (mounted) setState(() => searching = false);
@@ -249,6 +255,7 @@ class DetailsSheetState extends State<DetailsSheet> {
   }
 
   Future<void> _save(StreamDetails d) async {
+    final which = platform, name = _name; // another place may be picked while this one saves
     final changes = d.changes();
     if (changes.isEmpty) {
       setState(() => result = (ok: true, words: t('Nothing Changed')));
@@ -260,21 +267,18 @@ class DetailsSheetState extends State<DetailsSheet> {
       result = null;
     });
     try {
-      final r = await widget
-          .ask('details.set', {'platform': platform, ...changes})
-          .timeout(const Duration(seconds: 20));
+      final r = await widget.ask('details.set', {'platform': which, ...changes}).timeout(const Duration(seconds: 20));
       if (!mounted) return;
-      final which = platform;
       loaded.remove(which)?.dispose();
       loaded[which] = StreamDetails({'platform': which, ...r});
       Buzz.mediumImpact();
-      result = (ok: true, words: t('Saved on {0}', [_name]));
-      PhoneLog.add('details: saved on $platform (${changes.keys.join(', ')})');
+      result = (ok: true, words: t('Saved on {0}', [name]));
+      PhoneLog.add('details: saved on $which (${changes.keys.join(', ')})');
     } catch (e) {
       if (!mounted) return;
       Buzz.heavyImpact();
-      result = (ok: false, words: t("Couldn't Save: {0}", [words(e, _name)]));
-      PhoneLog.add('details: not saved on $platform: ${words(e, _name)}');
+      result = (ok: false, words: t("Couldn't Save: {0}", [words(e, name)]));
+      PhoneLog.add('details: not saved on $which: ${words(e, name)}');
     }
     if (mounted) setState(() => saving = false);
   }

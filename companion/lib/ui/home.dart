@@ -49,7 +49,6 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   late int tab = widget.startTab;
-  Timer? tick;
 
   // index 3 (the old Screen tab) is kept free so saved tab numbers still mean the same tab; Share holds both
   static List<(String, IconData)> get tabs => [
@@ -81,7 +80,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     tourWanted.addListener(_tour);
     tourHosts++;
     WidgetsBinding.instance.addObserver(this);
-    _startTick();
     _welcome();
     _lastExit();
     _openChannel.setMethodCallHandler((call) async {
@@ -165,30 +163,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     showWhatsNew(context);
   }
 
-  // The timer pill only needs a repaint once a second, only while live or recording, and only while the app is in
-  // sight: out of sight the tick stops, and the pill catches up on return (it counts from when the stream began).
-  void _startTick() {
-    tick?.cancel();
-    tick = Timer.periodic(Duration(seconds: 1), (_) {
-      if (widget.model.live || widget.model.recording) setState(() {});
-    });
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _startTick();
-      setState(() {});
-    } else if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
-      tick?.cancel();
-      tick = null;
-    }
+    if (state == AppLifecycleState.resumed) setState(() {});
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    tick?.cancel();
     bubble.dispose();
     widget.model.removeListener(_botSeen);
     tourWanted.removeListener(_tour);
@@ -198,7 +180,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Widget _pill(CompanionModel m, {bool brief = false}) {
+  /// The clock at the top, drawn again each second by itself (not the whole page with it).
+  Widget _pill(CompanionModel m, {bool brief = false}) =>
+      m.live || m.recording ? Ticking(build: () => _clock(m, brief)) : const SizedBox.shrink();
+
+  Widget _clock(CompanionModel m, bool brief) {
     final now = DateTime.now();
     // the PC's count of everyone watching, on every page (user 2026-12-15)
     if (m.live) {

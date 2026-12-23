@@ -119,6 +119,29 @@ void main() {
     });
   }
 
+  testWidgets("a PC that didn't answer offers another look, never a second leaf", (tester) async {
+    final pc = busyPc()
+      ..answers['app.info'] = {
+        'features': ['phone.cameras', 'phone.addLeaf'],
+      }
+      ..errors['phone.cameras'] = {'code': 'failed', 'message': 'SprigCast took too long to answer.'};
+    final model = CompanionModel(
+      SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
+    );
+    await _show(tester, model, CameraTab(model: model), const Size(412, 915));
+    model.client.connect();
+    await _settle(tester);
+    expect(find.text('SprigCast took too long to answer. Look again in a moment.'), findsOneWidget);
+    expect(find.byKey(const Key('addLeaf')), findsNothing);
+    await _shot(tester, 'share-no-answer');
+    pc.errors.clear();
+    pc.answers['phone.cameras'] = {'cameras': <Map<String, dynamic>>[]};
+    await tester.tap(find.byKey(const Key('lookAgain')));
+    await _settle(tester);
+    expect(find.byKey(const Key('addLeaf')), findsOneWidget);
+    await _end(tester, model);
+  });
+
   for (final screen in [false, true]) {
     testWidgets('an older SprigCast: the steps on the PC (${screen ? 'screen' : 'camera'})', (tester) async {
       final pc = busyPc()

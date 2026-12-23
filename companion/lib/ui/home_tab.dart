@@ -125,7 +125,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
 
   /// The last picture of each bloom that was on air here, for its tile (kept in memory only). Blooms that weren't
   /// on air have no picture: asking for one would wake their cameras.
-  static final Map<String, Uint8List> _tiles = {};
+  static final _seenOn = Expando<Map<String, Uint8List>>();
+  Map<String, Uint8List> get _tiles => _seenOn[m] ??= {}; // each PC's own, gone with it
   Timer? _poll, _soon;
   String _onAir = '';
 
@@ -137,7 +138,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     homeSounds.load();
     _poll = Timer.periodic(const Duration(seconds: 5), (_) => _look());
     WidgetsBinding.instance.addPostFrameCallback((_) => _look());
-    if (m.link == Link.connected && !pcPlaces.loaded) pcPlaces.load(m);
+    if (m.link == Link.connected && pcPlaces.missing(m)) pcPlaces.load(m);
   }
 
   @override
@@ -159,7 +160,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
       _soon?.cancel();
       _soon = Timer(const Duration(milliseconds: 900), _look); // after the transition
     }
-    if (m.link == Link.connected && !pcPlaces.loaded) pcPlaces.load(m);
+    if (m.link == Link.connected && pcPlaces.missing(m)) pcPlaces.load(m);
   }
 
   Future<void> _look() async {
@@ -174,6 +175,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     setState(() {
       picture = got;
       if (bloom != null && bloom.id == _now(wanted)?.id) _tiles[bloom.id] = got;
+      _tiles.removeWhere((id, _) => !m.blooms.any((b) => b.id == id)); // deleted on the PC
     });
   }
 
@@ -316,7 +318,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
   Widget _air() => GestureDetector(
     key: const Key('homeAir'),
     onTap: () => showOnAir(context, m),
-    child: _Ticking(
+    child: Ticking(
       key: tourKeys['air'],
       build: () => OnAirPill(
         label: m.live
@@ -718,15 +720,16 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
 }
 
 /// Builds again each second, only its own words.
-class _Ticking extends StatefulWidget {
-  const _Ticking({super.key, required this.build});
+/// Draws only itself again each second (a running clock), and rests while the app is out of sight.
+class Ticking extends StatefulWidget {
+  const Ticking({super.key, required this.build});
   final Widget Function() build;
 
   @override
-  State<_Ticking> createState() => _TickingState();
+  State<Ticking> createState() => _TickingState();
 }
 
-class _TickingState extends State<_Ticking> {
+class _TickingState extends State<Ticking> {
   late final Timer _tick = Timer.periodic(const Duration(seconds: 1), (_) {
     if (mounted && !PhoneLog.away.value) setState(() {});
   });
@@ -1576,7 +1579,7 @@ class PhoneHome extends StatefulWidget {
   State<PhoneHome> createState() => _PhoneHomeState();
 }
 
-class _PhoneHomeState extends State<PhoneHome> {
+class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
   late PhoneStatus? status = widget.status;
 
   @override
@@ -1585,10 +1588,31 @@ class _PhoneHomeState extends State<PhoneHome> {
     HidePopups.load();
     if (widget.status == null) {
       netCheck.run();
-      phoneLive.status().then((s) {
-        if (mounted) setState(() => status = s);
-      }, onError: (_) {});
+      _look();
+      // battery and heat change while the page stays open
+      _again = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (!PhoneLog.away.value) _look();
+      });
+      WidgetsBinding.instance.addObserver(this);
     }
+  }
+
+  Timer? _again;
+
+  void _look() => phoneLive.status().then((s) {
+    if (mounted) setState(() => status = s);
+  }, onError: (_) {});
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _look();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _again?.cancel();
+    super.dispose();
   }
 
   static (IconData, String) source(String id) => switch (id) {

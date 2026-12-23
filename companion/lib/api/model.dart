@@ -271,6 +271,7 @@ class CompanionModel extends ChangeNotifier {
       return st != null && st != Sending.off && st != Sending.failed;
     });
     PhoneLog.away.addListener(_sightChanged);
+    PcFinder.watch(this, _networkChanged);
     client.note = PhoneLog.add;
     client.blocked = (host, port) => finder.blocked(host, port);
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
@@ -352,6 +353,9 @@ class CompanionModel extends ChangeNotifier {
   /// The PC's lights (none until one is added in Tools > Lights there).
   List<LightInfo> lights = [];
   final List<ChatLine> chat = [];
+
+  /// Every line and event since the app opened, also those no longer kept.
+  int chatTotal = 0;
   Map<String, dynamic> reading = {};
 
   /// The chat line pinned on stream (chat.pin), and everyone watching now across places (viewers.counts; null: none
@@ -390,9 +394,11 @@ class CompanionModel extends ChangeNotifier {
   }
 
   Future<void> _loadAll() async {
+    // what this PC can do comes first; the rest is asked at the same time, and nothing waits for a slow list
+    final info = _loadInfo().catchError((_) {});
     await Future.wait(
       [
-        _loadInfo(),
+        info,
         _loadStream(),
         _loadRecord(),
         loadBlooms(),
@@ -400,10 +406,10 @@ class CompanionModel extends ChangeNotifier {
         loadSounds(),
         loadMedia(),
         loadLights(),
+        info.then((_) => _refreshPins()),
+        info.then((_) => loadChatBot()),
       ].map((f) => f.catchError((_) {})),
     );
-    await _refreshPins().catchError((_) {});
-    await loadChatBot().catchError((_) {});
     _watchBattery(link == Link.connected);
     _sendPaused(all: true);
   }
@@ -675,7 +681,14 @@ class CompanionModel extends ChangeNotifier {
   }
 
   Future<void> _loadStream() async {
-    final s = await client.ask('stream.status');
+    final Map<String, dynamic> s;
+    try {
+      s = await client.ask('stream.status');
+    } catch (_) {
+      // one slow answer (a weak moment on Wi-Fi) must not stop the health reading for the rest of the stream
+      if (live && link == Link.connected && !client.closed) _healthSoon();
+      rethrow;
+    }
     final on = s['on'] == true;
     final seconds = (s['seconds'] as num?)?.toDouble() ?? 0;
     liveSince = on ? DateTime.now().subtract(Duration(milliseconds: (seconds * 1000).round())) : null;
@@ -687,8 +700,13 @@ class CompanionModel extends ChangeNotifier {
       reconnecting: s['reconnecting'] == true,
     );
     _healthTimer?.cancel();
-    if (on) _healthTimer = Timer(const Duration(seconds: 5), () => _loadStream().catchError((_) {}));
+    if (on) _healthSoon();
     notifyListeners();
+  }
+
+  void _healthSoon() {
+    _healthTimer?.cancel();
+    _healthTimer = Timer(const Duration(seconds: 5), () => _loadStream().catchError((_) {}));
   }
 
   Future<void> _loadRecord() async {
@@ -822,7 +840,7 @@ class CompanionModel extends ChangeNotifier {
   Future<String> runBot(BotCommand c, {String? args}) async {
     try {
       final r = await client.ask('chatbot.run', {'command': c.name, if (args != null && args.isNotEmpty) 'args': args});
-      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : t('Sent {0}', [c.name]);
+      return r['sent'] == false ? '${r['why'] ?? t('{0} was not sent.', [c.name])}' : t('Sent {0}', [c.name]);
     } on ApiError catch (e) {
       return e.message;
     }
@@ -852,12 +870,29 @@ class CompanionModel extends ChangeNotifier {
 
   Future<void> _loadChat() async {
     final c = await client.ask('chat.recent');
+    final before = List.of(chat);
     chat
       ..clear()
       ..addAll(((c['lines'] as List?) ?? const []).whereType<Map>().map((m) => ChatLine.from(m.cast())));
+    _putEventsBack(before);
     reading = (c['reading'] as Map?)?.cast<String, dynamic>() ?? {};
     notifyListeners();
     if (features.contains('chat.status')) await refreshReading();
+  }
+
+  /// The PC answers with chat lines only, so follows, subs and raids left the feed each time the phone came back to
+  /// it: each one goes back after the line it followed.
+  void _putEventsBack(List<ChatLine> before) {
+    var at = 0; // events older than every line the PC still has go first
+    for (final l in before) {
+      if (l.isEvent) {
+        chat.insert(at++, l);
+      } else if (l.id.isNotEmpty) {
+        final found = chat.indexWhere((o) => !o.isEvent && o.platform == l.platform && o.id == l.id, at);
+        if (found >= 0) at = found + 1;
+      }
+    }
+    if (chat.length > keep) chat.removeRange(0, chat.length - keep);
   }
 
   /// chat.status places (connected, connecting, failed, off + why) in chat.recent's reading words, so one status line
@@ -963,6 +998,7 @@ class CompanionModel extends ChangeNotifier {
     switch (e.name) {
       case 'chat.received':
         chat.add(ChatLine.from(e.data));
+        chatTotal++;
         if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'chat.deleted':
         chat.removeWhere((l) => !l.isEvent && l.platform == e.data['platform'] && l.id == '${e.data['id']}');
@@ -979,6 +1015,7 @@ class CompanionModel extends ChangeNotifier {
         final card = ChatLine.fromAlert(name, e.data);
         if (card == null) return;
         chat.add(card);
+        chatTotal++;
         if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'stream.changed' || 'place.changed':
         _loadStream().catchError((_) {});
@@ -1102,10 +1139,21 @@ class CompanionModel extends ChangeNotifier {
     client.backInSight();
   }
 
+  /// The phone joined or switched networks: a lost link tries now, and one that looks up is asked. Out of sight it
+  /// waits as before, unless a share needs it.
+  void _networkChanged(bool online) {
+    if (!online || PhoneLog.away.value && !client.keepTrying()) return;
+    if (client.state != Link.connected) PhoneLog.add('link: the network changed, trying now');
+    client.backInSight();
+  }
+
   @override
   void dispose() {
     PhoneLog.away.removeListener(_sightChanged);
+    PcFinder.unwatch(this);
     _healthTimer?.cancel();
+    _batteryLater?.cancel();
+    _watchBattery(false); // the phone stops telling a model that's gone
     _pinTimer?.cancel();
     _checkAgain?.cancel();
     logs.dispose();

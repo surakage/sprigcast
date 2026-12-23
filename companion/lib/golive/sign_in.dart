@@ -338,7 +338,7 @@ class KeySignIn {
       req.response.write(
         t(
           '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Go back to SprigCast Companion.</p></body>',
-          [ok ? 'Signed in' : 'Sign-in didn\'t finish'],
+          [ok ? t('Signed in') : t("Sign-in didn't finish")],
         ),
       );
       await req.response.close();
@@ -353,8 +353,9 @@ class KeySignIn {
     for (final s in _servers) {
       s.listen(answer, onError: (_) {});
     }
-    await _open(page(redirect, challenge, state));
     try {
+      // (in here: with no browser to open, the port is let go too, or the next try finds it busy)
+      await _open(page(redirect, challenge, state));
       final code = await got.future.timeout(const Duration(minutes: 5));
       return (code, redirect, verifier);
     } on TimeoutException {

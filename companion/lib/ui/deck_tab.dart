@@ -76,20 +76,12 @@ class _DeckTabState extends State<DeckTab> {
     }
     deckChat.load();
     widget.keeper.load().then((saved) async {
-      var deck = saved;
-      if (deck == null) {
-        // first time: a starter deck from the PC's blooms and sounds
-        await m.loadSounds().catchError((_) {});
-        deck = starterDeck(m.blooms, m.sounds);
-        await widget.keeper.save(deck);
-      }
-      await _oldButtons(deck);
-      if (mounted) {
-        setState(() {
-          pages = deck!;
-          _title();
-          loaded = true;
-        });
+      if (saved != null) {
+        await _oldButtons(saved);
+        if (mounted) _show(saved);
+      } else {
+        await _firstDeck();
+        if (mounted && _waits) m.addListener(_bloomsCame);
       }
     });
     // Go Live and Record keys count their time
@@ -98,8 +90,37 @@ class _DeckTabState extends State<DeckTab> {
     });
   }
 
+  /// The starter deck shows without blooms: their list isn't here yet. Not saved until it is.
+  bool _waits = false;
+
+  void _show(List<DeckPage> deck) => setState(() {
+    pages = deck;
+    _title();
+    loaded = true;
+  });
+
+  /// First time: a starter deck from the PC's blooms and sounds. Opened before the PC sent its blooms it was saved
+  /// without them, for good (Hawthorn 2026-12-23), so it's only kept once they're here.
+  Future<void> _firstDeck() async {
+    await m.loadSounds().catchError((_) {});
+    final deck = starterDeck(m.blooms, m.sounds);
+    _waits = m.blooms.isEmpty;
+    if (!_waits) {
+      await widget.keeper.save(deck);
+      await _oldButtons(deck);
+    }
+    if (mounted) _show(deck);
+  }
+
+  void _bloomsCame() {
+    if (m.blooms.isEmpty || panel != null) return; // a slot being filled right now is never swapped away
+    m.removeListener(_bloomsCame);
+    if (_waits) unawaited(_firstDeck());
+  }
+
   @override
   void dispose() {
+    m.removeListener(_bloomsCame);
     _tick?.cancel();
     pager.dispose();
     // leave the top bar's title to the next tab (after this frame, not while the tree is being torn down)
@@ -126,6 +147,7 @@ class _DeckTabState extends State<DeckTab> {
   }
 
   Future<void> _save() async {
+    _waits = false; // changed by hand: theirs now
     setState(() {});
     _title();
     await widget.keeper.save(pages);
@@ -136,8 +158,10 @@ class _DeckTabState extends State<DeckTab> {
     if (_views.isEmpty) return;
     final scrolling = pager.hasClients && pager.position.isScrollingNotifier.value;
     final at = (scrolling ? (pager.page ?? _view.toDouble()) : _view.toDouble()).round().clamp(0, _views.length);
+    // a page just deleted: the views are made again when the grid is drawn
+    final on = at < _views.length ? _views[at].page : pages.length;
     deckTitle.value = DeckTitle(
-      at < _views.length ? pages[_views[at].page].name : t('New Page'),
+      on < pages.length ? pages[on].name : t('New Page'),
       dots: _views.length + 1,
       at: at,
       onTap: page < pages.length ? _pageSettings : null,
@@ -379,7 +403,8 @@ class _DeckTabState extends State<DeckTab> {
   void _open(int p, int slot, {required bool add}) {
     if (add && m.link != Link.connected) return _say(t('Connect to SprigCast to add buttons.'));
     if (!add) Buzz.selectionClick();
-    _hotkeys ??= m.client
+    // asked each time: hotkeys change on the PC, and a missed answer must not leave the list empty for good
+    _hotkeys = m.client
         .ask('hotkey.list')
         .then(
           (r) => ((r['hotkeys'] as List?) ?? const [])

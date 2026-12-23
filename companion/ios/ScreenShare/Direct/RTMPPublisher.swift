@@ -30,7 +30,7 @@ final class RTMPPublisher {
   private var retries = 0
   private var everLive = false
   private var step = "connecting"  // the last RTMP step sent, for the log when the place hangs up
-  private var publishCloses = 0  // hang-ups right after "publish" before ever going live (a wrong or busy key)
+  private var publishCloses = 0  // times in a row the place turned the key away or hung up on it (wrong, reset or busy)
   // what the stream starts with after each (re)connect
   private var videoHeader: Data?
   private let audioHeader: Data? = Data([0xAF, 0x00, 0x11, 0x90])  // AAC-LC 48 kHz stereo AudioSpecificConfig
@@ -133,18 +133,21 @@ final class RTMPPublisher {
     }
   }
 
-  /// The connection broke or the place turned us away: try again later (or give up on a refused key).
+  /// The connection broke or the place turned us away: try again later (or give up on a refused key). A place that
+  /// already took this key isn't refusing it: after a short drop a server can answer "already publishing" (BadName)
+  /// until it lets go of the old connection, so that is tried again.
   private func lost(_ why: String, refused: Bool = false) {
     guard !stopped else { return }
     ShareLog.write("\(name): \(why)")
     connection?.cancel()
     connection = nil
     publishing = false
-    if refused {
+    if refused, !everLive {
       stopped = true
       say("failed", "\(name) turned the stream away. Check the stream key.")
       return
     }
+    if refused { publishCloses += 1 }  // a key reset mid-stream: the words below say so
     retries += 1
     let wait = min(30, 1 << min(retries, 5))
     say("retrying", publishCloses >= 3
@@ -182,7 +185,7 @@ final class RTMPPublisher {
         // Twitch hangs up without a word on a key it won't take: wrong or reset, or still held by a stream that
         // hasn't let go (build 19 2026-12-11: 4 minutes of hang-ups that then cleared by themselves). Keep trying,
         // but after three say what's going on instead of a bare "Reconnecting".
-        if self.step == "publish", !self.everLive { self.publishCloses += 1 }
+        if self.step == "publish", !self.publishing { self.publishCloses += 1 }
         return self.lost("\(why) (after \(self.step))")
       }
       self.read()
@@ -290,7 +293,7 @@ final class RTMPPublisher {
         sendCommand(["FCPublish", 3.0, AMF.null, key], stream: 0)
         sendCommand(["createStream", 4.0, AMF.null], stream: 0)
       case "_result" where transaction == 4:
-        if values.count > 3, let id = values[3] as? Double { streamID = UInt32(id) }
+        if values.count > 3, let id = values[3] as? Double, let id = UInt32(exactly: id) { streamID = id }
         step = "publish"
         sendCommand(["publish", 5.0, AMF.null, key, "live"], stream: streamID)
       case "_error" where transaction == 1:
@@ -313,6 +316,7 @@ final class RTMPPublisher {
   private func started() {
     publishing = true
     retries = 0
+    publishCloses = 0
     ShareLog.write("\(name): live")
     if !everLive { everLive = true }
     say("live", "Live")

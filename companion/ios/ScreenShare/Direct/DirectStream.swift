@@ -88,6 +88,7 @@ final class DirectStream {
   private var lastFrameTime: Double = 0
   // Privacy Pause (on [work]): SprigCast gets a dark picture with [pauseText] and silence; the share stays up
   private var paused = false
+  private var muted = false  // (on [work]) the picture goes on, the sound goes as silence
   private let pauseText: String
   // rotation notes (link.rotation): each picture's quarter turns by its time, until packed (under [lock])
   private let rotates: Bool
@@ -145,10 +146,12 @@ final class DirectStream {
     // every 50 ms: silence while iOS sends no sound; every 1 s of a still screen: the picture again
     timer.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
     timer.setEventHandler { [weak self] in
-      self?.audio?.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
-      self?.resendIfStill()
-      self?.checkLoad()
-      self?.reportLevel()
+      guard let self else { return }
+      self.audio?.keepGoing(
+        now: CMClockGetTime(CMClockGetHostTimeClock()).seconds, begin: self.muted && self.lastVideo > 0)
+      self.resendIfStill()
+      self.checkLoad()
+      self.reportLevel()
     }
     timer.resume()
     idle = timer
@@ -169,6 +172,7 @@ final class DirectStream {
     work.async { [weak self] in
       guard let self, self.paused != on else { return }
       self.paused = on
+      self.video.hideReal = on
       ShareLog.write(on ? "privacy pause on" : "privacy pause off")
       self.video.keyframeNext()
       // on the pictures' own clock, as the still-screen resend does
@@ -183,6 +187,15 @@ final class DirectStream {
         self.lastVideo = uptime
         self.lastTime = time
       }
+    }
+  }
+
+  /// The streamer's mic button: silence goes out until it's on again, the picture isn't touched.
+  func setMuted(_ on: Bool) {
+    work.async { [weak self] in
+      guard let self, self.muted != on else { return }
+      self.muted = on
+      ShareLog.write(on ? "mic muted" : "mic on")
     }
   }
 
@@ -224,9 +237,9 @@ final class DirectStream {
   }
 
   func sound(_ sample: CMSampleBuffer) {
-    // paused: nothing goes in, so the filler sends silence on the stream's clock
+    // paused or muted: nothing goes in, so the filler sends silence on the stream's clock
     work.async { [weak self] in
-      guard let self, !self.paused else { return }
+      guard let self, !self.paused, !self.muted else { return }
       self.audio?.encode(sample)
     }
   }
@@ -249,7 +262,7 @@ final class DirectStream {
     guard let onLevel, let audio else { return }
     meterTicks += 1
     guard meterTicks % 2 == 0 else { return }
-    let level = paused ? 0 : audio.meter
+    let level = paused || muted ? 0 : audio.meter
     audio.meter = 0
     onLevel(level)
   }

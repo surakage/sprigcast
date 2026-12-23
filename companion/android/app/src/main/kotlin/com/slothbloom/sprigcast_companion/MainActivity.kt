@@ -14,6 +14,19 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var consentResult: MethodChannel.Result? = null
 
+    private var shareAction: ((String) -> Unit)? = null
+    private var cardPress: ((String) -> Unit)? = null
+    private var homeWatch: HomeWatch? = null
+
+    /** The app was swiped away: the notifications' buttons act by themselves (Stop) instead of asking a closed app. */
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        if (ShareService.onAction === shareAction) ShareService.onAction = null // not a newer screen's
+        if (LiveCard.onPress === cardPress) LiveCard.onPress = null
+        homeWatch?.stop()
+        homeWatch = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppLog.attach(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/appLog"))
@@ -78,11 +91,25 @@ class MainActivity : FlutterActivity() {
             }
         }
         // SprigCast PCs on the home network (PcFinder.kt), same call as the iPhone's (Hawthorn)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/find").setMethodCallHandler { call, result ->
-            if (call.method == "browse") {
-                PcFinder.browse(applicationContext, (call.argument<Int>("timeoutMs") ?: 3000).toLong()) { result.success(it) }
-            } else {
-                result.notImplemented()
+        val find = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/find")
+        find.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "browse" -> PcFinder.browse(
+                    applicationContext,
+                    (call.argument<Int>("timeoutMs") ?: 3000).toLong(),
+                    call.argument<String>("id") ?: "",
+                ) { result.success(it) }
+                // "network" {online} each time the phone joins, leaves or switches networks (HomeWatch.kt)
+                "watch" -> {
+                    homeWatch?.stop()
+                    homeWatch = if (call.argument<Boolean>("on") == true) {
+                        HomeWatch(applicationContext) { online -> find.invokeMethod("network", mapOf("online" to online)) }
+                    } else {
+                        null
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
         PhoneWatch.onStepDown = { on, why ->
@@ -207,7 +234,9 @@ class MainActivity : FlutterActivity() {
     private fun shareServiceChannel(flutterEngine: FlutterEngine) {
         // The screen share's foreground service (ShareService.kt) with Mute and Stop in its notification
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/shareService")
-        ShareService.onAction = { what -> channel.invokeMethod("action", what) }
+        val action: (String) -> Unit = { what -> channel.invokeMethod("action", what) }
+        shareAction = action
+        ShareService.onAction = action
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "start" -> {
@@ -235,7 +264,9 @@ class MainActivity : FlutterActivity() {
     /** The lock screen card while live (LiveCard.kt), same calls as the iPhone's. */
     private fun liveCardChannel(flutterEngine: FlutterEngine) {
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/liveCard")
-        LiveCard.onPress = { name -> channel.invokeMethod("press", mapOf("name" to name)) }
+        val press: (String) -> Unit = { name -> channel.invokeMethod("press", mapOf("name" to name)) }
+        cardPress = press
+        LiveCard.onPress = press
         channel.setMethodCallHandler { call, result ->
             fun word(key: String) = call.argument<String>(key) ?: ""
             when (call.method) {
@@ -492,6 +523,7 @@ class MainActivity : FlutterActivity() {
                 fps = call.argument<Int>("fps") ?: 30,
                 hevc = call.argument<String>("video") == "hevc",
                 turnNotes = call.argument<Boolean>("rotation") == true,
+                muted = call.argument<Boolean>("muted") == true,
             )
             result.success(mapOf("textureId" to id))
         } catch (e: Exception) {
