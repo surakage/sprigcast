@@ -127,12 +127,14 @@ def shown_parts(collection) -> list[tuple[str, str, str, str]]:
     seen: set[str] = set()
     for source in getattr(collection, "sources", None) or []:
         kind = source.kind
-        if kind in extension_link.KINDS and kind in PARTS and kind not in seen:
+        if kind in extension_link.KINDS and kind not in seen:
             seen.add(kind)
             cls = source_class(kind)
             name = str(getattr(cls, "label", "") or kind.replace("_", " ").title())
-            what, tab = PARTS[kind]
-            out.append((tt(name), tr(what), tab, ICONS[kind]))
+            # A kind the extension shows that has no row words yet still gets its row (Heather 12-23: new kinds
+            # come from other offices), told only what is sure: the extension shows it
+            what, tab = PARTS.get(kind, ("Shown in the extension while it's on", "Home"))
+            out.append((tt(name), tr(what), tab, ICONS.get(kind, "plug")))
     try:
         from sprigcast import chat_bot
 
