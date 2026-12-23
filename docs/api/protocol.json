@@ -9724,6 +9724,15 @@
       "plugin": "Word Bloom"
     },
     {
+      "name": "wordbloom.practice",
+      "group": "wordbloom",
+      "about": "Word Bloom: a practice round while not live (nothing is saved or said in chat).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Word Bloom"
+    },
+    {
       "name": "wordbloom.restart",
       "group": "wordbloom",
       "about": "Word Bloom: this level again with new letters.",
