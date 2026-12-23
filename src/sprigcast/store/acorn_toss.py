@@ -6,9 +6,10 @@ on top of everything else, and stays see-through. Viewers open the extension on 
 button on the video), pick something, tap where it should land, and it flies in from the bottom and splats there.
 Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Viewer Waits between throws.
 
-    Acorn, Berry, Pinecone, Leaf Pile, Mud Ball    our own throwables, each with its own splat and sound (on/off and
-                                                   a cost each)
-    Your Pictures      a folder of your own pictures: each one is a throwable named after its file (Your Cost each)
+    Acorn, Berry, Pinecone, Leaf Pile, Mud Ball, Tomato, Egg, Snowball, Cream Pie, Water Balloon, Slime
+                       our own throwables, each with its own splat and sound (on/off and a cost each)
+    Your Pictures      a folder of your own pictures: each one is a throwable named after its file (Your Cost each);
+                       a small copy of each (96 px) goes to the extension so viewers see what they pick
     Free Throw Every   each viewer gets one free throw this often (off)
     Acorn Storm        once viewers spend Storm Goal points on throws in a stream, every throw is free for Storm
                        Lasts, with a bar on stream (off)
@@ -20,6 +21,9 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
 (user 2026-12-23, our own take on what Viewer Attack has)
     Specials           Owl Swoop, Bee Swarm, Peck Peck, Stink Cloud, Big Bark, Critter Stampede, Chimeling Says: the
                        Village Critters take over the screen with their own sounds (acorn_specials); Bits by default
+    Scares             Ghost Scare, Bat Swarm, Spider Drop, Lights Out: a fright with a loud sound (acorn_pranks)
+    Memes              Cool Shades, Clown Nose, Party Hat, Crown, Fancy Mustache, Googly Eyes stick on the
+                       streamer's face (the viewer taps its middle; Meme Size), and Air Horn, Ba Dum Tss, Sad Trombone
     Paid With          Leaves only, Bits only, or both, for each throwable and special
     The Pouch          what a viewer bought and didn't throw yet (bundles, a Stamp Card's prize, a saved Bits Basket,
                        Bits that couldn't play): kept on this PC between streams (acorn_extras); nothing runs out
@@ -53,7 +57,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import acorn_extras, acorn_specials
+from sprigcast import acorn_extras, acorn_pranks, acorn_specials
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, commit_settings, register_action
 from sprigcast.core import drawn, motion, painted
@@ -61,10 +65,10 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 73, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 74, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: specials starring the Village Critters with their own sounds, a Pouch that keeps what viewers bought, bundles, medals, a Stamp Card, the Golden Acorn and !toss for moderators."}
+          "new": "New: Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -72,10 +76,12 @@ W, H = 1920, 1080
 # (user 2026-12-23 "implement bits as well") Bits a throw costs, from the extension's products in the developer
 # console (throw-<n>: the Bits amounts in BITS_TIERS); 0: Leaves only
 BITS_TIERS = (0, 10, 25, 50, 100, 250, 500, 1000)
-BITS_DEFAULT = {"acorn": 10, "berry": 10, "pinecone": 25, "leaves": 25, "mud": 50}
+BITS_DEFAULT = {"acorn": 10, "berry": 10, "pinecone": 25, "leaves": 25, "mud": 50, "tomato": 10, "egg": 10,
+                "snowball": 10, "pie": 50, "balloon": 25, "slime": 50}
 # (user 2026-12-23 "acorn toss points for some bits for others") how each throwable is paid for in the Twitch extension
 PAY_WAYS = (("both", "Leaves or Bits"), ("leaves", "Leaves Only"), ("bits", "Bits Only"))
 PAY_DEFAULT = {"acorn": "leaves", "berry": "leaves", "leaves": "leaves", "pinecone": "both", "mud": "bits",
+               "tomato": "both", "egg": "both", "snowball": "leaves", "pie": "bits", "balloon": "both", "slime": "bits",
                "custom": "both", **{f"sp_{sid}": "bits" for sid in acorn_specials.IDS}}
 BITS_DEFAULT.update({f"sp_{sid}": bits for sid, _n, _c, _s, bits, _a in acorn_specials.SPECIALS})
 SPECIALS = acorn_specials.SPECIALS  # (user 2026-12-23 "premium ones like sounds") scenes with the Village Critters
@@ -85,7 +91,10 @@ STAMP_PRIZES = (("random", "A Random Special"), *((f"sp:{sid}", name) for sid, n
 MOD_HELP = "!toss on|off <thing>, !toss price <thing> <Leaves>, !toss bits <thing> <Bits>, !toss storm, !toss clear"
 SPECIALS_AT_ONCE = 2
 ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), ("pinecone", "Pinecone", 100, "#6d4a2a"),
-         ("leaves", "Leaf Pile", 100, "#d9822b"), ("mud", "Mud Ball", 200, "#5e4128"))
+         ("leaves", "Leaf Pile", 100, "#d9822b"), ("mud", "Mud Ball", 200, "#5e4128"),
+         # (user 2026-12-23 "add more throwables")
+         ("tomato", "Tomato", 100, "#d8342a"), ("egg", "Egg", 100, "#f3c21f"), ("snowball", "Snowball", 100, "#eef5ff"),
+         ("pie", "Cream Pie", 250, "#fff6e4"), ("balloon", "Water Balloon", 150, "#6cc4f2"), ("slime", "Slime", 250, "#7fd23e"))
 NAMES = {i: n for i, n, _c, _s in ITEMS}
 FLY_S = 0.6
 POP_S = 0.18
@@ -177,7 +186,7 @@ def menu(settings: dict[str, Any]) -> list[list]:
     out += [[f"my:{p.stem[:30]}", p.stem.replace("_", " ").replace("-", " ").title()[:30], cost, bits_of(s, "custom"), ""]
             for p in custom_pictures(s)]
     out += [[f"sp:{sid}", name, int(_n(s, f"cost_sp_{sid}", SP_COST, 0, 10_000_000)) if _leaves_ok(s, f"sp_{sid}") else -1,
-             bits_of(s, f"sp_{sid}"), "note" if sid == "chime" else "special"]
+             bits_of(s, f"sp_{sid}"), "note" if sid == "chime" else acorn_specials.GROUP[sid]]
             for sid, name, *_rest in SPECIALS if s.get(f"on_sp_{sid}", True)]
     return [row for row in out if row[2] >= 0 or row[3] > 0]  # one that can't be paid for at all isn't shown
 
@@ -303,11 +312,13 @@ def clean_note(text: str, settings: dict[str, Any]) -> str:
 def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: float | None = None):
     """Starts a special (after the ones playing, when SPECIALS_AT_ONCE are on)."""
     now = time.monotonic() if now is None else now
+    sticker = kind in acorn_pranks.STICKERS  # stuck on the streamer: small, so it plays beside the rest
     with _LOCK:
-        playing = [sp for sp in PLAYING if acorn_specials.alive(sp, now)]
-        if len(playing) >= SPECIALS_AT_ONCE:
+        playing = [sp for sp in PLAYING if acorn_specials.alive(sp, now) and sp.kind not in acorn_pranks.STICKERS]
+        if not sticker and len(playing) >= SPECIALS_AT_ONCE:
             now = min(sp.born + sp.seconds for sp in playing)
-    sp = acorn_specials.make(kind, x, y, now, name, note)
+    size = acorn_pranks.MEME_SIZES.get(str(_SETTINGS.get("meme_size") or "medium"), 1.0)
+    sp = acorn_specials.make(kind, x, y, now, name, note, size)
     with _LOCK:
         PLAYING.append(sp)
         del PLAYING[:-12]
@@ -674,6 +685,49 @@ def _custom_picture(path: Path, px: int):
     return image.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
 
+# (user 2026-12-23 "why is there nothing for tomato") small pictures of the streamer's own throwables, so the extension
+# shows the real thing: sent to the helper once each changes, never the full pictures
+THUMB_PX = 96
+THUMB_MOST = 12 * 1024  # characters in one picture's data URL
+_THUMBS: dict[tuple[str, int], str] = {}
+
+
+def thumbnails(settings: dict[str, Any]) -> dict[str, str]:
+    """{"my:<name>": "data:image/...;base64,..."} for the streamer's own throwables (on the UI thread)."""
+    out = {}
+    for path in custom_pictures({**AcornTossSource.defaults, **settings}):
+        try:
+            key = (str(path), path.stat().st_mtime_ns)
+        except OSError:
+            continue
+        if key not in _THUMBS:
+            _THUMBS[key] = _thumb(path)
+            if len(_THUMBS) > 4 * CUSTOM_MOST:
+                _THUMBS.pop(next(iter(_THUMBS)))
+        if _THUMBS[key]:
+            out[f"my:{path.stem[:30]}"] = _THUMBS[key]
+    return out
+
+
+def _thumb(path: Path) -> str:
+    import base64
+
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+
+    image = _custom_picture(path, THUMB_PX)
+    if image is None:
+        return ""
+    for kind, quality in (("webp", 80), ("png", -1), ("webp", 50)):
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        if image.save(buffer, kind.upper(), quality) and data.size():
+            url = f"data:image/{kind};base64," + base64.b64encode(bytes(data)).decode("ascii")
+            if len(url) <= THUMB_MOST:
+                return url
+    return ""
+
+
 ART = Path(__file__).parent / "assets" / "acorn_toss"
 SPLATS_EACH = 3  # <item>-splat-<n>.webp
 
@@ -843,7 +897,9 @@ def sfx(name: str) -> np.ndarray:
         t = np.linspace(0, 1, n, dtype=np.float32)
         noise = rnd.standard_normal(n).astype(np.float32)
         smooth = np.convolve(noise, np.ones(24, dtype=np.float32) / 24, mode="same")  # softer, airy
-        mono = smooth * np.sin(np.pi * t) ** 2 * 0.5
+        mono = acorn_specials.loud(smooth * np.sin(np.pi * t) ** 2, 0.6)
+    elif name in LANDINGS:
+        mono = acorn_specials.loud(LANDINGS[name](SAMPLE_RATE, rnd))
     else:  # "splat", "thud" (a pinecone, an acorn: harder), "rustle" (leaves)
         n = int(SAMPLE_RATE * (0.45 if name == "rustle" else 0.3))
         t = np.arange(n, dtype=np.float32) / SAMPLE_RATE
@@ -854,12 +910,59 @@ def sfx(name: str) -> np.ndarray:
             low = np.sin(2 * np.pi * (140 if name == "thud" else 90) * t * (1 - t)) * np.exp(-t * 18)
             wet = np.convolve(noise, np.ones(6, dtype=np.float32) / 6, mode="same") * np.exp(-t * (30 if name == "thud" else 14))
             mono = (low * 0.6 + wet * (0.25 if name == "thud" else 0.45)).astype(np.float32)
+        mono = acorn_specials.loud(mono)
     mono = mono.astype(np.float32)
     _SFX[name] = np.stack([mono, mono], axis=1)
     return _SFX[name]
 
 
-LAND_SOUND = {"acorn": "thud", "pinecone": "thud", "leaves": "rustle", "golden": "thud"}
+def _wet(rate: int, rnd, seconds: float, low_hz: float, low: float, k: int, decay: float) -> np.ndarray:
+    t = np.arange(int(rate * seconds), dtype=np.float32) / rate
+    noise = rnd.standard_normal(len(t)).astype(np.float32)
+    body = np.sin(2 * np.pi * low_hz * t * (1 - t)) * np.exp(-t * 16) * low
+    return (body + np.convolve(noise, np.ones(k, dtype=np.float32) / k, mode="same") * np.exp(-t * decay)).astype(np.float32)
+
+
+def _egg(rate: int, rnd) -> np.ndarray:  # a crack, then a wet slap
+    crack = np.zeros(int(rate * 0.5), np.float32)
+    for k in range(6):
+        at = int(rate * (0.004 * k))
+        tick = rnd.standard_normal(int(rate * 0.02)).astype(np.float32) * np.exp(-np.arange(int(rate * 0.02)) / rate * 200)
+        crack[at:at + len(tick)] += tick * 0.7
+    wet = _wet(rate, rnd, 0.42, 80, 0.4, 7, 12)
+    crack[int(rate * 0.04):int(rate * 0.04) + len(wet)] += wet[:len(crack) - int(rate * 0.04)]
+    return crack
+
+
+def _snow(rate: int, rnd) -> np.ndarray:  # a soft packed thump and a powdery hiss
+    t = np.arange(int(rate * 0.5), dtype=np.float32) / rate
+    noise = rnd.standard_normal(len(t)).astype(np.float32)
+    hiss = (noise - np.convolve(noise, np.ones(4, dtype=np.float32) / 4, mode="same")) * np.exp(-t * 9) * 0.6
+    return (np.sin(2 * np.pi * 110 * t) * np.exp(-t * 30) * 0.8 + hiss).astype(np.float32)
+
+
+def _splash(rate: int, rnd) -> np.ndarray:  # a pop, then water everywhere
+    t = np.arange(int(rate * 0.8), dtype=np.float32) / rate
+    noise = rnd.standard_normal(len(t)).astype(np.float32)
+    pop = noise * np.exp(-t * 300) * 1.2
+    water = np.convolve(noise, np.ones(3, dtype=np.float32) / 3, mode="same") * np.exp(-t * 5) * 0.7
+    drops = sum(np.sin(2 * np.pi * f * t) * np.exp(-np.maximum(0, t - a) * 40) * (t > a) * 0.25
+                for f, a in ((900, 0.12), (1300, 0.2), (700, 0.3), (1100, 0.42)))
+    return (pop + water + drops).astype(np.float32)
+
+
+def _slime(rate: int, rnd) -> np.ndarray:  # a deep gloopy splat with bubbles
+    t = np.arange(int(rate * 0.7), dtype=np.float32) / rate
+    gloop = np.sin(2 * np.pi * (70 + 120 * np.exp(-t * 8)) * t) * np.exp(-t * 6) * 0.8
+    bubbles = sum(np.sin(2 * np.pi * (300 + 900 * (t - a)) * (t - a)) * np.exp(-np.maximum(0, t - a) * 30) * (t > a) * 0.3
+                  for a in (0.15, 0.28, 0.4))
+    return (gloop + bubbles + _wet(rate, rnd, 0.7, 60, 0.0, 10, 9) * 0.5).astype(np.float32)
+
+
+LANDINGS = {"tomato": lambda r, rnd: _wet(r, rnd, 0.4, 90, 0.6, 5, 11), "egg": _egg, "poof": _snow,
+            "pie": lambda r, rnd: _wet(r, rnd, 0.55, 70, 0.7, 9, 8), "splash": _splash, "gloop": _slime}
+LAND_SOUND = {"acorn": "thud", "pinecone": "thud", "leaves": "rustle", "golden": "thud", "tomato": "tomato",
+              "egg": "egg", "snowball": "poof", "pie": "pie", "balloon": "splash", "slime": "gloop"}
 
 
 BITS_CHOICES = tuple((str(b), f"{b} Bits" if b else "Off") for b in BITS_TIERS)
@@ -872,7 +975,7 @@ class AcornTossSource(Source):
                 **{f"vol_{i}": 100 for i, _n, _c, _s in ITEMS},
                 "folder": "", "custom_cost": 100, "cooldown": 10, "free_every": 0, "storm_goal": 0, "storm_s": 60,
                 "say_storm": True, "on_screen": 12, "size_pick": "medium", "stay": 4,
-                "sound": True, "sound_level": 80, "say_chat": False,
+                "sound": True, "sound_level": 100, "say_chat": False,
                 **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True,
                 "pay_points": True, **{f"pay_{i}": PAY_DEFAULT[i] for i in (*(i for i, _n, _c, _s in ITEMS), "custom")},
                 # (user 2026-12-23 "All of the list") specials, bundles, the Pouch, medals, stamps, Bits goals, mods
@@ -884,10 +987,11 @@ class AcornTossSource(Source):
                 "blocked": "", "bundles": True, "bundle_10": 10, "bundle_25": 20,
                 "stamps": True, "stamp_goal": 5, "bits_stamp": "50", "stamp_prize": "random", "say_stamps": True,
                 "medals": True, "say_medals": True, "show_medals": True,
-                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True}
+                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True, "meme_size": "medium"}
     _PAYS = (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
     choices = {"size_pick": SIZES, **{f"pay_{i}": PAY_WAYS for i in _PAYS},
-               **{f"bits_{i}": BITS_CHOICES for i in _PAYS}, "bits_stamp": BITS_CHOICES, "stamp_prize": STAMP_PRIZES}
+               **{f"bits_{i}": BITS_CHOICES for i in _PAYS}, "bits_stamp": BITS_CHOICES, "stamp_prize": STAMP_PRIZES,
+               "meme_size": SIZES}
     ranges = {**{f"cost_{i}": (0, 10_000_000, 10, "") for i, _n, _c, _s in ITEMS}, "custom_cost": (0, 10_000_000, 10, ""),
               **{f"vol_{i}": (0, 200, 5, "%") for i, _n, _c, _s in ITEMS},
               **{f"cost_sp_{sid}": (0, 10_000_000, 50, "") for sid in acorn_specials.IDS},
@@ -917,9 +1021,11 @@ class AcornTossSource(Source):
               "say_stamps": "Say Full Cards In Chat", "medals": "Medals", "say_medals": "Say New Medals In Chat",
               "show_medals": "Show Platinum Medals On Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
               "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn In Chat",
-              "mods": "Moderators Can Use !toss"}
-    _SPECIAL_KEYS = tuple(k for sid in acorn_specials.IDS
-                          for k in (f"on_sp_{sid}", f"pay_sp_{sid}", f"bits_sp_{sid}", f"cost_sp_{sid}"))
+              "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)"}
+    _SPECIAL_KEYS, _SCARE_KEYS, _MEME_KEYS = (
+        tuple(k for sid in acorn_specials.IDS if acorn_specials.GROUP[sid] == group
+              for k in (f"on_sp_{sid}", f"pay_sp_{sid}", f"bits_sp_{sid}", f"cost_sp_{sid}"))
+        for group in ("special", "scare", "meme"))
     _PAYING = ("pay_points", *(k for i, _n, _c, _s in ITEMS for k in (f"pay_{i}", f"bits_{i}")), "pay_custom",
                "bits_custom", "say_bits")
     _EXTRAS = ("bundles", "bundle_10", "bundle_25", "stamps", "stamp_goal", "bits_stamp", "stamp_prize", "say_stamps",
@@ -930,6 +1036,8 @@ class AcornTossSource(Source):
     cards = (("Throwables", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))),
              ("Your Own", ("folder", "custom_cost")),
              ("Specials", (*_SPECIAL_KEYS, "blocked")),
+             ("Scares", _SCARE_KEYS),
+             ("Memes", (*_MEME_KEYS, "meme_size")),
              ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),
@@ -947,6 +1055,7 @@ class AcornTossSource(Source):
     steps = (("What Viewers Throw", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))
               + ("folder", "custom_cost")),
              ("Specials", (*_SPECIAL_KEYS, "blocked")),
+             ("Scares and Memes", (*_SCARE_KEYS, *_MEME_KEYS, "meme_size")),
              ("Paying", _PAYING),
              ("Pouch, Stamps and Medals", _EXTRAS),
              ("Free Throws and Goals", ("cooldown", "free_every", *_GOALS)),
@@ -1112,7 +1221,9 @@ class AcornTossSource(Source):
             block[:len(part)] += part
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
-        return block * (_n(self.settings, "sound_level", 80, 0, 200) / 100)
+        level = _n(self.settings, "sound_level", 100, 0, 200) / 100
+        out = np.tanh(block * (1.3 * level)) / np.tanh(1.3)  # loud, and never breaking up when sounds pile on
+        return np.clip(out, -1.0, 1.0).astype(np.float32)
 
 
 # Moderators: !toss in chat (user 2026-12-23, from Viewer Attack's "moderators can enable or disable attacks and

@@ -10,6 +10,8 @@ Viewer Attack's special attacks). Plus the Golden Acorn, the prize of the Bits g
     Critter Stampede  a herd of critters runs across the bottom of the screen
     Chimeling Says    Chimeling flies in with the viewer's message in a bubble (read out by Text to Speech if it's on)
 
+and the scares and memes in acorn_pranks (Ghost Scare, Bat Swarm, ... Cool Shades, Air Horn, Sad Trombone).
+
 The critters are their Critter Catch stage films (critter_stage); everything else is painted once and kept. Every
 sound is made here from nothing (no recordings, nothing anyone owns). Nothing runs while no special is on.
 """
@@ -24,6 +26,8 @@ from typing import Any
 
 import numpy as np
 
+from sprigcast import acorn_pranks
+
 # id, name, star critter ("" none), seconds, Bits it starts at, what it does (the settings' tips)
 SPECIALS = (
     ("owl", "Owl Swoop", "eclipsowl", 3.4, 100, "Eclipsowl swoops through the spot and away"),
@@ -33,7 +37,10 @@ SPECIALS = (
     ("bark", "Big Bark", "bellowhound", 2.6, 250, "Bellowhound jumps up huge and barks"),
     ("stampede", "Critter Stampede", "", 5.5, 250, "A herd of critters runs across the bottom"),
     ("chime", "Chimeling Says", "chimeling", 8.0, 100, "Chimeling brings the viewer's message"),
+    *acorn_pranks.SCARES,
+    *acorn_pranks.MEMES,
 )
+GROUP = {s[0]: acorn_pranks.GROUP.get(s[0], "special") for s in SPECIALS}  # special, scare or meme
 IDS = tuple(s[0] for s in SPECIALS)
 NAMES = {s[0]: s[1] for s in SPECIALS}
 SECONDS = {s[0]: s[3] for s in SPECIALS}
@@ -56,17 +63,20 @@ class Special:
     seed: int = 0
     heard: set = field(default_factory=set)
     herd: tuple = ()
+    films: dict = field(default_factory=dict)  # name -> its critter_stage.Film, held while this plays
+    size: float = 1.0  # a meme's size (Meme Size)
 
     @property
     def seconds(self) -> float:
         return SECONDS.get(self.kind, 3.0)
 
 
-def make(kind: str, x: float, y: float, now: float, name: str = "", note: str = "") -> Special:
+def make(kind: str, x: float, y: float, now: float, name: str = "", note: str = "", size: float = 1.0) -> Special:
     rnd = random.Random()
     seed = rnd.randrange(1 << 30)
     herd = tuple(random.Random(seed).sample(HERD, 7)) if kind == "stampede" else ()
-    sp = Special(kind, min(1.0, max(0.0, x)), min(1.0, max(0.0, y)), now, name, note[:NOTE_MOST], seed, herd=herd)
+    sp = Special(kind, min(1.0, max(0.0, x)), min(1.0, max(0.0, y)), now, name, note[:NOTE_MOST], seed, herd=herd,
+                 size=size)
     warm(sp)
     return sp
 
@@ -76,14 +86,14 @@ def warm(sp: Special) -> None:
     from sprigcast import critter_stage
 
     for name in (STAR.get(sp.kind) and (STAR[sp.kind],)) or sp.herd:
-        critter_stage.film(name)
+        sp.films[name] = critter_stage.film(name)  # held here: the stage's own few kept films may move on
 
 
 def alive(sp: Special, now: float) -> bool:
     return now - sp.born < sp.seconds
 
 
-# Drawing -----------------------------------------------------------------------------------------------------------
+# Drawing (the stage films face right; flip turns one to face left) -----------------------------------------------------------------------------------------------------------
 
 
 def _ease(t: float) -> float:
@@ -91,12 +101,12 @@ def _ease(t: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def _critter(d, name: str, action: str, i: int, x: float, y: float, tall: float, flip: bool = False,
+def _critter(d, sp: Special, name: str, action: str, i: int, x: float, y: float, tall: float, flip: bool = False,
              opacity: float = 1.0, turn: float = 0.0) -> bool:
-    """A critter's film picture with its feet at (x, y), `tall` pixels tall."""
+    """A critter's film picture with its feet at (x, y), `tall` pixels tall (its film the one this special holds)."""
     from sprigcast import critter_stage
 
-    film = critter_stage.film(name)
+    film = sp.films.get(name)
     known = critter_stage.info(name)
     if film is None or known is None:
         return False
@@ -125,7 +135,8 @@ def draw(d, sp: Special, now: float, w: int, h: int) -> None:
     t = now - sp.born
     if t < 0:
         return
-    getattr(_Draw, sp.kind, _Draw.owl)(d, sp, t, w, h)
+    how = getattr(_Draw, sp.kind, None) or acorn_pranks.DRAW.get(sp.kind) or _Draw.owl
+    how(d, sp, t, w, h)
 
 
 class _Draw:
@@ -138,7 +149,7 @@ class _Draw:
         dip = sp.y * h
         y = -0.12 * h + (dip + 0.12 * h) * (1 - (2 * share - 1) ** 2)  # down through the spot and back up
         tall = 0.36 * h
-        _critter(d, "eclipsowl", "run", int(t * FILM_FPS), x, y + tall * 0.45, tall, flip=not left,
+        _critter(d, sp, "eclipsowl", "run", int(t * FILM_FPS), x, y + tall * 0.45, tall, flip=not left,
                  turn=(-14 if left else 14) * (2 * share - 1))
         rnd = random.Random(sp.seed)
         for n in range(3):  # feathers left where it passed, rocking down
@@ -171,8 +182,8 @@ class _Draw:
             elif t > go + lag:  # off to the left
                 e = _ease((t - go - lag) / 1.0)
                 bx, by = bx + (-w * 0.2 - bx) * e, by - 120 * e
-            _critter(d, "pollipuff", "flail", int(t * FILM_FPS) + n * 3, bx, by, 0.1 * h,
-                     flip=math.cos(ang) * sp0 > 0)
+            _critter(d, sp, "pollipuff", "flail", int(t * FILM_FPS) + n * 3, bx, by, 0.1 * h,
+                     flip=math.cos(ang) * sp0 > 0)  # facing the way it goes round
 
     @staticmethod
     def peck(d, sp: Special, t: float, w: int, h: int) -> None:
@@ -191,13 +202,13 @@ class _Draw:
         if t < land:  # flies in from the top corner
             e = _ease(t / land)
             x, y = cx + (1 - e) * 0.5 * w, cy - (1 - e) * 0.6 * h
-            _critter(d, "wayfinch", "run", int(t * FILM_FPS), x + 20, y + tall * 0.9, tall)
+            _critter(d, sp, "wayfinch", "run", int(t * FILM_FPS), x + 20, y + tall * 0.9, tall, flip=True)
         elif t < leave:
             i = int((t - land) * FILM_FPS * 1.6)
-            _critter(d, "wayfinch", "call", i, cx + tall * 0.55, cy + tall * 0.85, tall)
+            _critter(d, sp, "wayfinch", "call", i, cx + tall * 0.55, cy + tall * 0.85, tall, flip=True)
         else:
             e = _ease(t - leave)
-            _critter(d, "wayfinch", "run", int(t * FILM_FPS), cx + tall * 0.55 - e * 0.5 * w, cy + tall * 0.85 - e * 0.6 * h,
+            _critter(d, sp, "wayfinch", "run", int(t * FILM_FPS), cx + tall * 0.55 - e * 0.5 * w, cy + tall * 0.85 - e * 0.6 * h,
                      tall, flip=True)
 
     @staticmethod
@@ -228,7 +239,7 @@ class _Draw:
         tall = 0.95 * h
         shake = math.sin(t * 80) * 12 if up < t < sp.seconds - 0.5 else 0.0
         y = h + tall * 0.95 - (tall * 0.98) * rise + tall * sink
-        _critter(d, "bellowhound", "alarm", int(t * FILM_FPS), w / 2 + shake, y, tall)
+        _critter(d, sp, "bellowhound", "alarm", int(t * FILM_FPS), w / 2 + shake, y, tall)
 
     @staticmethod
     def stampede(d, sp: Special, t: float, w: int, h: int) -> None:
@@ -241,23 +252,23 @@ class _Draw:
                 continue
             tall = rnd.uniform(0.19, 0.27) * h
             y = h * rnd.uniform(0.86, 0.97) - abs(math.sin((t - start) * 9)) * 14
-            _critter(d, name, "run", int(t * FILM_FPS) + n * 5, x, y, tall, flip=True)
+            _critter(d, sp, name, "run", int(t * FILM_FPS) + n * 5, x, y, tall)  # (films face right)
 
     @staticmethod
     def chime(d, sp: Special, t: float, w: int, h: int) -> None:
         tall = 0.22 * h
-        sx, sy = min(0.8 * w, max(0.2 * w, sp.x * w)), min(0.8 * h, max(0.3 * h, sp.y * h))
+        sx, sy = min(0.8 * w, max(0.2 * w, sp.x * w)), min(0.85 * h, max(0.5 * h, sp.y * h))  # room above for the bubble
         arrive, leave = 0.9, sp.seconds - 0.9
         if t < arrive:
             e = _ease(t / arrive)
-            _critter(d, "chimeling", "run", int(t * FILM_FPS), -0.1 * w + (sx + 0.1 * w) * e,
-                     sy - (1 - e) * 0.3 * h, tall, flip=True)
+            _critter(d, sp, "chimeling", "run", int(t * FILM_FPS), -0.1 * w + (sx + 0.1 * w) * e,
+                     sy - (1 - e) * 0.3 * h, tall)
             return
         if t > leave:
             e = _ease((t - leave) / 0.9)
-            _critter(d, "chimeling", "run", int(t * FILM_FPS), sx + e * 0.7 * w, sy - e * 0.4 * h, tall, flip=True)
+            _critter(d, sp, "chimeling", "run", int(t * FILM_FPS), sx + e * 0.7 * w, sy - e * 0.4 * h, tall)
             return
-        _critter(d, "chimeling", "idle", int((t - arrive) * FILM_FPS), sx, sy, tall)
+        _critter(d, sp, "chimeling", "idle", int((t - arrive) * FILM_FPS), sx, sy, tall)
         bubble = _bubble(sp.name, sp.note)
         bw, bh = bubble.width(), bubble.height()
         pop = _ease((t - arrive) / 0.25)
@@ -491,8 +502,9 @@ def _bubble(name: str, note: str):
 CUES = {"owl": ((0.5, "hoot"), (1.5, "hoot")), "bees": ((0.0, "buzz"),),
         "peck": ((0.8, "peck"), (1.22, "peck"), (1.64, "peck"), (2.06, "peck"), (2.48, "crack")),
         "stink": ((0.0, "pfft"),), "bark": ((0.18, "bark"), (0.95, "bark")), "stampede": ((0.0, "rumble"),),
-        "chime": ((0.6, "chime"),), "golden": ((0.0, "sparkle"),)}
+        "chime": ((0.6, "chime"),), "golden": ((0.0, "sparkle"),), **acorn_pranks.CUES}
 _SFX: dict[str, np.ndarray] = {}
+BEDS = {"buzz", "rumble", "flaps", "hum", "whisper"}  # long sounds under the rest: a little under the top
 
 
 def sfx(name: str) -> np.ndarray:
@@ -582,7 +594,18 @@ def sfx(name: str) -> np.ndarray:
             t = np.arange(n - at, dtype=np.float32) / R
             mono[at:] += (np.sin(2 * np.pi * f * t) * np.exp(-t * 4.5) * 0.28).astype(np.float32)
     else:
-        mono = np.zeros(int(R * 0.1), np.float32)
-    mono = np.clip(mono, -1, 1).astype(np.float32)
+        made = acorn_pranks.sfx(name, R)
+        mono = made if made is not None else np.zeros(int(R * 0.1), np.float32)
+    mono = loud(mono, 0.7 if name in BEDS else 1.0)
     _SFX[name] = np.stack([mono, mono], axis=1)
     return _SFX[name]
+
+
+def loud(mono: np.ndarray, peak: float = 1.0) -> np.ndarray:
+    """(user 2026-12-23 "louder sounds") every sound made as loud as it can be without breaking up: its peak at
+    `peak`, then a gentle squash so the quiet tail is fuller too."""
+    mono = np.asarray(mono, np.float32)
+    top = float(np.max(np.abs(mono))) if mono.size else 0.0
+    if top < 1e-6:
+        return mono
+    return (np.tanh(mono / top * 1.6) / np.tanh(1.6) * peak).astype(np.float32)

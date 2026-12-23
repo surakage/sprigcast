@@ -123,6 +123,89 @@ def mud():
     soft(r, (.11, -.22, -.66), (.075, .06, .08), "#4a2f1a", det=4)
 
 
+def tomato():
+    r = root(turn=(0, .2, 0))
+    def body(n, p):  # a little flat on top, soft ribs round it
+        a = math.atan2(p.y, p.x)
+        k = 1 + .045 * math.cos(a * 6) * (1 - abs(n.z))
+        return Vector((p.x * k, p.y * k, p.z * (.86 if p.z > 0 else .94)))
+    soft(r, (0, 0, 0), (.46, .46, .42), lambda p: mix("#e8432e", "#a81d1a", step(.15, -.38, p.z)), body, det=6)
+    soft(r, (-.17, -.36, .14), (.10, .03, .07), "#ffb3a3", det=4, w=0)  # shine
+    for i in range(5):  # the green star on top
+        a = i / 5 * math.tau + .3
+        leaf(r, (math.cos(a) * .10, math.sin(a) * .10, .35), (0, .0, a), (.07, .025, .22),
+             lambda p: mix("#3f8a32", "#6fbf4a", step(.0, .2, p.z)), tip=.7, cup=.03)
+    limb(r, [(0, 0, .34), (.02, 0, .44), (.07, 0, .50)], [.03, .026, .024], "#4f8a2c", n=10)
+
+
+def egg():
+    r = root(turn=(0, -.35, 0))
+    def shape(n, p):
+        return Vector((p.x * (1 - .16 * max(0, n.z)), p.y * (1 - .16 * max(0, n.z)), p.z))
+    soft(r, (0, 0, 0), (.36, .36, .48), lambda p: mix("#fbf3e4", "#d9c7a6", step(.2, -.45, p.z)), shape, det=6)
+    soft(r, (-.13, -.30, .16), (.07, .02, .12), "#ffffff", det=4, w=0)
+    for x, z, s in ((.15, -.1, .025), (-.05, -.25, .02), (.1, .2, .018)):  # speckles
+        soft(r, (x, -.33, z), (s, .006, s), "#c9b08a", det=3, w=0)
+
+
+def snowball():
+    r = root()
+    def lump(n, p):
+        return p * (1 + .07 * noise.noise(Vector(n) * 3.0) + .03 * noise.noise(Vector(n) * 8))
+    soft(r, (0, 0, 0), (.46, .45, .45), lambda p: mix("#ffffff", "#b9d3ec", step(.2, -.42, p.z)), lump, det=6)
+    rnd = random.Random(9)
+    for _ in range(6):  # packed clumps
+        a, b = rnd.uniform(0, math.tau), rnd.uniform(-.8, .8)
+        d = Vector((math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b)))
+        if d.y > .3:
+            continue
+        soft(r, tuple(d * .41), (.11, .09, .09), lambda p: mix("#f6fbff", "#c4daf0", step(.0, -.1, p.z)), det=4, w=.012)
+    for x, z in ((-.2, .18), (.12, .25), (-.05, -.1), (.22, -.05)):
+        soft(r, (x, -.44, z), (.02, .01, .02), "#ffffff", det=3, w=0, emit=.6)  # glints
+
+
+def pie():
+    r = root(turn=(.9, 0, 0))  # tipped toward us, cream side showing
+    ring(r, (0, 0, -.06), .50, .50, .07, "#c98a48", n=72)  # the crust's rim
+    soft(r, (0, 0, -.12), (.50, .50, .08), lambda p: mix("#b9bfc6", "#7f8890", step(.0, -.15, p.z)), det=5)  # the tin
+    def cream(n, p):
+        k = 1 + .08 * math.sin(math.atan2(p.y, p.x) * 7)
+        return Vector((p.x * k, p.y * k, max(p.z, -.02) * (1 + .25 * max(0, n.z))))
+    soft(r, (0, 0, -.02), (.44, .44, .16), lambda p: mix("#fffdf6", "#efe2c8", step(.1, -.05, p.z)), cream, det=6)
+    soft(r, (0, 0, .16), (.12, .12, .10), "#fffaf0", det=5)  # a dollop on top
+    soft(r, (0, 0, .27), (.06, .06, .06), "#d8233a", det=4)  # and a cherry
+    limb(r, [(0, 0, .31), (.03, 0, .38), (.07, 0, .42)], [.01, .009, .008], "#5a7a2a", n=8, w=.006)
+
+
+def balloon():
+    r = root(turn=(0, .35, 0))
+    def drop(n, p):  # round, narrowing to the knot
+        return Vector((p.x * (1 - .45 * max(0, -n.z) ** 2.2), p.y * (1 - .45 * max(0, -n.z) ** 2.2), p.z))
+    soft(r, (0, 0, .04), (.42, .42, .48), lambda p: mix("#5cc0f2", "#2f7fcf", step(.2, -.45, p.z)), drop, det=6,
+         rough=.25, coat=.4)
+    soft(r, (-.16, -.33, .20), (.09, .02, .15), "#e6f7ff", det=4, w=0)
+    soft(r, (0, 0, -.47), (.06, .06, .05), "#2f7fcf", det=4)  # the knot
+    limb(r, [(0, 0, -.50), (.03, 0, -.58), (-.02, 0, -.66)], [.02, .016, .012], "#2a6fb8", n=8)
+
+
+def slime():
+    r = root()
+    def wobble(n, p):
+        k = 1 + .10 * noise.noise(Vector(n) * 1.8)
+        return Vector((p.x * k, p.y * k, p.z * k * (.82 if p.z > 0 else 1.0)))
+    soft(r, (0, 0, 0), (.48, .46, .40), lambda p: mix("#8fe04a", "#3f9a2a", step(.15, -.36, p.z)), wobble, det=6,
+         rough=.2, coat=.5)
+    for at, size in (((-.20, -.38, .16), .11), ((-.02, -.42, .24), .05), ((.20, -.38, -.04), .05)):
+        soft(r, at, (size, size * .3, size * .6), "#f2ffe0", det=3, w=0)
+    for i, (x, long) in enumerate(((-.22, .20), (.05, .32), (.25, .16))):  # drips off the bottom
+        limb(r, [(x, -.15, -.30), (x + .01, -.16, -.30 - long * .6), (x, -.16, -.30 - long)],
+             [.07, .055, .045], "#3f9a2a", n=10)
+        soft(r, (x, -.16, -.34 - long), (.065, .055, .07), "#3f9a2a", det=4)
+    for x, z in ((-.12, .05), (.12, .08)):  # googly eyes: it's a friendly slime
+        soft(r, (x, -.47, z + .10), (.085, .04, .085), "#ffffff", det=4, w=.01)
+        soft(r, (x + .015, -.51, z + .09), (.04, .015, .04), "#1c2a16", det=3, w=0)
+
+
 # Splats ---------------------------------------------------------------------------------------------------------
 
 def blob(rnd, radius, spikes, spiky=.35, n=96):
@@ -248,8 +331,92 @@ def splat_mud(seed):
         soft(r, (math.cos(a) * d, -.14, math.sin(a) * d), (.11, .05, .08), lambda p: mix("#7a5230", "#5a3a20", step(.0, -.08, p.z)), det=4, w=.01)
 
 
-ITEMS = {"acorn": acorn, "berry": berry, "pinecone": pinecone, "leaves": leaves, "mud": mud}
-SPLATS = {"acorn": splat_acorn, "berry": splat_berry, "pinecone": splat_pinecone, "leaves": splat_leaves, "mud": splat_mud}
+def splat_tomato(seed):
+    r, rnd = splat_goo(seed, "#d8342a", "#f0624a", "#8f1515", radius=.9, spikes=7, many=12, ndrips=3)
+    for _ in range(14):  # seeds in their jelly
+        a, d = rnd.uniform(0, math.tau), rnd.uniform(0, .6)
+        soft(r, (math.cos(a) * d, -.12, math.sin(a) * d), (.045, .02, .03), "#f6e08a", det=3, w=.006)
+    for _ in range(3):  # torn skin
+        a = rnd.uniform(0, math.tau)
+        s = bone("skin", r, (math.cos(a) * .55, -.16, math.sin(a) * .55))
+        s.rotation_euler = (0, rnd.uniform(0, math.tau), 0)
+        soft(s, (0, 0, 0), (.20, .05, .13), lambda p: mix("#e8432e", "#a81d1a", step(.0, -.1, p.z)), det=4)
+    for i in range(5):
+        a = i / 5 * math.tau
+        leaf(r, (.30 + math.cos(a) * .07, -.24, .30 + math.sin(a) * .07), (math.pi / 2, 0, a), (.06, .02, .18),
+             "#4f9a38", tip=.7)
+
+
+def splat_egg(seed):
+    """The white spreads out, the yolk sits fat in the middle, bits of shell all round."""
+    rnd = random.Random(seed)
+    r = root()
+    pts, arms = blob(rnd, .95, 6, .3)
+    goo(r, pts, .03, lambda p: mix("#fbfbf4", "#e7e7d8", step(.0, -.9, p.z) * .5))
+    drops(r, rnd, .95, arms, "#f3f3e8", 8)
+    drips(r, rnd, .8, "#f3f3e8", 2)
+    yolk = bone("yolk", r, (rnd.uniform(-.1, .1), -.10, rnd.uniform(-.05, .1)))
+    soft(yolk, (0, 0, 0), (.36, .14, .34), lambda p: mix("#ffc21f", "#f08a10", step(.1, -.3, p.z)), det=6, rough=.2, coat=.5)
+    soft(yolk, (-.12, -.13, .12), (.09, .02, .06), "#fff3c4", det=3, w=0)
+    for _ in range(7):  # shell
+        a, d = rnd.uniform(0, math.tau), rnd.uniform(.75, 1.25)
+        s = bone("shell", r, (math.cos(a) * d, -.20, math.sin(a) * d))
+        s.rotation_euler = (0, rnd.uniform(0, math.tau), 0)
+        pts2 = [(math.cos(k / 5 * math.tau) * rnd.uniform(.07, .14), math.sin(k / 5 * math.tau) * rnd.uniform(.06, .12))
+                for k in range(5)]
+        outline_shape(s, (0, 0, 0), pts2, .03, "#f7ecd8", w=.010)
+
+
+def splat_snowball(seed):
+    """Poof: a powdery white burst, packed clumps and sparkles, no drips."""
+    r, rnd = splat_goo(seed, "#f4f9ff", "#ffffff", "#bcd2ea", radius=.75, spikes=10, many=16, ndrips=0, spiky=.6)
+    for _ in range(9):
+        a, d = rnd.uniform(0, math.tau), rnd.uniform(.25, 1.1)
+        soft(r, (math.cos(a) * d, -.14, math.sin(a) * d), (.13, .07, .10),
+             lambda p: mix("#ffffff", "#c6dcf2", step(.0, -.1, p.z)), det=4, w=.012)
+    for _ in range(10):
+        a, d = rnd.uniform(0, math.tau), rnd.uniform(.3, 1.4)
+        soft(r, (math.cos(a) * d, -.22, math.sin(a) * d), (.025, .01, .025), "#ffffff", det=3, w=0, emit=.6)
+
+
+def splat_pie(seed):
+    """Right in the face: thick cream everywhere, the tin sliding off, crumbs of crust."""
+    r, rnd = splat_goo(seed, "#fffaf0", "#ffffff", "#e3d4b6", radius=1.0, spikes=6, many=10, ndrips=4, spiky=.3)
+    tin = bone("tin", r, (rnd.choice((-.55, .55)), -.35, -.62))
+    tin.rotation_euler = (1.45, rnd.uniform(-.5, .5), 0)  # nearly side on: sliding down
+    ring(tin, (0, 0, 0), .34, .34, .05, "#c98a48", n=64)
+    soft(tin, (0, 0, -.04), (.34, .34, .05), lambda p: mix("#c3c9d0", "#828c95", step(.0, -.1, p.z)), det=5)
+    for _ in range(10):  # crust crumbs
+        a, d = rnd.uniform(0, math.tau), rnd.uniform(.5, 1.2)
+        soft(r, (math.cos(a) * d, -.16, math.sin(a) * d), (.06, .03, .045), "#d39a55", det=3, w=.008)
+    soft(r, (.30, -.20, .35), (.07, .07, .07), "#d8233a", det=4)  # the cherry stuck on
+
+
+def splat_balloon(seed):
+    """Splash: water flying out in long arms and drops, the burst rubber in the middle."""
+    r, rnd = splat_goo(seed, "#7fd0f7", "#c4ecff", "#3a8fd8", radius=.85, spikes=11, many=20, ndrips=4, spiky=.75)
+    for _ in range(3):  # rubber scraps
+        a = rnd.uniform(0, math.tau)
+        s = bone("rub", r, (math.cos(a) * .18, -.20, math.sin(a) * .18))
+        s.rotation_euler = (0, rnd.uniform(0, math.tau), 0)
+        pts = [(math.cos(k / 6 * math.tau) * rnd.uniform(.08, .2), math.sin(k / 6 * math.tau) * rnd.uniform(.05, .12))
+               for k in range(6)]
+        outline_shape(s, (0, 0, 0), pts, .03, "#2f7fcf", w=.010)
+
+
+def splat_slime(seed):
+    r, rnd = splat_goo(seed, "#7fd23e", "#b6f06a", "#3c8a22", radius=.95, spikes=7, many=12, ndrips=6, spiky=.4)
+    for _ in range(8):  # bubbles in it
+        a, d = rnd.uniform(0, math.tau), rnd.uniform(0, .7)
+        b = rnd.uniform(.03, .07)
+        soft(r, (math.cos(a) * d, -.12, math.sin(a) * d), (b, b * .6, b), "#d8ffb0", det=3, w=.006)
+
+
+ITEMS = {"acorn": acorn, "berry": berry, "pinecone": pinecone, "leaves": leaves, "mud": mud, "tomato": tomato, "egg": egg,
+         "snowball": snowball, "pie": pie, "balloon": balloon, "slime": slime}
+SPLATS = {"acorn": splat_acorn, "berry": splat_berry, "pinecone": splat_pinecone, "leaves": splat_leaves, "mud": splat_mud,
+          "tomato": splat_tomato, "egg": splat_egg, "snowball": splat_snowball, "pie": splat_pie,
+          "balloon": splat_balloon, "slime": splat_slime}
 
 for name, make in ITEMS.items():
     if WANT and name not in WANT:

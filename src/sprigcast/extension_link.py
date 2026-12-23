@@ -50,6 +50,7 @@ ACTS_KINDS = ("critter_catch", "word_bloom", "acorn_toss", "critter_memes", "cri
 REQUESTS = "requests"  # Viewer Requests (not a leaf: on while its list is)
 QUOTES_SENT = 40
 MAX_EXTRAS = 16 * 1024
+MAX_PICTURES = 120 * 1024  # the helper's limit for /v1/pictures
 EXTRAS_EVERY_S = 20.0  # the lists (a folder of pictures, the quote book) are looked at this often
 SETUP_EVERY_S = 10.0
 SETUP_RETRY_S = 300.0  # after a round that didn't get through
@@ -358,6 +359,7 @@ class Link:
         self._snapshot_at = 0.0
         self._picks_at = 0.0
         self._last_extras = ""
+        self._last_pictures = ""
         self._last_schedule: dict | None = None
         self._schedule_at = float("-inf")
         self.acts: list[dict] = []  # what viewers did in the extension, with their names (appended on a helper thread)
@@ -536,6 +538,12 @@ class Link:
                 if text != self._last_extras:
                     self._last_extras = text
                     jobs.append(("/v1/extras", text.encode(), "POST"))
+            pictures = (live or {}).get("pictures")
+            if pictures is not None:
+                text = pictures_text(pictures)
+                if text != self._last_pictures:
+                    self._last_pictures = text
+                    jobs.append(("/v1/pictures", text.encode(), "POST"))
         if take_picks:
             jobs.append(("/v1/picks", None, "GET"))
         return jobs
@@ -575,7 +583,7 @@ class Link:
         from sprigcast import acorn_extras
 
         acorn_extras.mark_all()
-        self._last_extras, self._last_schedule = "", None
+        self._last_extras, self._last_schedule, self._last_pictures = "", None, ""
         self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
 
     def _round(self, auth: str, on: set[str], monthly: dict[str, bool], send_snapshot: bool,
@@ -685,6 +693,18 @@ def extras_text(extras: dict) -> str:
                 shown["quotes"].pop()
             text = json.dumps(shown, separators=(",", ":"))
     return text
+
+
+def pictures_text(pictures: dict[str, str]) -> str:
+    """Acorn Toss's own throwables' small pictures as the JSON sent, the last left out past MAX_PICTURES."""
+    kept: dict[str, str] = {}
+    size = 20
+    for key, url in pictures.items():
+        if size + len(key) + len(url) + 8 > MAX_PICTURES:
+            break
+        kept[key] = url
+        size += len(key) + len(url) + 8
+    return json.dumps({"throws": kept}, separators=(",", ":"))
 
 
 LINK = Link()
@@ -892,6 +912,8 @@ def look(api) -> None:
     if now - LINK.extras_at >= EXTRAS_EVERY_S:  # (sent only when they changed)
         LINK.extras_at = now
         live["extras"] = extras_now(found)
+        if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
+            live["pictures"] = a.thumbnails(found["acorn_toss"])
     on = set(found)
     from sprigcast import viewer_requests
 

@@ -27,6 +27,8 @@
 //   POST /v1/told            body {"told": {"<twitch user id>": "what happened"}}: the answer to a viewer's act,
 //                            shown to that viewer only (they ask for it with /v1/told)
 //   POST /v1/extras          body {"requests", "throws", "memes", "quotes"}: lists viewers pick from, at most 16 KB
+//   POST /v1/pictures        body {"throws": {"my:<name>": "data:image/...;base64,..."}}: small pictures of the
+//                            streamer's own Acorn Toss throwables (96 px, each at most 12 KB), at most 120 KB
 // and live or not, when it changed:
 //   POST /v1/schedule        body {"next": <unix s>, "slots": [<unix s>], "label"}: Next Stream's times
 // From the extension (Authorization: Bearer <the viewer's extension JWT>, checked with the extension secret):
@@ -36,6 +38,7 @@
 //   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
+//   GET  /v1/pictures        the streamer's own throwables' small pictures ({"throws": {...}}), unless Acorn Toss is hidden
 //
 // Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters,
 // waiting acts (what kind, the Twitch id, what was picked or typed) and the answer to each viewer's last one (5 min), the lists viewers pick from, Next Stream's times,
@@ -53,6 +56,9 @@ export const MAX_RANKED = 5000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const MAX_EXTRAS = 16 * 1024;
 export const MAX_ACTS = 300;
+export const MAX_PICTURES = 120 * 1024;
+export const MAX_PICTURE = 12 * 1024;
+const PICTURE_URL = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 export const BITS_SKU = /^(catch|throw)-\d{1,5}$/;
 export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
 const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-" };  // which products pay for which act  // the products in the developer console (README)
@@ -367,6 +373,22 @@ export class ChannelData {
     await this.storage.put("extras", kept);
   }
 
+  // Small pictures of the streamer's own throwables: data URLs of pictures only, each a little one
+  async setPictures(body) {
+    const kept = {};
+    for (const [id, url] of Object.entries((body && body.throws) || {}).slice(0, 24)) {
+      if (/^my:.{1,30}$/.test(id) && typeof url === "string" && url.length <= MAX_PICTURE && PICTURE_URL.test(url)) {
+        kept[id] = url;
+      }
+    }
+    await this.storage.put("pictures", kept);
+  }
+
+  async pictures() {
+    if ((await this.hidden()).includes("acorn_toss")) return { throws: {} };
+    return { throws: (await this.storage.get("pictures")) || {} };
+  }
+
   async setSchedule(body) {
     const whole = (n) => Number.isInteger(n) && n > 0 && n < 1e11;
     const slots = (Array.isArray(body && body.slots) ? body.slots : []).filter(whole).slice(0, 14);
@@ -540,6 +562,11 @@ export class Channel {
       return reply({ ok: true });
     }
     if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
+    if (op === "pictures") {
+      await this.data.setPictures(body.pictures);
+      return reply({ ok: true });
+    }
+    if (op === "get-pictures") return reply(await this.data.pictures());
     if (op === "extras") {
       await this.data.setExtras(body.extras);
       return reply({ ok: true });
@@ -661,7 +688,12 @@ export default {
     }
 
     const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup",
-                     "/v1/extras", "/v1/schedule"];
+                     "/v1/extras", "/v1/schedule", "/v1/pictures"];
+    if (path === "/v1/pictures" && request.method === "GET") {  // a viewer's extension
+      const claims = await verifyJwt(bearer(request), env.EXT_SECRET);
+      if (!claims) return reply({ error: "not signed by Twitch" }, 401);
+      return ask(channelStub(env, claims.channel_id), "get-pictures");
+    }
     if (fromApp.includes(path)) {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
@@ -672,7 +704,7 @@ export default {
         return ask(who.stub, "snapshot", { channel: who.channel, text });
       }
       const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT,
-                     "/v1/extras": MAX_EXTRAS, "/v1/schedule": MAX_SNAPSHOT }[path];
+                     "/v1/extras": MAX_EXTRAS, "/v1/schedule": MAX_SNAPSHOT, "/v1/pictures": MAX_PICTURES }[path];
       if (most && text.length > most) return reply({ error: "too big" }, 413);
       let body = {};
       try {
@@ -683,6 +715,7 @@ export default {
       if (path === "/v1/commands") return ask(who.stub, "commands", { commands: body.commands || [] });
       if (path === "/v1/setup") return ask(who.stub, "setup", { parts: body.parts });
       if (path === "/v1/extras") return ask(who.stub, "extras", { extras: body });
+      if (path === "/v1/pictures") return ask(who.stub, "pictures", { pictures: body });
       if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
       if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
                                                                      acorn: body.acorn || {} });

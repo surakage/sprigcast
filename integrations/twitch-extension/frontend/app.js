@@ -24,6 +24,7 @@ const state = { token: "", linked: false, snapshot: {}, journal: null, walker: n
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
                 memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
                 productsAsked: false, pending: null, pay: "", saved: false, acorn: null, many: 1, fromPouch: "",
+                pictures: {}, picturesAsked: "",
                 message: "" };
 
 const $ = (id) => document.getElementById(id);
@@ -123,12 +124,32 @@ async function load(keepNote = false) {
     state.quotes = Array.isArray(body.quotes) ? body.quotes : [];
     state.acorn = body.acorn || null;
     state.saved = pouchOf("basket") > 0;
+    loadPictures();
     state.loadedAt = Date.now();
     if (!keepNote) state.note = "";
   } catch (error) {
     state.note = error.message;
   }
   draw();
+}
+
+// (user 2026-12-23 "why is there nothing for tomato") small pictures of the streamer's own throwables, asked for
+// once, and again only when one shows up that isn't here yet
+async function loadPictures() {
+  const wanted = state.throws.map(([id]) => id).filter((id) => id.startsWith("my:"));
+  const missing = wanted.filter((id) => !(id in state.pictures)).sort().join("|");
+  if (!missing || missing === state.picturesAsked) return;
+  state.picturesAsked = missing;
+  try {
+    const body = await ask("/v1/pictures");
+    for (const id of wanted) state.pictures[id] = "";
+    for (const [id, url] of Object.entries((body && body.throws) || {})) {
+      if (/^data:image\/(webp|png|jpeg);base64,/.test(url)) state.pictures[id] = url;
+    }
+    draw();
+  } catch {
+    // the stand-in picture stays
+  }
 }
 
 // The viewer's own points and the commands change while they watch: asked for again when opened, at most once a
@@ -647,7 +668,8 @@ function startBits() {
 
 function itemPicture(id) {
   if (id.startsWith("sp:")) return `throws/${id.slice(3)}.png`;
-  return id.startsWith("my:") ? "throws/custom.png" : `throws/${id}.png`;
+  if (id.startsWith("my:")) return state.pictures[id] || "throws/custom.png";
+  return `throws/${id}.png`;
 }
 
 // The viewer's own Acorn Toss part (user 2026-12-23): what waits in their Pouch, their medals, their Stamp Card
@@ -697,11 +719,14 @@ function drawThrow(view) {
   }
   const pick = (id) => () => { state.item = id; state.fromPouch = pouchOf(id) ? state.fromPouch : ""; draw(); };
   const plain = items.filter((row) => !row[4]);
-  const specials = items.filter((row) => row[4]);
   view.append(section("Pick Something", el("ul", { class: "grid" }, plain.map((row) => cell(row, row[0] === state.item, pick(row[0]))))));
-  if (specials.length) {
-    view.append(section("Specials", el("p", { class: "quiet small" }, "The Village Critters take over the stream, with sound."),
-      el("ul", { class: "grid" }, specials.map((row) => cell(row, row[0] === state.item, pick(row[0]))))));
+  // (user 2026-12-23 "to scare", "and meme the streamer") the specials, the scares and the memes, each its own list
+  for (const [group, title, about] of GROUPS) {
+    const rows = items.filter((row) => (row[4] === "note" ? "special" : row[4]) === group);
+    if (rows.length) {
+      view.append(section(title, el("p", { class: "quiet small" }, about),
+        el("ul", { class: "grid" }, rows.map((row) => cell(row, row[0] === state.item, pick(row[0]))))));
+    }
   }
   const chosen = items.find(([id]) => id === state.item) || [];
   const inPouch = pouchOf(state.item);
@@ -733,7 +758,7 @@ function drawThrow(view) {
     view.append(section("Your Message", input, el("p", { class: "quiet small" }, "Shown on stream, and read out if the streamer has Text to Speech on.")));
   }
   const aim = el("div", { class: "aim", role: "button", tabindex: "0", "aria-label": "Tap where it lands" },
-    el("span", { class: "quiet" }, chosen[4] === "special" || chosen[4] === "note" ? "Tap where it happens" : "Tap where it lands"));
+    el("span", { class: "quiet" }, aimWords(chosen[4])));
   aim.addEventListener("click", (event) => {
     const box = aim.getBoundingClientRect();
     throwAt((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
@@ -746,6 +771,17 @@ function drawThrow(view) {
   drawPouch(view);
   if (extras.stamps) drawStamps(view, extras.stamps);
   if (extras.medals) drawMedals(view);
+}
+
+const GROUPS = [
+  ["special", "Specials", "The Village Critters take over the stream, with sound."],
+  ["scare", "Scares", "Give the streamer a fright, with a loud sound."],
+  ["meme", "Memes", "Stick something on the streamer, or play a meme sound."],
+];
+
+function aimWords(tag) {
+  if (tag === "meme") return "Tap the middle of the streamer's face";
+  return tag ? "Tap where it happens" : "Tap where it lands";
 }
 
 function drawPouch(view) {

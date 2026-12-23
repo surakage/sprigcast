@@ -327,3 +327,50 @@ def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
     assert ledger.pouch("twitch:7") == {"sp:bees": 1} and ledger.pouch("twitch:8") == {"basket": 1}
     rows = ledger.twitch_rows(["twitch:7", "youtube:x"], 5)
     assert list(rows) == ["7"] and rows["7"]["p"] == [["sp:bees", 1]] and rows["7"]["s"] == [0, 5, 0, 0]
+
+
+def test_scares_and_memes_draw_play_loud_and_stickers_dont_wait(ledger):
+    """(user 2026-12-23 "add more throwables and louder sounds", "to scare", "and meme the streamer")"""
+    from sprigcast import acorn_pranks, acorn_specials
+    from sprigcast.core import drawn
+
+    acorns = _plugin("acorn_toss")
+    rows = {r[0]: r for r in acorns.menu({})}
+    for item in ("tomato", "egg", "snowball", "pie", "balloon", "slime"):
+        assert item in rows and acorns.drawn_art("item", item, 64) is not None
+        assert acorns.drawn_art("splat", item, 64, 2) is not None
+        assert abs(acorns.sfx(acorns.LAND_SOUND[item])).max() > 0.9
+    assert rows["sp:ghost"][4] == "scare" and rows["sp:shades"][4] == "meme" and rows["sp:owl"][4] == "special"
+    for sid in acorn_pranks.GROUP:
+        sp = acorn_specials.make(sid, 0.5, 0.4, 0.0, "Fern")
+        for share in (0.05, 0.3, 0.6, 0.95):
+            d = drawn.Drawn(640, 360)
+            acorn_specials.draw(d, sp, sp.seconds * share, 640, 360)
+        for _at, name in acorn_specials.CUES[sid]:
+            assert abs(acorn_specials.sfx(name)).max() > 0.6, name
+        assert acorn_pranks.icon(sid) is not None or acorn_specials.STAR[sid]
+    acorns.PLAYING.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "meme_size": "large"})
+    acorns.special("bark", 0.5, 0.5, now=10.0)
+    acorns.special("bark", 0.5, 0.5, now=10.0)
+    sticker = acorns.special("shades", 0.5, 0.5, now=10.0)  # on the face at once, beside two specials
+    assert sticker.born == 10.0 and sticker.size == 1.6
+    assert acorns.special("ghost", 0.5, 0.5, now=10.0).born > 10.0
+    assert acorns._thing("cool shades") == "sp_shades" and acorns._thing("tomato") == "tomato"
+
+
+def test_your_own_pictures_go_to_the_extension_small(tmp_path):
+    from PySide6.QtGui import QColor, QImage
+
+    from sprigcast import extension_link
+
+    acorns = _plugin("acorn_toss")
+    for name in ("Tomato", "Rubber Duck"):
+        image = QImage(800, 600, QImage.Format.Format_ARGB32)
+        image.fill(QColor("#d8342a"))
+        image.save(str(tmp_path / f"{name}.png"))
+    found = acorns.thumbnails({"folder": str(tmp_path)})
+    assert set(found) == {"my:Tomato", "my:Rubber Duck"}
+    assert all(u.startswith("data:image/") and len(u) <= acorns.THUMB_MOST for u in found.values())
+    text = extension_link.pictures_text({f"my:{n}": "data:image/png;base64," + "A" * 11000 for n in range(20)})
+    assert len(text) <= extension_link.MAX_PICTURES

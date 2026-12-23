@@ -330,3 +330,21 @@ test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp 
   assert.deepEqual(acts.map((a) => [a.kind, a.bits, a.n, a.pouch]), [["stamp", 50, undefined, undefined],
                                                                      ["throw", undefined, 10, true]]);
 });
+
+test("the streamer's own throwables' small pictures reach viewers, pictures only, unless Acorn Toss is hidden", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const app = `42.${key}`;
+  const good = "data:image/webp;base64,UklGRg==";
+  const body = { throws: { "my:Tomato": good, "my:Bad": "javascript:alert(1)", "my:Big": `data:image/png;base64,${"A".repeat(13000)}`,
+                           acorn: good } };
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: app, body })).status, 200);
+  const seen = async () => (await call(env, "/v1/pictures", { token: await jwt({ role: "viewer" }) })).json();
+  assert.deepEqual(await seen(), { throws: { "my:Tomato": good } });
+  assert.equal((await call(env, "/v1/pictures", {})).status, 401);
+  assert.equal((await call(env, "/v1/pictures", { method: "POST", token: "42.wrong", body })).status, 401);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
+  assert.deepEqual(await seen(), { throws: {} });
+});

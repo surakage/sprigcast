@@ -118,7 +118,12 @@ def throwables() -> list[tuple[str, bytes]]:
     stills = ROOT / "src" / "sprigcast" / "store" / "assets" / "critters"
     for sid, *_rest in acorn_specials.SPECIALS:  # a special's picture: its star critter (a cloud for Stink Cloud)
         star = acorn_specials.STAR.get(sid) or ("cinderpup" if sid == "stampede" else "")
-        icon = QImage(str(stills / f"{star}.webp")) if star else acorn_specials._puff(0)
+        if star:
+            icon = QImage(str(stills / f"{star}.webp"))
+        elif sid in acorn_specials.acorn_pranks.GROUP:  # a scare or a meme: its own painted picture
+            icon = acorn_specials.acorn_pranks.icon(sid)
+        else:
+            icon = acorn_specials._puff(0)
         icon = icon.scaled(SIDE, SIDE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         files.append((f"{sid}.png", png(icon)))
     return files
