@@ -6768,6 +6768,10 @@ class MainWindow(QMainWindow):
         answer = self._start_recording(remote=True, force=True)
         if not answer.get("started"):
             self._end_screen_recording()
+        else:  # (Petal's Build pop-ups s16) a small bar says it's recording, with Pause and Stop
+            from sprigcast.app import screen_record_bar
+
+            self._screen_bar = screen_record_bar.show(self)
         return answer
 
     def _record_my_screen_clicked(self) -> None:
@@ -6792,6 +6796,9 @@ class MainWindow(QMainWindow):
     def _end_screen_recording(self) -> None:
         """Record My Screen stopped: its blooms and leaves go, and the blooms on screen before come back."""
         session, self._screen_session = getattr(self, "_screen_session", None), None
+        bar, self._screen_bar = getattr(self, "_screen_bar", None), None
+        if bar is not None:
+            bar.finish()
         if session is None:
             return
         from sprigcast.app import record_screen
@@ -12249,6 +12256,8 @@ class MainWindow(QMainWindow):
         log.info("recording %s at %.0f s", "paused" if pause else "resumed", session.elapsed)
         self._say((tr("Recording paused") if pause else tr("Recording again")))
         self.live_side.set_recording(True, paused=pause)
+        if getattr(self, "_screen_bar", None) is not None:
+            self._screen_bar.refresh()
         plugin_hooks.output_changed("record", getattr(session, "started_at", time.monotonic()), session)
         self._refresh_recording_status()
         return None
