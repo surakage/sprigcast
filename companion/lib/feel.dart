@@ -149,10 +149,13 @@ class _DimWhenIdleState extends State<DimWhenIdle> {
         : null;
     if (_dim) {
       _dim = false;
-      // also called while a parent builds: the change shows with that build
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
-      });
+      // also called while a parent builds: the change shows with the next frame, asked for here (nothing else may be
+      // drawing, and the screen stayed dark until something did)
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (mounted) setState(() {});
+        })
+        ..ensureVisualUpdate();
     }
   }
 
@@ -167,10 +170,11 @@ class _DimWhenIdleState extends State<DimWhenIdle> {
         widget.child,
         if (_dim)
           Positioned.fill(
-            child: GestureDetector(
+            // any touch wakes it: a swipe or a hold too, not only a tap
+            child: Listener(
               key: const Key('dimmed'),
               behavior: HitTestBehavior.opaque,
-              onTap: _settle,
+              onPointerDown: (_) => _settle(),
               child: const ColoredBox(color: Color(0xB8000000)),
             ),
           ),
