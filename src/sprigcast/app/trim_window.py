@@ -17,7 +17,8 @@ import time
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QSlider,
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton,
+                               QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
 from sprigcast.app import icons, pop_look, theme
@@ -236,7 +237,8 @@ class LayoutTile(QAbstractButton):
         self.words = words
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(62)
+        self.setMinimumHeight(56)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)  # spread over the phone's height
         self.setAccessibleName(words)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -455,9 +457,9 @@ class TrimWindow(CardDialog):
         row = QHBoxLayout()
         row.setSpacing(12)
         self.layout_editor.phone.setToolTip(tr("On the phone: drag the cam, or pull its dot to resize it"))
-        row.addWidget(self.layout_editor.phone, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.layout_editor.phone, 0, Qt.AlignmentFlag.AlignVCenter)
         kinds = QVBoxLayout()
-        kinds.setSpacing(8)
+        kinds.setSpacing(10)
         self.layout_tiles = {}
         for key, words in KINDS:
             tile = LayoutTile(key, tr(words))
@@ -470,7 +472,7 @@ class TrimWindow(CardDialog):
         self.layout_editor.changed.connect(lambda: self._kind_shown(self.layout_editor.state.get("kind", "full")))
         layout_box.addWidget(self.layout_editor.kind)
         self.layout_editor.hint.hide()
-        self.vertical_only = pop_look.text(tr("Vertical Only: pick Vertical 9:16 above"), pop_look.NOTE)
+        self.vertical_only = pop_look.text(tr("Vertical Only: Pick Vertical 9:16 Above"), pop_look.NOTE)
         layout_box.addWidget(self.vertical_only)
         layout_box.addWidget(self.layout_editor)  # holds nothing of its own now: it shows with Vertical
         self.layout_editor.setFixedHeight(0)
@@ -668,7 +670,7 @@ class TrimWindow(CardDialog):
         for tile in self.layout_tiles.values():
             tile.setEnabled(vertical)
             tile.setToolTip("" if vertical else tr("Vertical Only"))
-        self.vertical_only.setText(tr("Vertical Only: pick Vertical 9:16 above") if not vertical else "")
+        self.vertical_only.setVisible(not vertical)
         self.picture.setVisible(not vertical)
         self._place_hint()
         self.shape_note.setText(tr("Made at 720x1280 for Shorts, Reels and TikTok. Takes about as long as the clip.")
