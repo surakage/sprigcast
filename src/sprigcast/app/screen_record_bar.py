@@ -23,6 +23,7 @@ from sprigcast.core.lang import tr, tt
 
 MIC_KIND = "audio_input"
 PAUSE_AMBER = "#f2c230"  # Pause, bright on both themes (theme.WARN is brown in Light)
+PAUSE_HOVER = "#f7d461"  # Pause under the mouse: lighter amber, the words still dark
 UNDER_HEADER = 66  # on SprigCast's window when no card is found: just under the header
 INSIDE = 8  # (Petal) fully inside the top card, this far below its top edge
 
@@ -101,14 +102,19 @@ class ScreenRecordBar(QWidget):
         self.pause = QPushButton()
         self.pause.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pause.setStyleSheet(theme.button_style(16, "6px 16px") + f"QPushButton {{ background: {PAUSE_AMBER};"
-                                 f" color: #1d1a0e; border-color: {PAUSE_AMBER}; font-weight: 900; }}")
+                                 f" color: #1d1a0e; border-color: {PAUSE_AMBER}; font-weight: 900; }}"
+                                 # (Lichen, 0.7-3) on hover the theme's own fill took the amber away and the dark
+                                 # words went unreadable: a lighter amber, the same dark words
+                                 f"QPushButton:hover {{ background: {PAUSE_HOVER}; color: #1d1a0e;"
+                                 f" border-color: {PAUSE_HOVER}; }}")
         self.pause.clicked.connect(lambda: self.window_.pause_recording(None))
         row.addWidget(self.pause)
         self.stop = QPushButton(tt("Stop"))
         self.stop.setIcon(icons.icon("pack:stop", "#ffffff", 14))
         self.stop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stop.setStyleSheet(theme.button_style(16, "6px 16px") + f"QPushButton {{ background: {theme.CLOSE_RED};"
-                                f" color: #ffffff; border-color: {theme.CLOSE_RED}; font-weight: 900; }}")
+                                f" color: #ffffff; border-color: {theme.CLOSE_RED}; font-weight: 900; }}"
+                                f"QPushButton:hover {{ background: {theme.CLOSE_RED}; color: #ffffff; }}")
         self.stop.setToolTip(tr("Stops and saves it"))
         self.stop.clicked.connect(lambda: self.window_._record_my_screen_clicked())
         row.addWidget(self.stop)
@@ -119,7 +125,11 @@ class ScreenRecordBar(QWidget):
                                 f" font-size: 12px; border: 1px solid {theme.CARD_EDGE}; border-radius: 10px;"
                                 " padding: 4px 12px; }")
         outer.addWidget(self.hint, 0, Qt.AlignmentFlag.AlignHCenter)
-        QTimer.singleShot(6000, self, self.hint.hide)  # said once; the bar stays
+        if self.floating:
+            QTimer.singleShot(6000, self, self.hint.hide)  # said once; the bar stays
+        else:  # (Lichen, 0.7-3) inside the window it covered "Starting the recording…": said on the bar's tip instead
+            self.hint.hide()
+            bar.setToolTip(self.hint.text())
         for part in (bar, self.words, self.time, self.mic, dot):
             part.setCursor(Qt.CursorShape.OpenHandCursor)
         self._tick = QTimer(self, interval=1000)

@@ -284,6 +284,11 @@ class V1Menu(QMenu):
         if screen is None:
             return
         room, box = screen.availableGeometry(), self.geometry()
+        if box.width() > room.width():  # (Lichen, 0.7-3: 4 px past an 800 px screen) never wider than the screen
+            self.setMinimumWidth(room.width())
+            self.setMaximumWidth(room.width())
+            self.resize(room.width(), box.height())
+            box = self.geometry()
         if box.right() > room.right():
             self.move(max(room.left(), room.right() - box.width() + 1), box.y())
             box = self.geometry()

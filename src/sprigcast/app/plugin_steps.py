@@ -97,9 +97,21 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     for chip in pill.group.buttons():
         chip.setMinimumHeight(30)
 
+    # (Lichen, 0.7-3: Chat Walkers' pop-up grew and moved with each tab, so the tab bar jumped) the tabbed steps
+    # share one stack, as tall as the tallest: a tab changes what's in it, never the pop-up's size
+    from PySide6.QtWidgets import QStackedWidget
+
+    stack = QStackedWidget()
+    stack.setStyleSheet("background: transparent;")
+    at = column.indexOf(tabbed[0][1])
+    for _t, frame in tabbed:
+        column.removeWidget(frame)
+        frame.setVisible(True)
+        stack.addWidget(frame)
+    column.insertWidget(at, stack)
+
     def show(index: int) -> None:
-        for i, (_t, frame) in enumerate(tabbed):
-            frame.setVisible(i == index)
+        stack.setCurrentIndex(index)
         if getattr(dialog, "preview_focus", None) is not None or getattr(dialog._cls, "tab_samples", None):
             dialog._focus_preview()  # `tab_samples`: the Preview follows the open tab (Punishments' effects)
 
@@ -107,8 +119,7 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     column.insertWidget(0, pill)
     dialog.step_pill = pill
     dialog.step_tab_titles = [t for t, _f in tabbed]
-    for i, (_t, frame) in enumerate(tabbed):
-        frame.setVisible(i == 0)
+    dialog.step_stack = stack
 
 
 def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
@@ -422,6 +433,19 @@ def label_of(key: str) -> str:
 
 PREVIEW_TALLEST = (260, 380)  # the Preview picture's most height: a screen under 1000 px high, a taller one
 STAGE_DARK = True  # (Petal) the stage stays dark in every theme: it's what viewers see
+
+
+def no_preview(dialog) -> None:
+    """No Preview for this plugin here (no sample, or no engine to draw it): the steps take the left column's
+    room too, rather than leave it empty beside them (Lichen, 0.7 test build 3: Ad Break Countdown, Audio
+    Visualizer and Chat Walkers kept an empty 280 px column)."""
+    parts = getattr(dialog, "step_left", None)
+    page = getattr(dialog, "step_page", None)
+    if parts is None or page is None:
+        return
+    holder, _left = parts
+    holder.hide()
+    page.setFixedWidth(page.width() + holder.width() + 16)
 
 
 def fit_preview(dialog) -> None:

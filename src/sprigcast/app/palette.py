@@ -244,6 +244,16 @@ class CommandPalette(QDialog):
         room = self._room()
         self.small = room is not None and room.height() < 860
         self.setFixedWidth(_width_for(room.width() if room is not None else 1920) + 2 * (SHADOW + 2))
+        # (Lichen, 0.7-3 at 1085 wide) the two hints ran into each other: the long one drops a part, then the
+        # Ctrl+K one goes, so they never touch
+        room_w = self.width() - 2 * (SHADOW + 2) - 48
+        def fits() -> bool:
+            opens = 0 if self.opens.isHidden() else self.opens.sizeHint().width()
+            return self.hint.sizeHint().width() + 24 + opens <= room_w
+        if not fits():
+            self.hint.setText(tt("↑↓ Move  ·  Enter Run  ·  Esc Close"))
+        if not fits():
+            self.opens.hide()
         self._filter("")
 
     def _room(self):
