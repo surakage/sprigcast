@@ -732,7 +732,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Restore Earlier Version", "Missing Files…",
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
-        assert texts(5) == ["Get Started", "Stream Doctor", "Chat", "Twitch Extension", "Phone && Guests", "Brand Kit", "Sound",
+        assert texts(5) == ["Get Started", "Stream Doctor", "Chat", "Sprouts", "Twitch Extension", "Phone && Guests", "Brand Kit", "Sound",
                             "Plugins"]
         inside = {a.text(): [b.text() for b in a.menu().actions()] for a in w._tools_menu.actions() if a.menu()}
         assert inside == {
