@@ -272,7 +272,6 @@ def test_extension_card_status_says_connected_or_what_the_link_says(monkeypatch)
     from sprigcast import extension_link
     from sprigcast.store import chat_walkers
 
-    assert chat_walkers.ChatWalkersSource.card_status["Twitch Extension"] is chat_walkers.extension_card_status
     monkeypatch.setattr(extension_link.LINK, "auth", lambda: None)
     monkeypatch.setattr(extension_link.LINK, "status", "connected")
     assert chat_walkers.extension_card_status() == (True, "Paired. Change it in Tools → Twitch Extension.")
@@ -322,10 +321,10 @@ def test_a_paired_extension_says_connected_after_a_restart_off_air(monkeypatch):
     assert "paired" in chat_walkers._off_air_words()
 
 
-def test_the_extension_card_points_to_tools_and_has_no_connect(monkeypatch):
+def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
     """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") Chat Walkers'
-    Twitch Extension card keeps Hide Chat Bots and Also Hide, and only says where the extension pairs: no code box,
-    no Connect, Disconnect or Connected chip."""
+    settings have no code box, Connect or Disconnect: a line says if the Twitch extension is paired, and its small
+    Pair opens Tools > Twitch Extension over them, keeping what was typed."""
     from PySide6.QtWidgets import QApplication, QPushButton
 
     QApplication.instance() or QApplication([])
@@ -337,20 +336,66 @@ def test_the_extension_card_points_to_tools_and_has_no_connect(monkeypatch):
     monkeypatch.setattr(extension_link, "LINK", link)
     monkeypatch.setattr(link, "auth", lambda: None)
     cls = chat_walkers.ChatWalkersSource
-    title = "Twitch Extension"
-    for status, line in (("not connected", "Not paired. Pair it in Tools → Twitch Extension."),
-                         ("connected", "Paired. Change it in Tools → Twitch Extension.")):
+    for status, line in (("not connected", "Twitch Extension Not Paired"),
+                         ("connected", "Twitch Extension Paired")):
         monkeypatch.setattr(link, "status", status)
         dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-        dialog.build_all_cards()
-        dialog._show_status(title)
-        frame = dialog.card_frames[title][0]
-        assert not [b.text() for b in frame.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect")]
-        assert title not in dialog.link_chips and "extension_code" not in dialog.rows
-        assert {"hide_bots", "hidden_accounts"} <= set(dialog.rows)
-        assert dialog.status_lines[title][1].text() == line
+        assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect")]
+        assert "extension_code" not in dialog.rows
+        assert dialog.note_labels["only_caught"].text() == line
+        pair = dialog.note_actions["only_caught"]
+        assert pair.text() == "Pair" and pair.isHidden() == (status == "connected")
+        if status != "connected":
+            dialog._set("command", "critter")
+            pair.click()
+            assert dialog._extension_window.isVisible() and dialog.values()["command"] == "critter"
+            monkeypatch.setattr(link, "status", "connected")
+            dialog._extension_window.close()
+            assert pair.isHidden()  # paired meanwhile: the line says so at once
         dialog.close()
-    assert "text_color" in dialog.fields
+
+
+def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
+    """(plugin revamp, 0.7) four short tabs; every setting is in one of them, nothing is lost under More, and what's
+    set comes back as it was."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.store import chat_walkers
+
+    cls = chat_walkers.ChatWalkersSource
+    placed = [k for _title, keys in cls.steps for k in keys]
+    assert len(placed) == len(set(placed)) and set(placed) == set(cls.defaults) - set(cls.unshown)
+    had = {**cls.defaults, "most_walkers": 7, "royale": True, "duel_max_stake": 40, "hidden_accounts": "Pal",
+           "extension_code": "kept"}
+    dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), had, None, cls=cls)
+    assert dialog.stepped and list(dialog.step_cards) == [title for title, _keys in cls.steps]
+    assert dialog.step_tab_titles == list(cls.step_tabs)
+    assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
+    assert dialog.fields["most_walkers"].width() == dialog.fields["idle_minutes"].width()  # one straight column
+    assert dialog.fields["most_walkers"].width() < dialog.fields["win_bonus"].width()  # no wider than its tab needs
+    dialog.step_pill.group.buttons()[1].click()
+    assert dialog.preview_focus == "tab:fights"
+    dialog.step_pill.group.buttons()[3].click()
+    assert dialog.preview_focus == "tab:look"
+    dialog.step_pill.group.buttons()[0].click()
+    assert dialog.preview_focus == "tab:walkers"
+    dialog.close()
+
+
+def test_each_tabs_preview_shows_its_own_picture_and_touches_nothing(cw):
+    from sprigcast import walker_arena
+
+    cls = cw.ChatWalkersSource
+    plain = cls.sample({})
+    for tab in cls.tab_samples.values():
+        for settings in ({}, {"size": 250}, {"size": 40, "house_walkers": 30, "names": False}):
+            assert cls.sample(settings, simulation=tab).width() > 0
+        assert cls.sample({}, simulation=tab) != plain
+    small, big = (cls.sample({"size": size}, simulation="tab:look") for size in (100, 250))
+    assert small.size() == big.size() and small != big  # Critter Size shows in the Preview
+    assert not walker_arena.ARENA.busy()
 
 
 def test_bots_and_listed_accounts_never_walk_and_long_lines_walk_quietly(cw):

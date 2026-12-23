@@ -8,6 +8,7 @@ import 'package:sprigcast_companion/api/client.dart' show Pairing;
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/main.dart';
+import 'package:sprigcast_companion/ui/home.dart';
 import 'package:sprigcast_companion/ui/pair_screen.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
@@ -24,8 +25,16 @@ class NoPc implements PairingStore {
   Future<void> keepLook(String value) async {}
 }
 
+class LinkedPc extends NoPc {
+  bool forgotten = false;
+  @override
+  Future<Pairing?> load() async => const Pairing(host: '127.0.0.1', port: 9, key: 'k');
+  @override
+  Future<void> forget() async => forgotten = true;
+}
+
 void main() {
-  Future<void> open(WidgetTester tester, Map<String, String> saved) async {
+  Future<void> open(WidgetTester tester, Map<String, String> saved, [PairingStore? store]) async {
     FlutterSecureStorage.setMockInitialValues({'firstRunSeenPhone': 'yes', ...saved});
     GoSetup.testAndroid = true;
     addTearDown(() => GoSetup.testAndroid = null);
@@ -40,7 +49,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: Canopy.theme(),
-        home: Root(store: NoPc()),
+        home: Root(store: store ?? NoPc()),
       ),
     );
     for (var i = 0; i < 6; i++) {
@@ -61,6 +70,23 @@ void main() {
     for (final k in ['withPc', 'withPcType', 'goLiveOnPhone', 'joinAsGuest']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
+    await close(tester);
+  });
+
+  testWidgets('the PC forgets this phone: back to the start screen, saying so, with no error', (tester) async {
+    final store = LinkedPc();
+    await open(tester, {}, store);
+    final m = tester.widget<Home>(find.byType(Home)).model;
+    // the link was thrown away while it was still telling its listeners (iPhone log, 2026-12-12: RangeError)
+    m.client
+      ..key = null
+      ..connect();
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(store.forgotten, isTrue);
+    expect(find.byType(PairScreen), findsOneWidget);
+    expect(find.textContaining('This phone was removed in SprigCast'), findsOneWidget);
     await close(tester);
   });
 
