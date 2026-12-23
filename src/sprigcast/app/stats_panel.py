@@ -396,7 +396,8 @@ class StatsPanel(QWidget):
             worst, who = max(encodes)
             pic["Encoding per Frame"].say(tr("{value} ms", value=format(worst, ".1f")),
                                           _watch() if worst > 0.6 * budget else "",
-                                          tip=tr("The slowest output: {name}", name=who) if len(encodes) > 1 else "")
+                                          tip=(tr("The slowest output: {name}", name=who) + " · " if len(encodes) > 1 else "")
+                                          + tr("On average, since it started"))
         else:
             pic["Encoding per Frame"].say("—", theme.MUTED, tip=tr("Only while streaming or recording"))
         self.picture.line.set_values(self.frame_history, budget)
@@ -442,7 +443,7 @@ class StatsPanel(QWidget):
             drop_colour = _good() if not dropped else (_watch() if pct <= 1 else theme.BAD)
             row.cells[0].setTextFormat(Qt.TextFormat.RichText)
             row.cells[0].say(f"{_grouped(sent)} / <span style='color:{drop_colour}'>{_grouped(dropped)}</span>",
-                             tip=tr("{value}% of the frames dropped", value=format(pct, ".1f")))
+                             tip=tr("Since it started: {value}% of the frames dropped", value=format(pct, ".1f")))
             if recording:
                 row.cells[1].say("—", theme.MUTED, tip=tr("A recording has no send buffer"))
             else:
@@ -450,9 +451,12 @@ class StatsPanel(QWidget):
                 row.cells[1].say(tr("{value} s", value=format(backlog, ".1f")), _watch() if backlog > 1.0 else "",
                                  tip=tr("Waiting to upload"))
             wait, stall = st["network_pct"], st["longest_stall_s"]
-            row.cells[2].say(tr("{value}%", value=format(wait, ".0f")), _watch() if stall > 1.0 or wait >= 3 else "",
+            # a recording waits on the disk, not the network: said in its cell, so the column never misleads
+            row.cells[2].say(tr("{value}% Disk", value=format(wait, ".0f")) if recording
+                             else tr("{value}%", value=format(wait, ".0f")),
+                             _watch() if stall > 1.0 or wait >= 3 else "",
                              tip=tr("Waiting on the disk" if recording else "Waiting on the network")
-                             + " · " + tr("longest {value} s", value=format(stall, ".2f")))
+                             + " " + tr("since it started") + " · " + tr("longest {value} s", value=format(stall, ".2f")))
             pilot = getattr(job, "autopilot", None)
             kbps = None
             try:
@@ -466,7 +470,7 @@ class StatsPanel(QWidget):
                                         value2=_grouped(pilot.target_kbps))
                                  + (", " + tr("lowered {value}×", value=pilot.steps_down) if pilot.steps_down else ""))
             elif kbps:
-                row.cells[3].say(tr("{value} kbps", value=_grouped(kbps)))
+                row.cells[3].say(tr("{value} kbps", value=_grouped(kbps)), tip=tr("Over the last few seconds"))
             else:
                 row.cells[3].say("—", theme.MUTED)
             row.cells[4].say(_gb(st["megabytes"]))

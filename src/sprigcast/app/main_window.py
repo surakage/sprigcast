@@ -15283,7 +15283,7 @@ class MainWindow(QMainWindow):
         canvases = self.collection.canvases
         self.stats_panel.refresh(self._last_stats, outputs, self._recordings_folder(),
                                  resources=getattr(self, "last_resources", None),
-                                 word=getattr(judge, "word", "Smooth") or "Smooth", clock=clock,
+                                 word=getattr(judge, "word", "") or "Starting", clock=clock,  # (no word before the first second is judged)
                                  canvas=canvases[0] if canvases else None, drawing_fps=drawing_fps(canvases))
 
 

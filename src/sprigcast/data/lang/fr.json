@@ -5915,5 +5915,10 @@
  "{value} ms": "{value} ms",
  "{value} ms of {value2}": "{value} ms sur {value2}",
  "{value} of {value2} kbps": "{value} sur {value2} kbps",
- "{value}% of the frames dropped": "{value} % des images perdues"
+ "{value}% of the frames dropped": "{value} % des images perdues",
+ "On average, since it started": "En moyenne, depuis le début",
+ "Since it started: {value}% of the frames dropped": "Depuis le début : {value} % des images perdues",
+ "{value}% Disk": "{value} % Disque",
+ "since it started": "depuis le début",
+ "Over the last few seconds": "Sur les dernières secondes"
 }

@@ -56,6 +56,7 @@ def test_numbers_and_places(qapp, tmp_path: Path):
     assert rows[0].cells[3].text() == "4,500 kbps"
     assert rows[1].cells[3].text() == "Auto-Pilot 2,600"
     assert rows[2].cells[1].text() == "—"  # a recording has no send buffer
+    assert rows[2].cells[2].text() == "1% Disk" and rows[0].cells[2].text() == "1%"
     assert panel.none.isHidden()
     assert "TikTok (1280×720 at 60 fps)" in panel.text_now and "Live 1:24:08" in panel.text_now
     panel.copy_numbers()
