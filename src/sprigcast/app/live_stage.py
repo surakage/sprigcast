@@ -1139,7 +1139,26 @@ class LiveSide(QWidget):
         self._record_icon(on=False, lit=False)
         self.record.setToolTip(tr("Record the canvases ticked in Recording Settings, to your recordings folder"))
         self.record.clicked.connect(on_record)
-        head.addWidget(self.record)
+        # (Settings 0.8, user OK 12-23) a small ⌄ beside Record opens its menu with a click (right-click still does):
+        # the one home for recordings, now that File keeps only the Settings File
+        self.record_more = QPushButton()
+        self.record_more.setObjectName("recordMore")
+        self.record_more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.record_more.setFixedSize(22, HEADER_PILL_HEIGHT)
+        self.record_more.setIcon(icons.icon("chevron-down", theme.TEXT, 16))
+        self.record_more.setIconSize(QSize(16, 16))
+        self.record_more.setAccessibleName(tr("Recording menu"))
+        self.record_more.setToolTip(tr("Record your screen, the last recording, another recording and the folder"))
+        self.record_more.setStyleSheet(
+            f"QPushButton#recordMore {{ background: transparent; border: none; border-radius: 11px; padding: 0px;"
+            f" min-height: {HEADER_PILL_HEIGHT - 2}px; max-height: {HEADER_PILL_HEIGHT - 2}px; }}"
+            f"QPushButton#recordMore:hover {{ background: {theme.RAISED}; }}")
+        record_pair = QHBoxLayout()
+        record_pair.setContentsMargins(0, 0, 0, 0)
+        record_pair.setSpacing(2)
+        record_pair.addWidget(self.record)
+        record_pair.addWidget(self.record_more)
+        head.addLayout(record_pair)
         # Shown only while recording: pause and carry on in the same file.
         self.on_pause: Callable[[], None] = lambda: None
         self.pause = pill("", HEADER_PAUSE_STYLE)

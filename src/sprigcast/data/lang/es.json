@@ -6082,5 +6082,9 @@
  "Clips On": "Clips Activados",
  "Virtual Camera On": "Cámara Virtual Activada",
  "Apps on This Computer": "Apps en Este Equipo",
- "For Your Viewers": "Para Tus Espectadores"
+ "For Your Viewers": "Para Tus Espectadores",
+ "Another Recording…": "Otra Grabación…",
+ "Recording menu": "Menú de grabación",
+ "Record your screen, the last recording, another recording and the folder": "Graba tu pantalla, la última grabación, otra grabación y la carpeta",
+ "After the recording stops": "Cuando pare la grabación"
 }

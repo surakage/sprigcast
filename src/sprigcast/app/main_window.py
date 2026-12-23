@@ -3694,6 +3694,7 @@ class MainWindow(QMainWindow):
         self.live_side.on_pause = lambda: self.pause_recording(None)
         self.live_side.record.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.live_side.record.customContextMenuRequested.connect(self._record_menu)
+        self.live_side.record_more.clicked.connect(lambda: self._record_menu(None))  # (0.8) its ⌄ opens it too
         self.live_side.sound.on_settings = lambda: self.open_sound("sounds")
         self.live_side.sound.on_rename = self._rename_sound
         self.live_side.sound.on_menu = self._sound_strip_menu  # right-click, as on Build's strips
@@ -4736,15 +4737,9 @@ class MainWindow(QMainWindow):
         def entry(into: QMenu, icon: str, text: str):
             return into.addAction(line_icon(icon), text)
 
+        # (Settings 0.8, user OK 12-23: File and Record's right-click repeated each other) File keeps only the
+        # Settings File and Quit; everything about recordings lives in the Record button's menu (record_menu.py)
         file_menu = menu(tr("&File"))
-        file_menu.heading(tt("Recordings"))
-        entry(file_menu, "folder", tt("Open recordings folder")).triggered.connect(self._open_recordings_folder)
-        entry(file_menu, "fade", tt("Repot as MP4…")).triggered.connect(lambda: self._ask_repot())
-        entry(file_menu, "clip", tt("Trim and Export…")).triggered.connect(lambda: self._ask_trim())
-        # (creator list R2) one click: your screen and mic, with your own recording settings, garden untouched
-        self.screen_record_action = entry(file_menu, "monitor", tt("Record My Screen"))
-        self.screen_record_action.triggered.connect(lambda: self._record_my_screen_clicked())
-        file_menu.aboutToShow.connect(self._name_screen_record)
         # (user, 0.7-3: "import settings and export settings wording makes no sense since it does not actually open
         # a settings") they save your choices to a file and load them back: said so, the same words everywhere
         file_menu.heading(tt("Settings File"))
