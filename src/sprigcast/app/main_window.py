@@ -4714,7 +4714,7 @@ class MainWindow(QMainWindow):
         """Tools: 8 entries in 4 groups, each with the icon it always had (Petal's 0.7 mockup, user OK 2026-12-22; it was 17 in one
         list). What belongs together is behind one entry, which opens what's in it. Hotkeys and Check for updates
         are in Settings, and a plugin's own tools are under Plugins."""
-        from sprigcast.app.chat_bot_window import has_chat_bot
+        from sprigcast.app.chat_bot_here import has_chat_bot
         from sprigcast.app.menu_look import NOTE, tiled, top_list
         from sprigcast.chat import tikfinity
 

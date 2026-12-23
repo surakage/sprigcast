@@ -427,7 +427,7 @@ def _can_reward(tour: Tour) -> bool:
 
 
 def _can_chat_bot(tour: Tour) -> bool:
-    from sprigcast.app.chat_bot_window import has_chat_bot
+    from sprigcast.app.chat_bot_here import has_chat_bot
 
     return has_chat_bot() and getattr(tour.window, "open_chat_bot", None) is not None
 
