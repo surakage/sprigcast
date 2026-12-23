@@ -1797,7 +1797,18 @@ class MainWindow(QMainWindow):
                 elif isinstance(sprig_id, str) and act.property("sprigPick"):
                     act.setVisible(not words or words in act.text().lower())
         field.textChanged.connect(find)
-        menu.aboutToShow.connect(lambda: QTimer.singleShot(0, field, field.setFocus))
+        # Dew 0.7-3: the menu is filled again and again, and each fill deletes the old field. Connect the focus
+        # once per menu and look up its newest field when it opens, so no deleted field is ever touched.
+        menu._sprig_find_field = field
+        if not getattr(menu, "_sprig_find_hooked", False):
+            menu._sprig_find_hooked = True
+
+            def focus_find(m=menu) -> None:
+                import shiboken6
+                newest = getattr(m, "_sprig_find_field", None)
+                if newest is not None and shiboken6.isValid(newest):
+                    QTimer.singleShot(0, newest, newest.setFocus)
+            menu.aboutToShow.connect(focus_find)
 
     def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene], bloom: Scene | None = None) -> None:
         """The sprigs made for the shape you're editing (user, 2026-11-20: Horizontal lists only horizontal
