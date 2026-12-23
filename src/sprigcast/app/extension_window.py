@@ -108,10 +108,12 @@ def _tile(name: str, kind: str | None = None, size: int = 34) -> QLabel:
 
 
 def _chip(text: str, good: bool) -> QLabel:
-    chip = QLabel(("✓  " if good else "") + tt(text))
-    fill, ink = ("#2a9a5c", "#ffffff") if good else ("#d6424a", "#ffffff")
-    chip.setStyleSheet(f"background: {fill}; color: {ink}; border-radius: 11px; padding: 3px 12px;"
-                       " font-weight: 800;")
+    """(Petal) a quiet status chip, as Get Started's Connected: the mark and word in its colour, an edge, no fill,
+    so it never reads as a button (and red stays Close and Remove's)."""
+    chip = QLabel(("✓  " if good else "●  ") + tt(text))
+    chip.setStyleSheet(f"QLabel {{ background: transparent; color: {theme.ACCENT if good else theme.BAD};"
+                       f" font-weight: 700; border: 1px solid {theme.SECTION_EDGE}; border-radius: 13px;"
+                       " padding: 4px 12px; }")
     chip.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
     return chip
 
@@ -236,7 +238,7 @@ class ViewerPreview(QFrame):
             name = QLabel(who)
             name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
             points = QLabel(f"{score:,}")
-            points.setStyleSheet("color: #43cf84; font-weight: 800; background: transparent;")
+            points.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 800; background: transparent;")
             line.addWidget(rank)
             line.addWidget(name, 1)
             line.addWidget(points)
@@ -402,7 +404,7 @@ class ExtensionWindow(RailWindow):
             line.addWidget(_tile(icon, None, 34))
             line.addLayout(_words(name, what), 1)
             on = QLabel("●  " + tt("On"))
-            on.setStyleSheet("color: #43cf84; font-weight: 800; background: transparent;")
+            on.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 800; background: transparent;")  # (deeper in Light)
             line.addWidget(on)
             box.addWidget(row)
         if not parts:
