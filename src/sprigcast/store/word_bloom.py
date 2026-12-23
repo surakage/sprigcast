@@ -47,16 +47,16 @@ from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import moments, painted
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 70, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "A simpler settings page in steps: who plays, the game, extras, chat and the board, sound, then Pick a Look."}
+          "new": "A Test Only stream doesn't count as live, since viewers can't see it."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -636,7 +636,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
 
 
 def _playing_allowed(settings: dict[str, Any]) -> bool:
-    return not _STATE["held"] and (not settings.get("only_live", True) or output_since("stream") is not None)
+    return not _STATE["held"] and (not settings.get("only_live", True) or live_for_viewers() is not None)
 
 
 def tick(settings: dict[str, Any], now: float) -> None:

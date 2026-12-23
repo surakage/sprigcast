@@ -1240,3 +1240,21 @@ def test_a_call_from_anywhere_reads_sending_not_waiting(tmp_path, monkeypatch):
         dialog.accept()
     finally:
         srv.stop()
+
+
+def test_a_phone_leaf_off_air_says_where_its_sound_plays():
+    """(user 2026-12-23, iPhone on the Mac: "the mic does not transfer") a phone leaf only in a bloom that isn't on air
+    is left out of the mix; its line says where it plays instead of "sound on"."""
+    from sprigcast.app.phone_camera import quiet_words
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        scenes=[Scene(id="soon", name="Starting Soon", canvas="horizontal"),
+                Scene(id="phone", name="T Phone", canvas="horizontal", items=[SceneItem(source="cam")])],
+        sources=[SourceConfig(id="cam", kind="phone_camera", name="iPhone", settings={})],
+        active_scenes={"horizontal": "soon"})
+    assert quiet_words(col, "cam") == "sound plays when T Phone is on air"
+    col.active_scenes["horizontal"] = "phone"
+    assert quiet_words(col, "cam") == ""
+    assert quiet_words(None, "cam") == ""

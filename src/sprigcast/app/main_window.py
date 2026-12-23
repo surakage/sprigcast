@@ -1797,7 +1797,18 @@ class MainWindow(QMainWindow):
                 elif isinstance(sprig_id, str) and act.property("sprigPick"):
                     act.setVisible(not words or words in act.text().lower())
         field.textChanged.connect(find)
-        menu.aboutToShow.connect(lambda: QTimer.singleShot(0, field, field.setFocus))
+        # Dew 0.7-3: the menu is filled again and again, and each fill deletes the old field. Connect the focus
+        # once per menu and look up its newest field when it opens, so no deleted field is ever touched.
+        menu._sprig_find_field = field
+        if not getattr(menu, "_sprig_find_hooked", False):
+            menu._sprig_find_hooked = True
+
+            def focus_find(m=menu) -> None:
+                import shiboken6
+                newest = getattr(m, "_sprig_find_field", None)
+                if newest is not None and shiboken6.isValid(newest):
+                    QTimer.singleShot(0, newest, newest.setFocus)
+            menu.aboutToShow.connect(focus_find)
 
     def _fill_sprig_picks(self, menu: QMenu, parts: list[Scene], bloom: Scene | None = None) -> None:
         """The sprigs made for the shape you're editing (user, 2026-11-20: Horizontal lists only horizontal
@@ -12791,6 +12802,7 @@ class MainWindow(QMainWindow):
                 self._say(tr("Could not go live: {exc}", exc=exc))
             return {"problem": f"Could not go live: {exc}"}
         self.live_side.set_live(True)
+        self._note_viewers()
         plugin_hooks.output_changed("stream", getattr(self.streaming, "started_at", time.monotonic()))
         from sprigcast.app import transitions_panel
 
@@ -12888,9 +12900,25 @@ class MainWindow(QMainWindow):
         from sprigcast.control.who import asker
 
         log.info("%s started %s while live", asker("the places list"), target.name)
+        self._note_viewers()
         self._stream_status_at = 0.0
         self._refresh_stream_status()
         return None
+
+    def _note_viewers(self) -> None:
+        """Tell plugins whether this stream reaches a place viewers see: while every place is a test (Twitch's
+        Test Only), plugins write nothing in chat, change no rewards and run no ads (plugin_hooks.live_for_viewers)."""
+        session = self.streaming
+        if session is None:
+            return
+        from sprigcast import chat_extras
+
+        sending = {getattr(st, "output_id", None) for _, st in session.streamers}
+        outputs = [o for o in self.collection.outputs if o.type == "stream" and o.id in sending]
+        seen = None if not outputs else any(not chat_extras.test_only(o) for o in outputs)
+        was = plugin_hooks.viewers_changed(seen)
+        if seen is False and was is not False:
+            log.info("streaming to Test Only places only: plugins stay quiet (no chat lines, rewards or ads)")
 
     def stop_place(self, output_id: str) -> str | None:
         """Stop one place while the rest stay live (apps: place.stop); the last one ends the stream."""
@@ -12905,6 +12933,7 @@ class MainWindow(QMainWindow):
 
         self.streaming.drop(output_id)
         log.info("%s stopped %s while live", asker("the places list"), output_id)
+        self._note_viewers()
         self._stream_status_at = 0.0
         self._refresh_stream_status()
         return None
