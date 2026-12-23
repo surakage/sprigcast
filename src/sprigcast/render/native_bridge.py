@@ -25,6 +25,8 @@ import sys
 import time
 import weakref
 
+import numpy as np
+
 from sprigcast import sprigcore
 from sprigcast.core import drawn, painted
 from sprigcast.core.scene import HUG, PART_KIND, Scene, SceneCollection, item_key
@@ -37,6 +39,7 @@ LINK_RESETS_TO_PYTHON = 2  # outputs made again this often while a recording is 
 LINK_RESET_WINDOW_S = 60.0  # ...within this long of each other (a stall is retried every ~10 s)
 
 STILL_AFTER_S = 1.0  # a source that sent nothing for this long is treated as a still picture (kept for rebuilds)
+CLEAR_DOT = np.zeros((1, 1, 4), np.uint8)
 STATS_EVERY_S = 1.0
 SLOW_END_S = 0.03  # an output's end taking this long is logged (a 352 ms step at Stop, stream review 2026-11-23)
 def _software_here() -> bool:
@@ -358,6 +361,8 @@ class NativeCanvases:
         keep = last is None or now - last > STILL_AFTER_S
         if source_id in self._arts:  # a picture again (the show is over): its list's art can go
             self._forget_arts(source_id)
+        if type(frame) is painted.Clear:  # nothing in it: one see-through dot at its size, not a whole empty picture
+            size, frame = size or (frame.shape[1], frame.shape[0]), CLEAR_DOT
         self._guard("upload", self.engine.upload, source_id, frame, channel_order, size, keep=keep)
 
     def attach_media(self, source_id: str, player, held: bool = False) -> bool:
