@@ -4898,7 +4898,8 @@ class MainWindow(QMainWindow):
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
         self._plugins_menu = several(("plug", None), tt("Plugins"), tt("Store · Yours"), [
-            (("plug", None), tt("Plugin store…"), self.open_plugin_store)])
+            (("plug", None), tt("Plugin store…"), self.open_plugin_store),
+            (("plugleaf", None), tt("Your Plugins…"), lambda: self.open_plugins("yours"))])
         self._plugin_tool_actions: list = []
         self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
         tools.aboutToShow.connect(self._name_plugins_entry)
@@ -13602,27 +13603,18 @@ class MainWindow(QMainWindow):
         open_sprouts(self)
 
     def open_plugin_store(self, find: str = "") -> None:
-        """Tools → Plugins → Plugin store. find: shown searched for that plugin (a Sprout step's Add Plugin)."""
-        from sprigcast.app.plugin_store_page import PluginStoreWindow
+        """Tools › Plugins › Plugin Store: the Plugins window on its Store. find: shown searched for that plugin (a
+        Sprout step's Add Plugin)."""
+        self.open_plugins("store", find)
 
-        window = PluginStoreWindow(self.plugins_dir, self.plugin_report,
-                                   self._open_plugins_folder if self.plugins_dir is not None else None,
-                                   self.collection, on_air=self.streaming is not None or self.recording is not None,
-                                   parent=self, fill_after_show=True)
-        if find:
-            fill = window._fill
+    def open_plugins(self, page: str = "store", find: str = "") -> None:
+        """Tools › Plugins: the Store, Your Plugins and a page for each added plugin (app/plugins_window.py)."""
+        from sprigcast.app.plugins_window import PluginsWindow, after_closing
 
-            def fill_and_find(known=None) -> None:
-                fill(known)
-                window.store.search.setText(find)
-            window._fill = fill_and_find
-        window.changed.connect(self._fill_more_menu)
-        # A removed plugin's sources stop now (and an added one's start), not at the next restart.
-        window.changed.connect(self._send_whole)
-        modal(window)
-        if window.wants_sign_in:  # (user 2026-12-06) a plugin needing a sign-in: Settings → Stream, to sign in
-            QTimer.singleShot(0, lambda: self._open_settings("Stream"))
-        self._plugin_updates()  # an Update pressed while on air waits until the stream and recording stop
+        card = PluginsWindow(self, page)
+        card._find = find  # the Store searched for that plugin once it's made
+        modal(card)
+        after_closing(self, card)
 
     def open_brand_kit(self) -> None:
         """Tools → Brand Kit: colours, fonts and pictures every card's Style can use by name, with Seeds and Lights
