@@ -319,15 +319,15 @@ class BrandKitWindow(RailWindow):
         right.addWidget(_lent(seeds.fields_card))
         right.addWidget(_lent(seeds.notes_card))
         right.addStretch(1)
-        seeds._show_notes()
-        seeds._fields_for = None
+        seeds._show_notes()  # (after lending, which shows each card) hidden again when there's nothing in it
+        seeds._fields_for = ()
         seeds._fill_fields()
         page = QWidget()
         columns = QHBoxLayout(page)
         columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(16)
-        columns.addLayout(left, 3)
-        columns.addLayout(right, 2)
+        columns.addLayout(left, 1)
+        columns.addLayout(right, 1)  # half: a seed's Message box shows its words whole
         return _scrolled(_page(page, stretch=False))
 
     # Lights ---------------------------------------------------------------------------------------------------
