@@ -241,10 +241,16 @@ def bloom_key(bloom_id: str, garden: str | None = None) -> str:
 
 
 def blooms() -> list[tuple[str, str]]:
-    """(rule key, name) of every bloom in the garden open now, canvas by canvas."""
+    """(rule key, name) of every bloom in the garden open now, canvas by canvas. With both canvases on, a name says
+    which it's on unless it does already (Dew, 0.7 build 3: two called "Test Bloom" and no telling them apart)."""
     col = getattr(_API[0], "collection", None)
-    return [(bloom_key(bloom.id), bloom.name) for canvas in getattr(col, "canvases", ())
-            if getattr(canvas, "enabled", True) for bloom in col.scenes_for(canvas.id)]
+    on = [canvas for canvas in getattr(col, "canvases", ()) if getattr(canvas, "enabled", True)]
+
+    def named(name: str, shape: str) -> str:
+        return name if len(on) < 2 or shape.lower() in name.lower() else f"{name} ({shape})"
+
+    return [(bloom_key(bloom.id), named(bloom.name, canvas.id.replace("-", " ").title()))
+            for canvas in on for bloom in col.scenes_for(canvas.id)]
 
 
 def _adopt_old_rules(garden: str) -> None:
@@ -368,6 +374,10 @@ def _do(kind: str, light_id: str) -> None:
         _missed(x, kind, want, type(exc).__name__)
         return
     _MISSED.pop((kind, light_id), None)
+    with _LOCK:
+        newer = light_id in _WANT
+    if want is None and newer:
+        return  # changed while it was asked: that change's own answer comes next
     _tell(light_id, state)
 
 
