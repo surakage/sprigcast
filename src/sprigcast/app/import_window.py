@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 
 SIDE_BY_SIDE = 900  # What Comes Over / Needs A Look beside the other cards from this width
 FROM = (  # (key, name, tile letters, fill, ink)
-    ("obs", "OBS Studio", "OBS", "#2b2e38", "#f4f4f6"),
+    ("obs", "OBS Studio", "OBS", "#5b6b8f", "#ffffff"),
     ("streamlabs", "Streamlabs", "SL", "#31c3a2", "#08251e"),
     ("meld", "Meld", "M", "#7b4dff", "#ffffff"),
     ("file", "A File", "", "", ""),
@@ -150,9 +150,9 @@ class _Row(QPushButton):
 
     def _dot(self, on: bool) -> None:
         if self.dot is not None:
-            inner = f"background: {theme.ACCENT_TEXT};" if on else ""
-            self.dot.setStyleSheet(f"background: {theme.ACCENT if on else theme.BG}; border-radius: 11px;"
-                                   f" border: {'6px solid ' + theme.ACCENT if on else 'none'}; {inner}")
+            # picked: a green ring round a dot; not picked: an empty ring (Petal: a solid dot read as filled)
+            self.dot.setStyleSheet(f"background: {theme.ACCENT_TEXT if on else 'transparent'}; border-radius: 11px;"
+                                   f" border: {'6px' if on else '2px'} solid {theme.ACCENT if on else theme.LABEL};")
 
     def sizeHint(self) -> QSize:  # noqa: N802 (the layout inside, never a text button's size)
         return self.layout().sizeHint()
@@ -410,6 +410,9 @@ class ImportWindow(cards.CardDialog):
         if self.picked is None or self.menu is None:
             return
         info = self._count(self.picked) if self.picked.suffix == ".json" else None
+        col = self.window_.collection
+        globals_ = set(col.global_device_ids())
+        self._mine = {s.id for s in col.sources if s.id in globals_}  # your own mic and desktop sound come along
         problem = self.menu.import_garden(self.picked, show_notes=False)
         if problem:
             from sprigcast.app import message as msgbox
@@ -500,12 +503,12 @@ class ImportWindow(cards.CardDialog):
         col = w.collection if is_open else None
         facts = []
         if col is not None:
-            leaves = [s for s in col.sources if s.id not in set(col.global_device_ids())]
+            leaves = [s for s in col.sources if s.id not in getattr(self, "_mine", set())]
             sounds = [s for s in leaves if s.kind in convert.SOUND_SHAPED[:3]]
             facts.append((tr("{n} Blooms", n=len(col.scenes)), tr("All Scenes") if info and info.get("scenes") ==
                           len(col.scenes) else tr("From {n} Scenes", n=info["scenes"]) if info else ""))
             facts.append((tr("{n} Leaves", n=len(leaves)),
-                          tr("Of {n} Sources", n=info["sources"]) if info and "sources" in info else ""))
+                          tr("of {n} Sources", n=info["sources"]) if info and "sources" in info else ""))
             if sounds:
                 facts.append((tr("{n} Sounds", n=len(sounds)), tr("Volume and Filters")))
         if info and info.get("profile"):
@@ -559,7 +562,8 @@ class ImportWindow(cards.CardDialog):
         top.setWordWrap(True)
         words.addWidget(top)
         if line:
-            under = QLabel(tr(line))
+            line = tr(line)
+            under = QLabel(line[:1].upper() + line[1:])  # "the VLC Video Source…" under its name
             under.setStyleSheet(SUB)
             under.setWordWrap(True)
             words.addWidget(under)
