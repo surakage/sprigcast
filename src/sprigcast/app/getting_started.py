@@ -327,10 +327,13 @@ class Choice(QPushButton):
         self.setSizePolicy(self.sizePolicy().Policy.Expanding, self.sizePolicy().Policy.Expanding)
         self.setMinimumHeight(48)
         self.setMaximumHeight(124)
-        from sprigcast.app.segmented import room_for_bold
+        # picked is bolder: room for its bold words (and badge) from the start, so its column never takes width
+        # from the others
+        from PySide6.QtGui import QFont, QFontMetrics
 
-        room_for_bold(self)  # picked is bolder: its column never takes width from the others
-        self.setMinimumWidth(self.minimumWidth() + 30 + 10)  # and its badge
+        bold = QFont(self.font())
+        bold.setWeight(QFont.Weight.ExtraBold)
+        self.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(self.text()) + 62)
         # (user 2026-12-04 "the buttons here need some love") the pearl button; picked wears the colour sheet's
         # "where you are" (silver in Dark, charcoal in Light) with its icon in the same ink
         pick = theme.PICK_FILL
@@ -558,7 +561,7 @@ class BloomTile(QWidget):
         policy.setHorizontalPolicy(policy.Policy.Expanding)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
-        self.setMinimumWidth(96)
+        self.setMinimumWidth(90)
 
     def pieces(self) -> list[str]:
         """What's drawn on it, for the colour key."""
@@ -696,6 +699,7 @@ class GettingStartedDialog(QDialog):
     `twitch` holds (account, stream key) if Twitch was signed in."""
 
     SIZE = (1240, 780)  # the most it takes; smaller screens get it smaller, the same for every step
+    SIDE_BY_SIDE = 1100  # narrower: Go Live or Record above Shape, so neither squeezes
 
     def paintEvent(self, event) -> None:  # noqa: N802
         theme.paint_card_shadow(self, self._card)
@@ -824,6 +828,8 @@ class GettingStartedDialog(QDialog):
         room = screen_room(self)
         if room is not None and not room.isEmpty():
             w, h = min(w, room.width() - 8), min(h, room.height() - 8)
+        if w < self.SIDE_BY_SIDE:
+            self._pair.setDirection(QBoxLayout.Direction.TopToBottom)
         self.resize(w, h)
         # no taller than its tallest step needs at that width, so no card holds an empty patch
         self.layout().activate()
@@ -880,14 +886,7 @@ class GettingStartedDialog(QDialog):
         for pick in (self.mode_pick, self.shape_pick):
             pick.setSizePolicy(pick.sizePolicy().Policy.Expanding, pick.sizePolicy().Policy.Fixed)
         root.addLayout(pair)
-        page.resizeEvent = lambda event: (self._fold_pair(event.size().width()), QWidget.resizeEvent(page, event))
         return page
-
-    def _fold_pair(self, width: int) -> None:
-        side = sum(p.minimumSizeHint().width() + 36 for p in (self.mode_pick, self.shape_pick)) + 16
-        way = QBoxLayout.Direction.LeftToRight if width >= side else QBoxLayout.Direction.TopToBottom
-        if self._pair.direction() != way:
-            self._pair.setDirection(way)
 
     # Step 2: places -------------------------------------------------------------------------------------
 
@@ -1065,6 +1064,7 @@ class GettingStartedDialog(QDialog):
 
     def _you_get(self) -> QFrame:
         frame, box = _section("You get")
+        frame.setMinimumWidth(330)  # (room for 3 pictures) what's in it never moves the step's edge
         self.you_get_title = box.itemAt(0).layout().itemAt(0).widget()
         self.bloom_tiles = QGridLayout()
         self.bloom_tiles.setHorizontalSpacing(12)
@@ -1083,6 +1083,25 @@ class GettingStartedDialog(QDialog):
         self.setup_lines = QVBoxLayout()
         self.setup_lines.setSpacing(10)
         box.addLayout(self.setup_lines)
+        # until a show and Go Live or Record are picked: Pip's welcome and what shows here, never a guess
+        self.waiting = QWidget()
+        self.waiting.setStyleSheet("background: transparent;")
+        wait = QVBoxLayout(self.waiting)
+        wait.setContentsMargins(0, 24, 0, 0)
+        wait.setSpacing(12)
+        try:
+            from sprigcast.app.empty import ArtPicture
+
+            wait.addWidget(ArtPicture("welcome", 150), 0, Qt.AlignmentFlag.AlignHCenter)
+        except Exception:  # noqa: BLE001 (art is a nicety)
+            pass
+        note = _plain(QLabel(tr("Pick what you make and how it goes out, and the blooms you get show here.")),
+                      theme.LABEL, 600)
+        note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        wait.addWidget(note)
+        box.addWidget(self.waiting)
+        self._rule = rule
         box.addStretch(1)
         return frame
 
@@ -1095,6 +1114,11 @@ class GettingStartedDialog(QDialog):
         shown = {b: tt(names.get(b, b)) for b in blooms}
         if hasattr(self, "_device_rows"):
             self._device_roles(answers, blooms, shown)
+        waiting = self._picked(self.content) is None or self._mode() is None
+        self.waiting.setVisible(waiting)
+        self._rule.setVisible(not waiting)
+        if waiting:
+            blooms = []
 
         def drop(widget: QWidget | None) -> None:  # gone at once (deleteLater waits for the event loop)
             if widget is not None:
@@ -1105,7 +1129,7 @@ class GettingStartedDialog(QDialog):
         while self.bloom_tiles.count():
             drop(self.bloom_tiles.takeAt(0).widget())
         tiles = [BloomTile(b, shown[b], answers) for b in blooms]
-        if len(tiles) % 3:  # (no empty gaps) the last row closes with where more go
+        if tiles and len(tiles) % 3:  # (no empty gaps) the last row closes with where more go
             tiles.append(BloomTile(None, tt("Add more later"), answers))
         for i, tile in enumerate(tiles):
             self.bloom_tiles.addWidget(tile, i // 3, i % 3)
@@ -1125,7 +1149,7 @@ class GettingStartedDialog(QDialog):
             if item.layout() is not None:
                 while item.layout().count():
                     drop(item.layout().takeAt(0).widget())
-        for icon_name, text in plan_details(answers):
+        for icon_name, text in ([] if waiting else plan_details(answers)):
             row = QHBoxLayout()
             row.setSpacing(10)
             mark = QLabel()
@@ -1172,7 +1196,7 @@ class GettingStartedDialog(QDialog):
 
     def _steps(self) -> list[QWidget]:
         steps = [self.questions_page]
-        if self._mode() in ("live", "both"):
+        if self._mode() != "record":
             steps.append(self.connect_page)  # every place: Connect where it can, its key where it can't
         return steps + [self.gear_page]
 
