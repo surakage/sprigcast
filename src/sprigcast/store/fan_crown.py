@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 20, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 70, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "Taking the crown also gives Chat Bot points (Chat Bot Points box), while the Chat Bot's Points are on."}
+          "new": "A simpler settings page in steps: the crown, its cost, the rules and what chat says; the queue waits under More."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -363,8 +363,18 @@ class FanCrownSource(Source):
         ("Queue", community.WAIT_KEYS),
     )
     card_switches = {"Chat": "chat_says"}
+    # (user 2026-12-22, Petal's step pages) numbered steps; the queue (fine as it is for most) waits under More
+    steps = (("The Crown", ("reward_id", "title", "holder_title", "on_screen", "card_seconds")),
+             ("Cost", ("base_cost", "price_mode", "each_capture_adds", "multiply_by", "highest_cost", "round_to",
+                       "cooldown")),
+             ("Rules", ("holder_challenged", "you_may_take_it", "mods_may_take_it", "chat_points", "new_each_stream",
+                        "monthly_reset")),
+             ("What Chat Says", ("chat_says", "capture_words", "refund_words", "winner_words")))
+    step_platforms = {"The Crown": "twitch"}  # a Twitch reward: greyed with Sign In until Twitch is signed in
+    long_text = ("capture_words", "refund_words", "winner_words")
     reward_picks = {"reward_id": ("twitch", lambda: REWARD)}  # (user 2026-12-08) picked from Tools > Rewards
-    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points"}
+    labels = {**community.WAIT_LABELS, "reward_id": "Reward", "chat_points": "Chat Bot Points",
+              "chat_says": "Chat Messages"}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "price_mode": PRICE_MODES}
     shows_when = {"card_seconds": (showing.KEY, (showing.HIDE,)), "each_capture_adds": ("price_mode", ("add",)), "multiply_by": ("price_mode", ("multiply",)),
                   "capture_words": ("chat_says", (True,)), "refund_words": ("chat_says", (True,)),

@@ -1,7 +1,7 @@
-"""Random clip player: your own Twitch clips, played one after another by SprigCast itself (no browser window,
+"""Random Clip Player: your own Twitch clips, played one after another by SprigCast itself (no browser window,
 no black box), with a small title card.
 
-Add Random clip player (+ → Plugins → Random clip player) to the blooms it should play on, your Break and Ending
+Add Random Clip Player (+ → Plugins → Random Clip Player) to the blooms it should play on, your Break and Ending
 blooms say: it plays while its bloom is on screen and you're live or recording (Only while live), a clip, a
 short gap (Gap), the next; it stops when the stream and recording end. Shuffled, no repeats until every clip
 has played. Its sound goes to the mixer like any video.
@@ -53,12 +53,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random clip player", "version": 20, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 70, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: your clips, how they play, then Pick a Look."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -326,7 +326,7 @@ _FRAMES: weakref.WeakSet = weakref.WeakSet()  # the frames running
 
 @register(KIND)
 class ClipPlayerSource(MediaSource):
-    label = "Random clip player"
+    label = "Random Clip Player"
     defaults = {**MediaSource.defaults, "path": "", "loop": False, "restart_on_show": False, "clear_on_end": True,
                 "count": 20, "shortest": 5, "longest": 60, "gap": 5, "only_live": True,
                 "border": True, "border_color": "#a970ff", "border_width": 6, "cover_at": "bottom_right",
@@ -334,7 +334,7 @@ class ClipPlayerSource(MediaSource):
                 "title_style": "strip", "title_seconds": 6,
                 "monitor": True}  # Stream + me: you hear your clips too (user 2026-12-07: "does not play sounds")
     choices = {"cover_at": CORNERS, "cover_place": COVER_PLACES, "title_style": TITLE_STYLES}
-    ranges = {"border_width": (0, 30, 1, ""), "cover_size": (20, 80, 1, "%"), "title_seconds": (2, 60, 1, "s")}
+    ranges = {"border_width": (0, 30, 1, " px"), "cover_size": (20, 80, 1, "%"), "title_seconds": (2, 60, 1, "s")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Clips", ("path", "count", "shortest", "longest", "gap", "speed", "raid_clips")),
@@ -349,7 +349,18 @@ class ClipPlayerSource(MediaSource):
                   "cover_place": ("cover_at", ("bottom_right", "bottom_left", "top_right", "top_left")),
                   "title_seconds": ("title_style", ("strip", "corner", "caption"))}
     units = {"shortest": "s", "longest": "s", "gap": "s", "speed": "×", "title_seconds": "s"}
-    labels = {"title_style": "Style", "title_seconds": "Show For"}
+    labels = {"title_style": "Title Style", "title_seconds": "Show Title For", "count": "Clips to Pick From",
+              "shortest": "Shortest Clip", "longest": "Longest Clip", "gap": "Gap Between Clips",
+              "raid_clips": "Play a Raider's Clip", "only_live": "Only While Live", "border": "Border"}
+    # (user 2026-12-22 "with this style") the 3-step page; file path and decoding stay under More
+    steps = (
+        ("Your Clips", ("count", "shortest", "longest", "gap", "raid_clips")),
+        ("How They Play", ("only_live", "play_on_start", "restart_on_show", "loop", "clear_on_end", "speed")),
+        ("Pick a Look", ("border", "border_width", "border_color", "cover_at", "cover_place", "cover_size",
+                         "title_style", "title_seconds")),
+    )
+    step_platforms = {"Your Clips": "twitch"}
+    hints = {"count": "Picked From Your Most Watched Clips", "raid_clips": "When Someone Raids, One of Their Clips Plays"}
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
 
     @classmethod
@@ -899,7 +910,7 @@ def place_clip_player(collection, scene, config) -> None:
 
 def _players(api) -> list:
     if not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Random clip player first (+ → Plugins → Random clip player).")
+        raise ApiError("not_found", "Add Random Clip Player first (+ → Plugins → Random Clip Player).")
     engine = getattr(api.host, "engine", None)
     running = getattr(engine, "_sources", {}) if engine is not None else {}
     return [p for p in (running.get(s.id) for s in api.col.sources if s.kind == KIND) if isinstance(p, ClipPlayerSource)]
@@ -913,7 +924,7 @@ def _next(api, data):
 
 def _get(api, data):
     if not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Random clip player first (+ → Plugins → Random clip player).")
+        raise ApiError("not_found", "Add Random Clip Player first (+ → Plugins → Random Clip Player).")
     now = NOW
     return {"title": now["title"] or None, "by": now["by"] or None, "game": now.get("game") or None,
             "problem": POOL.problem or None}

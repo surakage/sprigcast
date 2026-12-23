@@ -1,4 +1,4 @@
-"""A raid while the Random clip player is on air plays one of the raider's clips in its frame, your own clips wait,
+"""A raid while the Random Clip Player is on air plays one of the raider's clips in its frame, your own clips wait,
 then go on (user 2026-12-05: SprigCast's clip player to replace StreamBridge's Raid Scout)."""
 
 import time
@@ -23,7 +23,7 @@ def test_a_raid_in_chat_names_the_raider():
 
 class Api:
     def __init__(self):
-        player = types.SimpleNamespace(kind="clip_player", id="clips", name="Random clip player",
+        player = types.SimpleNamespace(kind="clip_player", id="clips", name="Random Clip Player",
                                        settings={"raid_clips": True})
         self.col = types.SimpleNamespace(sources=[player], active_scenes={"h": "ending"})
         self.calls = []

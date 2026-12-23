@@ -64,15 +64,15 @@ def add(cls: type, sets, paint: Callable[..., Any], seconds: float = SECONDS) ->
         return True
 
     @functools.wraps(plain_frame)
-    def video_frame(self):
+    def video_frame(self, *args, **kwargs):  # a plugin's own video_frame may take more (Audio Visualizer: now)
         trial = self.__dict__.get("_moment")
         if trial is None:
-            return plain_frame(self)
+            return plain_frame(self, *args, **kwargs)
         now = time.monotonic()
         if now >= trial.until:
             self._moment = None
             self.update(self.settings)  # forget what it last drew: its own picture (or none) comes back
-            frame = plain_frame(self)
+            frame = plain_frame(self, *args, **kwargs)
             return frame if frame is not None else painted.clear_frame(*(int(v) for v in plain_size.fget(self)))
         gone = int(now - trial.since)
         settings = {**(getattr(cls, "defaults", None) or {}), **self.settings}

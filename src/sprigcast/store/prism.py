@@ -23,10 +23,11 @@ from sprigcast.core import shader_files
 from sprigcast.core.filters import Field, register_filter
 from sprigcast.core.looks import FROM_FILE
 
-PLUGIN = {"id": "prism", "name": "Prism", "version": 1, "adds": "Effect",
+PLUGIN = {"id": "prism", "name": "Prism", "version": 70, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "about": "Shader looks for any source: old TV tube, worn tape, big pixels, color split and more. "
-                   "Or load the shader files you already use."}
+                   "Or load the shader files you already use.",
+          "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 
 
 def _key(settings: dict) -> str:
@@ -72,5 +73,5 @@ def own_fields(settings: dict) -> list[Field]:
 register_filter("shader", "Prism", "video", [
     Field("look", "Look", shader_files.LOOKS[0][0],
           choices=tuple(sorted(shader_files.LOOKS, key=lambda look: look[1])) + ((FROM_FILE, "From a shader file…"),)),
-    Field("file", "Shader file", "", file_types=shader_files.FILE_TYPES, show_when=("look", (FROM_FILE,))),
+    Field("file", "Shader File", "", file_types=shader_files.FILE_TYPES, show_when=("look", (FROM_FILE,))),
 ], more=own_fields)(None)

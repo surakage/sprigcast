@@ -38,10 +38,10 @@ from sprigcast.plugin_hooks import on_air, register_before_screenshot, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "snap", "name": "Snap", "version": 9, "adds": "Source",
+PLUGIN = {"id": "snap", "name": "Snap", "version": 70, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Screenshots as a polaroid: a camera pops up on stream, flashes and prints the screenshot.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page: one short step for the polaroid."}
 
 W, H = 800, 1000  # the Snap's box
 CAM_W, CAM_TOP = 420, 70  # the camera, drawn this wide, its picture's top this far down
@@ -356,6 +356,11 @@ class SnapSource(Source):
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Snap", ("seconds", "flash", "freeze_screen", "save_polaroid_copy")),)
     units = {"seconds": "s"}
+    # (user 2026-12-22 "with this style") the step page
+    steps = (("The Polaroid", ("seconds", "flash", "freeze_screen", "save_polaroid_copy")),)
+    labels = {"seconds": "Show For", "flash": "Camera Flash", "freeze_screen": "Freeze the Screen",
+              "save_polaroid_copy": "Save a Polaroid Copy"}
+    hints = {"save_polaroid_copy": "The Plain Screenshot Is Always Saved Too"}
     sleeps = False  # a screenshot can come while it's hidden; it costs nothing until then
     in_screenshots = False  # only for show: a screenshot taken while a polaroid is up doesn't have it in
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
