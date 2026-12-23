@@ -133,14 +133,16 @@ final class RTMPPublisher {
     }
   }
 
-  /// The connection broke or the place turned us away: try again later (or give up on a refused key).
+  /// The connection broke or the place turned us away: try again later (or give up on a refused key). A place that
+  /// already took this key isn't refusing it: after a short drop a server can answer "already publishing" (BadName)
+  /// until it lets go of the old connection, so that is tried again.
   private func lost(_ why: String, refused: Bool = false) {
     guard !stopped else { return }
     ShareLog.write("\(name): \(why)")
     connection?.cancel()
     connection = nil
     publishing = false
-    if refused {
+    if refused, !everLive {
       stopped = true
       say("failed", "\(name) turned the stream away. Check the stream key.")
       return
@@ -290,7 +292,7 @@ final class RTMPPublisher {
         sendCommand(["FCPublish", 3.0, AMF.null, key], stream: 0)
         sendCommand(["createStream", 4.0, AMF.null], stream: 0)
       case "_result" where transaction == 4:
-        if values.count > 3, let id = values[3] as? Double { streamID = UInt32(id) }
+        if values.count > 3, let id = values[3] as? Double, let id = UInt32(exactly: id) { streamID = id }
         step = "publish"
         sendCommand(["publish", 5.0, AMF.null, key, "live"], stream: streamID)
       case "_error" where transaction == 1:

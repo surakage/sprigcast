@@ -377,6 +377,7 @@ final class PhoneLiveStream {
     work.async { [weak self] in
       guard let self, self.locked != on else { return }
       self.locked = on
+      self.video.hideReal = on
       self.audio.micOn = !on && !self.muted
       ShareLog.write(on ? "go live: privacy lock on (picture held, sound silent)" : "go live: privacy lock off")
       self.video.keyframeNext()
@@ -450,7 +451,10 @@ final class PhoneLiveStream {
   }
 
   private func everyTick() {
-    audio.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
+    // no sound at all 2 s in (the mic muted from the start, a quiet phone): silence, so places still get a sound track
+    audio.keepGoing(
+      now: CMClockGetTime(CMClockGetHostTimeClock()).seconds,
+      begin: lastVideo > 0 && Date().timeIntervalSince(startedAt) > 2)
     // a still screen (or the app in the background): the same picture again keeps the places' clocks moving
     let now = ProcessInfo.processInfo.systemUptime
     if lastVideo > 0, now - lastVideo >= 0.5 {
