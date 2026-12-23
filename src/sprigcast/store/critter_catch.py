@@ -68,11 +68,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 72, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "All 151 critters move like Chat Walkers', with new 3D Baskets: leaps, wobbles, break-outs and all."}
+          "new": "All 151 critters move like Chat Walkers', with new 3D Baskets: leaps, wobbles, break-outs and all, and it lets go of the films it isn't showing."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1928,6 +1928,7 @@ class CritterCatchSource(Source):
     def sleep(self) -> None:
         self._frame.release()
         self._playing = []
+        critter_stage.rest_soon()  # (asleep, its films aren't drawn)
 
     def video_frame(self) -> np.ndarray | None:
         card = self._trial.now() or STATE.card
@@ -1948,6 +1949,7 @@ class CritterCatchSource(Source):
             self._card.drop()
             self._frame.release()
             critter_stage.rest(2.0)
+            critter_stage.rest_soon()  # (a film drawn under 2 s ago outlived the line above)
             return painted.clear_frame(W, TALL)
         self._hidden = False
         move = self._sim_move() if self._trial.now() else moving()
