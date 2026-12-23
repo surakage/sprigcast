@@ -18,6 +18,37 @@ _pool: ThreadPoolExecutor | None = None
 _pictures: ThreadPoolExecutor | None = None
 
 
+# The Qt classes painting threads use. PySide sets up a class's enums (Qt.PenStyle, QImage.Format...) the first time
+# one is read, and two threads doing that at once crash the app (Thyme's plugin scan 2026-12-23: a plugin's Preview
+# sample on the window thread while its card painted on a worker, 5 crashes in 10 runs). Read once on the window
+# thread first, none did. About 25 ms, once.
+_PAINT_CLASSES = ("Qt", "QPainter", "QImage", "QFont", "QPen", "QBrush", "QColor", "QPainterPath", "QTextOption",
+                  "QFontMetricsF", "QFontMetrics", "QGradient", "QLinearGradient", "QRadialGradient",
+                  "QConicalGradient", "QTransform", "QPixmap", "QFontDatabase", "QImageReader", "QPolygonF",
+                  "QRegion", "QTextLayout", "QPalette", "QIODevice", "QBuffer")
+_warmed = False
+
+
+def warm_qt_enums() -> None:
+    """Set up the painting classes' enums now, on this (the window's) thread, before any worker paints."""
+    global _warmed
+    if _warmed:
+        return
+    _warmed = True
+    try:
+        from PySide6 import QtCore, QtGui
+    except ImportError:  # pragma: no cover
+        return
+    for name in _PAINT_CLASSES:
+        holder = getattr(QtCore, name, None) or getattr(QtGui, name, None)
+        for key in dir(holder) if holder is not None else ():
+            if key[:1].isupper():
+                try:
+                    getattr(holder, key)
+                except Exception:  # noqa: BLE001, S112 (a name that isn't an enum)
+                    continue
+
+
 def pool() -> ThreadPoolExecutor:
     global _pool
     if _pool is None:
@@ -46,6 +77,10 @@ def picture(job: Callable, *args, name: str = "") -> Future:
     """
     global _pictures
     if _pictures is None:
+        import threading
+
+        if threading.current_thread() is threading.main_thread():
+            warm_qt_enums()  # (the app does this at start; a test or tool that paints straight away does it here)
         _pictures = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sprigcast-pictures")
 
     def logged():

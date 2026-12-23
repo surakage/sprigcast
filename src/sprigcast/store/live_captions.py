@@ -46,7 +46,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 70, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 71, "adds": "Source",
           "works_with": "Your mic",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
           "new": "A simpler settings page in steps: what it hears, how it shows, closed captions, then Pick a Look."}
@@ -692,6 +692,10 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
     x = {"l": 0.0, "r": w - box_w}.get(across, (w - box_w) / 2)
     y = {"t": 0.0, "m": (h - box_h) / 2}.get(vertical, h - box_h)
     rect = QRectF(x, y, box_w, box_h)
+    try:  # read before painting: a bad value raised mid-paint left the painter open, which crashes Qt
+        stroke = max(0.0, min(8.0, float(settings.get("text_outline", 0) or 0))) * em * 2 / 3
+    except (TypeError, ValueError):
+        stroke = 0.0
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
@@ -708,7 +712,6 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
             p.fillRect(QRectF(rect.left(), rect.top(), bar_w, rect.height()), style.qcolor(style.colour(
                 settings.get("bar_color")) or look.accent))
             p.restore()
-    stroke = max(0.0, min(8.0, float(settings.get("text_outline", 0) or 0))) * em * 2 / 3
     shadow = bool(settings.get("text_shadow", False))
     space = metrics.horizontalAdvance(" ")
     top = rect.top() + (box_h - line_h * len(shown)) / 2

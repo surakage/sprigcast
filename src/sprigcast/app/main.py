@@ -430,6 +430,9 @@ def run() -> None:
         linux_desktop.name_app()
         logging.info("small screen: SprigCast draws itself at %s of the screen's text size so its window fits "
                      "(QT_SCALE_FACTOR)", refit)
+    from sprigcast.core.workers import warm_qt_enums
+
+    warm_qt_enums()  # before any worker paints: two threads setting up Qt's enums at once crash the app
     app.setApplicationName("SprigCast")
     app.setOrganizationName("Slothbloom")
     app.setApplicationVersion(__version__)
