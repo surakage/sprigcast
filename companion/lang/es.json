@@ -1451,5 +1451,7 @@
  "on {0}": "en {0}",
  "hidden": "oculto",
  "Sign-in didn't finish": "El inicio de sesión no terminó",
- "{0} was not sent.": "{0} no se envió."
+ "{0} was not sent.": "{0} no se envió.",
+ "Your PC Didn't Answer": "Tu PC no respondió",
+ "{0} Look again in a moment.": "{0} Busca otra vez en un momento."
 }

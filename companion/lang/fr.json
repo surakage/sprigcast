@@ -1451,5 +1451,7 @@
  "on {0}": "sur {0}",
  "hidden": "masquée",
  "Sign-in didn't finish": "La connexion n'a pas abouti",
- "{0} was not sent.": "{0} n'a pas été envoyée."
+ "{0} was not sent.": "{0} n'a pas été envoyée.",
+ "Your PC Didn't Answer": "Votre PC n'a pas répondu",
+ "{0} Look again in a moment.": "{0} Cherchez à nouveau dans un instant."
 }

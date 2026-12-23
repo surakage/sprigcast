@@ -785,12 +785,12 @@ class _CameraTabState extends State<CameraTab> {
 
   /// The PC didn't answer: say so and offer another look. Never "add a leaf": it may have one already.
   Widget _unread(Object why) => Section(
-    title: screen ? t('Send Your Screen To') : t('Send Your Camera To'),
+    title: t("Your PC Didn't Answer"),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '$why',
+          t('{0} Look again in a moment.', [why]),
           style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35),
         ),
         const SizedBox(height: 12),

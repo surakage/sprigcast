@@ -1331,6 +1331,7 @@ const fr = <String, String>{
   'Your Blooms': 'Vos blooms',
   'Your Deck': 'Votre Deck',
   'Your Name': 'Votre nom',
+  'Your PC Didn\'t Answer': 'Votre PC n\'a pas répondu',
   'Your PC Didn\'t Answer. Check SprigCast Is Open.': 'Votre PC n\'a pas répondu. Vérifiez que SprigCast est ouvert.',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.': 'Votre PC n\'a pas répondu. Mettez en pause tout VPN sur le téléphone et le PC, et regardez dans Outils > Companion mobile : on y voit si Windows bloque les téléphones.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
@@ -1406,6 +1407,7 @@ const fr = <String, String>{
   '{0} Is On': '{0} est activé',
   '{0} Key': 'Clé {0}',
   '{0} Keys Saved': '{0} clés enregistrées',
+  '{0} Look again in a moment.': '{0} Cherchez à nouveau dans un instant.',
   '{0} Mbps': '{0} Mbps',
   '{0} New': '{0} nouveaux',
   '{0} Off': '{0} désactivé',
