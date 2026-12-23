@@ -65,6 +65,8 @@ class _PairScreenState extends State<PairScreen> {
     final at = parseAddress(address.text);
     if (at == null) return setState(() => note = t('Type the address SprigCast shows, like 192.168.1.20.'));
     if (!isCode(code.text)) return setState(() => note = t('The code is 6 digits.'));
+    if (_sent) return; // tapped twice: the code works once
+    _sent = true;
     widget.onPair(at.host, at.port, code.text);
   }
 
@@ -78,6 +80,13 @@ class _PairScreenState extends State<PairScreen> {
   void initState() {
     super.initState();
     if (GoSetup.supported) goSetup.load();
+  }
+
+  @override
+  void dispose() {
+    address.dispose();
+    code.dispose();
+    super.dispose();
   }
 
   @override

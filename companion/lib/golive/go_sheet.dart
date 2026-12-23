@@ -126,12 +126,23 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
     HidePopups.load();
     goSetup.addListener(_changed);
     pcPlaces.addListener(_changed);
+    if (pc && m!.link != Link.connected) m!.addListener(_connected);
     titles.load(titlePlaces(m));
     if (status == null) {
       live.status().then((s) {
         if (mounted) setState(() => status = s);
       }, onError: (_) {});
     }
+  }
+
+  /// Opened before the PC answered: its places and titles come in once it does.
+  void _connected() {
+    if (!mounted || m!.link != Link.connected) return;
+    m!.removeListener(_connected);
+    titles.dispose();
+    titles = titlesFor(m);
+    pcPlaces.load(m!);
+    _changed();
   }
 
   void _changed() {
@@ -152,6 +163,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
   void dispose() {
     goSetup.removeListener(_changed);
     pcPlaces.removeListener(_changed);
+    m?.removeListener(_connected);
     titles.dispose();
     super.dispose();
   }

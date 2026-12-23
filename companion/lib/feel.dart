@@ -32,13 +32,17 @@ class Feel extends ChangeNotifier {
 
   Future<void> load() async {
     try {
-      textSize = double.tryParse(await _s.read(key: 'feel.text') ?? '');
-      calm = await _s.read(key: 'feel.calm') == 'on';
-      buzz = await _s.read(key: 'feel.buzz') != 'off';
-      keepOn = await _s.read(key: 'feel.keepOn') != 'off';
-      dim = await _s.read(key: 'feel.dim') != 'off';
-      lockCard = await _s.read(key: 'feel.lockCard') != 'off';
-      tellUpdates = await _s.read(key: 'feel.updates') != 'off';
+      // all asked at once: the first screen waits for these
+      final [text, calmer, buzzes, keeps, dims, card, updates] = await Future.wait([
+        for (final k in const ['text', 'calm', 'buzz', 'keepOn', 'dim', 'lockCard', 'updates']) _s.read(key: 'feel.$k'),
+      ]);
+      textSize = double.tryParse(text ?? '');
+      calm = calmer == 'on';
+      buzz = buzzes != 'off';
+      keepOn = keeps != 'off';
+      dim = dims != 'off';
+      lockCard = card != 'off';
+      tellUpdates = updates != 'off';
     } catch (_) {} // storage not answering: the usual feel
     notifyListeners();
   }

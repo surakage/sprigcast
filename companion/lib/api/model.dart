@@ -271,6 +271,7 @@ class CompanionModel extends ChangeNotifier {
       return st != null && st != Sending.off && st != Sending.failed;
     });
     PhoneLog.away.addListener(_sightChanged);
+    PcFinder.watch(this, _networkChanged);
     client.note = PhoneLog.add;
     client.blocked = (host, port) => finder.blocked(host, port);
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
@@ -393,9 +394,11 @@ class CompanionModel extends ChangeNotifier {
   }
 
   Future<void> _loadAll() async {
+    // what this PC can do comes first; the rest is asked at the same time, and nothing waits for a slow list
+    final info = _loadInfo().catchError((_) {});
     await Future.wait(
       [
-        _loadInfo(),
+        info,
         _loadStream(),
         _loadRecord(),
         loadBlooms(),
@@ -403,10 +406,10 @@ class CompanionModel extends ChangeNotifier {
         loadSounds(),
         loadMedia(),
         loadLights(),
+        info.then((_) => _refreshPins()),
+        info.then((_) => loadChatBot()),
       ].map((f) => f.catchError((_) {})),
     );
-    await _refreshPins().catchError((_) {});
-    await loadChatBot().catchError((_) {});
     _watchBattery(link == Link.connected);
     _sendPaused(all: true);
   }
@@ -837,7 +840,7 @@ class CompanionModel extends ChangeNotifier {
   Future<String> runBot(BotCommand c, {String? args}) async {
     try {
       final r = await client.ask('chatbot.run', {'command': c.name, if (args != null && args.isNotEmpty) 'args': args});
-      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : t('Sent {0}', [c.name]);
+      return r['sent'] == false ? '${r['why'] ?? t('{0} was not sent.', [c.name])}' : t('Sent {0}', [c.name]);
     } on ApiError catch (e) {
       return e.message;
     }
@@ -1136,9 +1139,18 @@ class CompanionModel extends ChangeNotifier {
     client.backInSight();
   }
 
+  /// The phone joined or switched networks: a lost link tries now, and one that looks up is asked. Out of sight it
+  /// waits as before, unless a share needs it.
+  void _networkChanged(bool online) {
+    if (!online || PhoneLog.away.value && !client.keepTrying()) return;
+    if (client.state != Link.connected) PhoneLog.add('link: the network changed, trying now');
+    client.backInSight();
+  }
+
   @override
   void dispose() {
     PhoneLog.away.removeListener(_sightChanged);
+    PcFinder.unwatch(this);
     _healthTimer?.cancel();
     _batteryLater?.cancel();
     _watchBattery(false); // the phone stops telling a model that's gone

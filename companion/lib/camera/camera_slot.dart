@@ -16,7 +16,10 @@ class CameraKeeper {
   static const _s = FlutterSecureStorage();
   static const _keys = ['url', 'key', 'fingerprint'];
 
-  Future<CameraLink?> load() async => CameraLink.fromMap({for (final k in _keys) k: await _s.read(key: '$prefix.$k')});
+  Future<CameraLink?> load() async {
+    final read = await Future.wait([for (final k in _keys) _s.read(key: '$prefix.$k')]);
+    return CameraLink.fromMap({for (final (i, k) in _keys.indexed) k: read[i]});
+  }
 
   Future<void> save(CameraLink link) async {
     for (final e in link.toMap().entries) {
@@ -43,6 +46,7 @@ class CameraSlot extends ChangeNotifier {
       loading = false;
       if (saved != null && saved.key.isNotEmpty) {
         use(saved);
+        _kept = '${saved.toMap()}';
       } else {
         notifyListeners();
       }
@@ -63,6 +67,20 @@ class CameraSlot extends ChangeNotifier {
   /// The Control API link runs over the USB cable now: the leaf is reached the same way (127.0.0.1, same port).
   final bool Function()? overUsb;
   CameraLink? link;
+
+  /// The link as last written, so a sender's news (many a minute) writes to the phone's storage only when it changed.
+  String _kept = '';
+
+  void _keep(CameraLink l) {
+    final now = '${l.toMap()}';
+    if (now == _kept) return;
+    _kept = now;
+    keeper.save(l).catchError((Object e) {
+      _kept = ''; // the next news tries again
+      PhoneLog.add('${screen ? 'screen' : 'camera'}: link not saved: ${e.runtimeType}');
+    });
+  }
+
   CameraSender? sender;
   bool loading = true;
   bool _gone = false;
@@ -99,6 +117,7 @@ class CameraSlot extends ChangeNotifier {
 
   void use(CameraLink l) {
     lostNote = null;
+    _kept = '';
     sender?.dispose();
     link = l;
     sender = CameraSender(
@@ -121,13 +140,14 @@ class CameraSlot extends ChangeNotifier {
       // the link is dead (SprigCast reset, leaf deleted): drop it so the tab asks to link again, keeping the reason
       final why = s.note;
       forget().then((_) {
+        if (_gone) return;
         lostNote = why;
         notifyListeners();
       });
       return;
     }
     // the certificate is remembered on first use: keep it
-    if (link != null) keeper.save(link!);
+    if (link != null) _keep(link!);
     notifyListeners();
   }
 
@@ -137,7 +157,7 @@ class CameraSlot extends ChangeNotifier {
     final l = link;
     if (l == null || l.fingerprint == fingerprint) return;
     l.fingerprint = fingerprint;
-    keeper.save(l);
+    _keep(l);
   }
 
   /// The PC has a new home address or port: the leaf link follows. A share running now tries there next.
@@ -145,18 +165,20 @@ class CameraSlot extends ChangeNotifier {
     final l = link;
     if (l == null || l.url.host == host && (phonePort == null || l.url.port == phonePort)) return;
     l.url = l.url.replace(host: host, port: phonePort ?? l.url.port);
-    keeper.save(l);
+    _keep(l);
     sender?.moved();
     notifyListeners();
   }
 
   Future<void> forget() async {
-    await sender?.stop();
-    sender?.dispose();
+    final old = sender;
+    await old?.stop();
+    if (!_gone) old?.dispose(); // (closed meanwhile: dispose did it)
+    if (identical(sender, old)) sender = null;
+    _kept = '';
     await keeper.forget();
-    sender = null;
     link = null;
-    notifyListeners();
+    if (!_gone) notifyListeners();
   }
 
   @override

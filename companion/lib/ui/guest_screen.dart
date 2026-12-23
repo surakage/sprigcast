@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../guest/guest_call.dart';
 import 'action_disc.dart';
+import 'form.dart' show restOrientation;
 import 'kit.dart';
 import 'pair_screen.dart' show ScanFrame;
 import 'theme.dart';
@@ -60,6 +61,7 @@ class _GuestScreenState extends State<GuestScreen> {
   }
 
   Future<void> _open(String room) async {
+    if (call != null) return; // the camera reads the same code several times before the page changes
     final c = widget.makeCall?.call(room) ?? GuestCall(room, pass: widget.pass);
     if (widget.away) c.back = widget.back;
     c.addListener(_changed);
@@ -69,6 +71,10 @@ class _GuestScreenState extends State<GuestScreen> {
     });
     if (widget.makeCall == null && !kIsWeb) {
       await renderer.initialize();
+      if (!mounted) {
+        renderer.dispose(); // closed meanwhile
+        return;
+      }
       rendererReady = true;
       if (await c.preview() && mounted) setState(() => renderer.srcObject = c.stream);
       // away: tapping Send From Anywhere already said so, so it starts at once (one tap, not two)
@@ -111,7 +117,7 @@ class _GuestScreenState extends State<GuestScreen> {
 
   @override
   void dispose() {
-    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    restOrientation();
     call?.removeListener(_changed);
     call?.dispose();
     if (rendererReady) {

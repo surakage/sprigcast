@@ -1446,5 +1446,12 @@
  "{0}: What Words?": "{0}: ¿qué palabras?",
  "{0}: Who?": "{0}: ¿quién?",
  "Send To": "Enviar a",
- "Show Chat From": "Mostrar chat de"
+ "Show Chat From": "Mostrar chat de",
+ "{0} on {1}": "{0} en {1}",
+ "on {0}": "en {0}",
+ "hidden": "oculto",
+ "Sign-in didn't finish": "El inicio de sesión no terminó",
+ "{0} was not sent.": "{0} no se envió.",
+ "Your PC Didn't Answer": "Tu PC no respondió",
+ "{0} Look again in a moment.": "{0} Busca otra vez en un momento."
 }

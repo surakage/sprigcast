@@ -158,8 +158,10 @@ class _DeckTabState extends State<DeckTab> {
     if (_views.isEmpty) return;
     final scrolling = pager.hasClients && pager.position.isScrollingNotifier.value;
     final at = (scrolling ? (pager.page ?? _view.toDouble()) : _view.toDouble()).round().clamp(0, _views.length);
+    // a page just deleted: the views are made again when the grid is drawn
+    final on = at < _views.length ? _views[at].page : pages.length;
     deckTitle.value = DeckTitle(
-      at < _views.length ? pages[_views[at].page].name : t('New Page'),
+      on < pages.length ? pages[on].name : t('New Page'),
       dots: _views.length + 1,
       at: at,
       onTap: page < pages.length ? _pageSettings : null,
@@ -401,7 +403,8 @@ class _DeckTabState extends State<DeckTab> {
   void _open(int p, int slot, {required bool add}) {
     if (add && m.link != Link.connected) return _say(t('Connect to SprigCast to add buttons.'));
     if (!add) Buzz.selectionClick();
-    _hotkeys ??= m.client
+    // asked each time: hotkeys change on the PC, and a missed answer must not leave the list empty for good
+    _hotkeys = m.client
         .ask('hotkey.list')
         .then(
           (r) => ((r['hotkeys'] as List?) ?? const [])
