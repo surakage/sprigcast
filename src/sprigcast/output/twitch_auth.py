@@ -35,6 +35,7 @@ CHAT_SCOPE = "user:write:chat"
 MOD_SCOPES = ("moderator:manage:banned_users", "moderator:manage:chat_messages", "user:manage:blocked_users")
 # Store plugins: the Ad break countdown reads when ads come; the Random Clip Player fetches your own clips' videos.
 ADS_SCOPE = "channel:read:ads"
+SNOOZE_SCOPE = "channel:manage:ads"  # (user 2026-12-23 "yes on snooze") Ad Break Countdown's Snooze Next Ad
 CLIPS_SCOPE = "channel:manage:clips"
 # Break & End Guard: runs an ad on a break and at the end, and raids before going offline.
 COMMERCIAL_SCOPE = "channel:edit:commercial"
@@ -57,7 +58,7 @@ HYPE_SCOPE = "channel:read:hype_train"  # a Sprout's Hype Train trigger (sprouts
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
           + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} {SHOUTOUT_SCOPE} " + " ".join(EVENT_SCOPES)
-          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE}")
+          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE} {SNOOZE_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"

@@ -2255,6 +2255,9 @@ class SettingsDialog(CardDialog):
                         words = ""
                     note.setText(words)
                     note.setVisible(bool(words))
+                    button = getattr(self, "note_actions", {}).get(key)  # `note_buttons`: its own small button (Pair)
+                    if button is not None:
+                        button.setVisible(bool(words) and bool(button.wanted(values)))
         parked = getattr(self, "_parked", {})
         for frame, keys in self.card_frames.values():  # a card whose rows are all hidden hides too
             want = any(shown.get(k, True) for k in keys) or not keys

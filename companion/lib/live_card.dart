@@ -52,6 +52,11 @@ class LiveCard {
     look();
   }
 
+  /// [model]'s Home closed. After Pair Another PC the new Home is up first, and its PC keeps the card.
+  void leave(CompanionModel model) {
+    if (identical(model, _pc)) follow(null);
+  }
+
   void _sight() {
     if (!PhoneLog.away.value) look(again: true);
   }
