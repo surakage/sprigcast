@@ -403,7 +403,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     row = QHBoxLayout()
     row.setSpacing(16)
     row.addWidget(holder, 0, Qt.AlignmentFlag.AlignTop)
-    row.addWidget(page, 1, Qt.AlignmentFlag.AlignTop)
+    row.addWidget(page, 0 if tabbed else 1, Qt.AlignmentFlag.AlignTop)
+    if tabbed:  # the scroll bar's kept room sits at the right, so nothing slides when it comes and goes
+        row.addStretch(1)
     dialog.body.addLayout(row)
     dialog.preview_home = left
     dialog._tab_parts = (dialog.body, row, holder, page)
@@ -411,7 +413,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     # push the steps under it and make the pop-up taller than a small screen)
     dialog.preview_across = lambda frame, _view, _shape: left.insertWidget(0, frame)
     dialog.step_left = (holder, left)
-    dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
+    # (Petal 12-23) a tabbed pop-up keeps a scroll bar's room all the time, so a tall tab never jumps it wider
+    bar = dialog._scroll.verticalScrollBar().sizeHint().width() if tabbed and getattr(dialog, "_scroll", None) else 0
+    dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48 + bar)
     dialog.step_page = page
     numbered = [(title, frame) for title, frame in dialog.step_cards.items()]
     # (Petal 12-23) the Steps card at every width: the Preview column stays on small screens too, so chips would
