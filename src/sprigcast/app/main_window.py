@@ -970,6 +970,7 @@ class MainWindow(QMainWindow):
         self.scene_tree = LibraryTree()  # every bloom and sprig, on Build's left (app/library.py)
         self.scene_tree.itemDoubleClicked.connect(self._library_double_click)  # (user 2026-12-03) rename in place
         self.library = Library(self.scene_tree)
+        self.library.tab_picked.connect(self._library_tab_picked)
         self.build_bar = BuildBar()
         self.build_stage = BuildStage(self.library, self.build_bar)
         self.build_stage.card_slot.addWidget(self.center)
@@ -6537,6 +6538,48 @@ class MainWindow(QMainWindow):
             self._refresh_scenes()
             self._refresh_sources()
             self._show_part_editor()
+
+    def _library_tab_picked(self, key: str) -> None:
+        """(user 2026-12-23 "when on blooms it should show sprigs on that side and when i select sprigs it should
+        show leaves", "it does not update right away") Blooms | Sprigs picks what Build has open, at once: Blooms
+        goes back to a bloom (its sprigs on the right), Sprigs opens a sprig (its leaves on the right): the one
+        picked in the bloom, else the last one edited, else the bloom's first, else the first there is."""
+        if self.mode != "build":
+            return
+        scene = self._scene()
+        if key == "" and scene is not None and scene.kind == "part":
+            if self.in_place is not None:
+                self._exit_in_place()
+            else:
+                bloom = self._back_bloom()
+                if bloom is not None:
+                    self._pick_bloom(bloom.id)
+            return
+        if key != PART_ROOT or (scene is not None and scene.kind == "part"):
+            return
+        parts = [s for s in self.collection.scenes if s.kind == "part"]
+        if not parts:
+            return
+        by_id = {s.id: s for s in parts}
+        configs = {c.id: c for c in self.collection.sources}
+
+        def part_of(item) -> object:
+            config = configs.get(item.source) if item is not None else None
+            part = self.collection.part_of(config) if config is not None else None
+            return by_id.get(getattr(part, "id", "")) if part is not None else None
+
+        sprig = part_of(self._item())
+        if sprig is None:
+            sprig = by_id.get(getattr(self, "_last_sprig_id", None) or "")
+        if sprig is None and scene is not None:
+            sprig = next((p for p in map(part_of, scene.items) if p is not None), None)
+        sprig = sprig or parts[0]
+        if scene is not None and scene.kind == "show":
+            self.last_bloom_id = scene.id  # ← Back and Blooms come back here
+        self.selected_scene_id = sprig.id
+        self._refresh_scenes()
+        self._refresh_sources()
+        self._show_part_editor()
 
     def _pick_bloom(self, scene_id: str) -> None:
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""

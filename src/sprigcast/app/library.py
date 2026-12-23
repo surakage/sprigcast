@@ -395,6 +395,8 @@ class Library(QFrame):
     """Build's left card (V1): the search box, the Blooms | Sprigs tabs with their Add, and the list of the tab
     you're on. While you search, matches from both show."""
 
+    tab_picked = Signal(str)  # Blooms ("") or Sprigs (PART_ROOT) clicked by the user: Build opens one of that kind
+
     def __init__(self, tree: LibraryTree):
         super().__init__()
         self.tree = tree
@@ -434,7 +436,7 @@ class Library(QFrame):
             button = QPushButton(tr(words))
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _=False, k=key: self.set_tab(k))
+            button.clicked.connect(lambda _=False, k=key: self._tab_clicked(k))
             tabs.addWidget(button, 1)
             self.tab_buttons[key] = button
         # (Lichen, Ubuntu build 15: the + still came out 13 px wide) the tabs give way, never the +: the pill takes
@@ -531,6 +533,10 @@ class Library(QFrame):
                 font = QFont(own)
                 font.setPointSizeF(size)
                 button.setFont(font)
+
+    def _tab_clicked(self, key: str) -> None:
+        self.set_tab(key)
+        self.tab_picked.emit(key)
 
     def set_tab(self, key: str) -> None:
         """Show Blooms ("") or Sprigs (PART_ROOT)."""
