@@ -8011,7 +8011,7 @@ class MainWindow(QMainWindow):
         for canvas in turned_on:
             canvas.enabled = True
         here = self.build_canvas if self.build_canvas in choice.canvases else choice.canvases[0]
-        bloom = self._new_blooms(choice.name, here, choice.canvases, folder=getattr(choice, "folder", ...))
+        bloom = self._new_blooms(choice.name, here, choice.canvases, folder=choice.folder)
         made = new_bloom.make_leaves(self.collection, self.collection.linked_with(bloom.id)[0]
                                      if bloom.linked_to is None else self.collection.scene(bloom.linked_to), choice,
                                      self._device_source_settings, self.source_sizes)

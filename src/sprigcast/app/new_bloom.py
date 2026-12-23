@@ -82,7 +82,9 @@ class Choice:
     canvases: list[str]
     template: str = "blank"
     parts: dict[str, Pick | None] = field(default_factory=dict)  # what's on, and the device it uses
-    folder: str | None = None  # the bloom folder it goes in, by name (each canvas's of that name); None = no folder
+    # the bloom folder it goes in, by name (each canvas's of that name); None = no folder; ... = not picked (the one
+    # selected in the Blooms list, as before)
+    folder: object = ...
 
 
 # Placing ------------------------------------------------------------------------------------------------------
