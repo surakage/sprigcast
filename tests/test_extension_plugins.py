@@ -351,6 +351,28 @@ def test_the_streamer_sets_leaves_bits_or_free_for_anything():
         "bits_acorn": "25", "pay_acorn": "bits"}
 
 
+def test_a_bits_purchase_too_small_for_the_thing_asked_is_kept_as_credit(ledger, monkeypatch):
+    """(Heather/Primrose 2026-12-23) a throw-10 receipt can't pay for a 100 Bits Owl Swoop: it goes in the Pouch as
+    the best throwable 10 Bits buy; a price that just changed still takes the old one for two minutes."""
+    acorns = _plugin("acorn_toss")
+    played = []
+    monkeypatch.setattr(acorns, "_launch", lambda *a, **k: played.append(a[3]))
+    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "say_medals": False})
+    acorns._PRICES.clear()
+    told = acorns.from_viewer("twitch:1", "Fern", "sp:owl", 0.5, 0.5, now=1000.0, bits=10)
+    assert "100 Bits now" in told and "Pouch" in told and not played
+    assert sum(ledger.pouch("twitch:1").values()) == 1 and "sp:owl" not in ledger.pouch("twitch:1")
+    # the streamer raises the Owl to 250: a 100 Bits purchase in the next two minutes still plays
+    acorns._SETTINGS["bits_sp_owl"] = "250"
+    assert "on its way" in acorns.from_viewer("twitch:2", "Moss", "sp:owl", 0.5, 0.5, now=1010.0, bits=100)
+    assert played == ["sp:owl"]
+    # ...but not once the two minutes are up
+    assert "250 Bits now" in acorns.from_viewer("twitch:3", "Ivy", "sp:owl", 0.5, 0.5, now=1200.0, bits=100)
+    assert played == ["sp:owl"] and sum(ledger.pouch("twitch:3").values()) == 1
+    # enough Bits play as before
+    assert "on its way" in acorns.from_viewer("twitch:4", "Oak", "sp:owl", 0.5, 0.5, now=1201.0, bits=250)
+
+
 def test_a_free_throw_needs_no_points_and_says_free(monkeypatch):
     acorns = _plugin("acorn_toss")
     from sprigcast import viewer_requests

@@ -69,7 +69,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 83, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 84, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
           "new": "New: set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
@@ -199,7 +199,7 @@ def custom_pictures(settings: dict[str, Any]) -> list[Path]:
     return found[:CUSTOM_MOST]
 
 
-def menu(settings: dict[str, Any]) -> list[list]:
+def menu(settings: dict[str, Any], now: float | None = None) -> list[list]:
     """What viewers can throw: [id, name, cost in points (-1: not for points), Bits (0: none)] (the extension's Throw tab)."""
     s = {**AcornTossSource.defaults, **settings}
     out = [[i, n, leaves_cost(s, i), bits_of(s, i), ""] for i, n, _c, _ in ITEMS if s.get(f"on_{i}", True)]
@@ -208,7 +208,49 @@ def menu(settings: dict[str, Any]) -> list[list]:
             for p in custom_pictures(s)]
     out += [[f"sp:{sid}", name, leaves_cost(s, f"sp_{sid}"), bits_of(s, f"sp_{sid}"), "note" if sid == "chime" else acorn_specials.GROUP[sid]]
             for sid, name, *_rest in SPECIALS if s.get(f"on_sp_{sid}", True)]
+    now = time.monotonic() if now is None else now
+    for row in out:
+        _seen_price(_part(row[0]), row[3], now)
     return [row for row in out if row[2] >= 0 or row[3] > 0]  # one that can't be paid for at all isn't shown
+
+
+# (Heather/Primrose 2026-12-23) a Bits receipt pays only for what costs that much: a throw-10 product can't buy a
+# 500 Bits special. A price that changed in the last two minutes still takes the old one (the viewer's extension
+# may not have the new list yet); a purchase too small for the thing asked for goes in the Pouch as what it can buy.
+PRICE_GRACE_S = 120.0
+_PRICES: dict[str, list] = {}  # part -> [Bits price now, the price before, monotonic time it changed]
+
+
+def _part(item: str) -> str:
+    """The settings part of something to throw: "acorn", "sp_owl", "custom" for the streamer's own."""
+    if item.startswith("sp:"):
+        return f"sp_{item[3:]}"
+    return "custom" if item.startswith("my:") else item
+
+
+def _seen_price(part: str, price: int, now: float) -> None:
+    known = _PRICES.get(part)
+    if known is None:
+        _PRICES[part] = [price, price, -1e9]
+    elif known[0] != price:
+        _PRICES[part] = [price, known[0], now]
+
+
+def bits_needed(settings: dict[str, Any], item: str, now: float) -> int:
+    """The fewest Bits a purchase of `item` may be for now (its Bits price, or the old one for two minutes after a
+    change). Something not sold for Bits needs its usual Bits price."""
+    part = _part(item)
+    price = bits_of(settings, part) or int(BITS_DEFAULT.get(part, 25))
+    _seen_price(part, price, now)
+    current, before, changed = _PRICES[part]
+    return min(current, before) if now - changed < PRICE_GRACE_S else current
+
+
+def _credit(settings: dict[str, Any], bits: int) -> str:
+    """The best throwable `bits` pays for at today's prices (an Acorn when nothing is that cheap)."""
+    rows = [(bits_of(settings, i) or int(BITS_DEFAULT.get(i, 25)), i) for i, _n, _c, _s in ITEMS]
+    fits = [row for row in rows if row[0] <= bits]
+    return max(fits)[1] if fits else "acorn"
 
 
 def pay_way(settings: dict[str, Any], item: str) -> str:
@@ -453,12 +495,18 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     settings = {**AcornTossSource.defaults, **_SETTINGS}
     on_screen = bool(_SETTINGS)
     now = time.monotonic() if now is None else now
-    choice = next((row for row in menu(settings) if row[0] == item), None)
+    choice = next((row for row in menu(settings, now) if row[0] == item), None)
     label = choice[1] if choice else label_of(item)
     if bits > 0:
         acorn_extras.earned(item, bits=bits)
         _storm_add(settings, now, bits=bits)
         _golden_add(settings, key, name, bits, now)
+        if _known(item) and bits < bits_needed(settings, item, now):  # too small for what was asked: kept, as credit
+            got = _credit(settings, bits)
+            acorn_extras.pouch_add(key, got, 1, name)
+            log.info("acorn toss: a Bits purchase below the item's price went in the viewer's Pouch")
+            return (f"{label} is {bits_needed(settings, item, now)} Bits now, so your {bits} Bits put "
+                    f"{_a(NAMES[got])} in your Pouch instead.")
         if not on_screen or choice is None:
             if not _known(item):
                 item, label = "acorn", "Acorn"
@@ -523,6 +571,12 @@ def from_stamp(key: str, name: str, bits: int = 0, now: float | None = None) -> 
     settings = {**AcornTossSource.defaults, **_SETTINGS}
     now = time.monotonic() if now is None else now
     goal = int(_n(settings, "stamp_goal", 5, 2, 30))
+    if 0 < bits < bits_needed(settings, "stamp", now):  # too small for a missed stamp: kept, as credit
+        acorn_extras.earned("stamp", bits=bits)
+        got = _credit(settings, bits)
+        acorn_extras.pouch_add(key, got, 1, name)
+        return (f"A missed stamp is {bits_needed(settings, 'stamp', now)} Bits now, so your {bits} Bits put "
+                f"{_a(NAMES[got])} in your Pouch instead.")
     if bits > 0:
         acorn_extras.earned("stamp", bits=bits)
         _storm_add(settings, now, bits=bits)
