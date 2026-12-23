@@ -406,3 +406,29 @@ def test_tools_draws_every_tile_even_when_one_entry_is_gone(tmp_path, monkeypatc
         w._tools_menu.aboutToShow.emit()  # a second open: nothing left to draw, no error
     finally:
         w.close()
+
+
+def test_a_bloom_add_menu_filled_again_never_focuses_a_deleted_find_field():
+    """Dew 0.7 test build 3: "QLineEdit already deleted" when Add a Leaf opened, because every fill hooked a new
+    focus call to the menu and the old fields were deleted on the next fill."""
+    from unittest.mock import MagicMock
+
+    import shiboken6
+    from PySide6.QtWidgets import QApplication, QLineEdit, QMenu
+
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    menu = QMenu()
+    host = MagicMock()
+    for _ in range(3):  # filled three times, as the menu is each time something changes
+        menu.clear()
+        MainWindow._sprig_finder(host, menu)
+    QApplication.processEvents()
+    fields = menu.findChildren(QLineEdit)
+    assert menu.receivers("2aboutToShow()") == 1
+    menu.aboutToShow.emit()  # raised "already deleted" before the fix
+    QApplication.processEvents()
+    assert all(shiboken6.isValid(f) for f in fields)
+    assert menu._sprig_find_field in fields
+    menu.deleteLater()
