@@ -58,10 +58,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 70, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 71, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "A simpler settings page in steps: one step per goal, then Pick a Look."}
+          "new": "A simpler settings page in steps, with a Steps list beside it: one step per goal, then Pick a Look."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -80,7 +80,7 @@ LEAST_PX = 15  # a long goal name (or place counts line) gets this small before 
 
 TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("own", "My own")]
 NAMES = {key: label for key, label in TRACKS if key}
-FROM = [("all", "All places"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")]
+FROM = [("all", "All Places"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")]
 KINDS_OF = {  # what each goal hears: the chat event kinds (chat.ChatMessage.kind)
     "follows": {"Follow"},
     "subs": {"Sub", "Gift Subs", "Member", "Gift Memberships"},
@@ -103,7 +103,7 @@ def from_choices(tracks: Any) -> list[tuple[str, str]]:
     if tracks == "bits":
         return [("twitch", "Twitch")]
     places = [p for p in PLACES if (p, tracks) not in CANT]
-    return ([("all", "All places")] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
+    return ([("all", "All Places")] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
 
 
 def _key(n: int, part: str) -> str:

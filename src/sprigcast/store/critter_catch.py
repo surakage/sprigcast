@@ -20,17 +20,18 @@ guide entry, once caught). A critter already in someone's Field Journal is said 
 points come back), unless Catch Again is on; a Glimmer of one they have is still new. Moderators and you: !catch spawn [name], !catch end,
 !catch pause, !catch resume. Replies go to your Twitch chat.
 
-The 151 Village Critters and their art come from THSV StreamBridge's Critter Catch (same artist, same rules), drawn
-once into small pictures so nothing heavy runs on stream.
+The 151 Village Critters come from THSV StreamBridge's Critter Catch (same artist, same rules).
 
-Moves (user 2026-12-08, mockup "Critter Catch: Alive"; Look: Just the Critter, or Name and Timer with its plate): a
-critter jumps in with a puff, a sparkle and its own call (a short chirp made from its number, type and rarity), then
-breathes, blinks (37 critters with clear eyes, assets/critters/art.json) and calls out now and then. A throw is a Woven
-Basket: it falls from the sky, a beam of light pulls the critter up inside, it drops over the spot and rocks three
-times; caught, it settles with stars and sits a few seconds; broke out, it cracks to pieces or is thrown aside (a
-random pick), and only then the critter grows back; a fled one hops off. Time's up: it looks around and scurries off.
-Every moment has its own sound, all made from tones and noise (no sound files; Sounds, Sound Level). Moves are drawn
-about 30 times a second, breathing 12; nothing is drawn while no critter is out.
+Moves (user 2026-12-08, mockup "Critter Catch: Alive"; Look: Just the Critter, or Name and Timer with its plate; drawn
+again 2026-12-23 as the animated critters Chat Walkers has, with 3D Baskets: critter_stage's films): a critter leaps out
+with a puff, a sparkle and its own call (a short chirp made from its number, type and rarity), then breathes, blinks,
+looks about and calls out now and then. A throw is a Woven Basket: it tumbles from the sky while the critter stares up at
+it, its lids open and a beam of light pulls the critter up inside, kicking; it drops over the spot and rocks three times,
+harder each time; caught, the flower on top opens with stars and it sits a few seconds; broke out, the Basket
+breaks apart, and only then the critter springs back; a fled one bolts. Time's up: it looks
+around and scurries off. Every moment has its own sound, all made from tones and noise (no sound files; Sounds, Sound
+Level). Moves are drawn about 30 times a second, a waiting critter only when its picture changes (about 4 times a second,
+12 while it looks about); nothing is drawn while no critter is out.
 
 Light: a one-second look on the UI thread only while it's added; the card is painted only when its words change
 (once a second while a critter's time runs down); chat read from the Chat panel's own reader; Twitch calls on a
@@ -54,7 +55,7 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast import community
+from sprigcast import community, critter_stage
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
@@ -67,11 +68,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 71, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A Test Only stream doesn't count as live: no critters visit and nothing is said in chat."}
+          "new": "All 151 critters move like Chat Walkers', with new 3D Baskets: leaps, wobbles, break-outs and all."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -104,8 +105,9 @@ MISSED = "{critter} broke out of {name}'s {jar}!"
 FLED = "{critter} broke out of {name}'s {jar} and scurried off into the woods."
 LEFT = "{critter} wandered off. Watch for the next visitor!"
 NONE_HERE = "{name}, no critter is wandering about right now. Watch the stream!"
-TOO_LATE = "{name}, too late: {critter} already wandered off, so no Jar was thrown. Watch for the next visitor!"
+TOO_LATE = "{name}, too late: {critter} already wandered off, so no Basket was thrown. Watch for the next visitor!"
 TOO_LATE_S = 10.0  # a !catch this soon after a critter left is told it was too late (it may have been typed in time)
+IN_BASKET = "{name}, {critter} is in a Basket right now. Watch the stream!"
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
 HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
 CAUGHT_AGAIN = "{name} caught {critter} again with a {jar}! It's already in their Field Journal ({count} of {total})."
@@ -300,11 +302,14 @@ class State:
     paused: bool = False
     live: bool = False
     card: tuple = ()  # what the stage shows now (card_now) or ()
-    moves: list = field(default_factory=list)  # moves to draw: (kind, start, jar, result, Keeper, flung)
+    moves: list = field(default_factory=list)  # moves to draw: (kind, start, jar, result, Keeper)
     call: tuple = ()  # the newest call: (count, sound) — each leaf plays a new one once
     look: str = "critter"  # "critter" (Just the Critter) or "card" (Name and Timer): how long a walk-in takes
     next_call: float | None = None  # when the waiting critter calls out again
     later: list = field(default_factory=list)  # chat lines held until their throw has played: (at, text, place)
+    gone: Visit | None = None  # the last one that ran off by itself (a !catch just after is told it was too late)
+    coming: tuple = ()  # a critter asked for while the last one's move still plays: (Critter or None for any,)
+    still: float = 0.0  # when the last move ended and it stood still again
 
 
 JOURNAL = community.board("critter-catch.json",
@@ -400,11 +405,13 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         JOURNAL.save()
     STATE.visit = Visit(critter, glimmer, now + STAY_S[critter.rarity])
     STATE.next_at = None
+    STATE.coming, STATE.gone = (), None
     _queue("spawn", now=now)
+    STATE.card = card_now(settings, now)  # at once: the leaf drew the last critter, or none, till the next look
     STATE.next_call = now + rng.uniform(*CALL_EVERY)
     try:  # made here, not on the mixer thread
         STATE.call = (STATE.call[0] + 1 if STATE.call else 1, spawn_sound(critter, glimmer))
-        for name in ("whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "fling", "pop", "escape", "runaway"):
+        for name in ("whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "pop", "escape", "runaway"):
             sfx(name)  # the mixer thread only plays them
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
@@ -419,8 +426,9 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
     if visit is None or visit.status != "wild":
         return
     visit.status, visit.ended = status, now
-    if status == "left" and not visit.caught_by:
+    if status == "left":  # caught by some or not, it's still standing there: it runs off
         _queue("run", now=now)
+    STATE.card = card_now(settings, now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
         for place in _places(settings):
@@ -432,7 +440,7 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
     """One Jar: "caught", "missed" or "fled" when it was thrown, else why not ("none", "too late", "already",
     "cooldown")."""
     rng = rng or random
-    visit = STATE.visit
+    visit = STATE.visit or STATE.gone
     place = key.partition(":")[0] or "twitch"
     def say(text: str) -> None:  # (user 2026-12-08) answered in the chat it came from
         _say(settings, text, place)
@@ -451,6 +459,11 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         if not paid:  # a paid Jar is refunded with the same reason (heard)
             say(community.words(TOO_LATE, name=name, critter=visit.critter.name))
         return "too late"
+    if visit is not None and visit.status != "wild" and throw_playing(now):
+        # the Basket that ends the visit still plays: how it ends isn't given away, nor is it "no critter"
+        if not paid:
+            say(community.words(IN_BASKET, name=name, critter=visit.critter.name))
+        return "in a basket"
     if visit is None or visit.status != "wild":
         if not paid:
             say(community.words(NONE_HERE, name=name))
@@ -529,9 +542,12 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     thrown = result in ("caught", "missed", "fled")
     own[jar].settle(event.ref, thrown)
     if not thrown:
+        here = STATE.visit or STATE.gone
+        named = here.critter.name if here else "it"
         reason = {"already": "you caught it already",
-                  "too late": f"too late, {STATE.visit.critter.name if STATE.visit else 'it'} already wandered off",
-                  "have it": f"{STATE.visit.critter.name if STATE.visit else 'it'} is already in your Field Journal"
+                  "too late": f"too late, {named} already wandered off",
+                  "in a basket": f"{named} is in a Basket right now",
+                  "have it": f"{named} is already in your Field Journal"
                   }.get(result, "no critter is here right now")
         _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
     return result
@@ -593,11 +609,19 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
 
 
 
+def call_in(settings: dict[str, Any], now: float, wanted: Critter | None = None) -> None:
+    """A critter sent by hand: now, or once the last one's move has played out (it was cut off before)."""
+    if busy(now):
+        STATE.coming = (wanted,)
+    else:
+        spawn(settings, now, wanted)
+
+
 def boss_command(sub: str, rest: str, settings: dict[str, Any], now: float) -> str:
     if sub == "spawn":
         if STATE.visit is not None and STATE.visit.status == "wild":
             return ""
-        spawn(settings, now, find(rest))
+        call_in(settings, now, find(rest))
         return "spawn"
     if sub == "end":
         if STATE.visit is None or STATE.visit.status != "wild":
@@ -640,16 +664,19 @@ def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: live or not, visits coming and going, chat, the rewards, the card."""
     live(live_for_viewers() is not None and (_twitch_signed_in() or _youtube_chat()), settings, now)
     say_due(settings, now)
+    if not busy(now):  # a look changed halfway through a move left a gap before the next one
+        STATE.look = _look(settings)
     visit = STATE.visit
     if visit is not None and visit.status == "wild" and now >= visit.ends and not throw_playing(now):
         end(settings, now)  # (user 2026-12-19) a Jar thrown just before time's up plays out before it runs off
-    elif ((visit is None or visit.status != "wild") and STATE.live and not STATE.paused
-          and STATE.next_at is not None and now >= STATE.next_at):
-        spawn(settings, now)
-    STATE.look = _look(settings)
+    elif (visit is None or visit.status != "wild") and not busy(now):
+        if STATE.coming:
+            spawn(settings, now, STATE.coming[0])
+        elif STATE.live and not STATE.paused and STATE.next_at is not None and now >= STATE.next_at:
+            spawn(settings, now)
     visit = STATE.visit
     if (visit is not None and visit.status == "wild" and STATE.next_call is not None and now >= STATE.next_call
-            and not STATE.moves):  # it calls out now and then while it waits
+            and not STATE.moves and _standing(now) < 8):  # (never halfway through a look about) it calls out now and then while it waits
         STATE.next_call = now + random.uniform(*CALL_EVERY)
         _queue("call", now=now)
         try:
@@ -707,7 +734,7 @@ def card_now(settings: dict[str, Any], now: float) -> tuple:
         return critter.art, visit.glimmer, name, chip, critter.rarity, round(share, 2), True
     if moving(now):
         return critter.art, visit.glimmer, name, chip, critter.rarity, 0.0, False
-    STATE.visit = None
+    STATE.visit, STATE.gone = None, visit if visit.status == "left" else None
     return ()
 
 
@@ -718,10 +745,21 @@ def _heard(event: StreamEvent) -> None:
 EVENTS.listen(_heard)
 
 
+def clear_out() -> None:
+    """Critter Catch was taken off the garden: nothing is left waiting on a stage, and its rewards are hidden (left
+    open, viewers' points went into Baskets nobody threw)."""
+    if STATE.visit is not None or STATE.moves or STATE.card or STATE.next_at is not None or any(_OPEN.values()):
+        STATE.visit = STATE.gone = STATE.next_at = None
+        STATE.moves, STATE.later, STATE.card, STATE.coming, STATE.live = [], [], (), (), False
+        open_rewards({})
+
+
 def look_now(api) -> None:
     settings = community.settings_of(api, KIND, CritterCatchSource.defaults)
     _SETTINGS.clear()
     if settings is None:
+        if api is not None:  # (None: no window yet, so nothing is known)
+            clear_out()
         return
     _SETTINGS.update(settings)
     if settings.get("jar_rewards", True):
@@ -778,41 +816,46 @@ def _picture(art: str, glimmer: bool):
 # Box units: the stage is W x TALL (the leaf's size never changes), the critter ART square at the bottom right.
 
 MOVE_FPS = 30
-IDLE_FPS = 12  # breathing and blinking while nothing else moves: smooth enough, and light
-WALK_S, LEAVE_S = 1.5, 0.9
+IDLE_FPS = 12  # looking about while nothing else moves: smooth enough, and light
+WALK_S = 1.5
 BANNER_S = 2.6
 FIELD_W = ART * 2.3  # the stage's width in use, from its right edge
 WALK_FROM = FIELD_W / ART - 1.0  # in ART units left of its spot: the field's left edge, still inside the leaf
 CHIP_INK = {"common": "#ffffff", "uncommon": "#9fe0a8", "rare": "#8fc6ff", "guardian": "#f2c94c", "glimmer": "#f2c94c"}
 LOOKS = (("critter", "Just the Critter"), ("card", "Name and Timer"))
 
-# Alive (user 2026-12-08 "i want it to feel alive", mockup "Critter Catch: Alive"): it breathes, blinks where its art
-# has clear eyes (assets/critters/art.json, tools/critter_art/eyes.py), and now and then hops and calls out.
+# Alive (user 2026-12-08 "i want it to feel alive", mockup "Critter Catch: Alive"): it breathes, blinks, looks about, and
+# now and then calls out.
 BREATH_S = 2.2
-BLINK_EVERY_S, BLINK_S = 3.4, 0.16
-CALL_S = 0.42
+ROUND_S = 7.0  # once in this long it looks about, and blinks once more at another moment
+BLINK_S = 0.16
+CALL_S = 0.6
 CALL_EVERY = (14.0, 26.0)  # seconds between its calls while it waits
-SPAWN_S = 0.15 + 0.7 + 0.1  # Just the Critter: a puff, then it jumps out
-LOOK_AROUND_S, SCURRY_S = 0.72, 0.9  # time's up: it looks around, then scurries off
+LEAP_S, LAND_S = 0.6, 0.45  # Just the Critter: a puff, then it leaps out and lands
+SPAWN_S = 0.15 + LEAP_S + LAND_S
+LOOK_AROUND_S, SCURRY_S = 0.9, 0.9  # time's up: it looks around, then scurries off
+STRIDE_S = 0.5
 
 # The Woven Basket (user 2026-12-08, picked over the Jar; "falls from the sky"): it falls from above and stops over the
 # critter, a beam of light pulls the critter up inside, it drops over the spot and rocks three times. Caught: a click,
-# stars, it settles and sits still a few seconds. Broke out: it struggles, then cracks to pieces or is thrown aside
-# (a random pick each time), and only once it's gone does the critter grow back from small; a fled one then hops off.
+# its flower opens with stars, and it sits a few seconds. Broke out: it struggles, then the Basket breaks apart
+# (always: user 2026-12-23, thrown aside "flies away awkwardly"), and only once it's gone does the critter spring back;
+# a fled one then bolts.
 FALL_S, BEAM_S, PULL_S, BEAM_OFF_S, DROP_S, SQUASH_S = 0.8, 0.22, 0.65, 0.32, 0.3, 0.24
 ROCK_WAIT_S, ROCK_S, ROCKS = 0.32, 0.52, 3
 PRE_S = FALL_S + BEAM_S + PULL_S + BEAM_OFF_S + DROP_S + SQUASH_S + ROCKS * (ROCK_WAIT_S + ROCK_S)  # 5.05 s
-CAUGHT_WAIT_S, SETTLE_S, SIT_S, FADE_S, GROW_S = 0.25, 0.38, 2.8, 0.5, 0.65
+CAUGHT_WAIT_S, SETTLE_S, SIT_S, FADE_S, GROW_S = 0.25, 0.55, 2.8, 0.5, 0.65
 CAUGHT_S = CAUGHT_WAIT_S + SETTLE_S + SIT_S + FADE_S + GROW_S
-STRUGGLE_WAIT_S, STRUGGLE_S, BREAK_S, OUT_GAP_S, OUT_HOLD_S = 0.2, 0.6, 0.9, 0.15, 0.35
+STRUGGLE_WAIT_S, STRUGGLE_S, BREAK_S, OUT_GAP_S, OUT_HOLD_S = 0.2, 0.6, 1.15, 0.15, 0.35
 OUT_S = STRUGGLE_WAIT_S + STRUGGLE_S + BREAK_S + OUT_GAP_S + GROW_S + OUT_HOLD_S
-HOPS, HOP_S = 4, 0.22
+FREE_S = BREAK_S + OUT_GAP_S + GROW_S + OUT_HOLD_S  # "Broke free!": from the Basket's break to the move's end
+RAN_S = 1.8  # "It ran off!": from when it bolts (SCURRY_S), so it's read before it goes
 M = ART / 170  # the mockup's pixels (its critter is 170 px) in box units
 BASKET_W = ART * 0.66
 BASKET_H = BASKET_W * 62 / 66
-BASKET_LOOK = {"jar": ("#c8924e", "#e0aa62", "#4fd88f"),  # wicker, rim, the little gem
-               "honey": ("#d6a445", "#f2c46a", "#f4b13a"),
-               "moon": ("#b58f6a", "#d9def0", "#a9d4ff")}
+BASKET_UNIT = BASKET_W / 2.12 / 84  # box units for one pixel of a Basket's film (its mouth is 2.12 units of 84 across)
+SCALE = 1.5 / critter_stage.UNIT  # box units for one pixel of a critter's film: as tall as its drawing in an ART square
+GROUND = TALL - ART * 0.09  # where feet and Baskets stand (big paws reach a little below it)
 
 
 def _move_length(kind: str, result: str = "") -> float:
@@ -820,25 +863,28 @@ def _move_length(kind: str, result: str = "") -> float:
     if kind == "spawn":
         return SPAWN_S if look == "critter" else WALK_S + 0.9
     if kind == "run":
-        return LOOK_AROUND_S + SCURRY_S if look == "critter" else LEAVE_S
+        return LOOK_AROUND_S + SCURRY_S
     if kind == "call":
         return CALL_S
     if result == "caught":
         return PRE_S + CAUGHT_S
-    return PRE_S + OUT_S + (HOPS * HOP_S + 0.2 if result == "fled" else 0.0)
+    return PRE_S + OUT_S + (RAN_S if result == "fled" else 0.0)
+
+
+QUEUE_MOST = 12  # throws waiting their turn; dropping the one playing left the critter standing idle for minutes
 
 
 def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: float | None = None) -> float:
     """A move to play, and when it starts: a walk-in plays now; throws and the walk-off wait for the move before
-    them. A throw that breaks out picks here whether the Basket cracks or is thrown aside, so every leaf shows the
-    same."""
+    them."""
     now = time.monotonic() if now is None else now  # the caller's clock, so moves and visits keep one time
-    flung = kind == "throw" and result != "caught" and random.random() < 0.5
     if kind == "spawn":
-        STATE.moves = [(kind, now, jar, result, keeper, flung)]
+        STATE.moves = [(kind, now, jar, result, keeper)]
         return now
+    if kind == "throw" and result == "missed" and len(STATE.moves) >= QUEUE_MOST:
+        return max(m[1] + _move_length(m[0], m[3]) for m in STATE.moves)  # a long wait already: said, not drawn
     start = max(now, max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now))
-    STATE.moves = (STATE.moves + [(kind, start, jar, result, keeper, flung)])[-12:]
+    STATE.moves = STATE.moves + [(kind, start, jar, result, keeper)]
     return start
 
 
@@ -848,15 +894,22 @@ def throw_playing(now: float) -> bool:
     return any(m[0] == "throw" and m[1] + _move_length(m[0], m[3]) > now for m in STATE.moves)
 
 
+def busy(now: float) -> bool:
+    """Any move is still playing or waiting its turn."""
+    return any(m[1] + _move_length(m[0], m[3]) > now for m in STATE.moves)
+
+
 def moving(now: float | None = None) -> tuple:
-    """The move being drawn now, as (kind, seconds into it, jar, result, Keeper, flung), or () when still."""
+    """The move being drawn now, as (kind, seconds into it, jar, result, Keeper, whether another
+    move follows), or () when still."""
     t = time.monotonic() if now is None else now
     while STATE.moves and t - STATE.moves[0][1] >= _move_length(STATE.moves[0][0], STATE.moves[0][3]):
-        STATE.moves.pop(0)
+        last = STATE.moves.pop(0)
+        STATE.still = last[1] + _move_length(last[0], last[3])
     if not STATE.moves or t < STATE.moves[0][1]:
         return ()
-    kind, started, jar, result, keeper, *rest = STATE.moves[0]
-    return kind, t - started, jar, result, keeper, bool(rest and rest[0])
+    kind, started, jar, result, keeper = STATE.moves[0]
+    return kind, t - started, jar, result, keeper, len(STATE.moves) > 1
 
 
 def _peek(now: float) -> tuple:
@@ -883,7 +936,7 @@ def _bezier(x1: float, y1: float, x2: float, y2: float):
 EASE = {"linear": lambda x: max(0.0, min(1.0, x)), "ease": _bezier(.25, .1, .25, 1), "in": _bezier(.42, 0, 1, 1),
         "out": _bezier(0, 0, .58, 1), "in-out": _bezier(.42, 0, .58, 1), "pop": _bezier(.3, 1.6, .6, 1),
         "spark": _bezier(.2, .7, .3, 1), "fall": _bezier(.3, .6, .4, 1), "drop": _bezier(.55, 0, 1, .45),
-        "fling": _bezier(.3, .6, .5, 1), "shard": _bezier(.2, .6, .4, 1), "grow": _bezier(.3, 1.4, .5, 1)}
+        "shard": _bezier(.2, .6, .4, 1), "grow": _bezier(.3, 1.4, .5, 1)}
 
 
 def _keys(frames: list, at: float, ease: str = "linear") -> tuple:
@@ -896,62 +949,67 @@ def _keys(frames: list, at: float, ease: str = "linear") -> tuple:
     return frames[-1][1]
 
 
-_ART: dict[str, dict] = {}
-
-
-def art_info(art: str) -> dict:
-    """A critter's eyes, ground shadow and top, as shares of its picture (assets/critters/art.json)."""
-    if not _ART:
-        try:
-            _ART.update(json.loads((_assets() / "art.json").read_text()))
-        except Exception:  # noqa: BLE001  (no file: no blinks, the art keeps its own shadow)
-            _ART["-"] = {}
-    return _ART.get(art) or {}
-
-
 class _Pose:
     """Where everything is in one frame of the stage."""
 
     def __init__(self):
         self.critter = (0.0, 0.0, 1.0, 1.0, 0.0, 1.0)  # dx, dy, scale x, scale y, turn, opacity (about its feet)
+        self.act = ("idle", 0)  # the picture of its film: the move, and how far through it
+        self.right = True  # it faces right, as drawn
         self.shown = True
         self.glow = 0.0  # the beam's light on the critter as it's pulled up
         self.shadow = 1.0
-        self.shadow_dx = 0.0  # the shadow follows a critter that hops or runs off
-        self.breath = 0.0  # 0..1
-        self.blink = 0.0  # 0..1 lids closed
+        self.shadow_dx = 0.0  # the shadow follows a critter that runs off
         self.plate = 1.0
         self.keeper = ""
-        self.basket: tuple | None = None  # x, y (top left), turn, scale x, scale y, opacity, glow
-        self.pieces: list = []  # broken Basket: (part 0..3, dx, dy, turn, opacity)
-        self.bits: tuple | None = None  # wicker bits flying: (x, y, at 0..1)
+        self.basket: tuple | None = None  # its foot x, y, opacity, size, and its film's move and picture
         self.beam: tuple | None = None  # top y, bottom y, opacity
         self.motes: tuple | None = None  # (top y, ground y, seconds into the pull)
         self.puff: float = -1.0  # seconds into a puff of smoke at its feet
+        self.dust: list = []  # little puffs along the ground: (x, seconds old)
         self.banner: tuple | None = None  # big, small, colour, seconds into it
         self.sparks: list = []  # (x, y, at 0..1, spread, colours, count, seed)
 
 
 def _spot(card: tuple) -> tuple[float, float, float, float]:
-    """The critter's feet (x, ground y), its top and the Basket's hover top, in box units."""
-    info = art_info(card[0])
-    shadow = info.get("shadow") or ()
-    ground = TALL - ART + ART * ((shadow[1] + shadow[3]) / 2 if shadow else 0.93)
-    top = TALL - ART + ART * float(info.get("top", 0.1))
-    return W - ART / 2, ground, top, max(4.0, top - BASKET_H - ART * 0.07)
+    """The critter's feet (x, ground y), its top and where the Basket's foot hovers, in box units. One that's wide
+    stands a little further in, so it's never cut by the stage's edge."""
+    known = critter_stage.info(card[0]) or {"size": (240, 240), "foot": (120, 235), "tall": 180}
+    beyond = (known["size"][0] - known["foot"][0]) * SCALE + 4
+    top = GROUND - known["tall"] * SCALE
+    return W - max(ART / 2, min(ART * 0.8, beyond)), GROUND, top, max(4.0, top - BASKET_H - ART * 0.05) + BASKET_H
 
 
-def _alive(pose: _Pose, card: tuple, now: float) -> None:
-    """Breathing all the time; a blink every few seconds where its art has eyes."""
-    import math
+def _standing(now: float) -> int:
+    """Its picture while it waits: breathing, and once a round (ROUND_S) a look about and, at another moment, a blink.
+    A little uneven, as in life, and the same on every leaf."""
+    turn = int(now // ROUND_S)
+    t = now - turn * ROUND_S
+    rng = random.Random(turn)
+    look, blink = rng.uniform(0.3, 3.0), rng.uniform(4.6, ROUND_S - BLINK_S)
+    if 0 <= t - look < 16 / IDLE_FPS and turn * ROUND_S + look >= STATE.still:  # never from halfway, after a move
+        return 8 + int((t - look) * IDLE_FPS)
+    if 0 <= t - blink < BLINK_S:
+        return 24
+    return int((now % BREATH_S) / BREATH_S * 8)
 
-    pose.breath = (1 - math.cos(math.tau * (now % BREATH_S) / BREATH_S)) / 2
-    if art_info(card[0]).get("eyes"):
-        # a little uneven, as a real blink is: the gap moves a bit each time, the same on every leaf
-        cycle = int(now // BLINK_EVERY_S)
-        start = random.Random(cycle).uniform(0, BLINK_EVERY_S - BLINK_S)
-        k = (now - cycle * BLINK_EVERY_S - start) / BLINK_S
-        pose.blink = math.sin(math.pi * k) if 0 <= k <= 1 else 0.0
+
+def _film_at(t: float, length: float, first: int, last: int) -> int:
+    """The picture, first to last, for t seconds into a stretch that long."""
+    return first + min(last - first, int(max(0.0, t) / length * (last - first + 1)))
+
+
+def _scurry(pose: _Pose, t: float) -> None:
+    """It runs off to the left, kicking up dust, fading before the stage ends."""
+    k = max(0.0, min(1.0, t / SCURRY_S))
+
+    def where(share: float) -> float:
+        return _keys([(0, (0.0,)), (1, (-WALK_FROM * ART,))], share, "in")[0]
+    fade = max(0.0, min(1.0, (1 - k) / 0.3))
+    pose.act, pose.right = ("run", int(t / STRIDE_S * 16) % 16), False
+    pose.critter = (where(k), 0.0, 1.0, 1.0, 0.0, fade)
+    pose.shown, pose.plate, pose.shadow, pose.shadow_dx = fade > 0, 0.0, fade, where(k)
+    pose.dust = [(where(i * 0.09 / SCURRY_S) + ART * 0.12, t - i * 0.09) for i in range(int(min(t, SCURRY_S) / 0.09) + 1)]
 
 
 def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> _Pose:
@@ -960,223 +1018,196 @@ def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> 
     pose.shown = here
     pose.plate = 1.0 if here and look == "card" else 0.0
     pose.shadow = 1.0 if here else 0.0
-    _alive(pose, card, now)
+    pose.act = ("idle", _standing(now))
     if not move:
         return pose
     kind, at, jar, result, keeper = move[:5]
-    flung = bool(move[5]) if len(move) > 5 else False
-    cx, cy = W - ART / 2, TALL - ART / 2  # the critter's middle
-    if kind == "call":  # a little hop as it calls out
-        dy, sx, sy = _keys([(0, (0, 1, 1)), (0.33, (-18 * M, 0.95, 1.06)), (0.66, (0, 1.06, 0.94)), (1, (0, 1, 1))],
-                           at / CALL_S, "ease")
-        pose.critter = (0.0, dy, sx, sy, 0.0, 1.0)
+    cx, ground, top, _hover = _spot(card)
+    twinkle = (cx, (ground + top) / 2, ART * 0.7, ("#fff3b0", "#ffd36e", "#ffffff"), 14, 3)
+    if kind == "call":  # its head back, it calls out (its time may run out meanwhile: it's still there)
+        pose.shown, pose.shadow = True, 1.0
+        pose.act = ("call", _film_at(at, CALL_S, 0, 8))
         return pose
-    if kind == "spawn" and look == "critter":  # a puff, then it jumps out and lands with a squash
+    if kind == "spawn" and look == "critter":  # a puff, then it leaps out and lands with a squash
         pose.plate = 0.0
         pose.puff = at
         t = at - 0.15
         if t < 0:
             pose.shown, pose.shadow = False, 0.0
             return pose
-        dy, sx, sy = _keys([(0, (30 * M, 0.2, 0.2)), (0.5, (-70 * M, 0.9, 1.12)), (0.85, (0, 1.15, 0.82)),
-                            (1, (0, 1, 1))], t / 0.7, "out")
-        pose.shown, pose.shadow, pose.critter = True, min(1.0, t / 0.2), (0.0, dy, sx, sy, 0.0, 1.0)
+        dy, size = _keys([(0, (8 * M, 0.25)), (0.5, (-62 * M, 0.95)), (1, (0, 1))], t / LEAP_S, "out" if t < LEAP_S / 2
+                         else "in")
+        pose.act = ("spawn", _film_at(t, LEAP_S, 0, 9) if t < LEAP_S else _film_at(t - LEAP_S, LAND_S, 10, 16))
+        pose.shown, pose.shadow, pose.critter = True, min(1.0, t / 0.3), (0.0, dy, size, size, 0.0, 1.0)
+        if t >= LEAP_S:
+            pose.dust = _thump(t - LEAP_S)
         if card[1]:  # a Glimmer twinkles as it lands
-            pose.sparks.append((cx, cy - ART * 0.1, t / 0.9, ART * 0.7, ("#fff3b0", "#ffd36e", "#ffffff"), 14, 3))
+            pose.sparks.append((*twinkle[:2], t / 0.9, *twinkle[2:]))
         return pose
-    if kind == "spawn":  # Name and Timer: it fades in on the left and hops over to its spot, then its plate shows
-        # (Dew 2026-12-08: walking in from past the right edge cut it off at the leaf's edge, so it stays inside.)
+    if kind == "spawn":  # Name and Timer: it runs in from the left to its spot, then its plate shows
+        # (Dew 2026-12-08: coming in from past the right edge cut it off at the leaf's edge, so it stays inside.)
         k = at / WALK_S
-        frames = [(0.0, (-WALK_FROM, 0.0))] + [(i / 6, (-WALK_FROM + i * WALK_FROM / 6, -0.08 if i % 2 else 0.0))
-                                                 for i in range(1, 6)] + [(1.0, (0.0, 0.0))]
-        x, y = _keys(frames, k)
-        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, min(1.0, k / 0.25))
-        pose.shown, pose.shadow = True, 1.0 if at >= WALK_S else 0.0
-        pose.plate = 0.0 if at < WALK_S else min(1.0, (at - WALK_S) / 0.3)
-        if card[1] and at >= WALK_S:  # a Glimmer twinkles as it arrives
-            pose.sparks.append((cx, cy - ART * 0.1, (at - WALK_S) / 0.9, ART * 0.7,
-                                ("#fff3b0", "#ffd36e", "#ffffff"), 14, 3))
+        if k < 1:
+            x = _keys([(0, (-WALK_FROM * ART,)), (1, (0.0,))], k, "ease")[0]
+            pose.act, pose.critter = ("run", int(at / STRIDE_S * 16) % 16), (x, 0.0, 1.0, 1.0, 0.0, min(1.0, k / 0.2))
+            pose.shadow_dx, pose.shadow = x, min(1.0, k / 0.2)
+        pose.shown = True
+        pose.plate = 0.0 if k < 1 else min(1.0, (at - WALK_S) / 0.3)
+        if card[1] and k >= 1:  # a Glimmer twinkles as it arrives
+            pose.sparks.append((*twinkle[:2], (at - WALK_S) / 0.9, *twinkle[2:]))
         return pose
-    if kind == "run" and look == "critter":  # time's up: it looks around, then scurries off and fades
-        pose.plate, pose.shown = 0.0, True
+    if kind == "run":  # time's up: it looks around, then scurries off and fades
         if at < LOOK_AROUND_S:
-            side = (-1, 1, -1)[min(2, int(at / (LOOK_AROUND_S / 3)))]
-            pose.critter = (0.0, 0.0, float(side), 1.0, 0.0, 1.0)
-            return pose
-        k = (at - LOOK_AROUND_S) / SCURRY_S
-        x = _keys([(0, (0.0,)), (1, (-WALK_FROM * ART,))], k, "in")[0]
-        pose.critter = (x, -abs(((k * 6) % 1) - 0.5) * 16 * M, 1.0, 1.0, 0.0, max(0.0, min(1.0, (1 - k) / 0.4)))
-        pose.shadow, pose.shadow_dx = max(0.0, min(1.0, (1 - k) / 0.4)), x
+            pose.act, pose.plate, pose.shown, pose.shadow = ("look", _film_at(at, LOOK_AROUND_S, 0, 14)), 0.0, True, 1.0
+        else:
+            _scurry(pose, at - LOOK_AROUND_S)
         return pose
-    if kind == "run":  # Name and Timer: a little hop back, then off to the left, fading before the stage ends
-        k = at / LEAVE_S
-        x, y = _keys([(0.0, (0.0, 0.0)), (0.2, (0.2, -0.06)), (1.0, (-WALK_FROM, 0.0))], k, "in")
-        pose.critter = (x * ART, y * ART, 1.0, 1.0, 0.0, max(0.0, min(1.0, (1 - k) / 0.4)))
-        pose.shown, pose.plate = True, 0.0
-        pose.shadow, pose.shadow_dx = max(0.0, min(1.0, (1 - k) / 0.4)), x * ART
-        return pose
-    _basket_pose(pose, card, at, jar, result, keeper, flung, look)
+    _basket_pose(pose, card, at, jar, result, keeper, look, here or len(move) > 5 and bool(move[5]))
     return pose
 
 
-def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, keeper: str, flung: bool,
-                 look: str) -> None:
+def _thump(t: float, wide: float = ART * 0.16) -> list:
+    """Dust flying out both ways where something lands."""
+    return [(side * (wide + ART * (0.10 + 0.05 * i) * min(1.0, t / 0.35)), t + 0.05 * i) for side in (-1, 1) for i in range(2)]
+
+
+def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, keeper: str, look: str,
+                 stays: bool) -> None:
     """One frame of a Basket throw (see the Woven Basket note above)."""
     cx, ground, _top, hover = _spot(card)
-    here = card[6] if len(card) > 6 else True
     glimmer = bool(card[1])
-    left = cx - BASKET_W / 2
-    sat = ground - BASKET_H  # its top once it's down over the critter
     pose.shown, pose.plate, pose.shadow = True, 1.0 if look == "card" else 0.0, 1.0
     pose.keeper = (keeper or JARS.get(jar, JARS["jar"])[0]) if look == "card" else ""
 
-    def basket(y: float, turn: float = 0.0, sx: float = 1.0, sy: float = 1.0, op: float = 1.0, glow: float = 0.0,
-               dx: float = 0.0) -> None:
-        pose.basket = (left + dx, y, turn, sx, sy, op, glow)
+    def basket(y: float, move: str, i: int, op: float = 1.0, size: float = 1.0) -> None:
+        pose.basket = (cx, y, op, size, move, i)
 
     t = at
     if look == "card":  # the plate makes room for the Basket
         pose.plate = max(0.0, 1 - t / 0.3)
-    if t < FALL_S:  # falls from the sky straight above it, sways a little, stops
-        y, turn = _keys([(0, (-BASKET_H - 30, -6)), (0.7, (hover + 14 * M, 4)), (0.85, (hover - 6 * M, -2)),
-                         (1, (hover, 0))], t / FALL_S, "fall")
-        basket(y, turn)
+    if t < FALL_S + BEAM_S:  # a start, then it stares up at what's coming, trembling
+        pose.act = ("alarm", min(3, int(t * 14)) if t < 4 / 14 else 4 + int(t * 14) % 4)
+    if t < FALL_S:  # tumbles from the sky straight above it, stops, sways a little
+        y = _keys([(0, (-30,)), (0.7, (hover + 14 * M,)), (0.85, (hover - 6 * M,)), (1, (hover,))], t / FALL_S, "fall")[0]
+        basket(y, "fall", _film_at(t, FALL_S * 0.8, 0, 13))
         return
     t -= FALL_S
     bob = -6 * M * (1 - abs(((t / 0.6) % 1) * 2 - 1))  # a gentle bob while the beam is on
-    beam_top = hover + BASKET_H - 10 * M
+    beam_top = hover + bob - 8 * M
     if t < BEAM_S + PULL_S + BEAM_OFF_S:
-        basket(hover + bob)
-        if t < BEAM_S:
+        if t < BEAM_S:  # its lids open and light comes out
+            basket(hover + bob, "open", _film_at(t, BEAM_S, 0, 5))
             pose.beam = (beam_top, ground, t / BEAM_S)
             return
         t2 = t - BEAM_S
-        if t2 < PULL_S:  # the critter lights up and is pulled up into it
+        if t2 < PULL_S:  # the critter lights up and is pulled up into it, kicking
             k = t2 / PULL_S
-            mouth = beam_top - (ground - ART * 0.3)
-            dy, sx, sy, glow, op = _keys([(0, (0, 1, 1, 0, 1)), (0.35, (-10 * M, 0.8, 1.1, 0.75, 1)),
-                                          (1, (mouth, 0.08, 0.2, 1.0, 0.6))], k, "in")
-            pose.critter, pose.glow = (0.0, dy, sx, sy, 0.0, op), glow
+            basket(hover + bob, "hover", int(t2 * 16) % 8)
+            tall = ground - _top
+            rise = beam_top - 6 * M - ground
+            dy, size, glow, op = _keys([(0, (0, 1, 0, 1)), (0.35, (-12 * M, 0.94, 0.45, 1)), (0.9, (rise + tall * 0.08, 0.16, 0.9, 1)),
+                                        (1, (rise, 0.05, 1.0, 0.2))], k, "in")
+            pose.act = ("flail", int(t2 * 18) % 8)
+            pose.critter, pose.glow = (0.0, dy, size, size, 0.0, op), glow
+            pose.shadow = 1 - 0.6 * k
             pose.beam, pose.motes = (beam_top, ground, 1.0), (beam_top, ground, t2)
             return
         t3 = t2 - PULL_S
-        pose.shown, pose.plate, pose.shadow = False, 0.0, 0.5
-        pose.beam = (beam_top, ground, max(0.0, 1 - t3 / 0.2))
-        basket(hover + bob, glow=max(0.0, 1 - abs(t3 - 0.1) / 0.2))
+        pose.shown, pose.plate, pose.shadow = False, 0.0, 0.4
+        pose.beam = (beam_top, ground, max(0.0, 1 - t3 / 0.14))
+        basket(hover + bob, "shut", _film_at(t3, BEAM_OFF_S, 0, 7))
         return
     t -= BEAM_S + PULL_S + BEAM_OFF_S
     pose.shown, pose.plate = False, 0.0
     if t < DROP_S:  # falls down over the spot
-        pose.shadow = 0.5
-        basket(_keys([(0, (hover,)), (1, (sat,))], t / DROP_S, "drop")[0])
+        pose.shadow = 0.4 + 0.6 * t / DROP_S
+        basket(_keys([(0, (hover,)), (1, (ground,))], t / DROP_S, "drop")[0], "shut", 7)
         return
     t -= DROP_S
+    if t < 0.5:
+        pose.dust = _thump(t, BASKET_W * 0.42)
     if t < SQUASH_S:  # lands with a thud and a squash
-        sx, sy = _keys([(0, (1.12, 0.86)), (0.5, (0.96, 1.04)), (1, (1, 1))], t / SQUASH_S, "ease")
-        basket(sat, sx=sx, sy=sy)
+        basket(ground, "land", _film_at(t, SQUASH_S, 0, 7))
         return
     t -= SQUASH_S
     each = ROCK_WAIT_S + ROCK_S
-    if t < ROCKS * each:  # rocks side to side, bigger each time
+    if t < ROCKS * each:  # rocks from edge to edge of its mouth, further each time
         n, w = divmod(t, each)
-        r = 10 + 5 * int(n)
-        turn = _keys([(0, (0,)), (0.33, (-r,)), (0.66, (r * 0.85,)), (1, (0,))], (w - ROCK_WAIT_S) / ROCK_S,
-                     "in-out")[0] if w >= ROCK_WAIT_S else 0.0
-        basket(sat, turn)
+        basket(ground, f"rock{min(3, int(n) + 1)}", _film_at(w - ROCK_WAIT_S, ROCK_S, 0, 13))
         return
     t -= ROCKS * each
     name = next((c.name for c in village() if c.art == card[0]), "")
     if result == "caught":
         if t < CAUGHT_WAIT_S:
-            basket(sat)
+            basket(ground, "caught", 0)
             return
         t -= CAUGHT_WAIT_S
         if look == "card":
             pose.banner = ("Caught!", f"{keeper} · {name}" if keeper else name, "#f2c94c" if glimmer else "#b6e37a",
-                           t)
-        pose.sparks.append((cx, ground - BASKET_H * 0.55, t / 0.9, ART * 0.6,
+                           t, BANNER_S)
+        pose.sparks.append((cx, ground - BASKET_H * 0.8, t / 0.9, ART * 0.6,
                             ("#fff3b0", "#ffd36e", "#ffffff", "#f2c94c") if glimmer else ("#ffe27a", "#ffffff"),
                             20 if glimmer else 12, 17))
-        if t < SETTLE_S:  # settles: one soft squash
-            sx, sy = _keys([(0, (1, 1)), (0.5, (1.05, 0.95)), (1, (1, 1))], t / SETTLE_S, "out")
-            basket(sat, sx=sx, sy=sy)
+        if t < SETTLE_S:  # a click, and the flower on it opens
+            basket(ground, "caught", _film_at(t, SETTLE_S, 0, 15))
             return
         t -= SETTLE_S
-        if t < SIT_S:  # sits still, glowing softly twice
-            import math
-
-            basket(sat, glow=0.6 * (1 - math.cos(math.tau * (t % 1.4) / 1.4)) / 2)
+        if t < SIT_S:  # sits still, its charm glowing softly
+            basket(ground, "sit", int(t / 1.4 * 12) % 12)
             return
         t -= SIT_S
-        if t < FADE_S:
-            basket(sat, op=1 - t / FADE_S)
-            pose.keeper = ""
+        if t < FADE_S:  # up and away to its Keeper
+            k = EASE["in"](t / FADE_S)
+            basket(ground - ART * 0.3 * k, "sit", int(t / 1.4 * 12) % 12, op=1 - k, size=1 - 0.45 * k)
+            pose.keeper, pose.shadow = "", 1 - k
             return
         t -= FADE_S
         pose.keeper = ""
-        if here:  # still wild: it grows back for the next Keeper
-            _grow(pose, t, look)
+        if stays:  # still wild, or it has another move to play: it's back
+            _grow(pose, t, look, "spawn", 8, GROW_S)
         else:
             pose.shadow = 0.0
         return
-    # It breaks out: a struggle, then the Basket cracks or is thrown aside; once it's gone the critter grows back
+    # It breaks out: a struggle, then the Basket breaks apart; once it's gone the critter springs back
     if t < STRUGGLE_WAIT_S:
-        basket(sat)
+        basket(ground, "struggle", 0)
         return
     t -= STRUGGLE_WAIT_S
     if t < STRUGGLE_S:
-        i, w = divmod(t, STRUGGLE_S / 3)
-        dy, turn = _keys([(0, (0, 0)), (0.5, (-(8 + 4 * i) * M, -9 if int(i) % 2 == 0 else 9)), (1, (0, 0))],
-                         w / (STRUGGLE_S / 3), "ease")
-        basket(sat + dy, turn)
+        basket(ground, "struggle", _film_at(t, STRUGGLE_S, 0, 13))
         return
     t -= STRUGGLE_S
+    if look == "card" and result != "fled":  # (it was cut off halfway through when it waited for the critter)
+        pose.banner = ("Broke free!", f"{name} · {keeper}" if keeper else name, "#ffd2c8", t, FREE_S)
     if t < BREAK_S:
         k = t / BREAK_S
-        if flung:  # thrown aside, spinning off to the left
-            dx, dy, turn, s = _keys([(0, (0, 0, 0, 1)), (0.35, (-60 * M, -120 * M, -200, 1)),
-                                     (1, (-(cx + 200 * M), -40 * M, -620, 0.7))], k, "fling")
-            basket(sat + dy, turn, s, s, op=min(1.0, (1 - k) / 0.3), dx=dx)
-        else:  # cracks into four pieces with wicker bits flying
-            for part, (sx, sy) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
-                lift = 90 + 40 * random.Random(part + 7).random()
-                reach = sx * (1.0 if sx < 0 else 0.45)  # it sits at the stage's right edge: keep pieces inside
-                dx, dy, turn, op = _keys([(0, (0, 0, 0, 1)), (0.4, (reach * 70 * M, -lift * M, sx * 40, 1)),
-                                          (1, (reach * 150 * M, 30 * M, sx * 120, 0))], k, "shard")
-                pose.pieces.append((part, left + dx, sat + dy, turn, op))
-            pose.bits = (cx, ground - BASKET_H / 2, min(1.0, t / 0.65))
+        fade = min(1.0, (1 - k) / 0.26)  # its pieces land, lie there a moment, and fade
+        pose.shadow = 1 - min(1.0, k / 0.4)
+        basket(ground, "burst", _film_at(t, BREAK_S * 0.75, 0, 25), op=fade)  # its walls fly apart
+        pose.dust = _thump(t, BASKET_W * 0.42) if t < 0.5 else []
         pose.keeper = "" if k > 0.5 else pose.keeper
         return
     t -= BREAK_S
     pose.keeper = ""
-    if look == "card":
-        pose.banner = ("It ran off!" if result == "fled" else "Broke free!",
-                       f"{name} · {keeper}" if keeper and result != "fled" else name, "#ffd2c8", t)
     if t < OUT_GAP_S:
+        pose.shadow = 0.0
         return
     t -= OUT_GAP_S
     if t < GROW_S + OUT_HOLD_S or result != "fled":
         pose.puff = t
-        _grow(pose, t, look if result != "fled" else "critter")  # a fled one's plate stays away
+        _grow(pose, t, look if result != "fled" else "critter", "burst", 0)  # a fled one's plate stays away
         return
     t -= GROW_S + OUT_HOLD_S
-    pose.plate = 0.0
-    hop, w = divmod(t, HOP_S)  # hops off to the left, fading over the last two
-    hop = min(hop, HOPS - 1)
-    k = min(1.0, w / HOP_S) if t < HOPS * HOP_S else 1.0
-    x = -(hop + k) * 120 * M
-    y = -40 * M * (1 - abs(k * 2 - 1)) if t < HOPS * HOP_S else 0.0
-    op = max(0.0, min(1.0, (HOPS - (hop + k)) / 2))
-    pose.critter = (x, y, 1.0, 1.0, 0.0, op)
-    pose.shadow, pose.shadow_dx = op, x
-    pose.shown = op > 0
+    if look == "card":  # said as it bolts, not while it still stands there
+        pose.banner = ("It ran off!", name, "#ffd2c8", t, RAN_S)
+    _scurry(pose, t)  # and it bolts
 
 
-def _grow(pose: _Pose, t: float, look: str) -> None:
-    """The critter shows again, growing from small to its full size."""
-    s, op = _keys([(0, (0.08, 0.2)), (0.7, (1.12, 1)), (1, (1, 1))], t / GROW_S, "grow")
-    sy = _keys([(0, (0.08,)), (0.7, (0.92,)), (1, (1,))], t / GROW_S, "grow")[0]
-    pose.shown, pose.critter, pose.shadow = True, (0.0, 0.0, s, sy, 0.0, op), min(1.0, op)
+def _grow(pose: _Pose, t: float, look: str, move: str, first: int, length: float = GROW_S + OUT_HOLD_S) -> None:
+    """The critter springs back out, from small to its full size, and shakes itself (its film's move, from `first` on)."""
+    dy, size, op = _keys([(0, (0, 0.12, 0.3)), (0.18, (-34 * M, 0.9, 1)), (0.36, (0, 1, 1)), (1, (0, 1, 1))], t / GROW_S, "out")
+    pose.act = (move, _film_at(t, length - 0.05, first, 16))
+    pose.shown, pose.critter, pose.shadow = True, (0.0, dy, size, size, 0.0, op), min(1.0, op)
     pose.plate = (0.0 if t < GROW_S else min(1.0, (t - GROW_S) / 0.3)) if look == "card" else 0.0
 
 
@@ -1254,85 +1285,54 @@ def _sparkles(p, spark: tuple) -> None:
               turn * e, colours[i % len(colours)], 1 - e)
 
 
-_BASKET: dict[str, Any] = {}
+def _draw_film(p, film, act: tuple, scale: float, light: float = 0.0) -> bool:
+    """A film's picture about the painter's origin (its feet), `scale` units a pixel; light: how lit up white it is."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    found = film.at(*act) if film is not None else None
+    if found is None:
+        return False
+    image, x, y = found
+    box = QRectF(x * scale, y * scale, image.width() * scale, image.height() * scale)
+    p.drawImage(box, image)
+    if light > 0.01:
+        white = QImage(image)
+        q = QPainter(white)
+        q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        q.fillRect(white.rect(), QColor("#fffbe8"))
+        q.end()
+        p.setOpacity(p.opacity() * light)
+        p.drawImage(box, white)
+    return True
 
 
-def _basket_paths():
-    """The Woven Basket (the mockup's 74 x 88 drawing): its body, the weave and the rim."""
-    from PySide6.QtCore import QPointF
-    from PySide6.QtGui import QPainterPath
-
-    if not _BASKET:
-        body = QPainterPath()
-        body.moveTo(6, 32)
-        body.lineTo(68, 32)
-        body.lineTo(60, 84)
-        body.quadTo(QPointF(37, 90), QPointF(14, 84))
-        body.closeSubpath()
-        weave = QPainterPath()
-        for y in (44, 56, 68):
-            inset = 2 + (y - 44) / 6
-            weave.moveTo(6 + inset, y)
-            weave.quadTo(QPointF(37, y + 6), QPointF(68 - inset, y))
-        for x0, x1, y1 in ((22, 20, 84), (37, 37, 88), (52, 54, 84)):
-            weave.moveTo(x0, 34)
-            weave.lineTo(x1, y1)
-        _BASKET.update(body=body, weave=weave)
-    return _BASKET["body"], _BASKET["weave"]
-
-
-def _draw_basket(p, jar: str, x: float, y: float, turn: float = 0.0, sx: float = 1.0, sy: float = 1.0,
-                 op: float = 1.0, glow: float = 0.0, part: int | None = None) -> None:
-    """The Basket, opening down, its top left at (x, y); it turns and squashes about its bottom middle. part 0..3:
-    only that quarter (a piece of a broken Basket)."""
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QPen
-
-    wicker, rim, gem = BASKET_LOOK.get(jar, BASKET_LOOK["jar"])
-    body, weave = _basket_paths()
-    k = BASKET_W / 66
+def _draw_basket(p, jar: str, x: float, y: float, op: float, size: float, move: str, i: int) -> None:
+    """The Basket, its foot's middle at (x, y)."""
     p.save()
     p.setOpacity(max(0.0, min(1.0, op)))
-    p.translate(x + BASKET_W / 2, y + BASKET_H)
-    p.rotate(turn if part is None else 0.0)
-    p.scale(sx, sy)
-    p.translate(-BASKET_W / 2, -BASKET_H)
-    p.scale(k, k)
-    p.translate(-4, -26)  # the drawing's own box: x 4..70, y 26..88
-    if part is not None:  # a piece turns about its own middle
-        piece = QRectF(4 + 33 * (part % 2), 26 + 31 * (part // 2), 33, 31)
-        p.translate(piece.center())
-        p.rotate(turn)
-        p.translate(-piece.center())
-        p.setClipRect(piece)
-    p.translate(37, 72)  # (the mockup's translate(0, 28) rotate(180 37 44): opening down, never turned over)
-    p.rotate(180)
-    p.translate(-37, -44)
-    if glow > 0:
-        halo = QColor("#ffe27a")
-        halo.setAlphaF(0.55 * min(1.0, glow))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(halo)
-        p.drawEllipse(QPointF(37, 58), 40, 36)
-    edge = QColor("#6e4422")
-    pen = QPen(edge, 2.5)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-    p.setBrush(QColor(wicker))
-    p.drawPath(body)
-    line = QPen(QColor("#8a5a2b"), 2.2)
-    line.setCapStyle(Qt.PenCapStyle.RoundCap)
-    p.setPen(line)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawPath(weave)
-    p.setPen(QPen(edge, 2))
-    p.setBrush(QColor(rim))
-    p.drawRoundedRect(QRectF(4, 28, 66, 8), 4, 4)
-    shine = QColor(gem)
-    shine.setAlphaF(0.45)
+    p.translate(x, y)
+    _draw_film(p, critter_stage.film(f"basket-{jar if jar in JARS else 'jar'}"), (move, i), BASKET_UNIT * size)
+    p.restore()
+
+
+def _draw_dust(p, cx: float, ground: float, dust: list) -> None:
+    """Little puffs along the ground, growing and fading."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor
+
+    p.save()
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(shine)
-    p.drawEllipse(QPointF(58, 52), 6, 6)
+    for x, age in dust:
+        k = age / 0.45
+        if not 0 <= k < 1:
+            continue
+        r = ART * (0.022 + 0.04 * EASE["out"](k))
+        for dy, colour in ((0.12, "#a9bcb0"), (0.0, "#e9f3ee")):  # its shaded underside, then its light top
+            c = QColor(colour)
+            c.setAlphaF(0.75 * (1 - k))
+            p.setBrush(c)
+            p.drawEllipse(QPointF(cx + x, ground - r * (0.7 + 0.8 * k - dy)), r, r * 0.86)
     p.restore()
 
 
@@ -1342,7 +1342,7 @@ def _draw_beam(p, cx: float, top: float, bottom: float, op: float) -> None:
 
     if op <= 0.01:
         return
-    wide = 230 * M
+    wide = 170 * M
     g = QLinearGradient(0, top, 0, bottom)
     for at, colour, alpha in ((0, "#fff4c4", 0.93), (0.7, "#ffe27a", 0.33), (1, "#ffe27a", 0.0)):
         c = QColor(colour)
@@ -1352,8 +1352,11 @@ def _draw_beam(p, cx: float, top: float, bottom: float, op: float) -> None:
     p.setOpacity(min(1.0, op))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(g)
-    p.drawPolygon(QPolygonF([QPointF(cx - wide * 0.12, top), QPointF(cx + wide * 0.12, top),
-                             QPointF(cx + wide / 2, bottom), QPointF(cx - wide / 2, bottom)]))
+    for i in range(6):  # soft at its sides, bright in the middle
+        share = 1.0 - i * 0.13
+        p.setOpacity(min(1.0, op) * 0.27)
+        p.drawPolygon(QPolygonF([QPointF(cx - BASKET_W * 0.40 * share, top), QPointF(cx + BASKET_W * 0.40 * share, top),
+                                 QPointF(cx + wide / 2 * share, bottom), QPointF(cx - wide / 2 * share, bottom)]))
     p.restore()
 
 
@@ -1382,85 +1385,35 @@ def _draw_motes(p, cx: float, motes: tuple) -> None:
 
 
 def _draw_puff(p, cx: float, ground: float, t: float) -> None:
-    """A puff of smoke at its feet (a spawn, or as it grows back out)."""
-    from PySide6.QtCore import QPointF, Qt
-    from PySide6.QtGui import QColor
-
-    if not 0 <= t < 0.9:
-        return
-    p.save()
-    p.setPen(Qt.PenStyle.NoPen)
-    for i in range(6):
-        k = (t - i * 0.03) / 0.75
-        if not 0 <= k < 1:
-            continue
-        e = EASE["out"](k)
-        c = QColor("#e9f3ee")
-        c.setAlphaF(0.8 * (1 - k))
-        p.setBrush(c)
-        r = 25 * M * (0.3 + 1.2 * e)
-        p.drawEllipse(QPointF(cx - 75 * M + i * 28 * M + 25 * M * 0.3, ground - r * 0.6 - 24 * M * e), r, r)
-    p.restore()
-
-
-def _draw_bits(p, bits: tuple) -> None:
-    """Wicker bits flying out of a cracked Basket."""
+    """A cloud of smoke at its feet (a spawn, or as it springs back out): balls rolling outwards and up, shrinking away."""
     import math
 
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPainterPath
 
-    x, y, k = bits
+    k = t / 0.62
     if not 0 <= k < 1:
         return
+    e = EASE["out"](k)
+    cloud, under = QPainterPath(), QPainterPath()
+    for path in (cloud, under):  # one shape each, so where balls overlap doesn't show
+        path.setFillRule(Qt.FillRule.WindingFill)
+    for i in range(11):
+        rng = random.Random(i + 5)
+        a = math.pi * (i + rng.random() * 0.6) / 11
+        reach = ART * (0.05 + 0.31 * e) * (0.8 + 0.3 * rng.random())
+        r = ART * (0.05 + 0.07 * math.sin(math.pi * min(1.0, k * 1.15 + 0.18))) * (0.75 + 0.5 * rng.random()) * (1 - 0.75 * k ** 3)
+        x, y = cx + math.cos(a) * reach, ground - math.sin(a) * reach * 0.62 - r * 0.6
+        under.addEllipse(QPointF(x, y + r * 0.16), r, r)
+        cloud.addEllipse(QPointF(x, y), r, r * 0.92)
     p.save()
     p.setPen(Qt.PenStyle.NoPen)
-    for i in range(8):
-        rng = random.Random(i + 53)
-        a = rng.random() * math.tau
-        e = EASE["out"](k)
-        p.save()
-        p.translate(x + math.cos(a) * 110 * M * e, y + (math.sin(a) * 70 - 30) * M * e)
-        p.rotate(rng.random() * 360 * e)
-        c = QColor("#c8924e")
-        c.setAlphaF(1 - k)
+    for path, colour in ((under, "#a9bcb0"), (cloud, "#edf5f0")):
+        c = QColor(colour)
+        c.setAlphaF(min(1.0, (1 - k) / 0.5))
         p.setBrush(c)
-        p.drawRoundedRect(QRectF(-5 * M, -1.5 * M, 10 * M, 3 * M), 1.5 * M, 1.5 * M)
-        p.restore()
+        p.drawPath(path)
     p.restore()
-
-
-_BODIES: dict[tuple, Any] = {}
-
-
-def _body(art: str, glimmer: bool, light: bool = False):
-    """The critter's picture with its own ground shadow taken out (the stage draws one that stays on the ground);
-    light: its white shape, for the beam's glow."""
-    from PySide6.QtGui import QImage
-
-    key = (art, glimmer, light)
-    if key in _BODIES:
-        return _BODIES[key]
-    picture = _picture(art, glimmer)
-    if picture is None:
-        return None
-    image = picture.convertToFormat(QImage.Format.Format_ARGB32)
-    shadow = art_info(art).get("shadow")
-    w, h = image.width(), image.height()
-    pixels = np.frombuffer(image.bits(), np.uint8).reshape(h, image.bytesPerLine())[:, : w * 4].reshape(h, w, 4)
-    pixels = pixels.copy()
-    if shadow:  # BGRA: soft dark pixels in the shadow's rows
-        y0, y1 = int(shadow[1] * h) - 1, int(shadow[3] * h) + 2
-        rows = pixels[max(0, y0):min(h, y1)]
-        lum = rows[..., 2] * 0.299 + rows[..., 1] * 0.587 + rows[..., 0] * 0.114
-        rows[(rows[..., 3] < 170) & (lum < 60)] = 0
-    if light:
-        pixels[..., :3] = 255
-    out = QImage(pixels.data, w, h, w * 4, QImage.Format.Format_ARGB32).copy()
-    _BODIES[key] = out
-    if len(_BODIES) > 24:
-        _BODIES.pop(next(iter(_BODIES)))
-    return out
 
 
 def _look(settings: dict[str, Any]) -> str:
@@ -1469,7 +1422,7 @@ def _look(settings: dict[str, Any]) -> str:
 
 def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tuple = (), now: float = 0.0):
     """The stage, W x TALL box units: the critter (and in Name and Timer its name plate), one frame of a move
-    (moving()), breathing and blinking at `now`."""
+    (moving()), or waiting at `now`."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QPen, QRadialGradient
 
@@ -1480,21 +1433,20 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     art, glimmer, name, chip, rarity, share = card[:6]
     look = _look(settings)
     pose = _pose(card, move, look, now)
-    cx, ground, _top, _hover = _spot(card)
-    ax, ay = W - ART, TALL - ART
-    info = art_info(art)
+    cx, ground, top, _hover = _spot(card)
+    known = critter_stage.info(art)
     # The name plate above the critter (Name and Timer): its name, a chip (rarity and type), the time left
     if pose.plate > 0.01:
         p.save()
         p.setOpacity(pose.plate)
-        mid = W - ART / 2
+        mid = min(cx, W - ART / 2)
         name_font, chip_font = _font(ART * 0.09, 900), _font(ART * 0.05, 800, 0.06)
         nm, cm = QFontMetricsF(name_font), QFontMetricsF(chip_font)
         gap = ART * 0.022
         bar_h = max(5.0, ART * 0.022)
         chip_text = chip.upper()
         chip_h = cm.height() + 4
-        bottom = TALL - ART * 0.98
+        bottom = min(TALL - ART * 0.98, top - ART * 0.02)  # over the tallest antlers and ears too
         bar_top = bottom - bar_h
         chip_top = bar_top - gap - chip_h
         name_base = chip_top - gap - nm.descent()
@@ -1532,69 +1484,53 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
         p.setPen(QColor("#ffffff"))
         p.drawText(QPointF(box.left() + 14, box.center().y() + m.capHeight() / 2),
                    m.elidedText(pose.keeper, Qt.TextElideMode.ElideRight, kw - 28))
-    shadow = info.get("shadow")
-    if shadow and pose.shadow > 0.01:  # one shadow, on the ground: it stays there while the critter jumps
+    if pose.shadow > 0.01:  # one shadow, on the ground: it stays there while the critter jumps
+        wide = known["half"] * SCALE * 1.15 if pose.shown and known else BASKET_W * 0.60
         p.save()
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, round(71 * min(1.0, pose.shadow))))
-        p.drawEllipse(QRectF(ax + pose.shadow_dx + ART * shadow[0], ay + ART * shadow[1], ART * (shadow[2] - shadow[0]),
-                             ART * (shadow[3] - shadow[1])))
+        p.drawEllipse(QPointF(cx + pose.shadow_dx, ground - 2), wide, wide * 0.15)
         p.restore()
     if pose.beam is not None:
         _draw_beam(p, cx, pose.beam[0], pose.beam[1], pose.beam[2])
     if pose.puff >= 0:
         _draw_puff(p, cx, ground, pose.puff)
-    # The critter, about its feet: breathing, blinking, lit by the beam
-    picture = _body(art, glimmer) if shadow else _picture(art, glimmer)
-    if pose.shown and picture is not None:
-        dx, dy, sx, sy, turn, op = pose.critter
-        feet = ground - ay if shadow else ART * 0.88
-        breath = 0.035 * pose.breath
-        if op > 0.01 and abs(sx) > 0.01:
-            p.save()
-            p.setOpacity(min(1.0, op))
-            p.translate(cx + dx, ay + feet + dy)
-            p.rotate(turn)
-            p.scale(sx * (1 + breath), sy * (1 - breath))
-            box = QRectF(-ART / 2, -feet, ART, ART)
-            if glimmer:  # a soft golden glow behind a Glimmer
-                g = QRadialGradient(QPointF(0, ART / 2 - feet), ART * 0.45)
-                g.setColorAt(0, QColor(255, 240, 180, 90))
-                g.setColorAt(1, QColor(255, 240, 180, 0))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(g)
-                p.drawEllipse(QPointF(0, ART / 2 - feet), ART * 0.45, ART * 0.45)
-            p.drawImage(box, picture, QRectF(0, 0, picture.width(), picture.height()))
-            if pose.blink > 0.02:  # lids come down over each eye, in the skin colour just above it
-                for ex, ey, rx, ry, lid in info.get("eyes") or ():
-                    eye = QRectF(box.left() + ART * (ex - rx * 1.3), box.top() + ART * (ey - ry * 1.3),
-                                 ART * rx * 2.6, ART * ry * 2.6)
-                    p.save()
-                    p.setClipRect(QRectF(eye.left(), eye.top(), eye.width(), eye.height() * pose.blink))
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(lid))
-                    p.drawEllipse(eye)
-                    p.restore()
-            if pose.glow > 0.01:
-                light = _body(art, glimmer, light=True)
-                if light is not None:
-                    p.setOpacity(min(1.0, op) * pose.glow)
-                    p.drawImage(box, light, QRectF(0, 0, light.width(), light.height()))
-            p.restore()
+    if pose.dust:
+        _draw_dust(p, cx, ground, pose.dust)
+    jar = move[2] if move else "jar"
+    pulled = pose.act[0] == "flail"  # pulled up into the light, in front of the Basket's mouth
+    if pulled and pose.basket is not None:
+        _draw_basket(p, jar, *pose.basket)
+    # The critter, about its feet, lit by the beam
+    dx, dy, sx, sy, turn, op = pose.critter
+    if pose.shown and op > 0.01 and abs(sx) > 0.01:
+        p.save()
+        p.setOpacity(min(1.0, op))
+        p.translate(cx + dx, ground + dy)
+        p.rotate(turn)
+        p.scale(sx if pose.right else -sx, sy)
+        tall = ground - top
+        if glimmer:  # a soft golden glow behind a Glimmer
+            g = QRadialGradient(QPointF(0, -tall / 2), ART * 0.45)
+            g.setColorAt(0, QColor(255, 240, 180, 90))
+            g.setColorAt(1, QColor(255, 240, 180, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(g)
+            p.drawEllipse(QPointF(0, -tall / 2), ART * 0.45, ART * 0.45)
+        if not _draw_film(p, critter_stage.film(art, glimmer), pose.act, SCALE, pose.glow):
+            picture = _picture(art, glimmer)  # its film can't be read here: its still picture hops through the moves
+            if picture is not None:
+                p.drawImage(QRectF(-tall / 2, -tall, tall, tall), picture, QRectF(0, 0, picture.width(), picture.height()))
+        p.restore()
     if pose.motes is not None:
         _draw_motes(p, cx, pose.motes)
-    jar = move[2] if move else "jar"
-    if pose.basket is not None:
+    if pose.basket is not None and not pulled:
         _draw_basket(p, jar, *pose.basket)
-    for part, x, y, turn, op in pose.pieces:
-        _draw_basket(p, jar, x, y, turn, op=op, part=part)
-    if pose.bits is not None:
-        _draw_bits(p, pose.bits)
     for spark in pose.sparks:
         _sparkles(p, spark)
     if pose.banner is not None:  # "Caught!" over the stage: pops in, holds, rises away
-        big, small, colour, t = pose.banner
-        k = t / BANNER_S
+        big, small, colour, t, length = pose.banner
+        k = t / length
         if 0 <= k < 1:
             s, op, rise = _keys([(0, (0.6, 0, 0)), (0.25, (1.08, 1, 0)), (0.35, (1, 1, 0)), (0.85, (1, 1, 0)),
                                  (1, (1, 0, -10))], k, "ease")
@@ -1734,7 +1670,7 @@ def sfx(name: str) -> np.ndarray:
     if name in _SFX:
         return _SFX[name]
     length = {"sparkle": 0.5, "whoosh": 0.4, "suck": 0.4, "hum": 0.95, "thud": 0.25, "tock": 0.12, "caught": 0.6,
-              "crack": 0.35, "fling": 0.5, "pop": 0.2, "escape": 0.5, "runaway": 1.0}.get(name, 0.5)
+              "crack": 0.35, "pop": 0.2, "escape": 0.5, "runaway": 1.0}.get(name, 0.5)
     buf = np.zeros(int(length * SAMPLE_RATE), np.float32)
     if name == "sparkle":
         for i in range(4):
@@ -1761,9 +1697,6 @@ def sfx(name: str) -> np.ndarray:
         _noise(buf, 0.18, 0.3, 0, 900, 9000, 4)
         for i in range(5):
             _tone(buf, 1800 - i * 230, 900 - i * 120, 0.05, "square", 0.05, i * 0.03)
-    elif name == "fling":
-        _noise(buf, 0.45, 0.16, 0, 600, 4000, 5)
-        _tone(buf, 600, 1400, 0.4, "sine", 0.06)
     elif name == "pop":
         _noise(buf, 0.12, 0.25, 0, 300, 8000, 6)
         _tone(buf, 300, 900, 0.12, "triangle", 0.14)
@@ -1777,7 +1710,7 @@ def sfx(name: str) -> np.ndarray:
     return _SFX[name]
 
 
-SFX_NAMES = ("sparkle", "whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "fling", "pop", "escape",
+SFX_NAMES = ("sparkle", "whoosh", "suck", "hum", "thud", "tock", "caught", "crack", "pop", "escape",
              "runaway")
 _warming: list = []
 
@@ -1820,10 +1753,10 @@ def spawn_sound(critter: Critter, glimmer: bool = False) -> np.ndarray:
     return _mix((0.0, sfx("sparkle")), (0.42, call_of(critter, glimmer)))
 
 
-def cues(kind: str, result: str = "", flung: bool = False) -> list[tuple[float, str]]:
+def cues(kind: str, result: str = "") -> list[tuple[float, str]]:
     """A move's sounds and when each plays (seconds into it). "call" is the critter's own call, "angry" it higher."""
     if kind == "run":
-        return [(0.0, "runaway"), (0.1, "low call")]
+        return [(0.1, "low call"), (LOOK_AROUND_S, "runaway")]  # it looks about first, then it's off
     if kind != "throw":
         return []
     out = [(0.0, "whoosh"), (FALL_S, "hum"), (FALL_S + BEAM_S, "suck")]
@@ -1836,7 +1769,7 @@ def cues(kind: str, result: str = "", flung: bool = False) -> list[tuple[float, 
     t = PRE_S + STRUGGLE_WAIT_S
     out += [(t + i * STRUGGLE_S / 3, "tock") for i in range(3)]
     t += STRUGGLE_S
-    out.append((t, "fling" if flung else "crack"))
+    out.append((t, "crack"))
     t += BREAK_S + OUT_GAP_S
     out += [(t, "pop"), (t + 0.1, "angry")]
     if result == "fled":
@@ -1930,7 +1863,7 @@ class CritterCatchSource(Source):
         if simulation and not simulation.endswith(":visit"):  # the moment it's caught
             at = PRE_S + CAUGHT_WAIT_S + 0.5
             return paint(card, {**cls.defaults, **settings}, detail,
-                         ("throw", at, "jar", "caught", SAMPLE_NAMES[1], False))
+                         ("throw", at, "jar", "caught", SAMPLE_NAMES[1]))
         return paint(card, {**cls.defaults, **settings}, detail)
 
     @classmethod
@@ -1954,7 +1887,10 @@ class CritterCatchSource(Source):
             return False
         kind = "spawn" if simulation.endswith(":visit") else "throw"
         self._sim = (time.monotonic(), kind, SAMPLE_NAMES[1])
-        self._trial.show(card, _move_length(kind, "caught") + 1.5)
+        if kind == "throw":  # caught: it's gone once the Basket has left (it stood there again before)
+            self._trial.show((*card[:6], False), _move_length(kind, "caught"))
+        else:
+            self._trial.show(card, _move_length(kind) + 1.5)
         self._hidden = False
         return True
 
@@ -2011,6 +1947,7 @@ class CritterCatchSource(Source):
             self._hidden = True
             self._card.drop()
             self._frame.release()
+            critter_stage.rest(2.0)
             return painted.clear_frame(W, TALL)
         self._hidden = False
         move = self._sim_move() if self._trial.now() else moving()
@@ -2018,9 +1955,11 @@ class CritterCatchSource(Source):
         step = (move[0], int(move[1] * rate), *move[2:]) if move else ()
         if move:
             move = (move[0], step[1] / rate, *move[2:])
-        # breathing and blinking: a new picture IDLE_FPS times a second, on one clock for every leaf
-        now = int(time.monotonic() * IDLE_FPS) / IDLE_FPS if (len(card) < 7 or card[6] or move) else 0.0
-        key = (card, self.detail, step, now)
+        # waiting: a new picture when its film has one for this moment, on one clock for every leaf
+        now = time.monotonic()
+        key = (card, self.detail, step, None if move else _standing(now))
+        if not move:
+            critter_stage.rest(20.0)  # the Baskets just thrown
         return self._card.picture(key, paint, card, dict(self.settings), self.detail, move, now)
 
     def _sim_move(self) -> tuple:
@@ -2032,7 +1971,7 @@ class CritterCatchSource(Source):
         length = _move_length(kind, "caught")
         if at >= length:
             return ()
-        return (kind, at, "jar", "caught", keeper, False) if kind == "throw" else (kind, at, "", "", "", False)
+        return (kind, at, "jar", "caught", keeper) if kind == "throw" else (kind, at, "", "", "")
 
     # Sound (mixer thread) -------------------------------------------------------------------------------------
 
@@ -2067,13 +2006,13 @@ class CritterCatchSource(Source):
         if not move:
             self._cued = ()
             return
-        kind, started, _jar, result, _keeper, *rest = move
+        kind, started, _jar, result, _keeper = move
         at = now - started
         which = (kind, started, result)
         last = self._cued[1] if self._cued and self._cued[0] == which else (-1.0 if at < 0.25 else at)
         self._cued = (which, at)
         visit = STATE.visit
-        for when, name in cues(kind, result, bool(rest and rest[0])):
+        for when, name in cues(kind, result):
             if not last < when <= at:
                 continue
             if name in ("angry", "low call"):
@@ -2116,7 +2055,7 @@ def _spawn(api, data):
         wanted = find(str(data["critter"]))
         if wanted is None:
             raise ApiError("not_found", f"There's no Village Critter called {data['critter']}.")
-    spawn(settings, time.monotonic(), wanted)
+    call_in(settings, time.monotonic(), wanted)
     return _get(api, data)
 
 

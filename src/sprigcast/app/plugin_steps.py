@@ -18,7 +18,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from sprigcast.app import settings_parts, theme
@@ -87,6 +87,191 @@ def _step_card(n: int | None, title: str):
     return frame, box, head
 
 
+def _set_keys(dialog, frame: QWidget) -> bool:
+    """A step is set once a box in it is set away from the plugin's own default (Petal's ✓): changed now or
+    saved so before. A step left on its defaults has no ✓, so the ✓ says what you made your own."""
+    keys = getattr(frame, "step_keys", ())
+    defaults = getattr(dialog, "defaults", None) or {}
+    opened = getattr(dialog, "_opened_with", None) or {}
+    shown = getattr(dialog, "_shown_values", None)
+    if shown is None:
+        return False  # still being made
+    now = dialog.values()
+
+    def default_shown(k):  # the default as its box shows it ("" voice shows as Default Voice)
+        return shown.get(k) if opened.get(k, defaults.get(k)) == defaults.get(k) else defaults.get(k)
+    return any(k in defaults and k in now and now[k] != default_shown(k) for k in keys)
+
+
+def _go_to_step(dialog, index: int, frame: QWidget) -> None:
+    """A click on a step: its tab when the steps are tabs, else the right side scrolls to it (More opens)."""
+    stack = getattr(dialog, "step_stack", None)
+    page = frame.parentWidget()
+    if stack is not None and page is not None and stack.indexOf(page) >= 0:
+        stack.setCurrentIndex(stack.indexOf(page))
+        if getattr(dialog, "step_pill", None) is not None:
+            dialog.step_pill.set_value(stack.indexOf(page))
+        _mark_step(dialog, index)
+        return
+    toggle = getattr(dialog, "more_toggle", None)
+    if frame is dialog.step_cards.get(MORE_TITLE) and toggle is not None and not toggle.isChecked():
+        toggle.setChecked(True)
+    scroll = getattr(dialog, "_scroll", None)
+    if scroll is not None and scroll.widget() is not None and scroll.widget().isAncestorOf(frame):
+        scroll.verticalScrollBar().setValue(frame.mapTo(scroll.widget(), frame.rect().topLeft()).y() - 8)
+    _mark_step(dialog, index)
+
+
+def _mark_step(dialog, index: int) -> None:
+    lines = getattr(dialog, "step_lines", [])
+    for i, (line, tick, frame) in enumerate(lines):
+        line.setChecked(i == index)
+        tick.setVisible(_set_keys(dialog, frame))
+
+
+def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWidget:
+    """(Petal 12-23, the user's 12-06 rule "the Preview and a list of tabs on the left") under the Preview, every
+    step: its number, its name and a ✓ once it's set; the one you're on in the grey pick; a click goes there."""
+    from PySide6.QtWidgets import QButtonGroup
+
+    frame, box = section(tt("Steps"), spacing=6)
+    group = QButtonGroup(frame)
+    group.setExclusive(True)
+    dialog.step_lines = []
+    n = 0
+    for i, (title, step) in enumerate(numbered):
+        line = QPushButton()
+        line.setCheckable(True)
+        line.setAutoDefault(False)
+        line.setCursor(Qt.CursorShape.PointingHandCursor)
+        line.setObjectName("stepLine")
+        line.setStyleSheet(
+            f"QPushButton#stepLine {{ background: transparent; border: 1px solid transparent; border-radius: 12px;"
+            f" padding: 0px; min-height: 34px; text-align: left; }}"
+            f"QPushButton#stepLine:hover {{ background: {theme.RAISED}; }}"
+            f"QPushButton#stepLine:checked {{ background: {theme.SELECT_BG}; border-color: {theme.SECTION_EDGE}; }}")
+        row = QHBoxLayout(line)
+        row.setContentsMargins(8, 4, 10, 4)
+        row.setSpacing(10)
+        if title == MORE_TITLE:
+            dot = QLabel("…")
+            dot.setFixedSize(26, 26)
+            dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            dot.setStyleSheet(f"color: {theme.LABEL}; font-weight: 800; background: transparent;")
+            row.addWidget(dot)
+        else:
+            n += 1
+            row.addWidget(_number(n))
+        words = QLabel(tt(title))
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        row.addWidget(words, 1)
+        tick = QLabel("✓")
+        tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; background: transparent;")
+        tick.setToolTip(tr("Set"))
+        row.addWidget(tick)
+        for part in (words, tick):
+            part.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        line.clicked.connect(lambda _=False, at=i, f=step: _go_to_step(dialog, at, f))
+        group.addButton(line)
+        box.addWidget(line)
+        dialog.step_lines.append((line, tick, step))
+    _follow_steps(dialog, tabs)
+    _mark_step(dialog, 0)
+    return frame
+
+
+def _follow_steps(dialog, tabs: bool) -> None:
+    """The step you're on stays lit as the right side scrolls, and a box changed puts its step's ✓ on."""
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QSpinBox
+
+    def ticks(*_):
+        for line, tick, frame in getattr(dialog, "step_lines", []):
+            tick.setVisible(_set_keys(dialog, frame))
+    for widget in getattr(dialog, "fields", {}).values():
+        signal = (widget.currentIndexChanged if isinstance(widget, QComboBox) else
+                  widget.valueChanged if isinstance(widget, (QSpinBox, QDoubleSpinBox)) else
+                  widget.toggled if isinstance(widget, QCheckBox) else
+                  widget.textChanged if isinstance(widget, (QLineEdit, QPlainTextEdit)) else
+                  getattr(widget, "changed", None))
+        if signal is not None:
+            try:
+                signal.connect(ticks)
+            except (RuntimeError, TypeError):
+                pass
+    scroll = getattr(dialog, "_scroll", None)
+    if tabs or scroll is None or scroll.widget() is None:
+        return
+
+    def on(value: int) -> None:
+        lines = getattr(dialog, "step_lines", [])
+        at = 0
+        for i, (_line, _tick, frame) in enumerate(lines):
+            if frame.isVisible() and frame.mapTo(scroll.widget(), frame.rect().topLeft()).y() <= value + 60:
+                at = i
+        if lines and not lines[at][0].isChecked():
+            lines[at][0].setChecked(True)
+    scroll.verticalScrollBar().valueChanged.connect(on)
+
+
+class _ShownStack(QWidget):
+    """The tabbed steps, one page shown, as big as that page. (A QStackedWidget is as tall as its tallest page,
+    even through height-for-width, so a short tab left an empty patch under its card.) The pages not shown are
+    hidden, so Qt neither lays them out nor paints them."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._pages: list[QWidget] = []
+        self._at = -1
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+
+    def addWidget(self, page: QWidget) -> None:  # noqa: N802 (QStackedWidget's names)
+        self._pages.append(page)
+        self.layout().addWidget(page)
+        page.setVisible(len(self._pages) == 1)
+        if self._at < 0:
+            self._at = 0
+
+    def count(self) -> int:
+        return len(self._pages)
+
+    def widget(self, index: int) -> QWidget | None:
+        return self._pages[index] if 0 <= index < len(self._pages) else None
+
+    def indexOf(self, page: QWidget) -> int:  # noqa: N802
+        return self._pages.index(page) if page in self._pages else -1
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return self._at
+
+    def currentWidget(self) -> QWidget | None:  # noqa: N802
+        return self.widget(self._at)
+
+    def setCurrentIndex(self, index: int) -> None:  # noqa: N802
+        if index == self._at or not 0 <= index < len(self._pages):
+            return
+        self._pages[self._at].setVisible(False)
+        self._pages[index].setVisible(True)
+        self._at = index
+        self.currentChanged.emit(index)
+
+
+def _fit_height(dialog) -> None:
+    """As tall as its taller column, at most the screen, its top kept where it is (only once it's on screen)."""
+    if not dialog.isVisible():
+        return
+    from sprigcast.app.card import keep_on_screen
+
+    top_left = dialog.pos()
+    if dialog.layout() is not None:
+        dialog.layout().activate()
+    dialog.adjustSize()
+    dialog.move(top_left)
+    keep_on_screen(dialog)
+
+
 def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     """A long page's steps as tabs (user 2026-12-23): a pill of short names over the steps, one step shown at a
     time; More stays under them. The steps not shown are hidden, so Qt skips laying them out and painting them."""
@@ -97,9 +282,28 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     for chip in pill.group.buttons():
         chip.setMinimumHeight(30)
 
+    # (Petal 12-23) the stack is as tall as the tab shown, so a short tab leaves no empty patch: the pop-up then
+    # follows the taller column (often the Steps card). It grows and shrinks downward from where its top sits,
+    # so the Steps list (the tab list) never moves under the pointer (Lichen, 0.7-3: Chat Walkers' tab bar jumped)
+    stack = _ShownStack()
+    stack.setStyleSheet("background: transparent;")
+    at = column.indexOf(tabbed[0][1])
+    for _t, frame in tabbed:
+        column.removeWidget(frame)
+        frame.setVisible(True)
+        holder = QWidget()  # each tab's card as tall as its rows, at the top: never stretched to the tallest tab
+        holder.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(holder)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(frame)
+        lay.addStretch(1)
+        stack.addWidget(holder)
+    column.insertWidget(at, stack)
+
+    stack.currentChanged.connect(lambda _i: (stack.updateGeometry(), _fit_height(dialog)))
+
     def show(index: int) -> None:
-        for i, (_t, frame) in enumerate(tabbed):
-            frame.setVisible(i == index)
+        stack.setCurrentIndex(index)
         if getattr(dialog, "preview_focus", None) is not None or getattr(dialog._cls, "tab_samples", None):
             dialog._focus_preview()  # `tab_samples`: the Preview follows the open tab (Punishments' effects)
 
@@ -107,8 +311,7 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     column.insertWidget(0, pill)
     dialog.step_pill = pill
     dialog.step_tab_titles = [t for t, _f in tabbed]
-    for i, (_t, frame) in enumerate(tabbed):
-        frame.setVisible(i == 0)
+    dialog.step_stack = stack
 
 
 def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
@@ -177,6 +380,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if platform and not more:
             _needs_sign_in(dialog, platform, rows, head)
         box.addWidget(rows)
+        frame.step_keys = tuple(members)
         dialog.step_cards[title] = frame
         if tab_names and not more:
             tabbed.append((title, frame))
@@ -192,7 +396,6 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
 
     left = QVBoxLayout()
     left.setSpacing(14)
-    left.addStretch(1)
     holder = QWidget()
     holder.setStyleSheet("background: transparent;")
     holder.setFixedWidth(side)
@@ -200,7 +403,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     row = QHBoxLayout()
     row.setSpacing(16)
     row.addWidget(holder, 0, Qt.AlignmentFlag.AlignTop)
-    row.addWidget(page, 1, Qt.AlignmentFlag.AlignTop)
+    row.addWidget(page, 0 if tabbed else 1, Qt.AlignmentFlag.AlignTop)
+    if tabbed:  # the scroll bar's kept room sits at the right, so nothing slides when it comes and goes
+        row.addStretch(1)
     dialog.body.addLayout(row)
     dialog.preview_home = left
     dialog._tab_parts = (dialog.body, row, holder, page)
@@ -208,8 +413,17 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     # push the steps under it and make the pop-up taller than a small screen)
     dialog.preview_across = lambda frame, _view, _shape: left.insertWidget(0, frame)
     dialog.step_left = (holder, left)
-    dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48)
+    # (Petal 12-23) a tabbed pop-up keeps a scroll bar's room all the time, so a tall tab never jumps it wider
+    bar = dialog._scroll.verticalScrollBar().sizeHint().width() if tabbed and getattr(dialog, "_scroll", None) else 0
+    dialog._card.setFixedWidth(TAB_LEFT + 16 + TAB_RIGHT + 48 + bar)
     dialog.step_page = page
+    numbered = [(title, frame) for title, frame in dialog.step_cards.items()]
+    # (Petal 12-23) the Steps card at every width: the Preview column stays on small screens too, so chips would
+    # leave an empty patch under the Preview. Chips only if that column ever folds away (none does today).
+    left.addWidget(_steps_card(dialog, numbered, bool(tabbed)))
+    if tabbed:  # the Steps card is the tab list now
+        dialog.step_pill.hide()
+    left.addStretch(1)
 
 
 def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
@@ -424,6 +638,21 @@ PREVIEW_TALLEST = (260, 380)  # the Preview picture's most height: a screen unde
 STAGE_DARK = True  # (Petal) the stage stays dark in every theme: it's what viewers see
 
 
+def no_preview(dialog) -> None:
+    """No Preview for this plugin here (no sample, or no engine to draw it): the steps take the left column's
+    room too, rather than leave it empty beside them (Lichen, 0.7 test build 3: Ad Break Countdown, Audio
+    Visualizer and Chat Walkers kept an empty 280 px column)."""
+    parts = getattr(dialog, "step_left", None)
+    page = getattr(dialog, "step_page", None)
+    if parts is None or page is None:
+        return
+    holder, _left = parts
+    if getattr(dialog, "step_lines", None):
+        return  # (Petal) the Steps card has the column: it lists the steps, nothing empty is left
+    holder.hide()
+    page.setFixedWidth(page.width() + holder.width() + 16)
+
+
 def fit_preview(dialog) -> None:
     """(Petal 2026-12-22) the Preview fills its column: the picture as wide as the column and as tall as the
     plugin's own shape asks (taller on a tall screen), on a dark stage, and it stays in view while the steps
@@ -469,7 +698,9 @@ def _stick(dialog, holder, left) -> None:
         if not scroll.widget().isAncestorOf(holder):
             return
         top = holder.mapTo(scroll.widget(), holder.rect().topLeft()).y() - left.contentsMargins().top()
-        room = max(0, page.height() - first.height())
+        tall = sum(left.itemAt(i).widget().height() + left.spacing() for i in range(left.count())
+                   if left.itemAt(i).widget() is not None and left.itemAt(i).widget().isVisible())
+        room = max(0, page.height() - tall)  # the Preview and the Steps card under it stay in view together
         offset = max(0, min(room, value - top))
         if offset != left.contentsMargins().top():
             left.setContentsMargins(0, offset, 0, 0)

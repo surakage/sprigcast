@@ -75,10 +75,9 @@ def _read(file: Path, first: int, count: int, wide: int, high: int) -> np.ndarra
     return out
 
 
-def recoloured(pictures: np.ndarray, pairs: list[tuple[tuple, tuple]]) -> np.ndarray:
-    """Its glimmer: every colour moved the way the drawn critter's nearest colours move. pairs: (plain, glimmer) RGB."""
-    if not pairs:
-        return pictures
+def recolouring(pairs: list[tuple[tuple, tuple]]) -> np.ndarray:
+    """How far each colour moves to be its glimmer's: the way the drawn critter's nearest colours move. pairs:
+    (plain, glimmer) RGB. Blue, green and red in steps of 8."""
     steps = np.arange(32) * 255 / 31
     cube = np.stack(np.meshgrid(steps, steps, steps, indexing="ij"), -1).reshape(-1, 3)  # b, g, r
     plain, glimmer = (np.array([p[k][::-1] for p in pairs], float) for k in (0, 1))
@@ -95,11 +94,21 @@ def recoloured(pictures: np.ndarray, pairs: list[tuple[tuple, tuple]]) -> np.nda
     for axis in range(3):  # neighbouring colours move alike, so no speckles where two drawn colours meet
         edge = np.concatenate([np.take(table, [0], axis), table, np.take(table, [31], axis)], axis)
         table = (np.take(edge, range(32), axis) + 2 * table + np.take(edge, range(2, 34), axis)) / 4
-    table = table.astype(np.int16)
+    return table.astype(np.int16)
+
+
+def recolour(picture: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """One picture's colours (its first three channels), moved by recolouring()'s table."""
+    b, g, r = (picture[..., k] >> 3 for k in range(3))
+    return np.clip(picture[..., :3].astype(np.int16) + table[b, g, r], 0, 255).astype(np.uint8)
+
+
+def recoloured(pictures: np.ndarray, pairs: list[tuple[tuple, tuple]]) -> np.ndarray:
+    """Its glimmer: a whole move's pictures in its other colours."""
+    if not pairs:
+        return pictures
+    table = recolouring(pairs)
     out = pictures.copy()
-    colour = pictures[..., :3]
-    # each picture on its own: a whole move at once would want a few hundred MB
-    for i in range(len(out)):
-        b, g, r = (colour[i, ..., k] >> 3 for k in range(3))
-        out[i, ..., :3] = np.clip(colour[i].astype(np.int16) + table[b, g, r], 0, 255)
+    for i in range(len(out)):  # each picture on its own: a whole move at once would want a few hundred MB
+        out[i, ..., :3] = recolour(pictures[i], table)
     return out

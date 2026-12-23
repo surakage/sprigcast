@@ -1539,6 +1539,7 @@ class SoundStrips(QFrame):
     def show_sound(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None = None) -> None:
         """Sound items (app/sound_card.Sound), each one's source kind (for its icon) and where it plays."""
         self._later = None  # this call is the newest: a batch still waiting from an older one is dropped
+        had = set(self.strips) if self.strips else None
         shape = tuple(s.id for s in sounds)
         if shape != self._shape:
             # Only the sounds that came or went: making every strip again held the window ~0.3 s while live
@@ -1592,6 +1593,12 @@ class SoundStrips(QFrame):
             strip.set_tag((tags or {}).get(sound.id, ""))
         # (Petal, Build screen check: faders short with gaps round them) the where-it-plays line only takes room
         # when some strip has one; then every strip keeps it, so they still line up
+        # (Dew, PC 0.7-3) a sound just added that the type picked hides (a file while Plugins was picked): the type
+        # goes back to every type, so the new sound shows rather than seem lost behind "All 12"
+        group = getattr(self, "type_shown", "")
+        if had is not None and group and any(sid not in had and strip.group != group
+                                             for sid, strip in self.strips.items()):
+            self._pick_type("")
         tagged = any(strip.tag_text for strip in self.strips.values())
         for strip in self.strips.values():
             strip.tag_room = tagged

@@ -861,6 +861,7 @@ class SettingsDialog(CardDialog):
         defaults = {k: v for k, v in defaults.items() if k not in hides}  # drawn from their defaults (text plugins)
         self.defaults = defaults
         self._opened_with = {k: settings.get(k, v) for k, v in defaults.items()}  # for the log line on OK
+        self._saved_keys = set(settings) if settings is not defaults else set()  # (the Steps card's ✓: set before)
         self.fields: dict[str, Any] = {}
         self.look_note: QLabel | None = None
         self.tabs: QTabWidget | None = None
@@ -1038,10 +1039,28 @@ class SettingsDialog(CardDialog):
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
                 plugin_steps.fit_preview(self)
+        if self.stepped and getattr(self, "preview", None) is None:
+            plugin_steps.no_preview(self)  # (Lichen, 0.7-3) no Preview here: no empty column where it would be
         text = self.fields.get("text")
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
             text.setFocus()
+        # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
+        self._shown_values = self.values()
+        if getattr(self, "step_lines", None):  # the Steps card's ✓ now there's a "before" to compare with
+            from sprigcast.app import plugin_steps as steps_page
+
+            steps_page._mark_step(self, 0)
+
+    def to_save(self, before: dict[str, Any]) -> dict[str, Any]:
+        """The leaf's settings after Save: what it had, with every box the person changed, and the boxes it already
+        had a value for. A box left untouched that the leaf never had stays out (it runs on its default, as it
+        did), so a Save no longer writes hundreds of defaults into the garden (Alerts wrote 762)."""
+        shown = getattr(self, "_shown_values", None)
+        now = self.values()
+        if shown is None:
+            return {**before, **now}
+        return {**before, **{k: v for k, v in now.items() if k in before or v != shown.get(k)}}
 
     def _ignore_link(self) -> QPushButton:
         """Edit Ignore List, at the left of Save: Chat Bot's tile and plain words, opening Tools > Chat > Chat Bot on its
@@ -2559,7 +2578,8 @@ class SettingsDialog(CardDialog):
     def accept(self) -> None:
         for key, edit in self.secret_fields.items():
             save_secret(self.secrets[key], edit.text().strip())
-        changed = sorted(k for k, v in self.values().items() if v != self._opened_with.get(k))
+        shown = getattr(self, "_shown_values", None) or self._opened_with  # what the form opened showing
+        changed = sorted(k for k, v in self.values().items() if v != shown.get(k))
         log.info("settings %r: OK, changed %s", self.windowTitle(), ", ".join(changed) or "nothing")
         super().accept()
 

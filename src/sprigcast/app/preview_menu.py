@@ -33,6 +33,10 @@ def add_previews(menu, plugins: list[tuple[str, str, list[tuple[str, str, str]]]
 
 
 def _fill(menu, source_id: str, sims, play) -> None:
+    from sprigcast.chat import tikfinity
+
+    if not tikfinity.SUPPORTED:  # (Lichen, 0.7-3) TikTok comes through TikFinity's Windows app only: no TikTok
+        sims = [s for s in sims if s[2] != "tiktok"]  # previews on Mac or Linux, where it can never happen
     by_place: dict[str, list[tuple[str, str]]] = {}
     for sim, label, place in sims:
         by_place.setdefault(place, []).append((sim, label))

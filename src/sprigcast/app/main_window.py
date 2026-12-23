@@ -127,7 +127,7 @@ from sprigcast.app.live_panel import LivePanel
 from sprigcast.app.live_stage import Destination, LiveSide, LiveStage
 from sprigcast.app.palette import Command, CommandPalette
 from sprigcast.app.preview import Preview
-from sprigcast.app.resources import ResourceMeter, describe, ram_warning
+from sprigcast.app.resources import ResourceMeter, describe, memory_tip, ram_warning
 from sprigcast.app.settings_dialog import SettingsDialog
 from sprigcast.app.settings_window import (
     CONFIRM_RECORDING,
@@ -726,8 +726,16 @@ def recording_start_words(session, settings) -> str:
             full = (getattr(rec, "width", 0), getattr(rec, "height", 0))
             sizes.append(f"{out[0]}x{out[1]}" + (f" (canvas {full[0]}x{full[1]})" if all(full) and full != out else ""))
     size = " and ".join(sizes) or (f"{settings.short_side}p" if settings.short_side else "each canvas's output size")
+    # The sound asked of the files' encoders (Dew, 0.7 build 3: Music Mode's 320 kbps of #2277 couldn't be checked)
+    sound = []
+    for _, rec in recorders:
+        kbps = getattr(getattr(rec, "encoder", None), "audio_kbps", None)
+        tracks = len(getattr(rec, "tracks", ()) or ()) or 1
+        if kbps:
+            sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
+    sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
     return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
-            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
+            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
 
 
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
@@ -1783,19 +1791,34 @@ class MainWindow(QMainWindow):
         menu.addAction(action)
 
         def find(text: str) -> None:
-            words = text.strip().lower()
-            for act in menu.actions():
-                sprig_id = act.data()
-                sub = act.menu()
-                if sub is not None and act.property("sprigFolder"):
-                    hits = 0
-                    for inner in sub.actions():
-                        hit = not words or words in inner.text().lower() or words in act.text().lower()
-                        inner.setVisible(hit)
-                        hits += hit
-                    act.setVisible(hits > 0)
-                elif isinstance(sprig_id, str) and act.property("sprigPick"):
-                    act.setVisible(not words or words in act.text().lower())
+            # (Dew, PC 0.7-3: "video req" found nothing) every word, anywhere in the name, in folders and in the
+            # Plugin Sprig list too, so a plugin not made into a sprig yet is found where it's added
+            words = text.lower().split()
+
+            def hit(name: str) -> bool:
+                name = name.replace("&&", "&").lower()
+                return all(w in name for w in words)
+
+            def walk(into: QMenu, shown_whole: bool) -> int:
+                hits = 0
+                for act in into.actions():
+                    if act is action:
+                        continue
+                    if act.isSeparator():
+                        act.setVisible(not words)
+                        continue
+                    sub = act.menu()
+                    if sub is not None:
+                        whole = shown_whole or (bool(words) and hit(act.text()))
+                        inner = walk(sub, whole)
+                        act.setVisible(not words or whole or inner > 0)
+                        hits += act.isVisible()
+                        continue
+                    on = not words or shown_whole or hit(act.text())
+                    act.setVisible(on)
+                    hits += on
+                return hits
+            walk(menu, False)
         field.textChanged.connect(find)
         # Dew 0.7-3: the menu is filled again and again, and each fill deletes the old field. Connect the focus
         # once per menu and look up its newest field when it opens, so no deleted field is ever touched.
@@ -4722,9 +4745,11 @@ class MainWindow(QMainWindow):
         self.screen_record_action = entry(file_menu, "monitor", tt("Record My Screen"))
         self.screen_record_action.triggered.connect(lambda: self._record_my_screen_clicked())
         file_menu.aboutToShow.connect(self._name_screen_record)
-        file_menu.heading(tt("Settings"))
-        entry(file_menu, "out", tt("Export settings…")).triggered.connect(lambda: self.export_settings())
-        entry(file_menu, "in", tt("Import settings…")).triggered.connect(lambda: self.import_settings())
+        # (user, 0.7-3: "import settings and export settings wording makes no sense since it does not actually open
+        # a settings") they save your choices to a file and load them back: said so, the same words everywhere
+        file_menu.heading(tt("Settings File"))
+        entry(file_menu, "out", tt("Save Settings to a File…")).triggered.connect(lambda: self.export_settings())
+        entry(file_menu, "in", tt("Load Settings from a File…")).triggered.connect(lambda: self.import_settings())
         file_menu.addSeparator()
         quit_action = QAction(line_icon("power"), tt("Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
@@ -4877,6 +4902,8 @@ class MainWindow(QMainWindow):
             (("plug", None), tt("Plugin store…"), self.open_plugin_store)])
         self._plugin_tool_actions: list = []
         self._plugins_menu.aboutToShow.connect(self._fill_plugin_tools)
+        tools.aboutToShow.connect(self._name_plugins_entry)
+        self._name_plugins_entry()
 
     # (V1 mockup) each menu's tile: icon and its colour
     MENU_ICONS = {"File": ("folder", "blue"), "Edit": ("edit", "slate"), "Panels": ("shapes", "teal"),
@@ -4932,6 +4959,18 @@ class MainWindow(QMainWindow):
             if action.menu() is not None:
                 keyed(action.menu())
         bar.setVisible(False)
+
+    def _name_plugins_entry(self) -> None:
+        """Tools → Plugins says "Store · Yours" only when your plugins added entries to its list; with none, the
+        list holds only Plugin store, so it says "Store" (Dew, 0.7 test build 3)."""
+        import shiboken6
+
+        menu = getattr(self, "_plugins_menu", None)
+        if menu is None or not shiboken6.isValid(menu):
+            return
+        from sprigcast.app.menu_look import NOTE
+
+        menu.menuAction().setProperty(NOTE, tt("Store · Yours") if list(plugin_hooks.tools()) else tt("Store"))
 
     def _fill_plugin_tools(self) -> None:
         """Tools → Plugins: the entries that added plugins bring (register_tool), under Plugin store. Left as they are
@@ -11370,7 +11409,9 @@ class MainWindow(QMainWindow):
                 if canvas_draft is not None:
                     canvas_draft.stop(saved)
             old_auto = _name_from(config.settings, config.name, config.kind)
-            config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            # volume, mute... aren't in the form; untouched boxes the leaf never had stay out (Dew, PC 0.7-3)
+            config.settings = (dialog.to_save(config.settings) if hasattr(dialog, "to_save")
+                               else {**config.settings, **dialog.values()})
             if canvas_draft is not None:
                 config.settings.update(dialog.canvas_pick())  # the alert the canvas shows: the one just worked on
             self._keep_media_key(config.id, dialog)
@@ -11740,6 +11781,40 @@ class MainWindow(QMainWindow):
         self._warn_note(f"Your new canvas settings start after a restart (this {what} uses the old ones). Stop, "
                         "then restart SprigCast from Settings to use them.", 15000)
 
+    def _record_path_name(self) -> str:
+        try:
+            return self.gardens.shelf.path().name
+        except Exception:
+            return ""
+
+    def _tick_a_canvas_to_record(self) -> bool:
+        """Record pressed with no canvas ticked on this path (the user, 0.7 test build 3: Main had none ticked since a
+        Settings save a week before, and the pop-up had only OK). Names the path, and records a canvas with one
+        press or opens Recording Settings. True when a canvas was ticked here and recording can go on."""
+        shown = [c for c in self.collection.canvases if c.enabled]
+        path = self._record_path_name()
+        text = (tr("The {path} path has no canvas ticked for recording. Tick one now, or pick in Recording "
+                   "Settings.", path=path) if path else
+                tr("No canvas is ticked for recording. Tick one now, or pick in Recording Settings."))
+        box = msgbox.MessageCard(tt("Nothing to Record"), text, self, "warn")
+        cancel = box.add_button(tr("Cancel"))
+        settings_button = box.add_button(tt("Recording Settings…"))
+        # the first canvas (the main one) is the go button, at the right; the others sit before it
+        picks = {box.add_button(tt("Record {canvas}", canvas=tt(c.id.capitalize())), primary=(c is shown[0])): c
+                 for c in [*shown[1:], *shown[:1]]}
+        cancel.setFocus()
+        modal(box)
+        if box.clicked in picks:
+            canvas = picks[box.clicked]
+            self.collection.recording.canvases = [canvas.id]
+            log.info("recording: %s ticked to record from the Nothing to Record card", canvas.id)
+            self._changed()
+            return True
+        if box.clicked is settings_button:
+            # straight to the tab with the Record row (Dew: it opened on Where and the user had to hunt)
+            QTimer.singleShot(0, self, lambda: self._open_settings("Recording/Quality"))
+        return False
+
     def _start_recording(self, remote: bool = False, force: bool = False) -> dict:
         """Start recording. From an app (remote) nothing waits on a pop-up: a problem or the low-space warning
         comes back in the answer ({"problem"} / {"warnings"}), and force records anyway."""
@@ -11749,9 +11824,11 @@ class MainWindow(QMainWindow):
             return self._start_sound_recording(remote)
         canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         if not canvases:
-            if not remote:
-                msgbox.information(self, tr("SprigCast"), tr("Tick at least one canvas to record."))
-            return {"problem": "Tick at least one canvas to record."}
+            if remote or not self._tick_a_canvas_to_record():
+                log.info("recording: not started: no canvas is ticked to record on this path (%s)",
+                         ", ".join(settings.canvases) or "none ticked")
+                return {"problem": "Tick at least one canvas to record."}
+            canvases = [c for c in self.collection.canvases if c.enabled and c.id in settings.canvases]
         from sprigcast.output import storage
 
         # Room on the drive for every file this recording writes (each canvas, twice with source record).
@@ -13436,15 +13513,16 @@ class MainWindow(QMainWindow):
         if path is None:
             start = str(Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
                         / "SprigCast settings.json")
-            path, _ = QFileDialog.getSaveFileName(over or self, tr("Export settings"), start, tr("SprigCast settings (*.json)"))
+            path, _ = QFileDialog.getSaveFileName(over or self, tt("Save Settings to a File"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             settings_file.export_settings(self.collection, Path(path))
         except OSError as exc:
-            msgbox.warning(over or self, tr("Export settings"), tr("Couldn't save it: {exc}", exc=exc))
+            msgbox.warning(over or self, tt("Save Settings to a File"), tr("Couldn't save it: {exc}", exc=exc))
             return False
-        self._saved_note(tr("Settings exported"), Path(path).parent, detail="No stream keys or passwords are in it")
+        self._saved_note(tr("Settings saved to a file"), Path(path).parent,
+                         detail="Your choices only: no gardens, blooms, sprigs, stream keys or passwords")
         return True
 
     def import_settings(self, path: str | None = None) -> bool:
@@ -13454,22 +13532,22 @@ class MainWindow(QMainWindow):
         from sprigcast.app import settings_file
 
         if self.streaming is not None or self.recording is not None:
-            msgbox.information(self, tr("Import settings"), tr("Stop streaming and recording first."))
+            msgbox.information(self, tt("Load Settings from a File"), tr("Stop streaming and recording first."))
             return False
         if path is None:
             start = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
-            path, _ = QFileDialog.getOpenFileName(self, tr("Import settings"), start, tr("SprigCast settings (*.json)"))
+            path, _ = QFileDialog.getOpenFileName(self, tt("Load Settings from a File"), start, tr("SprigCast settings (*.json)"))
         if not path:
             return False
         try:
             done = settings_file.import_settings(self.collection, Path(path))
         except ValueError as exc:
-            msgbox.warning(self, tr("Import settings"), str(exc))
+            msgbox.warning(self, tt("Load Settings from a File"), str(exc))
             return False
         log.info("settings imported from %s: %s", Path(path).name, ", ".join(done) or "nothing")
         self.collection.save(self.scenes_path)
         self._after_settings()
-        self._saved_note(tr("Settings imported"), detail=", ".join(done) or "Nothing in it to change")
+        self._saved_note(tr("Settings loaded from a file"), detail=", ".join(done) or "Nothing in it to change")
         return True
 
     def open_hotkeys(self) -> None:
@@ -14250,7 +14328,9 @@ class MainWindow(QMainWindow):
             Command(tr("Optimize for this PC"), tr("Action"), lambda: self.open_optimizer()),
             Command(tr("Starter kit"), tr("Action"), lambda: self.open_starter()),
             Command(tr("Check for updates"), tr("Action"), lambda: self.updater.check(manual=True)),
-            Command(tr("Stats"), tr("Panel"), self.stats_strip.toggle, "Ctrl+Shift+S", self.stats_strip.is_open()),
+            # Dew 0.7-3: "numbers" found nothing, though the card is called All the Numbers; "stats" still finds it
+            Command(tt("All the Numbers"), tr("Panel"), self.stats_strip.toggle, "Ctrl+Shift+S",
+                    self.stats_strip.is_open(), also=" ".join(dict.fromkeys(("stats", tr("Stats").lower())))),
             Command(tr("Stream health"), tr("Action"), lambda: self._open_health()),
             Command(tr("Light settings for a slower PC"), tr("Action"), lambda: self.use_light_settings()),
             Command(tr("Ducking"), tr("Sound"), lambda: self._open_ducking()),
@@ -14519,7 +14599,8 @@ class MainWindow(QMainWindow):
         self.live_side.garden.setToolTip(tr("Garden check: how SprigCast and your streams are doing. Click for everything.")
                                          + " " + tr("Drawing: {word}.", word=tr(word))
                                          + (tr(" Recording: {warning}", warning=tr(rec_warning)) if rec_warning else "")
-                                         + " " + tr("All the numbers: Ctrl+Shift+S"))
+                                         + " " + tr("All the numbers: Ctrl+Shift+S")
+                                         + ("\n" + memory_tip(sample) if sample else ""))
         self.live_side.garden.set_numbers("  ·  ".join(parts), level, sample.get("cpu"))
         QTimer.singleShot(0, self, self._fit_header)
 

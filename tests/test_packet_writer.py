@@ -465,6 +465,9 @@ def _feed_enhanced(st, canvases, start, frames=60):
     from sprigcast.render.engine import Frame
 
     taps = st.frame_taps()
+    # From now, not from when the stream was made: with the encoders a second in opening (a busy test computer) every
+    # picture was already due, so they came all at once and most were dropped (13 of 60).
+    start = max(start, time.perf_counter())
     for i in range(frames):
         when = start + 0.01 + i / 30
         while time.perf_counter() < when:

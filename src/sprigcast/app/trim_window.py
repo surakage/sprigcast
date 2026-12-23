@@ -58,7 +58,11 @@ def frame_at(src: Path, seconds: float, size: tuple[int, int] = PICTURE) -> QIma
                 return None
             f.seek(int(max(0.0, seconds) * 1_000_000), any_frame=False, backward=True)
             for frame in f.decode(video):
-                picture = frame.to_ndarray(format="rgb24")
+                import numpy as np
+
+                # (Lichen, 0.7-3) at 854 wide the decoder's rows are padded: the array isn't C-contiguous and
+                # QImage refused its buffer (BufferError), so Trim said "No picture"
+                picture = np.ascontiguousarray(frame.to_ndarray(format="rgb24"))
                 h, w = picture.shape[:2]
                 image = QImage(picture.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
                 return image.scaled(*size, Qt.AspectRatioMode.KeepAspectRatio,
