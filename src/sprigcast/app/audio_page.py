@@ -924,6 +924,7 @@ class AudioPage(QWidget):
         if isinstance(role, bool):
             role = "voice" if role else "down"
         menu = V1Menu("", button)
+        menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         sounds = {s.id: s for s in self._duck_sounds()}
         other = {"voice": tt("Turn Down"), "down": tr("Priority")}[role]
         mics = set(self._duck_mics())
@@ -1326,6 +1327,7 @@ class AudioPage(QWidget):
 
         on = {sid for sid, _name in self._on_track(number)}
         menu = V1Menu("", button)
+        menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         for source in sorted(self.collection.sources, key=lambda s: s.name.lower()):
             if not has_sound(source) or self.collection.device_off(source) or source.id in on:
                 continue
@@ -1680,6 +1682,7 @@ class AudioPage(QWidget):
             chevron = ""
         self.sound_type.setStyleSheet(theme.button_style(13, "0px 28px 0px 12px", extra="min-height: 26px;") + chevron)
         menu = V1Menu("", self.sound_type)
+        menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         counts = {g: sum(t == g for t in self._sound_type.values()) for g in GROUPS}
         menu.setMinimumWidth(220)
         self.sound_type_rows: dict[str, QWidget] = {}
