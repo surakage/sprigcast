@@ -70,6 +70,7 @@ class _Track:
         self.encode_seconds = 0.0
         self.metrics = TrackMetrics()
         self.pending: dict[int, tuple[float, float, float]] = {}  # pts -> (cts, fer, ferc) for keyframes
+        self.skipping = False  # behind (_congested_for): that was the last connection's, a new one starts clear
         while True:
             try:
                 self.queue.get_nowait()
@@ -496,6 +497,7 @@ class EnhancedStreamer(Streamer):
 
         from sprigcast import sprigcore
         from sprigcast.output.delay import DelayLine
+        from sprigcast.output.shared_stream import StallWatch
         from sprigcast.output.stream import CONNECT_TIMEOUT, SEND_TIMEOUT, ingest_name, plain_reason
 
         aac = av.CodecContext.create("aac", "w")
@@ -545,6 +547,7 @@ class EnhancedStreamer(Streamer):
                     log_live(self)
                 return stats
 
+            watch = StallWatch()  # a silent server took SEND_TIMEOUT (20 s) to notice; the other places, 5 s
             while not self._stop.is_set():
                 self._write_audio(None, aac)
                 for track in self.tracks:
@@ -552,8 +555,11 @@ class EnhancedStreamer(Streamer):
                         raise RuntimeError(f"quality {track.index + 1}: {track.encoder.error}")
                 if self._send_error is not None:
                     raise self._send_error
-                if numbers().state_name == "failed":
-                    raise RuntimeError(sender.stats().error_text or "the connection dropped")
+                stats = numbers()
+                if stats.state_name == "failed":
+                    raise RuntimeError(stats.error_text or "the connection dropped")
+                if watch.stalled(time.monotonic(), stats.packets, stats.backlog_bytes, self.connected):
+                    raise RuntimeError(f"the server took nothing for {watch.stall_s:.0f} s; connecting again")
                 time.sleep(0.01)
             self._stop_encoders()  # their last packets go out before the stream's end
             self._live = None
