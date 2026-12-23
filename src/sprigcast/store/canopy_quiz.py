@@ -1,0 +1,864 @@
+"""Canopy Quiz: a quiz-board game show chat plays on your stream, on Twitch, YouTube and Kick at the same time.
+
+Add Canopy Quiz (+ → Plugins → Canopy Quiz): it gets a sprig of its own with the board. Start a game from the
+leaf's right-click, a hotkey, the Stream Deck or the phone's deck (or a moderator's !quiz start). A round's board
+has 6 categories of 5 clues, 100 to 500 points (200 to 1,000 in round two). A clue grows over the board; after a
+short Fair Start wait, so viewers further behind on the stream get a fair go, the green bar shows and chat has 20
+seconds. Each viewer's first message counts as their answer. Every right answer scores the clue's value, the first
+3 right on each platform get a small speed bonus, and a wrong answer costs half the value (you can make it the full
+value or nothing). The fastest right answer picks the next tile (!quiz science 400, or !quiz 2 400); if they don't,
+SprigCast picks. At the end each player's score turns into Leaves (Chat Bot points): 1 Leaf for every 10 points,
+never below 0, plus a bonus for the top 3. Nobody ever loses Leaves to the quiz.
+
+The questions are real, published trivia from the Open Trivia Database (opentdb.com, CC BY-SA 4.0, credited on the
+board): nothing is made up or written by AI. SprigCast fetches them in the background, one call at least 5 seconds
+apart as the site asks, and keeps a stock on your PC, so a game never waits for the site once it's filled.
+
+Chat: !quiz (how to play), !quiz score, the picker's !quiz <category> <value>; moderators: !quiz start, !quiz end,
+!quiz skip, !quiz pause, !quiz resume.
+
+Apps, the Stream Deck's Run action and the phone's deck: {"do": "quiz.get"}, quiz.start, quiz.end, quiz.open
+(column, row; none for SprigCast's pick), quiz.close, quiz.skip, quiz.nextRound, quiz.pause, quiz.resume,
+quiz.accept and quiz.reject (answer: count it right or wrong after all). Hotkeys under Tools → Hotkeys → Plugins.
+
+Light: it reads the chat SprigCast already has once a second, only while the leaf is in your garden; the board is
+painted only when something on it changes, and the question site is called only while the stock is short.
+
+A SprigCast store plugin: add it from Tools → Plugin store.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import threading
+import time
+from typing import Any
+
+from sprigcast import canopy_quiz as cq
+from sprigcast import community
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.control.native import ApiError, register_action
+from sprigcast.core import moments, painted
+from sprigcast.core.source import Source, register
+from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
+
+log = logging.getLogger(__name__)
+
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 70, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick"),
+          "works_with": "Chat on Twitch, YouTube and Kick",
+          "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
+                   "chat and earn Leaves.",
+          "new": "New: the first version, played in chat on Twitch, YouTube and Kick."}
+
+KIND = "canopy_quiz"
+CHAT_READERS.add(KIND)
+W, H = 1280, 720
+PLACES = ("twitch", "youtube", "kick")
+PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
+PLACE_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick"}
+MODS = {"moderator", "broadcaster", "owner"}
+START_WORDS = ("Canopy Quiz is starting! When a clue's green bar shows, type your answer in chat. Your first "
+               "message counts, and a wrong answer costs {cost}.")
+OPEN_WORDS = "{category} for {value} is open: answer in chat!"
+REVEAL_WORDS = "Time! It was {answer}. {got}"
+PICK_WORDS = "{name} picks next: type !{command} <category> <value>, like !{command} {example}."
+OVER_WORDS = "Canopy Quiz is over! {top}"
+
+STOCK = cq.Stock(community.data_file("canopy_quiz.json"), community.load_json, community.save_json)
+GAME = cq.Game()
+_STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "loading": False, "fetching": False}
+_LOCK = threading.Lock()
+
+
+def _places(settings: dict[str, Any]) -> tuple[str, ...]:
+    on = tuple(p for p in PLACES if settings.get(f"play_{p}", True))
+    try:
+        from sprigcast import chat_extras
+
+        live = chat_extras.live_places()
+    except Exception:  # noqa: BLE001
+        live = None
+    return on if not live else tuple(p for p in on if p in live)
+
+
+def _say(text: str, settings: dict[str, Any], places: tuple[str, ...] | None = None) -> None:
+    if not text or not settings.get("say_in_chat", True):
+        return
+    try:
+        from sprigcast import chat_bot
+
+        chat_bot.say(text, places if places is not None else _places(settings), what="canopy quiz")
+    except Exception:  # noqa: BLE001
+        log.debug("canopy quiz: nothing said", exc_info=True)
+
+
+def _reward(key: str, name: str, leaves: int, settings: dict[str, Any]) -> int:
+    if not settings.get("give_leaves", True) or leaves <= 0:
+        return 0
+    try:
+        from sprigcast import chat_bot
+
+        return int(chat_bot.reward(key, leaves, name, "Canopy Quiz") or 0)
+    except Exception:  # noqa: BLE001
+        log.debug("canopy quiz: no Leaves given", exc_info=True)
+        return 0
+
+
+def _command_word(settings: dict[str, Any]) -> str:
+    return str(settings.get("command") or "quiz").strip().lstrip("!").lower() or "quiz"
+
+
+def _cost_words(settings: dict[str, Any]) -> str:
+    return {"full": "the clue's value", "none": "nothing"}.get(str(settings.get("wrong_cost") or "half"),
+                                                                "half the clue's value")
+
+
+def _columns(settings: dict[str, Any]) -> int:
+    return int(community.number(settings, "columns", 6, 3, cq.MOST_COLUMNS))
+
+
+def _rounds(settings: dict[str, Any]) -> int:
+    return 2 if str(settings.get("rounds") or "2") == "2" else 1
+
+
+# Questions ------------------------------------------------------------------------------------------------------
+
+def _fetch_once() -> None:
+    try:
+        with _LOCK:
+            STOCK.step()
+    finally:
+        _STATE["fetching"] = False
+        GAME.changed()
+
+
+def _top_up(now: float) -> None:
+    """One call to the question site on a helper thread, when the stock is short and the last call was long enough
+    ago (the site asks for one every 5 seconds at most)."""
+    if _STATE["fetching"] or time.time() - STOCK.last_call < cq.CALL_GAP_S or not STOCK.wanted():
+        return
+    _STATE["fetching"] = True
+    threading.Thread(target=_fetch_once, name="canopy-quiz-questions", daemon=True).start()
+
+
+def _deal(settings: dict[str, Any]) -> list[cq.Board] | None:
+    columns = _columns(settings)
+    boards: list[cq.Board] = []
+    used: set[int] = set()
+    with _LOCK:
+        for round_no in range(1, _rounds(settings) + 1):
+            board, cats = STOCK.deal(columns, GAME.rng, round_no=round_no, skip=used)
+            if board is None:
+                return None
+            boards.append(board)
+            used |= set(cats)
+    return boards
+
+
+def loading_words() -> str:
+    need = _columns(_STATE["settings"] or {}) * _rounds(_STATE["settings"] or {})
+    ready = min(need, STOCK.ready_count())
+    if STOCK.error == "offline":
+        return "Can't reach the question site. Check your internet connection."
+    return f"Getting questions: {ready} of {need} categories ready"
+
+
+# The game's moments ---------------------------------------------------------------------------------------------
+
+def start_game(settings: dict[str, Any], now: float) -> None:
+    """A new game (one already on is left alone). With too few questions in stock, it waits until they're in."""
+    if GAME.state not in ("stopped", "over"):
+        if GAME.held:
+            resume(settings, now)
+        return
+    boards = _deal(settings)
+    if boards is None:
+        _STATE["loading"] = True
+        GAME.changed()
+        log.info("canopy quiz: waiting for questions (%s)", loading_words())
+        return
+    _STATE["loading"] = False
+    GAME.start(boards, now)
+    log.info("canopy quiz: a game starts (%d rounds, %d categories each)", len(boards), len(boards[0].columns))
+    _say(community.words(str(settings.get("start_words") or START_WORDS), cost=_cost_words(settings)), settings)
+
+
+def end_game(settings: dict[str, Any], now: float) -> None:
+    _STATE["loading"] = False
+    if GAME.state in ("stopped", "over"):
+        GAME.changed()
+        return
+    if GAME.state == "open":
+        _happened([GAME.reveal(now, settings)], settings)
+    _happened([GAME.finish(now)], settings)
+
+
+def _happened(events: list[dict], settings: dict[str, Any]) -> None:
+    """What the game did, for chat and the Leaves."""
+    word = _command_word(settings)
+    for event in events:
+        kind = event["kind"]
+        if kind == "open" and GAME.clue is not None:
+            if settings.get("say_clues", True):
+                _say(community.words(str(settings.get("open_words") or OPEN_WORDS), category=GAME.clue.category
+                                     if not GAME.tile else GAME.board.columns[GAME.tile[0]].name, value=GAME.value),
+                     settings)
+        elif kind == "clue":
+            if GAME.clue is not None:
+                with _LOCK:
+                    STOCK.mark_played(GAME.clue)
+                    STOCK.save()
+        elif kind == "reveal":
+            n = event["right"]
+            got = ("Nobody got it." if n == 0 else f"{event['first'][0]} got it." if n == 1
+                   else f"{n} got it. First: {', '.join(event['first'])}.")
+            if settings.get("say_answers", True):
+                _say(community.words(str(settings.get("reveal_words") or REVEAL_WORDS), answer=event["answer"],
+                                     got=got), settings)
+        elif kind == "board":
+            board = GAME.board
+            if event.get("picker") and board is not None and settings.get("say_picks", True):
+                tile = next(iter(board.open_tiles()), None)
+                example = f"{board.columns[tile[0]].name.split()[0].lower()} {board.values[tile[1]]}" if tile else "1 100"
+                _say(community.words(PICK_WORDS, name=event["picker"], command=word, example=example), settings)
+        elif kind == "round":
+            _say(f"Round {event['round']} of Canopy Quiz: the values double!", settings)
+        elif kind == "over":
+            _finish(event["results"], settings)
+
+
+def _finish(results: list[dict], settings: dict[str, Any]) -> None:
+    rate = int(community.number(settings, "leaf_rate", cq.LEAF_RATE_DEFAULT, 1, 1000))
+    top = tuple(int(community.number(settings, f"top{i}_leaves", d, 0, 10000))
+                for i, d in enumerate(cq.TOP_LEAVES_DEFAULT, 1))
+    paid = 0
+    for row, leaves in cq.leaves_for(results, rate, top):
+        given = _reward(row["key"], row["name"], leaves, settings)
+        row["leaves"] = given
+        paid += given
+    log.info("canopy quiz: game over, %d players, %d Leaves paid", len(results), paid)
+    best = ", ".join(f"{i}. {r['name']} {r['score']:,}" for i, r in enumerate(results[:3], 1))
+    _say(community.words(str(settings.get("over_words") or OVER_WORDS),
+                         top=(f"{best}. Leaves are paid out." if best else "Nobody played this time.")), settings)
+
+
+def command(text: str, name: str, key: str, platform: str, boss: bool, settings: dict[str, Any],
+            now: float) -> str | None:
+    """A !quiz line from chat: what it did, or None (not ours)."""
+    word = _command_word(settings)
+    parts = text.strip().split()
+    if not parts or parts[0].lower() != f"!{word}":
+        return None
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    here = (platform,)
+    controls = {"start": start_game, "end": end_game, "stop": end_game, "skip": skip, "pause": pause,
+                "resume": resume, "close": close}
+    if boss and sub in controls:
+        controls[sub](settings, now)
+        return sub
+    if sub == "score":
+        player = GAME.players.get(key)
+        rank = next((i for i, p in enumerate(GAME.ranked(), 1) if p.key == key), None)
+        _say(f"@{name} " + (f"you have {player.score:,} points, #{rank} this game." if player
+                            else "you haven't answered yet this game."), settings, here)
+        return "score"
+    if sub and GAME.state == "board" and GAME.pick(key, parts[1:], now, settings):
+        _happened([{"kind": "clue", "by": key}], settings)
+        return "pick"
+    if not sub:
+        _say(f"@{name} Canopy Quiz: when a clue's green bar shows, type your answer in chat. Your first message "
+             f"counts, and a wrong answer costs {_cost_words(settings)}.", settings, here)
+        return "help"
+    return ""
+
+
+def read_chat(settings: dict[str, Any], now: float) -> None:
+    version = FEED.version
+    if version == _STATE["version"]:
+        return
+    _STATE["version"], lines = FEED.snapshot()
+    if _STATE["seen"] is None:  # what chat said before the game was added isn't an answer now
+        _STATE["seen"] = max((line.at for line in lines), default=0.0)
+        _STATE["seen_same"] = [line for line in lines if line.at == _STATE["seen"]]
+        return
+    seen, same = _STATE["seen"], _STATE.get("seen_same") or []
+    newest = seen
+    for line in lines:
+        if line.at < seen or (line.at == seen and any(line is old for old in same)):
+            continue
+        newest = max(newest, line.at)
+        message = line.message
+        if message.notice or getattr(message, "ignored", "") or message.platform not in PLACES \
+                or not settings.get(f"play_{message.platform}", True):
+            continue
+        key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
+        name = message.user or "Someone"
+        if message.text.startswith("!"):
+            command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
+            continue
+        GAME.answer(key, name, message.platform, message.text, now, settings)
+    _STATE["seen"], _STATE["seen_same"] = newest, [line for line in lines if line.at == newest]
+
+
+def tick(settings: dict[str, Any], now: float) -> None:
+    """Once a second on the window thread: questions topped up, chat's answers, the game's clock."""
+    _top_up(now)
+    if _STATE["loading"] and GAME.state in ("stopped", "over"):
+        start_game(settings, now)
+    read_chat(settings, now)
+    _happened(GAME.tick(now, settings), settings)
+
+
+def look_now(api) -> None:
+    settings = community.settings_of(api, KIND, CanopyQuizSource.defaults)
+    if settings is None:
+        if GAME.state not in ("stopped", "over"):
+            GAME.state = "stopped"
+            GAME.changed()
+        _STATE["seen"], _STATE["loading"] = None, False
+        return
+    _STATE["settings"] = settings
+    tick(settings, time.monotonic())
+
+
+_TIMER = community.every(1000, look_now)
+
+
+# The controls: right-click, hotkeys, the Stream Deck, the phone ------------------------------------------------
+
+def open_clue(settings: dict[str, Any], now: float, column: int | None = None, row: int | None = None) -> None:
+    """Open a tile (the streamer's pick), or let SprigCast pick when none is named."""
+    if GAME.state != "board":
+        return
+    opened = GAME.open_tile(column, row, now, settings) if column is not None and row is not None \
+        else GAME.pick_any(now, settings)
+    if opened:
+        _happened([{"kind": "clue", "by": ""}], settings)
+
+
+def close(settings: dict[str, Any], now: float) -> None:
+    event = GAME.close_now(now, settings)
+    if event is not None:
+        _happened([event], settings)
+
+
+def skip(settings: dict[str, Any], now: float) -> None:
+    _happened(GAME.skip(now, settings), settings)
+
+
+def next_round(settings: dict[str, Any], now: float) -> None:
+    _happened(GAME.next_round(now, settings), settings)
+
+
+def pause(settings: dict[str, Any], now: float) -> None:
+    GAME.pause(now)
+
+
+def resume(settings: dict[str, Any], now: float) -> None:
+    GAME.resume(now)
+
+
+def _need(api) -> dict[str, Any]:
+    settings = community.settings_of(api, KIND, CanopyQuizSource.defaults)
+    if settings is None:
+        raise ApiError("not_found", "Add Canopy Quiz first (+ → Plugins → Canopy Quiz).")
+    return settings
+
+
+def _answer() -> dict[str, Any]:
+    out: dict[str, Any] = {"state": "paused" if GAME.held else "loading" if _STATE["loading"] else GAME.state,
+                           "round": GAME.round,
+                           "scores": [{"name": p.name, "platform": p.platform, "score": p.score}
+                                      for p in GAME.ranked()[:10]]}
+    if _STATE["loading"]:
+        out["loading"] = loading_words()
+    board = GAME.board
+    if board is not None:
+        out["board"] = [{"category": c.name, "open": [board.values[r] for r in c.open_rows()]} for c in board.columns]
+    if GAME.clue is not None and GAME.state in ("reading", "open", "reveal"):
+        out["clue"] = {"category": board.columns[GAME.tile[0]].name if board and GAME.tile else GAME.clue.category,
+                       "value": GAME.value, "text": GAME.clue.text, "answered": len(GAME.answers)}
+    return out
+
+
+def _act(fn):
+    def run(api, data):
+        settings = _need(api)
+        fn(settings, time.monotonic())
+        return _answer()
+    return run
+
+
+def _get(api, data):
+    _need(api)
+    return _answer()
+
+
+def _open(api, data):
+    settings = _need(api)
+    column, row = data.get("column"), data.get("row")
+    try:
+        column = None if column in (None, "") else int(column) - 1
+        row = None if row in (None, "") else int(row) - 1
+    except (TypeError, ValueError):
+        raise ApiError("bad_field", "column and row are numbers from 1") from None
+    if GAME.state != "board":
+        raise ApiError("not_now", "A tile can be opened only while the board shows.")
+    open_clue(settings, time.monotonic(), column, row)
+    return _answer()
+
+
+def _ruling(right: bool):
+    def run(api, data):
+        settings = _need(api)
+        answer = str(data.get("answer") or "").strip()
+        if not answer:
+            raise ApiError("bad_field", "Say which answer (answer).")
+        changed = GAME.rule(answer, right, settings)
+        return {**_answer(), "changed": changed}
+    return run
+
+
+ACTIONS = {
+    "quiz.start": ("Canopy Quiz: start a new game (a paused one carries on).", start_game, "Start game"),
+    "quiz.end": ("Canopy Quiz: end the game now; Leaves are paid for the scores so far.", end_game, "End game"),
+    "quiz.close": ("Canopy Quiz: open answers now (while the clue is read), or close them and show the answer.",
+                   close, "Open or close answers"),
+    "quiz.skip": ("Canopy Quiz: drop the clue on now (nobody scores) and go back to the board.", skip, "Skip clue"),
+    "quiz.nextRound": ("Canopy Quiz: go to the next round now (or the end, in the last round).", next_round,
+                       "Next round"),
+    "quiz.pause": ("Canopy Quiz: pause the game (the clock stops).", pause, "Pause"),
+    "quiz.resume": ("Canopy Quiz: carry on after a pause.", resume, "Carry on"),
+}
+register_action("quiz.get", "Canopy Quiz: the game on now, its board, the clue and the scores.", {}, _get)
+register_action("quiz.start", ACTIONS["quiz.start"][0], {}, _act(start_game))
+register_action("quiz.end", ACTIONS["quiz.end"][0], {}, _act(end_game))
+register_action("quiz.close", ACTIONS["quiz.close"][0], {}, _act(close))
+register_action("quiz.skip", ACTIONS["quiz.skip"][0], {}, _act(skip))
+register_action("quiz.nextRound", ACTIONS["quiz.nextRound"][0], {}, _act(next_round))
+register_action("quiz.pause", ACTIONS["quiz.pause"][0], {}, _act(pause))
+register_action("quiz.resume", ACTIONS["quiz.resume"][0], {}, _act(resume))
+register_action("quiz.open", "Canopy Quiz: open a tile (column and row from 1, top left first); none for "
+                "SprigCast's pick.", {"column": "?category from 1, left to right", "row": "?row from 1, top down"},
+                _open)
+register_action("quiz.accept", "Canopy Quiz: count an answer right after all (everyone who typed it).",
+                {"answer": "the answer as typed"}, _ruling(True))
+register_action("quiz.reject", "Canopy Quiz: count an answer wrong after all (everyone who typed it).",
+                {"answer": "the answer as typed"}, _ruling(False))
+
+HOTKEYS = {f"quiz:{do.split('.', 1)[1]}": (f"Canopy Quiz: {label.lower()}", _act(fn))
+           for do, (_about, fn, label) in ACTIONS.items()}
+HOTKEYS["quiz:open"] = ("Canopy Quiz: open a tile (SprigCast picks)", _act(lambda s, n: open_clue(s, n)))
+
+
+def _hotkeys(collection):
+    if not any(s.kind == KIND for s in collection.sources):
+        return []
+    return [(hid, label) for hid, (label, _fn) in HOTKEYS.items()]
+
+
+def _run_hotkey(api, hid):
+    entry = HOTKEYS.get(hid)
+    if entry is None:
+        return None
+    try:
+        entry[1](api, {})
+    except ApiError as exc:
+        return exc.message
+    return None
+
+
+register_hotkeys(_hotkeys, _run_hotkey)
+
+
+def _menu(api, source, add):
+    if source is None or source.kind != KIND:
+        return
+    playing = GAME.state not in ("stopped", "over")
+    for do, (_about, fn, label) in ACTIONS.items():
+        if do == "quiz.start" and playing and not GAME.held or do in ("quiz.end", "quiz.pause") and not playing:
+            continue
+        if do == "quiz.pause" and GAME.held or do == "quiz.resume" and not GAME.held:
+            continue
+        if do == "quiz.close" and GAME.state not in ("reading", "open") or do == "quiz.skip" \
+                and GAME.state not in ("reading", "open") or do == "quiz.nextRound" and GAME.state not in ("board",):
+            continue
+        add(label, lambda fn=fn: _act(fn)(api, {}))
+    if GAME.state == "board" and not GAME.held:
+        add("Open a Tile (SprigCast Picks)", lambda: _act(lambda s, n: open_clue(s, n))(api, {}))
+
+
+register_item_menu(_menu)
+
+
+# The board ------------------------------------------------------------------------------------------------------
+
+def view(now: float) -> dict[str, Any]:
+    """What the board shows now, as plain values (painted on the pictures lane)."""
+    state = "paused" if GAME.held else "loading" if _STATE["loading"] and GAME.state in ("stopped", "over") \
+        else GAME.state
+    out: dict[str, Any] = {"state": state, "round": GAME.round,
+                           "top": [(p.name, p.score, p.platform) for p in GAME.ranked()[:5]]}
+    if state == "loading":
+        out["loading"] = loading_words()
+    board = GAME.board
+    if board is not None and GAME.state not in ("stopped", "over"):
+        out["columns"] = [(c.name, tuple(r in c.used for r in range(len(c.clues)))) for c in board.columns]
+        out["values"] = board.values
+        if GAME.state == "board" and GAME.picker in GAME.players:
+            out["picker"] = GAME.players[GAME.picker].name
+            out["pick_left"] = cq.clock(GAME.pick_until - now) if GAME.pick_until is not None else ""
+    if GAME.clue is not None and GAME.state in ("reading", "open", "reveal"):
+        column = board.columns[GAME.tile[0]].name if board is not None and GAME.tile else GAME.clue.category
+        out["clue"] = {"category": column, "value": GAME.value, "text": GAME.clue.text}
+        if GAME.state == "reading":
+            out["clue"]["ready"] = cq.clock(GAME.open_at - now)
+        elif GAME.state == "open":
+            span = max(1.0, GAME.close_at - GAME.open_at)
+            out["clue"]["left"] = round(max(0.0, min(1.0, (GAME.close_at - now) / span)), 2)
+            out["clue"]["secs"] = cq.clock(max(0.0, GAME.close_at - now))
+            out["clue"]["counts"] = tuple(sorted(GAME.counts().items()))
+        else:
+            right = sorted((a for a in GAME.answers.values() if a.right), key=lambda a: a.at)
+            out["clue"]["answer"] = GAME.clue.answer
+            out["clue"]["right"] = len(right)
+            out["clue"]["answered"] = len(GAME.answers)
+            out["clue"]["first"] = tuple((a.name, a.platform, a.points) for a in right[:cq.NAMES_SHOWN])
+    if GAME.state == "between":
+        out["next_round"] = GAME.round + 1
+    if GAME.state == "over" and GAME.results is not None:
+        out["results"] = tuple((r["name"], r["score"], r["platform"], int(r.get("leaves") or 0))
+                               for r in GAME.results[:5])
+    return out
+
+
+def _key(v: dict[str, Any]) -> tuple:
+    return tuple(sorted((k, repr(x)) for k, x in v.items()))
+
+
+def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
+
+    from sprigcast.core.style import qcolor
+
+    image, p = painted.canvas(W, H, detail)
+    text_color = qcolor(str(settings.get("text_color") or "#f2f7f3"))
+    accent = qcolor(str(settings.get("accent_color") or "#4fd88f"))
+    gold = qcolor(str(settings.get("value_color") or "#f2c14e"))
+    tile = qcolor(str(settings.get("tile_color") or "#1f3a2e"))
+    muted = QColor(text_color.red(), text_color.green(), text_color.blue(), 150)
+    family = str(settings.get("font") or "") or "Nunito"
+
+    def font(size: float, weight=QFont.Weight.Bold) -> QFont:
+        f = QFont(family)
+        f.setPixelSize(max(1, round(size)))
+        f.setWeight(weight)
+        return f
+
+    def text(rect: QRectF, words: str, size: float, color: QColor, align=Qt.AlignmentFlag.AlignLeft,
+             weight=QFont.Weight.Bold, wrap: bool = False) -> None:
+        p.setFont(font(size, weight))
+        p.setPen(color)
+        flags = int(align | Qt.AlignmentFlag.AlignVCenter) | (int(Qt.TextFlag.TextWordWrap) if wrap else 0)
+        p.drawText(rect, flags, words)
+
+    def fitted(words: str, size: float, rect: QRectF, weight=QFont.Weight.Bold, wrap: bool = False) -> float:
+        while size > 10:
+            metrics = QFontMetricsF(font(size, weight))
+            if wrap:
+                room = metrics.boundingRect(rect, int(Qt.TextFlag.TextWordWrap), words)
+                if room.height() <= rect.height() and room.width() <= rect.width():
+                    break
+            elif metrics.horizontalAdvance(words) <= rect.width():
+                break
+            size -= 1
+        return size
+
+    card = QPainterPath()
+    card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 36, 36)
+    p.fillPath(card, qcolor(str(settings.get("card_color") or "#0f1814f0")))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 80), 3))
+    p.drawPath(card)
+
+    title = str(settings.get("title") or "Canopy Quiz")
+    state = v.get("state")
+    head = title + (f" · Round {v['round']}" if v.get("round") and state not in ("stopped", "over", "loading") else "")
+    text(QRectF(40, 22, 820, 56), head, fitted(head, 40, QRectF(0, 0, 820, 56), QFont.Weight.Black), accent,
+         weight=QFont.Weight.Black)
+    if state == "paused":
+        right = "Paused"
+    elif v.get("picker"):
+        right = f"{v['picker']} picks" + (f" · {v['pick_left']}" if v.get("pick_left") else "")
+    else:
+        right = ""
+    if right:
+        text(QRectF(860, 22, W - 900, 56), right, fitted(right, 26, QRectF(0, 0, W - 900, 56)), gold,
+             Qt.AlignmentFlag.AlignRight)
+
+    area = QRectF(40, 92, 900, 560)  # the board (or the clue over it); the scores sit to its right
+    if v.get("columns") is not None and state not in ("reading", "open", "reveal") and not (
+            state == "paused" and v.get("clue")):
+        columns = v["columns"]
+        gap = 8.0
+        wide = (area.width() - gap * (len(columns) - 1)) / max(1, len(columns))
+        tall = (area.height() - gap * 5) / 6
+        for c, (name, used) in enumerate(columns):
+            x = area.x() + c * (wide + gap)
+            box = QRectF(x, area.y(), wide, tall)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(tile.darker(130))
+            p.drawRoundedRect(box, 12, 12)
+            inner = box.adjusted(8, 4, -8, -4)
+            text(inner, name.upper(), fitted(name.upper(), 20, inner, QFont.Weight.Black, wrap=True), text_color,
+                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, wrap=True)
+            for r, gone in enumerate(used):
+                box = QRectF(x, area.y() + (r + 1) * (tall + gap), wide, tall)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 255, 255, 10) if gone else tile)
+                p.drawRoundedRect(box, 12, 12)
+                if not gone:
+                    text(box, f"{v['values'][r]:,}", 40, gold, Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+    elif v.get("clue"):
+        clue = v["clue"]
+        panel = QPainterPath()
+        panel.addRoundedRect(area, 24, 24)
+        p.fillPath(panel, tile)
+        top = f"{clue['category'].upper()} · {clue['value']:,}"
+        text(QRectF(area.x() + 30, area.y() + 18, area.width() - 60, 44), top, fitted(top, 28, QRectF(0, 0, area.width() - 60, 44)),
+             gold, Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black)
+        body = QRectF(area.x() + 40, area.y() + 72, area.width() - 80, 300)
+        if clue.get("answer") is None:
+            text(body, clue["text"], fitted(clue["text"], 44, body, wrap=True), text_color,
+                 Qt.AlignmentFlag.AlignHCenter, wrap=True)
+        else:
+            small = QRectF(body.x(), body.y(), body.width(), 130)
+            text(small, clue["text"], fitted(clue["text"], 28, small, wrap=True), muted, Qt.AlignmentFlag.AlignHCenter,
+                 wrap=True)
+            answer = clue["answer"]
+            big = QRectF(body.x(), body.y() + 140, body.width(), 110)
+            text(big, answer, fitted(answer, 60, big, QFont.Weight.Black, wrap=True), gold,
+                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, wrap=True)
+        foot = QRectF(area.x() + 30, area.bottom() - 170, area.width() - 60, 150)
+        if clue.get("ready") is not None:  # read it first: answers open after Fair Start
+            bar = QRectF(foot.x(), foot.y() + 40, foot.width(), 18)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#e6c55a"))
+            p.drawRoundedRect(bar, 9, 9)
+            text(QRectF(foot.x(), foot.y() + 70, foot.width(), 50), f"Get ready… answers open in {clue['ready']}", 30,
+                 text_color, Qt.AlignmentFlag.AlignHCenter)
+        elif clue.get("left") is not None:  # answers open: the green bar runs down
+            bar = QRectF(foot.x(), foot.y() + 40, foot.width(), 18)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 30))
+            p.drawRoundedRect(bar, 9, 9)
+            if clue["left"] > 0:
+                p.setBrush(accent)
+                p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(18.0, bar.width() * clue["left"]), bar.height()), 9, 9)
+            counts = dict(clue.get("counts") or ())
+            total = sum(counts.values())
+            line = f"Answer in chat! · {clue['secs']}" + (
+                f" · {total} answered (" + ", ".join(f"{PLACE_NAMES[k]} {counts[k]}" for k in PLACES if counts.get(k)) + ")" if total else "")
+            text(QRectF(foot.x(), foot.y() + 70, foot.width(), 50), line, fitted(line, 30, QRectF(0, 0, foot.width(), 50)),
+                 text_color, Qt.AlignmentFlag.AlignHCenter)
+        else:  # the answer: who got it
+            n = clue.get("right", 0)
+            line = "Nobody got it" if not n else f"{n} of {clue.get('answered', 0)} got it"
+            text(QRectF(foot.x(), foot.y(), foot.width(), 44), line, 30, accent if n else muted,
+                 Qt.AlignmentFlag.AlignHCenter)
+            names = clue.get("first") or ()
+            x = foot.x()
+            room = foot.width() / max(1, len(names)) if names else foot.width()
+            for name, place, points in names:
+                dot = QRectF(x + 10, foot.y() + 72, 14, 14)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
+                p.drawRoundedRect(dot, 4, 4)
+                words = f"{name} +{points:,}"
+                text(QRectF(x + 30, foot.y() + 56, room - 36, 46), words, fitted(words, 24, QRectF(0, 0, room - 36, 46)),
+                     text_color)
+                x += room
+    else:  # no game on: a panel says what's next
+        panel = QPainterPath()
+        panel.addRoundedRect(area, 24, 24)
+        p.fillPath(panel, tile.darker(115))
+        if state == "over" and v.get("results") is not None:
+            text(QRectF(area.x(), area.y() + 30, area.width(), 70), "Final Scores", 52, gold,
+                 Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black)
+            y = area.y() + 130
+            for i, (name, score, place, leaves) in enumerate(v["results"]):
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
+                p.drawRoundedRect(QRectF(area.x() + 110, y + 20, 16, 16), 4, 4)
+                line = f"{i + 1}. {name}"
+                text(QRectF(area.x() + 140, y, 420, 56), line, fitted(line, 36, QRectF(0, 0, 420, 56)),
+                     gold if i == 0 else text_color)
+                got = f"{score:,}" + (f" · +{leaves:,} Leaves" if leaves else "")
+                text(QRectF(area.x() + 540, y, 280, 56), got, fitted(got, 26, QRectF(0, 0, 280, 56)), accent,
+                     Qt.AlignmentFlag.AlignRight)
+                y += 66
+            if not v["results"]:
+                text(QRectF(area.x(), area.y() + 230, area.width(), 60), "Nobody played this time", 34, muted,
+                     Qt.AlignmentFlag.AlignHCenter)
+        else:
+            head = {"loading": "Getting the questions ready", "between": f"Round {v.get('next_round', 2)} is next",
+                    "paused": "Paused"}.get(state, title)
+            after = {"loading": v.get("loading") or "", "between": "The values double!",
+                     "paused": "The game carries on soon"}.get(state, "A game starts when the streamer says")
+            text(QRectF(area.x(), area.y() + 190, area.width(), 80), head, fitted(head, 56, QRectF(0, 0, area.width() - 40, 80), QFont.Weight.Black),
+                 gold, Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black)
+            text(QRectF(area.x() + 20, area.y() + 290, area.width() - 40, 60), after,
+                 fitted(after, 30, QRectF(0, 0, area.width() - 40, 60)), text_color, Qt.AlignmentFlag.AlignHCenter)
+
+    # the scores, right of the board
+    side = QRectF(964, 92, W - 964 - 40, 560)
+    path = QPainterPath()
+    path.addRoundedRect(side, 24, 24)
+    p.fillPath(path, QColor(255, 255, 255, 12))
+    text(QRectF(side.x(), side.y() + 14, side.width(), 44), "Scores", 30, accent, Qt.AlignmentFlag.AlignHCenter,
+         QFont.Weight.Black)
+    top = v.get("top") or []
+    if not top:
+        text(QRectF(side.x() + 16, side.y() + 80, side.width() - 32, 120), "Answer a clue to get on the board", 22,
+             muted, Qt.AlignmentFlag.AlignHCenter, wrap=True)
+    for i, (name, score, place) in enumerate(top):
+        y = side.y() + 76 + i * 92
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
+        p.drawRoundedRect(QRectF(side.x() + 18, y + 14, 12, 12), 3, 3)
+        line = f"{i + 1}. {name}"
+        text(QRectF(side.x() + 38, y, side.width() - 52, 40), line, fitted(line, 26, QRectF(0, 0, side.width() - 52, 40)),
+             text_color)
+        text(QRectF(side.x() + 38, y + 38, side.width() - 56, 36), f"{score:,}", 28, gold if score >= 0 else
+             QColor("#ff7a6b"), Qt.AlignmentFlag.AlignLeft, QFont.Weight.Black)
+
+    credit = str(cq.CREDIT)
+    text(QRectF(40, H - 62, W - 80, 40), credit, fitted(credit, 18, QRectF(0, 0, W - 80, 40), QFont.Weight.DemiBold),
+         muted, Qt.AlignmentFlag.AlignHCenter, QFont.Weight.DemiBold)
+    p.end()
+    return image
+
+
+SAMPLE_COLUMNS = (("Science & Nature", (True, True, False, False, False)), ("History", (True, False, False, False, False)),
+                  ("Geography", (False, False, False, False, False)), ("Video Games", (True, True, True, False, False)),
+                  ("Music", (False, False, False, False, False)), ("Animals", (True, False, False, False, False)))
+SAMPLE_TOP = [("Fernbeetle", 1240, "twitch"), ("Moplet", 900, "youtube"), ("Budling", 610, "kick"),
+              ("Hootlet", 300, "twitch"), ("Kettlekit", -100, "youtube")]
+
+
+def sample_view() -> dict[str, Any]:
+    """A board part played, with stand-in viewers (the Preview)."""
+    return {"state": "board", "round": 1, "columns": SAMPLE_COLUMNS, "values": cq.VALUES[1], "picker": "Fernbeetle",
+            "pick_left": "9", "top": SAMPLE_TOP}
+
+
+# The Preview's clue is a real one from the Open Trivia Database (Animals, hard), like every clue in a game.
+def sample_clue() -> dict[str, Any]:
+    return {"state": "open", "round": 1, "top": SAMPLE_TOP,
+            "clue": {"category": "Animals", "value": 500, "text": "What is the collective noun for vultures?",
+                     "left": 0.6, "secs": "12", "counts": (("kick", 2), ("twitch", 8), ("youtube", 4))}}
+
+
+def sample_reveal() -> dict[str, Any]:
+    return {"state": "reveal", "round": 1, "top": SAMPLE_TOP,
+            "clue": {"category": "Animals", "value": 500, "text": "What is the collective noun for vultures?",
+                     "answer": "Wake", "right": 3, "answered": 14,
+                     "first": (("Fernbeetle", "twitch", 600), ("Moplet", "youtube", 600), ("Budling", "kick", 600))}}
+
+
+@register(KIND)
+class CanopyQuizSource(Source):
+    label = "Canopy Quiz"
+    defaults = {"command": "quiz", "rounds": "2", "columns": 6, "answer_s": cq.ANSWER_S_DEFAULT,
+                "fair_start_s": cq.FAIR_START_S_DEFAULT, "youtube_extra_s": cq.YOUTUBE_EXTRA_S_DEFAULT,
+                "reveal_s": cq.REVEAL_S_DEFAULT, "pick_s": cq.PICK_S_DEFAULT, "auto_pick": True,
+                "wrong_cost": "half", "speed_bonus": True,
+                "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
+                "leaf_rate": cq.LEAF_RATE_DEFAULT, "top1_leaves": cq.TOP_LEAVES_DEFAULT[0],
+                "top2_leaves": cq.TOP_LEAVES_DEFAULT[1], "top3_leaves": cq.TOP_LEAVES_DEFAULT[2],
+                "say_in_chat": True, "say_clues": True, "say_answers": True, "say_picks": True,
+                "start_words": START_WORDS, "open_words": OPEN_WORDS, "reveal_words": REVEAL_WORDS,
+                "over_words": OVER_WORDS,
+                "title": "Canopy Quiz", "text_color": "#f2f7f3", "card_color": "#0f1814f0", "accent_color": "#4fd88f",
+                "tile_color": "#1f3a2e", "value_color": "#f2c14e", "font": ""}
+    choices = {"rounds": [("2", "Two Rounds"), ("1", "One Round")],
+               "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
+    ranges = {"columns": (3, cq.MOST_COLUMNS, 1, ""), "answer_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
+              "youtube_extra_s": (0, 15, 1, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
+              "leaf_rate": (1, 1000, 1, " points"), "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""),
+              "top3_leaves": (0, 10000, 5, "")}
+    labels = {"command": "Chat Command", "rounds": "Rounds", "columns": "Categories a Round", "answer_s": "Answer Time",
+              "fair_start_s": "Fair Start", "youtube_extra_s": "Extra Time for YouTube", "reveal_s": "Show the Answer For",
+              "pick_s": "Time to Pick a Tile", "auto_pick": "SprigCast Picks When Nobody Does",
+              "wrong_cost": "A Wrong Answer Costs", "speed_bonus": "Speed Bonus",
+              "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
+              "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
+              "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
+              "say_answers": "Say the Answer", "say_picks": "Say Who Picks", "start_words": "Start Words",
+              "open_words": "Clue Words", "reveal_words": "Answer Words", "over_words": "End Words",
+              "title": "Title", "tile_color": "Tile Color", "value_color": "Value Color"}
+    hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
+             "speed_bonus": "First 3 Right on Each Platform", "give_leaves": "Chat Bot Points, Never Taken Away",
+             "youtube_extra_s": "Its Chat Arrives Later"}
+    shows_when = {"leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
+                  "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
+                  "pick_s": ("auto_pick", (True,)), "say_clues": ("say_in_chat", (True,)),
+                  "say_answers": ("say_in_chat", (True,)), "say_picks": ("say_in_chat", (True,)),
+                  "start_words": ("say_in_chat", (True,)), "open_words": ("say_clues", (True,)),
+                  "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,))}
+    long_text = ("start_words", "open_words", "reveal_words", "over_words")
+    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Leaves": "Leaves", "Chat": "Chat", "Pick a Look": "Look"}
+    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
+             ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
+                           "speed_bonus", "reveal_s", "auto_pick", "pick_s")),
+             ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
+             ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
+                       "reveal_words", "over_words")),
+             ("Pick a Look", ("title", "accent_color", "tile_color", "value_color", "text_color", "card_color",
+                              "font")))
+    cards = tuple((title, keys) for title, keys in steps)
+    sleeps = True
+    keeps_picture = True
+    sharp = True
+    own_sprig = (W, H)
+    own_sprig_corner = "top_left"
+    own_sprig_height = 0.5
+    channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        return paint(sample_view(), {**cls.defaults, **settings}, detail)
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._card = painted.Aside(self._frame)
+        self.status = "ok"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return W, H
+
+    def update(self, settings: dict[str, Any]) -> None:
+        super().update(settings)
+        self._card.forget()
+
+    def sleep(self) -> None:
+        self._frame.release()
+
+    def video_frame(self):
+        settings = {**self.defaults, **self.settings}
+        shown = view(time.monotonic())
+        key = (_key(shown), repr(sorted(settings.items())), self.detail)
+        return self._card.picture(key, paint, shown, settings, self.detail)
+
+
+# Right-click > Preview: this plugin's own moments ----------------------------------------------------------------
+
+moments.add(CanopyQuizSource, (("board", "The Board"), ("clue", "A Clue Open"), ("reveal", "The Answer")),
+            lambda settings, moment, _gone, detail, _size: paint(
+                {"board": sample_view, "clue": sample_clue, "reveal": sample_reveal}.get(moment, sample_view)(),
+                settings, detail))
