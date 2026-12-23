@@ -313,10 +313,53 @@ def test_moderators_change_prices_and_turn_things_off_from_chat():
     acorns = _plugin("acorn_toss")
     settings = {**acorns.AcornTossSource.defaults}
     assert acorns.mod_command("!toss off mud ball", settings, 0.0)[0] == {"on_mud": False}
-    assert acorns.mod_command("!toss price owl 500", settings, 0.0)[0] == {"cost_sp_owl": 500}
-    assert acorns.mod_command("!toss bits acorns 25", settings, 0.0)[0] == {"bits_acorn": "25"}
+    # a Leaves price on a Bits-only special sells it for Leaves too (it did nothing before)
+    assert acorns.mod_command("!toss price owl 500", settings, 0.0)[0] == {"cost_sp_owl": 500, "pay_sp_owl": "both"}
+    assert acorns.mod_command("!toss bits acorns 25", settings, 0.0)[0] == {"bits_acorn": "25", "pay_acorn": "both"}
     assert "Bits can be" in acorns.mod_command("!toss bits acorn 7", settings, 0.0)[1]
     assert acorns.mod_command("hello", settings, 0.0) == ({}, "")
+
+
+def test_the_streamer_sets_leaves_bits_or_free_for_anything():
+    """(user 2026-12-23 "allow the streamer to modify the points, and the bits they want, they can set for free")"""
+    acorns = _plugin("acorn_toss")
+    s = {**acorns.AcornTossSource.defaults, "pay_acorn": "free", "pay_sp_owl": "free", "pay_custom": "free",
+         "pay_points": False}
+    rows = {r[0]: r for r in acorns.menu(s)}
+    assert rows["acorn"][2:4] == [0, 0] and rows["sp:owl"][2:4] == [0, 0]  # free even with Leaves turned off
+    assert "berry" not in rows  # Leaves off: a Leaves-only one can't be paid for, so it isn't shown
+    assert acorns.bits_of(s, "acorn") == 0 and acorns.leaves_cost(s, "custom") == 0
+    # Set Them All: one way and price for a group, prices only where that way uses them
+    scares = acorns.parts_of("scare")
+    assert scares and all(p.startswith("sp_") for p in scares)
+    changes = acorns.set_all("scare", "both", 300, 50)
+    assert all(changes[f"pay_{p}"] == "both" and changes[f"cost_{p}"] == 300 and changes[f"bits_{p}"] == "50"
+               for p in scares)
+    free = acorns.set_all("everything", "free", 300, 50)
+    assert set(free) == {f"pay_{p}" for p in acorns.parts_of("everything")} and set(free.values()) == {"free"}
+    assert acorns.set_all("custom", "leaves", 75, 0) == {"pay_custom": "leaves", "custom_cost": 75}
+    rows = {r[0]: r for r in acorns.menu({**acorns.AcornTossSource.defaults, **free})}
+    assert all(r[2] == 0 and r[3] == 0 for r in rows.values())
+    # moderators: free, and prices for all at once
+    d = {**acorns.AcornTossSource.defaults}
+    assert acorns.mod_command("!toss free tomato", d, 0.0)[0] == {"pay_tomato": "free"}
+    assert len(acorns.mod_command("!toss free all", d, 0.0)[0]) == len(acorns.parts_of("everything"))
+    changes, said = acorns.mod_command("!toss price all 20", {**d, "pay_acorn": "free"}, 0.0)
+    assert changes["cost_acorn"] == 20 and changes["pay_acorn"] == "leaves" and changes["custom_cost"] == 20
+    assert "Everything" in said
+    assert acorns.mod_command("!toss bits acorn 25", {**d, "pay_acorn": "free"}, 0.0)[0] == {
+        "bits_acorn": "25", "pay_acorn": "bits"}
+
+
+def test_a_free_throw_needs_no_points_and_says_free(monkeypatch):
+    acorns = _plugin("acorn_toss")
+    from sprigcast import viewer_requests
+
+    monkeypatch.setattr(viewer_requests, "_points", lambda: (False, "Leaves"))
+    monkeypatch.setattr(acorns, "_SETTINGS", {**acorns.AcornTossSource.defaults, "pay_tomato": "free", "cooldown": 0})
+    monkeypatch.setattr(acorns, "_launch", lambda *a, **k: None)
+    assert acorns.from_viewer("twitch:1", "Fern", "tomato", 0.5, 0.5, now=1000.0) == "Your free Tomato is on its way!"
+    assert "Bits only" in acorns.from_viewer("twitch:1", "Fern", "pie", 0.5, 0.5, now=1001.0)  # pie: Bits only
 
 
 def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
