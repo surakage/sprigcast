@@ -446,7 +446,7 @@ class _CaptureSource(Source):
                     return
                 self._on_frame(frame)
 
-            def on_closed():
+            def on_closed(ended=ended):  # this capture's own: a late close of the last one mustn't end the next
                 ended.set()
 
             # Hide the yellow capture border by default. Windows 10 does not allow that, so if

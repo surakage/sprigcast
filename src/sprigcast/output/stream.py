@@ -797,6 +797,8 @@ class Streamer(LiveClock, Recorder):
                 self.status = "stopped"
                 return
             except Exception as exc:
+                # Not only at the next try: until then (up to 30 s) Twitch Enhanced still read "live", all good.
+                self.connected = False
                 message = self.redact(str(exc) or exc.__class__.__name__)
                 if ended_with_the_stream(self, message):
                     return
