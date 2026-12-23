@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QButtonGroup,
     QComboBox,
     QDialog,
@@ -59,7 +60,7 @@ CONTENT = (
     ("other", "Other", "plus"),
 )
 SHAPES = (("horizontal", "Landscape", "landscape"), ("vertical", "Portrait", "portrait"), ("both", "Both", "dual"))
-PLACES = ("twitch", "youtube", "kick", "tiktok", "facebook")  # output/stream.py TOP_SERVICES
+PLACES = ("twitch", "youtube", "kick", "tiktok", "facebook")  # output/stream.py TOP_SERVICES; the rest: Show All
 # (user 2026-12-04 "get started looks dead") each choice's icon sits on a small round badge of its own colour, so
 # the step reads lively at a glance; the buttons themselves keep the colour sheet's look
 HUES = {"gaming": "#8a55d6", "chatting": "#3d7fd6", "music": "#e8702e", "podcasts": "#2fae6b",
@@ -275,7 +276,7 @@ def plan_details(answers: Answers) -> list[tuple[str, str]]:
     from sprigcast.app.starter_templates import CHAT_PLACES
     from sprigcast.sources.app_audio import sound_types
 
-    sounds = [t.name for t in sound_types() if t.key in plan_sound(answers)]
+    sounds = [tt(t.name) for t in sound_types() if t.key in plan_sound(answers)]  # (Petal 12-23) Title Case names
     lines = [("speaker", tr("Sound: Mic, {sounds}", sounds=", ".join(sounds)))]
     if answers.live:
         shapes = shown_canvases(answers)
@@ -298,92 +299,49 @@ def plan_details(answers: Answers) -> list[tuple[str, str]]:
 
 
 # Window ----------------------------------------------------------------------------------------------------
+#
+# (0.7, user OK 2026-12-22 via Petal, petal/pc-07 README §1 and gs-*.png) one window size for every step: the step
+# bar top right (Your Show › Places › Equipment), the step on the left and, on the right, You Get: a picture of
+# every bloom it makes with a colour key and the sound, places and chat lines, updating as you pick. Places picks
+# and their sign-in or key are one page now (the old "Where do you go live?" and Stream Keys).
+
+STEPS = (("show", "Your Show"), ("places", "Places"), ("gear", "Equipment"))
+MODES = (("live", "Go Live"), ("record", "Record"), ("both", "Both"))
+GAME_FILL = "#4a63b8"
+# the colour key's word for each piece drawn on the pictures (BloomTile.COLOURS), in the order it's listed
+KEY_WORDS = {"Webcam": "Camera", "game": "Game", "Guest": "Guest", "Chat Box": "Chat", "Alerts": "Alerts",
+             "Socials Bar": "Socials", "Lower Third": "Lower Third", "Now Playing": "Now Playing",
+             "Scoreboard": "Scoreboard", "Topic Bar": "Topic Bar"}
+
 
 class Choice(QPushButton):
-    """A rounded chip with a line icon and a word; picked: green edge and fill."""
+    """A show tile: its icon on a round badge and a word; picked wears the colour sheet's "where you are"."""
 
     def __init__(self, text: str, icon_name: str, key: str):
         super().__init__(tt(text))  # Title Case, like every V1 button
         self.key = key
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setIcon(badge_icon(icon_name, HUES.get(key, theme.ACCENT), 24))
-        self.setIconSize(QSize(24, 24))
+        self.setIcon(badge_icon(icon_name, HUES.get(key, theme.ACCENT), 30))
+        self.setIconSize(QSize(30, 30))
+        self.setSizePolicy(self.sizePolicy().Policy.Expanding, self.sizePolicy().Policy.Expanding)
+        self.setMinimumHeight(48)
+        self.setMaximumHeight(124)
+        # picked is bolder: room for its bold words (and badge) from the start, so its column never takes width
+        # from the others
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        bold = QFont(self.font())
+        bold.setWeight(QFont.Weight.ExtraBold)
+        self.setMinimumWidth(QFontMetrics(bold).horizontalAdvance(self.text()) + 62)
         # (user 2026-12-04 "the buttons here need some love") the pearl button; picked wears the colour sheet's
         # "where you are" (silver in Dark, charcoal in Light) with its icon in the same ink
         pick = theme.PICK_FILL
         self.setStyleSheet(
-            theme.button_style(18, "5px 16px 5px 6px", extra="text-align: left; min-height: 24px;")
+            theme.button_style(16, "6px 14px 6px 10px", extra="text-align: left; font-weight: 700;")
             + f"QPushButton:checked {{ background: {theme.pearl_fill(pick)}; color: {theme.PICK_TEXT};"
             f" border: 1px solid {theme.shade(pick, -0.3)}; font-weight: 800; }}"
             f"QPushButton:checked:hover {{ background: {theme.pearl_fill(theme.mix(pick, '#ffffff', 0.08))}; }}")
-
-
-class PlaceCard(QPushButton):
-    """A destination: the platform's logo, the service name and one short state line. Tap to pick it."""
-
-    HEIGHT = 58
-
-    def __init__(self, key: str):
-        super().__init__()
-        self.key = key
-        self.note = ""
-        self.setCheckable(True)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName(tr(SERVICES[key].label))
-        self.setStyleSheet(f"QPushButton {{ background: transparent; border: none; padding: 0;"
-                           f" min-height: {self.HEIGHT}px; max-height: {self.HEIGHT}px; }}")
-
-    def sizeHint(self) -> QSize:
-        return QSize(220, self.HEIGHT)
-
-    def set_note(self, text: str) -> None:
-        self.note = text
-        self.update()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        on = self.isChecked()
-        brand = BRAND.get(self.key, theme.ACCENT)
-        hover = self.underMouse()
-        # (user 2026-12-04 "looks dead") picked: a soft tint of the platform's own colour inside its colour's edge;
-        # otherwise the raised button fill, the brand's edge on hover
-        if on:
-            fill, edge = theme.mix(theme.BUTTON_FILL, brand, 0.22), brand
-        else:
-            fill = theme.mix(theme.BUTTON_FILL, "#ffffff", 0.05) if hover else theme.BUTTON_FILL
-            edge = brand if hover else theme.BUTTON_RIM
-        p.setPen(QPen(QColor(edge), 2 if on else 1.2))
-        p.setBrush(QColor(fill))
-        p.drawRoundedRect(r, 18, 18)
-        p.drawPixmap(QRectF(r.left() + 14, r.center().y() - 12, 24, 24).toRect(),
-                     platform_logos.tile(self.key, 24, ratio=max(2.0, self.devicePixelRatioF())))
-        font = p.font()
-        font.setWeight(font.Weight.DemiBold)
-        p.setFont(font)
-        p.setPen(QColor(theme.TEXT_BRIGHT if on else theme.TEXT))
-        text_left = r.left() + 50
-        if self.note:
-            p.drawText(QRectF(text_left, r.top() + 9, r.width() - 80, 20), Qt.AlignmentFlag.AlignVCenter,
-                       tr(SERVICES[self.key].label))
-            font.setWeight(font.Weight.Normal)
-            font.setPixelSize(max(10, font.pixelSize() - 1) if font.pixelSize() > 0 else 11)
-            p.setFont(font)
-            p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(text_left, r.top() + 28, r.width() - 80, 18), Qt.AlignmentFlag.AlignVCenter, tr(self.note))
-        else:
-            p.drawText(QRectF(text_left, r.top(), r.width() - 80, r.height()), Qt.AlignmentFlag.AlignVCenter,
-                       tr(SERVICES[self.key].label))
-        if on:  # a tick on the right
-            pen = QPen(QColor(theme.ACCENT), 2)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen)
-            x, y = r.right() - 30, r.center().y()
-            p.drawLine(QRectF(x, y, 0, 0).topLeft(), QRectF(x + 4, y + 4, 0, 0).topLeft())
-            p.drawLine(QRectF(x + 4, y + 4, 0, 0).topLeft(), QRectF(x + 12, y - 5, 0, 0).topLeft())
-        p.end()
 
 
 def _tick(size: int, ratio: float = 2.0):
@@ -411,62 +369,83 @@ def _field_style() -> str:
             f"QLineEdit:focus {{ border-color: {theme.ACCENT}; }}")
 
 
-class ConnectRow(QFrame):
-    """One place on the Stream Keys step: its logo and name, Connect where it can sign in (a tick once it has),
-    and a box for its stream key, plus its server only where that differs per streamer.
+def _row_style(name: str) -> str:
+    """A row inside a card: the raised fill and its own edge (brand rule: never a flat, borderless row)."""
+    return f"#{name} {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 14px; }}"
+
+
+def _plain(label: QLabel, colour: str, weight: int = 400) -> QLabel:
+    label.setStyleSheet(f"color: {colour}; font-weight: {weight}; background: transparent;")
+    return label
+
+
+class PlaceRow(QFrame):
+    """One place on the Places step: its logo, name and state, Connected (green) or Connect (red) where it can sign
+    in, and its switch. Switched on and not signed in, the boxes for its key (and its server, only where that
+    differs per streamer) show under it; a place that can sign in keeps "Paste a Key" for those who'd rather.
 
     (user 2026-12-04 "during getting started what about stream keys and stream url?") Keys go in here, so the first
     stream needs no trip to Settings; a server that's the same for everyone is filled in already."""
 
     def __init__(self, key: str, can_connect: bool = True):
         super().__init__()
+        from sprigcast.app.live_stage import Switch
         from sprigcast.app.starter import BOX_HEIGHT
 
         self.key = key
+        self.account = ""
+        self.can_connect = can_connect
+        self._paste = not can_connect
         service = SERVICES[key]
-        self.setObjectName("connectRow")
-        self.setStyleSheet(f"#connectRow {{ background: {theme.CARD}; border: 1px solid {theme.EDGE_STRONG};"
-                           " border-radius: 18px; }")
+        self.setObjectName("placeRow")
+        self.setStyleSheet(_row_style("placeRow"))
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(18, 12, 14, 14)
+        outer.setContentsMargins(14, 10, 14, 10)
         outer.setSpacing(10)
         row = QHBoxLayout()
-        row.setSpacing(14)
+        row.setSpacing(12)
         logo = QLabel()
-        logo.setFixedSize(28, 28)
-        logo.setPixmap(platform_logos.tile(key, 28, ratio=max(2.0, self.devicePixelRatioF())))
+        logo.setFixedSize(36, 36)
+        logo.setPixmap(platform_logos.tile(key, 36, ratio=max(2.0, self.devicePixelRatioF())))
         logo.setStyleSheet("background: transparent;")
         row.addWidget(logo)
         words = QVBoxLayout()
-        words.setSpacing(2)
-        name = QLabel(tr(service.label))
-        name.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
-        words.addWidget(name)
-        self.state = QLabel()
-        self.state.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        words.setSpacing(1)
+        words.addWidget(_plain(QLabel(tr(service.label)), theme.TEXT_BRIGHT, 700))
+        self.state = _plain(QLabel(), theme.MUTED)
         words.addWidget(self.state)
         row.addLayout(words, 1)
-        self.tick = QLabel()
-        self.tick.setPixmap(_tick(20))
-        self.tick.setStyleSheet("background: transparent;")
-        row.addWidget(self.tick)
-        self.chip = QLabel()  # connected: a green chip with the account, as in Settings
+        # (Petal 12-23) connected: a quiet tick and word, so it never looks like the green Connect beside it
+        self.chip = QLabel("✓  " + tt("Connected"))
+        self.chip.setStyleSheet(f"QLabel {{ background: transparent; color: {theme.ACCENT}; font-weight: 700;"
+                                f" border: 1px solid {theme.SECTION_EDGE}; border-radius: 13px; padding: 4px 12px; }}")
         row.addWidget(self.chip)
+        self.paste_button = QPushButton(tt("Paste a Key"))
+        self.paste_button.setStyleSheet(theme.LINK_STYLE)
+        self.paste_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.paste_button.setToolTip(tr("Paste this place's stream key instead of signing in"))
+        self.paste_button.clicked.connect(self._open_paste)
+        row.addWidget(self.paste_button)
         self.connect_button = QPushButton(tt("Connect"))
-        # (user 2026-12-04 "make sure the connect and eye button are color coded properly") as in Settings: the red
-        # Connect means not connected yet, and once connected a green chip with the account takes its place
-        self.connect_button.setStyleSheet(theme.REMOVE_PILL)
+        # a button that makes a link is green (settings_dialog.CONNECT_WORDS), as Connect is in Settings
+        self.connect_button.setStyleSheet("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px;"
+                                          " font-weight: 800; }" + theme.SAVE_COLORS)
         self.connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.connect_button.setVisible(can_connect)
-        self.can_connect = can_connect
         row.addWidget(self.connect_button)
+        self.switch = Switch()
+        self.switch.setAccessibleName(tr(service.label))
+        self.switch.setToolTip(tr("Go live on {place}", place=tr(service.label)))
+        self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.switch.toggled.connect(lambda _on: self._show_state())
+        row.addWidget(self.switch)
         outer.addLayout(row)
-        # the key (and a server only where each streamer's differs), hidden once signed in fills them in
         self.fields = QWidget()
         self.fields.setStyleSheet("background: transparent;")
         form = QVBoxLayout(self.fields)
         form.setContentsMargins(0, 0, 0, 0)
-        form.setSpacing(8)
+        form.setSpacing(6)
+        line = QHBoxLayout()
+        line.setSpacing(8)
         self.server_box: QLineEdit | None = None
         if not (service.server or service.default_server):
             self.server_box = QLineEdit()
@@ -474,9 +453,7 @@ class ConnectRow(QFrame):
             self.server_box.setAccessibleName(tr("{place} server URL", place=tr(service.label)))
             self.server_box.setStyleSheet(_field_style())
             self.server_box.setFixedHeight(BOX_HEIGHT)
-            form.addWidget(self.server_box)
-        line = QHBoxLayout()
-        line.setSpacing(8)
+            line.addWidget(self.server_box, 1)
         self.key_box = QLineEdit()
         self.key_box.setEchoMode(QLineEdit.EchoMode.Password)
         self.key_box.setPlaceholderText(tr("Stream key"))
@@ -502,11 +479,11 @@ class ConnectRow(QFrame):
             where += " " + tr("The server is filled in for you.")
         self.help = QLabel(tr(where))
         self.help.setWordWrap(True)
-        self.help.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
+        _plain(self.help, theme.MUTED)
         form.addWidget(self.help)
         outer.addWidget(self.fields)
         self.key_box.textChanged.connect(lambda _t: self._show_state())
-        self.show_account("")
+        self._show_state()
 
     def _reveal(self, on: bool) -> None:
         self.key_box.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
@@ -515,28 +492,34 @@ class ConnectRow(QFrame):
         self.show_key.setAccessibleName(word)
         self.show_key.setIcon(QIcon(icons.pixmap("eye-off" if on else "eye", "#ffffff", 16)))
 
-    def show_account(self, account: str) -> None:
-        from sprigcast.app.stream_dialog import CONNECTED_CHIP
+    def _open_paste(self) -> None:
+        self._paste = True
+        self._show_state()
+        self.key_box.setFocus()
 
-        self.account = account
-        self.connect_button.setVisible(self.can_connect and not account)
-        self.fields.setVisible(not account)
-        self.chip.setText(f"✓  {account}")
-        self.chip.setStyleSheet(CONNECTED_CHIP)
-        self.chip.setVisible(bool(account))
+    def show_account(self, account: str) -> None:
+        self.account = account or ""
         self._show_state()
 
     def _show_state(self) -> None:
-        self.tick.setVisible(not self.account and bool(self.key_box.text().strip()))
-        self.state.setVisible(not self.account)
-        if self.account:
-            text = ""
+        on = self.switch.isChecked()
+        signed = bool(self.account)
+        self.chip.setVisible(signed)
+        self.connect_button.setVisible(on and self.can_connect and not signed)
+        self.paste_button.setVisible(on and self.can_connect and not signed and not self._paste)
+        self.fields.setVisible(on and not signed and self._paste)
+        if signed:
+            text = tt("Signed in as {name}", name=self.account)
+        elif not on:
+            text = tt("Off")
         elif self.key_box.text().strip():
-            text = tr("Key added")
-        elif self.can_connect:
-            text = tr("Connect, or paste your key")
+            text = tt("Key added")
+        elif self.can_connect and not self._paste:
+            text = tt("Sign in to get your key")
+        elif self.server_box is not None:
+            text = tt("Paste your server and key")
         else:
-            text = tr("Paste your key")
+            text = tt("Paste your key")
         self.state.setText(text)
 
     def pasted(self) -> tuple[str, str]:
@@ -554,89 +537,169 @@ def _heading(text: str) -> QLabel:
 
 
 class BloomTile(QWidget):
-    """A little picture of a bloom Get started makes: what fills it and where its sprigs sit, with its name."""
+    """A picture of a bloom Get Started makes (what fills it and where its sprigs sit) with its name under it, as
+    wide as its column. No bloom: the quiet "Add More Later" tile that closes the last row."""
 
-    SHOT_H = 54
+    NAME_H = 26
     COLOURS = {"Webcam": "#2aa596", "Guest": "#5d7a70", "Chat Box": "#3d7fd6", "Alerts": "#e8702e",
                "Socials Bar": "#8a55d6", "Lower Third": "#e09a2a", "Now Playing": "#c75b39",
-               "Scoreboard": "#5560e8", "Topic Bar": "#e09a2a"}
+               "Scoreboard": "#5560e8", "Topic Bar": "#e09a2a", "game": GAME_FILL}
 
-    def __init__(self, bloom: str, shown: str, answers: Answers):
+    def __init__(self, bloom: str | None, shown: str, answers: Answers):
         super().__init__()
-        from sprigcast.app.starter_templates import preview_boxes, layout_for
+        from sprigcast.app.starter_templates import layout_for, preview_boxes
 
         self.shown = shown
-        self.fill, self.boxes = preview_boxes(bloom, answers.content, answers.live, answers.places or None)
-        if layout_for(bloom, answers.content).fill == "duo":
-            self.fill = "duo"
-        self.setToolTip(tr("{bloom}: {parts}", bloom=shown,
-                           parts=", ".join(tr(p) for p, _b in self.boxes) or tr("title and sloth")))
-        self.setFixedSize(round(self.SHOT_H * 16 / 9) + 14, self.SHOT_H + 26)
+        self.fill, self.boxes = "", []
+        if bloom is not None:
+            self.fill, self.boxes = preview_boxes(bloom, answers.content, answers.live, answers.places or None)
+            if layout_for(bloom, answers.content).fill == "duo":
+                self.fill = "duo"
+            self.setToolTip(tr("{bloom}: {parts}", bloom=shown,
+                               parts=", ".join(tr(p) for p, _b in self.boxes) or tr("title and sloth")))
+        policy = self.sizePolicy()
+        policy.setHorizontalPolicy(policy.Policy.Expanding)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMinimumWidth(90)
+
+    def pieces(self) -> list[str]:
+        """What's drawn on it, for the colour key."""
+        got = ["Webcam"] if self.fill == "camera" else ["game"] if self.fill == "game" else []
+        return got + [p for p, _b in self.boxes]
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return round(width * 9 / 16) + (self.NAME_H if self.boxes or self.fill else 0)
+
+    def sizeHint(self) -> QSize:
+        return QSize(180, self.heightForWidth(180))
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w = min(self.width(), self.SHOT_H * 16 / 9)
-        shot = QRectF((self.width() - w) / 2, 0.5, w, self.SHOT_H - 1)
-        p.setPen(QPen(QColor(theme.EDGE_STRONG), 1))
-        p.setBrush(QColor("#16241d"))
-        p.drawRoundedRect(shot, 7, 7)
+        w = self.width() - 1
+        h = round(w * 9 / 16)
+        shot = QRectF(0.5, 0.5, w, h - 1)
+        if not (self.boxes or self.fill):  # Add More Later
+            p.setPen(QPen(QColor(theme.SECTION_EDGE), 1))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(shot, 10, 10)
+            p.setPen(QColor(theme.MUTED))
+            font = p.font()
+            font.setWeight(font.Weight.DemiBold)
+            p.setFont(font)
+            p.drawText(shot, Qt.AlignmentFlag.AlignCenter, self.shown)
+            return
+        p.setPen(QPen(QColor(theme.SECTION_EDGE), 1))
+        p.setBrush(QColor(theme.mix(theme.FIELD, "#000000", 0.15)))
+        p.drawRoundedRect(shot, 10, 10)
         p.save()
-        p.setClipRect(shot.adjusted(1, 1, -1, -1))
+        from PySide6.QtGui import QPainterPath
+
+        clip = QPainterPath()
+        clip.addRoundedRect(shot.adjusted(1, 1, -1, -1), 9, 9)
+        p.setClipPath(clip)
         if self.fill in ("camera", "game"):
-            p.fillRect(shot, QColor("#3a6b5f" if self.fill == "camera" else "#34497a"))
-            mark = icons.pixmap("camera" if self.fill == "camera" else "gamepad", "#ffffff", 16)
-            p.setOpacity(0.55)
-            p.drawPixmap(QPointF(shot.center().x() - 8, shot.center().y() - 8), mark)
+            colour = QColor(self.COLOURS["Webcam" if self.fill == "camera" else "game"])
+            p.fillRect(shot, colour)
+            size = max(14, round(h * 0.22))
+            mark = icons.pixmap("camera" if self.fill == "camera" else "gamepad", "#ffffff", size)
+            p.setOpacity(0.5)
+            p.drawPixmap(QPointF(shot.center().x() - size / 2, shot.center().y() - size / 2), mark)
             p.setOpacity(1.0)
         elif self.fill == "title":
-            p.fillRect(QRectF(shot.left() + w * 0.08, shot.top() + shot.height() * 0.44, w * 0.4, 4),
-                       QColor("#ffffff"))
-            p.setBrush(QColor("#9c7a5b"))
             p.setPen(Qt.PenStyle.NoPen)
-            p.drawEllipse(QRectF(shot.left() + w * 0.72, shot.top() + shot.height() * 0.5, w * 0.16, w * 0.16))
+            p.setBrush(QColor(theme.mix(theme.MUTED, theme.FIELD, 0.45)))
+            p.drawRoundedRect(QRectF(shot.left() + w * 0.25, shot.top() + h * 0.3, w * 0.5, h * 0.22), 4, 4)
         for piece, (x, y, bw, bh) in self.boxes:
             r = QRectF(shot.left() + x * w, shot.top() + y * shot.height(), bw * w, bh * shot.height())
             colour = QColor(self.COLOURS.get(piece, theme.ACCENT))
-            p.setPen(QPen(colour.lighter(130), 1))
-            colour.setAlpha(215)
+            p.setPen(QPen(colour.lighter(125), 1))
             p.setBrush(colour)
-            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)
+            p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4)
         p.restore()
-        p.setPen(QColor(theme.TEXT))
+        p.setPen(QColor(theme.TEXT_BRIGHT))
         font = p.font()
         font.setWeight(font.Weight.DemiBold)
         p.setFont(font)
-        p.drawText(QRectF(0, self.SHOT_H + 4, self.width(), 20), Qt.AlignmentFlag.AlignHCenter,
+        p.drawText(QRectF(0, h + 4, self.width(), self.NAME_H - 4), Qt.AlignmentFlag.AlignHCenter,
                    p.fontMetrics().elidedText(self.shown, Qt.TextElideMode.ElideRight, self.width()))
 
 
 def _section(title: str, icon_name: str = "", hue: str = "") -> tuple[QFrame, QVBoxLayout]:
-    """A question's own card (card.section), its title led by a small icon in the app's accent."""
+    """A step's own card (card.section) with its title; `icon_name` puts a small badge before it."""
     from sprigcast.app import card as cards
 
-    frame, box = cards.section("", spacing=10)
-    box.setContentsMargins(16, 12, 16, 14)
+    frame, box = cards.section("", spacing=12)
+    box.setContentsMargins(18, 14, 18, 16)
     head = QHBoxLayout()
     head.setSpacing(8)
     if icon_name:
         mark = QLabel()
-        try:
-            mark.setPixmap(badge_icon(icon_name, hue or theme.ACCENT, 26).pixmap(QSize(26, 26)))
-        except Exception:  # noqa: BLE001 (an unknown icon name: the title alone)
-            mark = None
-        if mark is not None:
-            mark.setStyleSheet("background: transparent;")
-            head.addWidget(mark)
+        mark.setPixmap(badge_icon(icon_name, hue or theme.ACCENT, 26).pixmap(QSize(26, 26)))
+        mark.setStyleSheet("background: transparent;")
+        head.addWidget(mark)
     head.addWidget(cards.section_title(title))
     head.addStretch(1)
     box.addLayout(head)
+    box.setAlignment(head, Qt.AlignmentFlag.AlignTop)
     return frame, box
 
 
+class StepChip(QFrame):
+    """One step on the bar: its number (a tick once done) and name. Done steps take you back there."""
+
+    def __init__(self, number: int, name: str, go: Callable[[], None]):
+        super().__init__()
+        self.number, self._go, self.state = number, go, ""
+        self.setObjectName("stepChip")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(6, 5, 14, 5)
+        row.setSpacing(8)
+        self.disc = QLabel(str(number))
+        self.disc.setFixedSize(26, 26)
+        self.disc.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(self.disc)
+        self.name = QLabel(tt(name))
+        row.addWidget(self.name)
+        self.set_state("next")
+
+    def set_state(self, state: str) -> None:
+        """now, done, next or skipped (Places while only recording)."""
+        self.state = state
+        now = state == "now"
+        fill = theme.PICK_FILL if now else theme.RAISED
+        edge = theme.shade(fill, -0.3) if now else theme.SECTION_EDGE
+        self.setStyleSheet(f"#stepChip {{ background: {'transparent' if state == 'skipped' else fill}; border: 1px "
+                           f"{'dashed' if state == 'skipped' else 'solid'} {edge}; border-radius: 18px; }}")
+        ink = theme.PICK_TEXT if now else theme.MUTED if state == "skipped" else theme.TEXT_BRIGHT
+        self.name.setStyleSheet(f"color: {ink}; font-weight: 700; background: transparent;")
+        green = state in ("now", "done")
+        self.disc.setText("✓" if state == "done" else str(self.number))
+        self.disc.setStyleSheet(
+            f"QLabel {{ background: {theme.ACCENT if green else theme.FIELD}; color: "
+            f"{'#0c2b1a' if green else theme.MUTED if state == 'skipped' else theme.TEXT_BRIGHT};"
+            f" border-radius: 13px; font-weight: 800; }}")
+        self.setCursor(Qt.CursorShape.PointingHandCursor if state == "done" else Qt.CursorShape.ArrowCursor)
+        self.setToolTip(tr("Only when going live") if state == "skipped" else "")
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self.state == "done" and event.button() == Qt.MouseButton.LeftButton:
+            self._go()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class GettingStartedDialog(QDialog):
-    """The questions, Connect your places (going live only), then your gear. `answers()` and `gear()` after exec();
+    """Your Show, Places (going live only), then Equipment. `answers()` and `gear()` after exec();
     `twitch` holds (account, stream key) if Twitch was signed in."""
+
+    SIZE = (1240, 780)  # the most it takes; smaller screens get it smaller, the same for every step
+    SIDE_BY_SIDE = 1100  # narrower: Go Live or Record above Shape, so neither squeezes
 
     def paintEvent(self, event) -> None:  # noqa: N802
         theme.paint_card_shadow(self, self._card)
@@ -650,7 +713,6 @@ class GettingStartedDialog(QDialog):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt("Get started"))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setMinimumWidth(720)
         self._twitch_account = twitch_account or (lambda: None)
         self._connect_twitch = connect_twitch
         self._list_gear = list_gear or Gear
@@ -669,180 +731,218 @@ class GettingStartedDialog(QDialog):
         self._card = card  # its shadow: drawn once per size, under it (paintEvent, theme.paint_card_shadow)
         outer.addWidget(card)
         root = QVBoxLayout(card)
-        root.setContentsMargins(30, 26, 30, 24)
-        root.setSpacing(10)
+        root.setContentsMargins(28, 22, 28, 22)
+        root.setSpacing(16)
 
         top = QHBoxLayout()
-        top.setSpacing(18)
-        words = QVBoxLayout()
-        words.setSpacing(6)
-        self.title = QLabel(tr("Let's get you growing"))
+        top.setSpacing(10)
+        self.title = QLabel(tt("Get started"))
         font = self.title.font()
-        font.setPixelSize(22)
+        font.setPixelSize(24)
         font.setWeight(font.Weight.ExtraBold)  # the V1 titles' weight
         self.title.setFont(font)
         self.title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; background: transparent;")
-        words.addWidget(self.title)
-        self.intro = QLabel(tr("A few taps and SprigCast sets itself up for you. Change anything later."))
-        self.intro.setWordWrap(True)
-        self.intro.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        words.addWidget(self.intro)
-        self.step = QLabel(tr("1 of 2"))
-        self.step.setStyleSheet(f"color: {theme.LABEL}; font-size: 10pt; font-weight: 700; background: transparent;")
-        words.addWidget(self.step)
-        words.addStretch(1)
-        top.addLayout(words, 1)
-        try:
-            from sprigcast.app.empty import ArtPicture
-
-            self.art = ArtPicture("welcome", 120)
-            top.addWidget(self.art, 0, Qt.AlignmentFlag.AlignTop)
-        except Exception:  # noqa: BLE001 (art is a nicety)
-            self.art = None
+        top.addWidget(self.title)
+        mark = QLabel()
+        mark.setPixmap(icons.tile_icon("bloom", size=30).pixmap(QSize(30, 30)))
+        mark.setStyleSheet("background: transparent;")
+        top.addWidget(mark)
+        top.addStretch(1)
+        self.step_chips: dict[str, StepChip] = {}
+        for i, (key, name) in enumerate(STEPS):
+            if i:
+                joint = QFrame()
+                joint.setFixedSize(16, 2)
+                joint.setStyleSheet(f"background: {theme.SECTION_EDGE}; border: none;")
+                top.addWidget(joint, 0, Qt.AlignmentFlag.AlignVCenter)
+            self.step_chips[key] = StepChip(i + 1, name, lambda k=key: self._go_to(self._page_of(k)))
+            top.addWidget(self.step_chips[key])
         root.addLayout(top)
-        root.addSpacing(6)
 
+        body = QHBoxLayout()
+        body.setSpacing(16)
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("QStackedWidget { background: transparent; }")
         self.questions_page = self._questions_page()
         self.pages.addWidget(self.questions_page)
-        self.connect_page = QWidget()
-        self.connect_page.setStyleSheet("background: transparent;")
-        self._connect_list = QVBoxLayout(self.connect_page)
-        self._connect_list.setContentsMargins(0, 0, 0, 0)
-        self._connect_list.setSpacing(10)
-        self.connect_rows: dict[str, ConnectRow] = {}
+        self.connect_page = self._places_page()
         self.pages.addWidget(self.connect_page)
         self.gear_page = QWidget()
         self.gear_page.setStyleSheet("background: transparent;")
         self.pages.addWidget(self.gear_page)
-        # The steps scroll only where the screen is too short for the tallest one (745 px with every row: more
-        # than a 768-high screen has free outside Windows, where SprigCast doesn't draw itself smaller).
+        body.addWidget(self.pages, 1)
+        side = QVBoxLayout()  # (Petal 12-23) You Get hugs what's in it
+        side.addWidget(self._you_get())
+        side.addStretch(1)
+        body.addLayout(side, 1)
+        # the body scrolls only where the screen is too short for it (a 768-high screen outside Windows)
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        holder.setLayout(body)
+        body.setContentsMargins(0, 0, 0, 0)
         self.pages_scroll = QScrollArea()
         self.pages_scroll.setWidgetResizable(True)
         self.pages_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.pages_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.pages_scroll.setStyleSheet("QScrollArea { background: transparent; }")
         self.pages_scroll.viewport().setStyleSheet("background: transparent")
-        self.pages_scroll.setWidget(self.pages)
-        root.addWidget(self.pages_scroll)
+        self.pages_scroll.setWidget(holder)
+        root.addWidget(self.pages_scroll, 1)
 
-        root.addSpacing(10)
         buttons = QHBoxLayout()
-        self.skip = QPushButton(tt("Not now"))
-        self.skip.setStyleSheet(theme.SMALL_PILL_STYLE + theme.CANCEL_COLORS)  # slate, like every Cancel
-        self.skip.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.skip.clicked.connect(self._back_or_close)
-        buttons.addWidget(self.skip)
-        buttons.addStretch(1)
+        buttons.setSpacing(12)
         # A first start asked about Pip's tour in a pop-up of its own, the fourth in a row (user 2026-11-28:
         # "Fold them"): it is a switch here instead, and the tour starts once the set-up is done.
         from sprigcast.app.live_stage import Switch
 
+        self.tour_label = QLabel(tt("Tour with Pip after"))
+        self.tour_label.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
         self.tour = Switch()
         self.tour.setChecked(offer_tour)
         self.tour.setAccessibleName(tr("Tour with Pip after"))
         self.tour.setToolTip(tr("Pip shows you around and helps you make your first bloom"))
-        self.tour_label = QLabel(tt("Tour with Pip after"))
-        self.tour_label.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        for widget in (self.tour, self.tour_label):
+        for widget in (self.tour_label, self.tour):  # (name first, as the mockup)
             widget.setVisible(offer_tour)
             buttons.addWidget(widget)
-        buttons.addSpacing(10 if offer_tour else 0)
-        self.go = QPushButton(tt("Next  →"))
+        buttons.addStretch(1)
+        self.skip = QPushButton(tt("Not now"))
+        self.skip.setStyleSheet("QPushButton { border-radius: 18px; padding: 10px 24px; font-weight: 800; }"
+                                + theme.CANCEL_COLORS)  # slate, like every Cancel
+        self.skip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.skip.clicked.connect(self._back_or_close)
+        buttons.addWidget(self.skip)
+        self.go = QPushButton(tt("Next"))
         # Green: "go and keep" (colour sheet), the pearl look; faded green until a pick is made
-        self.go.setStyleSheet("QPushButton { border-radius: 18px; padding: 10px 22px; font-weight: 800; }"
+        self.go.setStyleSheet("QPushButton { border-radius: 18px; padding: 10px 26px; font-weight: 800; }"
                               + theme.SAVE_COLORS)
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
         self.go.setDefault(True)
         self.go.clicked.connect(self._next)
         buttons.addWidget(self.go)
         root.addLayout(buttons)
+        self._size_to_screen()
         self._changed()
 
-    # Step 1: the questions ------------------------------------------------------------------------------
+    def _size_to_screen(self) -> None:
+        """The same size for every step: SIZE, or what the screen has room for."""
+        from sprigcast.app.card import screen_room
+
+        w, h = self.SIZE
+        room = screen_room(self)
+        if room is not None and not room.isEmpty():
+            w, h = min(w, room.width() - 8), min(h, room.height() - 8)
+        if w < self.SIDE_BY_SIDE:
+            self._pair.setDirection(QBoxLayout.Direction.TopToBottom)
+        self.resize(w, h)
+        # no taller than its tallest step needs at that width, so no card holds an empty patch
+        self.layout().activate()
+        holder = self.pages_scroll.widget()
+        inner = self.pages_scroll.viewport().width()
+        need = max(holder.layout().totalHeightForWidth(inner), holder.minimumSizeHint().height())
+        chrome = h - self.pages_scroll.height()
+        self.resize(w, min(h, need + chrome))
+
+    # Step 1: your show ----------------------------------------------------------------------------------
 
     def _questions_page(self) -> QWidget:
-        """(user 2026-12-04 "break up the sections so that they dont look like one flat card") each question is its
-        own titled section card (card.section), with an icon by its title; the two short ones share a row."""
+        """What you make (3 across), then Go Live or Record and Shape side by side."""
+        from sprigcast.app.segmented import Segmented
+
         page = QWidget()
         page.setStyleSheet("background: transparent;")
         root = QVBoxLayout(page)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(12)
+        root.setSpacing(16)
 
-        make, box = _section("What do you make?", "heart", "#e8702e")
+        make, box = _section("What do you make?")
         self.content: dict[str, Choice] = {}
         self._content_group = QButtonGroup(self)  # one pick (auto-exclusive would span every chip on the card)
         grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(8)
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(12)
         for i, (key, label, icon_name) in enumerate(CONTENT):
             chip = self.content[key] = Choice(label, icon_name, key)
             self._content_group.addButton(chip)
             chip.toggled.connect(self._changed)
-            grid.addWidget(chip, i // 5, i % 5)
-        for column in range(5):
+            grid.addWidget(chip, i // 3, i % 3)
+        for column in range(3):
             grid.setColumnStretch(column, 1)
-        box.addLayout(grid)
-        # what this pick sets up, so the choice means something you can see
-        self.plan_note = QLabel()
-        self.plan_note.setWordWrap(True)
-        self.plan_note.setStyleSheet(f"color: {theme.LABEL}; background: transparent; padding-top: 2px;")
-        self.plan_note.setText(tr("Pick one to see the blooms and sounds you get."))
-        # room for its two lines from the start: the pop-up never grows on the first pick
-        self.plan_note.setMinimumHeight(self.plan_note.fontMetrics().lineSpacing() * 2 + 4)
-        self.plan_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        box.addWidget(self.plan_note)
-        root.addWidget(make)
+        box.addLayout(grid, 1)
+        box.addStretch(0)
+        root.addWidget(make, 1)
 
-        pair = QHBoxLayout()
-        pair.setSpacing(12)
-        how, box = _section("Go live, record, or both?", "broadcast", "#2fae6b")
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.live = Choice("Go live", "broadcast", "live")
-        self.record = Choice("Record", "record", "record")
-        for chip in (self.live, self.record):
-            chip.toggled.connect(self._changed)
-            row.addWidget(chip)
-        row.addStretch(1)
-        box.addLayout(row)
+        # side by side, one above the other where the window is narrow (their picks never squeeze)
+        self._pair = pair = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        pair.setSpacing(16)
+        how, box = _section("Go live or record")
+        self.mode_pick = Segmented(list(MODES))
+        self.modes = self.mode_pick.buttons
+        self.mode_pick.picked.connect(lambda _v: self._changed())
+        box.addWidget(self.mode_pick)
         pair.addWidget(how, 1)
-
-        shape, box = _section("Shape", "landscape", "#3d7fd6")
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.shapes: dict[str, Choice] = {}
-        self._shape_group = QButtonGroup(self)
-        for key, label, icon_name in SHAPES:
-            chip = self.shapes[key] = Choice(label, icon_name, key)
-            self._shape_group.addButton(chip)
-            chip.toggled.connect(self._changed)
-            row.addWidget(chip)
-        row.addStretch(1)
-        box.addLayout(row)
+        shape, box = _section("Shape")
+        self.shape_pick = Segmented([(k, label) for k, label, _i in SHAPES])
+        self.shapes = self.shape_pick.buttons
+        self.shape_pick.picked.connect(lambda _v: self._changed())
+        box.addWidget(self.shape_pick)
         pair.addWidget(shape, 1)
+        for pick in (self.mode_pick, self.shape_pick):
+            pick.setSizePolicy(pick.sizePolicy().Policy.Expanding, pick.sizePolicy().Policy.Fixed)
         root.addLayout(pair)
-
-        self.places_box, places = _section("Where do you go live?", "globe", "#8a55d6")
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(10)
-        self.places: dict[str, PlaceCard] = {}
-        for i, key in enumerate(PLACES):
-            place = self.places[key] = PlaceCard(key)
-            place.toggled.connect(lambda on, k=key: self._place_toggled(k, on))
-            grid.addWidget(place, i // 2, i % 2)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        places.addLayout(grid)
-        root.addWidget(self.places_box)
-        self._dim_places(True)  # there from the start, faded until Go live is picked (see _changed)
-        root.addStretch(1)
         return page
 
-    # Step 2: your gear ----------------------------------------------------------------------------------
+    # Step 2: places -------------------------------------------------------------------------------------
+
+    def _places_page(self) -> QWidget:
+        """Every everyday place with its switch and sign-in or key; Show All Places adds the rest."""
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        root = QVBoxLayout(page)
+        root.setContentsMargins(0, 0, 0, 0)
+        self.places_box, box = _section("Where do you go live?")
+        self._place_list = QVBoxLayout()
+        self._place_list.setSpacing(10)
+        box.addLayout(self._place_list)
+        self.place_rows: dict[str, PlaceRow] = {}
+        self.places: dict[str, object] = {}  # place -> its switch
+        for key in PLACES:
+            self._add_place(key)
+        self.show_all = QPushButton("+  " + tt("Show all places"))
+        self.show_all.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.show_all.setToolTip(tr("Every place SprigCast can go live on"))
+        self.show_all.setStyleSheet(
+            f"QPushButton {{ background: transparent; color: {theme.LABEL}; border: 1px dashed {theme.SECTION_EDGE};"
+            " border-radius: 14px; padding: 12px; font-weight: 700; }"
+            f"QPushButton:hover {{ color: {theme.TEXT_BRIGHT}; border-color: {theme.ACCENT}; }}")
+        self.show_all.clicked.connect(self._show_all_places)
+        box.addWidget(self.show_all)
+        box.addStretch(1)
+        root.addWidget(self.places_box, 1)
+        return page
+
+    def _add_place(self, key: str) -> None:
+        row = self.place_rows[key] = PlaceRow(key, self._connectable(key))
+        self.places[key] = row.switch
+        row.switch.toggled.connect(lambda on, k=key: self._place_toggled(k, on))
+        row.key_box.textChanged.connect(lambda _t: self._changed())
+        row.connect_button.clicked.connect(lambda _=False, k=key: self._connect(k))
+        row.show_account(self._account(key))
+        self._place_list.addWidget(row)
+
+    def _show_all_places(self) -> None:
+        from sprigcast.output.stream import all_services
+
+        for key, _label in all_services():
+            if key not in self.place_rows:
+                self._add_place(key)
+        self.show_all.hide()
+
+    @property
+    def connect_rows(self) -> dict[str, PlaceRow]:
+        """The places switched on, in the order they're listed."""
+        return {k: r for k, r in self.place_rows.items() if r.switch.isChecked()}
+
+    # Step 3: equipment ----------------------------------------------------------------------------------
 
     def _fill_gear_page(self) -> None:
         """Lists the devices once, the first time this step opens (Look Again lists them afresh)."""
@@ -850,67 +950,65 @@ class GettingStartedDialog(QDialog):
 
         self.found = self._list_gear()
         style = combo_style()
-        # (user 2026-12-04 "improve the Your Gear ... change the name to one word that is professional") Equipment:
-        # each device in its own card with how many were found and what it does in the blooms, side by side, then
-        # "Your Setup" with a little picture of every bloom it makes and what else is set up
         page = QVBoxLayout(self.gear_page)
         page.setContentsMargins(0, 0, 0, 0)
-        page.setSpacing(12)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(12)
-        hues = {"camera": "#2aa596", "gamepad": "#8a55d6", "mic": "#2fae6b"}
+        frame, box = _section("Equipment")
+        self.look_again = QPushButton(tt("Look again"))
+        self.look_again.setIcon(QIcon(icons.pixmap("reload", "#0b2236", 16)))
+        self.look_again.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.look_again.setToolTip(tr("Plugged something in? List the devices again."))
+        self.look_again.setStyleSheet("QPushButton { border-radius: 15px; padding: 5px 16px; font-weight: 800; }"
+                                      + theme.APPLY_COLORS)
+        self.look_again.clicked.connect(self._look_again)
+        box.itemAt(0).layout().addWidget(self.look_again)
         self._device_rows: dict[str, tuple[QFrame, QComboBox, QLabel, QLabel]] = {}
 
         def device(key: str, icon_name: str, text: str) -> QComboBox:
-            box, inner = _section(text, icon_name, hues[icon_name])
-            head = inner.itemAt(0).layout()
+            row = QFrame()
+            row.setObjectName("gearRow")
+            row.setStyleSheet(_row_style("gearRow"))
+            line = QHBoxLayout(row)
+            line.setContentsMargins(14, 10, 14, 10)  # (Petal 12-23) as tall as a Places row
+            line.setSpacing(12)
+            mark = QLabel()
+            mark.setPixmap(icons.tile_icon(icon_name, size=36).pixmap(QSize(36, 36)))
+            mark.setStyleSheet("background: transparent;")
+            line.addWidget(mark)
+            words = QVBoxLayout()
+            words.setSpacing(1)
+            words.addWidget(_plain(QLabel(tt(text)), theme.TEXT_BRIGHT, 700))
+            role = _plain(QLabel(), theme.MUTED)
+            role.setWordWrap(True)
+            words.addWidget(role)
+            line.addLayout(words, 1)
             count = QLabel()
-            count.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-weight: 600;")
-            head.addWidget(count)
+            count.setStyleSheet(f"QLabel {{ background: {theme.FIELD}; color: {theme.LABEL}; border: 1px solid "
+                                f"{theme.FIELD_EDGE}; border-radius: 10px; padding: 3px 10px; font-weight: 700; }}")
+            line.addWidget(count, 0, Qt.AlignmentFlag.AlignVCenter)
             pick = QComboBox()
             pick.setStyleSheet(style)
             pick.setFixedHeight(BOX_HEIGHT)
+            pick.setMinimumWidth(150)
+            pick.setMaximumWidth(300)
+            pick.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
             pick.setCursor(Qt.CursorShape.PointingHandCursor)
             pick.setAccessibleName(tr(text))
             pick.currentIndexChanged.connect(lambda _i: self._refresh_setup())
-            inner.addWidget(pick)
-            role = QLabel()
-            role.setWordWrap(True)
-            role.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-            inner.addWidget(role)
-            self._device_rows[key] = (box, pick, count, role)
+            line.addWidget(pick, 0, Qt.AlignmentFlag.AlignVCenter)
+            box.addWidget(row)
+            self._device_rows[key] = (row, pick, count, role)
             return pick
 
         self.camera_pick = device("camera", "camera", "Camera")
+        self.capture_pick = device("capture", "capturecard", "Capture Card")
         self.mic_pick = device("mic", "mic", "Mic")
-        self.capture_pick = device("capture", "gamepad", "Capture Card")
-        grid.addWidget(self._device_rows["camera"][0], 0, 0)
-        grid.addWidget(self._device_rows["mic"][0], 0, 1)
-        grid.addWidget(self._device_rows["capture"][0], 1, 0, 1, 2)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        page.addLayout(grid)
-        again = QHBoxLayout()
-        again.addStretch(1)
-        self.look_again = QPushButton(tt("Look Again"))
-        self.look_again.setIcon(QIcon(icons.pixmap("reload", theme.TEXT, 16)))
-        self.look_again.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.look_again.setToolTip(tr("Plugged something in? List the devices again."))
-        self.look_again.setStyleSheet(theme.button_style(14, "5px 14px"))
-        self.look_again.clicked.connect(self._look_again)
-        again.addWidget(self.look_again)
-        page.addLayout(again)
-
-        made, inner = _section("Your Setup", "bloom", "#e8702e")
-        self.bloom_tiles = QHBoxLayout()
-        self.bloom_tiles.setSpacing(10)
-        inner.addLayout(self.bloom_tiles)
-        self.setup_lines = QVBoxLayout()
-        self.setup_lines.setSpacing(6)
-        inner.addLayout(self.setup_lines)
-        page.addWidget(made)
-        page.addStretch(1)
+        note = _plain(QLabel(tr("Change your camera and capture card any time in Build, and your mic in Sound.")),
+                      theme.MUTED)
+        note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        box.addWidget(note)
+        page.addWidget(frame)
+        page.addStretch(1)  # (Petal 12-23) the card hugs its rows
         self._fill_devices()
 
     def _fill_devices(self) -> None:
@@ -942,7 +1040,7 @@ class GettingStartedDialog(QDialog):
         refill(self.mic_pick, ("Default mic", "default"), [(device_label(m), m) for m in mics], ("No mic", None))
 
         def found(n: int) -> str:
-            return tr("None found") if n == 0 else tr("1 found") if n == 1 else tr("{n} found", n=n)
+            return tt("None found") if n == 0 else tt("1 found") if n == 1 else tt("{n} found", n=n)
 
         self._device_rows["camera"][2].setText(found(len(webcams)))
         self._device_rows["mic"][2].setText(found(len(mics)))
@@ -953,15 +1051,117 @@ class GettingStartedDialog(QDialog):
         self.found = self._list_gear()
         self._fill_devices()
 
+    def gear(self) -> GearPicks:
+        if self.found is None:
+            return GearPicks()
+        card_row = self._device_rows["capture"][0]
+        return GearPicks(camera=self.camera_pick.currentData(),
+                         capture=self.capture_pick.currentData() if not card_row.isHidden() else None,
+                         mic=self.mic_pick.currentData())
+
+    # You Get --------------------------------------------------------------------------------------------
+
+    def _you_get(self) -> QFrame:
+        frame, box = _section("You get")
+        frame.setMinimumWidth(330)  # (room for 3 pictures) what's in it never moves the step's edge
+        self.you_get_title = box.itemAt(0).layout().itemAt(0).widget()
+        self.bloom_tiles = QGridLayout()
+        self.bloom_tiles.setHorizontalSpacing(12)
+        self.bloom_tiles.setVerticalSpacing(10)
+        for column in range(3):
+            self.bloom_tiles.setColumnStretch(column, 1)
+        box.addLayout(self.bloom_tiles)
+        self.colour_key = QLabel()
+        self.colour_key.setWordWrap(True)
+        self.colour_key.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+        box.addWidget(self.colour_key)
+        rule = QFrame()
+        rule.setFixedHeight(1)
+        rule.setStyleSheet(f"background: {theme.SECTION_EDGE}; border: none;")
+        box.addWidget(rule)
+        self.setup_lines = QVBoxLayout()
+        self.setup_lines.setSpacing(10)
+        box.addLayout(self.setup_lines)
+        # until a show and Go Live or Record are picked: Pip's welcome and what shows here, never a guess
+        self.waiting = QWidget()
+        self.waiting.setStyleSheet("background: transparent;")
+        wait = QVBoxLayout(self.waiting)
+        wait.setContentsMargins(0, 24, 0, 0)
+        wait.setSpacing(12)
+        try:
+            from sprigcast.app.empty import ArtPicture
+
+            wait.addWidget(ArtPicture("welcome", 150), 0, Qt.AlignmentFlag.AlignHCenter)
+        except Exception:  # noqa: BLE001 (art is a nicety)
+            pass
+        note = _plain(QLabel(tr("Pick what you make and how it goes out, and the blooms you get show here.")),
+                      theme.LABEL, 600)
+        note.setWordWrap(True)
+        note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        wait.addWidget(note)
+        box.addWidget(self.waiting)
+        self._rule = rule
+        return frame
+
     def _refresh_setup(self) -> None:
-        """What each device does in the blooms, and Your Setup's pictures and lines, from the answers so far."""
+        """The pictures, colour key and lines from the answers so far, and what each device does in the blooms."""
         if not hasattr(self, "bloom_tiles"):
             return
-        from sprigcast.app.starter_templates import layout_for
-
         answers = self.answers()
         blooms, names = plan_blooms(answers)
         shown = {b: tt(names.get(b, b)) for b in blooms}
+        if hasattr(self, "_device_rows"):
+            self._device_roles(answers, blooms, shown)
+        waiting = self._picked(self.content) is None or self._mode() is None
+        self.waiting.setVisible(waiting)
+        self._rule.setVisible(not waiting)
+        if waiting:
+            blooms = []
+
+        def drop(widget: QWidget | None) -> None:  # gone at once (deleteLater waits for the event loop)
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
+
+        while self.bloom_tiles.count():
+            drop(self.bloom_tiles.takeAt(0).widget())
+        tiles = [BloomTile(b, shown[b], answers) for b in blooms]
+        if tiles and len(tiles) % 3:  # (no empty gaps) the last row closes with where more go
+            tiles.append(BloomTile(None, tt("Add more later"), answers))
+        for i, tile in enumerate(tiles):
+            self.bloom_tiles.addWidget(tile, i // 3, i % 3)
+        seen = []
+        for tile in tiles:
+            for piece in tile.pieces():
+                word = KEY_WORDS.get(piece, piece)
+                if word not in [w for w, _c in seen]:
+                    seen.append((word, BloomTile.COLOURS.get(piece, theme.ACCENT)))
+        order = list(dict.fromkeys(KEY_WORDS.values()))
+        seen.sort(key=lambda item: order.index(item[0]) if item[0] in order else len(order))
+        self.colour_key.setText("&nbsp;&nbsp;&nbsp; ".join(
+            f"<span style='color:{c}'>■</span>&nbsp;{tr(w).replace(' ', '&nbsp;')}" for w, c in seen))
+        self.colour_key.setVisible(bool(seen))
+        while self.setup_lines.count():
+            item = self.setup_lines.takeAt(0)
+            if item.layout() is not None:
+                while item.layout().count():
+                    drop(item.layout().takeAt(0).widget())
+        for icon_name, text in ([] if waiting else plan_details(answers)):
+            row = QHBoxLayout()
+            row.setSpacing(10)
+            mark = QLabel()
+            mark.setPixmap(icons.tile_icon(icon_name, size=24).pixmap(QSize(24, 24)))
+            mark.setStyleSheet("background: transparent;")
+            row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
+            line = _plain(QLabel(text), theme.TEXT, 600)
+            line.setWordWrap(True)
+            row.addWidget(line, 1)
+            self.setup_lines.addLayout(row)
+
+    def _device_roles(self, answers: Answers, blooms: list[str], shown: dict[str, str]) -> None:
+        from sprigcast.app.starter_templates import layout_for
+
         has_camera = self.camera_pick.currentData() is not None
         game = [shown[b] for b in blooms if layout_for(b, answers.content).fill == "game"]
         # a capture card only when one is plugged in and the show has a game bloom for it (a podcast has none)
@@ -986,68 +1186,22 @@ class GettingStartedDialog(QDialog):
         self._device_rows["capture"][3].setText(
             tr("Fills {blooms}, with its sound", blooms=", ".join(game)) if card and game
             else tr("Your console, with its sound") if card else tr("Not used: the screen is shown instead"))
-        def drop(widget: QWidget | None) -> None:  # gone at once (deleteLater waits for the event loop)
-            if widget is not None:
-                widget.hide()
-                widget.setParent(None)
-                widget.deleteLater()
-
-        while self.bloom_tiles.count():
-            drop(self.bloom_tiles.takeAt(0).widget())  # (a stretch has no widget)
-        for bloom in blooms:
-            self.bloom_tiles.addWidget(BloomTile(bloom, shown[bloom], answers))
-        self.bloom_tiles.addStretch(1)
-        while self.setup_lines.count():
-            item = self.setup_lines.takeAt(0)
-            if item.layout() is not None:
-                while item.layout().count():
-                    drop(item.layout().takeAt(0).widget())
-        for icon_name, text in plan_details(answers):
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            mark = QLabel()
-            mark.setPixmap(icons.pixmap(icon_name, theme.LABEL, 16))
-            mark.setStyleSheet("background: transparent;")
-            row.addWidget(mark)
-            line = QLabel(text)
-            line.setWordWrap(True)
-            line.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-            row.addWidget(line, 1)
-            self.setup_lines.addLayout(row)
-
-    def gear(self) -> GearPicks:
-        if self.found is None:
-            return GearPicks()
-        card_row = self._device_rows["capture"][0]
-        return GearPicks(camera=self.camera_pick.currentData(),
-                         capture=self.capture_pick.currentData() if not card_row.isHidden() else None,
-                         mic=self.mic_pick.currentData())
 
     # Moving between steps -------------------------------------------------------------------------------
 
-    TITLES = {"questions": ("Let's get you growing",
-                            "A few taps and SprigCast sets itself up for you. Change anything later."),
-              "connect": ("Stream Keys", "Connect, or paste each place's key. Change them any time in Settings."),
-              "gear": ("Equipment", "Pick what SprigCast builds your blooms around.")}
+    def _page_of(self, key: str) -> QWidget:
+        return {"show": self.questions_page, "places": self.connect_page, "gear": self.gear_page}[key]
 
     def _steps(self) -> list[QWidget]:
         steps = [self.questions_page]
-        if self.live.isChecked() and any(card.isChecked() for card in self.places.values()):
-            steps.append(self.connect_page)  # every picked place: Connect where it can, its key where it can't
+        if self._mode() != "record":
+            steps.append(self.connect_page)  # every place: Connect where it can, its key where it can't
         return steps + [self.gear_page]
 
     def _go_to(self, page: QWidget) -> None:
         if page is self.gear_page and self.found is None:
             self._fill_gear_page()
-        if page is self.gear_page:  # the show may have changed since
-            self._refresh_setup()
-        if page is self.connect_page:
-            self._fill_connect_page()
         self.pages.setCurrentWidget(page)
-        key = "gear" if page is self.gear_page else "connect" if page is self.connect_page else "questions"
-        title, intro = self.TITLES[key]
-        self.title.setText(tr(title))
-        self.intro.setText(tr(intro))
         self._changed()
 
     def _next(self) -> None:
@@ -1066,7 +1220,7 @@ class GettingStartedDialog(QDialog):
             return
         self._go_to(steps[steps.index(here) - 1])
 
-    # Step 2: connect your places -------------------------------------------------------------------------
+    # Signing in -----------------------------------------------------------------------------------------
 
     def _connectable(self, key: str) -> bool:
         if key == "twitch":
@@ -1078,32 +1232,6 @@ class GettingStartedDialog(QDialog):
             return (self.twitch[0] if self.twitch else self._twitch_account()) or ""
         return getattr(self.fetched.get(key), "account", "") or ""
 
-    def _fill_connect_page(self) -> None:
-        """A row per place picked, in the order they're listed. Made again when the picks change."""
-        picked = [k for k in PLACES if self.places[k].isChecked()]
-        if list(self.connect_rows) == picked:
-            return
-        typed = {k: (r.key_box.text(), r.server_box.text() if r.server_box is not None else "")
-                 for k, r in self.connect_rows.items()}  # what was typed stays when a place is added or taken off
-        while self._connect_list.count():
-            item = self._connect_list.takeAt(0)
-            if item.widget() is not None:
-                item.widget().hide()
-                item.widget().setParent(None)
-                item.widget().deleteLater()
-        self.connect_rows = {}
-        for key in picked:
-            row = self.connect_rows[key] = ConnectRow(key, self._connectable(key))
-            row.key_box.textChanged.connect(lambda _t: self._changed())  # Skip becomes Next
-            if key in typed:
-                row.key_box.setText(typed[key][0])
-                if row.server_box is not None:
-                    row.server_box.setText(typed[key][1])
-            row.show_account(self._account(key))
-            row.connect_button.clicked.connect(lambda _=False, k=key: self._connect(k))
-            self._connect_list.addWidget(row)
-        self._connect_list.addStretch(1)
-
     def _connect(self, key: str) -> None:
         """Only ever from a Connect press: the sign-in opens then, never by itself."""
         if key == "twitch":
@@ -1114,8 +1242,7 @@ class GettingStartedDialog(QDialog):
             fetched = self._sign_in(key, self)
             if fetched is not None:
                 self.fetched[key] = fetched
-        account = self._account(key)
-        self.connect_rows[key].show_account(account)
+        self.place_rows[key].show_account(self._account(key))
         self._changed()
 
     # Picks -----------------------------------------------------------------------------------------------
@@ -1123,100 +1250,61 @@ class GettingStartedDialog(QDialog):
     def _picked(self, chips: dict[str, Choice]) -> str | None:
         return next((k for k, c in chips.items() if c.isChecked()), None)
 
+    def _mode(self) -> str | None:
+        return self.mode_pick.value()
+
     def _changed(self) -> None:
         if not hasattr(self, "go"):
             return
         here = self.pages.currentWidget()
         steps = self._steps()
-        # The places are always there, faded and not clickable until Go live is picked: showing and hiding them
-        # made the whole pop-up jump taller and shorter with each pick (user 2026-11-28).
-        self._dim_places(not self.live.isChecked())
         show = self._picked(self.content)
-        if hasattr(self, "plan_note"):
-            if show is not None:  # always shown, so the pop-up never jumps taller on the first pick
-                self.plan_note.setText(plan_summary(show))
-                shape = SHAPE_FOR.get(show)
-                if shape and self._picked(self.shapes) is None:
-                    self.shapes[shape].setChecked(True)  # (its own toggled calls back in here)
-        ready = (self._picked(self.content) is not None and self._picked(self.shapes) is not None
-                 and (self.live.isChecked() or self.record.isChecked()))
+        shape = SHAPE_FOR.get(show)
+        if shape and self.shape_pick.value() is None:
+            self.shape_pick.set_value(shape)  # a sensible shape for the show while none is picked
+        ready = show is not None and self.shape_pick.value() is not None and self._mode() is not None
         if here is self.gear_page:
-            self.go.setText(tr("Get started  →"))
+            self.go.setText(tt("Get started"))
         elif here is self.connect_page:
             done = any(r.account or r.pasted()[0] for r in self.connect_rows.values())
-            self.go.setText((tr("Next  →") if done else tr("Skip  →")))
+            self.go.setText(tt("Next") if done else tt("Skip"))
         else:
-            self.go.setText(tr("Next  →"))
-        self.go.setAccessibleName(self.go.text().replace("→", "").strip())  # a screen reader read the arrow as "?"
+            self.go.setText(tt("Next"))
+        self.go.setAccessibleName(self.go.text())
         self.go.setEnabled(ready or here is not self.questions_page)
-        self.skip.setText((tr("Not now") if here is self.questions_page else tr("Back")))
-        number = steps.index(here) + 1 if here in steps else 1
-        self.step.setText(tr("{number} of {value}", number=number, value=len(steps)))
-        # Its rows counted, its width kept: adjustSize() here shrank the step to its narrowest, so every chip and
-        # card pulled in on the first click (user, V1 build, 2026-12-03).
-        if here.layout() is not None:
-            here.layout().activate()
-        # As tall as its tallest step so far, never shorter again: the pop-up holds its size from step to step.
-        need = self._tallest = max(getattr(self, "_tallest", 0), here.sizeHint().height())
-        self.pages.setFixedHeight(need)
-        self.pages_scroll.setFixedHeight(need)
-        self._card.layout().activate()
-        self.layout().activate()
-        from sprigcast.app.card import screen_room
-
-        room = screen_room(self)
-        around = self.sizeHint().height() - need  # the card's own parts and the shadow around it
-        if room is not None and not room.isEmpty() and need + around > room.height():
-            self.pages_scroll.setFixedHeight(max(200, room.height() - around))
-            # (Lichen, Ubuntu 1280 x 800) the scroll bar took its width from the cards: Tutorials and "Both" were
-            # cut at the right. The scroll keeps room for its bar beside the step.
-            bar = self.pages_scroll.verticalScrollBar().sizeHint().width()
-            self.pages_scroll.setMinimumWidth(self.pages.minimumSizeHint().width() + bar + 6)
-        # Taller or shorter as rows come and go, never narrower: adjustSize() shrank the card (and every chip
-        # with it) to its smallest width on the first pick (PC, 2026-11-19).
-        self._card.layout().activate()  # the new step's rows count before the card is sized to them
-        self.layout().activate()
-        hint = self.sizeHint()
-        self.resize(max(self.width(), hint.width(), self.minimumWidth()), max(hint.height(), self.minimumHeight()))
-
-    def _dim_places(self, dim: bool) -> None:
-        if dim == (not self.places_box.isEnabled()) and (self.places_box.graphicsEffect() is not None) == dim:
-            return
-        self.places_box.setEnabled(not dim)
-        if dim:
-            from PySide6.QtWidgets import QGraphicsOpacityEffect
-
-            fade = QGraphicsOpacityEffect(self.places_box)
-            fade.setOpacity(0.4)
-            self.places_box.setGraphicsEffect(fade)
-        else:
-            self.places_box.setGraphicsEffect(None)
+        self.skip.setText(tt("Not now") if here is self.questions_page else tt("Back"))
+        at = steps.index(here) if here in steps else 0
+        for key, chip in self.step_chips.items():
+            page = self._page_of(key)
+            if page not in steps:
+                chip.set_state("skipped")
+            elif page is here:
+                chip.set_state("now")
+            else:
+                chip.set_state("done" if steps.index(page) < at else "next")
+        self.you_get_title.setText(tt("Your setup") if here is self.gear_page else tt("You get"))
+        self._refresh_setup()
 
     def _place_toggled(self, key: str, on: bool) -> None:
-        """Picking a place only picks it: signing in waits for its Connect on the next step."""
-        # (user 2026-12-04 "remove the small text below the platforms just have them selected") no note: picked
-        # shows by its colour and tick alone
-        self.places[key].set_note("")
+        """Switching a place on only picks it: signing in waits for its Connect."""
         # (user 2026-12-04 "the where do you go live selections, should actually mean something") a phone-shaped
         # place (TikTok) gets its own portrait canvas: Landscape becomes Both, so the landscape places keep theirs
-        if on and SERVICES[key].canvas == "vertical" and self._picked(self.shapes) in (None, "horizontal"):
-            self.shapes["both"].setChecked(True)
+        if on and SERVICES[key].canvas == "vertical" and self.shape_pick.value() in (None, "horizontal"):
+            self.shape_pick.set_value("both")
         self._changed()
 
     def pasted_keys(self) -> dict[str, tuple[str, str]]:
-        """Stream keys (and servers) typed on the Stream Keys step: service -> (key, server), only those typed."""
-        if not self.live.isChecked():
+        """Stream keys (and servers) typed on the Places step: service -> (key, server), only those typed."""
+        if self._mode() not in ("live", "both"):
             return {}
-        out = {}
-        for key, row in self.connect_rows.items():
-            if self.places[key].isChecked() and row.pasted()[0]:
-                out[key] = row.pasted()
-        return out
+        return {key: row.pasted() for key, row in self.connect_rows.items() if row.pasted()[0]}
 
     def answers(self) -> Answers:
-        return Answers(content=self._picked(self.content) or "other", live=self.live.isChecked(),
-                       record=self.record.isChecked(), shape=self._picked(self.shapes) or "horizontal",
-                       places=[k for k in PLACES if self.places[k].isChecked()] if self.live.isChecked() else [],
+        mode = self._mode()
+        live = mode in ("live", "both")
+        return Answers(content=self._picked(self.content) or "other", live=live, record=mode in ("record", "both"),
+                       shape=self.shape_pick.value() or "horizontal",
+                       places=list(self.connect_rows) if live else [],
                        tour=self.tour.isChecked() and not self.tour.isHidden())
 
     # Drag by any empty spot ------------------------------------------------------------------------------

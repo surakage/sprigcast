@@ -125,7 +125,8 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
 # A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
-                                            "chat_walkers": ("jump", "wave", "dance", "sleep"),
+                                            "chat_walkers": ("jump", "wave", "dance", "sleep", "cheer", "run", "guard",
+                                                             "dodge", "punch", "wins", "champions"),
                                             "video_requests": ("skip",)}
 # Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
 # must be on for chat to use it ("" = always).
@@ -493,6 +494,9 @@ def clean(data: dict) -> dict:
     if out["points"]["enabled"]:
         points_words = {out["points"][k] for k in ("points_word", "top_word", "give_word")}
         for word, game in chat_games.words(out["games"]).items():
+            if game == "wins" and (word in used or word in points_words):
+                out["games"]["on"]["wins"] = False  # (added 2026-12-23) your own !bigwins command keeps its word
+                continue
             if word in used:
                 raise ValueError(f"!{word} is a points game; rename !{used[word]}.")
             if word in points_words:
@@ -625,6 +629,8 @@ def plugin_words(api=None) -> dict[str, str]:
             words["duel"] = words["accept"] = name  # walkers bump on screen: its duel answers, not the chat game's
         if kind == "chat_walkers" and settings.get("royale"):
             words["royale"] = name  # not "join": the ready-made !join raffle keeps it (Walkers hears it only mid-royale)
+        if kind == "chat_walkers":
+            words.update({w: name for w, on in (("teams", "teams"), ("tourney", "tourney")) if settings.get(on)})
     try:  # Tools > Lights' viewer colours (!light purple), while they're on
         from sprigcast import light_viewers
 
@@ -1480,7 +1486,15 @@ _OWNERS: dict[str, Any] = {"at": -1e9, "now": None}
 def _row(v: dict) -> dict:
     return {"name": str(v.get("name", ""))[:40], "points": _int(v.get("points"), 0, 0, 10 ** 12),
             "earned": _int(v.get("earned"), 0, 0, 10 ** 12), "month": _int(v.get("month"), 0, 0, 10 ** 12),
-            "xp": _int(v.get("xp"), 0, 0, 10 ** 12), "vip": bool(v.get("vip", False))}
+            "xp": _int(v.get("xp"), 0, 0, 10 ** 12), "vip": bool(v.get("vip", False)),
+            **{k: _int(v.get(k), 0, 0, 10 ** 12) for k in GAME_FIELDS if v.get(k)}}  # only for viewers who played
+
+
+# The points games' board (chat_games !bigwins): kept in the same rows, only once a viewer has played. win_best: the
+# biggest single win this month, streak: wins in a row now, streak_best: the longest this month. The month's two
+# start again with the month's points board; win_ever is the biggest win of all time.
+GAME_FIELDS = ("win_best", "win_ever", "streak", "streak_best")
+_MONTH_GAME_FIELDS = ("win_best", "streak_best")
 
 
 def _signed_in(platform: str) -> str:
@@ -1579,6 +1593,8 @@ def _ledger() -> dict[str, Any]:
             for viewers in _STORE.values():
                 for row in viewers.values():
                     row["month"] = 0
+                    for k in _MONTH_GAME_FIELDS:
+                        row.pop(k, None)
             _LEDGER["month"] = month
         return _LEDGER
 
@@ -1608,8 +1624,10 @@ def points_of(key: str) -> int:
     return row["points"] if row else 0
 
 
-def add_points(key: str, amount: int, name: str = "") -> int:
-    """Give (or, below 0, take) points; earned and this month's count only go up. The new balance."""
+def add_points(key: str, amount: int, name: str = "", earned: bool = True) -> int:
+    """Give (or, below 0, take) points; earned and this month's count only go up. The new balance. earned=False
+    moves points without counting them as earned (the points games: a win is points won from the house or another
+    viewer, so betting often never climbs the boards)."""
     with _LEDGER_LOCK:
         if not _owned(key):
             return 0  # signed out there: points wait for the account
@@ -1618,7 +1636,7 @@ def add_points(key: str, amount: int, name: str = "") -> int:
         if name:
             row["name"] = name[:40]
         row["points"] = max(0, row["points"] + int(amount))
-        if amount > 0:
+        if amount > 0 and earned:
             row["earned"] += int(amount)
             row["month"] += int(amount)
         return row["points"]
@@ -1794,6 +1812,18 @@ def standings() -> tuple[list[dict[str, Any]], dict[str, int], str]:
                 str(ledger["month"]))
 
 
+def level_standings() -> list[dict[str, Any]]:
+    """For the Twitch extension's Levels board: everyone with XP, [{"key", "name", "xp"}], most first."""
+    from sprigcast import ignored
+
+    with _LEDGER_LOCK:
+        rows = [{"key": k, "name": v["name"], "xp": int(v.get("xp", 0))} for k, v in _ledger()["viewers"].items()
+                if v.get("xp", 0) > 0]
+    rows = [r for r in rows if not ignored.is_ignored(r["key"].split(":", 1)[0], r["name"])]
+    rows.sort(key=lambda r: (-r["xp"], r["name"].lower()))
+    return rows
+
+
 def reset_points(what: str = "month") -> None:
     """The window's Reset: "month" (this month's board), or "all" (everyone's points and boards)."""
     with _LEDGER_LOCK:
@@ -1803,6 +1833,8 @@ def reset_points(what: str = "month") -> None:
         else:
             for row in ledger["viewers"].values():
                 row["month"] = 0
+                for k in _MONTH_GAME_FIELDS:
+                    row.pop(k, None)
     save_points()
     log.info("chat bot: points reset (%s)", what)
 
@@ -1853,8 +1885,47 @@ def _points_command(word: str, args: list[str], message, data: dict) -> str | No
     return None
 
 
+def games_record(key: str, net: int, name: str = "") -> None:
+    """A points game ended for a viewer: net won (above 0) or lost. Keeps their biggest win and their streak."""
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].get(key)
+        if row is None or not net:
+            return
+        if net > 0:
+            row["win_best"] = max(int(row.get("win_best", 0)), net)
+            row["win_ever"] = max(int(row.get("win_ever", 0)), net)
+            row["streak"] = int(row.get("streak", 0)) + 1
+            row["streak_best"] = max(int(row.get("streak_best", 0)), row["streak"])
+        else:
+            row.pop("streak", None)
+
+
+def games_board(key: str = "", count: int = 10) -> dict[str, Any]:
+    """!bigwins and the Twitch extension: {"wins": [{"key", "name", "best"}] biggest single win this month first,
+    "streak": {"name", "best"} (the month's longest, or None), "mine": {"best", "streak"} for key (or None)}. The
+    Ignore List keeps a viewer off it."""
+    from sprigcast import ignored
+
+    with _LEDGER_LOCK:
+        viewers = _ledger()["viewers"]
+        rows = [(k, v) for k, v in viewers.items() if v.get("win_best") or v.get("streak_best")]
+        mine = viewers.get(key) if key else None
+        mine = {"best": int(mine.get("win_best", 0)), "streak": int(mine.get("streak", 0))} if mine else None
+    rows = [(k, v) for k, v in rows if not ignored.is_ignored(k.split(":", 1)[0], v["name"])]
+    wins = sorted((r for r in rows if r[1].get("win_best")), key=lambda r: (-r[1]["win_best"], r[1]["name"].lower()))
+    longest = min(rows, key=lambda r: (-int(r[1].get("streak_best", 0)), r[1]["name"].lower()), default=None)
+    return {"wins": [{"key": k, "name": v["name"], "best": int(v["win_best"])} for k, v in wins[:max(1, count)]],
+            "streak": ({"name": longest[1]["name"], "best": int(longest[1].get("streak_best", 0))}
+                       if longest and longest[1].get("streak_best") else None),
+            "mine": mine}
+
+
 def _bank() -> "chat_games.Bank":
-    return chat_games.Bank(points_of, add_points, save_points, load()["points"]["name"])
+    def move(key: str, amount: int, name: str = "") -> int:
+        return add_points(key, amount, name, earned=False)  # a win isn't earned: the boards stay fair
+
+    return chat_games.Bank(points_of, move, save_points, load()["points"]["name"], games_record,
+                           lambda key: games_board(key, chat_games.BOARD_NAMES))
 
 
 def _games_command(word: str, args: list[str], message, data: dict, now: float,
@@ -1880,9 +1951,12 @@ def _games_command(word: str, args: list[str], message, data: dict, now: float,
     boss = bool(set(getattr(message, "badges", ()) or ()) & MODS)
     # heard() says the answer it gets back, so play() itself stays quiet here: saying it in both places posted every
     # game result twice (user 2026-12-19, !roulette and !slots)
+    challenged = key in chat_games.TABLE.duels
     answer = chat_games.play(game, args, key, _named(message, data), message.platform, boss, data["games"], _bank(),
                              now, _live_since() is not None, lambda text: None, find)
-    if answer and data["levels"]["per_game"]:
+    # XP only for a game really played (a bet placed, or a duel taken): a help line ("Use !slots <bet>") gives none
+    played = chat_games.TABLE.played.get(key) == now or (challenged and key not in chat_games.TABLE.duels)
+    if answer and played and data["levels"]["per_game"]:
         add_xp(key, data["levels"]["per_game"], message.user, "a game", data)
     return answer
 
@@ -3404,7 +3478,7 @@ def phone_list() -> dict[str, Any]:
         mod_on = False
     return {"commands": commands, "timers": timers, "timersPaused": not data["timed"]["enabled"],
             "youtubeLines": youtube_budget(),
-            "automod": {"on": mod_on}}
+            "automod": {"on": mod_on}, "games": {"on": data["games"]["enabled"]}}
 
 
 def phone_run(name: str, args: str = "") -> dict[str, Any]:
@@ -3446,6 +3520,17 @@ def phone_run(name: str, args: str = "") -> dict[str, Any]:
         workers.run(send, name="chat-bot")
     log.info("chat bot: !%s run from the phone", command["name"])
     return {"sent": True}
+
+
+def set_games_on(on: bool | None = None) -> dict[str, Any]:
+    """chatbot.games (phone, Stream Deck): turn the points games on or off, or None to only read. Turning them off
+    ends nothing mid-way: a duel or pot already open still pays out. {"on", "pointsOn"}."""
+    data = load()
+    if on is not None and bool(on) != data["games"]["enabled"]:
+        data["games"] = {**data["games"], "enabled": bool(on)}
+        save(data)
+        log.info("chat bot: points games turned %s by an app", "on" if on else "off")
+    return {"on": data["games"]["enabled"], "pointsOn": data["points"]["enabled"]}
 
 
 def set_timers_paused(paused: bool) -> bool:

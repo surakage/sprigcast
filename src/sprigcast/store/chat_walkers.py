@@ -8,13 +8,19 @@ minutes (10) without chatting. At most Most walkers (25) at once: past that, the
 A new chatter gets a Common critter of their own (the same one every stream). Chat:
     !jump                 a hop
     !wave, !dance, !sleep a wave, a dance with a spin, a nap
+    !cheer, !run          a cheer, a dash along the hill
+    !guard, !dodge, !punch  boxing moves: put the gloves up, duck aside, throw a few jabs
     !walker               which critter you are, and how many you can pick from
     !walker Moplet        walk as another critter: with Only caught critters on (the default), one in your Critter
                           Catch Field Journal (a Glimmer only once you caught that Glimmer)
     !duel @name [stake]   a duel: they type !accept, the two box, one wins. With the chat bot's Points on, the winner
                           takes the stake from the loser (Duels, off; Most Stake 100; a minute per viewer)
     !royale [entry]       (you or a mod; Battle Royale, off) viewers type !join, pairs box round by round, the last
-                          walker standing wins every entry (sprigcast/walker_arena.py)
+                          walker standing wins every entry (sprigcast/walker_arena.py). With Viewers Can Start One
+                          on, a viewer's !royale costs Cost to Start, one every Wait Between minutes
+    !teams [entry]        (you or a mod; Team Battles, off) !join (or !join acorn / !join dew): Acorn vs Dew
+    !tourney [entry]      (you or a mod; Tournaments, off) up to 16 join a bracket, one match at a time
+    !wins, !champions     your wins (this month and ever), this month's top three
 Chat bubbles: what a walker says shows over them for a few seconds (Show chat bubbles, on), only for lines up to
 Bubble Limit letters (40): longer ones walk quietly, so the bottom never fills with text.
 Hide These Accounts: bots never walk (Nightbot, StreamElements, Streamlabs, Moobot, Fossabot, Sery_Bot, your own
@@ -28,6 +34,7 @@ a list the engine draws (no picture painted in Python); nothing at all is drawn 
 walker comes.
 
 Apps: {"do": "walkers.house", "count": 8} (house walkers), {"do": "walkers.royale"} (a Battle Royale now),
+{"do": "walkers.teams"} (a Team Battle now), {"do": "walkers.tourney"} (a Tournament now),
 {"do": "walkers.get"} (who's walking), {"do": "walkers.test", "count": 10} (made-up walkers, even off air),
 {"do": "walkers.clear"}.
 
@@ -59,11 +66,12 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 71, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "A Test Only stream doesn't count as live, since viewers can't see it."}
+          "new": "More chat moves (!cheer !run !guard !dodge !punch), Team Battles, Tournaments, viewers can start a "
+                 "Battle Royale, and !wins / !champions count every win."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -83,8 +91,12 @@ _OWN_BOT = {"names": frozenset(), "at": -1e9}
 DUEL_COOLDOWN_S = 60.0
 MOST_PICKS = 5000
 ASSETS = Path(__file__).resolve().parent / "assets" / "critters"
-EMOTES = ("jump", "wave", "dance", "sleep")
-EMOTE_S = {"jump": 1.0, "wave": 2.4, "dance": 3.2, "sleep": 8.0}
+EMOTES = ("jump", "wave", "dance", "sleep", "cheer", "run", "guard", "dodge", "punch")
+# (user 2026-12-23: more chat moves) cheer, run, guard, dodge and punch play the films the fights already use, so
+# they add no art and no memory: a move the hill already keeps
+EMOTE_S = {"jump": 1.0, "wave": 2.4, "dance": 3.2, "sleep": 8.0, "cheer": 2.0, "run": 2.2, "guard": 1.6,
+           "dodge": 0.9, "punch": 1.5}
+RUN_EMOTE_SPEED = 170.0  # canvas pixels a second, a walker's !run dash
 PICKED = "{name}, you're walking as {critter} now!"
 NOT_YOURS = "{name}, catch {critter} in Critter Catch first, then it can walk for you."
 WHO = "{name}, you're walking as {critter}. You can pick from {count} critter{s} with !walker <name>."
@@ -213,7 +225,7 @@ class Walker:
     x: float
     heading: float  # -1 left, 1 right
     seen: float  # time.monotonic() of their last chat line
-    state: str = "walk"  # walk, idle, or an emote: jump, wave, dance, sleep
+    state: str = "walk"  # walk, idle, or an emote (EMOTES): jump, wave, dance, sleep, cheer, run, ...
     until: float = 0.0  # when the state ends
     started: float = 0.0
     bubble: str = ""
@@ -249,6 +261,11 @@ def step(w: Walker, now: float, dt: float, width: float, rnd=random) -> None:
     """Moves one walker on by dt seconds: walking turns at the edges."""
     if w.state in EMOTES and not (w.state == "sleep" and w.key.startswith(HOUSE)):
         if now < w.until:
+            if w.state == "run":  # the one move that goes somewhere: a dash, turning at the edges
+                w.x += w.heading * RUN_EMOTE_SPEED * dt
+                half = SPRITE / 2
+                if (w.x < half and w.heading < 0) or (w.x > width - half and w.heading > 0):
+                    w.x, w.heading = max(half, min(width - half, w.x)), -w.heading
             return  # an emote stays put
         w.state, w.until = "walk", 0.0
     _settled(w, now, rnd)
@@ -288,6 +305,16 @@ def pose(w: Walker, now: float) -> tuple[str, float, float]:
         return "dance", t * 10 % 16, 0.0
     if w.state == "sleep":
         return "sleep", t / 0.3 if t < 0.6 else 2 + _step(now * REST_HZ) % 4, 0.0
+    if w.state == "cheer":
+        return "cheer", t * 12 % 8, 0.0
+    if w.state == "run":
+        return "run", now * 15 % 8, 0.0
+    if w.state == "guard":
+        return "guard", t * 8 % 4, 0.0
+    if w.state == "dodge":  # duck aside once, and back
+        return "dodge", min(2.9, t / EMOTE_S["dodge"] * 6) if t < EMOTE_S["dodge"] / 2 else max(0.0, 5.9 - t / EMOTE_S["dodge"] * 6), 0.0
+    if w.state == "punch":  # three jabs: wind up, out, back
+        return "punch", (0, 1, 2, 3, 4, 3, 2)[int(t * 14) % 7], 0.0
     mine = (w.num + len(w.key) + int(now / LOOK_S)) % 3 == 0
     look = now % LOOK_S
     if mine and look < 1.6:
@@ -468,10 +495,10 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
     gets no walker, but can still open a Battle Royale."""
     if ignored or hidden(name, settings, now):
         words = text.strip()[1:].split() if ignored == "own" and text.strip().startswith("!") else []
-        if words and words[0].lower() == "royale" and settings.get("royale", False) and boss:
+        mode = BOSS_GAMES.get(words[0].lower()) if words else None
+        if mode and settings.get(mode[1], False) and boss:
             entry = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
-            return walker_arena.open_royale(walker_arena.ARENA, entry, now, settings,
-                                            lambda line: _say(settings, line))
+            return _open(mode[0], entry, now, settings, lambda line: _say(settings, line))
         return "hidden"
     w = crowd.come(key, name, now, settings, rnd)
     text = text.strip()
@@ -503,12 +530,34 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
     if command == "accept" and arena.mode == "duel":
         done = walker_arena.accept(arena, w.key, now, say)
         return done
-    if command == "royale" and settings.get("royale", False) and boss:
+    game = BOSS_GAMES.get(command)
+    if game and settings.get(game[1], False) and boss:
         entry = int(words[1]) if len(words) > 1 and words[1].isdigit() else 0
-        return walker_arena.open_royale(arena, entry, now, settings, say)
-    if command == "join" and arena.mode == "royale":
-        return walker_arena.join(arena, w.key, w.name, say)
+        return _open(game[0], entry, now, settings, say)
+    if command == "royale" and settings.get("royale", False) and settings.get("viewer_royale", False) and not boss:
+        return walker_arena.viewer_royale(arena, w.key, w.name, now, settings, say)
+    if command == "join" and arena.mode in ("royale", "teams", "cup"):
+        return walker_arena.join(arena, w.key, w.name, say, words[1] if len(words) > 1 else "")
+    if command in ("wins", "champions") and settings.get("chat_replies", True):
+        if now - _WINS_ASKED.get(w.key, -1e9) < walker_arena.WINS_SAY_S:
+            return "too soon"
+        _WINS_ASKED[w.key] = now
+        if len(_WINS_ASKED) > 500:
+            _WINS_ASKED.clear()
+        say(walker_arena.wins_line(w.key, w.name) if command == "wins" else walker_arena.champions_line())
+        return command
     return "chat"
+
+
+def _open(mode: str, entry: int, now: float, settings: dict[str, Any], say) -> str:
+    if mode == "royale":
+        return walker_arena.open_royale(walker_arena.ARENA, entry, now, settings, say)
+    return walker_arena.open_game(walker_arena.ARENA, mode, entry, now, settings, say)
+
+
+# what you or a mod types -> (walker_arena mode, the setting that must be on)
+BOSS_GAMES = {"royale": ("royale", "royale"), "teams": ("teams", "teams"), "tourney": ("cup", "tourney")}
+_WINS_ASKED: dict[str, float] = {}  # walker key -> when they last asked !wins / !champions
 
 
 def arena(now: float | None = None) -> dict[str, Any]:
@@ -520,8 +569,8 @@ def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random)
     """Move the duel or Battle Royale on, and pose its walkers: the winner hops, the knocked out rest."""
     a = walker_arena.ARENA
     before = (a.phase, a.round)
-    lying = _lying({"mode": a.mode, "out": a.out, "winner": a.winner})
-    winner = a.winner
+    lying = _lying({"mode": a.mode, "out": a.out, "winner": a.winner, "winners": a.winners})
+    winners = {a.winner, *a.winners}
     house = [(w.key, w.name) for w in crowd.walkers.values() if w.key.startswith(HOUSE)]
     viewers = walker_arena.house_join(a, house, now)  # a royale the garden opened: its house walkers step in
     if viewers >= 0 and len(a.fighters) >= 2:
@@ -532,7 +581,7 @@ def settle_arena(crowd: Crowd, settings: dict[str, Any], now: float, rnd=random)
     walker_arena.tick(a, now, lambda line: _say(settings, line), rnd, quiet_start=viewers >= 0)
     if lying and not a.mode:  # over: the winner stands a moment; who was blown away strolls back in from the side
         for w in (crowd.walkers[key] for key in sorted(lying) if key in crowd.walkers):
-            if w.key == winner:
+            if w.key in winners and w.key not in a.out:
                 w.state, w.started, w.until = "idle", now, now + rnd.uniform(0.8, 2.5)
                 continue
             left = rnd.random() < 0.5
@@ -685,11 +734,14 @@ class ChatWalkersSource(Source):
                 "command": "walker", "only_caught": True, "duels": False, "chat_replies": True,
                 "royale": False, "duel_max_stake": walker_arena.STAKE_DEFAULT, "royale_join_s": walker_arena.JOIN_DEFAULT,
                 "win_bonus": walker_arena.BONUS_DEFAULT, "house_walkers": 0, "house_royale": False,
-                "house_royale_min": 20, "house_royale_max": 45, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
+                "house_royale_min": 20, "house_royale_max": 45, "teams": False, "tourney": False,
+                "viewer_royale": False, "viewer_royale_cost": walker_arena.VIEWER_COST_DEFAULT,
+                "viewer_royale_wait": walker_arena.VIEWER_WAIT_DEFAULT, "bubble_letters": 40, "hide_bots": True, "hidden_accounts": "",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "extension_code": ""}
     cards = (("Walkers", ("most_walkers", "idle_minutes", "size", "names", "bubbles", "bubble_letters", "text_color",
                            "card_color")),
-             ("Chat", ("command", "only_caught", "duels", "royale", "duel_max_stake", "royale_join_s", "win_bonus",
+             ("Chat", ("command", "only_caught", "duels", "royale", "viewer_royale", "viewer_royale_cost",
+                      "viewer_royale_wait", "teams", "tourney", "duel_max_stake", "royale_join_s", "win_bonus",
                       "chat_replies")),
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Twitch Extension", ()))  # Hide Chat Bots and Also Hide, and where it pairs
@@ -699,7 +751,8 @@ class ChatWalkersSource(Source):
     placeholders = {"hidden_accounts": "Names, split by commas"}
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
               "duel_max_stake": (0, 100000, 10, ""), "royale_join_s": (10, 300, 5, "s"),
-              "win_bonus": (0, 100000, 10, ""),
+              "win_bonus": (0, 100000, 10, ""), "viewer_royale_cost": (0, 100000, 10, ""),
+              "viewer_royale_wait": (1, 720, 1, "min"),
               "house_walkers": (0, HOUSE_MOST, 1, ""), "house_royale_min": (1, 720, 1, "min"),
               "house_royale_max": (1, 720, 1, "min"),
               "bubble_letters": (5, 200, 5, "letters")}
@@ -709,13 +762,18 @@ class ChatWalkersSource(Source):
               "bubble_letters": "Bubble Limit", "hide_bots": "Hide Chat Bots", "hidden_accounts": "Also Hide",
               "most_walkers": "Most Walkers", "idle_minutes": "Leave After", "command": "Chat Command",
               "only_caught": "Only Caught Critters", "chat_replies": "Chat Replies", "size": "Critter Size",
-              "names": "Names", "bubbles": "Chat Bubbles", "duels": "Duels"}
+              "names": "Names", "bubbles": "Chat Bubbles", "duels": "Duels",
+              "viewer_royale": "Viewers Can Start One", "viewer_royale_cost": "Cost to Start",
+              "viewer_royale_wait": "Wait Between", "teams": "Team Battles", "tourney": "Tournaments"}
     shows_when = {"house_royale_min": ("house_royale", (True,)), "house_royale_max": ("house_royale", (True,)),
-                  "royale_join_s": ("royale", (True,)), "bubble_letters": ("bubbles", (True,))}
+                  "bubble_letters": ("bubbles", (True,)),
+                  "viewer_royale": ("royale", (True,)), "viewer_royale_cost": ("viewer_royale", (True,)),
+                  "viewer_royale_wait": ("viewer_royale", (True,))}
     # the step page (user 2026-12-22 plugin revamp), as tabs so the Preview shows what the open one changes
     steps = (("Who Walks", ("most_walkers", "idle_minutes", "command", "only_caught", "chat_replies", "hide_bots",
                             "hidden_accounts")),
-             ("Duels and Royales", ("duels", "royale", "royale_join_s", "duel_max_stake", "win_bonus")),
+             ("Duels and Royales", ("duels", "royale", "viewer_royale", "viewer_royale_cost", "viewer_royale_wait",
+                                    "teams", "tourney", "royale_join_s", "duel_max_stake", "win_bonus")),
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Pick a Look", ("size", "names", "bubbles", "bubble_letters", "text_color", "card_color")))
     step_tabs = {"Who Walks": "Walkers", "Duels and Royales": "Fights", "House Walkers": "House", "Pick a Look": "Look"}
@@ -723,8 +781,12 @@ class ChatWalkersSource(Source):
     hints = {"idle_minutes": "Minutes Without Chatting", "command": "No ! Needed",
              "only_caught": "Viewers Pick From Their Critter Catch Journal",
              "duels": "Chat Starts One With !duel @name", "royale": "You or a Mod Start One With !royale",
-             "duel_max_stake": "Chat Bot Points, for Duels and Royale Entries", "win_bonus": "Extra Chat Bot Points for the Winner",
-             "house_walkers": "Made-Up Walkers for a Quiet Stream", "house_royale": "Only While Live"}
+             "duel_max_stake": "Chat Bot Points, for Duels and Every Fight's Entry",
+             "royale_join_s": "For Royales, Team Battles and Tournaments", "win_bonus": "Extra Chat Bot Points for the Winner",
+             "house_walkers": "Made-Up Walkers for a Quiet Stream", "house_royale": "Only While Live",
+             "viewer_royale": "Chat Pays to Start a Battle Royale With !royale", "viewer_royale_cost": "Chat Bot Points",
+             "viewer_royale_wait": "Before Another Viewer Can Start One",
+             "teams": "You or a Mod Start One With !teams", "tourney": "You or a Mod Start One With !tourney"}
     notes = {"only_caught": (("only_caught",), lambda _values: "Twitch Extension " + ("Paired" if extension_card_status()[0] else "Not Paired"))}
     note_buttons = {"only_caught": ("Pair", "Pair it in Tools → Twitch Extension", lambda dialog: _pair_extension(dialog),
                                     lambda _values: not extension_card_status()[0])}
@@ -871,6 +933,9 @@ class ChatWalkersSource(Source):
             elif what == "royale":
                 walker_arena.open_royale(walker_arena.ARENA, count, now, self.settings,
                                          lambda line: _say(self.settings, line), house=True)
+            elif what in ("teams", "cup"):
+                walker_arena.open_game(walker_arena.ARENA, what, count, now, self.settings,
+                                       lambda line: _say(self.settings, line))
             else:
                 rnd = random.Random()
                 for i in range(count):
@@ -1104,6 +1169,7 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
     spots: dict[str, tuple[float, float]] = {}  # key: (x, top of the name tag), for the points floaters
     dust = _dusting(d, fight, walkers, side) if fight else {}  # who's crumbling, and how far gone
     xs = _places(walkers, fight, squeeze)
+    teams = (fight or {}).get("teams") or {}
     up = [w for w in walkers if w.key not in knocked and acts.get(w.key, {}).get("do") != "ko"]
     rows = _name_rows(up, settings, side, colours, xs) if settings.get("names", True) else {}
     # the latest chatter on top, whoever is fighting in front, a finishing move before all of them
@@ -1148,9 +1214,11 @@ def draw_walkers(walkers: list, settings: dict[str, Any], now: float, width: int
         elif wears_crown(w, holder) and not down:
             y -= _crown_picture(side).height() * 0.55
         if settings.get("names", True) and not down:
-            tag = PICTURES.label(w.name[:25], max(12, side // 5), False, colours)
+            team = teams.get(w.key)  # a Team Battle: each side's names in its own colour
+            shade = colours if team is None else (walker_arena.TEAMS[team][1], colours[1])
+            tag = PICTURES.label(w.name[:25], max(12, side // 5), False, shade)
             y -= tag.height() * (1 + rows.get(w.key, 0))  # a row up when a neighbour's is in the way
-            d.image(f"walker-name:{w.name}:{side}:{colours}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
+            d.image(f"walker-name:{w.name}:{side}:{shade}", tag, x - tag.width() / 2, y, tag.width(), tag.height())
         if w.bubble and now < w.bubble_until:
             bubble = PICTURES.label(w.bubble, max(12, side // 5), True, colours)
             y -= bubble.height() + 4
@@ -1269,12 +1337,14 @@ def face_off(crowd: Crowd, fight: dict, settings: dict[str, Any], dt: float | No
         held |= {a.key, b.key}
     if len(_PLACES) > 64:
         _PLACES.clear()
-    if pairs:  # the odd one out this round watches from beside the ring, not in the middle of someone's fight
-        for w in (crowd.walkers.get(k) for k in fight.get("fighters") or ()):
-            if w is None or w.key in held:
-                continue
+    if pairs and fight.get("mode") != "cup":  # the odd ones out this round watch from beside the ring, not in the
+        # middle of someone's fight (a Tournament's waiting walkers just watch, as everyone else does)
+        waiting = [w for w in (crowd.walkers.get(k) for k in fight.get("fighters") or ()) if w and w.key not in held]
+        each = {-1: 0, 1: 0}  # how many already wait on each side
+        for w in sorted(waiting, key=lambda v: v.key):
             side_of = -1 if w.x < W / 2 else 1
-            goal = min(W - side, max(side, W / 2 + side_of * (room / 2 + side * 0.9)))
+            goal = min(W - side, max(side, W / 2 + side_of * (room / 2 + side * (0.9 + 0.8 * each[side_of]))))
+            each[side_of] += 1
             go = abs(goal - w.x) if dt is None else max(RUN_SPEED, abs(goal - w.x) * 3) * dt
             if abs(goal - w.x) <= go:
                 w.x, w.heading, w.state = goal, float(-side_of), "idle"
@@ -1292,7 +1362,8 @@ def _lying(fight: dict) -> set[str]:
     back when it's over) and the winner cheering."""
     if not fight.get("mode"):
         return set()
-    return set(fight.get("out") or ()) | ({fight["winner"]} if fight.get("winner") else set())
+    return set(fight.get("out") or ()) | ({fight["winner"]} if fight.get("winner") else set()) | \
+        set(fight.get("winners") or ())
 
 
 _PLACES: dict[tuple, tuple[float, bool]] = {}  # (round, a, b): where they meet, and whether a is on the left
@@ -1335,7 +1406,9 @@ def _fight_moves(fight: dict, walkers: list, now: float) -> tuple[dict, set]:
         for key in (fight.get("fighters") or ())[:1]:
             acts[key] = bounce
     elif fight.get("phase") == "done" and fight.get("winner"):
-        acts[fight["winner"]] = {"do": "cheer", "frame": now * 12 % 8, "hearts": None, "of": 0}
+        out = set(fight.get("out") or ())
+        for key in {fight["winner"], *(k for k in fight.get("winners") or () if k not in out)}:
+            acts[key] = {"do": "cheer", "frame": (now * 12 + len(key)) % 8, "hearts": None, "of": 0}
     return acts, set(fight.get("out") or ())
 
 
@@ -1436,6 +1509,11 @@ def _paint_fight(d, fight: dict, walkers: list, xs: dict, spots: dict, side: int
     top = max(8.0, floor - side * 2.75 - banner.height())  # over the names, still while they leap about
     d.image(f"walker-banner:{'|'.join(words)}:{side}", banner, (width - banner.width()) / 2, top, banner.width(),
             banner.height())
+    if fight.get("mode") == "cup" and fight.get("phase") == "next":  # between matches: the bracket, over the banner
+        tag, bracket = _bracket_picture(fight, max(12, side // 6))
+        y = max(4.0, top - bracket.height() - 8)
+        d.image(tag, bracket, (width - bracket.width()) / 2, y, bracket.width(),
+                bracket.height())
 
 
 def _paint_blows(d, bout: dict, a: Walker, b: Walker, xs: dict, t: float, side: int, floor: float,
@@ -1624,6 +1702,10 @@ def _banner_words(fight: dict, word: str) -> tuple[str, str, str, str]:
         tail = "Type !accept" if fight.get("phase") == "ask" else ""
         return "Duel", "#ff8a5c", middle, " · ".join(x for x in (tail, f"{stake} {word}" if stake and word else "") if x)
     fighters, out = fight.get("fighters") or [], fight.get("out") or []
+    if fight.get("mode") == "teams":
+        return _team_words(fight, word)
+    if fight.get("mode") == "cup":
+        return _cup_words(fight, word)
     fallen = 0  # this round's knocked out, counted as they drop
     if fight.get("phase") == "fight":
         fallen = sum(1 for b in fight.get("bouts") or () if float(fight.get("phase_s") or 0.0) >= b["blows"][-1][0])
@@ -1634,6 +1716,133 @@ def _banner_words(fight: dict, word: str) -> tuple[str, str, str, str]:
         return "Battle Royale", "#f4cc63", f"{names.get(fight['winner'], '')} wins", f"Pot {pot} {word}" if pot and word else ""
     return ("Battle Royale", "#f4cc63", f"{len(fighters) - fallen} of {len(fighters) + len(out)} left",
             f"Pot {pot} {word}" if pot and word else "")
+
+
+def _team_words(fight: dict, word: str) -> tuple[str, str, str, str]:
+    """TEAM BATTLE  Acorn 3 vs Dew 2 · Pot 40 Leaves (each side in the banner's middle, standing now)."""
+    teams, pot = fight.get("teams") or {}, int(fight.get("pot") or 0)
+    (a, _ac), (b, _bc) = walker_arena.TEAMS
+    tail = f"Pot {pot} {word}" if pot and word else ""
+    if fight.get("phase") == "join":
+        secs = int(math.ceil(float(fight.get("left_s") or 0)))
+        joined = [sum(1 for t in teams.values() if t == i) for i in range(2)]
+        return "Team Battle", "#f4cc63", f"{a} {joined[0]} vs {b} {joined[1]}", f"Type !join · {secs} s"
+    if fight.get("phase") == "done":
+        won = next((teams.get(k) for k in fight.get("winners") or () if k in teams), 0)
+        return "Team Battle", walker_arena.TEAMS[won][1], f"Team {walker_arena.TEAMS[won][0]} wins", tail
+    t = float(fight.get("phase_s") or 0.0)
+    gone = {bt["loser"] for bt in fight.get("bouts") or () if fight.get("phase") == "fight" and t >= bt["blows"][-1][0]}
+    left = [sum(1 for k in fight.get("fighters") or () if teams.get(k) == i and k not in gone) for i in range(2)]
+    return "Team Battle", "#f4cc63", f"{a} {left[0]} vs {b} {left[1]}", tail
+
+
+def _cup_words(fight: dict, word: str) -> tuple[str, str, str, str]:
+    """TOURNAMENT  Semi-final · Fern vs Hoot, or who's in while it takes walkers."""
+    names, pot = fight.get("names") or {}, int(fight.get("pot") or 0)
+    tail = f"Pot {pot} {word}" if pot and word else ""
+    if fight.get("phase") == "join":
+        secs = int(math.ceil(float(fight.get("left_s") or 0)))
+        return "Tournament", "#b99cff", f"{len(fight.get('fighters') or [])} of {walker_arena.CUP_MOST} in", \
+            f"Type !join · {secs} s"
+    if fight.get("phase") == "done" and fight.get("winner"):
+        return "Tournament", "#b99cff", f"{names.get(fight['winner'], '')} wins", tail
+    stage = _cup_stage(len((fight.get("bracket") or [[]])[-1]))
+    pairs = fight.get("pairs") or []
+    if pairs:
+        a, b = pairs[0]
+        return "Tournament", "#b99cff", f"{stage} · {names.get(a, '')} vs {names.get(b, '')}", tail
+    nxt = _cup_next(fight)
+    if len(nxt) == 2:
+        return "Tournament", "#b99cff", f"{stage} · Next: {names.get(nxt[0], '')} vs {names.get(nxt[1], '')}", tail
+    return "Tournament", "#b99cff", stage, tail
+
+
+def _cup_stage(walkers: int) -> str:
+    return {2: "Final", 3: "Semi-final", 4: "Semi-final"}.get(walkers, "Quarter-final" if walkers <= 8 else "Round of 16")
+
+
+def _cup_next(fight: dict) -> list[str]:
+    """The two walkers of the Tournament's next match (between matches), else []."""
+    rounds = fight.get("bracket") or []
+    if not rounds:
+        return []
+    walkers, i = rounds[-1], int(fight.get("match") or 0) * 2
+    return list(walkers[i:i + 2]) if i + 1 < len(walkers) else []
+
+
+def _bracket_picture(fight: dict, size: int):
+    """The Tournament's bracket, shown between matches: a column a round (the ones still to come as empty slots),
+    lines joining each match to the slot its winner takes, the next match edged in the cup's colour, the knocked
+    out dim. Painted once a match (kept), so it costs one picture. (tag, picture)"""
+    names, out = fight.get("names") or {}, set(fight.get("out") or ())
+    rounds = [list(r) for r in fight.get("bracket") or []]
+    if rounds and fight.get("ahead"):
+        rounds.append(list(fight["ahead"]))
+    first = rounds[0] if rounds else []
+    slots = [len(first)]
+    while slots[-1] > 1:
+        slots.append((slots[-1] + 1) // 2)
+    nxt = set(_cup_next(fight))
+    key = ("bracket", size, tuple(tuple(r) for r in rounds), tuple(sorted(out)), tuple(sorted(nxt)),
+           tuple(names.get(k, "") for k in first))
+    tag = f"walker-bracket:{abs(hash(key))}"
+    made = _FIGHT_PICTURES.get(key)
+    if made is not None:
+        return tag, made
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
+
+    font = QFont()
+    font.setPixelSize(size)
+    font.setWeight(QFont.Weight.Bold)
+    metrics = QFontMetricsF(font)
+    pill_w = min(size * 8.0, max((metrics.horizontalAdvance(names.get(k, "")[:12]) for k in first), default=size)
+                 + size * 1.2)
+    pill_h, gap, pad = size * 1.5, size * 1.6, size * 0.8
+    cols = len(slots)
+    w = int(pad * 2 + cols * pill_w + (cols - 1) * gap)
+    h = int(pad * 2 + max(1, slots[0]) * pill_h * 1.2)
+    image = QImage(w, h, QImage.Format.Format_RGBA8888_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+    accent = QColor("#b99cff")
+    p.setPen(QPen(accent, max(1.5, size / 10)))
+    p.setBrush(QColor(18, 26, 22, 230))
+    p.drawRoundedRect(QRectF(1, 1, w - 2, h - 2), size, size)
+    p.setFont(font)
+    middles: list[list[float]] = []
+    for c, count in enumerate(slots):
+        step = (h - pad * 2) / max(1, count)
+        middles.append([pad + step * (i + 0.5) for i in range(count)])
+    line = QPen(QColor(242, 247, 243, 70), max(1.0, size / 12))
+    for c in range(1, cols):  # each match's two slots join the slot its winner takes
+        x0, x1 = pad + (c - 1) * (pill_w + gap) + pill_w, pad + c * (pill_w + gap)
+        p.setPen(line)
+        for i, y in enumerate(middles[c - 1]):
+            to = middles[c][i // 2]
+            mid = x0 + gap / 2
+            p.drawPolyline([QPointF(x0, y), QPointF(mid, y), QPointF(mid, to), QPointF(x1, to)])
+    for c, count in enumerate(slots):
+        x = pad + c * (pill_w + gap)
+        walkers = rounds[c] if c < len(rounds) else []
+        for i in range(count):
+            y = middles[c][i] - pill_h / 2
+            k = walkers[i] if i < len(walkers) else ""
+            still = bool(k) and k not in out
+            p.setPen(QPen(accent, max(1.5, size / 9)) if k in nxt and c == len(rounds) - 1 else Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 40 if still else 14))
+            p.drawRoundedRect(QRectF(x, y, pill_w, pill_h), pill_h / 2, pill_h / 2)
+            if k:
+                p.setPen(QColor("#f2f7f3") if still else QColor(242, 247, 243, 90))
+                p.drawText(QRectF(x + size * 0.55, y, pill_w - size * 0.9, pill_h),
+                           Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, names.get(k, "")[:12])
+    p.end()
+    if len(_FIGHT_PICTURES) > 60:
+        _FIGHT_PICTURES.clear()
+    _FIGHT_PICTURES[key] = image
+    return tag, image
 
 
 _FIGHT_PICTURES: dict = {}
@@ -1849,15 +2058,15 @@ def _house(api, data):
     return {"house": count}
 
 
-def _royale(api, data):
+def _royale(api, data, mode: str = "royale"):
     _need(api)
     if walker_arena.ARENA.busy():
-        raise ApiError("busy", "A duel or Battle Royale is already on.")
+        raise ApiError("busy", "A duel, Battle Royale, Team Battle or Tournament is already on.")
     try:
         entry = max(0, int(data.get("entry", 0) or 0))
     except (TypeError, ValueError):
         entry = 0
-    _ASKED.append(("royale", entry))
+    _ASKED.append((mode, entry))
     return {"opened": True, "entry": entry}
 
 
@@ -1866,6 +2075,10 @@ register_action("walkers.house", "Keep this many house walkers on the hill (the 
                 {"count": "how many (0 to 30)"}, _house)
 register_action("walkers.royale", "Open a Battle Royale now. House walkers join when the join time is up, so it "
                 "runs even if no viewer joins.", {"entry": "?points to get in (default 0)"}, _royale)
+register_action("walkers.teams", "Open a Team Battle now: viewers !join (or !join acorn / !join dew), Acorn vs Dew.",
+                {"entry": "?points to get in (default 0)"}, lambda api, data: _royale(api, data, "teams"))
+register_action("walkers.tourney", "Open a Tournament now: up to 16 viewers !join a bracket, one match at a time.",
+                {"entry": "?points to get in (default 0)"}, lambda api, data: _royale(api, data, "cup"))
 register_action("walkers.get", "Who's walking now, and as which critter.", {}, _get)
 register_action("walkers.test", "Made-up walkers come in (even off air), to see how it looks.",
                 {"count": "?how many (default 10)"}, _test)

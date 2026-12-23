@@ -1179,6 +1179,21 @@ class FakeEngine:
         pass
 
 
+def test_a_plugin_with_nothing_to_show_sends_one_dot_at_its_size(monkeypatch):
+    from sprigcast.core import painted
+
+    sent = []
+    monkeypatch.setattr(sprigcore, "Engine", FakeEngine)
+    monkeypatch.setattr(FakeEngine, "upload", lambda self, source, frame, order, size, keep: sent.append(
+        (source, frame.shape, size)), raising=False)
+    bridge = native_bridge.NativeCanvases(_collection())
+    empty = painted.clear_frame(300, 200)
+    bridge.upload("a", empty, "RGBA", None)
+    bridge.upload("b", empty, "RGBA", (150, 100))  # drawn sharp: its size on the canvas isn't its pixels
+    bridge.upload("c", np.zeros((200, 300, 4), np.uint8), "RGBA", None)  # (any other picture goes as it is)
+    assert sent == [("a", (1, 1, 4), (300, 200)), ("b", (1, 1, 4), (150, 100)), ("c", (200, 300, 4), None)]
+
+
 def test_an_output_keeps_its_slot_and_its_frames_never_go_backwards(monkeypatch):
     monkeypatch.setattr(sprigcore, "Engine", FakeEngine)
     bridge = native_bridge.NativeCanvases(_collection())

@@ -21,6 +21,7 @@
 #include "late_steps.h"
 #include "power.h"
 #include "marquee.h"
+#include "still_pack.h"
 #include "gl_internal.h"
 #include "media.h"
 #include "visual.h"
@@ -796,7 +797,7 @@ bool build(sc_engine &e) {
     e.holds_made.clear();
     if (e.lost) {
         e.lost = false;
-        for (auto &[id, pic] : e.kept_sources) check(sc_source_upload(e.dev, id, pic.data.data(), &pic.how));
+        for (auto &[id, pic] : e.kept_sources) check(still_back(e.dev, id, pic));
         for (auto &[id, d] : e.kept_draws)
             check(draw_list_now(e.dev, id, d, static_cast<double>(qpc()) / static_cast<double>(qpf())));
         for (auto &[id, look] : e.kept_looks) check(sc_look_set(e.dev, id, look.table.data(), look.n));
@@ -1725,9 +1726,12 @@ SC_API int sc_engine_source_upload(sc_engine *engine, uint64_t id, const uint8_t
         }
         buffer.resize(bytes);
         std::memcpy(buffer.data(), data, bytes);  // outside the lock: the frame thread never waits on this copy
+        std::vector<uint32_t> packed;
+        if ((flags & SC_UPLOAD_KEEP) != 0 && !sc::stills_unpacked()) sc::still_pack(data, bytes, packed);
         std::lock_guard<std::mutex> lock(engine->state);
         Pic &pic = engine->uploads[id];
         std::swap(pic.data, buffer);
+        pic.packed.swap(packed);
         if (buffer.capacity()) engine->spare[id] = std::move(buffer);
         pic.how = *how;
         pic.keep = (flags & SC_UPLOAD_KEEP) != 0;
@@ -1928,7 +1932,7 @@ SC_API int sc_engine_memory_note(sc_engine *engine, char *out, int size) {
             page_bytes += block.size;
         }
         uint64_t kept = 0;
-        for (auto &[id, pic] : engine->kept_sources) kept += pic.data.capacity();
+        for (auto &[id, pic] : engine->kept_sources) kept += pic.held();
         constexpr double MB = 1024.0 * 1024.0;
         std::snprintf(out, static_cast<size_t>(size),
                       "%zu sources %.0f MB on the card (%llu of 8 MB or more); sprigs %.0f MB; drawn lists %.0f MB; "
