@@ -43,6 +43,7 @@ import time
 import weakref
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -56,12 +57,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 70, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption.",
-          "new": "Part of the SprigCast 0.7 plugin set: same look and version as every plugin. Its tabs per place "
+          "new": "Says in the log when an alert's sound plays, and how loud. Its tabs per place "
                  "and per alert stay as they were."}
 
 KIND = "alerts"
@@ -1075,6 +1076,7 @@ class AlertsSource(Source):
         self._shown_media: tuple | None = None  # what the last frame with a picture showed
         self._sound: np.ndarray | None = None  # what's playing, read by the mixer thread
         self._sound_at = 0
+        self._sound_heard = True  # (log once per sound: _start_sound sets it False)
         self._sound_volume = 1.0  # the playing alert's own Volume
         self._quiet: np.ndarray | None = None
         self.status = "waiting for an alert"
@@ -1250,6 +1252,14 @@ class AlertsSource(Source):
             event = current.event
             self._sound_volume = _n(self.settings, place_key(event.platform, event.kind, "volume"), 100, 0, 200) / 100
             self._sound_at, self._sound = 0, samples
+            self._sound_heard = False
+            # (Dew, PC 0.7-3: a previewed Follow sound left no trace) say what plays, and how loud
+            log.info("alerts: %s %s sound %s plays, %.1f s at volume %d%% (sound level %d%%)", event.platform,
+                     event.kind, Path(str(current.sound)).name, len(samples) / SOUND_RATE, round(self._sound_volume * 100),
+                     _n(self.settings, "sound_level", 100, 0, 200))
+        elif current.sound and samples is None and now - current.since > SOUND_LATE_S and not current.sounded:
+            log.info("alerts: %s wasn't ready to play in time (missing, or not a sound SprigCast reads): silent",
+                     Path(str(current.sound)).name)
         current.sounded = samples is not None or not current.sound or now - current.since > SOUND_LATE_S
 
     def video_frame(self) -> np.ndarray | None:
@@ -1363,6 +1373,9 @@ class AlertsSource(Source):
                 self._quiet = np.zeros((count, 2), dtype=np.float32)
             return self._quiet
         at = self._sound_at
+        if not self._sound_heard:  # once a sound: it reached the mixer (else nothing pulls Alerts' sound)
+            self._sound_heard = True
+            log.info("alerts: the sound reached the mixer")
         block = sound[at:at + count]
         self._sound_at = at + count
         if len(block) < count:
