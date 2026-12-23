@@ -450,7 +450,8 @@ def open_twitch_extension(window, page: str = "") -> ExtensionWindow:
     from shiboken6 import isValid
 
     card = getattr(window, "_extension_window", None)
-    if card is None or not isValid(card):  # (closed: let go; no destroyed hook calling back into the app window)
+    if card is None or not isValid(card):  # closed: a new one (no destroyed hook: one calling back into the
+        # app window while that was being deleted crashed in tests)
         card = window._extension_window = ExtensionWindow(window, page)
         card.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     elif page:
