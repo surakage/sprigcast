@@ -50,8 +50,12 @@ def pick_pill(text: str):
     pill = QPushButton(text)
     pill.setCheckable(True)
     pill.setCursor(Qt.CursorShape.PointingHandCursor)
-    pill.setStyleSheet(theme.SMALL_PILL_STYLE + f"QPushButton:checked {{ background: {theme.SELECT_BG};"
-                       f" color: {theme.SELECT_TEXT}; border: 1px solid {theme.ACCENT}; }}")
+    # (Dew's settings review 12-23) picked and not picked differed by a thin edge only: the same filled silver pick
+    # as Sound Tracks and every other "where you are" choice
+    pill.setStyleSheet(theme.SMALL_PILL_STYLE + theme.pick_checked("QPushButton"))
+    from sprigcast.app.segmented import room_for_bold
+
+    room_for_bold(pill)
     return pill
 
 
@@ -76,6 +80,7 @@ class RecordingPage(QWidget):
         encoder: str,
         canvases: list[Canvas] = (),
         parent: QWidget | None = None,
+        path: str = "",
     ):
         super().__init__(parent)
         # V1 mockup 36: two cards, Files (where and how it's saved) and Picture (what's recorded and how sharp).
@@ -167,6 +172,12 @@ class RecordingPage(QWidget):
             self.none_ticked.setWordWrap(True)
             self.none_ticked.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
             form.addRow("", self.none_ticked)
+            # (Dew's settings review 12-23) what's recorded is kept per path: say which one this is
+            self.path_note = QLabel(tr("Kept for each path. This is the {path} path.", path=path) if path else "")
+            self.path_note.setWordWrap(True)
+            self.path_note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+            form.addRow("", self.path_note)
+            form.setRowVisible(self.path_note, bool(path))
 
             # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
             self.sound_only_now = settings.sound_only != "off"

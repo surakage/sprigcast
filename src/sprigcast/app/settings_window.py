@@ -132,8 +132,9 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Hide SprigCast from capture", "General/Privacy", False), ("Privacy", "General/Privacy", False),
     ("Share logs", "General/Privacy", False), ("Keep logs", "General/Privacy", False),
     ("Install ID", "General/Privacy", False),
-    ("Backup", "General/Backup", False), ("Export settings", "General/Backup", False),
-    ("Import settings", "General/Backup", False), ("Import from OBS", "General/Backup", False),
+    ("Backup", "General/Backup", False), ("Settings file", "General/Backup", False),
+    ("Save settings to a file", "General/Backup", False), ("Load settings from a file", "General/Backup", False),
+    ("Export settings", "General/Backup", False), ("Import settings", "General/Backup", False), ("Import from OBS", "General/Backup", False),
     ("Import from Streamlabs", "General/Backup", False), ("Import from Meld", "General/Backup", False),
     ("Clear my data", "General/Backup", False),
     ("This PC", "Video/This PC", False), ("Optimize for this PC", "Video/This PC", False),
@@ -146,6 +147,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Auto-pilot bitrate", "Stream/Destinations", False), ("Twitch Enhanced Broadcasting", "Stream/Destinations", False),
     ("Bandwidth test (Test only)", "Stream/Destinations", False), ("Ignore service recommendations", "Stream/Destinations", True),
     ("Stream encoder", "Stream/Quality", False), ("Stream quality", "Stream/Quality", False),
+    ("Video encoder (stream)", "Stream/Quality", False),
     ("Stream delay", "Stream/Quality", False), ("Rate control", "Stream/Quality", True),
     ("Keyframe interval", "Stream/Quality", True), ("Preset", "Stream/Quality", True),
     ("B-frames", "Stream/Quality", True), ("Look-ahead", "Stream/Quality", True),
@@ -159,6 +161,12 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Recording size", "Recording/Quality", False), ("Recording bitrate", "Recording/Quality", False),
     ("Same as stream", "Recording/Quality", False), ("Recording encoder", "Recording/Quality", False),
     ("Recording quality", "Recording/Quality", False), ("Audio bitrate (recordings)", "Recording/Quality", True),
+    # (Dew's settings review 12-23) rows search didn't find
+    ("Canvases to record", "Recording/Quality", False), ("Record horizontal", "Recording/Quality", False),
+    ("Record vertical", "Recording/Quality", False), ("Video encoder (recording)", "Recording/Quality", False),
+    ("Sound tracks (recording)", "Recording/Where", False), ("Each mic as its own WAV", "Recording/Where", False),
+    ("Clip shapes", "Recording/Clips", False), ("Sound tracks (clips)", "Recording/Clips", False),
+    ("Check automatically for updates", "Updates/Updates", False),
     ("Clips", "Recording/Clips", False), ("Clip length", "Recording/Clips", False),
     ("Replay buffer", "Recording/Clips", False), ("Clips folder", "Recording/Clips", False),
     ("Sound devices", "Sound/Devices", False), ("Mic", "Sound/Devices", False), ("Desktop sound", "Sound/Devices", False),
@@ -1635,8 +1643,13 @@ class SettingsWindow(SimplePages, QDialog):
             form.set_room(load, (encoder_room(load, sessions) or 0) > 0, line[1])
 
     def _recording_page(self, encoder: str) -> QWidget:
+        gardens = getattr(self.parent(), "gardens", None)
+        try:
+            path = gardens.shelf.path().name if gardens is not None else ""
+        except Exception:  # noqa: BLE001 (no shelf yet: the page just doesn't name it)
+            path = ""
         self.recording_page = RecordingPage(
-            self.collection.recording, self.default_recordings_folder, encoder, self.collection.canvases
+            self.collection.recording, self.default_recordings_folder, encoder, self.collection.canvases, path=path
         )
         self.recording_tabs = RecordingTabs(self.collection, encoder, self.recording_page, recording=self.recording,
                                             parts_later=True)

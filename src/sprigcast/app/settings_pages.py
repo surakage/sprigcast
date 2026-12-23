@@ -211,11 +211,13 @@ class SimplePages:
         # Going live and recording together (user 2026-12-02): only here, not on the Recording page.
         self.record_with_live = _switch(self.collection.recording.record_when_live,
                                         "Recording starts with the stream and stops when it ends.")
-        self.replay_on_live = _switch(q.value(sw.REPLAY_ON_LIVE, False, type=bool))
+        # (Dew's settings review 12-23) "Instant replay" here and "Clips" on the Recording page were one thing: one name
+        self.replay_on_live = _switch(q.value(sw.REPLAY_ON_LIVE, False, type=bool),
+                                      "Keeps your last seconds ready, so Save Replay makes a clip (Recording › Clips)")
         self.keep_recording = _switch(q.value(sw.KEEP_RECORDING, False, type=bool),
                                       "With Recording on: it carries on when the stream ends")
         also = rows_card("Also start", SetRow("Recording", self.record_with_live),
-                         SetRow("Instant replay", self.replay_on_live),
+                         SetRow("Clips", self.replay_on_live),
                          SetRow("Keep recording after the stream", self.keep_recording))
         page = sw.CardColumns()
         page.add(ask)
@@ -359,10 +361,10 @@ class SimplePages:
             col.addLayout(row)
             return box
 
-        self.export_button = _pill("Export")
+        self.export_button = _pill("Save to a File")
         self.export_button.setToolTip(tr("Saves the settings you have applied. Changes not applied yet aren't in it."))
         self.export_button.clicked.connect(lambda: self.on_export_settings and self.on_export_settings(self))
-        self.import_settings_button = _pill("Import")
+        self.import_settings_button = _pill("Load from a File")
         self.import_settings_button.setToolTip(tr("Settings closes first. Changes you haven't applied are dropped."))
         self.import_settings_button.setEnabled(not (self.streaming or self.recording))
         self.import_settings_button.clicked.connect(lambda: self.on_import_settings and self.on_import_settings(self))
@@ -376,8 +378,11 @@ class SimplePages:
         self.clear_data_button.setToolTip(tr("Delete everything SprigCast keeps on this PC."))
         self.clear_data_button.clicked.connect(lambda: self.on_clear_data and self.on_clear_data(self))
         page = CardColumns()
-        page.add(card("Backup", "One file, without your stream keys",
-                      "Your settings in one file. Stream keys and passwords are never in it.",
+        # (Dew's settings review 12-23) it was called Backup, beside Clear My Data, but holds no gardens: said plainly
+        page.add(card("Settings File", "Your choices only: no gardens, blooms or sprigs",
+                      "Your settings (encoders, recording, hotkeys and options) in one file, to move to another PC. "
+                      "Your gardens, blooms and sprigs aren't in it: keep those with Gardens › Export. Stream keys "
+                      "and passwords are never in it.",
                       self.export_button, self.import_settings_button))
         page.add(card("From another app", "OBS, Streamlabs or Meld", "Bring your scenes over from OBS, Streamlabs or Meld.",
                       self.import_button))
