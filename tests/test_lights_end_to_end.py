@@ -232,7 +232,7 @@ def test_the_rules_tab_sets_any_blooms_rule(lamps, monkeypatch):
     def shown() -> list[str]:
         return [win.bloom_box.itemText(i) for i in range(win.bloom_box.count())]
 
-    assert shown() == ["Gaming", "● Chatting", "Ending Soon (Vertical)"]
+    assert shown() == ["Gaming (Wide)", "● Chatting (Wide)", "Ending Soon (Vertical) (Tall)"]
     assert win.bloom_box.currentData() == "w2" and win.bloom_do.currentData() == kl.OFF
     win.bloom_box.setCurrentIndex(2)
     win.bloom_box.activated.emit(2)
@@ -243,6 +243,67 @@ def test_the_rules_tab_sets_any_blooms_rule(lamps, monkeypatch):
     settle()
     assert kl.rule("t1") == kl.OFF and not a.on  # it's on air: at once
     assert shown()[2].startswith("●") and win.bloom_box.currentData() == "t1"
+    win.deleteLater()
+
+
+def test_blooms_of_the_same_name_say_their_canvas(monkeypatch):
+    """(Dew, 0.7 build 3) "Test Bloom" twice in the Rules list, and no telling which was which."""
+    on = SimpleNamespace(id="vertical", enabled=True)
+    garden = SimpleNamespace(canvases=[SimpleNamespace(id="horizontal", enabled=True), on], scenes_for=lambda canvas: [
+        SimpleNamespace(id=canvas[0], name="Test Bloom"), SimpleNamespace(id=canvas[0] + "2", name=f"Ending ({canvas})")])
+    monkeypatch.setattr(kl, "_API", [SimpleNamespace(collection=garden)])
+    assert kl.blooms() == [("h", "Test Bloom (Horizontal)"), ("h2", "Ending (horizontal)"),
+                           ("v", "Test Bloom (Vertical)"), ("v2", "Ending (vertical)")]
+    on.enabled = False
+    assert [name for _key, name in kl.blooms()] == ["Test Bloom", "Ending (horizontal)"]
+
+
+def test_the_open_window_follows_control_center(lamps, monkeypatch):
+    """(Dew, 0.7 build 3) a change made outside SprigCast showed only after closing and opening the window."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import lights_window as lw
+
+    monkeypatch.setattr(lw, "LOOK_MS", 60)
+    a, b, _strip = lamps
+    ids = add(a, b)
+    win = lw.LightsWindow()
+
+    def pump(seconds=0.4) -> None:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            QApplication.processEvents()
+            time.sleep(0.005)
+
+    win.show()
+    pump(0.2)
+    row = win.rows[ids[0]]
+    a.state.update(on=0, brightness=83)
+    pump()
+    assert row.brightness.value() == 83 and not row.switch.isChecked()
+    row.brightness.setSliderDown(True)  # being dragged: nothing moves it
+    a.state.update(brightness=20)
+    pump()
+    assert row.brightness.value() == 83
+    row.brightness.setSliderDown(False)
+    pump()
+    assert row.brightness.value() == 20
+    b.miss = 10 ** 6  # a light that's off at the wall
+    pump()
+    asked = len(b.calls)
+    pump(0.5)
+    assert len(b.calls) - asked <= 2 * kl.TRIES
+    win.show_page("rules")
+    pump(0.2)
+    asked = len(a.calls)
+    pump(0.3)
+    assert len(a.calls) == asked  # only while the lights show
+    win.show_page("lights")
+    win.hide()
+    pump(0.2)
+    asked = len(a.calls)
+    pump(0.3)
+    assert len(a.calls) == asked
     win.deleteLater()
 
 

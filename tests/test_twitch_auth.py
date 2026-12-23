@@ -189,6 +189,42 @@ def test_a_web_page_instead_of_twitchs_answer_is_a_reach_error(monkeypatch):
         t._post(t.TOKEN_URL, {"a": "b"})
 
 
+def test_a_renewal_note_never_writes_over_a_newer_sign_in(twitch, store, monkeypatch):
+    """(Dew, 2026-12-23) The renewal notes wrote the sign-in they started from back: one saved meanwhile (another
+    SprigCast's renewal, a fresh connect) was put back to the older one."""
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    older = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    newer = dict(older, access_token="theirs", refresh_token="theirs-ref")
+    store[("SprigCast", t.TOKEN_REF)] = json.dumps(newer)
+    t._note_renewal(older, {"since": 1})
+    t._clear_renewal(older)
+    assert json.loads(store[("SprigCast", t.TOKEN_REF)])["refresh_token"] == "theirs-ref"
+
+
+def test_a_renewed_sign_in_that_reads_back_wrong_is_saved_again(twitch, store, monkeypatch, caplog):
+    monkeypatch.setattr(t, "_turned_down", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    real_set = t.set_key
+    lost = [True]
+
+    def set_key(ref, value):  # the first save after the renewal is lost (another save put the old one back)
+        real_set(ref, value)
+        if lost[0] and '"fresh-ref"' in value:
+            lost[0] = False
+            real_set(ref, json.dumps(tokens))
+
+    monkeypatch.setattr(t, "set_key", set_key)
+    monkeypatch.setattr(t, "_post", lambda url, fields: {"access_token": "fresh", "refresh_token": "fresh-ref",
+                                                          "expires_in": 100})
+    with caplog.at_level("WARNING", logger=t.log.name):
+        t._refresh(tokens, "cid")
+    assert json.loads(store[("SprigCast", t.TOKEN_REF)])["refresh_token"] == "fresh-ref"
+    assert "didn't read back as saved" in caplog.text and "fresh-ref" not in caplog.text
+
+
 def test_a_refresh_another_sprigcast_finished_first_is_used(twitch, store, monkeypatch):
     """An update starting while the old SprigCast closes: one of them spends the token first."""
     monkeypatch.setattr(t, "_turned_down", "")

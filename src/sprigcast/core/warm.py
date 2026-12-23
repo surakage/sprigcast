@@ -226,6 +226,13 @@ def move_to_local(cred=None) -> int:
     user name and secret. Returns how many moved. Windows only; never raises."""
     if sys.platform != "win32" and cred is None:
         return 0
+    from sprigcast.output.keys import STORE_LOCK
+
+    with STORE_LOCK:  # a save between reading an entry and writing it back would be undone (Dew, 2026-12-23)
+        return _move_to_local(cred)
+
+
+def _move_to_local(cred) -> int:
     try:
         if cred is None:
             cred = _win32cred()
