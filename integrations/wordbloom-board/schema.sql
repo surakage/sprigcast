@@ -13,3 +13,14 @@ CREATE TABLE IF NOT EXISTS channels (
   channel TEXT PRIMARY KEY,
   last INTEGER NOT NULL
 );
+-- The Daily Bloom (the same letters on every stream that day, UTC): each viewer's best round of each day.
+CREATE TABLE IF NOT EXISTS daily (
+  day TEXT NOT NULL,             -- "2026-12-24"
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  place TEXT NOT NULL,
+  score INTEGER NOT NULL DEFAULT 0,
+  at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, key)
+);
+CREATE INDEX IF NOT EXISTS daily_top ON daily (day, score DESC, at ASC);

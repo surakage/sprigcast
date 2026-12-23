@@ -33,7 +33,7 @@ HOLD_ON_AIR = "plugins/hold_on_air"
 CATEGORIES = (("all", "All"), ("overlays", "Overlays"), ("community", "Chat && Community"), ("clips", "Clips"),
               ("effects", "Effects"), ("added", "Added"))
 COMMUNITY = {"alerts", "chat_walkers", "critter_catch", "emote_wall", "fan_crown", "first_five", "roll_call",
-             "punishments", "pinned", "word_count", "video_requests", "text_to_speech", "live_count"}
+             "punishments", "pinned", "points_games", "word_count", "video_requests", "text_to_speech", "live_count"}
 CLIPS = {"instant_replay", "clip_player", "snap"}
 # (a few the store shows first in its banner, one a day; an update waiting always goes first)
 FEATURED = ("alerts", "chat_walkers", "critter_catch", "goal_tracker", "live_captions", "video_requests",
@@ -95,6 +95,22 @@ def picture(plugin, height: int, big: int) -> QLabel:
     return label
 
 
+def small_tile(plugin, size: int) -> QLabel:
+    """The plugin's own tile, as the rail and Add a Leaf show it."""
+    from sprigcast.app import icons
+
+    name, kind = tile_of(plugin)
+    label = QLabel()
+    label.setFixedSize(size, size)
+    label.setPixmap(icons.tile_icon(name, kind, size).pixmap(QSize(size, size)))
+    label.setStyleSheet("background: transparent;")
+    return label
+
+
+def shelf_name(shelf: str) -> str:
+    return tt(dict(CATEGORIES).get(shelf, "").replace("&&", "&"))
+
+
 def hold_on_air() -> bool:
     """Tools → Plugin store: an Update pressed while live or recording waits until both stop (on unless switched off)."""
     return QSettings().value(HOLD_ON_AIR, True, type=bool)
@@ -151,6 +167,11 @@ PAGE_STYLE = (
     + theme.button_style(17, "8px 20px", selector="QPushButton#storePill",
                          extra=f"font-size: {pop_look.BODY_PX}px; font-weight: 800; min-height: 20px;")
     + theme.SAVE_COLORS.replace("QPushButton", 'QPushButton#storePill[primary="true"]')
+    # (Petal pc-07 store) Update is "use the new one now": Apply's sky blue
+    + theme.APPLY_COLORS.replace("QPushButton", 'QPushButton#storePill[apply="true"]')
+    + f"#storeAdded {{ color: {theme.ACCENT}; background: transparent; border: 1px solid {theme.SECTION_EDGE};"
+    f" border-radius: 13px; padding: 4px 12px; font-size: {pop_look.NOTE_PX}px; font-weight: 800; }}"
+    f"#storeKind {{ color: {theme.LABEL}; font-size: {pop_look.NOTE_PX}px; font-weight: 700; }}"
     # (user 2026-12-02: Remove buttons are red)
     + theme.REMOVE_PILL.replace("border-radius: 15px; padding: 5px 16px;", "").replace("min-height: 20px;", "")
     .replace("QPushButton", 'QPushButton#storePill[remove="true"]')
@@ -194,28 +215,25 @@ class StoreRow(QFrame):
 
         a11y.clickable(self, tt(plugin.name), lambda: self.page.show_details(self.plugin))
         col = QVBoxLayout(self)
-        col.setContentsMargins(12, 12, 12, 14)
-        col.setSpacing(8)
-        self.picture = picture(plugin, 112, 64)
-        col.addWidget(self.picture)
+        col.setContentsMargins(16, 16, 16, 16)
+        col.setSpacing(10)
+        # (Petal pc-07 store) compact: its tile beside its name and shelf, one line about it, one pill
         top = QHBoxLayout()
-        top.setSpacing(8)
+        top.setSpacing(12)
+        self.picture = small_tile(plugin, 48)
+        top.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignTop)
+        names = QVBoxLayout()
+        names.setSpacing(1)
         self.name = QLabel(tt(plugin.name))  # a name: Title Case (V1 pass)
         self.name.setObjectName("storeName")
         self.name.setWordWrap(True)
-        top.addWidget(self.name, 1)
-        self.badge = QLabel(tt("Added"))
-        self.badge.setObjectName("storeBadge")
-        self.badge.hide()
-        top.addWidget(self.badge, 0, Qt.AlignmentFlag.AlignTop)
+        names.addWidget(self.name)
+        kind = QLabel(shelf_name(self.category))
+        kind.setObjectName("storeKind")
+        kind.setWordWrap(True)  # (a narrow card: "Chat & Community" on two lines, never a wider grid)
+        names.addWidget(kind)
+        top.addLayout(names, 1)
         col.addLayout(top)
-        if plugin.adds:
-            tag = QLabel(tt("Overlay") if plugin.adds == "Source" else tt(plugin.adds))
-            tag.setObjectName("storeTag")
-            line = QHBoxLayout()
-            line.addWidget(tag)
-            line.addStretch(1)
-            col.addLayout(line)
         self.hint = _hint(tr(plugin.about))
         col.addWidget(self.hint)
         self.works = None  # (what it works with: on its page)
@@ -227,14 +245,20 @@ class StoreRow(QFrame):
         col.addStretch(1)
         pills = QHBoxLayout()
         pills.setSpacing(8)
-        self.update_button = _pill(tr("Update"), primary=True)
+        self.badge = QLabel("✓  " + tt("Added"))  # added: a quiet chip (Remove is on its page)
+        self.badge.setObjectName("storeAdded")
+        self.badge.hide()
+        pills.addWidget(self.badge)
+        self.update_button = _pill(tr("Update"))
+        self.update_button.setProperty("apply", True)
         self.update_button.setMinimumWidth(0)
         self.update_button.clicked.connect(lambda: page.update_plugin(plugin))
         self.button = _pill(tr("Add"))
         self.button.setMinimumWidth(0)
         self.button.clicked.connect(self._clicked)
-        pills.addWidget(self.button, 1)
-        pills.addWidget(self.update_button, 1)
+        pills.addWidget(self.button)
+        pills.addWidget(self.update_button)
+        pills.addStretch(1)
         col.addLayout(pills)
         self.refresh(*(() if read else (version,)))
 
@@ -286,6 +310,7 @@ class StoreRow(QFrame):
         elif self.note.property("tone") == "sign":
             self.note.hide()
         self.badge.setVisible(version is not None)
+        self.button.setVisible(version is None)  # (Remove: on its page and the plugin's own page)
         _restyle(self.button, "primary", version is None)  # Add stands out
         _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
@@ -338,95 +363,109 @@ class StoreDetails(QFrame):
         line.addWidget(back)
         line.addStretch(1)
         col.addLayout(line)
+        # (Petal pc-07 store item) its tile, name and "Shelf · Works With <logos>", the pills on the right; then What
+        # It Does and What's New. Only what the plugin itself says (no made-up lists or pictures).
         head, self.head = _card(None)
         self.top = QHBoxLayout()
-        self.top.setSpacing(24)
+        self.top.setSpacing(20)
         self.head.addLayout(self.top)
         self.pic_slot = QVBoxLayout()
         self.top.addLayout(self.pic_slot)
         text = QVBoxLayout()
-        text.setSpacing(8)
+        text.setSpacing(6)
         self.name = QLabel()
         self.name.setObjectName("storeBig")
         self.name.setWordWrap(True)
         text.addWidget(self.name)
         tags = QHBoxLayout()
-        tags.setSpacing(8)
+        tags.setSpacing(6)
         self.tag = QLabel()
-        self.tag.setObjectName("storeTag")
-        self.badge = QLabel(tt("Added"))
-        self.badge.setObjectName("storeBadge")
-        self.version = QLabel()
-        self.version.setObjectName("storeHint")
-        for w in (self.tag, self.badge, self.version):
-            tags.addWidget(w)
+        self.tag.setObjectName("storeKind")
+        tags.addWidget(self.tag)
+        self.logos = QHBoxLayout()
+        self.logos.setSpacing(4)
+        tags.addLayout(self.logos)
+        self.badge = QLabel("✓  " + tt("Added"))
+        self.badge.setObjectName("storeAdded")
+        tags.addSpacing(6)
+        tags.addWidget(self.badge)
         tags.addStretch(1)
         text.addLayout(tags)
-        self.about = QLabel()
-        self.about.setObjectName("storeBody")
-        self.about.setWordWrap(True)
-        text.addWidget(self.about)
         self.note = QLabel()
         self.note.setObjectName("storeNote")
         self.note.setWordWrap(True)
         text.addWidget(self.note)
+        self.top.addLayout(text, 1)
         pills = QHBoxLayout()
         pills.setSpacing(10)
+        self.update_button = _pill(tr("Update"))
+        self.update_button.setProperty("apply", True)
+        self.update_button.clicked.connect(lambda: self.page.rows[self.plugin.id].update_button.click())
         self.button = _pill(tr("Add"))
         self.button.clicked.connect(lambda: self.page.rows[self.plugin.id].button.click())
-        self.update_button = _pill(tr("Update"), primary=True)
-        self.update_button.clicked.connect(lambda: self.page.rows[self.plugin.id].update_button.click())
-        pills.addWidget(self.button)
         pills.addWidget(self.update_button)
-        pills.addStretch(1)
-        text.addSpacing(4)
-        text.addLayout(pills)
-        text.addStretch(1)
-        self.top.addLayout(text, 1)
+        pills.addWidget(self.button)
+        self.top.addLayout(pills)
         col.addWidget(head)
-        more, box = _card(None)
-        self.works_title = QLabel(tt("Works With"))
-        self.works_title.setObjectName("storeSection")
-        box.addWidget(self.works_title)
+
+        does, box = _card(None)
+        title = QLabel(tt("What It Does"))
+        title.setObjectName("storeSection")
+        box.addWidget(title)
+        self.about = QLabel()
+        self.about.setObjectName("storeBody")
+        self.about.setWordWrap(True)
+        box.addWidget(self.about)
         self.works = QLabel()
-        self.works.setObjectName("storeBody")
+        self.works.setObjectName("storeHint")
         self.works.setWordWrap(True)
         box.addWidget(self.works)
+        col.addWidget(does)
+        self.new_card, nbox = _card(None)
         self.new_title = QLabel()
         self.new_title.setObjectName("storeSection")
-        box.addSpacing(6)
-        box.addWidget(self.new_title)
+        nbox.addWidget(self.new_title)
         self.new = QLabel()
         self.new.setObjectName("storeBody")
         self.new.setWordWrap(True)
-        box.addWidget(self.new)
-        col.addWidget(more)
+        nbox.addWidget(self.new)
+        self.version = QLabel()
+        self.version.setObjectName("storeHint")
+        nbox.addWidget(self.version)
+        col.addWidget(self.new_card)
         col.addStretch(1)
 
     def fill(self, plugin) -> None:
         self.plugin = plugin
-        while self.pic_slot.count():
-            item = self.pic_slot.takeAt(0)
-            if item.widget() is not None:
-                item.widget().hide()
-                item.widget().deleteLater()
-        pic = picture(plugin, 200, 128)
-        pic.setFixedWidth(300)
-        self.pic_slot.addWidget(pic)
+        for layout in (self.pic_slot, self.logos):
+            while layout.count():
+                item = layout.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().hide()
+                    item.widget().deleteLater()
+        self.pic_slot.addWidget(small_tile(plugin, 76))
         self.pic_slot.addStretch(1)
         self.name.setText(tt(plugin.name))
-        self.tag.setText(tt("Overlay") if plugin.adds == "Source" else tt(plugin.adds))
-        self.tag.setVisible(bool(plugin.adds))
-        self.version.setText(tr("Version {n}", n=plugin.version))
+        kind = shelf_name(category(plugin))
+        if plugin.platforms:
+            from sprigcast.app import platform_logos
+
+            self.tag.setText(kind + "  ·  " + tt("Works With"))
+            for place in plugin.platforms:
+                if platform_logos.has_logo(place):
+                    logo = QLabel()
+                    logo.setPixmap(platform_logos.tile(place, 20))
+                    logo.setToolTip(place.title())
+                    logo.setStyleSheet("background: transparent;")
+                    self.logos.addWidget(logo)
+        else:
+            self.tag.setText(kind)
         self.about.setText(tr(plugin.about))
         works = plugin.works_with.strip()
-        self.works.setText(tr(works) if works else tr("Works on its own."))
-        if plugin.platforms:
-            names = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tiktok": "TikTok (through TikFinity)"}
-            self.works.setText(self.works.text() + "\n" + tr("Needs a sign-in to {places}.", places=" or ".join(
-                names.get(p, p.title()) for p in plugin.platforms)))
-        self.new_title.setText(tr("What's New in Version {n}", n=plugin.version))
-        self.new_title.setVisible(bool(plugin.new))
+        self.works.setText(tr("Works with: {what}", what=tr(works)) if works else "")
+        self.works.setVisible(bool(works))
+        self.version.setText(tr("Version {n}", n=plugin.version))
+        self.new_title.setText(tt("What's New"))
         self.new.setText(tr(plugin.new))
         self.new.setVisible(bool(plugin.new))
         row = self.page.rows.get(plugin.id)
@@ -589,7 +628,8 @@ class PluginStorePage(QWidget):
     ROWS_FIRST = 1  # cards made with the page itself (it's put in its scroll in the same go)
     ROWS_PER_STEP = 2  # then this many a tick: 4 a tick were 147 ms over the fill on the PC while live (2026-11-18)
     ROW_GAP_MS = 15
-    WIDE = 900  # 4 columns from this width, 3 below it
+    CARD_LEAST = 260  # 4 columns only while each card keeps this much (Petal 12-23: names and shelves on one line)
+    EDGES = 100  # the shelf card's own padding, the scroll bar and the page's margins, around the grid
 
     def _banner(self, plugin, eyebrow: str) -> QFrame:
         banner = QFrame(self)  # (with a parent from the start: never a window of its own, see StoreRow)
@@ -665,7 +705,8 @@ class PluginStorePage(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        columns = 4 if self.width() >= self.WIDE else 3
+        room = self.width() - self.EDGES - 3 * self.grid.horizontalSpacing()
+        columns = 4 if room >= 4 * self.CARD_LEAST else 3
         if columns != self.columns:
             self.columns = columns
             self._apply_filter()
