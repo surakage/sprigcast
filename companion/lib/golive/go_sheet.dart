@@ -10,7 +10,7 @@ import '../api/model.dart';
 import '../feel.dart';
 import '../i18n.dart';
 import '../log.dart';
-import '../ui/form.dart' show tabletScreen;
+import '../ui/form.dart' show tabletScreen, thisDevice;
 import '../ui/kit.dart';
 import '../ui/me_tab.dart' show showStreamFrom;
 import '../ui/theme.dart';
