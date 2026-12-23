@@ -67,7 +67,7 @@ def test_clean_keeps_words_apart_and_bets_in_range():
     assert data["words"]["slots"] == "slots"  # a word used twice falls back
     assert data["min_bet"] == 50 and data["max_bet"] == 50
     assert g.words(g.clean({})) == {}  # off by default
-    assert set(g.words(games())) == {"roulette", "slots", "coinflip", "duel", "pot", "wins", "accept"}
+    assert set(g.words(games())) == {"roulette", "slots", "coinflip", "duel", "pot", "bigwins", "accept"}
 
 
 def test_bets_read_numbers_all_half_and_percent():

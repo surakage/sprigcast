@@ -84,7 +84,7 @@ With **Points** on, the **Games** tab lets viewers play with their points in cha
 - `!duel @name 100`: they type `!accept` within 30 seconds, and the winner takes the bet. With Chat Walkers' duels on, its own `!duel` answers instead and the walkers fight on screen.
 - `!pot 100`: opens a pot, or puts more in one that's open. When it closes, one winner takes it all. A bigger share is a bigger chance, and the others lose only what they put in.
 
-- `!wins`: this month's biggest single wins, the longest win streak, and the asker's own best. The Twitch extension shows the same Biggest Wins board.
+- `!bigwins`: this month's biggest single wins, the longest win streak, and the asker's own best. The Twitch extension shows the same Biggest Wins board.
 
 A bet can be a number, `all`, `half` or a percent like `25%`, between your Smallest and Biggest Bet. Each viewer can play once per Wait Between Plays, and with Only While Live on the games open only while you stream. Points move only when a game ends, so nobody loses more than they still have.
 

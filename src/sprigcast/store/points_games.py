@@ -1,7 +1,7 @@
 """Points Games Card: the Chat Bot's points games on stream, for their big moments only.
 
 The games themselves live in the Chat Bot (Tools › Chat Bot › Games: !roulette, !slots, !coinflip, !duel, !pot,
-!wins) and answer in chat; this card is the opt-in picture (user 2026-12-17 chose chat only; 2026-12-23 "implement
+!bigwins) and answer in chat; this card is the opt-in picture (user 2026-12-17 chose chat only; 2026-12-23 "implement
 all", "make sure it is lightweight"). Add Points Games Card (+ → Plugins) and it shows:
     a jackpot or three alike at the slots, and any win of 500 or more (roulette, coin flip, slots)
     a duel's winner

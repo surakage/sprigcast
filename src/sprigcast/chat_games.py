@@ -18,9 +18,10 @@ Against each other (points move between viewers, never made up):
                              lose only what they put in.
 
 The board (user 2026-12-23 "implement all"):
-    !wins                    this month's biggest single wins and the best win streak, and the asker's own (kept in
+    !bigwins                 this month's biggest single wins and the best win streak, and the asker's own (kept in
                              the Chat Bot's ledger rows: chat_bot.games_record / games_board). The Twitch extension
-                             shows the same board (extension_link GAMES).
+                             shows the same board (extension_link GAMES). Not !wins: Chat Walkers' !wins
+                             counts its fight wins.
 A loss limit per stream (loss_limit, 0 = none): once a viewer is that far down this stream, bets that could take
 them further are refused, so nobody loses everything in a few minutes. Wins this stream give room back.
 An opt-in card on stream (store/leaves_games.py) shows the big moments: it reads SHOWN, which play() and tick() swap
@@ -59,7 +60,7 @@ PAIR_PAYS, THREE_PAYS, JACKPOT_PAYS = 1.5, 5, 15  # what comes back, the bet inc
 GAMES = ("roulette", "slots", "coinflip", "duel", "pot", "wins")  # "wins" is the board, not a game: nothing is bet
 GAME_NAMES = {"roulette": "Roulette", "slots": "Slots", "coinflip": "Coin Flip", "duel": "Duel", "pot": "Pot",
               "wins": "Biggest Wins"}
-BOARD_NAMES = 3  # names on the !wins line (YouTube's 200 characters)
+BOARD_NAMES = 3  # names on the !bigwins line (YouTube's 200 characters)
 BIG_WIN = 500  # a win this big (or more) is a big moment on the card
 WORD_RE = re.compile(r"^[a-z0-9_]{1,25}$")
 
@@ -67,7 +68,7 @@ DEFAULTS: dict[str, Any] = {
     "enabled": False, "live_only": True, "min_bet": 10, "max_bet": 1000, "cooldown_s": 30,
     "win_chance": 45, "pot_join_s": 60, "loss_limit": 5000,
     "on": {g: True for g in GAMES},
-    "words": {g: g for g in GAMES},
+    "words": {**{g: g for g in GAMES}, "wins": "bigwins"},  # Chat Walkers' own !wins counts its fights
 }
 
 
@@ -84,8 +85,9 @@ def clean(raw: Any) -> dict[str, Any]:
     words = raw.get("words") if isinstance(raw.get("words"), dict) else {}
     picked: dict[str, str] = {}
     for game in GAMES:
-        word = str(words.get(game) or game).strip().lstrip("!").lower()
-        word = word if WORD_RE.match(word) and word not in picked.values() else game
+        plain = DEFAULTS["words"][game]
+        word = str(words.get(game) or plain).strip().lstrip("!").lower()
+        word = word if WORD_RE.match(word) and word not in picked.values() else plain
         picked[game] = word
     low = _int(raw.get("min_bet"), DEFAULTS["min_bet"], 1, 10 ** 9)
     return {"enabled": bool(raw.get("enabled", DEFAULTS["enabled"])),
@@ -206,7 +208,7 @@ def room(key: str, games: dict[str, Any]) -> int | None:
 
 
 def board_line(key: str, name: str, games: dict[str, Any], bank: Bank) -> str:
-    """!wins: this month's biggest single wins, the best streak, and the asker's own."""
+    """!bigwins: this month's biggest single wins, the best streak, and the asker's own."""
     got = bank.board(key)
     unit = bank.unit
     rows = got.get("wins") or []

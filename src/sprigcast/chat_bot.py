@@ -493,7 +493,7 @@ def clean(data: dict) -> dict:
         points_words = {out["points"][k] for k in ("points_word", "top_word", "give_word")}
         for word, game in chat_games.words(out["games"]).items():
             if game == "wins" and (word in used or word in points_words):
-                out["games"]["on"]["wins"] = False  # (added 2026-12-23) your own !wins command keeps its word
+                out["games"]["on"]["wins"] = False  # (added 2026-12-23) your own !bigwins command keeps its word
                 continue
             if word in used:
                 raise ValueError(f"!{word} is a points game; rename !{used[word]}.")
@@ -1486,7 +1486,7 @@ def _row(v: dict) -> dict:
             **{k: _int(v.get(k), 0, 0, 10 ** 12) for k in GAME_FIELDS if v.get(k)}}  # only for viewers who played
 
 
-# The points games' board (chat_games !wins): kept in the same rows, only once a viewer has played. win_best: the
+# The points games' board (chat_games !bigwins): kept in the same rows, only once a viewer has played. win_best: the
 # biggest single win this month, streak: wins in a row now, streak_best: the longest this month. The month's two
 # start again with the month's points board; win_ever is the biggest win of all time.
 GAME_FIELDS = ("win_best", "win_ever", "streak", "streak_best")
@@ -1897,7 +1897,7 @@ def games_record(key: str, net: int, name: str = "") -> None:
 
 
 def games_board(key: str = "", count: int = 10) -> dict[str, Any]:
-    """!wins and the Twitch extension: {"wins": [{"key", "name", "best"}] biggest single win this month first,
+    """!bigwins and the Twitch extension: {"wins": [{"key", "name", "best"}] biggest single win this month first,
     "streak": {"name", "best"} (the month's longest, or None), "mine": {"best", "streak"} for key (or None)}. The
     Ignore List keeps a viewer off it."""
     from sprigcast import ignored

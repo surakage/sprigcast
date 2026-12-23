@@ -3323,7 +3323,7 @@ class ChatBotWindow(CardDialog):
                      "loss_limit": self.loss_limit.value(),
                      "pot_join_s": self.pot_open.value(),
                      "on": {g: s.isChecked() for g, s in self.game_switches.items()},
-                     "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or g
+                     "words": {g: e.text().strip().lstrip("!") or (old.get("words") or {}).get(g) or _bot().chat_games.DEFAULTS["words"][g]
                                for g, e in self.game_words.items()}}
         if "levels" in made:
             extra["levels"] = self._levels_values()

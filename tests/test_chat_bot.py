@@ -578,7 +578,7 @@ def test_the_games_board_keeps_biggest_wins_and_streaks_and_starts_each_month(se
     board = chat_bot.games_board("twitch:m")
     assert [(r["name"], r["best"]) for r in board["wins"]] == [("Moss", 500), ("Fern", 200)]
     assert board["streak"] == {"name": "Fern", "best": 3} and board["mine"] == {"best": 500, "streak": 0}
-    answer = chat_bot.heard(msg("!wins", user="Moss", user_id="m"), now=5.0, taken={})
+    answer = chat_bot.heard(msg("!bigwins", user="Moss", user_id="m"), now=5.0, taken={})
     assert answer.startswith("🏆 Biggest wins this month: 1. Moss 500")
     chat_bot.save_points()
     chat_bot._LEDGER.clear()  # read back from the file: the board's fields are kept
@@ -594,7 +594,7 @@ def test_your_own_wins_command_keeps_its_word_and_apps_turn_the_games_on_and_off
     data = chat_bot.defaults()
     data["points"]["enabled"] = True
     data["games"] = {"enabled": True}
-    data["commands"] = [{"name": "wins", "reply": "We won 3 matches today!"}]
+    data["commands"] = [{"name": "bigwins", "reply": "We won 3 matches today!"}]
     out = chat_bot.save(data, taken={})
     games = chat_bot.load()["games"]
     assert games["on"]["wins"] is False and games["on"]["slots"] is True  # no error, the board steps aside

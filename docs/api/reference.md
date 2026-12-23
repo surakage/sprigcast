@@ -716,7 +716,7 @@ Take the pinned chat line down.
 
 #### `chatbot.games`
 
-Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !wins) on or off, or leave on out to read whether they're on.
+Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !bigwins) on or off, or leave on out to read whether they're on.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

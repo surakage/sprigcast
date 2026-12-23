@@ -3089,7 +3089,7 @@
     {
       "name": "chatbot.games",
       "group": "chatbot",
-      "about": "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !wins) on or off, or leave on out to read whether they're on.",
+      "about": "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !bigwins) on or off, or leave on out to read whether they're on.",
       "fields": [
         {
           "name": "on",

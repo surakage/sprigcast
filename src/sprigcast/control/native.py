@@ -2492,7 +2492,7 @@ class NativeApi:
         send_event(self, "chatbot.changed", {"timersPaused": paused}, group="chat")
         return {"paused": paused}
 
-    @action("chatbot.games", "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !wins) "
+    @action("chatbot.games", "Turn the Chat Bot's points games (!roulette, !slots, !coinflip, !duel, !pot, !bigwins) "
             "on or off, or leave on out to read whether they're on.", on="?true to turn them on, false off")
     def chatbot_games(self, data):
         from sprigcast import chat_bot
