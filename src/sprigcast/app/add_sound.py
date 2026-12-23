@@ -467,10 +467,11 @@ class AddSoundSheet(CardDialog):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        # up to five rows (Petal's mockup lists five) before it scrolls, fewer when the screen is short; a page with
+        # up to six rows before it scrolls, fewer when the screen is short; a page with
         # less is that much shorter, so the card never holds an empty patch
-        tall = 5 * SoundRow.TALL + 4 * 8
-        self.most = max(2 * SoundRow.TALL + 8, min(tall, room.height() - 430) if room is not None else tall)
+        # (the default mic and five more; whole rows only, so the bar shows just when some hide, Petal 2026-12-23)
+        rows = 6 if room is None else max(2, min(6, (room.height() - 430 + 8) // (SoundRow.TALL + 8)))
+        self.most = rows * SoundRow.TALL + (rows - 1) * 8
         side.addWidget(self.scroll, 1)
         foot = QHBoxLayout()
         foot.setSpacing(10)
@@ -524,6 +525,7 @@ class AddSoundSheet(CardDialog):
         self.title.setText(tt(NAMES[key]))
         self.count.clear()
         self.note.clear()
+        self.note.show()
         self.split.setVisible(key == APPS)
         if hasattr(self, "plays"):
             self.plays.setVisible(self._can_pick_blooms())
@@ -553,7 +555,7 @@ class AddSoundSheet(CardDialog):
         self._hold(inner)
 
     def _hold(self, inner: QWidget) -> None:
-        """The list shows `inner` (Qt lets the old one go), as tall as it is up to five rows; the sheet follows,
+        """The list shows `inner` (Qt lets the old one go), as tall as it is up to six rows; the sheet follows,
         its top staying put so the kinds don't jump under the pointer."""
         self.scroll.setWidget(inner)
         self.scroll.setFixedHeight(min(self.most, max(SoundRow.TALL, inner.sizeHint().height())))
@@ -588,8 +590,9 @@ class AddSoundSheet(CardDialog):
             row.added.connect(lambda d=device.device, k=kind: self._add_device(k, d))
         n = len(self._found[kind]) - 1
         self.count.setText(tt("{n} found", n=n))
-        self.note.setText(tt("Meters Move So You Can Tell Which Mic Is Which" if kind == MIC
-                             else "Plays on Every Bloom Unless You Pick Some"))
+        # (Petal 2026-12-23) Desktop says nothing here: Plays In below already says where it plays
+        self.note.setText(tt("Meters Move So You Can Tell Which Mic Is Which") if kind == MIC else "")
+        self.note.setVisible(kind == MIC)
         self._fill(list(self.rows.values()))
         self._show_used()
 
