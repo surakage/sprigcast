@@ -85,15 +85,7 @@ class RailWindow(QDialog):
                 row.setSizeHint(QSize(0, 25))  # the item sheet's padding and margin leave the line 1 px
                 self.rail.setItemWidget(row, _Rule())
                 continue
-            key, name, icon = entry
-            tile = icons.tile_icon(icon, size=sw.NAV_ICON)
-            tile.addPixmap(tile.pixmap(QSize(sw.NAV_ICON, sw.NAV_ICON)), QIcon.Mode.Selected)  # never dimmed
-            row = QListWidgetItem(tile, tt(name), self.rail)
-            row.setData(Qt.ItemDataRole.UserRole, key)
-            row.setSizeHint(QSize(0, RAIL_ROW))
-            holder = self._holders[key] = QWidget()
-            QVBoxLayout(holder).setContentsMargins(0, 0, 0, 0)
-            self.stack.addWidget(holder)
+            self._add_rail_row(entry)
         self.rail.currentItemChanged.connect(self._picked)
         self.stack.currentChanged.connect(lambda _i: QTimer.singleShot(0, self, self._fit_texts))
 
@@ -145,6 +137,28 @@ class RailWindow(QDialog):
         self.stack.setCurrentWidget(self._holders[self._first])
         self._set_compact(self.width() < self.COMPACT_BELOW)
 
+    def _add_rail_row(self, entry: tuple, at: int | None = None) -> None:
+        """A page's line in the rail and its empty holder. Its icon: a pack name, or (name, tile colour)."""
+        sw = self._sw
+        key, name, icon = entry
+        icon, kind = icon if isinstance(icon, tuple) else (icon, None)
+        tile = icons.tile_icon(icon, kind, size=sw.NAV_ICON)
+        tile.addPixmap(tile.pixmap(QSize(sw.NAV_ICON, sw.NAV_ICON)), QIcon.Mode.Selected)  # never dimmed
+        row = QListWidgetItem(tile, tt(name))
+        if at is None:
+            self.rail.addItem(row)
+        else:
+            self.rail.insertItem(at, row)
+        row.setData(Qt.ItemDataRole.UserRole, key)
+        row.setSizeHint(QSize(0, RAIL_ROW))
+        holder = self._holders[key] = QWidget()
+        QVBoxLayout(holder).setContentsMargins(0, 0, 0, 0)
+        self.stack.addWidget(holder)
+
+    def make_page(self, key: str) -> QWidget:
+        """Page "x" is made by page_x() (a window with pages of its own making can say otherwise)."""
+        return getattr(self, f"page_{key}")()
+
     def _size_to_screen(self, parent) -> bool:
         """The mockup's size, never past the app it opens from or its screen. True on a short screen."""
         screen = (parent.screen() if parent is not None else None) or QGuiApplication.primaryScreen()
@@ -195,7 +209,7 @@ class RailWindow(QDialog):
         made = self._built.get(key)
         if made is None:
             began = time.perf_counter()
-            made = self._built[key] = getattr(self, f"page_{key}")()
+            made = self._built[key] = self.make_page(key)
             self._holders[key].layout().addWidget(made)
             self._sw.line_up_labels(made)
             took = 1000 * (time.perf_counter() - began)

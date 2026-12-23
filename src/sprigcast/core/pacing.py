@@ -792,24 +792,56 @@ def helper_memory_line(name: str, pid: int, process=None, total: list | None = N
         else:
             top = (process or psutil.Process)(pid)
             procs = [top, *top.children(recursive=True)]
-        committed, shown = [], 0.0
+        committed, shown, kinds = [], 0.0, []
         for proc in procs:
             try:
                 info = proc.memory_info()
             except Exception:  # noqa: BLE001 - ended meanwhile, or not ours to read
                 continue
             committed.append(float(getattr(info, "private", None) or info.rss) / 1e6)
+            kinds.append(process_kind(proc, proc is procs[0]))
             shown += float(info.rss) / 1e6
     except Exception:  # noqa: BLE001
         return None
     if not committed:
         return None
-    committed.sort(reverse=True)
+    pairs = sorted(zip(committed, kinds), key=lambda pair: -pair[0])
+    committed = [mb for mb, _ in pairs]
     if total is not None:
         total.append(sum(committed))
-    biggest = ", ".join(f"{mb:,.0f}" for mb in committed[:4])
+    # which process each of the biggest is (Dew, 0.7 build 3: 474 -> 938 MB and 7 -> 10 processes, and the line
+    # couldn't say whether pages, graphics or the network grew)
+    biggest = ", ".join(f"{mb:,.0f}{f' {kind}' if kind else ''}" for mb, kind in pairs[:4])
     return (f"{name} memory: committed {sum(committed):,.0f} MB in {len(committed)} process"
             f"{'es' if len(committed) != 1 else ''} (biggest {biggest} MB), in use {shown:,.0f} MB")
+
+
+CHROMIUM_KINDS = {"renderer": "page", "gpu-process": "graphics", "utility": "utility", "zygote": "zygote",
+                  "crashpad-handler": "crash"}
+UTILITY_KINDS = {"network": "network", "storage": "storage", "audio": "audio", "video_capture": "capture",
+                 "data_decoder": "decoder"}
+
+
+def process_kind(proc, top: bool = False) -> str:
+    """What a helper's process is, from its start line: "main" for the helper itself, else Chromium's --type
+    ("page" for a renderer, "graphics", "network", "audio"...); "" when it can't be read."""
+    if top:
+        return "main"
+    try:
+        line = proc.cmdline()
+    except Exception:  # noqa: BLE001 - ended meanwhile, or not ours to read
+        return ""
+    kind = sub = ""
+    for arg in line:
+        if arg.startswith("--type="):
+            kind = arg[7:]
+        elif arg.startswith("--utility-sub-type="):
+            sub = arg[19:].lower()
+    if kind == "utility":
+        for key, word in UTILITY_KINDS.items():
+            if key in sub:
+                return word
+    return CHROMIUM_KINDS.get(kind, kind)
 
 
 def windows_descendants(pid: int) -> list[int]:

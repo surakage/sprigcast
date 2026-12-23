@@ -33,6 +33,9 @@ frame.
   `--safe-mode`), a missing DLL or an older one means the Python engine for that start. While it runs, a faulted
   or stuck engine hands drawing back to Python by itself. The Python path for a part is deleted only after the
   native one passes its PC tests.
+- **The backup waits.** Beside a working engine, Python's compositor (`render/compositor.py` `LateCompositor`) opens
+  OpenGL only when it first has something to draw: the engine failed, or a picture only Python can make was asked for.
+  The log then says "Python's drawing started". `SPRIGCAST_BACKUP_ENGINE_AT_START=1` opens it at every start.
 - **Old PCs first.** Direct3D 11 at feature level 10.0 or better, no runtime to install (static C runtime), and
   every part checked on the AMD E2-7110 and the 2013 all-in-one as well as the main PC.
 - **Safety nets.** Warnings are errors, every check also runs under AddressSanitizer in CI, Release builds keep a
