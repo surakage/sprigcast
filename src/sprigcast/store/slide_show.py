@@ -26,10 +26,10 @@ import numpy as np
 from sprigcast.core.source import Source, register
 from sprigcast.sources.image import load_rgba
 
-PLUGIN = {"id": "slide_show", "name": "Slide show", "version": 7, "adds": "Source",
+PLUGIN = {"id": "slide_show", "name": "Slide Show", "version": 70, "adds": "Source",
           "works_with": "A folder of pictures",
           "about": "Plays every picture in a folder, one after another: seconds per picture, shuffle and loop.",
-          "new": "A picture iCloud is still downloading no longer freezes SprigCast on a Mac."}
+          "new": "A simpler settings page in steps: your pictures, then the size."}
 
 log = logging.getLogger(__name__)
 
@@ -97,11 +97,14 @@ def prepare(path: Path, box: tuple[int, int]) -> np.ndarray | None:
 
 @register("slideshow")
 class SlideShowSource(Source):
-    label = "Slide show"
+    label = "Slide Show"
     defaults = {"folder": "", "seconds": 5.0, "shuffle": False, "loop": True, "width": 1920, "height": 1080}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Pictures", ("folder", "seconds", "shuffle", "loop")), ("Size", ("width", "height")))
     units = {"seconds": "s", "width": "px", "height": "px"}
+    # (user 2026-12-22 "with this style") the step page
+    steps = (("Your Pictures", ("folder", "seconds", "shuffle", "loop")), ("The Size", ("width", "height")))
+    labels = {"folder": "Picture Folder", "seconds": "Each Picture For", "loop": "Start Over at the End"}
     sleeps = True
     # Asleep, its texture stays: back on screen it shows the slide it had (no decode, no upload) and moves on
     # when that slide's time is up. Made and sent again on every wake it took 40 ms of the PC's switch frame

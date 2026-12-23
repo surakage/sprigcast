@@ -1928,7 +1928,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Ad break countdown"
+      "plugin": "Ad Break Countdown"
     },
     {
       "name": "alerts.pause",
@@ -3448,7 +3448,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Random clip player"
+      "plugin": "Random Clip Player"
     },
     {
       "name": "clips.next",
@@ -3457,7 +3457,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Random clip player"
+      "plugin": "Random Clip Player"
     },
     {
       "name": "clips.set",
@@ -3725,14 +3725,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.get",
@@ -3742,14 +3742,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.remove",
@@ -3765,14 +3765,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.reset",
@@ -3782,14 +3782,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.set",
@@ -3805,14 +3805,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "deaths.show",
@@ -3822,14 +3822,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "which Death count (default: all of them)",
+          "about": "which Death Count (default: all of them)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Death count"
+      "plugin": "Death Count"
     },
     {
       "name": "details.categories",
@@ -4035,7 +4035,7 @@
     {
       "name": "emotes.burst",
       "group": "emote",
-      "about": "Send a shower of one emote across the Emote wall.",
+      "about": "Send a shower of one emote across the Emote Wall.",
       "fields": [
         {
           "name": "emote",
@@ -4053,16 +4053,16 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Emote wall"
+      "plugin": "Emote Wall"
     },
     {
       "name": "emotes.clear",
       "group": "emote",
-      "about": "Take every emote off the Emote wall.",
+      "about": "Take every emote off the Emote Wall.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Emote wall"
+      "plugin": "Emote Wall"
     },
     {
       "name": "end.in",
@@ -4756,7 +4756,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Goal tracker"
+      "plugin": "Goal Tracker"
     },
     {
       "name": "goal.get",
@@ -4765,7 +4765,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Goal tracker"
+      "plugin": "Goal Tracker"
     },
     {
       "name": "goal.set",
@@ -4798,7 +4798,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Goal tracker"
+      "plugin": "Goal Tracker"
     },
     {
       "name": "hang.start",
@@ -4956,7 +4956,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hide.pixelate",
@@ -4999,7 +4999,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hide.show",
@@ -5030,7 +5030,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hide.toggle",
@@ -5072,7 +5072,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Hide it"
+      "plugin": "Hide It"
     },
     {
       "name": "hotkey.list",
@@ -6130,7 +6130,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Live count"
+      "plugin": "Live Count"
     },
     {
       "name": "livecount.set",
@@ -6152,7 +6152,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Live count"
+      "plugin": "Live Count"
     },
     {
       "name": "look.blur",
@@ -6893,7 +6893,7 @@
     {
       "name": "move.value",
       "group": "move",
-      "about": "Slide a setting the way the thing's Move value filter says (or back).",
+      "about": "Slide a setting the way the thing's Move Value filter says (or back).",
       "fields": [
         {
           "name": "source",
@@ -6934,7 +6934,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Name tag"
+      "plugin": "Name Tag"
     },
     {
       "name": "nowplaying.get",
@@ -7284,7 +7284,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Pinned message"
+      "plugin": "Pinned Message"
     },
     {
       "name": "pin.get",
@@ -7293,7 +7293,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Pinned message"
+      "plugin": "Pinned Message"
     },
     {
       "name": "pin.set",
@@ -7315,7 +7315,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Pinned message"
+      "plugin": "Pinned Message"
     },
     {
       "name": "place.set",
@@ -7825,12 +7825,12 @@
     {
       "name": "replay.play",
       "group": "replay",
-      "about": "Play the last seconds back on stream (every Instant replay, or one).",
+      "about": "Play the last seconds back on stream (every Instant Replay, or one).",
       "fields": [
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         },
@@ -7849,7 +7849,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "replay.save",
@@ -7859,31 +7859,31 @@
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "replay.status",
       "group": "replay",
-      "about": "Each Instant replay: on air, seconds ready, playing, and chat's cooldown left.",
+      "about": "Each Instant Replay: on air, seconds ready, playing, and chat's cooldown left.",
       "fields": [
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "replay.stop",
@@ -7893,14 +7893,14 @@
         {
           "name": "source",
           "required": false,
-          "about": "name or id of an Instant replay (default: all)",
+          "about": "name or id of an Instant Replay (default: all)",
           "type": "string",
           "accepts": "name or id"
         }
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Instant replay"
+      "plugin": "Instant Replay"
     },
     {
       "name": "reward.pause",
@@ -8037,7 +8037,7 @@
         {
           "name": "direction",
           "required": false,
-          "about": "clockwise or anticlockwise",
+          "about": "clockwise, anticlockwise or either (one at random)",
           "type": "string"
         }
       ],
@@ -8914,7 +8914,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.get",
@@ -8931,7 +8931,7 @@
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.hide",
@@ -8960,7 +8960,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.remove",
@@ -8989,7 +8989,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.set",
@@ -9016,7 +9016,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.show",
@@ -9045,7 +9045,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "ticker.toggle",
@@ -9074,7 +9074,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "News ticker"
+      "plugin": "News Ticker"
     },
     {
       "name": "timer.add",
@@ -9097,7 +9097,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.get",
@@ -9114,7 +9114,7 @@
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.pause",
@@ -9131,7 +9131,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.reset",
@@ -9148,7 +9148,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.start",
@@ -9171,7 +9171,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.toggle",
@@ -9188,7 +9188,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "transition.get",
@@ -9401,7 +9401,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Audio visualizer"
+      "plugin": "Audio Visualizer"
     },
     {
       "name": "vr.add",
@@ -9691,7 +9691,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Chat word counter"
+      "plugin": "Chat Word Counter"
     },
     {
       "name": "wordcount.get",
@@ -9700,7 +9700,7 @@
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Chat word counter"
+      "plugin": "Chat Word Counter"
     },
     {
       "name": "wordcount.reset",
@@ -9709,7 +9709,7 @@
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Chat word counter"
+      "plugin": "Chat Word Counter"
     },
     {
       "name": "youtube.viewers",

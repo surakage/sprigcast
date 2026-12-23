@@ -350,7 +350,7 @@ def test_obs_move_triggers_swaps_and_value_moves_come_over():
     assert swap["swap"] == b and swap["seconds"] == 0.5
     values = [f for s in garden.sources for f in s.filters if f.kind == "move_value"]
     assert len(values) == 1 and values[0].settings["setting"] == "size" and values[0].settings["to"] == 72.0
-    assert any("Move value" in n for n in notes)
+    assert any("Move Value" in n for n in notes)
 
 
 def test_one_key_moves_a_sprig_there_and_back_and_flips_its_camera(move_added):

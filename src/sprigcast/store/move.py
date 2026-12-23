@@ -6,7 +6,7 @@ Four filters, each added from a source's Filters window:
   Move        where it goes (by how much from where it is, or to a spot), its size and turn, or trade places
               with another item; how long, with which easing; what starts it; whether it stays or goes back;
               and something else to do too (show it, hide it at the end, bring it to the front, play its video...).
-  Move value  slide one of its settings, or one of a filter's (blur strength, a text's size, a color).
+  Move Value  slide one of its settings, or one of a filter's (blur strength, a text's size, a color).
   Sound move  bounce, grow or wobble while a mic or another sound is loud.
   Camera move turn a webcam's own pan, tilt and zoom (cameras that can: on Windows and Linux, and USB webcams on a Mac).
 Each one plays with its hotkey (Tools → Hotkeys → Plugins) or from an app:
@@ -14,7 +14,7 @@ Each one plays with its hotkey (Tools → Hotkeys → Plugins) or from an app:
     {"do": "move.play", "source": "Logo"}                every place Logo shows on air
     {"do": "move.play", "source": "Logo", "back": true}  back to where it started
     {"do": "move.toggle", "sprig": "Camera Box"}         there if it's home, home if it's there
-Apps hear {"event": "move.changed", "at": "moved" | "home", ...} each time a Move plays. "Also flip it sideways"
+Apps hear {"event": "move.changed", "at": "moved" | "home", ...} each time a Move plays. "Also Flip It Sideways"
 mirrors the moved thing (or one Leaf inside a moved Sprig, say the camera and not its name) while it's there.
     {"do": "move.value", "source": "Title"}  /  {"do": "move.camera", "source": "Cam"}
 
@@ -36,25 +36,25 @@ from sprigcast.core.filters import MOVE_EASINGS, Field, ease, register_filter
 from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, output_since, place_on_air,
                                     place_targets, register_hotkeys, register_level_watcher, target_by_id)
 
-PLUGIN = {"id": "move", "name": "Move", "version": 4, "adds": "Effect",
+PLUGIN = {"id": "move", "name": "Move", "version": 70, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
           "about": "Slide, grow or turn something in a bloom, slide a setting, bounce to your voice or turn a "
                    "webcam, when you press a key, a Stream Deck button, an app asks or something happens.",
           "new": "One key for there and back (Move there or back), and Also flip it sideways: a facecam box that "
                  "goes to the other side faces the other way too."}
 
-EASING_NAMES = {"back": "Back", "bounce": "Bounce", "ease_in": "Ease in", "ease_out": "Ease out",
+EASING_NAMES = {"back": "Back", "bounce": "Bounce", "ease_in": "Ease In", "ease_out": "Ease Out",
                 "elastic": "Elastic", "linear": "Linear", "smooth": "Smooth"}
 
 # What starts a move besides its hotkey and apps (which always can). A-Z by what the list shows.
-WHEN = (("after", "Another move ends"), ("asked", "Hotkey or app only"), ("live", "Going live"),
+WHEN = (("after", "Another Move Ends"), ("asked", "Hotkey or App Only"), ("live", "Going Live"),
         ("hidden", "Its bloom goes off air"), ("shown", "Its bloom shows"), ("media_end", "Its video ends"),
         ("media_start", "Its video starts"), ("off", "It's switched off"), ("on", "It's switched on"),
-        ("record", "Recording starts"), ("live_end", "Stopping live"))
+        ("record", "Recording Starts"), ("live_end", "Stopping Live"))
 ALSO = (("front", "Bring it to the front"), ("hide", "Hide it at the end"), ("mute", "Mute it at the end"),
         ("none", "Nothing"), ("pause", "Pause its video at the end"), ("play", "Play its video"),
         ("restart", "Play its video from the start"), ("back_layer", "Send it to the back"),
-        ("show", "Show it first"), ("unmute", "Unmute it"))
+        ("show", "Show It First"), ("unmute", "Unmute It"))
 
 
 def _easings():
@@ -64,58 +64,58 @@ def _easings():
 def _timing() -> list[Field]:
     """How long, easing, what starts it, and stay or go back: the same on every kind of move."""
     return [
-        Field("seconds", "How long", 1.0, 0.05, 60.0, 0.05, " s"),
+        Field("seconds", "How Long", 1.0, 0.05, 60.0, 0.05, " s"),
         Field("easing", "Easing", "smooth", choices=_easings()),
-        Field("when", "Starts when", "asked", choices=WHEN),
-        Field("after", "After the move of", "", show_when=("when", ("after",))),
-        Field("then", "Then", "stay", choices=(("back", "Go back"), ("stay", "Stay there"))),
-        Field("hold", "Go back after", 2.0, 0.0, 600.0, 0.5, " s", show_when=("then", ("back",))),
+        Field("when", "Starts When", "asked", choices=WHEN),
+        Field("after", "After the Move Of", "", show_when=("when", ("after",))),
+        Field("then", "Then", "stay", choices=(("back", "Go Back"), ("stay", "Stay There"))),
+        Field("hold", "Go Back After", 2.0, 0.0, 600.0, 0.5, " s", show_when=("then", ("back",))),
     ]
 
 
 register_filter("move", "Move", "video", [
-    Field("relative", "From where it is", True),
+    Field("relative", "From Where It Is", True),
     Field("x", "Across", 0.0, -8000.0, 8000.0, 1.0, " px"),
     Field("y", "Down", 0.0, -8000.0, 8000.0, 1.0, " px"),
     Field("size", "Size", 100, 1, 1000, 1, "%"),
     Field("turn", "Turn", 0.0, -3600.0, 3600.0, 1.0, "°"),
-    Field("swap", "Trade places with", ""),
+    Field("swap", "Trade Places With", ""),
     *_timing(),
     Field("also", "Also", "none", choices=ALSO),
     # The facecam box goes left to right and the camera faces the other way to match (user 2026-12-04).
-    Field("flip", "Also flip it sideways", False),
-    Field("flip_leaf", "Flip only this Leaf in it", "", show_when=("flip", (True,))),
+    Field("flip", "Also Flip It Sideways", False),
+    Field("flip_leaf", "Flip Only This Leaf in It", "", show_when=("flip", (True,))),
 ])(None)
 
-register_filter("move_value", "Move value", "video", [
+register_filter("move_value", "Move Value", "video", [
     Field("filter", "Filter", ""),
     Field("setting", "Setting", ""),
     Field("to", "To", 0.0, -100000.0, 100000.0, 0.1),
-    Field("to_color", "To color", "#ffffff"),
+    Field("to_color", "To Color", "#ffffff"),
     *_timing(),
 ])(None)
 
-register_filter("move_sound", "Sound move", "video", [
-    Field("sound_id", "Listen to", ""),
-    Field("react", "Reacts by", "bounce", choices=(("bounce", "Bouncing"), ("grow", "Growing"),
+register_filter("move_sound", "Sound Move", "video", [
+    Field("sound_id", "Listen To", ""),
+    Field("react", "Reacts By", "bounce", choices=(("bounce", "Bouncing"), ("grow", "Growing"),
                                                    ("wobble", "Wobbling"))),
-    Field("amount", "How much", 12.0, 1.0, 400.0, 1.0),
-    Field("loud", "Reacts above", -30.0, -60.0, 0.0, 1.0, " dB"),
+    Field("amount", "How Much", 12.0, 1.0, 400.0, 1.0),
+    Field("loud", "Reacts Above", -30.0, -60.0, 0.0, 1.0, " dB"),
 ])(None)
 
 if systems.has("camera_controls"):  # a camera's own pan, tilt and zoom: Windows, Linux and USB webcams on a Mac
-    register_filter("move_camera", "Camera move", "video", [
+    register_filter("move_camera", "Camera Move", "video", [
         Field("use_pan", "Pan", False),
-        Field("pan", "Pan to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_pan", (True,))),
+        Field("pan", "Pan To", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_pan", (True,))),
         Field("use_tilt", "Tilt", False),
-        Field("tilt", "Tilt to", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_tilt", (True,))),
+        Field("tilt", "Tilt To", 0.0, -100.0, 100.0, 1.0, "%", show_when=("use_tilt", (True,))),
         Field("use_zoom", "Zoom", True),
-        Field("zoom", "Zoom to", 50.0, 0.0, 100.0, 1.0, "%", show_when=("use_zoom", (True,))),
+        Field("zoom", "Zoom To", 50.0, 0.0, 100.0, 1.0, "%", show_when=("use_zoom", (True,))),
         *_timing(),
     ])(None)
 
 KINDS = ("move", "move_value", "move_camera")  # the ones that play (a sound move reacts by itself)
-_NAMES = {"move": "Move", "move_value": "Move value", "move_camera": "Camera move"}
+_NAMES = {"move": "Move", "move_value": "Move Value", "move_camera": "Camera Move"}
 _ENDS: dict[str, float] = {}  # a source's name -> when its last move ended
 _PLAYING: dict[tuple[str, str], int] = {}  # (place id, kind) -> its newest play, so an old timer does nothing
 
@@ -227,7 +227,7 @@ def at_of(place: Place) -> str:
 
 
 def _flip_targets(api, place: Place, leaf: str) -> list:
-    """What "Also flip it sideways" mirrors: the moved thing, or the Leaf of that name inside a moved Sprig."""
+    """What "Also Flip It Sideways" mirrors: the moved thing, or the Leaf of that name inside a moved Sprig."""
     name = leaf.strip().lower()
     if not name:
         return [place]
@@ -396,11 +396,11 @@ def _between(start, end, e: float):
 
 
 def play_value(api, place: Place, back: bool = False) -> str:
-    """Slide one setting of the thing (or of one of its filters) the way its Move value filter says."""
+    """Slide one setting of the thing (or of one of its filters) the way its Move Value filter says."""
     s = _settings(place, "move_value")
     key = str(s["setting"]).strip()
     if not key:
-        raise ApiError("bad_request", "Give the Move value filter a setting to slide.")
+        raise ApiError("bad_request", "Give the Move Value filter a setting to slide.")
     source, flt = _value_home(api, place, s)
     if flt is None:
         values = source.settings
@@ -836,7 +836,7 @@ register_action("move.play", "Move something in a bloom the way its Move filter 
 register_action("move.toggle", "Move something there if it's home, or back home if it's there (one key for both). "
                 "Answers at: moved or home.", {k: v for k, v in _ARGS.items() if k != "back"},
                 lambda api, data: toggle(api, _named_places(api, data)))
-register_action("move.value", "Slide a setting the way the thing's Move value filter says (or back).",
+register_action("move.value", "Slide a setting the way the thing's Move Value filter says (or back).",
                 _ARGS, _play_action("move_value"))
 register_action("move.camera", "Turn a webcam's pan, tilt and zoom the way its Camera move filter says (or back).",
                 _ARGS, _play_action("move_camera"))

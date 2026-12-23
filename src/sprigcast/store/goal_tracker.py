@@ -1,6 +1,6 @@
-"""Goal tracker: up to three goals in one small card, each a line with its count and a bar.
+"""Goal Tracker: up to three goals in one small card, each a line with its count and a bar.
 
-Add Goal tracker (+ → Plugins → Goal tracker): it gets a sprig of its own in the top right corner of your bloom,
+Add Goal Tracker (+ → Plugins → Goal Tracker): it gets a sprig of its own in the top right corner of your bloom,
 in every shape. Move or resize it like anything else.
 
 Each goal (Goal 1, 2 and 3; leave one at Off and its line goes) tracks:
@@ -22,7 +22,7 @@ the places together. What each place can tell:
     Kick      subscribers; Kick doesn't share a follower count
 A place it can't read, or that isn't signed in, adds nothing and is named in goal.get's "unread".
 
-It counts while SprigCast reads your chats (your own channels, the ones in Settings → Stream), so a Goal tracker in
+It counts while SprigCast reads your chats (your own channels, the ones in Settings → Stream), so a Goal Tracker in
 your garden keeps them read, like the Chat panel does. Nothing is asked of the platforms on a timer for it: it
 hears the same subs, follows and cheers the Activity tab lists. The count is kept with your blooms.
 
@@ -58,10 +58,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal tracker", "version": 9, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 70, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "From lists only places that can give that number. Names stop at 20 letters and shrink to fit, never cut. Count is grayed out while Start From My Real Count reads it."}
+          "new": "A simpler settings page in steps: one step per goal, then Pick a Look."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -434,7 +434,7 @@ def paint(settings: dict[str, Any], rows: list[dict[str, Any]], detail: float = 
 
 @register(KIND)
 class GoalTrackerSource(Source):
-    label = "Goal tracker"
+    label = "Goal Tracker"
     defaults = {
         "goal_1": "follows", "goal_1_from": "all", "goal_1_name": "", "goal_1_real": False, "goal_1_count": 0, "goal_1_target": 50,
         "goal_2": "subs", "goal_2_from": "all", "goal_2_name": "", "goal_2_real": False, "goal_2_count": 0, "goal_2_target": 10,
@@ -444,7 +444,7 @@ class GoalTrackerSource(Source):
     }
     choices = {**{_key(n, ""): TRACKS for n in GOALS}, **{_key(n, "from"): FROM for n in GOALS}}
     follows = {_key(n, "from"): (_key(n, ""), from_choices) for n in GOALS}  # the places that kind can come from
-    placeholders = {_key(n, "name"): "Follows, Subs… (empty: the kind)" for n in GOALS}
+    placeholders = {_key(n, "name"): "Follows, Subs… (Empty: the Kind)" for n in GOALS}
     longest = {_key(n, "name"): NAME_MOST for n in GOALS}  # fits the card beside its count, never cut
     # (Root, user's build 9 report) Count is read from the places while Start From My Real Count is on: greyed
     greys_when = {_key(n, "count"): ((_key(n, ""), _key(n, "real")),
@@ -453,7 +453,11 @@ class GoalTrackerSource(Source):
     # (Root) why a real count is short: "Kick doesn't share a follower count", "Sign in to YouTube…", a Twitch error
     notes = {_key(n, "real"): ((_key(n, ""), _key(n, "from"), _key(n, "real")), lambda v, n=n: unread_words(v, n))
              for n in GOALS}
-    labels = {_key(n, "real"): "Start From My Real Count" for n in GOALS}
+    labels = {**{_key(n, "real"): "Start From My Real Count" for n in GOALS},
+              # (Petal's step pages) the step says which goal: the rows needn't say it again
+              **{_key(n, part): words for n in GOALS for part, words in
+                 (("", "What It Counts"), ("from", "From"), ("name", "Name on the Card"), ("count", "Count Now"),
+                  ("target", "Target"))}}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Goal 1", ("goal_1", "goal_1_from", "goal_1_name", "goal_1_real", "goal_1_count",
@@ -463,6 +467,9 @@ class GoalTrackerSource(Source):
         ("Goal 3", ("goal_3", "goal_3_from", "goal_3_name", "goal_3_real", "goal_3_count",
                     "goal_3_target")),
     )
+    # (user 2026-12-22, Petal's step pages) one step per goal
+    steps = tuple((f"Goal {n}", tuple(k for k in (_key(n, ""), _key(n, "from"), _key(n, "name"), _key(n, "real"),
+                                                  _key(n, "count"), _key(n, "target")))) for n in GOALS)
     shows_when = {"goal_1_from": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_name": ("goal_1", ("follows", "subs", "bits", "own")),
                   "goal_1_real": ("goal_1", REAL_TRACKS),
@@ -611,7 +618,7 @@ def _on_event(api, message) -> None:
 
 
 def _wants(collection) -> bool:
-    """Chats are read for a Goal tracker only while one counts something chats tell (not only My own)."""
+    """Chats are read for a Goal Tracker only while one counts something chats tell (not only My own)."""
     for source in collection.sources:
         if source.kind == KIND and any(g["tracks"] in KINDS_OF for g in goals(source.settings)):
             return True
@@ -656,7 +663,7 @@ def _number(data: dict, key: str) -> int:
 def _all(api) -> list:
     found = _trackers(api)
     if not found:
-        raise ApiError("not_found", "Add a Goal tracker first (+ → Plugins → Goal tracker).")
+        raise ApiError("not_found", "Add a Goal Tracker first (+ → Plugins → Goal Tracker).")
     return found
 
 
@@ -713,7 +720,7 @@ def _run_hotkey(api, hid):
         return None
     sources = _trackers(api)
     if not sources:
-        return "Add a Goal tracker first."
+        return "Add a Goal Tracker first."
     _change(api, sources, int(parts[1]), (lambda c: c + 1) if parts[2] == "add" else (lambda c: c - 1))
     return None
 

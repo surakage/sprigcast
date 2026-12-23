@@ -279,7 +279,8 @@ class NewSprigSheet(CardDialog):
         line = QHBoxLayout()
         line.setSpacing(16)
         self.name = self.line_edit("Webcam frame, Alerts, Brand bar")
-        self.name.setStyleSheet(FIELD_STYLE + f"QLineEdit:disabled {{ color: {theme.LABEL}; background: {theme.RAISED}; }}")
+        self.name.setStyleSheet(FIELD_STYLE + f"QLineEdit:disabled {{ color: {theme.MUTED}; background: transparent;"
+                                f" border-color: {theme.BUTTON_OFF_EDGE}; placeholder-text-color: {theme.MUTED}; }}")
         self.name.setFixedHeight(38)
         self.name.setMinimumWidth(180)
         self.name.setAccessibleName(tt("Name"))
@@ -293,6 +294,14 @@ class NewSprigSheet(CardDialog):
             names = [(c.id, c.id.capitalize()) for c in collection.canvases]
             self.canvas = Segmented([*names, ("both", "Both" if len(names) == 2 else "All")], self._here)
             self.canvas.picked.connect(lambda _v: self._say())
+            # (Petal 2026-12-23) off for a plugin: the picked side goes quiet like Folder, not the live silver pick
+            self.canvas.setStyleSheet(self.canvas.styleSheet()
+                                      + f"QFrame#segmented:disabled {{ background: transparent;"
+                                      f" border-color: {theme.BUTTON_OFF_EDGE}; }}"
+                                      "QFrame#segmented QPushButton:checked:disabled {"
+                                      f" background: transparent; color: {theme.MUTED};"
+                                      f" border: 1px solid {theme.BUTTON_OFF_EDGE}; }}"
+                                      f"QFrame#segmented QPushButton:disabled {{ color: {theme.MUTED}; }}")
             line.addLayout(self._labelled("Canvas", self.canvas))
         self.folder = self._folder_pick(folder)
         line.addLayout(self._labelled("Folder", self.folder))

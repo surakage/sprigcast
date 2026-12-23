@@ -57,6 +57,11 @@ def form(app, monkeypatch):
     QSettings().remove(style.MY_LOOKS_KEY)
     QSettings().remove(style.BRAND_KEY)
     monkeypatch.setattr(style, "_brand", None)
+    # (Thyme 2026-12-23) Countdown now opens as steps; these tests are about the Style tab a card plugin with no
+    # steps still gets, so here Countdown opens without its steps
+    from sprigcast.app import plugin_steps
+
+    monkeypatch.setattr(plugin_steps, "wanted", lambda cls: False)
     dialog = SettingsDialog("Countdown", dict(CountdownSource.defaults), dict(CountdownSource.defaults), None,
                             cls=CountdownSource)
     yield dialog

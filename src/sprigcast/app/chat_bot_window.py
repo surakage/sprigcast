@@ -3513,11 +3513,7 @@ class ChatBotWindow(CardDialog):
         super().done(result)
 
 
-def has_chat_bot() -> bool:
-    """Tools → Chat Bot shows once the bot itself (sprigcast/chat_bot.py) is in this build."""
-    import importlib.util
-
-    return importlib.util.find_spec("sprigcast.chat_bot") is not None
+from sprigcast.app.chat_bot_here import has_chat_bot  # noqa: E402,F401 (asked without this window: chat_bot_here)
 
 
 def open_chat_bot(window, page: str = "commands") -> ChatBotWindow:

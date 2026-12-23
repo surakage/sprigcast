@@ -67,11 +67,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 26, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Chat says caught or broke out only once the Basket's animation has played out on stream."}
+          "new": "A simpler settings page in steps; the rarity odds and catch caps wait under More."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1886,6 +1886,16 @@ class CritterCatchSource(Source):
         ("Sound", ("spawn_sound", "sound_level")),
     )
     card_switches = {"Channel Point Baskets": "jar_rewards"}
+    # (user 2026-12-22 "simplify ... easy to setup", Petal's step pages) the everyday settings as steps; the odds,
+    # shares and caps (fine as they are for most streams) wait under More
+    steps = (("Put It On Screen", ("on_screen", "look")),
+             ("How Viewers Catch", ("command", "chat_throws", "twitch_typed", "chat_cooldown", "first_catch_only",
+                                    "catch_again", "chat_points")),
+             ("Channel Point Baskets", ("jar_rewards", "jar_reward_id", "honey_reward_id", "moon_reward_id",
+                                        "kick_jars", "kick_jar_reward_id", "kick_honey_reward_id",
+                                        "kick_moon_reward_id")),
+             ("Visits, Chat and Sound", ("wait_min", "wait_max", "chat_replies", "journal_entry", "say_misses",
+                                         "spawn_sound", "sound_level")))
     reward_picks = {**{f"{jar}_reward_id": ("twitch", lambda jar=jar: REWARDS.get(jar)) for jar in JARS},
                     **{f"kick_{jar}_reward_id": ("kick", lambda jar=jar: KICK_REWARDS.get(jar)) for jar in JARS}}
     form_hides = ("jar_cost", "honey_cost", "moon_cost", "jar_title", "honey_title", "moon_title")
@@ -1893,8 +1903,11 @@ class CritterCatchSource(Source):
               "jar_reward_id": "Basket", "honey_reward_id": "Honey Basket", "moon_reward_id": "Moon Basket",
               "kick_jar_reward_id": "Kick Basket", "kick_honey_reward_id": "Kick Honey Basket",
               "kick_moon_reward_id": "Kick Moon Basket",
-              "spawn_sound": "Sounds", "look": "Look", "on_screen": "Show"}
+              "spawn_sound": "Sounds", "look": "Look", "on_screen": "Show",
+              "jar_rewards": "Twitch Baskets", "wait_min": "Visits Every (Shortest)",
+              "wait_max": "Visits Every (Longest)"}
     shows_when = {**{f"kick_{jar}_reward_id": ("kick_jars", (True,)) for jar in JARS},
+                  **{f"{jar}_reward_id": ("jar_rewards", (True,)) for jar in JARS},
                   "jar_cost": ("jar_rewards", (True,)),
                   "honey_cost": ("jar_rewards", (True,)), "moon_cost": ("jar_rewards", (True,)),
                   "sound_level": ("spawn_sound", (True,)), "look": ("on_screen", (on_screen.STAY,))}

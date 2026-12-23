@@ -4,7 +4,7 @@ Uses Twitch's Device Code Grant Flow, the sign-in made for apps without a web se
 SprigCast shows a short code, you approve it at twitch.tv/activate, and Twitch hands back
 tokens. Only `channel:read:stream_key`, `user:write:chat` (send chat from the Chat panel) and
 `channel:manage:broadcast` (Stream details: title, category, tags) are requested, plus chat moderation and, for
-store plugins, `channel:read:ads` (Ad break countdown) and `channel:manage:clips` (Random clip player: your own
+store plugins, `channel:read:ads` (Ad break countdown) and `channel:manage:clips` (Random Clip Player: your own
 clips' video files). Tokens live in the OS credential
 store (like stream keys), never in scenes.json.
 
@@ -33,7 +33,7 @@ DEFAULT_CLIENT_ID = "jsv3nwvolg6ph5e5s9tyzphwzcyvbp"  # SprigCast's public Twitc
 CHAT_SCOPE = "user:write:chat"
 # Chat moderation from the Chat panel: timeout and ban, delete a message, block an account.
 MOD_SCOPES = ("moderator:manage:banned_users", "moderator:manage:chat_messages", "user:manage:blocked_users")
-# Store plugins: the Ad break countdown reads when ads come; the Random clip player fetches your own clips' videos.
+# Store plugins: the Ad break countdown reads when ads come; the Random Clip Player fetches your own clips' videos.
 ADS_SCOPE = "channel:read:ads"
 CLIPS_SCOPE = "channel:manage:clips"
 # Break & End Guard: runs an ad on a break and at the end, and raids before going offline.

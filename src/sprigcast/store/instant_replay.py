@@ -1,6 +1,6 @@
-"""Instant replay: play the last few seconds back on stream, with a leafy wipe in and out.
+"""Instant Replay: play the last few seconds back on stream, with a leafy wipe in and out.
 
-Add Instant replay (+ → Plugins → Instant replay): it gets a sprig of its own, filling the canvas, on
+Add Instant Replay (+ → Plugins → Instant Replay): it gets a sprig of its own, filling the canvas, on
 top of your bloom. In its settings pick what it replays:
 - Replay: one sprig or source, for example your game capture or Elgato capture.
 - In the corner (optional): a second one shown small in a corner over it, like your camera.
@@ -49,10 +49,10 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant replay", "version": 12, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 70, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: what it replays, the corner and more angles, chat, then Pick a Look."}
 
 KIND = "instant_replay"
 W, H = 1920, 1080  # the replay's box on the canvas (its pictures are 720p or 1080p, scaled to fit)
@@ -661,7 +661,7 @@ def placements(col, part) -> list:
 
 def capture_options(col) -> list[tuple[str, str]]:
     """What a replay can show, A-Z: sprigs that are placed somewhere, then sources that make pictures.
-    Sprigs holding an Instant replay are left out (a replay of itself would show replays forever)."""
+    Sprigs holding an Instant Replay are left out (a replay of itself would show replays forever)."""
     from sprigcast.core.scene import PART_KIND
 
     if col is None:
@@ -675,7 +675,7 @@ def capture_options(col) -> list[tuple[str, str]]:
 
 
 def _capture_choices():
-    return [("", "Pick one")] + capture_options(_main_collection())
+    return [("", "Pick One")] + capture_options(_main_collection())
 
 
 def _corner_choices():
@@ -1115,7 +1115,7 @@ def outro_frame(show: "_Show", last: np.ndarray | None, k: float) -> np.ndarray:
 
 @register(KIND)
 class InstantReplaySource(Source):
-    label = "Instant replay"
+    label = "Instant Replay"
     defaults = {"capture": "", "corner": "", "corner_at": "bottom_right", "corner_size": 30, "seconds": 20,
                 "speed": "1", "intro": "glass", "badge": "bottom", "replay_sound": True, "sound_level": 100,
                 "quality": "light",
@@ -1128,7 +1128,7 @@ class InstantReplaySource(Source):
                "intro": INTROS, "badge": BADGES, "quality": (("light", "Light (720p)"), ("sharp", "Sharp (1080p)")),
                "vertical": VERTICALS, "angle_2": _angle_choices, "angle_3": _angle_choices, "chat_who": CHAT_WHO}
     labels = {"intro": "Comes In With", "badge": "Replay Bar",
-              "auto_save": "Save Every Replay", "vertical": "Vertical", "angle_2": "Then", "angle_3": "And Then",
+              "auto_save": "Save Every Replay", "vertical": "Vertical", "angle_2": "Second Angle", "angle_3": "Third Angle",
               "chat_on": "Chat Can Play It", "chat_command": "Chat Command", "chat_who": "Who", "cooldown": "Cooldown"}
     ranges = {"cooldown": (0, 600, 5, "s")}
     shows_when = {"chat_command": ("chat_on", (True,)), "chat_who": ("chat_on", (True,)),
@@ -1142,7 +1142,12 @@ class InstantReplaySource(Source):
         ("More Angles", ANGLE_KEYS),
         ("Chat", ("chat_on", "chat_command", "chat_who", "cooldown")),
     )
-    units = {"seconds": "s"}
+    units = {"seconds": "s", "corner_size": "%"}
+    # (user 2026-12-22, Petal's step pages) numbered steps
+    steps = (("What It Replays", ("capture", "seconds", "speed", "quality")),
+             ("Corner and More Angles", ("corner", "corner_at", "corner_size", *ANGLE_KEYS)),
+             ("Chat and Saving", ("chat_on", "chat_command", "chat_who", "cooldown", "auto_save", "vertical")),
+             ("Pick a Look", ("intro", "badge", "replay_sound", "sound_level")))
     sleeps = True  # off air (or its eye off), it keeps nothing and costs nothing
 
     @staticmethod
@@ -1470,7 +1475,7 @@ class InstantReplaySource(Source):
         buf = keeper._buffer if keeper is not None else None
         if buf is None or not buf.running or not self._want:  # (kept running a while off air: KEEP_WARM_S)
             status = keeper.status if keeper is not None else self.status
-            return "Instant replay isn't on air." if status == "ok" else f"Instant replay: {status.rstrip('.')}."
+            return "Instant Replay isn't on air." if status == "ok" else f"Instant Replay: {status.rstrip('.')}."
         have = buf.buffered_seconds
         if have < 1.0:
             return "The replay isn't ready yet."
@@ -1570,17 +1575,17 @@ class InstantReplaySource(Source):
         return clips_folder(col)
 
     def _clip_path(self, name: str) -> Path:
-        safe = re.sub(r'[\\/:*?"<>|]+', " ", name).strip() or "Instant replay"
+        safe = re.sub(r'[\\/:*?"<>|]+', " ", name).strip() or "Instant Replay"
         return self._clips_folder() / f"Replay {safe} {datetime.now():%Y-%m-%d %H-%M-%S}.mkv"
 
-    def save_replay(self, name: str = "Instant replay") -> Path | str:
+    def save_replay(self, name: str = "Instant Replay") -> Path | str:
         """Save This Replay: the replay playing (its first angle), or the one that ended in the last KEEP_LAST_S;
         with none, the last Seconds kept now. Returns the file it's being written to (written on a worker: apps
         hear replay.saved), or why it can't (a short note)."""
         try:
             dest = self._clip_path(name)
         except Exception as exc:  # noqa: BLE001
-            return f"Instant replay can't save: {exc}."
+            return f"Instant Replay can't save: {exc}."
         show, kept = self._show, self._kept
         if show is not None and getattr(show, "angle", 1) == 1 and show.path is not None:
             self._copy_to_clips(show.path, dest)
@@ -1591,7 +1596,7 @@ class InstantReplaySource(Source):
         keeper = self._kept_by()
         buf = keeper._buffer if keeper is not None else None
         if buf is None or not buf.running or not self._want:
-            return "Instant replay isn't on air."
+            return "Instant Replay isn't on air."
         if buf.buffered_seconds < 1.0:
             return "The replay isn't ready yet."
         from sprigcast.core import workers
@@ -1855,18 +1860,18 @@ def _with_twins(api, configs) -> list:
 
 def play(api, configs, seconds: float | None = None, speed: float | None = None) -> dict:
     if not configs:
-        raise ApiError("not_allowed", "Add Instant replay to a bloom first (+ → Plugins → Instant replay).")
+        raise ApiError("not_allowed", "Add Instant Replay to a bloom first (+ → Plugins → Instant Replay).")
     started, notes = [], []
     for config in _with_twins(api, configs):
         instance = api.host.source_instance(config.id)
         note = instance.play(seconds, speed) if instance is not None and hasattr(instance, "play") \
-            else "Instant replay isn't on air."
+            else "Instant Replay isn't on air."
         if note is None:
             started.append(config.name)
         else:
             notes.append(note)
     if not started:
-        raise ApiError("not_allowed", notes[0] if notes else "Instant replay isn't on air.")
+        raise ApiError("not_allowed", notes[0] if notes else "Instant Replay isn't on air.")
     _watch(api)
     return {"playing": started}
 
@@ -1874,20 +1879,20 @@ def play(api, configs, seconds: float | None = None, speed: float | None = None)
 def save(api, configs) -> dict:
     """Save This Replay for each (a twin's is its leader's, so twins aren't saved again)."""
     if not configs:
-        raise ApiError("not_allowed", "Add Instant replay to a bloom first (+ → Plugins → Instant replay).")
+        raise ApiError("not_allowed", "Add Instant Replay to a bloom first (+ → Plugins → Instant Replay).")
     files, notes = [], []
     for config in configs:
         if (config.settings or {}).get("follows"):
             continue
         instance = api.host.source_instance(config.id)
         got = instance.save_replay(config.name) if instance is not None and hasattr(instance, "save_replay") \
-            else "Instant replay isn't on air."
+            else "Instant Replay isn't on air."
         if isinstance(got, Path):
             files.append(str(got))
         else:
             notes.append(got)
     if not files:
-        raise ApiError("not_allowed", notes[0] if notes else "Instant replay isn't on air.")
+        raise ApiError("not_allowed", notes[0] if notes else "Instant Replay isn't on air.")
     _watch(api)
     return {"files": files}
 
@@ -1896,7 +1901,7 @@ def _pick(api, data) -> list:
     if data.get("source") is not None:
         config = api._source(data, "source")
         if config.kind != KIND:
-            raise ApiError("bad_request", f"{config.name} isn't an Instant replay.")
+            raise ApiError("bad_request", f"{config.name} isn't an Instant Replay.")
         return [config]
     return [c for c in _replays(api) if not (c.settings or {}).get("follows")]
 
@@ -1939,23 +1944,23 @@ def _status_action(api, data):
     return {"replays": out}
 
 
-register_action("replay.play", "Play the last seconds back on stream (every Instant replay, or one).",
-                {"source": "?name or id of an Instant replay (default: all)", "seconds": "?how far back, 1-120",
+register_action("replay.play", "Play the last seconds back on stream (every Instant Replay, or one).",
+                {"source": "?name or id of an Instant Replay (default: all)", "seconds": "?how far back, 1-120",
                  "speed": "?1 normal, 0.5 slow motion (0.25-1)"}, _play_action)
 register_action("replay.stop", "End a replay that's playing (it wipes out).",
-                {"source": "?name or id of an Instant replay (default: all)"}, _stop_action)
+                {"source": "?name or id of an Instant Replay (default: all)"}, _stop_action)
 register_action("replay.save", "Save This Replay: the replay that just played (or the last seconds) as a file in "
                 "the recordings folder's Clips. Answers with the file names; replay.saved says when each is written.",
-                {"source": "?name or id of an Instant replay (default: all)"}, _save_action)
-register_action("replay.status", "Each Instant replay: on air, seconds ready, playing, and chat's cooldown left.",
-                {"source": "?name or id of an Instant replay (default: all)"}, _status_action)
+                {"source": "?name or id of an Instant Replay (default: all)"}, _save_action)
+register_action("replay.status", "Each Instant Replay: on air, seconds ready, playing, and chat's cooldown left.",
+                {"source": "?name or id of an Instant Replay (default: all)"}, _status_action)
 
 
 def _hotkeys(collection):
     found = [s for s in collection.sources if s.kind == KIND and not (s.settings or {}).get("follows")]
     if len(found) == 1:
-        return [(f"replay:{found[0].id}", "Instant replay"), (f"replay-save:{found[0].id}", "Save This Replay")]
-    return [hk for s in found for hk in ((f"replay:{s.id}", f"Instant replay: {s.name}"),
+        return [(f"replay:{found[0].id}", "Instant Replay"), (f"replay-save:{found[0].id}", "Save This Replay")]
+    return [hk for s in found for hk in ((f"replay:{s.id}", f"Instant Replay: {s.name}"),
                                          (f"replay-save:{s.id}", f"Save This Replay: {s.name}"))]
 
 
@@ -1963,7 +1968,7 @@ def _run_hotkey(api, hid):
     what, _, source_id = hid.partition(":")
     config = next((s for s in api.col.sources if s.id == source_id), None)
     if config is None:
-        return "That Instant replay is gone."
+        return "That Instant Replay is gone."
     try:
         if what == "replay-save":
             _BY_HAND.add(config.id)  # (Bramble) the saved note shows for a save asked for, not Save Every Replay

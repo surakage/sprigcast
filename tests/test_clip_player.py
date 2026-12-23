@@ -1,4 +1,4 @@
-"""The Random clip player store plugin (user, 2026-11-27): your own Twitch clips, fetched with SprigCast's own
+"""The Random Clip Player store plugin (user, 2026-11-27): your own Twitch clips, fetched with SprigCast's own
 sign-in (Get Clips, Get Clips Download with channel:manage:clips) and played by SprigCast itself, no browser."""
 
 import io
@@ -249,7 +249,7 @@ def test_a_new_clip_player_brings_its_frame_in_one_sprig(cp):
 
     col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
                           scenes=[Scene(id="b", name="Break", canvas="horizontal")])
-    config = SourceConfig(id="clips-1", kind="clip_player", name="Random clip player", settings={})
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
     col.sources.append(config)
     cls = type(create_source("clip_player", "x", {}))
     cls.place_new(col, col.scenes[0], config)

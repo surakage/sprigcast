@@ -1,6 +1,6 @@
 """Playing now: the category (game) you're streaming in, in a small card, kept up to date by itself.
 
-Add Playing now (+ → Plugins → Playing now): it gets a sprig of its own with the card at the top left of your bloom.
+Add Playing Now (+ → Plugins → Playing Now): it gets a sprig of its own with the card at the top left of your bloom.
 It reads your category from Twitch (or Kick: From) with the sign-in SprigCast already has for Stream details, about
 once a minute and only while a Playing now card is in your garden, so a change in Stream details (or on the
 platform's own site) shows by itself. Text: your own words instead ("Just chatting with you all"). With nothing to
@@ -25,11 +25,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing now", "version": 7, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing Now", "version": 70, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps, then Pick a Look."}
 
 KIND = "playing_now"
 H = cards.H
@@ -135,11 +135,15 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
 
 @register(KIND)
 class PlayingNowSource(Source):
-    label = "Playing now"
+    label = "Playing Now"
     defaults = {"from": "twitch", "text": "", "label": "Playing now",
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {"from": FROM}
+    # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
+    steps = (("What It Shows", ("from", "text", "label")),)
+    labels = {"from": "Game From", "text": "Your Own Words", "label": "Small Words Above"}
+    hints = {"text": "Empty: the Game From Your Stream Details"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Game", ("from", "text", "label")),)
     sleeps = True

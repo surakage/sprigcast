@@ -1,6 +1,6 @@
-"""Emote wall: every emote your chat posts floats across your stream, drawn by SprigCast itself (no web page).
+"""Emote Wall: every emote your chat posts floats across your stream, drawn by SprigCast itself (no web page).
 
-Add Emote wall (+ → Plugins → Emote wall) to the blooms it should show on: it gets its own sprig filling the canvas,
+Add Emote Wall (+ → Plugins → Emote Wall) to the blooms it should show on: it gets its own sprig filling the canvas,
 on top of everything else, and stays see-through. Each emote in a chat message (Twitch, YouTube and Kick, plus 7TV,
 BetterTTV and FrankerFaceZ when the Chat panel shows them) comes in, moves for a while and fades out.
 
@@ -48,14 +48,14 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote wall", "version": 7, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote Wall", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat (7TV, BetterTTV, FrankerFaceZ too)",
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "Emotes from accounts on the Ignore List (Tools > Chat Bot) don't fly."}
+          "new": "A simpler settings page in steps: where emotes come from, how many, then how they look."}
 
 KIND = "emote_wall"
-CHAT_READERS.add(KIND)  # a bloom with an Emote wall keeps your chats read, as a Chat leaf does
+CHAT_READERS.add(KIND)  # a bloom with an Emote Wall keeps your chats read, as a Chat leaf does
 W, H = 1920, 1080
 TALL_W, TALL_H = 1080, 1920  # a vertical canvas's own twin (tall_twin), so emotes fly across all of it
 _LEAVES: weakref.WeakValueDictionary = weakref.WeakValueDictionary()  # source id -> its leaf (twins and leaders)
@@ -303,7 +303,7 @@ _clear = [0]
 
 @register(KIND)
 class EmoteWallSource(Source):
-    label = "Emote wall"
+    label = "Emote Wall"
     defaults = {"per_message": 10, "on_screen": 50, "show_for": 10, "size": 100, "speed": 6, "animate": True,
                 "movement": "random",
                 "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "plain_emoji": True}
@@ -321,7 +321,12 @@ class EmoteWallSource(Source):
     shows_when = {"movement": ("animate", (True,))}
     # (user 2026-12-06 "Movement is written too many times") the tab says Movement; the card's switch says
     # "Move Them" and the drop-down needs no name of its own
-    labels = {"movement": "", "animate": "Move Them"}
+    labels = {"movement": "How They Move", "animate": "Move Them", "per_message": "Most From One Message",
+              "on_screen": "Most On Screen", "show_for": "Each Stays For", "plain_emoji": "Plain Emoji Too"}
+    # (user 2026-12-22, Petal's step pages) numbered steps
+    steps = (("Where Emotes Come From", ("platform_twitch", "platform_youtube", "platform_kick", "plain_emoji")),
+             ("How Many", ("per_message", "on_screen", "show_for")),
+             ("Pick a Look", ("size", "speed", "animate", "movement")))
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin with its leader's settings, the canvas's shape
@@ -504,7 +509,7 @@ def _burst(api, data):
     except (TypeError, ValueError):
         count = 40
     if not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Emote wall first (+ → Plugins → Emote wall).")
+        raise ApiError("not_found", "Add Emote Wall first (+ → Plugins → Emote Wall).")
     with _bursts_lock:
         _burst_count[0] += 1
         _bursts.append((_burst_count[0], url, count))
@@ -517,6 +522,6 @@ def _clear_all(api, data):
     return {}
 
 
-register_action("emotes.burst", "Send a shower of one emote across the Emote wall.",
+register_action("emotes.burst", "Send a shower of one emote across the Emote Wall.",
                 {"emote": "a picture link (https)", "count": "?how many (default 40)"}, _burst)
-register_action("emotes.clear", "Take every emote off the Emote wall.", {}, _clear_all)
+register_action("emotes.clear", "Take every emote off the Emote Wall.", {}, _clear_all)

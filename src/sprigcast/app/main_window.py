@@ -1700,8 +1700,8 @@ class MainWindow(QMainWindow):
         self._leaves_watch = leaf_find.ResizeWatch(self.source_list.parentWidget(), self._stack_words)
         from sprigcast.app.empty import EmptyState
 
-        self.inside_empty = EmptyState(tr("Nothing here yet. Add a camera, screen, text or sprig."), tr("+ Add something"),
-                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8)
+        self.inside_empty = EmptyState(tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"), tt("Add a Leaf"),
+                                       lambda: self.add_source_menu.exec(QCursor.pos()), scale=0.8, green=True)
         self.inside_empty.hide()
         # Stretches around the empty note: with the list hidden nothing else took the spare height, so it was
         # shared out and the Leaves title sat a third of the way down the card (user's Mac, 2026-12-02). They
@@ -4761,7 +4761,7 @@ class MainWindow(QMainWindow):
         """Tools: 8 entries in 4 groups, each with the icon it always had (Petal's 0.7 mockup, user OK 2026-12-22; it was 17 in one
         list). What belongs together is behind one entry, which opens what's in it. Hotkeys and Check for updates
         are in Settings, and a plugin's own tools are under Plugins."""
-        from sprigcast.app.chat_bot_window import has_chat_bot
+        from sprigcast.app.chat_bot_here import has_chat_bot
         from sprigcast.app.menu_look import NOTE, tiled, top_list
         from sprigcast.chat import tikfinity
 
@@ -6141,10 +6141,10 @@ class MainWindow(QMainWindow):
         if scene is None or self._has_content(scene):
             return None
         if scene.kind == "part":
-            return tr("Empty sprig"), tr("+ Add a camera, screen, text or another sprig")
+            return tt("Empty Sprig"), tt("Add a Camera, Screen, Text or Another Sprig")
         sprig = self.collection.bloom_sprig(scene)
-        if sprig is None:
-            return tr("Empty bloom"), tr("+ Add a sprig to fill it")
+        if sprig is None:  # (Petal 2026-12-23) empty states in Title Case
+            return tt("Empty Bloom"), tt("Add a Sprig to Fill It")
         return tr("{name} is empty", name=sprig.name), tr("Double-click to open it and add things")
 
     def _fill_from_source(self, scene: Scene | None) -> Scene | None:
@@ -6407,8 +6407,9 @@ class MainWindow(QMainWindow):
         self.leaf_finder.field.setPlaceholderText(tr("Find a sprig") if bloom else tr("Find a leaf"))
         self.no_match.setText(tr("No sprig here matches. Clear the search to see them all.") if bloom else
                               tr("No leaf here matches. Clear the search to see them all."))
-        self.inside_empty.set_text(tr("Nothing here yet. Add a sprig.") if bloom else
-                                   tr("Nothing here yet. Add a camera, screen, text or sprig."))
+        self.inside_empty.set_text(tt("Nothing Here Yet") if bloom else
+                                   tt("Nothing Here Yet · Add a Camera, Screen, Text or Sprig"),
+                                   tt("Add a Sprig") if bloom else tt("Add a Leaf"))
         self.prop_empty.set_text(tr("Click something on the canvas or in Sprigs to move it, change its look, or see "
                                     "which shapes show it.") if bloom else
                                  tr("Click something on the canvas or in Leaves to move it, change its look, or see "

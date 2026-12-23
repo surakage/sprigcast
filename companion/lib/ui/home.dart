@@ -198,13 +198,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Widget _pill(CompanionModel m) {
+  Widget _pill(CompanionModel m, {bool brief = false}) {
     final now = DateTime.now();
     // the PC's count of everyone watching, on every page (user 2026-12-15)
     if (m.live) {
       final time = clock(now.difference(m.liveSince!));
       // small phones: pink already says live, so the page's name keeps its room
-      return OnAirPill(label: small(context) ? time : t('LIVE {0}', [time]), filled: true, viewers: m.viewers);
+      return OnAirPill(label: brief || small(context) ? time : t('LIVE {0}', [time]), filled: true, viewers: m.viewers);
     }
     if (m.recording) {
       return OnAirPill(
@@ -342,7 +342,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
-                if (pill) _pill(m),
+                // the Deck's page name and dots sit in front of it: where they'd touch, only the time
+                if (pill) ...[
+                  if (at == 4 && (m.live || m.recording)) const SizedBox(width: 10),
+                  _pill(
+                    m,
+                    brief: at == 4 && MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal < 400,
+                  ),
+                ],
                 // the Chat Bot's page, where the PC has it (it was a tab of its own before)
                 if (at == 1 && m.chatBot != null) ...[
                   const SizedBox(width: 8),
@@ -632,6 +639,7 @@ class _DeckTitle extends StatelessWidget {
           const SizedBox(width: 10),
           for (var i = 0; i < t.dots; i++)
             Container(
+              key: i == t.dots - 1 ? const Key('deckDots') : null,
               margin: const EdgeInsets.symmetric(horizontal: 2.5),
               width: i == t.at ? 20 : 7,
               height: 7,

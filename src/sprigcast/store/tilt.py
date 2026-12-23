@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from sprigcast.core.filters import Field, register_filter
 
-PLUGIN = {"id": "tilt", "name": "Tilt", "version": 1, "adds": "Effect",
+PLUGIN = {"id": "tilt", "name": "Tilt", "version": 70, "adds": "Effect",
           "works_with": "Any Leaf or sprig",
-          "about": "Lean, turn and roll a picture in real depth, or keep it turning by itself."}
+          "about": "Lean, turn and roll a picture in real depth, or keep it turning by itself.",
+          "new": "Tidier names, the same as every 0.7 plugin (version 70)."}
 
 register_filter("tilt", "Tilt", "video", [
     Field("tilt", "Tilt", 0.0, -180.0, 180.0, 1.0, "°"),
