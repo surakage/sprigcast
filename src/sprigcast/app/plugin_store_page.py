@@ -628,7 +628,8 @@ class PluginStorePage(QWidget):
     ROWS_FIRST = 1  # cards made with the page itself (it's put in its scroll in the same go)
     ROWS_PER_STEP = 2  # then this many a tick: 4 a tick were 147 ms over the fill on the PC while live (2026-11-18)
     ROW_GAP_MS = 15
-    WIDE = 900  # 4 columns from this width, 3 below it
+    CARD_LEAST = 260  # 4 columns only while each card keeps this much (Petal 12-23: names and shelves on one line)
+    EDGES = 100  # the shelf card's own padding, the scroll bar and the page's margins, around the grid
 
     def _banner(self, plugin, eyebrow: str) -> QFrame:
         banner = QFrame(self)  # (with a parent from the start: never a window of its own, see StoreRow)
@@ -704,7 +705,8 @@ class PluginStorePage(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        columns = 4 if self.width() >= self.WIDE else 3
+        room = self.width() - self.EDGES - 3 * self.grid.horizontalSpacing()
+        columns = 4 if room >= 4 * self.CARD_LEAST else 3
         if columns != self.columns:
             self.columns = columns
             self._apply_filter()
