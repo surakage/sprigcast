@@ -5823,5 +5823,20 @@
  "Not in both": "No está en ambas",
  "While the clip covers the screen": "Mientras el clip cubre la pantalla",
  "Plays only while {name} is on air": "Suena solo mientras {name} está al aire",
- "All Your Speakers Play": "Todo lo que suena en tus altavoces"
+ "All Your Speakers Play": "Todo lo que suena en tus altavoces",
+ "All Blooms": "Todos los blooms",
+ "Chat Box": "Caja de chat",
+ "Edits Show in Every Bloom It's In": "Los cambios se ven en cada bloom donde está",
+ "Face Cam": "Cámara",
+ "Name Bar": "Barra de nombre",
+ "New Sprig": "Nuevo sprig",
+ "No blooms yet: it waits in the Sprigs list until you put it in one.": "Aún no hay blooms: espera en la lista de Sprigs hasta que lo pongas en uno.",
+ "Opens Inside the Sprig Next": "Luego se abre dentro del sprig",
+ "Pick a Plugin": "Elegir un plugin",
+ "Put It In": "Ponerlo en",
+ "Shows the Game in Front": "Muestra el juego en primer plano",
+ "Your Name": "Tu nombre",
+ "{name} Uses {device}": "{name} usa {device}",
+ "Named After the Plugin": "Lleva el nombre del plugin",
+ "Pick the Plugin Next · It Gets a Sprig of Its Own in Plugins": "Luego eliges el plugin · Tiene su propio sprig en Plugins"
 }
