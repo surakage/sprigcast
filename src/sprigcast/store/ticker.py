@@ -394,8 +394,9 @@ class TickerSource(Source):
         bar = draw({**cls.defaults, **settings}, detail)
         if bar is None:
             return None
-        picture = _image(frame(bar, 0))
-        return picture.copy(0, 0, min(picture.width(), 3 * picture.height() * 4), picture.height())  # its start
+        r0, r1 = bar.room
+        picture = _image(frame(bar, (r1 - r0) % bar.period if bar.period > 0 else 0))  # the first message at the label
+        return picture.copy(0, 0, min(picture.width(), 5 * picture.height()), picture.height())  # its start, about as wide as the Preview's box (Petal: readable at 1024)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

@@ -2436,7 +2436,12 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
         if key.endswith("_media"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
-        if key == "folder":
+        if key == "folder":  # (Petal 2026-12-23) never a blank box; a long path shows its folder name, all on hover
+            if key not in self.placeholders:
+                edit.setPlaceholderText(tr("No Folder Yet"))
+            edit.setCursorPosition(len(edit.text()))
+            edit.setToolTip(edit.text())
+            edit.textChanged.connect(edit.setToolTip)
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit
 
@@ -2541,6 +2546,7 @@ class SettingsDialog(CardDialog):
         path = QFileDialog.getExistingDirectory(self, tr("Choose folder"), edit.text())
         if path:
             edit.setText(path)
+            edit.setCursorPosition(len(path))  # the folder's own name shows
 
     def accept(self) -> None:
         for key, edit in self.secret_fields.items():
