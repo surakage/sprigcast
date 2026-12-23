@@ -1,5 +1,5 @@
 """Each platform's official logo on a tile of its own colour, wherever a place shows (Destinations, Get started,
-+ Add, Show all, Settings → Stream, the Chat panel).
++ Add, Show all, Settings › Going Live › Destinations, the Chat panel).
 
 The logo shapes are from Simple Icons (CC0 1.0); each logo is its owner's trademark, shown here only to say where
 a place streams to. Platforms without a logo here keep two letters on their colour. Tiles are drawn once per

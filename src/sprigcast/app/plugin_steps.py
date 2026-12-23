@@ -714,7 +714,7 @@ PLATFORM_NAMES = {"twitch": "Twitch", "youtube": "YouTube", "kick": "Kick", "tik
 
 def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> None:
     """(Petal, the plugin platforms rule) a step for one platform: greyed, with a green Sign In, while nobody is
-    signed in there. Sign In closes the pop-up (nothing saved) and opens Settings > Stream."""
+    signed in there. Sign In closes the pop-up (nothing saved) and opens Settings › Going Live › Destinations."""
     from sprigcast.app.accounts_page import signed_in_as
 
     if signed_in_as(platform):
@@ -733,7 +733,7 @@ def _needs_sign_in(dialog, platform: str, rows: QWidget, head: QHBoxLayout) -> N
     button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + SMALL_SHAPE)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
-    button.setToolTip(tr("Sign in to {} in Settings > Stream").format(name))
+    button.setToolTip(tr("Sign in to {} in Settings › Going Live › Destinations").format(name))
     button.clicked.connect(lambda: _open_sign_in(dialog))
     head.addWidget(button)
     dialog.sign_in_buttons = [*getattr(dialog, "sign_in_buttons", []), button]

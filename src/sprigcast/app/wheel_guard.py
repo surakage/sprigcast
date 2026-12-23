@@ -1,7 +1,7 @@
 """The mouse wheel scrolls the page, not the drop-down or number box that happens to be under the pointer.
 
 A drop-down or number box takes the wheel only once you've clicked into it (it has the keyboard). Before,
-scrolling down Settings → Stream → Quality could flip the encoder to x264 without a click.
+scrolling down Settings › Going Live › Destinations → Quality could flip the encoder to x264 without a click.
 
 The rule lives in the boxes' own wheelEvent (_wheel_rule); each one made gets its focus set just after it's made
 (theme.fit_widgets, guard). It used to be one filter on the whole app, then a filter per box, which ran Python for every event of every widget: while streaming and
@@ -96,7 +96,7 @@ def guard(widget: QWidget) -> None:
     """A drop-down or number box: no wheel until it has the keyboard. Once per widget.
 
     The filter itself goes on a moment later, for all the boxes made meanwhile at once: on from the start, it
-    ran Python for each of the ~900 events of Settings → Stream's boxes being made and shown, each waiting for
+    ran Python for each of the ~900 events of Settings › Going Live › Destinations's boxes being made and shown, each waiting for
     Python's lock while the render thread ran (PC 2026-11-18). Nobody scrolls a pop-up in its first 250 ms."""
     if not isinstance(widget, _BOXES) or getattr(widget, "_guard_due", False) or widget.property(GUARDED):
         return

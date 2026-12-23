@@ -218,6 +218,21 @@ def basic(host: RemoteHost) -> list[str]:
     if wait_frame(host, "check-file", 20) is None:
         wrong.append("a local file page never showed")
     host.close("check-file")
+    # A page loaded again, then closed: its page process ends (Dew, 0.7 build 3: 7 -> 10 helper processes)
+    pages_before = page_processes(host)
+    host.open("check-proc", {**settings, "url": page_file.resolve().as_uri()})
+    wait_frame(host, "check-proc", 20)
+    host.reload("check-proc")
+    time.sleep(3)
+    pages_open = page_processes(host)
+    host.close("check-proc")
+    end = time.monotonic() + 20
+    while time.monotonic() < end and page_processes(host) > pages_before:
+        time.sleep(0.5)
+    pages_after = page_processes(host)
+    say(f"page processes: {pages_before} before, {pages_open} with a page loaded again, {pages_after} after it closed")
+    if pages_after > pages_before:
+        wrong.append(f"a closed page's process stayed ({pages_before} page processes before, {pages_after} after)")
     # chromium.log: errors only (Dew, build 20: Chromium's VERBOSE1 lines with paths and addresses filled it)
     log_file = Path(cef_pages.cache_folder()) / "chromium.log"
     lines = log_file.read_text(errors="replace").splitlines() if log_file.is_file() else []
@@ -226,6 +241,22 @@ def basic(host: RemoteHost) -> list[str]:
     if chatty:
         wrong.append(f"chromium.log has {len(chatty)} VERBOSE lines, e.g. {chatty[0][:160]}")
     return wrong
+
+
+def page_processes(host: RemoteHost) -> int:
+    """How many of the helper's processes are Chromium page (renderer) processes."""
+    import psutil
+
+    proc = host.proc
+    if proc is None:
+        return 0
+    count = 0
+    for child in psutil.Process(proc.pid).children(recursive=True):
+        try:
+            count += "--type=renderer" in child.cmdline()
+        except psutil.Error:
+            pass
+    return count
 
 
 def youtube(host: RemoteHost, link: str, seconds: float) -> tuple[list[str], list[str]]:

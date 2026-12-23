@@ -801,3 +801,29 @@ def test_a_look_changed_as_it_walks_in_waits_for_the_next_move(cc):
     cc.tick(s, 1.0)
     (_, began, *_), (_, thrown, *_) = cc.STATE.moves
     assert thrown == pytest.approx(began + cc._move_length("spawn"))  # no gap: it never blinks out between them
+
+
+def test_kept_films_stay_under_their_size_but_one_being_drawn_stays(monkeypatch):
+    import time
+
+    from sprigcast import critter_stage
+
+    monkeypatch.setattr(critter_stage, "_FILMS", critter_stage.OrderedDict())
+
+    class Kept:
+        def __init__(self, used):
+            self.bytes, self.used, self.done, self.pictures = 30 * 2**20, used, True, [1]
+
+    now = time.monotonic()
+    critter_stage._FILMS["old"] = Kept(now - 60)
+    critter_stage._FILMS["drawn"] = Kept(now)  # drawn just now: kept even past the cap
+    critter_stage._FILMS["new"] = Kept(now)
+    critter_stage._trim()
+    assert list(critter_stage._FILMS) == ["drawn", "new"]
+    critter_stage._FILMS["drawn"].used = now - 60
+    critter_stage._trim()
+    assert list(critter_stage._FILMS) == ["new"]
+    critter_stage._FILMS["new"].used = now - 60
+    critter_stage.rest_soon(0.01)
+    critter_stage._SOON[0].join(2)
+    assert not critter_stage._FILMS

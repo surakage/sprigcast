@@ -2,7 +2,7 @@
 
 YouTube's live chat says nothing when someone subscribes, so this asks the Data API for the channel's newest
 subscribers (subscriptions?myRecentSubscribers: 1 unit of the day's 10,000) every POLL_S, only while you're
-streaming, something wants stream events and you're signed in to YouTube (Settings → Stream). The first answer of
+streaming, something wants stream events and you're signed in to YouTube (Settings › Going Live › Destinations). The first answer of
 each stream is who was there already: no alerts for them. Only subscribers who keep their subscriptions public are
 listed (YouTube's rule), so some new subscribers never show. Nothing personal goes to the log.
 """

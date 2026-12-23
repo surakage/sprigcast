@@ -2851,7 +2851,7 @@ class NativeApi:
         if platform not in sd.SERVICES:
             raise _bad("platform must be one of twitch, youtube, kick.")
         if not sd.account(platform):
-            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Stream) to "
+            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings › Going Live › Destinations) to "
                            "change its stream details.", reason="not_signed_in")
         return platform
 
@@ -2904,7 +2904,7 @@ class NativeApi:
         return out
 
     @action("details.get", "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details "
-            "card shows them (read from the platform with SprigCast's sign-in, Settings → Stream).",
+            "card shows them (read from the platform with SprigCast's sign-in, Settings › Going Live › Destinations).",
             platform="twitch, youtube or kick")
     def details_get(self, data):
         from sprigcast.output import stream_details as sd

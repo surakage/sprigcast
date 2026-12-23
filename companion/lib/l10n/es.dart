@@ -404,7 +404,6 @@ const es = <String, String>{
       'Kick no devolvió tu canal. Acepta todos los permisos que pide Kick.',
   'Kick didn\'t share the stream key. Sign in again and allow it.':
       'Kick no compartió la clave de directo. Inicia sesión otra vez y permítelo.',
-  'Kick has no tags.': 'Kick no tiene etiquetas.',
   'LIVE {0}': 'LIVE {0}',
   'LOADING... 99%': 'CARGANDO... 99%',
   'LOST SIGNAL': 'SIN SEÑAL',
@@ -412,6 +411,7 @@ const es = <String, String>{
   'Language': 'Idioma',
   'Large': 'Grande',
   'Largest': 'El más grande',
+  'Last used on Kick': 'Lo último que usaste en Kick',
   'Later': 'Más tarde',
   'Learn': 'Aprender',
   'Leave': 'Salir',

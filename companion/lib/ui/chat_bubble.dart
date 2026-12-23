@@ -14,6 +14,7 @@ import 'chat_tab.dart' show ChatTab;
 import 'kit.dart' show CanopyToggle;
 import 'theme.dart';
 import '../i18n.dart';
+import '../log.dart';
 
 /// What the phone says about the bubble right now.
 class BubbleState {
@@ -177,7 +178,8 @@ class _BubbleRowState extends State<BubbleRow> with WidgetsBindingObserver {
     widget.feed.look();
     // while a share runs, the single-app answer comes a moment after it starts
     _poll = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (widget.feed.wanted) widget.feed.look();
+      // (out of sight nobody reads this row; coming back looks again)
+      if (widget.feed.wanted && !PhoneLog.away.value) widget.feed.look();
     });
   }
 

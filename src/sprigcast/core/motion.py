@@ -1,4 +1,4 @@
-"""Plugin motion (Settings → General, and Optimize on an older PC): Smooth, or Light.
+"""Plugin motion (Settings › App, and Optimize on an older PC): Smooth, or Light.
 
 Light: plugins that move (Emote wall, Ticker, Critter Catch, Now playing, Audio visualizer) draw fewer new
 pictures a second. Each new picture is a plug-in's drawing in Python plus a copy to the graphics card, so on a
