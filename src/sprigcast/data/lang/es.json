@@ -6030,5 +6030,7 @@
  "File · OBS · Streamlabs": "Archivo · OBS · Streamlabs",
  "Earlier Versions": "Versiones anteriores",
  "Show File": "Mostrar archivo",
- "It's in use: switch to another first": "Está en uso: cambia a otro primero"
+ "It's in use: switch to another first": "Está en uso: cambia a otro primero",
+ "sound plays when {bloom} is on air": "el sonido suena cuando {bloom} está al aire",
+ "sound plays when its bloom is on air": "el sonido suena cuando su bloom está al aire"
 }
