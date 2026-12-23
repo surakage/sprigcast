@@ -141,6 +141,7 @@ class _CameraTabState extends State<CameraTab> {
   }
 
   Future<void> _scan() async {
+    var got = false; // the camera sees the code several times: only the first one closes the scanner
     final text = await showDialog<String>(
       context: context,
       builder: (context) => Dialog(
@@ -152,7 +153,9 @@ class _CameraTabState extends State<CameraTab> {
             errorBuilder: scannerError,
             onDetect: (capture) {
               final raw = capture.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
-              if (raw != null) Navigator.pop(context, raw);
+              if (raw == null || got) return;
+              got = true;
+              Navigator.pop(context, raw);
             },
           ),
         ),

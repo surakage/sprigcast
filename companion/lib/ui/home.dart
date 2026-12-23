@@ -194,7 +194,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     tourWanted.removeListener(_tour);
     tourHosts--;
     KeepAwake.want(KeepAwake.live, false);
-    liveCard.follow(null);
+    liveCard.leave(widget.model);
     super.dispose();
   }
 

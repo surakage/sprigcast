@@ -57,7 +57,12 @@ class _TitleSheetState extends State<TitleSheet> {
   void _look(String words) {
     _wait?.cancel();
     final q = words.trim();
-    if (q.length < 2) return setState(() => _found = []);
+    if (q.length < 2) {
+      return setState(() {
+        _found = [];
+        _searching = false;
+      });
+    }
     _wait = Timer(const Duration(milliseconds: 350), () async {
       setState(() => _searching = true);
       var got = <Map<String, dynamic>>[];
@@ -177,8 +182,10 @@ class _TitleSheetState extends State<TitleSheet> {
                                   Buzz.selectionClick();
                                   FocusScope.of(context).unfocus();
                                   setState(() {
+                                    _wait?.cancel();
                                     _picked = c;
                                     _found = [];
+                                    _searching = false;
                                     _search.clear();
                                   });
                                 },

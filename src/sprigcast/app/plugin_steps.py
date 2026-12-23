@@ -181,6 +181,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         if tab_names and not more:
             tabbed.append((title, frame))
         column.addWidget(frame)
+    if getattr(dialog, "_slider_boxes", None):
+        by_tab = [m for _t, m in steps]
+        _snug_boxes(dialog, by_tab if tabbed else [[k for m in by_tab for k in m]])
     if tabbed:
         _step_tabs(dialog, column, tabbed, tab_names)
     column.addStretch(1)
@@ -259,15 +262,66 @@ def _row(dialog, key: str, widget: QWidget, label) -> QWidget:
         stack.setSpacing(2)
         stack.addWidget(row)
         note = QLabel()
-        note.setWordWrap(True)
-        note.setContentsMargins(14, 0, 12, 0)
+        action = (getattr(dialog._cls, "note_buttons", None) or {}).get(key)
+        note.setWordWrap(not action)
+        note.setContentsMargins(14, 0, 0 if action else 12, 0)
         note.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         note.setVisible(False)
-        stack.addWidget(note)
+        if action:  # (Petal) a green button beside the line: {key: (word, tooltip, fn(dialog), shown(values))}
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 12, 0)
+            line.setSpacing(8)
+            line.addWidget(note)
+            line.addWidget(_note_button(dialog, key, *action))
+            line.addStretch(1)
+            stack.addLayout(line)
+        else:
+            stack.addWidget(note)
         dialog.note_labels[key] = note
         dialog.rows[key] = holder
         return holder
     return row
+
+
+def _note_button(dialog, key: str, word: str, tip: str, press, wanted) -> QPushButton:
+    button = QPushButton(tt(word))
+    button.setStyleSheet(theme.PRIMARY_STYLE + theme.SAVE_COLORS + "QPushButton { border-radius: 11px; padding: 2px 12px;"
+                         " font-size: 12px; font-weight: 800; min-height: 0; }")
+    button.setFixedHeight(24)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.setToolTip(tr(tip))
+    button.clicked.connect(lambda: press(dialog))
+    button.wanted = wanted
+    button.setVisible(False)
+    dialog.note_actions = {**getattr(dialog, "note_actions", {}), key: button}
+    return button
+
+
+def _snug_boxes(dialog, groups: list[list[str]]) -> None:
+    """(user rule 2026-12-03, Petal 2026-12-23) the slider rows' number boxes as wide as the widest value among those
+    seen together (a tab's own, or the whole page's) and no wider, still one straight column; the slider gets the
+    room that frees."""
+    from PySide6.QtGui import QFont, QFontMetrics
+    from PySide6.QtWidgets import QSlider
+
+    for keys in groups:
+        boxes = [dialog.fields[k] for k in keys if k in dialog.ranges and dialog.fields.get(k) in dialog._slider_boxes]
+        if not boxes:
+            continue
+        font = QFont(boxes[0].font())
+        font.setPixelSize(15)
+        font.setWeight(QFont.Weight.Bold)
+        metrics = QFontMetrics(font)
+        widest = max(metrics.horizontalAdvance(b.textFromValue(v)) for b in boxes for v in (b.minimum(), b.maximum()))
+        width = max(60, widest + 28)
+        for box in boxes:
+            freed = max(0, box.width() - width)
+            box.setProperty("snug", True)  # sized from its own widest value: card.fit_texts leaves it alone
+            box.setFixedWidth(width)
+            for slider in box.parentWidget().findChildren(QSlider):
+                slider.setMinimumWidth(slider.sizeHint().width() + freed)
+    dialog._slider_boxes = []  # settled here: the pop-up's own evening-out would widen them to one width again
 
 
 class _Wide(QWidget):
