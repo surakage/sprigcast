@@ -27,10 +27,11 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import icons, theme
 from sprigcast.app.rail_window import RULE, RailWindow
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import label_case, tr, tt
 
 LOOK_MS = 1000  # who's connected, each switch, the battery: looked at once a second while Your Phones shows
 TILE = 40
+SMALL_QR = 150  # the guest link's QR code on a short screen
 
 
 def _lent(inner: QWidget) -> QWidget:
@@ -157,7 +158,7 @@ class PhoneGuestsWindow(RailWindow):
         battery = self._battery(device) if connected else ""
         state = (tr("Connected") + (f" · {battery}" if battery else "")) if connected \
             else last_seen(getattr(device, "last_seen", "")) or tr("Not Connected")
-        status = QLabel("● " + state)
+        status = QLabel("● " + label_case(state))
         status.setObjectName("phoneStatus")
         colour = theme.ink_on(theme.ACCENT, theme.PANEL) if connected else theme.MUTED
         status.setStyleSheet(f"color: {colour}; background: transparent; font-weight: 800;")
@@ -283,6 +284,9 @@ class PhoneGuestsWindow(RailWindow):
         pairer.phones_card.hide()  # (Your Phones has them)
         pairer.add_phone.hide()
         pairer.another.setText(tt("Pair Another Phone"))
+        for i, words in enumerate((pairer.intro, pairer.get_app)):  # (Petal) inside the top of the card
+            pairer.body.removeWidget(words)
+            pairer.on_frame.insertWidget(i + 1, words)  # (under the card's title)
         return _scrolled(_page(_lent(inner), stretch=True))
 
     # Guest Link -----------------------------------------------------------------------------------------------
@@ -297,10 +301,18 @@ class PhoneGuestsWindow(RailWindow):
         inner = self._guest_body = card._scroll.takeWidget()
         self._guest_margins = inner.layout().getContentsMargins()
         inner.removeEventFilter(card._scroll)
+        if self._short_screen():  # (Petal) Your Guest's buttons stay in view on a 768 px screen
+            card.qr.setFixedSize(SMALL_QR, SMALL_QR)
+            if card.qr.pixmap() is not None and not card.qr.pixmap().isNull():
+                card._draw_qr(getattr(card, "_qr_text", ""))
         card.heading.hide()
         if getattr(card, "_cross", None) is not None:
             card._cross.hide()
         return _scrolled(_page(_lent(inner), stretch=True))
+
+    def _short_screen(self) -> bool:
+        screen = self.screen()
+        return screen is not None and screen.availableGeometry().height() < 900
 
     def _give_guest_back(self) -> None:
         from shiboken6 import isValid
@@ -310,6 +322,11 @@ class PhoneGuestsWindow(RailWindow):
         if card is None or not isValid(card):
             return
         card.lent_to = None
+        from sprigcast.app.co_stream_card import QR_SIZE
+
+        if card.qr.width() != QR_SIZE:
+            card.qr.setFixedSize(QR_SIZE, QR_SIZE)
+            card._draw_qr(getattr(card, "_qr_text", ""))
         if inner is not None and isValid(inner):
             inner.layout().setContentsMargins(*self._guest_margins)
             card._scroll.setWidget(inner)

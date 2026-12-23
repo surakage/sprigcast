@@ -194,7 +194,7 @@ class GuestLinkCard(CardDialog):
         self.ask_row.hide()
         yours.addWidget(self.ask_row)
         place = QHBoxLayout()
-        self.add_here = pop_look.button("Add to This Bloom", pop_look.PLAIN_PILL)
+        self.add_here = pop_look.button("Add to This Bloom", pop_look.GO_PILL)  # (Petal) an Add job: green
         self.add_here.setToolTip(tr("Put your guest's picture in the bloom open in Build too"))
         self.add_here.clicked.connect(self._add_here)
         place.addWidget(self.add_here)
@@ -333,7 +333,7 @@ class GuestLinkCard(CardDialog):
             return  # a newer link meanwhile
         from sprigcast.app.phone_camera import qr_picture
 
-        self.qr.setPixmap(qr_picture(text, QR_SIZE - 12, modules))
+        self.qr.setPixmap(qr_picture(text, self.qr.width() - 12, modules))  # (smaller on a short screen's Guest Link page)
 
     def _copy(self) -> None:
         if self.session is not None:

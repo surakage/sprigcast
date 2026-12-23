@@ -153,7 +153,7 @@ def tr(text: str, /, **values) -> str:
 # or a digit already in it (SprigCast, PNGtuber, MKV, 1080p) is kept. English only: other languages keep their own.
 SMALL_WORDS = frozenset({"a", "an", "and", "or", "of", "in", "to", "the", "on", "at", "for", "per", "by", "as", "vs", "with", "from",
                          "into", "via", "but", "nor"})
-UNITS = frozenset({"ms", "s", "fps", "kbps", "mbps", "hz", "khz", "db", "px", "gb", "mb", "kb", "x", "min", "e.g.",
+UNITS = frozenset({"ms", "s", "fps", "kbps", "mbps", "hz", "khz", "db", "px", "gb", "mb", "kb", "x", "min", "h", "e.g.",
                    "i.e."})
 
 
@@ -175,6 +175,18 @@ def title_case(text: str) -> str:
             continue
         out.append(word[:lead] + core[0].upper() + core[1:])
     return " ".join(out).replace("Auto-pilot", "Auto-Pilot")
+
+
+def label_case(text: str) -> str:
+    """A short status line made at run time ("Last seen 3 h ago") in Title Case like the labels around it, in
+    English only. A last word after a time ("Code works for 2:00") keeps its small word small."""
+    if not isinstance(text, str) or not (_chosen == ENGLISH or chosen() == ENGLISH):
+        return text
+    head, _, tail = text.rpartition(" ")
+    if head and tail and not any(ch.isalpha() for ch in tail):
+        words = title_case(head + " x").rsplit(" ", 1)[0]  # (as if a word came after it)
+        return f"{words} {tail}"
+    return title_case(text)
 
 
 def tt(text: str, /, **values) -> str:
