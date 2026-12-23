@@ -519,3 +519,16 @@ def test_rows_and_faders_by_right_click_and_the_sounds_out_of_view(tmp_path, mon
     assert not strips.strips["s0"].isHidden() and strips.rest.isHidden()
     QSettings().clear()
     strips.close()
+
+
+def test_an_empty_card_has_a_green_add_a_sound():
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_strips import SoundStrips
+
+    asked = []
+    card = SoundStrips(lambda *a: None, lambda *a: None, lambda sid, at: asked.append(sid))
+    assert card.empty_words.text().startswith("No Sounds Yet")
+    card.empty_add.click()
+    assert asked == [None]  # the same sheet as the + beside Sound

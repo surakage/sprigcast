@@ -1030,10 +1030,30 @@ class SoundStrips(QFrame):
         self.none_found.setStyleSheet(f"color: {theme.MUTED}; padding: 4px; background: transparent;")
         self.none_found.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.none_found.hide()
-        self.empty = QLabel(tr("No sounds yet: + adds a mic, desktop sound or app sound."))
-        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty.setWordWrap(True)
-        self.empty.setStyleSheet(f"color: {theme.MUTED}; padding: 4px;")
+        # (Petal 2026-12-23) an empty card says so in a Title Case line over a green Add a Sound, which opens the
+        # same sheet as the + beside Sound
+        self.empty = QFrame()
+        self.empty.setObjectName("noSounds")
+        self.empty.setStyleSheet("#noSounds { background: transparent; }")
+        middle = QVBoxLayout(self.empty)
+        middle.setContentsMargins(4, 4, 4, 30)  # (a heading's height more below: the pair sits in the card's middle)
+        middle.setSpacing(10)
+        middle.addStretch(1)
+        self.empty_words = QLabel(tt("No Sounds Yet · Add a Mic, Desktop Sound, App Sound or Audio File"))
+        self.empty_words.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_words.setWordWrap(True)
+        self.empty_words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+        middle.addWidget(self.empty_words)
+        from sprigcast.app.card import PRIMARY_PILL
+
+        self.empty_add = QPushButton(tt("Add a Sound"))
+        self.empty_add.setStyleSheet(PRIMARY_PILL)
+        self.empty_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_add.setAutoDefault(False)
+        self.empty_add.clicked.connect(
+            lambda: self.on_menu(None, self.empty_add.mapToGlobal(self.empty_add.rect().bottomLeft())))
+        middle.addWidget(self.empty_add, 0, Qt.AlignmentFlag.AlignHCenter)
+        middle.addStretch(1)
         # The strips' own room. Not the scroll bar's 12 more: that kept a 1024x768 window 12 px too tall to fit its
         # screen with no sounds yet (test_live_layout).
         self.empty.setFixedHeight(STRIP_H)
