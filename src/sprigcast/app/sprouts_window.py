@@ -45,7 +45,7 @@ from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
-SIZE = (1180, 760)
+SIZE = (1240, 900)  # (a 1080p screen shows a whole Sprout; smaller ones get what fits)
 COMPACT_BELOW = 1000  # the left column folds to icon tiles (user 2026-12-19: small screens swap words for icons)
 WATCH_MS = 700  # how often an open window looks at sprouts.version (one int: nothing else runs)
 ROW_H = 52
