@@ -17,7 +17,7 @@ from sprigcast.events import StreamEvent
 def stage(monkeypatch):
     """Live on Twitch with the Chat Bot's hellos, levels, points and thank-yous on, and a model that says `answers`."""
     sent, asked, answers = [], [], []
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="", who="": sent.append(text))
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="", **k: fn(*a, **k))
     monkeypatch.setattr(chat_bot, "bot_names", lambda: {"sproutbot"})
     monkeypatch.setattr(chat_bot, "bot_account", lambda platform="twitch": "sproutbot")

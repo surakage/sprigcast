@@ -497,9 +497,9 @@ def live_parts(found: dict[str, dict]) -> dict:
 def look(api) -> None:
     """Every 5 s on the UI thread: while live and paired, the extension hears what changed (the plugins added in
     your blooms, and the Chat Bot's points and commands)."""
-    from sprigcast.plugin_hooks import output_since
+    from sprigcast.plugin_hooks import live_for_viewers
 
-    if api is None or output_since("stream") is None or not LINK.auth():
+    if api is None or live_for_viewers() is None or not LINK.auth():  # a Test Only stream isn't live for viewers
         return
     found: dict[str, dict] = {}
     for source in api.col.sources:
