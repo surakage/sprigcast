@@ -37,7 +37,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 70, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 71, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers caption our critters or your own pictures in the Twitch extension; you say yes, it pops up on stream.",
           "new": "New: memes from the Twitch extension, with your OK first."}
@@ -322,6 +322,11 @@ class CritterMemesSource(Source):
         super().update(settings)
         self._remember()
         self._made = ()
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return W, H
+
 
     def wake(self) -> None:
         self._remember()

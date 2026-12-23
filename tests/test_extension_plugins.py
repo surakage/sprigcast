@@ -391,6 +391,20 @@ def test_memes_follow_the_face_the_webcam_sees_else_sit_where_tapped():
     faces.forget()
 
 
+@pytest.mark.parametrize("name", ["acorn_toss", "critter_memes", "critter_bingo", "next_stream"])
+def test_each_new_leaf_can_be_made_and_draws(name):
+    """Every new leaf can be added to a scene (a missing size once stopped Acorn Toss and Critter Memes being made)."""
+    plugin = _plugin(name)
+    cls = next(c for c in vars(plugin).values() if isinstance(c, type) and c.__name__.endswith("Source")
+               and c.__module__ == plugin.__name__)
+    leaf = cls("t", dict(cls.defaults))
+    w, h = leaf.size
+    assert w > 0 and h > 0
+    leaf.wake()
+    leaf.video_frame()
+    leaf.close() if hasattr(leaf, "close") else None
+
+
 def test_your_own_pictures_go_to_the_extension_small(tmp_path):
     from PySide6.QtGui import QColor, QImage
 
