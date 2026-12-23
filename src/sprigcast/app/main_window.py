@@ -1674,7 +1674,7 @@ class MainWindow(QMainWindow):
         # (Dew b19) fill the menu BEFORE Qt places it: QPushButton measures the menu as it opens, and an
         # empty menu was placed as if tiny, so the first open ran off the right edge. Connected before
         # setMenu so this runs ahead of Qt's own pressed -> popup slot.
-        add.pressed.connect(self._fill_add_source_menu)
+        add.pressed.connect(self._plus_pressed)
         add.setMenu(self.add_source_menu)
         self.add_source_menu.anchor_right = add  # (Petal README 13b) hangs under the +, toward the window
         self.build_stage.add_slot.addWidget(add)
@@ -1845,6 +1845,49 @@ class MainWindow(QMainWindow):
             for part in inside:
                 pick(sub, part)
 
+    def _plus_pressed(self) -> None:
+        """The + beside Leaves: a bloom's menu of sprigs, or (Petal's Build pop-ups, user OK 2026-12-22) the Add a
+        Leaf sheet while a sprig is open. Its menu is taken off first then, so Qt's own press doesn't open it too."""
+        scene = self._scene()
+        if scene is not None and scene.kind != "show":
+            self.add_button.setMenu(None)
+            QTimer.singleShot(0, self, self.open_add_leaf)
+            return
+        if self.add_button.menu() is None:
+            self.add_button.setMenu(self.add_source_menu)
+        self._fill_add_source_menu()
+
+    def open_add_leaf(self) -> None:
+        """Add a Leaf, then what was picked: a kind goes in as + Add's New… does (the leaf, then its picker), a
+        chip nests its sprig or shares its leaf, Get More lists every plugin (each one gets a sprig of its own)."""
+        from sprigcast.app import add_leaf
+
+        if self._scene() is None:
+            return
+        picked = add_leaf.ask(self)
+        if picked is None:
+            return
+        if picked.kind is not None:
+            self._add_new(*add_leaf.label_of(picked))
+        elif picked.chip is not None:
+            if picked.chip.what == "sprig":
+                self._add_part_source(picked.chip.id)
+            else:
+                self._add_mirror(picked.chip.id)
+        elif picked.then == "plugins":
+            from PySide6.QtGui import QCursor
+
+            from sprigcast.app.menu_look import V1Menu
+
+            menu = V1Menu("", self)
+            self._fill_plugin_entries(menu, lambda k, n: self._add_from_class(k, n, sprig=True))
+            menu.popup(QCursor.pos())
+            menu.aboutToHide.connect(lambda: QTimer.singleShot(0, menu.deleteLater))
+        elif picked.then == "co_stream":
+            from sprigcast.app import co_stream_card
+
+            co_stream_card.ask_co_stream(self)
+
     def _fill_add_if_stale(self) -> None:
         """aboutToShow: skip the refill when the + Add button press just filled it."""
         if time.monotonic() - getattr(self, "_add_filled_at", -10.0) > 0.5:
@@ -1937,6 +1980,10 @@ class MainWindow(QMainWindow):
         if part and index < 0:  # an open sprig's empty space: the sprig's Projector, and Snapping
             # (PC 2026-12-08: right-click on the open sprig in Build showed only Snapping, so no Projector.)
             menu = V1Menu("", self)
+            if self.mode != "live":  # (Petal README 13) the empty canvas offers Add a Leaf first
+                menu.addAction(icons.tile_icon("add", "green", 24), tt("Add a Leaf…")).triggered.connect(
+                    lambda: QTimer.singleShot(0, self, self.open_add_leaf))
+                menu.addSeparator()
             self._projector_menu(menu, "bloom", canvas_id[5:])
             self._snap_menu(menu)
             return menu

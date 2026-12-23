@@ -5,10 +5,12 @@
 //       One line of JSON on stdout: {"displays":[{"id","width","height","x","y","main"}],
 //       "windows":[{"id","title","app","bundle","pid","width","height"}]}. Display sizes in pixels, window
 //       sizes in points. --own: SprigCast's own windows too (the parent process).
-//   SprigCastScreen capture (--display ID | --window ID) [--fps N] [--cursor 0|1] [--max-height H]
+//   SprigCastScreen capture (--display ID | --window ID) [--fps N] [--cursor 0|1] [--max-height H] [--without ID,ID]
 //       Pictures as 32-bit BGRA in a shared file (three slots), so they don't cross a pipe:
 //       stdout: "shm <path> <slot bytes> <slots>" once, then "frame <slot> <width> <height> <stride>" per picture.
 //       stderr: problems only. Exit codes: 2 not found, 3 macOS refused (Screen Recording permission), 4 failed.
+//       --without: windows left out of a display's picture. "without ID,ID" on stdin changes them while it runs
+//       ("without" alone: none). stdout answers "without ID,ID" with the ones that are out from now on.
 //       It stops when SprigCast closes its stdin (or goes away).
 //
 // macOS asks the person once before an app may record the screen (System Settings > Privacy & Security >
@@ -146,6 +148,39 @@ static long arg_long(NSArray<NSString *> *args, NSString *name, long fallback) {
     return (at != NSNotFound && at + 1 < args.count) ? args[at + 1].longLongValue : fallback;
 }
 
+// "12,34" -> the window ids.
+static NSSet<NSNumber *> *window_ids(NSString *text) {
+    NSMutableSet *ids = [NSMutableSet set];
+    for (NSString *part in [text componentsSeparatedByString:@","])
+        if (part.longLongValue > 0) [ids addObject:@(part.longLongValue)];
+    return ids;
+}
+
+// The windows with those ids. A window only just shown isn't always listed yet, so a missing one is looked for again
+// for up to a second; one that never turns up isn't in the answer.
+static NSArray<SCWindow *> *windows_for(NSSet<NSNumber *> *ids, SCShareableContent *content) {
+    NSMutableArray<SCWindow *> *found = [NSMutableArray array];
+    for (int look = 0; ids.count > 0 && look < 5; ++look) {
+        if (content == nil) {
+            usleep(200 * 1000);
+            content = shareable(NULL);
+        }
+        [found removeAllObjects];
+        for (SCWindow *w in content.windows)
+            if ([ids containsObject:@(w.windowID)]) [found addObject:w];
+        if (found.count == ids.count) break;
+        content = nil;
+    }
+    return found;
+}
+
+static void say_without(NSArray<SCWindow *> *windows) {
+    NSMutableArray<NSString *> *ids = [NSMutableArray array];
+    for (SCWindow *w in windows) [ids addObject:[NSString stringWithFormat:@"%u", w.windowID]];
+    printf("without %s\n", [ids componentsJoinedByString:@","].UTF8String);
+    fflush(stdout);
+}
+
 static int capture(NSArray<NSString *> *args) {
     long display_id = arg_long(args, @"--display", -1), window_id = arg_long(args, @"--window", -1);
     long fps = MAX(1, MIN(120, arg_long(args, @"--fps", 30)));
@@ -156,13 +191,19 @@ static int capture(NSArray<NSString *> *args) {
     if (content == nil) return refused ? 3 : 4;
 
     SCContentFilter *filter = nil;
+    SCDisplay *display = nil;
+    NSUInteger without_at = [args indexOfObject:@"--without"];
+    NSArray<SCWindow *> *without = @[];
     if (window_id >= 0) {
         for (SCWindow *w in content.windows)
             if (w.windowID == (CGWindowID)window_id) filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:w];
     } else {
         for (SCDisplay *d in content.displays)
             if (display_id < 0 || d.displayID == (CGDirectDisplayID)display_id) {
-                filter = [[SCContentFilter alloc] initWithDisplay:d excludingWindows:@[]];
+                display = d;
+                if (without_at != NSNotFound && without_at + 1 < args.count)
+                    without = windows_for(window_ids(args[without_at + 1]), content);
+                filter = [[SCContentFilter alloc] initWithDisplay:d excludingWindows:without];
                 break;
             }
     }
@@ -227,9 +268,26 @@ static int capture(NSArray<NSString *> *args) {
     dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
     if (started != 0) return started;
 
+    if (display != nil && without_at != NSNotFound) say_without(without);
+
     // Until SprigCast closes our stdin (or goes away).
-    char sink[256];
-    while (read(STDIN_FILENO, sink, sizeof sink) > 0) {
+    char line[512];
+    while (fgets(line, sizeof line, stdin) != NULL) {
+        @autoreleasepool {
+            NSString *said = [@(line) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+            if (display == nil || ![said hasPrefix:@"without"]) continue;
+            NSArray<SCWindow *> *left = windows_for(window_ids([said substringFromIndex:7]), shareable(NULL));
+            SCContentFilter *now = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:left];
+            __block BOOL changed = NO;
+            dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+            [stream updateContentFilter:now completionHandler:^(NSError *error) {
+                if (error != nil) say([NSString stringWithFormat:@"windows not left out: %@", error.localizedDescription]);
+                changed = error == nil;
+                dispatch_semaphore_signal(answered);
+            }];
+            if (dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && changed)
+                say_without(left);
+        }
     }
     dispatch_semaphore_t stopped = dispatch_semaphore_create(0);
     [stream stopCaptureWithCompletionHandler:^(NSError *error) { dispatch_semaphore_signal(stopped); }];
@@ -256,7 +314,7 @@ int main(int argc, const char *argv[]) {
             fflush(stdout);
             return capture(args);
         }
-        say(@"usage: SprigCastScreen list [--own] | capture (--display ID | --window ID) [--fps N] [--cursor 0|1] [--max-height H]");
+        say(@"usage: SprigCastScreen list [--own] | capture (--display ID | --window ID) [--fps N] [--cursor 0|1] [--max-height H] [--without ID,ID]");
         return 1;
     }
 }
