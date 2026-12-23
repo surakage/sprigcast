@@ -323,7 +323,8 @@ def test_a_paired_extension_says_connected_after_a_restart_off_air(monkeypatch):
 
 def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
     """(user 2026-12-16 "remove the connect and disconnect so that it can stay in one location") Chat Walkers'
-    settings only say where the Twitch extension pairs: no code box, no Connect or Disconnect."""
+    settings have no code box, Connect or Disconnect: a line says if the Twitch extension is paired, and its small
+    Pair opens Tools > Twitch Extension over them, keeping what was typed."""
     from PySide6.QtWidgets import QApplication, QPushButton
 
     QApplication.instance() or QApplication([])
@@ -335,13 +336,22 @@ def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
     monkeypatch.setattr(extension_link, "LINK", link)
     monkeypatch.setattr(link, "auth", lambda: None)
     cls = chat_walkers.ChatWalkersSource
-    for status, line in (("not connected", "Twitch Extension: Not paired. Pair it in Tools → Twitch Extension."),
-                         ("connected", "Twitch Extension: Paired. Change it in Tools → Twitch Extension.")):
+    for status, line in (("not connected", "Twitch Extension Not Paired"),
+                         ("connected", "Twitch Extension Paired")):
         monkeypatch.setattr(link, "status", status)
         dialog = SettingsDialog("Chat Walkers", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
         assert not [b.text() for b in dialog.findChildren(QPushButton) if b.text() in ("Connect", "Disconnect")]
         assert "extension_code" not in dialog.rows
         assert dialog.note_labels["only_caught"].text() == line
+        pair = dialog.note_actions["only_caught"]
+        assert pair.text() == "Pair" and pair.isHidden() == (status == "connected")
+        if status != "connected":
+            dialog._set("command", "critter")
+            pair.click()
+            assert dialog._extension_window.isVisible() and dialog.values()["command"] == "critter"
+            monkeypatch.setattr(link, "status", "connected")
+            dialog._extension_window.close()
+            assert pair.isHidden()  # paired meanwhile: the line says so at once
         dialog.close()
 
 
@@ -363,12 +373,14 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice():
     assert dialog.stepped and list(dialog.step_cards) == [title for title, _keys in cls.steps]
     assert dialog.step_tab_titles == list(cls.step_tabs)
     assert {k: v for k, v in dialog.values().items() if k in placed} == {k: had[k] for k in placed}
+    assert dialog.fields["most_walkers"].width() == dialog.fields["idle_minutes"].width()  # one straight column
+    assert dialog.fields["most_walkers"].width() < dialog.fields["win_bonus"].width()  # no wider than its tab needs
     dialog.step_pill.group.buttons()[1].click()
     assert dialog.preview_focus == "tab:fights"
     dialog.step_pill.group.buttons()[3].click()
     assert dialog.preview_focus == "tab:look"
     dialog.step_pill.group.buttons()[0].click()
-    assert dialog.preview_focus is None
+    assert dialog.preview_focus == "tab:walkers"
     dialog.close()
 
 

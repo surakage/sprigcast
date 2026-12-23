@@ -720,13 +720,15 @@ class ChatWalkersSource(Source):
              ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Pick a Look", ("size", "names", "bubbles", "bubble_letters", "text_color", "card_color")))
     step_tabs = {"Who Walks": "Walkers", "Duels and Royales": "Fights", "House Walkers": "House", "Pick a Look": "Look"}
-    tab_samples = {"Duels and Royales": "tab:fights", "House Walkers": "tab:house", "Pick a Look": "tab:look"}
+    tab_samples = {"Who Walks": "tab:walkers", "Duels and Royales": "tab:fights", "House Walkers": "tab:house", "Pick a Look": "tab:look"}
     hints = {"idle_minutes": "Minutes Without Chatting", "command": "No ! Needed",
              "only_caught": "Viewers Pick From Their Critter Catch Journal",
              "duels": "Chat Starts One With !duel @name", "royale": "You or a Mod Start One With !royale",
              "duel_max_stake": "Chat Bot Points, for Duels and Royale Entries", "win_bonus": "Extra Chat Bot Points for the Winner",
              "house_walkers": "Made-Up Walkers for a Quiet Stream", "house_royale": "Only While Live"}
-    notes = {"only_caught": (("only_caught",), lambda _values: "Twitch Extension: " + extension_card_status()[1])}
+    notes = {"only_caught": (("only_caught",), lambda _values: "Twitch Extension " + ("Paired" if extension_card_status()[0] else "Not Paired"))}
+    note_buttons = {"only_caught": ("Pair", "Pair it in Tools → Twitch Extension", lambda dialog: _pair_extension(dialog),
+                                    lambda _values: not extension_card_status()[0])}
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, drawn the canvas's shape
@@ -753,11 +755,12 @@ class ChatWalkersSource(Source):
         piece of the hill, so Critter Size shows. Nothing real is touched."""
         from sprigcast.community import SAMPLE_NAMES
 
-        if tab == "tab:look":
-            n = len(SAMPLE_NAMES)
-            spots = [W / 2 + max(94, side * 1.6) * (i - (n - 1) / 2) for i in range(n)]
-            return cls._sample_walkers(s, None, W, H, spots).paint().copy((W - 600) // 2, H - 420, 600, 420)
-
+        if tab in ("tab:walkers", "tab:look"):  # three, close up, so their names read
+            look = tab == "tab:look"
+            step = max(94, side * 1.45) if look else side * 1.45
+            wide, band = (340, 260) if look else (int(step * 3), int(side * 2.6))
+            spots = [W / 2 + step * (i - 1) for i in range(3)]
+            return cls._sample_walkers(s, None, W, H, spots).paint().copy((W - wide) // 2, H - band, wide, band)
         now, fight = 100.0, None
         if tab == "tab:fights":
             a, b = (Walker(f"sample:{n}", n, find(n).num, False, 0.0, 1.0, now, "idle", now + 9, now - 9)
@@ -772,13 +775,13 @@ class ChatWalkersSource(Source):
             a.x, b.x, b.heading = W / 2 - reach / 2, W / 2 + reach / 2, -1.0
             wide = side * 6
         else:
-            count = max(1, min(5, int(number(s, "house_walkers", 0, 0, HOUSE_MOST)) or 3))
-            gap = side * 1.9
+            count = max(1, min(3, int(number(s, "house_walkers", 0, 0, HOUSE_MOST)) or 3))
+            gap = side * 1.7
             walkers = [Walker(f"{HOUSE}{i}", house_name(i), find(SAMPLE_NAMES[i % len(SAMPLE_NAMES)]).num, False,
                               W / 2 + gap * (i - (count - 1) / 2), 1.0 if i % 2 else -1.0, now, "walk", now + 9, now - 9)
                        for i in range(count)]
-            wide = max(side * 6, gap * count)
-        band, wide = min(H, int(side * 3.4) + 60), min(W, int(wide))
+            wide = max(side * 4.4, gap * count)
+        band, wide = min(H, int(side * 3.4) + 60 if fight else int(side * 2.6)), min(W, int(wide))
         return draw_walkers(walkers, s, now, W, H, fight=fight).paint().copy((W - wide) // 2, H - band, wide, band)
 
     @classmethod
@@ -801,7 +804,7 @@ class ChatWalkersSource(Source):
         colours = (str(s.get("text_color") or "#f2f7f3"), str(s.get("card_color") or "#151c19e0"))
         floor = h - FLOOR
         d = drawn.Drawn(w, h)
-        for i, name in enumerate(SAMPLE_NAMES):
+        for i, name in enumerate(SAMPLE_NAMES[:len(xs)]):
             kind = find(name)
             if kind is None:
                 continue
@@ -1794,6 +1797,14 @@ def extension_card_status() -> tuple[bool, str]:
     if extension_link.LINK.status.startswith("connected"):
         return True, tr("Paired. Change it in Tools → Twitch Extension.")
     return False, tr("Not paired. Pair it in Tools → Twitch Extension.")
+
+
+
+def _pair_extension(dialog) -> None:
+    """Pair, beside the line that says so: Tools → Twitch Extension over the settings, which stay open as they are."""
+    from sprigcast.app.extension_card import open_twitch_extension
+
+    open_twitch_extension(dialog).finished.connect(lambda _r: dialog._show_rows())
 
 
 # What's sent to the extension, and when, is SprigCast's own (extension_link.look, every 5 s while paired and live),
