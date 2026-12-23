@@ -19,6 +19,8 @@ from typing import Any
 
 import numpy as np
 
+from sprigcast.core import pacing
+
 log = logging.getLogger(__name__)
 
 FOLDER = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "stage"
@@ -97,7 +99,7 @@ class Film:
         wide, high = self.known["size"]
         foot_x, foot_y = self.known["foot"]
         with av.open(str(FOLDER / f"{self.name}.webm")) as film:
-            film.streams.video[0].thread_type = "AUTO"
+            critter_models.two_threads(film.streams.video[0])
             for frame in film.decode(video=0):
                 whole = frame.to_ndarray(format="bgr24")
                 alpha = whole[:, wide:, 1]
@@ -173,5 +175,13 @@ def rest(idle_s: float = 0.0) -> None:
     """Lets go of the films nobody has drawn from for idle_s seconds."""
     now = time.monotonic()
     with _LOCK:
-        for key in [k for k, f in _FILMS.items() if now - f.used >= idle_s]:
-            del _FILMS[key]
+        gone = [_FILMS.pop(k) for k in [k for k, f in _FILMS.items() if now - f.used >= idle_s]]
+    if sum(f.bytes for f in gone) >= 8 * 2**20:
+        gone.clear()
+        pacing.give_back_freed_later("critter films put away")
+
+
+def held() -> int:
+    """Bytes of pictures its films hold: Chat Walkers' strips make room for them (critter_rig.strip)."""
+    with _LOCK:
+        return sum(f.bytes for f in _FILMS.values())

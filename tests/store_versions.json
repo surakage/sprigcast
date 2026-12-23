@@ -8,8 +8,8 @@
   "03f7401e6e9e09a16f369689c6c0484ddf1cc2ced405a20384e7c4e9d954a674"
  ],
  "alerts": [
-  72,
-  "7c32997c46342b7cbb14c27c3d799d5d42ee2be4fce6ed894ca26147b31b3a7d"
+  73,
+  "b5dd75d4a2498e13fae3271828bd8dc9fd5a2ceb3944b8141a750c37642de25f"
  ],
  "audio_visualizer": [
   70,
@@ -24,8 +24,8 @@
   "46c20f1a80e6d7130aa3d66c337319cb03c62232a86a8871157e1585ffe9f9f1"
  ],
  "chat_walkers": [
-  71,
-  "04805b5a18acffae793c3621195062a3de74aae915e4af60aa821cdc91e7017a"
+  72,
+  "6d754022bce058ef58a7c2549e42196155989a20e189650c4cc351545cd97bbe"
  ],
  "clip_player": [
   71,
@@ -138,6 +138,10 @@
  "pngtuber": [
   71,
   "bcc39799a468b3e854ea72eeb6d2c2334615fa8a875bedfe3d5fefbcb6f23861"
+ ],
+ "points_games": [
+  1,
+  "3453fbe2b71f29333a6fcd4a4eb521fde8d17bb486e30bd507d4d0670ac20687"
  ],
  "prism": [
   70,
