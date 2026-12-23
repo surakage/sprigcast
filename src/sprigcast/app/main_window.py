@@ -11773,7 +11773,7 @@ class MainWindow(QMainWindow):
             return True
         if box.clicked is settings_button:
             # straight to the tab with the Record row (Dew: it opened on Where and the user had to hunt)
-            QTimer.singleShot(0, self, lambda: self._open_settings("Recording/Quality"))
+            QTimer.singleShot(0, self, lambda: self._open_settings("Recording/What to Record"))
         return False
 
     def _start_recording(self, remote: bool = False, force: bool = False) -> dict:

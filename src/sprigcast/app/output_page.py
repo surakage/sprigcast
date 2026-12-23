@@ -89,7 +89,31 @@ QUALITY_STEPS = (
 
 
 # The three quick picks on the Quality row; the other steps (and Custom) are under Fine tuning (expert).
-QUICK_QUALITY = (("lighter", "Faster"), ("balanced", "Balanced"), ("better", "Sharper"))
+QUICK_QUALITY = (("lighter", "Lighter"), ("balanced", "Balanced"), ("better", "Sharper"))  # (user 12-23: "Faster"
+# read as a faster recording; it only trades how hard the encoder works against sharpness)
+
+
+def stream_settings_words(collection) -> str:
+    """What a "Same as stream" recording really gets, read from Going Live: each ticked destination's canvas with
+    the biggest size, then the highest bitrate (Stream.encoders_by_canvas picks the same), and the stream encoder."""
+    from sprigcast.output.recorder import codec_short, resolve_codec
+
+    canvases = {c.id: c for c in collection.canvases}
+    best: dict = {}
+    for o in collection.outputs:
+        canvas = canvases.get(o.canvas)
+        if o.type != "stream" or not o.enabled or canvas is None:
+            continue
+        size = tuple(o.size or canvas.output_size())
+        worth = (size[0] * size[1], o.bitrate_kbps)
+        if o.canvas not in best or worth > best[o.canvas][0]:
+            best[o.canvas] = (worth, size, o.bitrate_kbps)
+    if not best:
+        return tr("No destination is ticked in Going Live yet, so a recording uses the settings below.")
+    name = codec_short(resolve_codec(collection.stream_encoder, True)).replace(" (CPU)", "")
+    shown = " · ".join(f"{w}x{h} · {kbps} kbps" for _worth, (w, h), kbps in best.values())
+    return tr("Uses Going Live's {shown} · {encoder}. A sound track the stream doesn't carry makes it use the "
+              "settings below.", shown=shown, encoder=name)
 
 
 def encoder_chip(codec: str) -> str:
@@ -139,18 +163,19 @@ class EncoderForm(QGroupBox):
         best = resolve_codec(None, streaming)  # (a laptop with two chips: the built-in one's for recordings)
         from sprigcast.output.recorder import codec_short
 
-        # "Best (NVENC HEVC)" in the box as in mockup 36; the whole name is its tip.
-        self.encoder.addItem(tr("Best ({value})", value=codec_short(best).replace(" (CPU)", "")), "auto")
-        self.encoder.setItemData(0, tr("Best on this PC ({value})", value=tr(codec_label(best))),
+        # "Automatic (NVENC HEVC)": SprigCast picks for this computer, which is no quality level (user 12-23,
+        # "misleading"; it was "Best"). The whole name is its tip.
+        self.encoder.addItem(tr("Automatic ({value})", value=codec_short(best).replace(" (CPU)", "")), "auto")
+        self.encoder.setItemData(0, tr("Picked for this computer: {value}", value=tr(codec_label(best))),
                                  Qt.ItemDataRole.ToolTipRole)
         for codec in encoder_choices(streaming):
             self.encoder.addItem(tr(codec_label(codec)), codec)
         if self.encoder.findData(settings.encoder) < 0:
-            self.encoder.addItem(tr("{value} (not on this PC: uses the best one)", value=tr(codec_label(settings.encoder))), settings.encoder)
+            self.encoder.addItem(tr("{value} (not on this computer: uses the automatic one)", value=tr(codec_label(settings.encoder))), settings.encoder)
         self.encoder.setCurrentIndex(self.encoder.findData(settings.encoder))
         # Its longest name (longer in some languages) mustn't widen the page past the window; the list shows it all.
         self.encoder.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.encoder.setMinimumContentsLength(16)  # "Best (NVENC HEVC)" whole, the box no wider (mockup 36)
+        self.encoder.setMinimumContentsLength(16)  # "Automatic (NVENC HEVC)" whole, the box no wider (mockup 36)
         self.encoder.view().setMinimumWidth(self.encoder.view().sizeHintForColumn(0) + 24)
         self._best = best
         from sprigcast.app.card import FIELD_SIDES, ARROW_W, _metrics
@@ -175,7 +200,11 @@ class EncoderForm(QGroupBox):
         form.addRow(tt("Video encoder"), encoder_row)
         self.quick = Segmented(list(QUICK_QUALITY))
         self.quick.picked.connect(self._quick_picked)
-        form.addRow(tt("Quality"), self.quick)
+        form.addRow(tt("Encoding"), self.quick)
+        # what the three picks trade, on the page: the encoder's effort against sharpness, at the same bitrate
+        self.trade = _hint("")
+        self.trade.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        form.addRow("", self.trade)
         self.load_row = QWidget()
         load = QVBoxLayout(self.load_row)
         load.setContentsMargins(0, 0, 0, 0)
@@ -359,6 +388,11 @@ class EncoderForm(QGroupBox):
         self.quick.setToolTip(tr("Custom: set under Fine Tuning") if key == "custom" else "")
         self.chip.setText(encoder_chip(self.codec()))
         self.encoder.setToolTip(encoder_chip(self.codec()))
+        from sprigcast.output.recorder import on_cpu
+
+        part = tr("the CPU") if on_cpu(self.codec()) else tr("the graphics card")
+        self.trade.setText(tr("Lighter works {part} less and looks a little softer. Sharper looks cleaner at the "
+                              "same bitrate and works {part} harder.", part=part))
 
     def reset_to_defaults(self) -> None:
         d = EncoderSettings()
@@ -388,6 +422,7 @@ class EncoderForm(QGroupBox):
         x = self._expert
         rows = {
             self.quick: self.codec() != "prores_videotoolbox",  # ProRes has one fixed quality
+            self.trade: self.codec() != "prores_videotoolbox",
             self.load_row: self._room is not None,
             self.cq_level: self.rate_control.currentData() == "cqp",
         }
@@ -414,8 +449,8 @@ class EncoderForm(QGroupBox):
         self.steady_bitrate.setVisible(fam in ("nvenc", "amf", "x264") and self.rate_control.currentData() == "cbr")
         self.fine.setVisible(x)
         notes = {
-            "x264": ("Runs on the CPU, beside your game",
-                     "x264 encodes on the CPU. It looks great but competes with your game for CPU time."),
+            # x264: the chip already says it runs on the CPU (one line, not two: user 12-23); the why is its tip
+            "x264": ("", "x264 encodes on the CPU. It looks great but competes with your game for CPU time."),
             "mf": ("A basic encoder with few options",
                    "Windows Media Foundation has few options of its own. Use NVENC, AMF or Quick Sync if you have them."),
             "svtav1": ("Heavy on the CPU: try a short one first",
@@ -431,8 +466,9 @@ class EncoderForm(QGroupBox):
                           "players and phones can't play AV1.")
         else:
             text, more = notes.get(fam, ("", ""))
-        self.note.setText(tr(text))
+        self.note.setText(tr(text) if text else "")
         self.note.setToolTip(tr(more) if more else "")
+        self.chip.setToolTip(tr(more) if more and not text else "")
         self._form.setRowVisible(self.note, bool(text))
 
     def values(self) -> EncoderSettings:
@@ -1081,7 +1117,7 @@ class RecordingTabs(QWidget):
     folder, file and picture boxes are the RecordingPage's passed in. Each tab's page is in insides; Settings puts it
     in the tab in a scroll area."""
 
-    TABS = ("Where", "Quality", "Clips")
+    TABS = ("What to Record", "Picture and Encoder", "Clips")  # (0.8) was Where, Quality, Clips
 
     def __init__(self, collection: SceneCollection, encoder_name: str, recording_page: QWidget,
                  recording: bool = False, parent: QWidget | None = None, parts_later: bool = False):
@@ -1117,6 +1153,7 @@ class RecordingTabs(QWidget):
             box.addStretch(1)
         files, picture = recording_page.files_card, recording_page.picture_card
         files_form, picture_form = recording_page.files_form, recording_page.picture_form
+        what, what_form = recording_page.what_card, recording_page.what_form
 
         # Where: the folder and its drive
         def kbps() -> int | None:
@@ -1152,14 +1189,14 @@ class RecordingTabs(QWidget):
         self._tracks_loaded = self.record_tracks.value()
         self.record_tracks.setToolTip(tr("Each track picked is its own track in the file, so an editor shows them "
                                          "apart.\nWhat goes on each track is set in Tools → Sound → Tracks."))
-        files_form.addRow(tt("Sound tracks"), self.record_tracks)
+        what_form.addRow(tt("Sound tracks"), self.record_tracks)
         # (creator list P1) the recording as just its sound: no picture, no video encoder (podcasts, music)
         self.sound_only = Segmented([("off", "Off"), ("wav", "WAV"), ("flac", "FLAC"), ("mp3", "MP3")],
                                     rec.sound_only)
         self.sound_only.setAccessibleName(tt("Sound only"))
         self.sound_only.setToolTip(tr("Record just the sound, with no picture: lighter, and ready for a podcast.\n"
                                       "WAV is the best quality, FLAC is smaller with nothing lost, MP3 is smallest."))
-        files_form.addRow(tt("Sound only"), self.sound_only)
+        what_form.addRow(tt("Sound only"), self.sound_only)
         self.sound_only.picked.connect(lambda choice: recording_page.follow_sound_only(choice))
         # (creator list P2) each mic as its own WAV beside the recording, after its filters, for editing
         self.mic_files = Switch()
@@ -1167,38 +1204,57 @@ class RecordingTabs(QWidget):
         self.mic_files.setToolTip(tr("Each mic also gets its own WAV file beside the recording, after its filters "
                                      "and volume, so you can fix one voice without the rest."))
         self.mic_files.setChecked(rec.mic_files)
-        switch_row(files_form, tt("Each mic as its own WAV"), self.mic_files)
+        switch_row(what_form, tt("Each mic as its own WAV"), self.mic_files)
         # (user 2026-12-15 "what does the each mic as its own wav toggle mean?") say it on the page, not only in a tip
         mic_note = _hint(tr("Saves one more WAV per mic next to the recording, after its filters, "
                             "so an editor can fix one voice without the rest."))
         mic_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)  # right under its switch
-        files_form.addRow(mic_note)
+        what_form.addRow(mic_note)
         self.saved_to = SavedTo(recording_page, kbps)
         rows_of(files_form)
+        rows_of(what_form)
         page = recording_page
 
-        # Quality: the picture
+        # Picture and Encoder: first, what a recording made while live really uses (user 12-23: the cards below
+        # looked in use while live, and they rest then). Its own card, with what it borrows read from Going Live.
+        live_card = QGroupBox(tt("While you're live"))
+        live_form = QFormLayout(live_card)
+        live_form.setVerticalSpacing(12)
         self.same_as_stream = Switch()  # the mockup's switch (user 2026-12-03)
-        self.same_as_stream.setAccessibleName(tt("Same as stream while live"))
-        self.same_as_stream.setToolTip(tr("Records what you stream (same size, bitrate and sound) without a second "
-                                       "encoder.\nLighter on your PC. Recording first and going live after uses "
-                                       "the settings below."))
+        self.same_as_stream.setAccessibleName(tt("Record with the stream's settings"))
+        self.same_as_stream.setToolTip(tr("A recording made while you're live writes what the stream sends, with no "
+                                          "second encoder: lighter on your computer."))
         self.same_as_stream.setChecked(rec.same_as_stream)
-        switch_row(picture_form, tt("Same as stream while live"), self.same_as_stream)
-        # (Dew's settings review 12-23) with it on, Size, Bitrate and Encoder look in use but rest while live
-        self.same_note = QLabel(tr("While you're live, recordings use your stream's size, bitrate and encoder. "
-                                   "These are used when you record without going live."))
-        self.same_note.setWordWrap(True)
-        self.same_note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
-        picture_form.addRow("", self.same_note)
-        self.same_as_stream.toggled.connect(lambda on: picture_form.setRowVisible(self.same_note, on))
-        picture_form.setRowVisible(self.same_note, self.same_as_stream.isChecked())
+        switch_row(live_form, tt("Record with the stream's settings"), self.same_as_stream)
+        self.same_note = _hint(stream_settings_words(collection))
+        self.same_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        live_form.addRow(self.same_note)
+        rows_of(live_form)
+        self.live_card = live_card
+
+        def tag(on: bool) -> None:
+            """With it on, the cards below are only for recording without going live: their titles say so."""
+            rest = " · " + tr("Without Going Live") if on else ""
+            picture.setTitle(tt("Picture") + rest)
+            form = self.__dict__.get("record_form")
+            if form is not None:
+                form.setTitle(tt("Encoder") + rest)
+            self.same_note.setText(stream_settings_words(collection) if on else
+                                   tr("Off: a recording made while you're live uses its own encoder and the "
+                                      "settings below, which works your computer harder."))
+        self._tag = tag
+        self.same_as_stream.toggled.connect(tag)
+        tag(rec.same_as_stream)
         rows_of(picture_form)
         self.saved_to.setEnabled(not recording)
         files.setEnabled(not recording)
         picture.setEnabled(not recording)
+        what.setEnabled(not recording)
+        self.cards.add(what)  # (0.8) first: what gets recorded
         self.cards.add(self.saved_to)
         self.cards.add(files)
+        live_card.setEnabled(not recording)
+        self.quality_cards.add(live_card, wide=True)
         self.quality_cards.add(picture)
         self.recording = recording
         page.bitrate.valueChanged.connect(lambda _v: self.saved_to.say())
@@ -1213,6 +1269,7 @@ class RecordingTabs(QWidget):
             self.record_form.fine.setEnabled(not recording)
             self.quality_cards.add(self.record_form)
             self.quality_cards.add(self.record_form.fine, wide=True)
+            self._tag(self.same_as_stream.isChecked())
             self.record_form.rate_control.currentIndexChanged.connect(lambda _i: self.saved_to.say())
 
         def sources():

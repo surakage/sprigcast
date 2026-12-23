@@ -35,11 +35,11 @@ class Part:
 def parts() -> list[Part]:
     """From the pot up."""
     return [
-        Part("stream", "Where You Stream", "broadcast", "Stream/Destinations", (450, 420, 1), 354),
+        Part("stream", "Going Live", "broadcast", "Going Live/Destinations", (450, 420, 1), 354),
         Part("sound", "Sound", "mixer", "Sound/Devices", (450, 360, -1), 294),
-        Part("picture", "Picture", "monitor", "Video/Canvases", (450, 285, 1), 219),
+        Part("picture", "Canvas", "monitor", "Canvas/Canvases", (450, 285, 1), 219),
         Part("look", "Look", "palette", "Look/Theme", (450, 220, -1), 154),
-        Part("recording", "Recording", "record", "Recording/Where", (450, 150, 1), 84),
+        Part("recording", "Recording", "record", "Recording/What to Record", (450, 150, 1), 84),
         Part("connections", "Connections", "plug", "Connections/Apps", (450, 95, -1), 24),
     ]
 

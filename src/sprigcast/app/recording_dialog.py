@@ -24,10 +24,10 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 # Short names in the box, as in mockup 36; what each means is its tip in the list (ToolTipRole).
-SIZE_SHORT = {None: "Canvas size", 1080: "1080p", 720: "720p"}
+SIZE_SHORT = {None: "Same as each canvas", 1080: "1080p", 720: "720p"}
 CONTAINER_SHORT = {"mkv": "MKV", "mp4": "MP4", "mov": "MOV"}
 SIZE_LABELS = {
-    None: "Canvas size (best quality)",
+    None: "Each canvas's own output size",
     1080: "1080p at most",
     720: "720p (lighter: for slower PCs)",
 }
@@ -37,6 +37,19 @@ CONTAINER_LABELS = {
     "mp4": "MP4 (plays everywhere, but the file is lost if recording is cut off)",
     "mov": "MOV (Apple's QuickTime: for Final Cut and iMovie, ProRes too)",  # a Mac only (user 2026-12-02)
 }
+# A good video bitrate (kbps) for a short side at 30 fps; 60 fps takes half as much again, fast games more.
+GOOD_KBPS_30 = ((480, 2500), (720, 5000), (1080, 8000), (1440, 14000), (2160, 30000))
+
+
+def good_kbps(short: int, fps: int) -> tuple[int, int]:
+    """(a good start, for fast games) at this short side and fps: 1080p60 is 12000 and 20000, as before."""
+    base = next((k for side, k in GOOD_KBPS_30 if short <= side), GOOD_KBPS_30[-1][1])
+    if fps > 30:
+        base = base * 3 // 2
+    fast = round(base * 5 / 3 / 1000) * 1000
+    return base, max(fast, base + 1000)
+
+
 # Repot: copy a finished MKV into an MP4 (remux: same video and sound, a new file type, no quality change).
 REPOT = "advanced/remux_mp4"  # keys kept from when this lived in Advanced, so the choice carries over
 REPOT_DELETE = "advanced/remux_delete_mkv"
@@ -91,8 +104,12 @@ class RecordingPage(QWidget):
         own = QVBoxLayout(self)
         own.setContentsMargins(0, 0, 0, 0)
         self.files_card, self.picture_card = QGroupBox(tt("Files")), QGroupBox(tt("Picture"))
+        # (Settings 0.8) What Gets Recorded comes first on Recording › Record: the canvases, then the sound
+        self.what_card = QGroupBox(tt("What gets recorded"))
         self.files_form, self.picture_form = QFormLayout(self.files_card), QFormLayout(self.picture_card)
-        for card, each in ((self.files_card, self.files_form), (self.picture_card, self.picture_form)):
+        self.what_form = QFormLayout(self.what_card)
+        for card, each in ((self.what_card, self.what_form), (self.files_card, self.files_form),
+                           (self.picture_card, self.picture_form)):
             each.setVerticalSpacing(12)
             each.setHorizontalSpacing(18)
             each.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -154,7 +171,7 @@ class RecordingPage(QWidget):
         self.repot.toggled.connect(follow)
         follow()
 
-        form = self.picture_form
+        form = self.what_form
         self.canvas_boxes: dict = {}
         shapes = QHBoxLayout()
         shapes.setSpacing(8)
@@ -166,7 +183,7 @@ class RecordingPage(QWidget):
             shapes.addWidget(box)
         shapes.addStretch(1)
         if canvases:
-            form.addRow(tt("Record"), shapes)
+            form.addRow(tt("Canvases"), shapes)
             # (user, 0.7 test build 3) a path saved with nothing ticked records nothing: say so here, as it happens
             self.none_ticked = QLabel(tr("Nothing is ticked: Record won't work on this path until you tick one."))
             self.none_ticked.setWordWrap(True)
@@ -182,20 +199,27 @@ class RecordingPage(QWidget):
             # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
             self.sound_only_now = settings.sound_only != "off"
 
-            # (Dew) with Sound Only on, Record records the sound and needs no canvas: no warning then
-            self.sound_only_now = settings.sound_only != "off"
-
-            def say_none() -> None:
-                form.setRowVisible(self.none_ticked, not self.sound_only_now
+            def say_none() -> None:  # (its own form: `form` is the Picture card's by the time this runs)
+                self.what_form.setRowVisible(self.none_ticked, not self.sound_only_now
                                    and not any(b.isChecked() for b in self.canvas_boxes.values()))
             self._say_none = say_none
             for box in self.canvas_boxes.values():
                 box.toggled.connect(lambda _=False: say_none())
             say_none()
+        form = self.picture_form
         self.size_box = QComboBox()
+        # (user 12-23 "the options in quality does not truly support the settings") only sizes that change
+        # something: 1080p and 720p show when they're smaller than a canvas; the canvases' real sizes are the tip
+        outs = [c.output_size() for c in canvases]
+        self._canvas_short = max((min(w, h) for w, h in outs), default=0)
+        self._fps = max((c.fps for c in canvases), default=60)
+        sizes = " · ".join(dict.fromkeys(f"{w}x{h}" for w, h in outs))
         for short, label in SIZE_LABELS.items():
+            if short and self._canvas_short and short >= self._canvas_short:
+                continue  # not smaller than any canvas: it would record the same as Same as Each Canvas
             self.size_box.addItem(tt(SIZE_SHORT[short]), short)
-            self.size_box.setItemData(self.size_box.count() - 1, tr(label), Qt.ItemDataRole.ToolTipRole)
+            tip = tr(label) + (f" ({sizes})" if short is None and sizes else "")
+            self.size_box.setItemData(self.size_box.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
         if self.size_box.findData(settings.short_side) < 0:
             self.size_box.addItem(tr("{short_side}p", short_side=settings.short_side), settings.short_side)
         self.size_box.setCurrentIndex(self.size_box.findData(settings.short_side))
@@ -207,7 +231,6 @@ class RecordingPage(QWidget):
         # kbps beside the box, the number alone inside (user 2026-12-03), so the box stays small
         self.bitrate.setValue(settings.bitrate_kbps)
         snug_number(self.bitrate, "99000")
-        self.bitrate.setToolTip(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
         rate = QHBoxLayout()
         rate.setSpacing(10)
         rate.addWidget(self.bitrate)
@@ -216,13 +239,26 @@ class RecordingPage(QWidget):
         rate.addWidget(unit)
         rate.addStretch(1)
         form.addRow(tt("Video bitrate"), rate)
-        hint = QLabel(tr("12000 is good for 1080p60. Use 20000 or more for fast games."))
+        hint = QLabel()
+        self.bitrate_hint = hint
         hint.setObjectName("recordHint")
         hint.setStyleSheet(f"color: {theme.TEXT}")  # crisp in both looks (user 2026-12-03: never faded)
         hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
         hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)  # a wrapped label's guessed
         # height is taller than its one line: centred, it floated well below its box (user 2026-12-15 "too much space")
         form.addRow("", hint)
+        self.size_box.currentIndexChanged.connect(self._say_good_kbps)
+        self._say_good_kbps()
+
+    def _say_good_kbps(self, *_):
+        """The bitrate hint for the size picked and the canvases' fps (it was always "1080p60", user 12-23)."""
+        short = self.size_box.currentData() or self._canvas_short or 1080
+        short = min(short, self._canvas_short) if self._canvas_short else short
+        good, fast = good_kbps(short, self._fps)
+        text = tr("For {short}p at {fps} fps, {good} is a good start. Fast games look better at {fast} or more.",
+                  short=short, fps=self._fps, good=good, fast=fast)
+        self.bitrate_hint.setText(text)
+        self.bitrate.setToolTip(text)
 
     def _browse(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, tr("Recording folder"), self.folder.text())

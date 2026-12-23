@@ -612,17 +612,17 @@ def _stops() -> list[Stop]:
         Stop(tr("Settings"), tr("My Setup"), tr("Your setup as a plant: a leaf turns green once that part is ready. "
              "Press Set Up on one that isn't, and its page opens."),
              _settings_tab("My Setup"), settings="My Setup"),
-        Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
+        Stop(tr("Settings"), tr("Performance"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
              computer2=_computer()) + (
              # (S3) Go Back a version, Windows installs only
-             " " + tr("After an update, Settings → Updates has Go Back, to return to the version before.") if _on_windows() else ""),
-             _settings_tab("Video"), settings="Video/This PC"),
-        Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
-             _settings_tab("Stream"), settings="Stream"),
-        Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
+             " " + tr("After an update, Settings → App → Updates has Go Back, to return to the version before.") if _on_windows() else ""),
+             _settings_tab("Performance"), settings="Performance"),
+        Stop(tr("Settings"), tr("Going Live"), tr("Add each place you stream to, with its key or sign-in."),
+             _settings_tab("Going Live"), settings="Going Live"),
+        Stop(tr("Settings"), tr("Canvas"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
              computer=_computer()),
-             _settings_tab("Video"), settings="Video/Canvases"),
+             _settings_tab("Canvas"), settings="Canvas/Canvases"),
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "

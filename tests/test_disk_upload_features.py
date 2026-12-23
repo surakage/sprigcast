@@ -206,7 +206,7 @@ def test_settings_general_has_the_feature_ticks(app):
 
     w = SettingsWindow(_places(), default_recordings_folder="C:/Videos/SprigCast", encoder="NVENC")
     try:
-        w.ensure("General")
+        w.ensure("App")
         assert set(w.feature_ticks) == {"clips", "camera"}
         w.feature_ticks["clips"].setChecked(False)
         assert w.apply()
