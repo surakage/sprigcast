@@ -1298,7 +1298,7 @@ class MainWindow(QMainWindow):
         self._chat_to_apps()
 
     def _chat_to_apps(self) -> None:
-        """Chat lines to apps that ask for them (the phone chat page, Tools → Phone & Guests → Phone Companion). Needs both the chat
+        """Chat lines to apps that ask for them (the phone chat page, Tools › Phone & Guests › Add a Phone). Needs both the chat
         panel's hub and the control server: the panel is built before the server, so this ran with no server and
         the phone page never got a line (user 2026-12-09: "the chat does not show on phone"). Called again once
         the server exists."""
@@ -4887,9 +4887,8 @@ class MainWindow(QMainWindow):
         one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
 
         tools.heading(words(tt("Phone & Guests")))
-        several(("phone", "teal"), tt("Phone & Guests"), tt("Phones · Guest Link"), [
-            (("phone", "teal"), tt("Phone Companion…"), self.open_phone_chat),
-            (("link", "teal"), tt("Guest Link…"), self.open_guest_link)])
+        # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link
+        one(("phone", "teal"), tt("Phone & Guests"), self.open_phone_guests)
 
         tools.heading(words(tt("Look & Sound")))
         several(("palette", None), tt("Brand Kit"), tt("Seeds · Lights"), [
@@ -13583,11 +13582,15 @@ class MainWindow(QMainWindow):
 
         open_rewards(self)
 
-    def open_phone_chat(self) -> None:
-        """Tools → Phone & Guests → Phone Companion: connect the Companion app or a phone's browser, see and remove phones (app/phone_chat_window.py)."""
-        from sprigcast.app.phone_chat_window import open_phone_chat
+    def open_phone_guests(self, page: str = "") -> None:
+        """Tools › Phone & Guests: Your Phones, Add a Phone and Guest Link in one window (app/phone_guests.py)."""
+        from sprigcast.app.phone_guests import open_phone_guests
 
-        open_phone_chat(self)
+        open_phone_guests(self, page)
+
+    def open_phone_chat(self) -> None:
+        """Pair a phone: Phone & Guests' Add a Phone page (the phone leaf's "Pair a Phone" opens it too)."""
+        self.open_phone_guests("add")
 
     def open_chat_bot(self, page: str = "commands") -> None:
         """Tools → Chat → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
@@ -14337,6 +14340,11 @@ class MainWindow(QMainWindow):
             # pages of the one Sound window (#2234), still found by their own names
             Command(tr("App Split"), tr("Sound"), lambda: self.open_sound("split")),
             Command(tr("Loudness Meter"), tr("Sound"), lambda: self.open_sound("loudness")),
+            # pages of the one Phone & Guests window (0.7 batch 2); "companion" still finds pairing
+            Command(tr("Your Phones"), tr("Phone & Guests"), lambda: self.open_phone_guests("phones")),
+            Command(tr("Add a Phone"), tr("Phone & Guests"), lambda: self.open_phone_guests("add"),
+                    also=tr("Phone Companion").lower()),
+            Command(tr("Guest Link"), tr("Phone & Guests"), lambda: self.open_phone_guests("guest")),
         ]
         choice = self.canvas_choice()
         for key, label in [("both", "both canvases"),
