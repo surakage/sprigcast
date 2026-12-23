@@ -771,7 +771,10 @@ class GettingStartedDialog(QDialog):
         self.gear_page.setStyleSheet("background: transparent;")
         self.pages.addWidget(self.gear_page)
         body.addWidget(self.pages, 1)
-        body.addWidget(self._you_get(), 1)
+        side = QVBoxLayout()  # (Petal 12-23) You Get hugs what's in it
+        side.addWidget(self._you_get())
+        side.addStretch(1)
+        body.addLayout(side, 1)
         # the body scrolls only where the screen is too short for it (a 768-high screen outside Windows)
         holder = QWidget()
         holder.setStyleSheet("background: transparent;")
@@ -1098,7 +1101,6 @@ class GettingStartedDialog(QDialog):
         wait.addWidget(note)
         box.addWidget(self.waiting)
         self._rule = rule
-        box.addStretch(1)
         return frame
 
     def _refresh_setup(self) -> None:
