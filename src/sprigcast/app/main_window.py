@@ -4883,6 +4883,8 @@ class MainWindow(QMainWindow):
         if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
             chat.append((("plug", None), tt("TikFinity…"), self.open_tikfinity))
         several(("chat", None), tt("Chat"), tt("Bot · AI · Rewards"), chat)
+        # (0.8) Sprouts: When something happens (a reward, a !command, going live...), Do these steps
+        one(("sprig", "amber"), tt("Sprouts"), self.open_sprouts)
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
         one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
 
@@ -13554,14 +13556,27 @@ class MainWindow(QMainWindow):
         """Settings → Hotkeys."""
         self._open_settings("Hotkeys")
 
-    def open_plugin_store(self) -> None:
-        """Tools → Plugins → Plugin store."""
+    def open_sprouts(self) -> None:
+        """Tools → Sprouts (0.8): When something happens, Do these steps (app/sprouts_window.py on sprigcast/sprouts.py)."""
+        from sprigcast.app.sprouts_window import open_sprouts
+
+        open_sprouts(self)
+
+    def open_plugin_store(self, find: str = "") -> None:
+        """Tools → Plugins → Plugin store. find: shown searched for that plugin (a Sprout step's Add Plugin)."""
         from sprigcast.app.plugin_store_page import PluginStoreWindow
 
         window = PluginStoreWindow(self.plugins_dir, self.plugin_report,
                                    self._open_plugins_folder if self.plugins_dir is not None else None,
                                    self.collection, on_air=self.streaming is not None or self.recording is not None,
                                    parent=self, fill_after_show=True)
+        if find:
+            fill = window._fill
+
+            def fill_and_find(known=None) -> None:
+                fill(known)
+                window.store.search.setText(find)
+            window._fill = fill_and_find
         window.changed.connect(self._fill_more_menu)
         # A removed plugin's sources stop now (and an added one's start), not at the next restart.
         window.changed.connect(self._send_whole)
