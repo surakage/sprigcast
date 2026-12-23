@@ -69,7 +69,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 82, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 83, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
           "new": "New: set any throwable, special, scare or meme to Free, Leaves, Bits or both, and set prices for a whole group at once in Prices for All; Banana, Rubber Duck, Donut, Pillow, Glitter Bomb, Spaghetti, Fish, Paint Bomb, Cupcake, Honey Pot, Mushroom and Popcorn, each with its own splat and sound; Tomato, Egg, Snowball, Cream Pie, Water Balloon and Slime; Scares (Ghost Scare, Bat Swarm, Spider Drop, Lights Out); Memes on your face (Cool Shades, Clown Nose, Party Hat, Crown, Mustache, Googly Eyes, Air Horn, Ba Dum Tss, Sad Trombone); louder sounds; and your own pictures now show in the extension."}
@@ -1233,6 +1233,10 @@ class AcornTossSource(Source):
     row_groups = {**{f"on_{i}": (f"pay_{i}", f"cost_{i}", f"bits_{i}") for i, _n, _c, _s in ITEMS},
                   **{f"on_sp_{sid}": (f"pay_sp_{sid}", f"cost_sp_{sid}", f"bits_sp_{sid}") for sid in acorn_specials.IDS},
                   "folder": ("pay_custom", "custom_cost", "bits_custom")}
+    row_labels = {**{f"{k}_{p}": w for p in (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
+                     for k, w in (("pay", "Paid With"), ("bits", "Bits Each"))},
+                  **{f"cost_{p}": "Leaves Each" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))},
+                  "custom_cost": "Leaves Each"}
     step_tabs = {"What Viewers Throw": "Throw", "Specials and Pranks": "Specials", "Prices for All": "Prices",
                  "Goals and Extras": "Extras", "Pick a Look": "Look"}
     hints = {"folder": "PNG, WebP, JPG or GIF, Up to 12", "free_every": "Each Viewer Gets One Free Throw This Often",

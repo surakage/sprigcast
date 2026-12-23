@@ -515,9 +515,12 @@ def _group_row(dialog, lead: str, under: list[str], made: dict[str, QWidget], la
     box.setSpacing(0)
     for key in (lead, *under):
         line = _row(dialog, key, made[key], label)
+        short = (getattr(dialog._cls, "row_labels", None) or {}).get(key)  # under its heading: "Paid With"
         for row in (line, *line.findChildren(QFrame, "setRow")):
             if row.objectName() == "setRow":
                 row.setObjectName("setSubRow")  # no edge of its own: the group's raised row holds it
+                if short and isinstance(getattr(row, "label", None), QLabel):
+                    row.label.setText(tt(short))
         box.addWidget(line)
     dialog.rows[lead] = group
     return group
