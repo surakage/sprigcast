@@ -1,6 +1,7 @@
 // My Cards: what viewers see in place of the picture. Stand By (you paused), Privacy (the lock, and leaving the app)
 // and Dead Zone (your signal is gone), one at a time with a big picture of how it looks.
 import 'dart:io' show File;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import '../ui/theme.dart';
 import 'card_picks.dart';
 import 'my_pictures.dart';
 import 'phone_live.dart';
+import 'privacy_card.dart';
 import 'setup.dart';
 import 'stand_by.dart';
 
@@ -35,6 +37,9 @@ class _CardsPageState extends State<CardsPage> {
   String? _folder;
   bool _picking = false;
 
+  /// The privacy pictures, small, only while this page is open.
+  final _art = <String, ui.Image>{};
+
   CardPicks get picks => cards[at].$1;
 
   @override
@@ -43,10 +48,22 @@ class _CardsPageState extends State<CardsPage> {
     myPicturesFolder().then((d) {
       if (mounted) setState(() => _folder = d.path);
     }, onError: (_) {});
+    _loadArt();
+  }
+
+  Future<void> _loadArt() async {
+    for (final id in setup.privacyCard.styles) {
+      final pic = await privacyPicture(id, size: 400);
+      if (!mounted) return pic?.dispose();
+      if (pic != null) setState(() => _art[id] = pic);
+    }
   }
 
   @override
   void dispose() {
+    for (final pic in _art.values) {
+      pic.dispose();
+    }
     _pages.dispose();
     super.dispose();
   }
@@ -108,7 +125,9 @@ class _CardsPageState extends State<CardsPage> {
                     ),
                 ],
               )
-            : CustomPaint(painter: CardPainter(style, words)),
+            : CustomPaint(
+                painter: CardPainter(style, words: words, art: _art[style]),
+              ),
       ),
     );
   }
@@ -285,7 +304,11 @@ class _CardsPageState extends State<CardsPage> {
                           RepaintBoundary(
                             child: FittedBox(
                               fit: BoxFit.fill,
-                              child: SizedBox(width: 320, height: 180, child: CustomPaint(painter: CardPainter(id))),
+                              child: SizedBox(
+                                width: 320,
+                                height: 180,
+                                child: CustomPaint(painter: CardPainter(id, art: _art[id])),
+                              ),
                             ),
                           ),
                           () => p.set(style: id),
