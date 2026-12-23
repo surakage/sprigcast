@@ -357,7 +357,8 @@ void _words(Canvas c, Rect r, _Look look, String title, String status, String mi
   final h3 = _text('Hg', FontWeight.w800, f3, look.words).height * 1.5;
   final h4 = f4 == 0 ? 0.0 : _text('Hg', FontWeight.w600, f4, look.soft).height;
   final gap = h2 * 0.5;
-  final total = titleLines.length * h1 * 0.95 + gap + h2 + gap * 0.6 + h3 + (h4 == 0 ? 0 : gap + h4 * jokeLines.length);
+  // always room for two joke lines, so the title sits at the same height on every card
+  final total = titleLines.length * h1 * 0.95 + gap + h2 + gap * 0.6 + h3 + (h4 == 0 ? 0 : gap + h4 * 2);
   var y = r.top + math.max(0, (r.height - total) / 2);
   void line(String t, FontWeight weight, double size, Color colour) {
     final tp = _text(t, weight, size, colour);
@@ -410,10 +411,10 @@ double _fit(List<String> texts, FontWeight weight, double px, double room) {
   return low.toDouble();
 }
 
-/// The joke on one line, or two when one would shrink below 3/4 of its size.
+/// The joke on one line, or on two when it doesn't fit at its full size (one size on every card).
 List<String> _split(String line, FontWeight weight, double px, double room) {
   if (line.isEmpty) return [];
-  if (_fit([line], weight, px, room) >= px * 0.75) return [line];
+  if (_fit([line], weight, px, room) >= px.floor()) return [line];
   final words = line.split(RegExp(r'\s+'));
   if (words.length < 2) return [line];
   var best = 1, bestGap = 1 << 30;
