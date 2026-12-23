@@ -791,7 +791,7 @@ function aimWords(tag) {
 }
 
 function drawPouch(view) {
-  const rows = ((state.acorn || {}).p || []).filter(([id]) => id !== "basket" && id !== "snap");
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => !["basket", "snap", "snap_bits"].includes(id));
   if (!rows.length) return;
   view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
     el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },

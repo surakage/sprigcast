@@ -318,8 +318,13 @@ def test_snap_the_streamer_takes_bits_and_a_no_saves_the_snap(memes, monkeypatch
     # the receipt has to match the Snap Price now; a saved snap needs one in the Pouch
     m._LAST.clear()
     waiting = len(vr.waiting())
-    assert "couldn't be used" in m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, bits=25)
-    assert pouch["twitch:1"]["snap"] == 2 and len(vr.waiting()) == waiting
+    told = m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, bits=25)
+    assert told.endswith("25 of 100 toward your next snap.") and pouch["twitch:1"]["snap_bits"] == 25
+    assert pouch["twitch:1"]["snap"] == 2 and len(vr.waiting()) == waiting  # the price went up: not shown, kept
+    told = m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, bits=50)
+    assert "75 of 100" in told
+    told = m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, bits=50)
+    assert "made a saved snap" in told and pouch["twitch:1"]["snap"] == 3 and pouch["twitch:1"]["snap_bits"] == 25
     pouch["twitch:1"]["snap"] = 0
     assert m.from_viewer("twitch:1", "Fern", m.CAM, "me", "irl", api=api, saved=True) == "You don't have a saved snap."
     assert len(vr.waiting()) == waiting

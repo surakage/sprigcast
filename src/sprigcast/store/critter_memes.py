@@ -81,6 +81,7 @@ LOOK_IDS = tuple(i for i, _n in LOOKS[1:])
 # Bits products in the extension's developer console, or Leaves. YouTube and Kick have no Bits: Leaves there.
 SNAP_PRICES = (("0", "Leaves (like other memes)"), ("25", "25 Bits"), ("50", "50 Bits"), ("100", "100 Bits"),
                ("250", "250 Bits"), ("500", "500 Bits"))
+SNAP_CREDIT = "snap_bits"  # Bits kept toward a snap, when they paid less than the Snap Price (it went up meanwhile)
 SNAP = "snap"  # a saved snap, in the viewer's Pouch (Bits can't be given back, so a snap that isn't shown is kept)
 LINK = re.compile(r"https?:|www\.|\.(com|net|org|tv|gg|ly|io)\b", re.IGNORECASE)
 CHAT_PLACES = ("twitch", "youtube", "kick")
@@ -151,6 +152,23 @@ def _keep_snap(key: str, name: str) -> None:
     from sprigcast import acorn_extras
 
     acorn_extras.pouch_add(key, SNAP, 1, name)
+
+
+def _credit_snap(key: str, name: str, bits: int, price: int) -> str:
+    """Bits below the Snap Price (it went up while they paid): kept as credit; enough credit becomes a saved snap."""
+    from sprigcast import acorn_extras
+
+    have = acorn_extras.pouch(key).get(SNAP_CREDIT, 0) + bits
+    made = have // price
+    left = have - made * price
+    while acorn_extras.pouch(key).get(SNAP_CREDIT, 0) and acorn_extras.pouch_take(key, SNAP_CREDIT):
+        pass
+    if left:
+        acorn_extras.pouch_add(key, SNAP_CREDIT, left, name)
+    if made:
+        acorn_extras.pouch_add(key, SNAP, made, name)
+        return f"A snap is {price} Bits now. Your {bits} Bits made a saved snap: use it any time."
+    return f"A snap is {price} Bits now. Your {bits} Bits are saved: {left} of {price} toward your next snap."
 
 
 def menu(settings: dict[str, Any]) -> dict:
@@ -300,9 +318,8 @@ def from_viewer(key: str, name: str, picture: str, top: str, bottom: str, mood: 
         return refuse("Critter Memes isn't on screen right now.")
     if bits > 0 and picture != CAM:
         return refuse("Bits only pay for Snap the Streamer.")
-    if 0 < bits < snap_bits(settings):  # an older, cheaper product (the price went up): not a snap, not saved
-        log.info("critter memes: a snap paid below the Snap Price wasn't used")
-        return f"A snap is {snap_bits(settings)} Bits now, so that {bits} Bits purchase couldn't be used."
+    if 0 < bits < snap_bits(settings):  # an older, cheaper product (the price went up): never lost, saved toward one
+        return _credit_snap(key, name, bits, snap_bits(settings))
     paid = bits > 0 or saved
     if picture == CAM and place == "twitch" and snap_bits(settings) and not paid:
         return "Snap the Streamer takes Bits: send it from the Twitch extension under the stream."
