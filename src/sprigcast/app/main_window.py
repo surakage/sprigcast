@@ -4798,7 +4798,7 @@ class MainWindow(QMainWindow):
             return text.replace("&", "&&")  # a menu's own & is the underlined letter
 
         # The tiles are drawn the first time Tools opens, not while SprigCast starts (user: windows and menus stay light)
-        tiles: list[tuple[QAction, tuple[str, str | None]]] = []
+        tiles: list[tuple[QAction | QMenu, tuple[str, str | None]]] = []
 
         self._tools_tiles = tiles  # (kept for tests)
 
@@ -4807,11 +4807,13 @@ class MainWindow(QMainWindow):
             # without its tile and the error came back at each open. A gone one is skipped; the list empties.
             import shiboken6
 
-            for action, (icon, colour) in tiles:
+            for entry, (icon, colour) in tiles:
+                # (Dew) a submenu is kept as itself: its entry is asked for now, not held from when Tools was made
+                action = entry.menuAction() if isinstance(entry, QMenu) and shiboken6.isValid(entry) else entry
                 if shiboken6.isValid(action):
                     action.setIcon(icons.tile_icon(icon, colour, 24))
                 else:
-                    log.debug("Tools: an entry's action was gone before its tile was drawn (%s)", icon)
+                    log.info("Tools: an entry was gone before its tile was drawn (tile %s)", icon)
             tiles.clear()
 
         tools.aboutToShow.connect(draw_tiles)
@@ -4825,7 +4827,7 @@ class MainWindow(QMainWindow):
         def several(tile: tuple[str, str | None], text: str, note: str, inside: list[tuple]):
             """An entry that opens a short list: (its tile, words, what it does) each."""
             sub = tiled(tools.addMenu(words(text)))
-            tiles.append((sub.menuAction(), tile))
+            tiles.append((sub, tile))
             sub.menuAction().setProperty(NOTE, note)
             for its_tile, label, slot in inside:
                 action = sub.addAction(label)

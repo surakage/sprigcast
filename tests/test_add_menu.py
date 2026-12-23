@@ -397,7 +397,8 @@ def test_tools_draws_every_tile_even_when_one_entry_is_gone(tmp_path, monkeypatc
     col, w = _window(tmp_path, monkeypatch)
     try:
         tiles = list(w._tools_tiles)
-        gone, rest = tiles[0][0], [a for a, _ in tiles[1:]]
+        gone = tiles[0][0]
+        rest = [a.menuAction() if hasattr(a, "menuAction") else a for a, _ in tiles[1:]]
         shiboken6.delete(gone)
         w._tools_menu.aboutToShow.emit()
         assert all(not a.icon().isNull() for a in rest)
