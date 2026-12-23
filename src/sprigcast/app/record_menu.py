@@ -1,0 +1,250 @@
+"""The Record button's right-click (Petal's Build pop-ups s16, user OK 2026-12-22 2:56 PM CT).
+
+    RECORD
+      ● Record Now                       (or Stop Recording)
+      ▭ Record My Screen        Screen and Mic
+      ⟲ Save Replay              Last 30 s   (only while clips are ready)
+    LAST RECORDING
+      [picture]  Today 2:21 PM
+                 12:04 · 1.2 GB · MKV
+      ▶ Play · ✂ Trim and Export… · ⇄ Repot as MP4 · ▣ Show in Folder
+    ───
+      ▣ Open Recordings Folder
+      ⚙ Recording Settings…
+
+The ≡ menu's File → Recordings entries stay as they are. The last recording is the one saved this run, else the newest
+video in the recordings folder; its picture, length and size are read on a worker, so the menu opens at once.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidgetAction
+from sprigcast.app import icons, theme
+from sprigcast.app.menu_look import NOTE, V1Menu, line_icon
+from sprigcast.core.lang import tr, tt
+
+VIDEO_TYPES = (".mkv", ".mp4", ".mov", ".flv", ".ts")
+THUMB = (112, 63)
+LOOK_DEPTH = 2  # the recordings folder and its day folders
+
+
+def newest_video(folder: Path) -> Path | None:
+    """The newest recording under folder (its day folders too, but not Screenshots or Clips)."""
+    best, best_time = None, 0.0
+    stack = [(folder, 0)]
+    while stack:
+        here, depth = stack.pop()
+        try:
+            with os.scandir(here) as found:
+                for entry in found:
+                    if entry.is_dir(follow_symlinks=False):
+                        if depth + 1 < LOOK_DEPTH and entry.name not in ("Screenshots", "Clips"):
+                            stack.append((Path(entry.path), depth + 1))
+                    elif entry.name.lower().endswith(VIDEO_TYPES):
+                        when = entry.stat().st_mtime
+                        if when > best_time:
+                            best, best_time = Path(entry.path), when
+        except OSError:
+            continue
+    return best
+
+
+def length_of(path: Path) -> float | None:
+    import av
+
+    try:
+        with av.open(str(path)) as f:
+            if f.duration:
+                return f.duration / 1_000_000
+            video = next((s for s in f.streams if s.type == "video"), None)
+            if video is not None and video.duration and video.time_base:
+                return float(video.duration * video.time_base)
+    except Exception:  # noqa: BLE001 (a file still being written, or not a video: no length shown)
+        return None
+    return None
+
+
+def when_text(stamp: float, now: float | None = None) -> str:
+    """Today 2:21 PM, Yesterday 9:05 AM, or Dec 18 2:21 PM."""
+    then = datetime.fromtimestamp(stamp)
+    today = datetime.fromtimestamp(now if now is not None else time.time()).date()
+    clock = then.strftime("%I:%M %p").lstrip("0")
+    days = (today - then.date()).days
+    if days == 0:
+        return tt("Today {time}", time=clock)
+    if days == 1:
+        return tt("Yesterday {time}", time=clock)
+    return f"{then.strftime('%b')} {then.day} {clock}"
+
+
+def detail_text(path: Path, length: float | None) -> str:
+    from sprigcast.app.trim_window import clock
+    from sprigcast.output import storage
+
+    parts = [clock(length)] if length else []
+    try:
+        parts.append(storage.size_text(path.stat().st_size))
+    except OSError:
+        pass
+    parts.append(path.suffix.lstrip(".").upper())
+    return " · ".join(parts)
+
+
+class _Found(QObject):
+    done = Signal(object)  # (path, length, picture) or None
+
+
+class LastCard(QFrame):
+    """The last recording: its picture, when, length · size · type."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("lastRecording")
+        self.setStyleSheet(f"#lastRecording {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
+                           " border-radius: 12px; }")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 10, 14, 10)
+        row.setSpacing(12)
+        self.picture = QLabel()
+        self.picture.setFixedSize(*THUMB)
+        self.picture.setStyleSheet(f"background: {theme.CARD}; border-radius: 6px;")
+        row.addWidget(self.picture)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.when = QLabel(tr("Looking…"))
+        self.when.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px; background: transparent;")
+        self.detail = QLabel("")
+        self.detail.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; font-size: 12px; background: transparent;")
+        words.addStretch(1)
+        words.addWidget(self.when)
+        words.addWidget(self.detail)
+        words.addStretch(1)
+        row.addLayout(words, 1)
+
+    def show_found(self, path: Path | None, length: float | None, picture: QImage | None) -> None:
+        if path is None:
+            self.when.setText(tr("No Recordings Yet"))
+            self.detail.setText(tr("Press Record and it shows here"))
+            return
+        try:
+            self.when.setText(when_text(path.stat().st_mtime))
+        except OSError:
+            self.when.setText(path.name)
+        self.detail.setText(detail_text(path, length))
+        self.setToolTip(str(path))
+        if picture is not None and not picture.isNull():
+            ratio = self.devicePixelRatioF()
+            fitted = QPixmap.fromImage(picture).scaled(int(THUMB[0] * ratio), int(THUMB[1] * ratio),
+                                                       Qt.AspectRatioMode.KeepAspectRatio,
+                                                       Qt.TransformationMode.SmoothTransformation)
+            fitted.setDevicePixelRatio(ratio)
+            self.picture.setPixmap(fitted)
+            self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+
+def fill(window, menu: V1Menu) -> dict:
+    """Fill the Record button's menu. Returns its parts (for tests and the shot tool)."""
+    from sprigcast.app import notice
+
+    menu.setToolTipsVisible(True)
+    parts: dict = {}
+    menu.heading(tr("Record"))
+    recording = window.recording is not None
+    now = menu.addAction(icons.icon("record", theme.BAD, 17), tt("Stop Recording") if recording else tt("Record Now"))
+    now.triggered.connect(window._on_record_clicked)
+    parts["now"] = now
+    screen_on = getattr(window, "_screen_session", None) is not None
+    screen = menu.addAction(line_icon("monitor"), tt("Stop Recording My Screen") if screen_on else tt("Record My Screen"))
+    screen.setProperty(NOTE, tt("Screen and Mic"))
+    screen.setToolTip(tr("Your main screen and your mic, with your recording settings. Your garden stays as it is."))
+    screen.triggered.connect(lambda: window._record_my_screen_clicked())
+    parts["screen"] = screen
+    if getattr(window, "replay", None) is not None:  # only while clips are ready: otherwise it can't save anything
+        replay = menu.addAction(line_icon("replay"), tt("Save Replay"))
+        replay.setProperty(NOTE, tr("Last {n} s", n=window.collection.recording.replay_seconds))
+        replay.triggered.connect(lambda: window._save_replay())
+        parts["replay"] = replay
+    menu.heading(tr("Last Recording"))
+    card = LastCard()
+    room = QFrame()  # the card sits inside the menu's own edge, as its rows do
+    room.setStyleSheet("background: transparent;")
+    pad = QVBoxLayout(room)
+    pad.setContentsMargins(8, 2, 8, 4)
+    pad.addWidget(card)
+    holder = QWidgetAction(menu)
+    holder.setDefaultWidget(room)
+    menu.addAction(holder)
+    parts["card"] = card
+    play = menu.addAction(line_icon("play"), tt("Play"))
+    trim = menu.addAction(line_icon("pack:clip"), tt("Trim and Export…"))
+    repot = menu.addAction(line_icon("fade"), tt("Repot as MP4"))
+    repot.setProperty(NOTE, tt("Same Quality"))
+    repot.setToolTip(tr("Copies it into an MP4 beside it, without encoding again"))
+    show = menu.addAction(line_icon("folder"), tt(notice.reveal_label()))
+    for act in (play, trim, repot, show):
+        act.setEnabled(False)
+    parts.update(play=play, trim=trim, repot=repot, show=show)
+    menu.addSeparator()
+    menu.addAction(line_icon("folder"), tt("Open Recordings Folder")).triggered.connect(window._open_recordings_folder)
+    settings = menu.addAction(line_icon("gear"), tt("Recording Settings…"))
+    settings.triggered.connect(lambda: QTimer.singleShot(0, window, lambda: window._open_settings("Recording")))
+
+    def found(result) -> None:
+        from shiboken6 import isValid
+
+        if not isValid(card):
+            return
+        path, length, picture = result if result else (None, None, None)
+        card.show_found(path, length, picture)
+        parts["path"] = path
+        if path is None:
+            return
+        play.setEnabled(True)
+        play.triggered.connect(lambda: notice.open_file(path))
+        trim.setEnabled(True)
+        trim.triggered.connect(lambda: QTimer.singleShot(0, window, lambda: open_trim(window, path, length)))
+        repot.setEnabled(path.suffix.lower() != ".mp4" and window.recording is None)
+        repot.triggered.connect(lambda: window.repot([path]))
+        show.setEnabled(True)
+        show.triggered.connect(lambda: notice.reveal(path))
+        menu.adjustSize()
+
+    signal = _Found(menu)
+    signal.done.connect(found, Qt.ConnectionType.QueuedConnection)
+    parts["signal"] = signal
+    last = getattr(window, "last_recording", None)
+    folder = window._recordings_folder()
+    writing = [Path(p) for p in window.recording.paths] if window.recording is not None else []
+
+    def look():
+        from sprigcast.app.trim_window import frame_at
+
+        path = Path(last) if last is not None and Path(last).exists() else newest_video(folder)
+        if path in writing:
+            path = None  # the one being written now is not done yet
+        if path is None:
+            signal.done.emit(None)
+            return
+        length = length_of(path)
+        signal.done.emit((path, length, frame_at(path, min(2.0, (length or 0) / 3), (THUMB[0] * 2, THUMB[1] * 2))))
+
+    from sprigcast.core import workers
+
+    workers.run(look, name="last recording")
+    return parts
+
+
+def open_trim(window, path: Path, length: float | None):
+    from sprigcast.app.modal import modal
+    from sprigcast.app.trim_window import TrimWindow
+
+    card = TrimWindow(path, window, length=length)
+    modal(card)
+    return card

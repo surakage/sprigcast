@@ -3588,6 +3588,8 @@ class MainWindow(QMainWindow):
                                   *((self._toggle_camera, self._camera_settings) if systems.has("virtual_camera")
                                     else (None, None)))
         self.live_side.on_pause = lambda: self.pause_recording(None)
+        self.live_side.record.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.live_side.record.customContextMenuRequested.connect(self._record_menu)
         self.live_side.sound.on_settings = lambda: self.open_sound("sounds")
         self.live_side.sound.on_rename = self._rename_sound
         self.live_side.sound.on_menu = self._sound_strip_menu  # right-click, as on Build's strips
@@ -11571,6 +11573,19 @@ class MainWindow(QMainWindow):
         folder.mkdir(parents=True, exist_ok=True)
         open_folder(folder)
 
+    def _record_menu(self, pos) -> None:
+        """(Petal's Build pop-ups s16) Right-click Record: record now or your screen, save a replay, the last
+        recording and what to do with it, the folder and the settings."""
+        from sprigcast.app import record_menu
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", self)
+        menu.setMinimumWidth(330)
+        record_menu.fill(self, menu)
+        button = self.live_side.record
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
+
     def _on_record_clicked(self) -> None:
         if self.recording is not None and confirm_enabled(CONFIRM_RECORDING):
             if not msgbox.confirm(self, "Stop Recording?", "What's recorded so far is saved.", "Stop",
@@ -11993,6 +12008,8 @@ class MainWindow(QMainWindow):
         self._record_pending = None
         errors = session.errors
         names = ", ".join(p.name for p in session.paths)
+        if session.paths:
+            self.last_recording = Path(session.paths[0])  # the Record button's right-click shows it
         from sprigcast.core.pacing import log_with_memory
 
         eased = int(getattr(session, "eased", 0))
