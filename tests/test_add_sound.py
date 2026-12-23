@@ -221,3 +221,34 @@ def test_a_song_dropped_on_the_sheet_is_added(window):
         assert asked == [{"sound": True, "path": "/music/Song.mp3"}]
     finally:
         sheet.done(0)
+
+
+def test_kinds_sit_in_a_row_and_only_here_plays_in_the_open_bloom(window):
+    from sprigcast.core.scene import Scene
+
+    window.collection.scenes.append(Scene(id="g", name="Gaming", canvas="horizontal"))
+    window.selected_scene_id = "g"
+    sheet = _sheet(window)
+    try:
+        tops = {t.geometry().top() for t in sheet.tiles.values()}
+        assert len(tops) == 1  # one row across the top, the list under it
+        assert sheet.scroll.mapTo(sheet, sheet.scroll.rect().topLeft()).y() > sheet.tiles[A.MIC].mapTo(sheet, sheet.tiles[A.MIC].rect().bottomLeft()).y()
+        assert sheet.plays.isVisible() and sheet.where.buttons[A.ONLY].text() == "Only Gaming"
+        sheet.where.buttons[A.ONLY].click()
+        sheet.rows[CARD].add.click()
+        added = window.collection.sources[-1]
+        assert added.settings["device"] == CARD and window.collection.sound_blooms(added) == ["g"]
+        sheet.show_page(A.FILE)
+        assert not sheet.plays.isVisible()  # a file's own settings pick its blooms
+    finally:
+        sheet.done(0)
+
+
+def test_every_bloom_stays_the_base(window):
+    sheet = _sheet(window)
+    try:
+        assert not sheet.plays.isVisible()  # one bloom: nothing to pick
+        sheet.rows[CARD].add.click()
+        assert "blooms" not in window.collection.sources[-1].settings
+    finally:
+        sheet.done(0)

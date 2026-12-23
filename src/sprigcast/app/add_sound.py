@@ -1,9 +1,11 @@
 """Add a Sound (Petal's 0.7 mockup, user OK 2026-12-22): the + beside Build's Sound opens this sheet.
 
-    [Mic or Input ]   Mic or Input                        3 Found
-    [Desktop Sound]   Shure MV7     ▮▮▮▮▮▮▯▯▯▯▯▯▯▯   ✓ In Use
-    [App Sound    ]   HD60 X        ▮▮▯▯▯▯▯▯▯▯▯▯▯▯      Add
-    [Audio File   ]   Meters Move So You Can Tell Which Mic Is Which
+    [Mic or Input] [Desktop Sound] [App Sound] [Audio File]
+    Mic or Input                                       3 Found
+    Shure MV7     ▮▮▮▮▮▮▮▮▮▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯      ✓ In Use
+    HD60 X        ▮▮▮▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯▯           Add
+    Meters Move So You Can Tell Which Mic Is Which
+    Plays In [Every Bloom | Only Gaming]                     Cancel
 
 Only the page you're on is made, its devices are listed on a worker once the sheet is up, and a device is listened to
 (`Listener`) only while its page shows. The sheet stays open after Add, so a mic and the desktop sound are one visit."""
@@ -16,16 +18,18 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
-from sprigcast.app.card import PRIMARY_PILL, SMALL_SHAPE, CardDialog, screen_room, section, section_title
+from sprigcast.app.card import PRIMARY_PILL, SMALL_SHAPE, CardDialog, keep_on_screen, screen_room, section, section_title
 from sprigcast.app.live_stage import Elided, ThinMeter
+from sprigcast.app.segmented import Segmented
 from sprigcast.core import systems
 from sprigcast.core.lang import tr, tt
 from sprigcast.sources.audio import (
@@ -42,11 +46,12 @@ log = logging.getLogger(__name__)
 MIC, DESKTOP, APPS, FILE = "audio_input", "audio_output", "apps", "file"
 # (key, name, small line, tile, as its strip's and leaf's own)
 KINDS = ((MIC, "Mic or Input", "Mics, Capture Cards, Mixers", ("mic", "green")),
-         (DESKTOP, "Desktop Sound", "Everything Your Speakers Play", ("speaker", "orange")),
+         (DESKTOP, "Desktop Sound", "All Your Speakers Play", ("speaker", "orange")),
          (APPS, "App Sound", "Music, Voice Chat, SFX", ("appsound", "orange")),
          (FILE, "Audio File", "MP3, WAV, OGG, FLAC", ("note", "orange")))
 NAMES = {key: name for key, name, _small, _tile in KINDS}
 
+EVERY, ONLY = "every", "only"  # Plays In
 LISTEN_MOST = 6  # devices listened to at once
 TICK_MS = 80
 QUIET_DB = -60.0
@@ -251,7 +256,23 @@ class KindTile(QAbstractButton):
         return QSize(14 + 32 + 12 + words + 18, 78)
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return self.sizeHint()
+        """Room for the tile and the name: a row of four on a small screen drops the small line (it's the tip)."""
+        from PySide6.QtGui import QFontMetrics
+
+        return QSize(14 + 32 + 12 + QFontMetrics(self._fonts()[0]).horizontalAdvance(self.text()) + 14, 78)
+
+    def tight(self) -> bool:
+        """Too narrow for its small line; when one of the row is, all four drop theirs so they match."""
+        row = [t for t in self.parentWidget().findChildren(KindTile)] if self.parentWidget() is not None else [self]
+        return any(t.width() < t.sizeHint().width() for t in row)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.setToolTip(self.small if self.tight() else "")
+        for other in self.parentWidget().findChildren(KindTile) if self.parentWidget() is not None else ():
+            if other is not self:
+                other.setToolTip(other.small if self.tight() else "")
+                other.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
@@ -267,6 +288,11 @@ class KindTile(QAbstractButton):
         middle = self.height() // 2
         p.setFont(name)
         p.setPen(QColor(theme.TEXT_BRIGHT))
+        if self.tight():  # the name alone, in the middle
+            p.drawText(left, 0, room, self.height(), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                       self.text())
+            p.end()
+            return
         p.drawText(left, middle - 21, room, 21, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
         p.setFont(small)
         p.setPen(QColor(theme.LABEL))
@@ -278,13 +304,14 @@ class SoundRow(QFrame):
     """A sound to add: its name, a small line, its meter (when it can have one) and Add, or ✓ In Use."""
 
     added = Signal()
+    TALL = 50
 
     def __init__(self, name: str, small: str, tip: str = "", meter: bool = True):
         super().__init__()
         self.setObjectName("soundRow")
         self.setStyleSheet(f"#soundRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE}; border-radius: 12px; }}"
                            "#soundRow QLabel { background: transparent; }")
-        self.setFixedHeight(50)  # five of them fit whole beside the four kinds
+        self.setFixedHeight(self.TALL)  # five of them fit whole under the four kinds
         row = QHBoxLayout(self)
         row.setContentsMargins(14, 0, 12, 0)
         row.setSpacing(16)
@@ -386,7 +413,7 @@ class DropBox(QFrame):
 
 
 class AddSoundSheet(CardDialog):
-    WIDE = 980
+    WIDE = 1040
 
     def __init__(self, window, *, look: Callable[..., list[Device]] = find, listener: Listener | None = None):
         room = screen_room(window)
@@ -412,16 +439,19 @@ class AddSoundSheet(CardDialog):
         top.addStretch(1)
         self.body.addLayout(top)
 
-        halves = QHBoxLayout()
-        halves.setSpacing(12)
-        left, kinds = section(spacing=10)
-        kinds.setContentsMargins(14, 14, 14, 14)
+        # (Petal's Build pop-ups, user OK 2026-12-22) the 4 kinds as a row of tiles across the top, the list under
+        # them the sheet's full width: no tall side column
+        kinds = QHBoxLayout()
+        kinds.setSpacing(10)
         self.tiles: dict[str, KindTile] = {}
         for key, name, small, tile in KINDS:
             made = self.tiles[key] = KindTile(name, small, tile)
             made.clicked.connect(lambda _=False, k=key: self.show_page(k))
-            kinds.addWidget(made)
-        halves.addWidget(left)
+            # four of one width: the row shares the sheet evenly, never wider than the names need
+            made.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            made.setMinimumWidth(made.minimumSizeHint().width())
+            kinds.addWidget(made, 1)
+        self.body.addLayout(kinds)
         right, side = section(spacing=10)
         side.setContentsMargins(14, 14, 14, 14)
         head = QHBoxLayout()
@@ -437,6 +467,10 @@ class AddSoundSheet(CardDialog):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        # up to five rows (Petal's mockup lists five) before it scrolls, fewer when the screen is short; a page with
+        # less is that much shorter, so the card never holds an empty patch
+        tall = 5 * SoundRow.TALL + 4 * 8
+        self.most = max(2 * SoundRow.TALL + 8, min(tall, room.height() - 430) if room is not None else tall)
         side.addWidget(self.scroll, 1)
         foot = QHBoxLayout()
         foot.setSpacing(10)
@@ -453,10 +487,28 @@ class AddSoundSheet(CardDialog):
         self.split.hide()
         foot.addWidget(self.split)
         side.addLayout(foot)
-        halves.addWidget(right, 1)
-        self.body.addLayout(halves)
+        self.body.addWidget(right, 1)
         self.done_button = self.add_buttons("Cancel", cancel=None, close=True)
-        self.button_row.setContentsMargins(24, 10, 20, 0)  # its edge on the right card's
+        self.button_row.setContentsMargins(24, 10, 24, 0)
+        # Plays In (the same picks as a strip's Plays In, settings "blooms"): Every Bloom, the base, or only the
+        # bloom open in Build. Left out with one bloom, and on Audio File (its own settings pick its blooms).
+        self.bloom = open_bloom(window)
+        self.plays = QWidget()
+        self.plays.setObjectName("playsIn")
+        self.plays.setStyleSheet("#playsIn { background: transparent; }")
+        plays = QHBoxLayout(self.plays)
+        plays.setContentsMargins(0, 0, 0, 0)
+        plays.setSpacing(10)
+        words = QLabel(tt("Plays In"))
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+        plays.addWidget(words)
+        name = self.bloom.name if self.bloom is not None else ""
+        self.where = Segmented([(EVERY, "Every Bloom"), (ONLY, f"{tt('Only')} {_cut(name, 22)}")], EVERY)
+        if self.bloom is not None:
+            self.where.buttons[ONLY].setToolTip(tr("Plays only while {name} is on air", name=self.bloom.name))
+        plays.addWidget(self.where)
+        self.button_row.insertWidget(0, self.plays)
+        self.plays.setVisible(self._can_pick_blooms())
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self._tick)
@@ -473,6 +525,8 @@ class AddSoundSheet(CardDialog):
         self.count.clear()
         self.note.clear()
         self.split.setVisible(key == APPS)
+        if hasattr(self, "plays"):
+            self.plays.setVisible(self._can_pick_blooms())
         if key == APPS:
             self._show_apps()
         elif key == FILE:
@@ -496,7 +550,18 @@ class AddSoundSheet(CardDialog):
         for widget in widgets:
             col.addWidget(widget)
         col.addStretch(1)
-        self.scroll.setWidget(inner)  # (Qt lets the old one go)
+        self._hold(inner)
+
+    def _hold(self, inner: QWidget) -> None:
+        """The list shows `inner` (Qt lets the old one go), as tall as it is up to five rows; the sheet follows,
+        its top staying put so the kinds don't jump under the pointer."""
+        self.scroll.setWidget(inner)
+        self.scroll.setFixedHeight(min(self.most, max(SoundRow.TALL, inner.sizeHint().height())))
+        if self.isVisible():
+            top = self.y()
+            self.adjustSize()
+            self.move(self.x(), top)
+            keep_on_screen(self)
 
     def _say(self, words: str) -> QLabel:
         label = QLabel(words)
@@ -552,7 +617,7 @@ class AddSoundSheet(CardDialog):
         self.choose = drop.choose
         self.choose.clicked.connect(lambda: self._leave_for(lambda: self.window_._add_media(sound=True)))
         self.note.setText(tt("Plays While the Bloom You're In Is On Air"))
-        self.scroll.setWidget(drop)
+        self._hold(drop)
 
     # Adding
 
@@ -573,14 +638,32 @@ class AddSoundSheet(CardDialog):
         for device, row in self.rows.items():
             row.set_used(device in here)
 
+    def _can_pick_blooms(self) -> bool:
+        return (self.page != FILE and self.bloom is not None
+                and len(self.window_.collection.bloom_choices()) > 1)
+
     def _add_device(self, kind: str, device: str) -> None:
-        self.window_._add_audio(kind, device)
+        with self._plays_in():
+            self.window_._add_audio(kind, device)
         self._added()
         self._listen()  # the garden's own reading of it now moves its meter
 
     def _add_app(self, key: str) -> None:
-        self.window_._add_app_sound(key)
+        with self._plays_in():
+            self.window_._add_app_sound(key)
         self._added()
+
+    @contextmanager
+    def _plays_in(self):
+        """A sound added inside sets its Plays In to the open bloom when Only <bloom> is picked; one already
+        there (nothing new) keeps its own."""
+        before = {c.id for c in self.window_.collection.sources}
+        yield
+        if self.where.value() != ONLY or not self._can_pick_blooms():
+            return
+        for config in self.window_.collection.sources:
+            if config.id not in before:
+                self.window_._set_sound_blooms(config.id, [self.bloom.id])
 
     def _added(self) -> None:
         self._show_used()
@@ -626,6 +709,21 @@ class AddSoundSheet(CardDialog):
         self._timer.stop()
         self.listener.stop()
         super().done(result)
+
+
+def _cut(name: str, most: int) -> str:
+    return name if len(name) <= most else name[:most - 1].rstrip() + "…"
+
+
+def open_bloom(window):
+    """The bloom open in Build (the one a sprig was opened from while a sprig is open); None when there's none."""
+    collection = window.collection
+    choices = {s.id: s for s in collection.bloom_choices()}
+    for scene_id in (getattr(window, "selected_scene_id", None), getattr(window, "last_bloom_id", None),
+                     collection.active_scenes.get(collection.canvases[0].id) if collection.canvases else None):
+        if scene_id in choices:
+            return choices[scene_id]
+    return None
 
 
 def open_sheet(window) -> None:
