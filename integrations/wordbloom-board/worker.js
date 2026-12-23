@@ -5,6 +5,8 @@
 //   POST /wordbloom/round  {channel: "twitch:<login>", level, letters, players: [{key: "twitch:<id>", name, words: [...]}]}
 //        -> {ok: true, counted: n}   (each word checked, score worked out again: board.js)
 //   GET  /wordbloom/top?n=50   -> [{name, place, score, at}]   (kept 60 s at the edge)
+//   GET  /wordbloom/daily?day=YYYY-MM-DD&n=50 -> {day, top: [{name, place, score, at}]}  (the day's Daily Bloom,
+//        today in UTC when no day is given; kept 60 s at the edge)
 //   POST /wordbloom/hide   {key, hidden?: true|false}   (a viewer's "!bloom hide"; false shows them again)
 //   GET  /v1/health        -> {ok: true}
 //
@@ -16,7 +18,7 @@
 // real words from the round's letters, the game's own scoring, 3 players or more, one round per channel per 20 s.
 
 import WORDS_GZ from "../../src/sprigcast/store/assets/word_bloom/words.txt.gz";
-import { ROUND_GAP_MS, checkRound, wordSet } from "./board.js";
+import { ROUND_GAP_MS, checkRound, dailyOk, dailyRoots, dayOf, wordSet } from "./board.js";
 
 const TOP_SECONDS = 60;
 const TOP_MOST = 100;
@@ -28,9 +30,11 @@ let wordsPromise = null;
 function words() {
   wordsPromise ??= new Response(new Blob([WORDS_GZ]).stream().pipeThrough(new DecompressionStream("gzip")))
     .text()
-    .then(wordSet);
+    .then((text) => ({ all: wordSet(text), roots: dailyRoots(text) }));
   return wordsPromise;
 }
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function json(body, status = 200, more = {}) {
   return new Response(JSON.stringify(body), {
@@ -55,7 +59,12 @@ async function readJson(request) {
 async function round(request, env) {
   const body = await readJson(request);
   if (!body) return json({ error: "send JSON (at most 64 KB)" }, 400);
-  const result = checkRound(body, await words());
+  const { all, roots } = await words();
+  const day = body.daily == null ? "" : String(body.daily);
+  if (day && !(DAY.test(day) && (await dailyOk(day, String(body.letters ?? "").toLowerCase(), roots)))) {
+    return json({ ok: false, error: "those aren't that day's Daily Bloom letters" }, 200);
+  }
+  const result = checkRound(body, all, { daily: Boolean(day) });
   if (result.error) return json({ ok: false, error: result.error }, result.soft ? 200 : 400);
 
   const now = Date.now();
@@ -73,7 +82,16 @@ async function round(request, env) {
      ON CONFLICT(key) DO UPDATE SET name = excluded.name, score = excluded.score, at = excluded.at
      WHERE excluded.score > best.score`,
   );
-  await env.DB.batch(result.players.map((p) => upsert.bind(p.key, p.name, p.place, p.score, now)));
+  const writes = result.players.map((p) => upsert.bind(p.key, p.name, p.place, p.score, now));
+  if (day) {  // the day's board: each viewer's best Daily Bloom round that day
+    const daily = env.DB.prepare(
+      `INSERT INTO daily (day, key, name, place, score, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT(day, key) DO UPDATE SET name = excluded.name, score = excluded.score, at = excluded.at
+       WHERE excluded.score > daily.score`,
+    );
+    writes.push(...result.players.map((p) => daily.bind(day, p.key, p.name, p.place, p.score, now)));
+  }
+  await env.DB.batch(writes);
   return json({ ok: true, counted: result.players.length });
 }
 
@@ -94,6 +112,28 @@ async function top(url, env, ctx) {
     ctx.waitUntil(cache.put(key, json(rows, 200, { "cache-control": `public, max-age=${TOP_SECONDS}` })));
   }
   return json(rows.slice(0, n), 200, { "cache-control": `public, max-age=${TOP_SECONDS}` });
+}
+
+// The day's Daily Bloom board: one cached copy of its top 100 per day, like top().
+async function daily(url, env, ctx) {
+  const asked = url.searchParams.get("day") || dayOf(Date.now());
+  if (!DAY.test(asked)) return json({ error: "day must look like 2026-12-24" }, 400);
+  const n = Math.min(TOP_MOST, Math.max(1, Number.parseInt(url.searchParams.get("n") || "50", 10) || 50));
+  const cache = caches.default;
+  const key = new Request(`${url.origin}/wordbloom/daily/${asked}`);
+  let rows = null;
+  const hit = await cache.match(key);
+  if (hit) rows = await hit.json();
+  else {
+    ({ results: rows } = await env.DB.prepare(
+      `SELECT d.name, d.place, d.score, d.at FROM daily d LEFT JOIN best b ON b.key = d.key
+       WHERE d.day = ?1 AND COALESCE(b.hidden, 0) = 0 ORDER BY d.score DESC, d.at ASC LIMIT ?2`,
+    )
+      .bind(asked, TOP_MOST)
+      .all());
+    ctx.waitUntil(cache.put(key, json(rows, 200, { "cache-control": `public, max-age=${TOP_SECONDS}` })));
+  }
+  return json({ day: asked, top: rows.slice(0, n) }, 200, { "cache-control": `public, max-age=${TOP_SECONDS}` });
 }
 
 async function hide(request, env) {
@@ -119,6 +159,7 @@ export default {
     }
     if (url.pathname === "/v1/health") return json({ ok: true });
     if (request.method === "GET" && url.pathname === "/wordbloom/top") return top(url, env, ctx);
+    if (request.method === "GET" && url.pathname === "/wordbloom/daily") return daily(url, env, ctx);
     if (request.method !== "POST" || (url.pathname !== "/wordbloom/round" && url.pathname !== "/wordbloom/hide")) {
       return json({ error: "not found" }, 404);
     }
