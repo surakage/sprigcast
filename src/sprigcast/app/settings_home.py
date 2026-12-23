@@ -4,11 +4,12 @@ outline with Set Up, which opens the page that does it."""
 
 from __future__ import annotations
 
+
 from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import icons, theme
@@ -195,6 +196,16 @@ class PartCard(QFrame):
         self._fit()
 
     def _fit(self) -> None:
+        # (Lichen, 0.7-3 at 1085 wide) the name was cut ("Where You Strea") by Set Up: the name keeps its words
+        # whole, and when there's no room Set Up becomes its icon with the words in its tip (small screens: icons)
+        words = self.name.fontMetrics().horizontalAdvance(self.name.text()) + 4
+        self.name.setMinimumWidth(words)
+        full = self.button.fontMetrics().horizontalAdvance(tt("Set Up")) + 40
+        tight = self.width() < 32 + 38 + 24 + words + full + 40
+        if tight != (self.button.text() == ""):
+            self.button.setText("" if tight else tt("Set Up"))
+            self.button.setIcon(icons.icon("gear", theme.TEXT_BRIGHT, 16) if tight else QIcon())
+            self.button.setToolTip(tt("Set Up") if tight else "")
         self.detail.setText(self.detail.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideRight,
                                                                  max(40, self.detail.width())))
 

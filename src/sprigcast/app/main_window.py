@@ -726,8 +726,16 @@ def recording_start_words(session, settings) -> str:
             full = (getattr(rec, "width", 0), getattr(rec, "height", 0))
             sizes.append(f"{out[0]}x{out[1]}" + (f" (canvas {full[0]}x{full[1]})" if all(full) and full != out else ""))
     size = " and ".join(sizes) or (f"{settings.short_side}p" if settings.short_side else "each canvas's output size")
+    # The sound asked of the files' encoders (Dew, 0.7 build 3: Music Mode's 320 kbps of #2277 couldn't be checked)
+    sound = []
+    for _, rec in recorders:
+        kbps = getattr(getattr(rec, "encoder", None), "audio_kbps", None)
+        tracks = len(getattr(rec, "tracks", ()) or ()) or 1
+        if kbps:
+            sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
+    sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
     return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
-            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
+            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
 
 
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
@@ -1783,19 +1791,34 @@ class MainWindow(QMainWindow):
         menu.addAction(action)
 
         def find(text: str) -> None:
-            words = text.strip().lower()
-            for act in menu.actions():
-                sprig_id = act.data()
-                sub = act.menu()
-                if sub is not None and act.property("sprigFolder"):
-                    hits = 0
-                    for inner in sub.actions():
-                        hit = not words or words in inner.text().lower() or words in act.text().lower()
-                        inner.setVisible(hit)
-                        hits += hit
-                    act.setVisible(hits > 0)
-                elif isinstance(sprig_id, str) and act.property("sprigPick"):
-                    act.setVisible(not words or words in act.text().lower())
+            # (Dew, PC 0.7-3: "video req" found nothing) every word, anywhere in the name, in folders and in the
+            # Plugin Sprig list too, so a plugin not made into a sprig yet is found where it's added
+            words = text.lower().split()
+
+            def hit(name: str) -> bool:
+                name = name.replace("&&", "&").lower()
+                return all(w in name for w in words)
+
+            def walk(into: QMenu, shown_whole: bool) -> int:
+                hits = 0
+                for act in into.actions():
+                    if act is action:
+                        continue
+                    if act.isSeparator():
+                        act.setVisible(not words)
+                        continue
+                    sub = act.menu()
+                    if sub is not None:
+                        whole = shown_whole or (bool(words) and hit(act.text()))
+                        inner = walk(sub, whole)
+                        act.setVisible(not words or whole or inner > 0)
+                        hits += act.isVisible()
+                        continue
+                    on = not words or shown_whole or hit(act.text())
+                    act.setVisible(on)
+                    hits += on
+                return hits
+            walk(menu, False)
         field.textChanged.connect(find)
         # Dew 0.7-3: the menu is filled again and again, and each fill deletes the old field. Connect the focus
         # once per menu and look up its newest field when it opens, so no deleted field is ever touched.
@@ -11386,7 +11409,9 @@ class MainWindow(QMainWindow):
                 if canvas_draft is not None:
                     canvas_draft.stop(saved)
             old_auto = _name_from(config.settings, config.name, config.kind)
-            config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            # volume, mute... aren't in the form; untouched boxes the leaf never had stay out (Dew, PC 0.7-3)
+            config.settings = (dialog.to_save(config.settings) if hasattr(dialog, "to_save")
+                               else {**config.settings, **dialog.values()})
             if canvas_draft is not None:
                 config.settings.update(dialog.canvas_pick())  # the alert the canvas shows: the one just worked on
             self._keep_media_key(config.id, dialog)

@@ -16,6 +16,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QTimer
 
 from sprigcast import playlist
+from sprigcast.sources.media import is_sound_file
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,11 @@ class Playlists(QObject):
                     log.info("playlist %s: the next file wasn't taken by its player", config.id)
                 continue
             state = source.state
+            path = str(config.settings.get("path", "") or "")
+            if state not in ("stopped", "paused") and path and not is_sound_file(path):
+                # (Dew, 0.7 build 3) a video typed into the list sat at 0:00 for good: on to a sound file
+                if self.step(config.id, 1, auto=True):
+                    continue
             if state == "playing" and self._crossfade(config, source):
                 continue
             if state == "ended" and self._was.get(config.id) == "playing":

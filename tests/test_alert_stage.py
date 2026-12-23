@@ -347,3 +347,18 @@ def test_an_alert_of_another_size_says_its_box_before_it_shows(al, monkeypatch, 
     clock[0] += 1
     assert source.video_frame() is not None and source._now is not None
     source.sleep()
+
+
+def test_saving_alerts_writes_only_what_was_changed(al):
+    """Dew, PC 0.7-3: one Save of Alerts said it changed corners, follow_sound, follow_volume and font_file, none
+    touched, and wrote 762 defaults into the garden. Now untouched boxes the leaf never had stay out."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = al.AlertsSource
+    before = {"corners": "leaf", "show_for": 6}  # an older garden: Leaf corners (shown as Round now)
+    d = SettingsDialog("Alerts", dict(cls.defaults), dict(before), None, cls=cls)
+    saved = d.to_save(before)
+    assert set(saved) == set(before)  # nothing new written
+    d.fields["show_for"].setValue(9)
+    assert d.to_save(before)["show_for"] == 9 and len(d.to_save(before)) == len(before)
+    d.deleteLater()

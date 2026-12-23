@@ -957,6 +957,9 @@ class Tour(QObject):
         self.card: _Card | None = None
         self.opened: list[QLabel] = []  # a menu stop's pictures of the open menus (_open_menus)
         self._rows: list[QRect | None] = []
+        self._menu_scale: float | None = None  # how much smaller the menu pictures are drawn (_fit_menus)
+        self._full_rows: list[QRect | None] | None = None
+        self._full_pictures: list[QPixmap] = []  # the menu pictures at their own size
         self._opens: Opens | None = None
         self._settings = None
         self._tool = None  # the Tools window a stop is said inside (Stop.inside)
@@ -1240,6 +1243,7 @@ class Tour(QObject):
             label.hide()
             label.deleteLater()
         self.opened, self._rows, self._opens = [], [], None
+        self._menu_scale, self._full_rows, self._full_pictures = None, None, []
         if stop.opens is None or self.host is not self.window:
             return
         opens = None
@@ -1261,6 +1265,7 @@ class Tour(QObject):
             label.setStyleSheet("background: transparent;")
             label.setPixmap(picture)
             label.resize(picture.deviceIndependentSize().toSize())
+            self._full_pictures.append(picture)
             self.opened.append(label)
             self._rows.append(row)
         self._opens = opens
@@ -1276,6 +1281,7 @@ class Tour(QObject):
         else:
             corner = button.mapTo(self.host, button.rect().bottomRight() if self._opens.left
                                   else button.rect().bottomLeft())
+        self._fit_menus(area, corner.x())
         first = self.opened[0]
         x = corner.x() - first.width() if self._opens.left else corner.x()
         y = corner.y() + 6
@@ -1289,6 +1295,43 @@ class Tour(QObject):
             y = max(area.top(), min(y, area.bottom() - label.height()))
             label.move(x, y)
         return self.opened[-1].geometry()
+
+    def _fit_menus(self, area: QRect, start: int) -> None:
+        """(Lichen, 0.7 test build 3 at 1085 x 675: the Plugin Sprig list ran off the bottom and Pip's card sat on
+        it) menu pictures that leave no room for the card beside them, or are taller than the window, are drawn
+        smaller, all by one amount, so the list shows whole and the card stays clear of it."""
+        fulls = list(self._full_pictures)
+        if not fulls or len(fulls) != len(self.opened):
+            return
+        sizes = [p.deviceIndependentSize() for p in fulls]
+        wide = sum(s.width() for s in sizes) + (PAD + 4) * (len(sizes) - 1)
+        tall = max(s.height() for s in sizes)
+        card = self.card.least_width() + 32 if self.card is not None else 0
+        # the menus open from `start` towards the right (or left): the card needs its width on one side of them
+        if self._opens.left:
+            side = max(start - area.left() - wide, area.right() - start)  # (left of them, or right of the button)
+            fit_w = (start - area.left() - card) / wide if side < card and wide else 1.0
+        else:
+            side = max(area.right() - start - wide, start - area.left())
+            fit_w = (area.right() - start - card) / wide if side < card and wide else 1.0
+        scale = min(1.0, fit_w, area.height() / tall if tall else 1.0)
+        scale = max(0.6, scale)  # smaller than this can't be read: the card then sits where it's least in the way
+        if abs(scale - (self._menu_scale or 1.0)) < 0.01:
+            return
+        self._menu_scale = scale
+        for label, picture, size, row in zip(self.opened, fulls, sizes, [*self._rows]):
+            shown = picture if scale >= 0.999 else picture.scaled(
+                round(picture.width() * scale), round(picture.height() * scale),
+                Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            shown.setDevicePixelRatio(picture.devicePixelRatio())
+            label.setPixmap(shown)
+            label.resize(round(size.width() * scale), round(size.height() * scale))
+        if self._full_rows is None:
+            self._full_rows = list(self._rows)
+        full_rows = self._full_rows
+        self._rows = [None if r is None else QRect(round(r.x() * scale), round(r.y() * scale),
+                                                   round(r.width() * scale), round(r.height() * scale))
+                      for r in full_rows]
 
     def _spot(self) -> QRect | None:
         """The lit-up spot: the last open menu on a stop that shows menus, else the stop's own part."""
