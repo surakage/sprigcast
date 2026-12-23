@@ -276,7 +276,7 @@ def plan_details(answers: Answers) -> list[tuple[str, str]]:
     from sprigcast.app.starter_templates import CHAT_PLACES
     from sprigcast.sources.app_audio import sound_types
 
-    sounds = [t.name for t in sound_types() if t.key in plan_sound(answers)]
+    sounds = [tt(t.name) for t in sound_types() if t.key in plan_sound(answers)]  # (Petal 12-23) Title Case names
     lines = [("speaker", tr("Sound: Mic, {sounds}", sounds=", ".join(sounds)))]
     if answers.live:
         shapes = shown_canvases(answers)
@@ -415,10 +415,10 @@ class PlaceRow(QFrame):
         self.state = _plain(QLabel(), theme.MUTED)
         words.addWidget(self.state)
         row.addLayout(words, 1)
+        # (Petal 12-23) connected: a quiet tick and word, so it never looks like the green Connect beside it
         self.chip = QLabel("✓  " + tt("Connected"))
-        from sprigcast.app.stream_dialog import CONNECTED_CHIP
-
-        self.chip.setStyleSheet(CONNECTED_CHIP)
+        self.chip.setStyleSheet(f"QLabel {{ background: transparent; color: {theme.ACCENT}; font-weight: 700;"
+                                f" border: 1px solid {theme.SECTION_EDGE}; border-radius: 13px; padding: 4px 12px; }}")
         row.addWidget(self.chip)
         self.paste_button = QPushButton(tt("Paste a Key"))
         self.paste_button.setStyleSheet(theme.LINK_STYLE)
@@ -427,9 +427,9 @@ class PlaceRow(QFrame):
         self.paste_button.clicked.connect(self._open_paste)
         row.addWidget(self.paste_button)
         self.connect_button = QPushButton(tt("Connect"))
-        # (user 2026-12-04 "make sure the connect and eye button are color coded properly") as in Settings: the red
-        # Connect means not connected yet, and once connected a green chip takes its place
-        self.connect_button.setStyleSheet(theme.REMOVE_PILL)
+        # a button that makes a link is green (settings_dialog.CONNECT_WORDS), as Connect is in Settings
+        self.connect_button.setStyleSheet("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px;"
+                                          " font-weight: 800; }" + theme.SAVE_COLORS)
         self.connect_button.setCursor(Qt.CursorShape.PointingHandCursor)
         row.addWidget(self.connect_button)
         self.switch = Switch()
@@ -964,10 +964,8 @@ class GettingStartedDialog(QDialog):
             row = QFrame()
             row.setObjectName("gearRow")
             row.setStyleSheet(_row_style("gearRow"))
-            row.setSizePolicy(row.sizePolicy().Policy.Preferred, row.sizePolicy().Policy.Expanding)
-            row.setMaximumHeight(170)
             line = QHBoxLayout(row)
-            line.setContentsMargins(14, 12, 14, 12)
+            line.setContentsMargins(14, 10, 14, 10)  # (Petal 12-23) as tall as a Places row
             line.setSpacing(12)
             mark = QLabel()
             mark.setPixmap(icons.tile_icon(icon_name, size=36).pixmap(QSize(36, 36)))
@@ -975,12 +973,10 @@ class GettingStartedDialog(QDialog):
             line.addWidget(mark)
             words = QVBoxLayout()
             words.setSpacing(1)
-            words.addStretch(1)
             words.addWidget(_plain(QLabel(tt(text)), theme.TEXT_BRIGHT, 700))
             role = _plain(QLabel(), theme.MUTED)
             role.setWordWrap(True)
             words.addWidget(role)
-            words.addStretch(1)
             line.addLayout(words, 1)
             count = QLabel()
             count.setStyleSheet(f"QLabel {{ background: {theme.FIELD}; color: {theme.LABEL}; border: 1px solid "
@@ -996,7 +992,7 @@ class GettingStartedDialog(QDialog):
             pick.setAccessibleName(tr(text))
             pick.currentIndexChanged.connect(lambda _i: self._refresh_setup())
             line.addWidget(pick, 0, Qt.AlignmentFlag.AlignVCenter)
-            box.addWidget(row, 1)
+            box.addWidget(row)
             self._device_rows[key] = (row, pick, count, role)
             return pick
 
@@ -1008,8 +1004,8 @@ class GettingStartedDialog(QDialog):
         note.setWordWrap(True)
         note.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         box.addWidget(note)
-        box.addStretch(1)
-        page.addWidget(frame, 1)
+        page.addWidget(frame)
+        page.addStretch(1)  # (Petal 12-23) the card hugs its rows
         self._fill_devices()
 
     def _fill_devices(self) -> None:
