@@ -171,14 +171,18 @@ def _path(flat: list):
     return path
 
 
+def _drawings(text: str) -> dict[str, bytes]:
+    """The file's {"burrbit": {...}, ...}, each drawing zipped."""
+    return {name: zlib.compress(written.encode(), 1) for name, _drawing, written in critter_models.one_by_one(text)}
+
+
 def rig(name: str) -> Rig | None:
     """A critter by its art name ("burrbit"), or None when it has no moving art."""
     if name in _RIGS:
         return _RIGS[name]
     if not _RAW:
         try:
-            for one, drawing in json.loads(gzip.decompress(RIGS.read_bytes())).items():
-                _RAW[one] = zlib.compress(json.dumps(drawing, separators=(",", ":")).encode(), 1)
+            _RAW.update(_drawings(gzip.decompress(RIGS.read_bytes()).decode()))
         except (OSError, ValueError):
             _RAW["-"] = b""
     raw = json.loads(zlib.decompress(_RAW[name])) if _RAW.get(name) else None

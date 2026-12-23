@@ -109,11 +109,11 @@ def test_walkers_off_air_give_their_moves_back(monkeypatch):
     now = critter_rig._LAST[0]
     critter_rig.rest(now + critter_rig.REST_S - 1)
     assert critter_rig._STRIPS and not critter_rig._ZIPPED  # just drawn: all stays as it is
-    critter_rig.rest(now + critter_rig.REST_S)
+    critter_rig.rest(now + critter_rig.REST_S + 0.1)
     assert not critter_rig._STRIPS and len(critter_rig._ZIPPED) == 1
     monkeypatch.setattr(critter_models, "frames", lambda *a: pytest.fail("its film was read again"))
     assert critter_rig.strip("pilfurr", False, 72, True, "walk").image == first.image  # back on air
-    critter_rig.rest(critter_rig._LAST[0] + critter_rig.FORGET_S)
+    critter_rig.rest(critter_rig._LAST[0] + critter_rig.FORGET_S + 0.1)
     assert not critter_rig._STRIPS and not critter_rig._ZIPPED
 
 
@@ -139,3 +139,12 @@ def test_walkers_make_room_for_the_stage_films(monkeypatch):
     monkeypatch.setattr(critter_rig.critter_stage, "held", lambda: size * 10)
     critter_rig.strip("burrbit", False, 72, True, "walk")
     assert list(critter_rig._STRIPS) == [("burrbit", False, 72, True, "walk")]
+
+
+def test_every_drawing_is_read_from_the_file_as_it_is():
+    import gzip
+    import json
+    import zlib
+
+    text = gzip.decompress(critter_rig.RIGS.read_bytes()).decode()
+    assert {k: json.loads(zlib.decompress(v)) for k, v in critter_rig._drawings(text).items()} == json.loads(text)

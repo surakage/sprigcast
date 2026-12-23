@@ -22,11 +22,24 @@ _INDEX: dict[str, Any] = {}
 _BROKEN: set[str] = set()  # films this computer couldn't read: those critters are drawn
 
 
+def one_by_one(text: str):
+    """A JSON file of {"burrbit": {...}, ...} a critter at a time: its name, what it says, and how it's written. Read
+    whole, the critters' files left Python 20 MB of small objects it never gave back."""
+    read, at = json.JSONDecoder().raw_decode, text.index("{") + 1
+    while (at := text.find('"', at)) >= 0:
+        name, at = read(text, at)
+        start = text.index("{", at)
+        said, at = read(text, start)
+        yield name, said, text[start:at]
+
+
 def info(name: str) -> dict[str, Any] | None:
     """What models.json says of a critter: size, foot, tall, half, actions, heads. None: it's drawn."""
     if not _INDEX:
         try:
-            _INDEX.update(json.loads((FOLDER / "models.json").read_text(encoding="utf-8")))
+            for one, known, _written in one_by_one((FOLDER / "models.json").read_text(encoding="utf-8")):
+                known["heads"] = np.array(known["heads"], np.float64)  # (as lists, 5 MB of them)
+                _INDEX[one] = known
         except (OSError, ValueError):
             _INDEX["-"] = None
     return None if name in _BROKEN else _INDEX.get(name)
@@ -50,7 +63,7 @@ def frames(name: str, action: str) -> tuple[np.ndarray, list[list[float]]] | Non
         log.warning("chat walkers: %s's film couldn't be read; it's drawn instead", name, exc_info=True)
         _BROKEN.add(name)
         return None
-    return pictures, known["heads"][first:first + count]
+    return pictures, known["heads"][first:first + count].tolist()
 
 
 def two_threads(stream) -> None:
