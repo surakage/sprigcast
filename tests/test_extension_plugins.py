@@ -190,7 +190,7 @@ def test_bits_throws_fly_at_once_with_no_points_and_can_be_bits_only(requests):
     _vr, wallet, said = requests
     acorns = _plugin("acorn_toss")
     acorns._SETTINGS.clear()
-    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False})
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False, "pay_acorn": "both"})
     acorns.THROWS.clear()
     acorns._LAST.clear()
     rows = {row[0]: row for row in acorns.menu(acorns._SETTINGS)}
@@ -217,3 +217,13 @@ def test_the_catch_button_throws_for_bits_and_saves_a_basket_it_cant_throw(monke
     assert catch.SAVED == {"twitch:1": 1}
     assert catch.extension_throw(settings, "twitch:1", "Fern", now=3.0) == catch.EXTENSION_SAYS["caught"]
     assert catch.SAVED == {} and thrown == [("honey", True), ("honey", True)]
+
+
+def test_each_throwable_is_paid_with_leaves_bits_or_both():
+    acorns = _plugin("acorn_toss")
+    settings = {**acorns.AcornTossSource.defaults}
+    rows = {row[0]: row[2:] for row in acorns.menu(settings)}
+    assert rows["acorn"] == [50, 0] and rows["mud"] == [-1, 50] and rows["pinecone"] == [100, 25]
+    settings.update(pay_mud="leaves", bits_mud="0", pay_acorn="bits", bits_acorn="0")
+    rows = {row[0]: row[2:] for row in acorns.menu(settings)}
+    assert "acorn" not in rows and rows["mud"] == [200, 0]  # Bits only with no Bits price: not shown
