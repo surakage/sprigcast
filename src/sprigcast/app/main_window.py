@@ -2093,6 +2093,8 @@ class MainWindow(QMainWindow):
         tick("To other sources", "editing/snap_sources", now["sources"])
         tick("To the center", "editing/snap_center", now["center"])
         tick("To thirds", "editing/snap_thirds", now["thirds"], "Lines a third of the way in: good spots for faces and text")
+        tick("Keep Away From Edges", "editing/snap_margin", now["margin"],
+             "Leaves also snap a little in from each edge, so nothing sits right on it")
         snap.addSeparator()
         reach = snap.addMenu(tt("Sensitivity"))
         for px in self.SNAP_DISTANCES:

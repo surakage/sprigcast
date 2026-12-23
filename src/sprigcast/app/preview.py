@@ -49,7 +49,18 @@ def snap_settings() -> dict:
         "sources": q.value("editing/snap_sources", True, type=bool),
         "center": q.value("editing/snap_center", True, type=bool),
         "thirds": q.value("editing/snap_thirds", False, type=bool),
+        # (Petal README 13 cv=drag, user OK 12-22) a margin in from each edge: off unless picked, so snapping is
+        # as it always was until then
+        "margin": q.value("editing/snap_margin", False, type=bool),
     }
+
+
+MARGIN_BLUE = "#7fb8ff"  # the margin lines and their chips: drawn on the canvas picture, so one colour in both modes
+MARGIN_OF_1080 = 48  # Keep Away From Edges: 48 px on a 1080 canvas, the same share on any other
+
+
+def edge_margin(width: float, height: float) -> float:
+    return round(min(width, height) * MARGIN_OF_1080 / 1080)
 ACCENT = QColor(theme.ACCENT)
 NUDGE_PILL_S = 1.2  # the X/Y pill stays this long after an arrow-key nudge
 
@@ -907,6 +918,78 @@ class Preview(QWidget):
                 rects.append(clear)
         return rects
 
+    def _margin_rects(self, prefs: dict) -> list:
+        """Keep Away From Edges: the canvas less its margin, a box a dragged leaf's edges snap to."""
+        if not prefs.get("margin"):
+            return []
+        w, h = self._bounds()
+        m = edge_margin(w, h)
+        return [(m, m, w - 2 * m, h - 2 * m)] if w > 2 * m and h > 2 * m else []
+
+    def _paint_margins(self, p: QPainter) -> None:
+        """While moving a leaf with Keep Away From Edges on: the margin's dashed lines, and a chip with the gap
+        to the edge for each margin line the leaf sits on (Petal README 13 cv=drag)."""
+        prefs = getattr(self, "_drag_prefs", None)
+        if self._drag is None or self._drag[0] != "move" or not prefs or not prefs.get("margin"):
+            return
+        rects = self._margin_rects(prefs)
+        if not rects:
+            return
+        mx, my, mw, mh = rects[0]
+        w, h = self._bounds()
+        p.save()
+        p.setPen(QPen(QColor(MARGIN_BLUE), 1, Qt.PenStyle.DashLine))  # (Petal's mock: blue; on the picture, any mode)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        corners = [self.to_widget(mx, my), self.to_widget(mx + mw, my + mh)]
+        p.drawRect(QRectF(corners[0], corners[1]))
+        guides = getattr(self, "_guides", None) or []
+        on = {(axis, round(at)) for axis, at in guides}
+        font = QFont(p.font())
+        font.setPointSizeF(max(7.5, font.pointSizeF() * 0.8))
+        p.setFont(font)
+        metrics = QFontMetricsF(font)
+        gap = str(int(mx))
+        cx, cy = w / 2, h / 2  # the chip sits level with the leaf, between it and the edge
+        selected = self._selected_item()
+        if selected is not None:
+            box = selected[0].box(selected[1])
+            if box:
+                cx, cy = sum(x for x, _ in box) / len(box), sum(y for _, y in box) / len(box)
+        for axis, at, edge in ((0, mx, 0), (0, mx + mw, w), (1, my, 0), (1, my + mh, h)):
+            if (axis, round(at)) not in on:
+                continue
+            a = self.to_widget(*((edge, cy) if axis == 0 else (cx, edge)))
+            b = self.to_widget(*((at, cy) if axis == 0 else (cx, at)))
+            middle = QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)
+            chip_w, chip_h = metrics.horizontalAdvance(gap) + 12, metrics.height() + 4
+            room_across = abs(b.x() - a.x()) if axis == 0 else abs(b.y() - a.y())
+            if room_across < (chip_w if axis == 0 else chip_h) + 2:
+                continue  # the gap is too small on this screen for its chip: the line says it, the chip would crowd
+            # off the leaf's middle handle along the line, and always whole on the canvas (never cut)
+            middle += QPointF(0, chip_h * 1.6) if axis == 0 else QPointF(chip_w * 1.4, 0)
+            chip = QRectF(middle.x() - chip_w / 2, middle.y() - chip_h / 2, chip_w, chip_h)
+            room = QRectF(self.to_widget(0, 0), self.to_widget(w, h)).adjusted(2, 2, -2, -2)
+            chip.moveLeft(max(room.left(), min(chip.left(), room.right() - chip_w)))
+            chip.moveTop(max(room.top(), min(chip.top(), room.bottom() - chip_h)))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(MARGIN_BLUE))
+            p.drawRoundedRect(chip, chip_h / 2, chip_h / 2)
+            p.setPen(QColor("#0b2236"))
+            p.drawText(chip, Qt.AlignmentFlag.AlignCenter, gap)
+        p.restore()
+
+    def _paint_others(self, p: QPainter) -> None:
+        """While moving a leaf: faint outlines of the other leaves, the ones it can line up with."""
+        others = getattr(self, "_drag_others", None) if self._drag is not None and self._drag[0] == "move" else None
+        if not others:
+            return
+        p.save()
+        p.setPen(QPen(QColor(255, 255, 255, 70), 1))  # (on the picture: the same in both modes, as the start outline)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for x, y, w, h in others:
+            p.drawRect(QRectF(self.to_widget(x, y), self.to_widget(x + w, y + h)))
+        p.restore()
+
     def _paint_safe_zones(self, p: QPainter) -> None:
         """Where the vertical apps put their buttons and captions: tinted boxes, and the clear middle outlined."""
         w, h = self.aspect
@@ -1083,6 +1166,8 @@ class Preview(QWidget):
 
     def _paint_guides(self, p: QPainter) -> None:
         """While dragging: the lines the item has snapped to, across the whole canvas."""
+        self._paint_others(p)
+        self._paint_margins(p)
         self._paint_even(p)
         self._paint_thirds(p)
         self._paint_start(p)
@@ -1583,7 +1668,8 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / scale
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)  # the others stay put while this one moves
-            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else []) \
+                + self._margin_rects(prefs)
             thirds = prefs.get("thirds", False)
             edit.move(item, start_item, size, delta, self._bounds(), snap,
                       edges=prefs["edges"], center=prefs["center"], others=others, thirds=thirds)
@@ -1600,7 +1686,8 @@ class Preview(QWidget):
             snap = 0.0 if off else prefs["distance"] / self._scale()
             if prefs["sources"] and getattr(self, "_drag_others", None) is None:
                 self._drag_others = self._other_rects(item)
-            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else [])
+            others = (self._drag_others if prefs["sources"] else []) + (self._snap_rects() if prefs["edges"] else []) \
+                + self._margin_rects(prefs)
             edit.snap_resize(item, start_item, size, corner, point, self._bounds(), snap, keep_aspect=keep,
                              edges=prefs["edges"], center=prefs["center"], others=others)
             self._guides = edit.snap_guides(item, size, self._bounds(), edges=prefs["edges"],
