@@ -221,6 +221,35 @@ def test_a_saved_card_with_room_is_not_moved_when_it_is_measured_again(monkeypat
     assert moved and col.scene("b").items[0].x == pytest.approx(220)
 
 
+def test_a_card_pushed_in_from_the_edge_goes_back_when_it_shrinks(monkeypatch):
+    # (Dew, 0.7 build 3 PC) Ad Break's Ads Playing grew the card from 560 to 638: x 1402 -> 1336, and it stayed at
+    # 1336 when the card shrank again, so each growth could push it further left
+    from types import SimpleNamespace
+
+    from sprigcast.core import source as source_mod
+    from sprigcast.core.scene import CARD_PUSHED, CARD_W, SceneItem
+
+    cls = SimpleNamespace(own_sprig=(560, 200), own_sprig_corner="top_right")
+    monkeypatch.setattr(source_mod, "source_class", lambda kind: cls if kind == "x_card" else None)
+    col = SceneCollection(canvases=[Canvas(id="c", width=1920, height=1080)],
+                          sources=[SourceConfig(id="card", kind="x_card", name="Card", settings={CARD_W: 560.0})],
+                          scenes=[Scene(id="b", name="B", canvas="c", items=[SceneItem(source="card", x=1340)])],
+                          active_scenes={"c": "b"})
+    item = col.scene("b").items[0]
+    moved, _ = col.keep_cards_put({"card": (638, 200)})  # past the right edge: pushed in
+    assert moved and item.x == pytest.approx(1262)  # on the right: its right edge kept
+    moved, _ = col.keep_cards_put({"card": (560, 200)})  # back to its size: back where it was
+    assert moved and item.x == pytest.approx(1340) and CARD_PUSHED not in col.source("card").settings
+    for _ in range(3):  # growing and shrinking again and again doesn't walk it left
+        col.keep_cards_put({"card": (638, 200)})
+        col.keep_cards_put({"card": (560, 200)})
+    assert item.x == pytest.approx(1340)
+    col.keep_cards_put({"card": (638, 200)})
+    item.x = 1000  # then dragged left by hand: it stays where it was put
+    col.keep_cards_put({"card": (560, 200)})
+    assert item.x == 1000 and CARD_PUSHED not in col.source("card").settings
+
+
 @pytest.mark.parametrize("where, keeps", [(320, "left"), (760, "center"), (1500, "right")])
 def test_a_card_in_its_own_corner_sprig_keeps_the_edge_nearest_where_it_shows(monkeypatch, where, keeps):
     # (Maple, build 18) Chat Word Counter sits top right in its own sprig; once T Plugins drew it, it measured

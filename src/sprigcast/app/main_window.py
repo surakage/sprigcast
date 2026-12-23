@@ -726,8 +726,16 @@ def recording_start_words(session, settings) -> str:
             full = (getattr(rec, "width", 0), getattr(rec, "height", 0))
             sizes.append(f"{out[0]}x{out[1]}" + (f" (canvas {full[0]}x{full[1]})" if all(full) and full != out else ""))
     size = " and ".join(sizes) or (f"{settings.short_side}p" if settings.short_side else "each canvas's output size")
+    # The sound asked of the files' encoders (Dew, 0.7 build 3: Music Mode's 320 kbps of #2277 couldn't be checked)
+    sound = []
+    for _, rec in recorders:
+        kbps = getattr(getattr(rec, "encoder", None), "audio_kbps", None)
+        tracks = len(getattr(rec, "tracks", ()) or ()) or 1
+        if kbps:
+            sound.append(f"{kbps} kbps" + (f" x {tracks} tracks" if tracks > 1 else ""))
+    sound_words = f", sound {' and '.join(dict.fromkeys(sound))}" if sound else ""
     return (f"up to {settings.bitrate_kbps} kbps, {settings.container}, size {size}, encoder "
-            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset})")
+            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
 
 
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
