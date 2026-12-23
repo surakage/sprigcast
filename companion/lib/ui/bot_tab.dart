@@ -508,7 +508,7 @@ class BotKey extends StatelessWidget {
         if (c.places.isNotEmpty) t('says it on {0}', [c.places.map(Canopy.platformName).join(', ')]),
         if (c.alsoDoes.isNotEmpty) t('also {0}', [c.alsoDoes.join(', ')]),
         if (starred) t('on the Chat page'),
-        if (hidden) 'hidden',
+        if (hidden) t('hidden'),
       ].join(', '),
       excludeSemantics: true,
       child: Opacity(
@@ -616,9 +616,10 @@ class _KeySheetState extends State<_KeySheet> {
   Widget build(BuildContext context) {
     final layout = m.botLayout;
     final starred = layout.quick.contains(c.name);
-    final full = !starred && layout.quick.length >= BotLayout.mostQuick;
     final all = m.chatBot?.commands ?? const [];
+    // only the ones on the Chat page: a command deleted or turned off on the PC doesn't take a place
     final quick = layout.quickOf(all);
+    final full = !starred && quick.length >= BotLayout.mostQuick;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -636,9 +637,7 @@ class _KeySheetState extends State<_KeySheet> {
               icon: starred ? Icons.star_rounded : Icons.star_outline_rounded,
               iconColor: starred ? Canopy.edit : Canopy.muted,
               label: t('Show On Chat'),
-              sub: starred
-                  ? t('Above the chat box')
-                  : t('{0} of {1} picked', [layout.quick.length, BotLayout.mostQuick]),
+              sub: starred ? t('Above the chat box') : t('{0} of {1} picked', [quick.length, BotLayout.mostQuick]),
               value: starred,
               onTap: () {
                 if (starred) {
@@ -646,7 +645,12 @@ class _KeySheetState extends State<_KeySheet> {
                 } else if (full) {
                   setState(() => swapping = true);
                 } else {
-                  _save((l) => l.quick.add(c.name));
+                  final shown = {for (final q in quick) q.name};
+                  _save(
+                    (l) => l.quick
+                      ..removeWhere((n) => !shown.contains(n))
+                      ..add(c.name),
+                  );
                 }
               },
             ),
@@ -1069,7 +1073,7 @@ class _ModSideState extends State<ModSide> {
             Padding(
               padding: const EdgeInsets.all(14),
               child: Text(
-                '${p.user} on ${Canopy.platformName(p.platform)}',
+                t('{0} on {1}', [p.user, Canopy.platformName(p.platform)]),
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Canopy.bright),
               ),
             ),
@@ -1305,7 +1309,7 @@ List<String> modesOn(CompanionModel m) => [
       ('slow', t('Slow Mode')),
     ])
       if (e.value[key] == true || (e.value[key] is num && (e.value[key] as num) > 0))
-        '$words on ${Canopy.platformName(e.key)}',
+        t('{0} on {1}', [words, Canopy.platformName(e.key)]),
 ];
 
 /// "5 min ago", "3 h ago", "2 days ago" from the PC's epoch seconds.

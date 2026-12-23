@@ -51,10 +51,23 @@ class PcPlaces extends ChangeNotifier {
 
   bool loaded = false;
 
+  /// The PC these came from: another PC's places are never shown as this one's.
+  WeakReference<CompanionModel>? _from;
+  bool _others(CompanionModel m) => _from != null && !identical(_from!.target, m);
+
+  /// Not read from this PC yet.
+  bool missing(CompanionModel m) => !loaded || _others(m);
+
   Future<void> load(CompanionModel m) async {
     if (m.link != Link.connected) return;
+    if (_others(m)) {
+      list = [];
+      loaded = false;
+    }
+    _from = WeakReference(m);
     try {
       final r = await m.client.ask('places.list');
+      if (_others(m)) return;
       list = [
         for (final p in (r['places'] as List?) ?? const [])
           if (p is Map) PcPlace(p),
@@ -73,6 +86,7 @@ class PcPlaces extends ChangeNotifier {
   void clear() {
     list = [];
     loaded = false;
+    _from = null;
   }
 }
 

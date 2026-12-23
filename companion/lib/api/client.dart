@@ -163,13 +163,16 @@ class SprigCastClient {
     }
     _tryingUsb = usbFirst && _usbNow && code == null;
     _up = false;
+    // (the cable's own try says nothing about the home address: with no cable it is always refused)
+    final cable = _tryingUsb;
+    if (!cable) _refused = false;
     final channel = _socket(Uri(scheme: 'ws', host: _tryingUsb ? usbHost : host, port: port, path: '/sprigcast'));
     _channel = channel;
     // a failed connect also fails `ready`; nobody else listens to it, so without this every miss is an uncaught error
     channel.ready.then<void>(
-      (_) => _refused = false,
+      (_) {},
       onError: (Object e) {
-        _refused = '$e'.contains('refused');
+        if (!cable) _refused = '$e'.contains('refused');
       },
     );
     // a connect that hangs (phone just woke, Wi-Fi changing) would never call onDone: give up after 10 s and retry

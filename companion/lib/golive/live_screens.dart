@@ -1342,7 +1342,10 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
                 ),
                 Text(
-                  [if (more.isNotEmpty) more, 'on ${Canopy.platformName(l.platform)}'].join(' · '),
+                  [
+                    if (more.isNotEmpty) more,
+                    t('on {0}', [Canopy.platformName(l.platform)]),
+                  ].join(' · '),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

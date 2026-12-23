@@ -63,6 +63,7 @@ class PhoneDetails {
       );
       PhoneLog.add('details: youtube read (${_youtubeWaiting ? 'stream waiting' : 'last stream'})');
     } catch (e) {
+      _youtubePulled = false; // the next look asks again
       PhoneLog.add('details: youtube not read: $e');
     }
   }

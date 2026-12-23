@@ -197,15 +197,11 @@ class SecurePairingStore implements PairingStore {
 
   @override
   Future<Pairing?> load() async {
-    final host = await _s.read(key: 'host');
-    final key = await _s.read(key: 'key');
+    final [host, key, port, pcId] = await Future.wait([
+      for (final k in const ['host', 'key', 'port', 'pcId']) _s.read(key: k),
+    ]);
     if (host == null || key == null) return null;
-    return Pairing(
-      host: host,
-      port: int.tryParse(await _s.read(key: 'port') ?? '') ?? defaultPort,
-      key: key,
-      pcId: await _s.read(key: 'pcId') ?? '',
-    );
+    return Pairing(host: host, port: int.tryParse(port ?? '') ?? defaultPort, key: key, pcId: pcId ?? '');
   }
 
   @override
