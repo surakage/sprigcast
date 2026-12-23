@@ -5864,5 +5864,11 @@
  "Put Back": "Restablecer",
  "Bright": "Luminoso",
  "Soft Glow": "Brillo suave",
- "Black & White": "Blanco y negro"
+ "Black & White": "Blanco y negro",
+ "Recording My Screen": "Grabando mi pantalla",
+ "Mic On": "Micro activado",
+ "Mic Muted": "Micro silenciado",
+ "Stops and saves it": "Lo detiene y lo guarda",
+ "This Bar Is Never in the Recording · Drag It Anywhere": "Esta barra nunca sale en la grabación · Arrástrala a donde quieras",
+ "Drag It Anywhere · It Shows in the Recording When SprigCast Is on That Screen": "Arrástrala a donde quieras · Sale en la grabación si SprigCast está en esa pantalla"
 }
