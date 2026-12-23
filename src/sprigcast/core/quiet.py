@@ -27,6 +27,11 @@ class Every:
         self._held[key] = self._held.get(key, 0) + 1
         return False
 
+    def mark(self, key: object = None) -> None:
+        """A line for `key` was written anyway: the next allow(key) waits `seconds` from now."""
+        self._at[key] = self._clock()
+        self._held.pop(key, None)
+
     def skipped(self, key: object = None) -> str:
         """" (and N more like it)" for the line being written now, then starts counting again."""
         n = self._held.pop(key, 0)

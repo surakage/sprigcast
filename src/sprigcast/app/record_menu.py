@@ -127,11 +127,27 @@ class LastCard(QFrame):
         words.addWidget(self.detail)
         words.addStretch(1)
         row.addLayout(words, 1)
+        # Dew 0.7-3: the menu takes its width from "Looking…" and the found words came later and were cut
+        # ("Press Record and it sh"). Room for the longest words it can show is kept from the start.
+        self.when.setMinimumWidth(self._width_of((tr("No Recordings Yet"), tt("Yesterday {time}", time="12:59 PM"),
+                                                  "Dec 31 12:59 PM"), 14, 800))
+        self.detail.setMinimumWidth(self._width_of((tr("Press Record and it shows here"),
+                                                    "12:59:59 · 999.9 GB · MKV"), 12, 700))
+
+    def _width_of(self, texts, pixels: int, weight: int) -> int:
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        font = QFont(self.font())
+        font.setPixelSize(pixels)
+        font.setWeight(QFont.Weight(weight))
+        metrics = QFontMetrics(font)
+        return max(metrics.horizontalAdvance(t) for t in texts) + 4
 
     def show_found(self, path: Path | None, length: float | None, picture: QImage | None) -> None:
         if path is None:
             self.when.setText(tr("No Recordings Yet"))
             self.detail.setText(tr("Press Record and it shows here"))
+            self._fit_menu()
             return
         try:
             self.when.setText(when_text(path.stat().st_mtime))
@@ -139,6 +155,7 @@ class LastCard(QFrame):
             self.when.setText(path.name)
         self.detail.setText(detail_text(path, length))
         self.setToolTip(str(path))
+        self._fit_menu()
         if picture is not None and not picture.isNull():
             ratio = self.devicePixelRatioF()
             fitted = QPixmap.fromImage(picture).scaled(int(THUMB[0] * ratio), int(THUMB[1] * ratio),
@@ -147,6 +164,23 @@ class LastCard(QFrame):
             fitted.setDevicePixelRatio(ratio)
             self.picture.setPixmap(fitted)
             self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+
+    def _fit_menu(self) -> None:
+        """Words longer than the room kept (another language, a long size): the open menu grows to fit them and
+        moves left if that would take it past the screen's edge."""
+        menu = self.window()
+        if menu is self or not menu.isVisible():
+            return
+        more = self.sizeHint().width() - self.width()
+        if more <= 0:
+            return
+        geo = menu.geometry()
+        geo.setWidth(geo.width() + more)
+        screen = menu.screen().availableGeometry() if menu.screen() is not None else None
+        if screen is not None and geo.right() > screen.right():
+            geo.moveRight(screen.right())
+        menu.setGeometry(geo)
 
 
 def fill(window, menu: V1Menu) -> dict:

@@ -311,7 +311,7 @@ class SessionList(QWidget):
     def show_for(self, reward: rewards.Reward | None) -> None:
         from sprigcast import community, plugin_hooks
 
-        live = plugin_hooks.output_since("stream") is not None
+        live = plugin_hooks.live_for_viewers() is not None
         found = community.session_redeems(reward.platform, reward.id) if reward is not None and reward.id else []
         self.count.setText(tr("{value} Redeemed", value=f"{len(found):,}") if found else "")
         now = time.monotonic()

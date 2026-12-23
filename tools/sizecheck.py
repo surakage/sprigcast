@@ -55,6 +55,8 @@ WINDOWS = {
     "main-build-ad-break": "w._set_mode('build'); ad_break_card(w, col)",
     "main-build-word-bloom": "w._set_mode('build'); word_bloom_card(w, col)",
     "word-bloom-settings": "w._edit_source_settings(word_bloom_card(w, col))",
+    "main-build-critter-catch": "w._set_mode('build'); plugin_card(w, col, 'critter_catch', 'Critter Catch')",
+    "critter-catch-settings": "w._edit_source_settings(plugin_card(w, col, 'critter_catch', 'Critter Catch'))",
     "settings-my-setup": "w._open_settings('My Setup')",
     "settings-general-startup": "w._open_settings('General/Startup')",
     "settings-general-going-live": "w._open_settings('General/Going Live')",
@@ -483,14 +485,21 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
 
     def word_bloom_card(win, collection):
         """(user 2026-12-19) Word Bloom's game card in its own sprig on Horizontal; the leaf, for its settings."""
-        import sprigcast.store.word_bloom  # noqa: F401 (registers its kind, as an added store plugin does)
+        return plugin_card(win, collection, "word_bloom", "Word Bloom")
+
+    def plugin_card(win, collection, kind: str, name: str):
+        """A store plugin in its own sprig on Horizontal, picked in the list; the leaf, for its settings."""
+        import importlib
+
         from sprigcast.core.source import source_class
 
+        importlib.import_module(f"sprigcast.store.{kind}")  # registers its kind, as an added store plugin does
+
         show = collection.active_scene("horizontal")
-        cls = source_class("word_bloom")
-        config = SourceConfig(id="sizecheck-wb", kind="word_bloom", name="Word Bloom", settings=dict(cls.defaults))
+        cls = source_class(kind)
+        config = SourceConfig(id=f"sizecheck-{kind}", kind=kind, name=name, settings=dict(cls.defaults))
         collection.sources.append(config)
-        collection.own_sprig(show, "sizecheck-wb", tuple(cls.own_sprig), "Word Bloom", cls.own_sprig_corner,
+        collection.own_sprig(show, config.id, tuple(cls.own_sprig), name, cls.own_sprig_corner,
                              cls.own_sprig_height)
         win._changed()
         win.selected_scene_id = show.id
@@ -568,7 +577,7 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
         before = {id(x) for x in QApplication.topLevelWidgets() if x.isVisible()}
         try:
             exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
-                                   "word_bloom_card": word_bloom_card,
+                                   "word_bloom_card": word_bloom_card, "plugin_card": plugin_card,
                                  "two_lights": two_lights,
                                  "leaf_settings": leaf_settings, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)

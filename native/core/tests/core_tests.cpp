@@ -11,6 +11,8 @@
 #include <windows.h>
 #include <d3d11.h>
 
+#include "../src/card_upload.h"
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -56,6 +58,74 @@ static void print_stats(const char *when, const sc_engine_stats &s) {
                 static_cast<unsigned long long>(s.presented), static_cast<unsigned long long>(s.preview_skips),
                 s.render_ms_last, s.render_ms_avg, s.render_ms_max, s.running, s.faulted, s.hung, s.rebuilds,
                 s.canvases, s.previews, s.sources);
+}
+
+// card_upload.h: NV12 from memory into a texture on the card, the staging textures reused while the card is busy.
+static void check_card_upload() {
+    ID3D11Device *d3d = nullptr;
+    ID3D11DeviceContext *context = nullptr;
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &d3d,
+                                 nullptr, &context))) {
+        std::printf("card upload: no WARP device here (not checked)\n");
+        return;
+    }
+    constexpr int W = 640, H = 360, STRIDE = W + 32, PICTURES = 12;
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = W;
+    td.Height = H;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_NV12;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    std::vector<ID3D11Texture2D *> cards;
+    std::vector<std::vector<uint8_t>> pictures;
+    bool here = true;
+    {
+        sc::CardUploader uploader;
+        for (int n = 0; n < PICTURES && here; ++n) {  // three times round the ring
+            ID3D11Texture2D *card = nullptr;
+            here = SUCCEEDED(d3d->CreateTexture2D(&td, nullptr, &card));
+            if (!here) break;
+            cards.push_back(card);
+            std::vector<uint8_t> p(static_cast<size_t>(STRIDE) * H * 3 / 2, 255);  // 255 past each row's end
+            for (int row = 0; row < H * 3 / 2; ++row)
+                for (int x = 0; x < W; ++x) p[static_cast<size_t>(row) * STRIDE + x] =
+                    static_cast<uint8_t>((x + row * 3 + n * 17) % 251);
+            CHECK(uploader.copy(d3d, card, p.data(), STRIDE, p.data() + static_cast<size_t>(STRIDE) * H, STRIDE, W,
+                                H) == sc::CardUploader::DONE);
+            pictures.push_back(std::move(p));
+        }
+        CHECK(uploader.copy(d3d, nullptr, nullptr, 0, nullptr, 0, W, H) == sc::CardUploader::FAILED);
+    }
+    if (!here) std::printf("card upload: no NV12 textures here (not checked)\n");
+    td.Usage = D3D11_USAGE_STAGING;
+    td.BindFlags = 0;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D *back = nullptr;
+    if (here && SUCCEEDED(d3d->CreateTexture2D(&td, nullptr, &back))) {
+        int wrong = 0;
+        for (size_t n = 0; n < cards.size(); ++n) {
+            context->CopyResource(back, cards[n]);
+            D3D11_MAPPED_SUBRESOURCE m = {};
+            if (FAILED(context->Map(back, 0, D3D11_MAP_READ, 0, &m))) {
+                ++wrong;
+                continue;
+            }
+            bool same = true;
+            for (int row = 0; row < H * 3 / 2 && same; ++row)
+                same = std::memcmp(static_cast<const uint8_t *>(m.pData) + static_cast<size_t>(row) * m.RowPitch,
+                                   pictures[n].data() + static_cast<size_t>(row) * STRIDE, W) == 0;
+            if (!same) ++wrong;
+            context->Unmap(back, 0);
+        }
+        std::printf("card upload: %d pictures, %d wrong\n", static_cast<int>(cards.size()), wrong);
+        CHECK(wrong == 0);
+        back->Release();
+    }
+    for (ID3D11Texture2D *card : cards) card->Release();
+    context->Release();
+    d3d->Release();
 }
 
 int main() {
@@ -942,6 +1012,7 @@ int main() {
     CHECK(sc_engine_canvas_read(eng, 0, got.data(), 32, 16) == SC_ERR_FAULTED);
     sc_engine_destroy(eng);
     sc_engine_destroy(nullptr);
+    check_card_upload();
     for (int lines; (lines = sc_log_drain(buf, sizeof buf)) > 0;) std::printf("%.*s", lines, buf);
 
     if (failures) {

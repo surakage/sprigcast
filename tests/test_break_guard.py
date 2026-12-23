@@ -597,3 +597,21 @@ def test_pause_menu_and_hotkey_say_what_happened(monkeypatch):
     bg._menu(None, SimpleNamespace(kind=bg.KIND), lambda label, fn: found.append(label))
     assert "Resume Guard" in found
     assert "resumed" in bg._run_hotkey(None, "break:pause")
+
+
+def test_a_test_only_stream_asks_for_no_ads_and_says_nothing(bg, monkeypatch):
+    """Dew 2026-12-23: a Test Only stream's break asked Twitch for a real ad."""
+    from sprigcast import community
+    from sprigcast.output import twitch_auth
+
+    lines = []
+    monkeypatch.setattr(community, "say", lines.append)
+    monkeypatch.setattr(twitch_auth, "connected_account", lambda: "me")
+    plugin_hooks.output_changed("stream", 1.0)
+    plugin_hooks.viewers_changed(False)
+    assert not bg._twitch_live(None)
+    bg._chat({"end_chat": True, "raid_words": "Off to a friend!"}, "raid_words")
+    assert lines == []
+    plugin_hooks.viewers_changed(True)
+    bg._chat({"end_chat": True, "raid_words": "Off to a friend!"}, "raid_words")
+    assert lines == ["Off to a friend!"]

@@ -136,6 +136,16 @@ def test_a_plugin_never_painted_goes_before_one_painted_again(monkeypatch):
     assert got["t"][0] == "sample of ticking"  # its last sample still shows until it's painted again
 
 
+def _break_guard_kind() -> None:
+    """Break & End Guard's kind, registered: importing its module only registers it the first time, and a store
+    test that removed the installed copy can leave it unregistered (it ran last in test_break_guard.py)."""
+    from sprigcast.core import source
+    from sprigcast.store import break_guard
+
+    if source.source_class("break_guard") is None:
+        source.register("break_guard")(break_guard.BreakGuardSource)
+
+
 def test_a_plugin_the_engine_has_not_opened_shows_its_sample(monkeypatch):
     """Dew, build 16: Break & End Guard's sprig opened from the Sprigs list, with no bloom on view using it, showed an
     empty box (the engine hadn't opened it, so it had no status and wasn't idle). A plain leaf (a camera) doesn't."""
@@ -143,7 +153,7 @@ def test_a_plugin_the_engine_has_not_opened_shows_its_sample(monkeypatch):
 
     from sprigcast.app import main_window
     from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
-    import sprigcast.store.break_guard  # noqa: F401 (registers its kind)
+    _break_guard_kind()
 
     monkeypatch.setattr(main_window, "sample_image", lambda kind, settings: kind)
     col = SceneCollection(
@@ -166,7 +176,7 @@ def test_an_open_but_asleep_plugin_shows_its_sample(monkeypatch):
 
     from sprigcast.app import main_window
     from sprigcast.core.scene import Canvas, Scene, SceneCollection, SceneItem, SourceConfig
-    import sprigcast.store.break_guard  # noqa: F401 (registers its kind)
+    _break_guard_kind()
 
     monkeypatch.setattr(main_window, "sample_image", lambda kind, settings: kind)
     col = SceneCollection(
