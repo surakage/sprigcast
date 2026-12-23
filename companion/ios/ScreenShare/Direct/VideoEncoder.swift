@@ -27,8 +27,12 @@ final class VideoEncoder {
   private var lastKeyCovers = false  // [lastKey] is a cover or a card, not the real picture
   /// Privacy Pause or Privacy Lock is on: only a cover or a card may go out again as [lastKey]. The keyframe from
   /// just before it would show what the streamer hid.
-  var hideReal = false
-  private let keyLock = NSLock()  // both are set on the encoder's own thread
+  var hideReal: Bool {
+    get { keyLock.withLock { hidden } }
+    set { keyLock.withLock { hidden = newValue } }
+  }
+  private var hidden = false
+  private let keyLock = NSLock()  // [lastKey] is set on the encoder's own thread, [hideReal] on the stream's
   private var failing = false
   /// Set by the encoder's callback when a picture came back with an error (iOS can shut the session down so that
   /// encoding still "starts" fine but every picture fails, build 13 log 2026-12-11: 0 kbps at 60 fps).
@@ -356,7 +360,7 @@ final class VideoEncoder {
   /// The last keyframe again at [time] (keyframes stand alone, so a player shows it as a still picture).
   private func resendKey(time: Double) {
     keyLock.lock()
-    let key = !hideReal || lastKeyCovers ? lastKey : nil
+    let key = !hidden || lastKeyCovers ? lastKey : nil
     keyLock.unlock()
     guard let key else { return }
     var timing = CMSampleTimingInfo(
