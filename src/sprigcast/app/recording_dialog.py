@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -18,6 +20,8 @@ from sprigcast.core.systems import is_mac, on_windows
 from sprigcast.app import theme
 from sprigcast.core.scene import Canvas, RecordingSettings
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 # Short names in the box, as in mockup 36; what each means is its tip in the list (ToolTipRole).
 SIZE_SHORT = {None: "Canvas size", 1080: "1080p", 720: "720p"}
@@ -158,6 +162,17 @@ class RecordingPage(QWidget):
         shapes.addStretch(1)
         if canvases:
             form.addRow(tt("Record"), shapes)
+            # (user, 0.7 test build 3) a path saved with nothing ticked records nothing: say so here, as it happens
+            self.none_ticked = QLabel(tr("Nothing is ticked: Record won't work on this path until you tick one."))
+            self.none_ticked.setWordWrap(True)
+            self.none_ticked.setStyleSheet(f"color: {theme.WARN}; font-weight: 700; background: transparent;")
+            form.addRow("", self.none_ticked)
+
+            def say_none() -> None:
+                form.setRowVisible(self.none_ticked, not any(b.isChecked() for b in self.canvas_boxes.values()))
+            for box in self.canvas_boxes.values():
+                box.toggled.connect(lambda _=False: say_none())
+            say_none()
         self.size_box = QComboBox()
         for short, label in SIZE_LABELS.items():
             self.size_box.addItem(tt(SIZE_SHORT[short]), short)
@@ -205,4 +220,8 @@ class RecordingPage(QWidget):
         q.setValue(REPOT_DELETE, self.repot_delete.isChecked())
         settings.short_side = self.size_box.currentData()
         if self.canvas_boxes:
-            settings.canvases = [cid for cid, box in self.canvas_boxes.items() if box.isChecked()]
+            ticked = [cid for cid, box in self.canvas_boxes.items() if box.isChecked()]
+            if ticked != list(settings.canvases):  # (Dew, 0.7-3: a week-old empty list had no line saying when)
+                log.info("recording: canvases to record %s -> %s", ",".join(settings.canvases) or "none",
+                         ",".join(ticked) or "none")
+            settings.canvases = ticked

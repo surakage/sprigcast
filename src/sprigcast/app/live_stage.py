@@ -1137,7 +1137,7 @@ class LiveSide(QWidget):
         self.record.setFixedSize(HEADER_PILL_HEIGHT, HEADER_PILL_HEIGHT)
         self.record.setAccessibleName(tr("Record"))
         self._record_icon(on=False, lit=False)
-        self.record.setToolTip(tr("Record the canvases ticked in Controls, to your recordings folder"))
+        self.record.setToolTip(tr("Record the canvases ticked in Recording Settings, to your recordings folder"))
         self.record.clicked.connect(on_record)
         head.addWidget(self.record)
         # Shown only while recording: pause and carry on in the same file.
@@ -1517,7 +1517,7 @@ class LiveSide(QWidget):
         lit = on and not paused
         self.record.setStyleSheet(HEADER_RECORDING_STYLE if lit else HEADER_RECORD_STYLE)
         self._record_icon(on, lit)
-        self.record.setToolTip((tr("Paused. Click to stop and save.") if paused else (tr("Recording. Click to stop.") if on else tr("Record the canvases ticked in Controls, to your recordings folder"))))
+        self.record.setToolTip((tr("Paused. Click to stop and save.") if paused else (tr("Recording. Click to stop.") if on else tr("Record the canvases ticked in Recording Settings, to your recordings folder"))))
         self.pause.setVisible(on)
         self.pause.setIcon(icons.icon("pack:pause", PAUSED_INK if paused else theme.PEARL_INK, 18))
         self.pause.setAccessibleName(tr("Resume") if paused else tr("Pause"))
