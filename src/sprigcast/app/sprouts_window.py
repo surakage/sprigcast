@@ -997,16 +997,20 @@ class SproutsWindow(QDialog):
         pace.addWidget(one)
         pace.addWidget(self.one_switch)
         pace.addStretch(1)
+        self.do_card.box.addStretch(1)  # (Petal's rule) the Do card ends level with the left column: no gap below
         self.do_card.box.addWidget(self.pace)
-        self.right.addWidget(self.do_card)
+        self.right.addWidget(self.do_card, 1)
 
         self.empty = Card()
-        self.empty_words = QLabel(tr("No Sprouts yet. Press + New, or start from a Ready-Made one on the left."))
-        self.empty_words.setObjectName("emptyWords")
-        self.empty_words.setWordWrap(True)
-        self.empty.box.addWidget(self.empty_words)
-        self.right.addWidget(self.empty)
-        self.right.addStretch(1)
+        from sprigcast.app.empty import EmptyState
+
+        nap = EmptyState("No Sprouts yet. Press + New, or start from a Ready-Made one on the left.",
+                         "+ New Sprout", lambda: self.make_new(), green=True)
+        self.empty_words = nap.label
+        self.empty.box.addStretch(1)
+        self.empty.box.addWidget(nap)
+        self.empty.box.addStretch(1)
+        self.right.addWidget(self.empty, 1)
 
     # The left column ---------------------------------------------------------------------------------------------
 
