@@ -58,11 +58,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 24, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 70, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A Sprout can put an exercise on the owed list (its Punishment step)."}
+          "new": "A simpler settings page in steps: screen effects, exercises, what chat sees, then Pick a Look."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -606,8 +606,11 @@ class PunishmentsSource(Source):
               "effect_gap": (0, 60, 1, "s"), **community.WAIT_RANGES}
     # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
     # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
-    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "On Screen"}
-    placeholders = {"exercise_bloom": "Stay on the bloom you're on"}
+    labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": "On Screen",
+              "waiting_effects": "Most Effects Waiting", "effect_gap": "Gap Between Effects", "grace": "Time to Get Ready",
+              "most_exercises": "Most Exercises", "exercise_bloom": "Go to Bloom", "switch_back": "Come Back After",
+              "chat_replies": "Chat Replies"}
+    placeholders = {"exercise_bloom": "Stay on This Bloom"}
     unlooks = ("Just Numbers",)
     # (user 2026-12-13) Chat Message Only: the card never shows (screen effects still play), chat replies say it
     choices = {community.QUEUE_KEY: community.queue_choices,
@@ -630,6 +633,12 @@ class PunishmentsSource(Source):
         ("Chat", ("on_screen", "chat_replies", "monthly_reset")),
         ("Queue", community.WAIT_KEYS),
     )
+    # (user 2026-12-22 "with this style") the step page; the queue waits under More
+    steps = (("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
+             ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
+             ("What Chat Sees", ("on_screen", "chat_replies", "monthly_reset")))
+    step_platforms = {"Screen Effects": "twitch", "Exercises": "twitch"}  # Twitch rewards: greyed with Sign In
+    hints = {"most_exercises": "0 Means No Limit", "grace": "Before the Exercise Starts"}
     bloom_keys = ("exercise_bloom",)
     sleeps = True
     keeps_picture = True
