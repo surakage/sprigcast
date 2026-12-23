@@ -310,6 +310,7 @@ class SeedsWindow(CardDialog):
 
             def choose() -> None:
                 menu = V1Menu("", button)
+                menu.setProperty("menuPlain", True)  # a list of names: no job tiles
                 for name in self._bloom_names():
                     action = menu.addAction(name)
                     action.setCheckable(True)

@@ -988,6 +988,7 @@ class SoundStrips(QFrame):
         from sprigcast.app.menu_look import V1Menu
 
         self.kind_menu = V1Menu("", self.kind)  # (V1 mockup 40)
+        self.kind_menu.setProperty("menuPlain", True)  # a list of names: no job tiles
         theme.rounded_menus(self.kind_menu)
         self.kind_actions: dict[str, object] = {}
         self.kind.setMenu(self.kind_menu)
