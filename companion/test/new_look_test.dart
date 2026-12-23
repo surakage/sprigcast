@@ -306,6 +306,7 @@ void main() {
     ('picture', tab: 6, live: false, phone: true, open: (c, m, _) => showPictureSheet(c)),
     ('morepicture', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, MorePicturePage(setup: goSetup))),
     ('cards', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, const CardsPage())),
+    ('cards-privacy', tab: 6, live: false, phone: true, open: (c, m, _) => push(c, const CardsPage())),
     ('look', tab: 6, live: false, phone: false, open: (c, m, _) => push(c, const LookPage())),
     (
       'look-reading', // Read Chat Aloud on, with headphones
@@ -375,6 +376,15 @@ void main() {
           if (tapped != null) await tester.tap(find.byKey(Key(tapped!)));
           tapped = null;
           await settle(tester);
+          if (name == 'cards-privacy') {
+            await tester.tap(find.byKey(const Key('card-privacy')));
+            await settle(tester);
+            // its ten pictures are read one after the other
+            for (var i = 0; i < 40; i++) {
+              await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 5)));
+              await tester.pump();
+            }
+          }
         }
         if (shots != null) {
           // pictures decode outside the test clock
