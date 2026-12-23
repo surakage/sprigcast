@@ -242,8 +242,9 @@ def save_tokens(service: str, reply: dict, name: str, renewed: bool = False) -> 
     set_key(TOKEN_REF[service], json.dumps(tokens))
     _remember(service, name)
     # A renewal (about every hour) isn't a sign-in: the owner's log said "youtube signed in" 16 times (build 19).
-    log.log(logging.DEBUG if renewed else logging.INFO, "stream details: %s %s", service,
-            "sign-in renewed" if renewed else "signed in")
+    # Said at INFO all the same, so a log can show when each sign-in was saved (Dew, 2026-12-23: a lost Twitch
+    # sign-in that two saves at once may have caused).
+    log.info("stream details: %s %s", service, "sign-in renewed" if renewed else "signed in")
 
 
 def sign_out(service: str) -> None:
