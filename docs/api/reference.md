@@ -49,7 +49,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
-  - **[Canopy Quiz](#canopy-quiz)**: [`quiz.accept`](#quizaccept), [`quiz.close`](#quizclose), [`quiz.end`](#quizend), [`quiz.get`](#quizget), [`quiz.nextRound`](#quiznextround), [`quiz.open`](#quizopen), [`quiz.pause`](#quizpause), [`quiz.reject`](#quizreject), [`quiz.resume`](#quizresume), [`quiz.skip`](#quizskip), [`quiz.start`](#quizstart)
+  - **[Canopy Quiz](#canopy-quiz)**: [`quiz.accept`](#quizaccept), [`quiz.answers`](#quizanswers), [`quiz.close`](#quizclose), [`quiz.end`](#quizend), [`quiz.get`](#quizget), [`quiz.nextRound`](#quiznextround), [`quiz.open`](#quizopen), [`quiz.pause`](#quizpause), [`quiz.reject`](#quizreject), [`quiz.resume`](#quizresume), [`quiz.skip`](#quizskip), [`quiz.start`](#quizstart), [`quiz.undo`](#quizundo)
   - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
@@ -2841,6 +2841,14 @@ Canopy Quiz: count an answer right after all (everyone who typed it).
 {"id": "1", "do": "quiz.accept", "answer": "Name"}
 ```
 
+#### `quiz.answers`
+
+Canopy Quiz: every different answer to the clue on now (or the last one), how many typed it and whether it counts, with the right answer (for the host only).
+
+```json
+{"id": "1", "do": "quiz.answers"}
+```
+
 #### `quiz.close`
 
 Canopy Quiz: open answers now (while the clue is read), or close them and show the answer.
@@ -2928,6 +2936,14 @@ Canopy Quiz: start a new game (a paused one carries on).
 
 ```json
 {"id": "1", "do": "quiz.start"}
+```
+
+#### `quiz.undo`
+
+Canopy Quiz: take back the last right-or-wrong ruling.
+
+```json
+{"id": "1", "do": "quiz.undo"}
 ```
 
 ### Chat Walkers

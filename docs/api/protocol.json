@@ -7791,6 +7791,15 @@
       "plugin": "Canopy Quiz"
     },
     {
+      "name": "quiz.answers",
+      "group": "quiz",
+      "about": "Canopy Quiz: every different answer to the clue on now (or the last one), how many typed it and whether it counts, with the right answer (for the host only).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
       "name": "quiz.close",
       "group": "quiz",
       "about": "Canopy Quiz: open answers now (while the clue is read), or close them and show the answer.",
@@ -7895,6 +7904,15 @@
       "name": "quiz.start",
       "group": "quiz",
       "about": "Canopy Quiz: start a new game (a paused one carries on).",
+      "fields": [],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Canopy Quiz"
+    },
+    {
+      "name": "quiz.undo",
+      "group": "quiz",
+      "about": "Canopy Quiz: take back the last right-or-wrong ruling.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,
