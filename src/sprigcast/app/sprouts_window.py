@@ -118,8 +118,13 @@ def _seconds_words(seconds: float) -> str:
 
 
 def _number(value: float) -> str:
-    """No thousands comma (user 2026-12-06), no ".0"."""
+    """No ".0". (No thousands comma: these go in boxes too, user 2026-12-06.)"""
     return str(int(value)) if float(value) == int(value) else f"{value:g}"
+
+
+def _count(value: float) -> str:
+    """A count in words on a label: 2,500 (Petal 12-23: labels have the comma, only number boxes don't)."""
+    return f"{int(value):,}" if float(value) == int(value) else f"{value:,g}"
 
 
 # The garden's names, for the boxes that hold an id -----------------------------------------------------------
@@ -222,9 +227,9 @@ def summary(row: dict[str, Any], garden: Garden, step: bool = True) -> tuple[str
             elif name in ("cost", "least", "most", "amount") and number == 0:
                 continue
             elif name == "cost":
-                parts.append(tr("{n} Points", n=_number(number)))
+                parts.append(tr("{n} Points", n=_count(number)))
             elif name in ("least", "most"):
-                parts.append(tr("At Least {n}" if name == "least" else "At Most {n}", n=_number(number)))
+                parts.append(tr("At Least {n}" if name == "least" else "At Most {n}", n=_count(number)))
             elif name == "amount":
                 unit = "sec" if row.get("mode") == "slow" else "min" if row.get("mode") == "followers" else ""
                 if unit:
@@ -256,7 +261,7 @@ def _reward_words(platform: str, reward_id: str) -> str:
     found = next((r for r in sprout_rewards.picker(platform) if r["id"] == reward_id), None)
     if found is None:
         return tr("A Reward")  # its list isn't read yet this run
-    return f"{found['title']} · {_number(found['cost'])}"
+    return f"{found['title']} · {tr('{n} Points', n=_count(found['cost']))}"
 
 
 def _lights_summary(row: dict[str, Any]) -> str:
@@ -360,7 +365,17 @@ class EditCard(CardDialog):
         table = sprouts.STEPS if step else sprouts.WHENS
         label, _group, fields = table[row["kind"]]
         super().__init__(label, parent, width=520)
-        self.add_close(*(STEP_ICONS if step else WHEN_ICONS).get(row["kind"], ("sprig", "green")))
+        # (Petal 12-23) its own coloured tile before the title, as its row has; no ✕: Cancel is there
+        tile = QLabel()
+        tile.setPixmap(_tile(*(STEP_ICONS if step else WHEN_ICONS).get(row["kind"], ("sprig", "green")), 30)
+                       .pixmap(QSize(30, 30)))
+        tile.setStyleSheet("background: transparent;")
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.body.removeWidget(self.heading)
+        top.addWidget(tile)
+        top.addWidget(self.heading, 1)
+        self.body.insertLayout(0, top)
         self.row, self.garden, self.step, self.removed = copy.deepcopy(row), garden, step, False
         self.reads: dict[str, Any] = {}  # field -> a function that reads its box
         form = self.form = QFormLayout()
@@ -473,16 +488,26 @@ class EditCard(CardDialog):
             box.setRange(rest[0], rest[1])
             box.setGroupSeparatorShown(False)  # (user 2026-12-06) no thousands comma
             box.setValue(value)
-            unit = UNITS.get(name, "")
-            if unit:
-                box.setSuffix(f" {tr(unit)}")
+            box.setAlignment(Qt.AlignmentFlag.AlignCenter)
             if name == "for_s" and rest[0] == 0:
                 box.setSpecialValueText(tr("Stays"))
             if name in ("cost", "least", "most") and rest[0] == 0:
                 box.setSpecialValueText(tr("Any") if name != "cost" else tr("Free"))
-            box.setMinimumWidth(130)
+            from sprigcast.app.card import snug_number
+
+            snug_number(box, max(box.textFromValue(rest[1]), box.specialValueText(), key=len))  # (Petal) snug
             self.reads[name] = lambda b=box, n=name: self.row.__setitem__(n, b.value())
-            self.form.addRow(self._label(name), box)
+            line = QHBoxLayout()
+            line.setSpacing(8)
+            line.addWidget(box)
+            unit = {"sec": "s"}.get(UNITS.get(name, ""), UNITS.get(name, ""))
+            if name == "amount":
+                self._amount_unit, self._amount_line = QLabel(), line
+                line.addWidget(self._amount_unit)
+            elif unit:  # the unit outside the box (Petal 12-23)
+                line.addWidget(QLabel(tr(unit)))
+            line.addStretch(1)
+            self.form.addRow(self._label(name), line)
             if name == "amount":
                 self._amount = box
         elif ftype == "pick":
@@ -558,8 +583,8 @@ class EditCard(CardDialog):
 
         def fit() -> None:
             which = mode.currentData()
-            self.form.setRowVisible(amount, which in ("slow", "followers"))
-            amount.setSuffix(f" {tr('sec') if which == 'slow' else tr('min')}")
+            self.form.setRowVisible(self._amount_line, which in ("slow", "followers"))
+            self._amount_unit.setText(tr("s") if which == "slow" else tr("min"))
         mode.currentIndexChanged.connect(lambda _i: fit())
         fit()
 
@@ -877,6 +902,10 @@ class SproutsWindow(QDialog):
                 f" color: {t.SELECT_TEXT}; }}"
                 f"#settingsWindow QPushButton#sproutPick[off=\"true\"] {{ color: {t.LABEL}; }}"
                 f"#settingsWindow QFrame#waitRow {{ background: transparent; border: none; }}"
+                f"#settingsWindow QFrame#sideRule {{ background: {t.SECTION_EDGE}; border: none; }}"
+                f"#settingsWindow QPushButton#waitTile {{ background: {t.RAISED}; border: 1px solid {t.SECTION_EDGE};"
+                f" border-radius: 12px; color: {t.TEXT_BRIGHT}; font-weight: 900; padding: 6px 8px; }}"
+                f"#settingsWindow QPushButton#waitTile:hover {{ background: {t.RAISED_HOVER}; }}"
                 f"#settingsWindow QFrame#waitRow QLabel {{ color: {t.TEXT}; font-weight: 600;"
                 " background: transparent; }"
                 f"#settingsWindow QLineEdit#sproutName {{ background: transparent; border: 1px solid transparent;"
@@ -921,7 +950,7 @@ class SproutsWindow(QDialog):
         self.name_box.setAccessibleName(tr("Sprout name"))
         self.name_box.editingFinished.connect(self._renamed)
         self.try_button = QPushButton(tt("Try It"))
-        self.try_button.setStyleSheet(theme.PILL_STYLE + theme.TEST_COLORS)
+        self.try_button.setStyleSheet(theme.PILL_STYLE + theme.APPLY_COLORS)  # (Petal 12-23) sky blue
         self.try_button.setToolTip(tr("Runs the steps as they are now, for a made-up viewer. Nothing goes to chat, "
                                       "and going live, recording, chat modes, clips, shoutouts and punishments "
                                       "are left out."))
@@ -997,9 +1026,8 @@ class SproutsWindow(QDialog):
         pace.addWidget(one)
         pace.addWidget(self.one_switch)
         pace.addStretch(1)
-        self.do_card.box.addStretch(1)  # (Petal's rule) the Do card ends level with the left column: no gap below
         self.do_card.box.addWidget(self.pace)
-        self.right.addWidget(self.do_card, 1)
+        self.right.addWidget(self.do_card)  # (Petal 12-23) cards hug their rows: the column ends higher instead
 
         self.empty = Card()
         from sprigcast.app.empty import EmptyState
@@ -1010,7 +1038,8 @@ class SproutsWindow(QDialog):
         self.empty.box.addStretch(1)
         self.empty.box.addWidget(nap)
         self.empty.box.addStretch(1)
-        self.right.addWidget(self.empty, 1)
+        self.right.addWidget(self.empty, 100)  # (shown alone: it takes the room)
+        self.right.addStretch(1)
 
     # The left column ---------------------------------------------------------------------------------------------
 
@@ -1029,10 +1058,21 @@ class SproutsWindow(QDialog):
         label.setObjectName("sideGroup")
         self.side_list.addWidget(label)
         self._group_labels.append(label)
+        self.side_list.addWidget(self._rule())
+
+    def _rule(self) -> QFrame:
+        """(Petal 12-23) folded to tiles: a thin line between groups, where their names were."""
+        rule = QFrame()
+        rule.setObjectName("sideRule")
+        rule.setFixedHeight(1)
+        rule.setVisible(bool(self._compact))
+        self._rules.append(rule)
+        return rule
 
     def fill_side(self) -> None:
         self._clear_side()
         self._group_labels: list[QLabel] = []
+        self._rules: list[QFrame] = []
         self.pick_buttons: dict[str, QPushButton] = {}
         stream_ones = [s for s in self.items if s["when"] and all(w["kind"] in sprouts.STREAM for w in s["when"])]
         viewer_ones = [s for s in self.items if s not in stream_ones]
@@ -1073,13 +1113,21 @@ class SproutsWindow(QDialog):
         self._set_compact(self.width() < COMPACT_BELOW)
 
     def _fill_waiting(self, waiting: list[dict]) -> None:
-        self.wait_rows: list[QWidget] = []
+        self.wait_rows: list[QWidget] = []  # shown with words
+        self.wait_tile: QPushButton | None = None  # folded: a tile with the count that opens the line
         if not waiting:
             return
         label = QLabel(tr("Waiting · {n}", n=len(waiting)).upper())
         label.setObjectName("sideGroup")
         self.side_list.insertWidget(self.waiting_at, label)
         self.wait_rows.append(label)
+        tile = self.wait_tile = QPushButton(str(len(waiting)))
+        tile.setObjectName("waitTile")
+        tile.setIcon(_tile("hourglass", "amber", 22))
+        tile.setIconSize(QSize(22, 22))
+        tile.setToolTip(tr("Waiting · {n}", n=len(waiting)))
+        tile.setCursor(Qt.CursorShape.PointingHandCursor)
+        tile.clicked.connect(lambda: self._waiting_menu(waiting))
         for n, row in enumerate(waiting):
             frame = QFrame()
             frame.setObjectName("waitRow")
@@ -1100,6 +1148,17 @@ class SproutsWindow(QDialog):
             line.addWidget(out)
             self.side_list.insertWidget(self.waiting_at + 1 + n, frame)
             self.wait_rows.append(frame)
+        self.side_list.insertWidget(self.waiting_at + 1 + len(waiting), tile)  # name, rows, then the folded tile
+
+    def _waiting_menu(self, waiting: list[dict]) -> None:
+        menu = QMenu(self)
+        for row in waiting:
+            action = menu.addAction(QIcon(platform_logos.tile(row.get("platform") or "twitch", 18)),
+                                    f"{row['user']} · {row['name']}")
+            action.setToolTip(tr("Take them out of the line: their points go back"))
+            action.triggered.connect(lambda _c=False, i=row["id"]: (sprouts.drop(i), self._look(force=True)))
+        if self.wait_tile is not None:
+            menu.exec(self.wait_tile.mapToGlobal(QPoint(self.wait_tile.width(), 0)))
 
     def _sprout_icon(self, sprout: dict) -> QIcon:
         name = sprout.get("icon") or ""
@@ -1503,9 +1562,18 @@ class SproutsWindow(QDialog):
             self.side_list.removeWidget(widget)
             widget.hide()
             widget.deleteLater()
+        if getattr(self, "wait_tile", None) is not None:
+            self.side_list.removeWidget(self.wait_tile)
+            self.wait_tile.hide()
+            self.wait_tile.deleteLater()
         self._fill_waiting(state.get("waiting", []))
+        self._show_waiting()
+
+    def _show_waiting(self) -> None:
         for widget in self.wait_rows:
             widget.setVisible(not self._compact)
+        if self.wait_tile is not None:
+            self.wait_tile.setVisible(bool(self._compact))
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -1549,13 +1617,18 @@ class SproutsWindow(QDialog):
             widget = self.side_list.itemAt(i).widget()
             if widget is None or widget in self.pick_buttons.values():
                 continue
+            if widget.objectName() == "waitTile":
+                continue
             if isinstance(widget, QPushButton):  # a Ready-Made one
                 name = widget.accessibleName() or widget.text()
                 widget.setAccessibleName(name)
                 widget.setText("" if compact else name)
                 widget.setToolTip(name if compact else tr("Start a new Sprout from this one"))
-            else:
+            elif widget.objectName() == "sideRule":
+                widget.setVisible(compact)
+            elif widget.objectName() != "waitTile":
                 widget.setVisible(not compact)  # group names and the waiting line need words
+        self._show_waiting()
 
 
 def icons_colour(name: str) -> str:

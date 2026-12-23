@@ -105,7 +105,7 @@ def test_summaries_say_time_and_places_plainly():
     assert missing and said == "Pick a Sound"
     assert sw.summary(sprouts.clean_when({"kind": "live"}), garden, step=False)[0] == "All Places"
     assert sw.summary(sprouts.clean_when({"kind": "command", "word": "hi", "cost": 2500}), garden,
-                      step=False)[0] == "!hi · All Places · Everyone · 2500 Points"  # no thousands comma
+                      step=False)[0] == "!hi · All Places · Everyone · 2,500 Points"  # (Petal) labels have the comma
 
 
 def test_stop_shows_only_while_it_runs(monkeypatch):
@@ -135,3 +135,16 @@ def test_the_add_step_list_hides_lights_until_a_light_is_added(monkeypatch):
     picker = sw.Picker("Add Step", sprouts.STEPS, sw.STEP_ICONS, hide=("lights",))
     assert "lights" not in picker.buttons and "brightness" in picker.buttons
     assert set(picker.buttons) == set(sprouts.STEPS) - {"lights"}
+
+
+def test_folded_the_waiting_line_is_a_tile_with_its_count(monkeypatch):
+    w = _window()
+    w.make_new()
+    monkeypatch.setattr(sprouts, "state", lambda: {"running": [], "waiting": [
+        {"id": "a", "sprout": w.current["id"], "name": "New Sprout", "user": "CozyFern", "platform": "twitch"}]})
+    w.resize(900, 700)
+    QApplication.processEvents()
+    w._look(force=True)
+    assert w.wait_tile is not None and w.wait_tile.isVisible() and w.wait_tile.text() == "1"
+    assert not any(row.isVisible() for row in w.wait_rows)
+    w.close()
