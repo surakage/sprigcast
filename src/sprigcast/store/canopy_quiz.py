@@ -260,6 +260,18 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
     if boss and sub in controls:
         controls[sub](settings, now)
         return sub
+    if boss and sub in ("right", "wrong") and settings.get("mod_rulings", True):
+        answer = " ".join(parts[2:])
+        if not answer:
+            _say(f"@{name} say which answer, like !{word} {sub} mars.", settings, here)
+            return sub
+        changed = GAME.rule(answer, sub == "right", settings)
+        _say(f"@{name} counted \"{answer}\" {sub}: {changed} answer{'s' if changed != 1 else ''} changed." if changed
+             else f"@{name} nobody's answer changed (no one typed \"{answer}\", or it's already {sub}).", settings, here)
+        return sub
+    if boss and sub == "undo" and settings.get("mod_rulings", True):
+        GAME.undo(settings)
+        return sub
     if sub == "score":
         player = GAME.players.get(key)
         rank = next((i for i, p in enumerate(GAME.ranked(), 1) if p.key == key), None)
@@ -309,12 +321,28 @@ def tick(settings: dict[str, Any], now: float) -> None:
     _top_up(now)
     if _STATE["loading"] and GAME.state in ("stopped", "over"):
         start_game(settings, now)
+    elif settings.get("autopilot") and GAME.state in ("stopped", "over") and _live():
+        # Autopilot: the next game starts by itself a while after the last one (the 24/7 stream, or playing along)
+        ended = _STATE.get("played_at")  # the last look that saw a game on (None: none yet, start now)
+        if ended is None or now - ended >= community.number(settings, "autopilot_gap_s", 120, 10, 3600):
+            start_game(settings, now)
+    if GAME.state not in ("stopped", "over"):
+        _STATE["played_at"] = now
     events: list[dict] = []
     if GAME.state == "reading" and now >= GAME.open_at and not GAME.held:  # open first: a line that came in since
         events += GAME.tick(now, settings)  # the green bar counts as an answer
     read_chat(settings, now)
     events += GAME.tick(now, settings)  # then close: the last second's lines were read above
     _happened(events, settings)
+
+
+def _live() -> bool:
+    try:
+        from sprigcast.plugin_hooks import live_for_viewers
+
+        return live_for_viewers() is not None
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def look_now(api) -> None:
@@ -348,6 +376,15 @@ def close(settings: dict[str, Any], now: float) -> None:
     event = GAME.close_now(now, settings)
     if event is not None:
         _happened([event], settings)
+
+
+def open_now(settings: dict[str, Any], now: float) -> None:
+    """The host opens answers before the clue's reading time is up."""
+    if GAME.state == "reading" and not GAME.held:
+        shift = max(0.0, GAME.open_at - now)
+        GAME.open_at -= shift
+        GAME.close_at -= shift
+        _happened(GAME.tick(now, settings), settings)
 
 
 def skip(settings: dict[str, Any], now: float) -> None:
@@ -449,6 +486,20 @@ register_action("quiz.resume", ACTIONS["quiz.resume"][0], {}, _act(resume))
 register_action("quiz.open", "Canopy Quiz: open a tile (column and row from 1, top left first); none for "
                 "SprigCast's pick.", {"column": "?category from 1, left to right", "row": "?row from 1, top down"},
                 _open)
+def _answers(api, data):
+    _need(api)
+    return {**_answer(), "answers": GAME.tally(), "answer": GAME.clue.answer if GAME.clue else
+            ((GAME.last or {}).get("clue").answer if (GAME.last or {}).get("clue") else "")}
+
+
+def _undo(api, data):
+    settings = _need(api)
+    return {**_answer(), "changed": GAME.undo(settings)}
+
+
+register_action("quiz.answers", "Canopy Quiz: every different answer to the clue on now (or the last one), how many "
+                "typed it and whether it counts, with the right answer (for the host only).", {}, _answers)
+register_action("quiz.undo", "Canopy Quiz: take back the last right-or-wrong ruling.", {}, _undo)
 register_action("quiz.accept", "Canopy Quiz: count an answer right after all (everyone who typed it).",
                 {"answer": "the answer as typed"}, _ruling(True))
 register_action("quiz.reject", "Canopy Quiz: count an answer wrong after all (everyone who typed it).",
@@ -906,7 +957,8 @@ class CanopyQuizSource(Source):
     defaults = {"command": "quiz", "rounds": "2", "columns": 6, "answer_s": cq.ANSWER_S_DEFAULT,
                 "fair_start_s": cq.FAIR_START_S_DEFAULT, "youtube_extra_s": cq.YOUTUBE_EXTRA_S_DEFAULT,
                 "reveal_s": cq.REVEAL_S_DEFAULT, "pick_s": cq.PICK_S_DEFAULT, "auto_pick": True,
-                "wrong_cost": "half", "speed_bonus": True,
+                "wrong_cost": "half", "speed_bonus": True, "mod_rulings": True, "autopilot": False,
+                "autopilot_gap_s": 120,
                 "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
                 "leaf_rate": cq.LEAF_RATE_DEFAULT, "top1_leaves": cq.TOP_LEAVES_DEFAULT[0],
                 "top2_leaves": cq.TOP_LEAVES_DEFAULT[1], "top3_leaves": cq.TOP_LEAVES_DEFAULT[2],
@@ -920,7 +972,7 @@ class CanopyQuizSource(Source):
     choices = {"rounds": [("2", "Two Rounds"), ("1", "One Round")],
                "wrong_cost": [("half", "Half the Value"), ("full", "The Full Value"), ("none", "Nothing")]}
     ranges = {"columns": (3, cq.MOST_COLUMNS, 1, ""), "answer_s": (5, 120, 1, "s"), "fair_start_s": (0, 15, 1, "s"),
-              "youtube_extra_s": (0, 15, 1, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
+              "youtube_extra_s": (0, 15, 1, "s"), "autopilot_gap_s": (10, 3600, 10, "s"), "reveal_s": (3, 30, 1, "s"), "pick_s": (3, 60, 1, "s"),
               "leaf_rate": (1, 1000, 1, " points"), "sound_level": (0, 200, 5, "%"),
               **{f"sound_{n}": (0, 200, 5, "%") for n in cqs.NAMES}, "top1_leaves": (0, 10000, 5, ""), "top2_leaves": (0, 10000, 5, ""),
               "top3_leaves": (0, 10000, 5, "")}
@@ -928,6 +980,7 @@ class CanopyQuizSource(Source):
               "fair_start_s": "Fair Start", "youtube_extra_s": "Extra Time for YouTube", "reveal_s": "Show the Answer For",
               "pick_s": "Time to Pick a Tile", "auto_pick": "SprigCast Picks When Nobody Does",
               "wrong_cost": "A Wrong Answer Costs", "speed_bonus": "Speed Bonus",
+              "mod_rulings": "Moderators Can Rule", "autopilot": "Autopilot", "autopilot_gap_s": "Time Between Games",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "give_leaves": "Give Leaves",
               "leaf_rate": "Points for 1 Leaf", "top1_leaves": "Winner's Bonus", "top2_leaves": "Second Place Bonus",
               "top3_leaves": "Third Place Bonus", "say_in_chat": "Talk in Chat", "say_clues": "Say When a Clue Opens",
@@ -937,10 +990,12 @@ class CanopyQuizSource(Source):
               "sounds": "Sounds", "sound_level": "Sound Level", **{f"sound_{n}": cqs.LABELS[n] for n in cqs.NAMES}}
     hints = {"command": "No ! Needed", "fair_start_s": "A Wait So Viewers Behind on the Stream Get a Fair Go",
              "speed_bonus": "First 3 Right on Each Platform", "give_leaves": "Chat Bot Points, Never Taken Away",
-             "youtube_extra_s": "Its Chat Arrives Later"}
+             "youtube_extra_s": "Its Chat Arrives Later",
+             "mod_rulings": "!quiz right mars, !quiz wrong mars, !quiz undo",
+             "autopilot": "Starts Games by Itself While You're Live"}
     shows_when = {"leaf_rate": ("give_leaves", (True,)), "top1_leaves": ("give_leaves", (True,)),
                   "top2_leaves": ("give_leaves", (True,)), "top3_leaves": ("give_leaves", (True,)),
-                  "pick_s": ("auto_pick", (True,)), "say_clues": ("say_in_chat", (True,)),
+                  "pick_s": ("auto_pick", (True,)), "autopilot_gap_s": ("autopilot", (True,)), "say_clues": ("say_in_chat", (True,)),
                   "say_answers": ("say_in_chat", (True,)), "say_picks": ("say_in_chat", (True,)),
                   "start_words": ("say_in_chat", (True,)), "open_words": ("say_clues", (True,)),
                   "reveal_words": ("say_answers", (True,)), "over_words": ("say_in_chat", (True,)),
@@ -950,7 +1005,8 @@ class CanopyQuizSource(Source):
                  "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command")),
              ("The Game", ("rounds", "columns", "answer_s", "fair_start_s", "youtube_extra_s", "wrong_cost",
-                           "speed_bonus", "reveal_s", "auto_pick", "pick_s")),
+                           "speed_bonus", "reveal_s", "auto_pick", "pick_s", "mod_rulings", "autopilot",
+                           "autopilot_gap_s")),
              ("Leaves", ("give_leaves", "leaf_rate", "top1_leaves", "top2_leaves", "top3_leaves")),
              ("Chat", ("say_in_chat", "say_clues", "say_answers", "say_picks", "start_words", "open_words",
                        "reveal_words", "over_words")),
@@ -1031,3 +1087,250 @@ moments.add(CanopyQuizSource, (("board", "The Board"), ("clue", "A Clue Open"), 
             lambda settings, moment, _gone, detail, _size: paint(
                 {"board": sample_view, "clue": sample_clue, "reveal": sample_reveal}.get(moment, sample_view)(),
                 settings, detail))
+
+
+# The Host window (Tools → Canopy Quiz): the board to click, the answer only you see, chat's answers to rule on ---
+
+HOST_EVERY_MS = 500  # the window looks again this often while it's open (and only rebuilds what changed)
+_HOST: dict[str, Any] = {"window": None}
+
+
+def _host_settings(api) -> dict[str, Any] | None:
+    return community.settings_of(api, KIND, CanopyQuizSource.defaults)
+
+
+def open_host(api) -> None:
+    """Show the Host window (one at a time; it raises the one already open)."""
+    window = _HOST.get("window")
+    if window is not None:
+        try:
+            window.show()
+            window.raise_()
+            window.activateWindow()
+            return
+        except RuntimeError:  # its Qt side was deleted
+            _HOST["window"] = None
+    window = HostWindow(api)
+    _HOST["window"] = window
+    window.show()
+
+
+def HostWindow(api):  # noqa: N802 (made on first use: no Qt at import, for the plugin helper and tests)
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+    from sprigcast.app import card, pop_look, theme
+
+    class _Host(card.CardDialog):
+        def __init__(self) -> None:
+            super().__init__("Canopy Quiz: Host", None, width=760)
+            self.setModal(False)
+            self.api = api
+            shut = self.add_close("info", theme.WARN)
+            self._seen = None
+            self.status = pop_look.text("", pop_look.NOTE)
+            self.body.addWidget(self.status)
+            top_row = QHBoxLayout()
+            top_row.setSpacing(8)
+            self.b_start = self._button(top_row, "Start Game", pop_look.GO_PILL, lambda: self._do(start_game))
+            self.b_pause = self._button(top_row, "Pause", pop_look.PLAIN_PILL, lambda: self._do(
+                resume if GAME.held else pause))
+            self.b_undo = self._button(top_row, "Undo", pop_look.PLAIN_PILL, self._undo)
+            top_row.addStretch(1)
+            self.b_end = self._button(top_row, "End Game", pop_look.REMOVE_PILL, lambda: self._do(end_game))
+            self.body.addLayout(top_row)  # the game's own buttons stay in view on small screens
+
+            # The board
+            frame, box = card.section("Board")
+            self.grid = QGridLayout()
+            self.grid.setSpacing(6)
+            box.addLayout(self.grid)
+            self.body.addWidget(frame)
+
+            # The clue on now
+            frame, box = card.section("Clue")
+            self.clue = pop_look.text("", pop_look.BODY)
+            box.addWidget(self.clue)
+            row = QHBoxLayout()
+            chip = QLabel("Only You See This")
+            chip.setStyleSheet(pop_look.TAG)
+            row.addWidget(chip)
+            self.answer = pop_look.text("", f"color: {theme.WARN}; font-size: 18px; font-weight: 800;"
+                                            " background: transparent;")
+            row.addWidget(self.answer, 1)
+            box.addLayout(row)
+            buttons = QHBoxLayout()
+            buttons.setSpacing(8)
+            self.b_open = self._button(buttons, "Open Answers", pop_look.GO_PILL, lambda: self._do(open_now))
+            self.b_show = self._button(buttons, "Show the Answer",
+                                       theme.button_style(20, "9px 30px") + theme.APPLY_COLORS + pop_look.PILL_SHAPE,
+                                       lambda: self._do(close_answers=True))
+            self.b_skip = self._button(buttons, "Skip", pop_look.CLOSE_PILL, lambda: self._do(skip))
+            self.b_next = self._button(buttons, "Next Round", pop_look.PLAIN_PILL, lambda: self._do(next_round))
+            buttons.addStretch(1)
+            box.addLayout(buttons)
+            self.body.addWidget(frame)
+
+            # Chat's answers
+            frame, box = card.section("Chat's Answers")
+            self.answers = QVBoxLayout()
+            self.answers.setSpacing(6)
+            box.addLayout(self.answers)
+            self.body.addWidget(frame)
+
+            shut.clicked.connect(self.close)
+
+            self._timer = QTimer(self)
+            self._timer.setInterval(HOST_EVERY_MS)
+            self._timer.timeout.connect(self.refresh)
+            self.refresh()
+
+        def _button(self, row, words, style, run) -> QPushButton:
+            button = pop_look.button(words, style)
+            button.clicked.connect(run)
+            row.addWidget(button)
+            return button
+
+        def showEvent(self, event) -> None:  # noqa: N802
+            super().showEvent(event)
+            self._timer.start()  # it looks again only while it's open
+            self.refresh()
+
+        def hideEvent(self, event) -> None:  # noqa: N802
+            self._timer.stop()
+            super().hideEvent(event)
+
+        def _do(self, fn=None, close_answers: bool = False) -> None:
+            settings = _host_settings(self.api)
+            if settings is None:
+                return
+            close(settings, time.monotonic()) if close_answers else fn(settings, time.monotonic())
+            self.refresh()
+
+        def _undo(self) -> None:
+            settings = _host_settings(self.api)
+            if settings is not None:
+                GAME.undo(settings)
+                self.refresh()
+
+        def _rule(self, answer: str, right: bool) -> None:
+            settings = _host_settings(self.api)
+            if settings is not None:
+                GAME.rule(answer, right, settings)
+                self.refresh()
+
+        def _open(self, column: int, row: int) -> None:
+            settings = _host_settings(self.api)
+            if settings is not None:
+                open_clue(settings, time.monotonic(), column, row)
+                self.refresh()
+
+        def refresh(self) -> None:
+            now = time.monotonic()
+            settings = _host_settings(self.api)
+            added = settings is not None
+            state = "paused" if GAME.held else GAME.state
+            board = GAME.board
+            words = {"stopped": "No game on. Start one when you're ready.", "over": "The game is over.",
+                     "board": "Pick a tile, or let the picker choose in chat.", "reading": "The clue is showing.",
+                     "open": "Chat is answering.", "reveal": "The answer is showing.",
+                     "between": "Round two is next.", "paused": "Paused."}.get(state, "")
+            if not added:
+                words = "Add Canopy Quiz first (+ → Plugins → Canopy Quiz)."
+            elif _STATE.get("loading"):
+                words = loading_words()
+            if GAME.state == "board" and GAME.picker in GAME.players and not GAME.held:
+                words += f" {GAME.players[GAME.picker].name} picks next" + (
+                    f" ({cq.clock(GAME.pick_until - now)} s)." if GAME.pick_until is not None else ".")
+            if GAME.state == "open":
+                words += f" {cq.clock(max(0.0, GAME.close_at - now))} s left, {len(GAME.answers)} answered."
+            self.status.setText(words)
+            playing = GAME.state not in ("stopped", "over")
+            for button, on in ((self.b_start, added and not playing), (self.b_end, playing),
+                               (self.b_pause, playing), (self.b_open, GAME.state == "reading" and not GAME.held),
+                               (self.b_show, GAME.state == "open" and not GAME.held),
+                               (self.b_skip, GAME.state in ("reading", "open")),
+                               (self.b_next, GAME.state in ("board", "reveal") and playing),
+                               (self.b_undo, bool(GAME.rulings))):
+                button.setEnabled(bool(on))
+            self.b_pause.setText("Carry On" if GAME.held else "Pause")
+            key = (GAME.version, GAME.round, state, len(GAME.rulings))
+            if key == self._seen:
+                return
+            self._seen = key
+            self._fill_board(board)
+            clue = GAME.clue if GAME.state in ("reading", "open", "reveal") else (GAME.last or {}).get("clue")
+            if clue is not None:
+                column = board.columns[GAME.tile[0]].name if board is not None and GAME.tile else clue.category
+                self.clue.setText(f"{column} · {GAME.value:,}\n{clue.text}" if GAME.clue is not None else
+                                  f"Last clue: {clue.text}")
+                self.answer.setText(clue.answer)
+            else:
+                self.clue.setText("No clue open.")
+                self.answer.setText("")
+            self._fill_answers()
+
+        def _fill_board(self, board) -> None:
+            while self.grid.count():
+                item = self.grid.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            if board is None:
+                return
+            can = GAME.state == "board" and not GAME.held
+            for c, column in enumerate(board.columns):
+                head = pop_look.text(column.name, pop_look.NAME, centre=True)
+                self.grid.addWidget(head, 0, c)
+                for r in range(len(column.clues)):
+                    used = r in column.used
+                    tile = QPushButton("" if used else f"{board.values[r]}")
+                    tile.setStyleSheet(theme.button_style(14, "8px 6px"))
+                    tile.setEnabled(can and not used)
+                    tile.setToolTip("" if used else f"Open {column.name} for {board.values[r]}")
+                    tile.setCursor(Qt.CursorShape.PointingHandCursor)
+                    tile.clicked.connect(lambda _=False, c=c, r=r: self._open(c, r))
+                    self.grid.addWidget(tile, r + 1, c)
+
+        def _fill_answers(self) -> None:
+            while self.answers.count():
+                item = self.answers.takeAt(0)
+                if item.widget() is not None:
+                    item.widget().deleteLater()
+            rows = GAME.tally()
+            if not rows:
+                self.answers.addWidget(pop_look.text("Answers show here as chat types them.", pop_look.NOTE))
+                return
+            for row in rows[:12]:
+                line = QWidget()
+                line.setObjectName("quizAnswer")
+                line.setStyleSheet(f"#quizAnswer {{ background: {theme.RAISED}; border-radius: 14px; }}")
+                box = QHBoxLayout(line)
+                box.setContentsMargins(14, 6, 8, 6)
+                box.setSpacing(8)
+                box.addWidget(pop_look.text(row["answer"], pop_look.NAME, wrap=False), 1)
+                box.addWidget(pop_look.text(str(row["count"]), pop_look.BODY, wrap=False))
+                mark = pop_look.text("Counts" if row["right"] else "Doesn't Count",
+                                     f"color: {theme.ACCENT if row['right'] else theme.MUTED}; font-weight: 700;"
+                                     " background: transparent;", wrap=False)
+                box.addWidget(mark)
+                right = pop_look.button("Right", pop_look.GO_PILL)
+                wrong = pop_look.button("Wrong", pop_look.REMOVE_PILL)
+                right.setEnabled(not row["right"])
+                wrong.setEnabled(row["right"])
+                right.clicked.connect(lambda _=False, a=row["answer"]: self._rule(a, True))
+                wrong.clicked.connect(lambda _=False, a=row["answer"]: self._rule(a, False))
+                box.addWidget(right)
+                box.addWidget(wrong)
+                self.answers.addWidget(line)
+            if len(rows) > 12:
+                self.answers.addWidget(pop_look.text(f"and {len(rows) - 12} more", pop_look.NOTE))
+
+    return _Host()
+
+
+try:
+    from sprigcast.plugin_hooks import register_tool
+
+    register_tool("Canopy Quiz", open_host)
+except Exception:  # noqa: BLE001 (an older SprigCast without plugin tools)
+    log.debug("canopy quiz: no Tools entry", exc_info=True)
