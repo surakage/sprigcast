@@ -611,7 +611,7 @@ const es = <String, String>{
   'ON WITH THE STREAMER': 'CON EL STREAMER',
   'Off': 'Desactivado',
   'Off lets each place have its own': 'Desactívalo y cada sitio tiene el suyo',
-  'Off · Chat Read Into Your Headphones': 'Desactivado · El chat se lee en tus auriculares',
+  'Off · Reads chat into your headphones': 'Desactivado · Lee el chat en tus auriculares',
   'Off. Turn it on to send this camera when you are away from home Wi-Fi.':
       'Apagado. Actívalo para enviar esta cámara cuando estés fuera del Wi-Fi de casa.',
   'Off: each place has its own': 'Desactivado: cada sitio tiene el suyo',
@@ -628,10 +628,10 @@ const es = <String, String>{
       'En tu PC, abre Herramientas > Phone Companion. Muestra un código.',
   'On {0}. They can\'t chat there until you unban them.':
       'En {0}. No puede escribir allí hasta que le quites el baneo.',
-  'On · Connect Headphones': 'Activado · Conecta auriculares',
-  'On · Headphones Connected': 'Activado · Auriculares conectados',
+  'On · Connect headphones': 'Activado · Conecta los auriculares',
+  'On · Headphones in': 'Activado · Auriculares conectados',
   'On · Muted': 'Activado · Silenciado',
-  'On · Phone Volume Is At 0': 'Activado · El volumen está a 0',
+  'On · Phone volume is at 0': 'Activado · El volumen del teléfono está a 0',
   'On · {0}%': 'Activado · {0} %',
   'On: spam and bots are handled for you': 'Activado: el spam y los bots se gestionan por ti',
   'One at a time, never the same twice in a row.': 'Una a la vez, nunca la misma dos veces seguidas.',

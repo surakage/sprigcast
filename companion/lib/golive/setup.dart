@@ -658,12 +658,12 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
       final r = readAloud;
       final warn = r.on && (!r.headphones || r.silent);
       final note = !r.on
-          ? t('Off · Chat Read Into Your Headphones')
+          ? t('Off · Reads chat into your headphones')
           : !r.headphones
-          ? t('On · Connect Headphones')
+          ? t('On · Connect headphones')
           : r.silent
-          ? t('On · Phone Volume Is At 0')
-          : t('On · Headphones Connected');
+          ? t('On · Phone volume is at 0')
+          : t('On · Headphones in');
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

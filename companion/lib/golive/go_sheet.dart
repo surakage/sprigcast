@@ -510,7 +510,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
               children: [
                 KitRow(
                   key: const Key('goMic'),
-                  leading: KitTile(Icons.mic_rounded, Canopy.standBy, size: small(context) ? 30 : 36),
+                  leading: KitTile(Icons.mic_rounded, Canopy.save.edge, size: small(context) ? 30 : 36),
                   title: t('Microphone'),
                   sub: t('Turn it on in the next pop-up'),
                   keepSub: true,
