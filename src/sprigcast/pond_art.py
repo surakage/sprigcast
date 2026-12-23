@@ -7,13 +7,19 @@ fishes". Project rule: own art only, so every fish is drawn here from numbers, n
 
 A fish is a FORM (its outline and fins) + a palette (back, side, belly, fins) + markings. picture(fish_id, width)
 gives a transparent QImage, nose to the left, made once per size and kept (the catch card and the leap reuse it).
+It uses the fish's Blender render in store/assets/pond_cast/fish/<kind>.webp (the critters' cartoon paint, built
+from these same numbers by tools/critter_art/models/fish3d.py), read only when that fish is shown; this painting
+stands in for a fish with no render.
 """
 
 from __future__ import annotations
 
 import math
 import random
+from pathlib import Path
 from typing import Any
+
+RENDERS = Path(__file__).resolve().parent / "store" / "assets" / "pond_cast" / "fish"
 
 # Each form: body depth (of its length), where it's deepest, how blunt the snout is (lower = pointier), the back's
 # arch against the belly's, where the body ends and the tail starts, the peduncle's height, the tail (kind, height),
@@ -604,11 +610,23 @@ def picture(row: dict, width: int):
     if image is None:
         if len(_KEPT) > 24:  # a handful kept: the fish on screen and the last few caught
             _KEPT.pop(next(iter(_KEPT)))
-        spec = _SPECS.get(row["id"]) or _SPECS.setdefault(row["id"], spec_of(row))
         image = QImage(width, int(width * 0.6), QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(0)
+        render = RENDERS / f"{row.get('kind') or row['id']}.webp"
+        art = QImage(str(render)) if render.is_file() else QImage()
         p = QPainter(image)
-        paint_fish(p, spec, image.width(), image.height())
-        p.end()
+        try:
+            if not art.isNull():
+                from PySide6.QtCore import Qt
+
+                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                fit = art.scaled(int(width * 0.96), image.height(), Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+                p.drawImage((width - fit.width()) // 2, (image.height() - fit.height()) // 2, fit)
+            else:
+                spec = _SPECS.get(row["id"]) or _SPECS.setdefault(row["id"], spec_of(row))
+                paint_fish(p, spec, image.width(), image.height())
+        finally:
+            p.end()
         _KEPT[key] = image
     return image
