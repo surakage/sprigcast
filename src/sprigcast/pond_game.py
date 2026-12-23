@@ -12,69 +12,46 @@ import math
 import random
 from typing import Any
 
-RARITIES = ("junk", "common", "uncommon", "rare", "epic", "legendary")
-# rarity -> (weight, Leaves at usual size, colour, usual length in cm)
-RARITY = {"junk": (8, 1, "#a7a39a", 26), "common": (52, 6, "#cfd8d3", 12), "uncommon": (25, 14, "#8fd16a", 20),
-          "rare": (11, 30, "#6bc5f2", 30), "epic": (3.5, 70, "#b18cf2", 45), "legendary": (0.5, 200, "#f2b84b", 70)}
+from sprigcast import pond_fish
 
-# (id, name, rarity, body colour, fin colour, shape: "fish" | "round" | "long" | "boot")
-FISH = (
-    ("boot", "Old Garden Boot", "junk", "#7a5a3c", "#57402a", "boot"),
-    # Garden Pond
-    ("minnow", "Moss Minnow", "common", "#8fae6a", "#5d7c45", "fish"),
-    ("perch", "Petal Perch", "common", "#f5a3b8", "#d0718b", "fish"),
-    ("reed", "Reed Darter", "common", "#c9c27a", "#9a944f", "long"),
-    ("carp", "Sunny Carp", "uncommon", "#f2b84b", "#c98d27", "fish"),
-    ("trout", "Fern Trout", "uncommon", "#6fbf8a", "#3f8f5f", "fish"),
-    ("koi", "Lily Koi", "rare", "#ffffff", "#ff7a6b", "fish"),
-    ("acorn", "Acorn Puffer", "rare", "#c48a52", "#8e5c2d", "round"),
-    ("berry", "Berry Betta", "epic", "#e0457b", "#7b2ff2", "fish"),
-    ("sloth", "Sleepy Slothfish", "legendary", "#a07850", "#6fbf8a", "round"),
-    # Lantern Pond (night)
-    ("pebble", "Pebble Puff", "common", "#a7a39a", "#7d796f", "round"),
-    ("tetra", "Firefly Tetra", "common", "#ffe27a", "#f2b84b", "fish"),
-    ("loach", "Ink Loach", "common", "#3a3f5c", "#7b86c9", "long"),
-    ("bubble", "Bubble Bloater", "uncommon", "#9ad6e8", "#62a9bf", "round"),
-    ("eel", "Ribbon Eel", "uncommon", "#7f7bd6", "#5550a8", "long"),
-    ("glow", "Glowfin", "rare", "#b7f5d0", "#5bd69a", "fish"),
-    ("ray", "Lantern Ray", "rare", "#ffb86b", "#ff7a3d", "round"),
-    ("dusk", "Dusk Pike", "epic", "#5b4b8a", "#f2b84b", "long"),
-    ("moon", "Moonscale", "legendary", "#e8f0ff", "#9fb4ff", "fish"),
-    # Frost Hole (ice fishing)
-    ("snowpuff", "Snow Puff", "common", "#eef4fb", "#b9cde0", "round"),
-    ("char", "Ice Char", "common", "#9fc6e0", "#e8705a", "fish"),
-    ("smelt", "Silver Smelt", "common", "#cfd6dc", "#8d99a6", "long"),
-    ("frostpuff", "Frost Puffer", "uncommon", "#d9e6ff", "#7f9fd6", "round"),
-    ("pinecod", "Pine Cod", "uncommon", "#7d9a86", "#4e6b58", "fish"),
-    ("crystal", "Crystal Pike", "rare", "#bff0ff", "#6fd3ff", "long"),
-    ("berg", "Iceberg Bass", "rare", "#e6f2f7", "#5f8fa8", "fish"),
-    ("aurora", "Aurora Eel", "epic", "#7af2c8", "#b18cf2", "long"),
-    ("yeti", "Yeti Carp", "legendary", "#f4f7fb", "#9fb4ff", "fish"),
-    # Willow Marsh (sunset)
-    ("mud", "Mud Skipper", "common", "#8a6a46", "#5e4630", "long"),
-    ("padpuff", "Lily Pad Puff", "common", "#7cc47a", "#4f9a52", "round"),
-    ("shiner", "Sunset Shiner", "common", "#f2a65b", "#d97a3a", "fish"),
-    ("catfish", "Cattail Catfish", "uncommon", "#6e6a4a", "#a89a5c", "long"),
-    ("frogfish", "Frog Fish", "uncommon", "#9bd65a", "#5a8f2d", "round"),
-    ("gar", "Sunset Gar", "rare", "#f28a5b", "#f2c14b", "long"),
-    ("willowkoi", "Willow Koi", "rare", "#f7e7c6", "#e06a5a", "fish"),
-    ("orchid", "Orchid Angelfish", "epic", "#d98ee8", "#8a4fd6", "fish"),
-    ("king", "Old Marsh King", "legendary", "#4a6b3a", "#f2b84b", "fish"),
-)
+RARITIES = ("junk", "treasure", "common", "uncommon", "rare", "epic", "legendary")
+# rarity -> (weight, Leaves at usual size, colour, usual length in cm); a curio's Leaves are its own
+RARITY = {"junk": (7, 1, "#a7a39a", 26), "treasure": (2.2, 40, "#f2d16b", 20), "common": (50, 6, "#cfd8d3", 12),
+          "uncommon": (25, 14, "#8fd16a", 20), "rare": (11, 30, "#6bc5f2", 30), "epic": (3.5, 70, "#b18cf2", 45),
+          "legendary": (0.5, 200, "#f2b84b", 70)}
+
+ROWS = pond_fish.fish_rows() + pond_fish.curio_rows()
+# (id, name, rarity, body colour, fin colour, shape) as the card draws them
+FISH = tuple((r["id"], r["name"], r["rarity"], r["body"], r["fin"], r["shape"]) for r in ROWS)
 FISH_BY_ID = {f[0]: f for f in FISH}
+ROW_BY_ID = {r["id"]: r for r in ROWS}
+SEASONS, TIMES = pond_fish.SEASONS, pond_fish.TIMES
 
-# id -> (name, the fish found there (the boot bites everywhere), how it looks)
 SPOTS: dict[str, dict[str, Any]] = {
-    "garden": {"name": "Garden Pond", "fish": ("minnow", "perch", "reed", "carp", "trout", "koi", "acorn", "berry",
-                                                "sloth")},
-    "lantern": {"name": "Lantern Pond", "fish": ("pebble", "tetra", "loach", "bubble", "eel", "glow", "ray", "dusk",
-                                                  "moon")},
-    "frost": {"name": "Frost Hole", "fish": ("snowpuff", "char", "smelt", "frostpuff", "pinecod", "crystal", "berg",
-                                              "aurora", "yeti")},
-    "marsh": {"name": "Willow Marsh", "fish": ("mud", "padpuff", "shiner", "catfish", "frogfish", "gar", "willowkoi",
-                                                "orchid", "king")},
-}
+    "garden": {"name": "Garden Pond"}, "marsh": {"name": "Willow Marsh"},
+    "lantern": {"name": "Lantern Pond"}, "pine": {"name": "Pine Lake"}}
+for _sid, _spot in SPOTS.items():
+    _spot["fish"] = tuple(r["id"] for r in ROWS if r["spot"] == _sid and not r["curio"])
+EVERYWHERE = tuple(r["id"] for r in ROWS if r["spot"] == "*" and not r["curio"])
+CURIOS = tuple(r["id"] for r in ROWS if r["curio"])
 SPOT_IDS = tuple(SPOTS)
+FISH_COUNT = sum(1 for r in ROWS if not r["curio"])
+
+
+def season_of(month: int, south: bool = False) -> str:
+    """Winter Dec-Feb, spring Mar-May, summer Jun-Aug, fall Sep-Nov (flipped south of the equator)."""
+    season = SEASONS[(month % 12) // 3]
+    return SEASONS[(SEASONS.index(season) + 2) % 4] if south else season
+
+
+def time_of(hour: int, day_from: int = 6, night_from: int = 19) -> str:
+    return "day" if day_from <= hour < night_from else "night"
+
+
+def pool(spot: str, season: str, time: str) -> tuple[str, ...]:
+    """Everything that can bite at this spot, season and time of day."""
+    return tuple(r["id"] for r in ROWS if r["spot"] in (spot, "*") and season in r["seasons"] and time in r["times"])
+
 
 # id -> (name, price in Leaves, luck (rare and up bite more), size bonus, colour)
 RODS = {"twig": ("Twig Rod", 0, 1.0, 0.0, "#8a5f3a"),
@@ -85,7 +62,7 @@ RODS = {"twig": ("Twig Rod", 0, 1.0, 0.0, "#8a5f3a"),
 BAIT = {"worm": ("Worm", 5, {"junk": 0.4, "uncommon": 1.5}, ""),
         "bug": ("Glow Bug", 25, {"junk": 0.5, "rare": 2.0}, "lantern"),
         "honey": ("Honey Drop", 60, {"junk": 0.5, "rare": 1.3, "epic": 2.5}, "marsh"),
-        "star": ("Star Crumb", 200, {"junk": 0.3, "epic": 1.5, "legendary": 4.0}, "frost")}
+        "star": ("Star Crumb", 200, {"junk": 0.3, "epic": 1.5, "legendary": 4.0}, "pine")}
 
 BITE_S = (3.0, 7.0)  # how long the bobber floats before a bite
 SHOW_S = 6.0  # how long a catch stays up
@@ -125,29 +102,79 @@ def spot_of(text: str) -> str:
     return next((k for k, s in SPOTS.items() if word and (word == k or word in s["name"].lower())), "")
 
 
-def weights(spot: str, rod: str = "twig", bait: str = "") -> list[tuple[str, float]]:
-    """(fish id, chance weight) for one cast at `spot` with this rod and bait. Luck lifts rare and up (uncommon by
+def weights(spot: str, rod: str = "twig", bait: str = "", season: str = "summer",
+            time: str = "day") -> list[tuple[str, float]]:
+    """(id, chance weight) for one cast here and now with this rod and bait. Luck lifts rare and up (uncommon by
     its square root); bait multiplies its rarities, twice as much at its own spot."""
     luck = RODS.get(rod, RODS["twig"])[2]
-    lift = {"junk": 1.0, "common": 1.0, "uncommon": math.sqrt(luck), "rare": luck, "epic": luck, "legendary": luck}
+    lift = {r: 1.0 for r in RARITIES}
+    lift.update(uncommon=math.sqrt(luck), rare=luck, epic=luck, legendary=luck, treasure=math.sqrt(luck))
     if bait in BAIT:
         _name, _price, times, home = BAIT[bait]
         for rarity, k in times.items():
             lift[rarity] *= (k if home != spot else (k * 2 if k >= 1 else k / 2))
-    ids = ("boot",) + tuple(SPOTS.get(spot, SPOTS["garden"])["fish"])
+    ids = pool(spot if spot in SPOTS else "garden", season, time)
     count = {r: sum(1 for f in ids if FISH_BY_ID[f][2] == r) for r in RARITIES}
     return [(f, RARITY[FISH_BY_ID[f][2]][0] * lift[FISH_BY_ID[f][2]] / count[FISH_BY_ID[f][2]]) for f in ids]
 
 
-def catch(rng: random.Random, spot: str = "garden", rod: str = "twig", bait: str = "") -> dict:
-    """What bites: a fish (by rarity weight), its size (times its usual), its length and its Leaves."""
-    table = weights(spot, rod, bait)
-    fish = FISH_BY_ID[rng.choices([f for f, _w in table], [w for _f, w in table])[0]]
+def catch(rng: random.Random, spot: str = "garden", rod: str = "twig", bait: str = "", season: str = "summer",
+          time: str = "day") -> dict:
+    """What bites: a fish or curio (by rarity weight), its size (times its usual), its length and its Leaves."""
+    table = weights(spot, rod, bait, season, time)
+    row = ROW_BY_ID[rng.choices([f for f, _w in table], [w for _f, w in table])[0]]
     bonus = RODS.get(rod, RODS["twig"])[3]
     size = round(min(1.6, rng.uniform(0.6, 1.4) + bonus * rng.random()), 2)
-    _weight, leaves, _color, cm = RARITY[fish[2]]
-    return {"id": fish[0], "name": fish[1], "rarity": fish[2], "size": size, "spot": spot,
+    _weight, leaves, _color, cm = RARITY[row["rarity"]]
+    if row["curio"]:
+        leaves, size = row["leaves"], 1.0
+    return {"id": row["id"], "name": row["name"], "rarity": row["rarity"], "size": size, "spot": spot,
+            "season": season, "time": time, "curio": row["curio"],
             "leaves": max(1, round(leaves * size)), "cm": max(1, round(cm * size))}
+
+
+# Fights (user 2026-12-23 "ability to break the line, lose the fish, but make it work as a streaming game"). Chat
+# runs seconds behind the stream, so nothing here asks for timing: a hooked fish needs this many !reel pulls (anyone
+# in chat, each viewer once a second) before Fight Time runs out, or it gets away. The line can snap at a moment set
+# when the fish bites, more often for big fish and less with a better rod; reeling never makes it snap.
+REELS = {"junk": 0, "treasure": 0, "common": 0, "uncommon": 2, "rare": 4, "epic": 7, "legendary": 10}
+SNAP = {"junk": 0.0, "treasure": 0.0, "common": 0.02, "uncommon": 0.05, "rare": 0.1, "epic": 0.16,
+        "legendary": 0.22}
+ROD_HOLD = {"twig": 1.0, "bamboo": 0.8, "willow": 0.6, "moon": 0.4}  # times the snap chance
+FIGHT_S = {"junk": 0, "treasure": 0, "common": 0, "uncommon": 10, "rare": 12, "epic": 15, "legendary": 18}
+
+
+class Fight:
+    def __init__(self, caught: dict, rod: str, now: float, rng: random.Random, settings: dict[str, Any]):
+        rarity = caught["rarity"]
+        scale = max(0, int(settings.get("fight_reels", 100) or 0)) / 100
+        self.need = round(REELS.get(rarity, 0) * scale)
+        self.length = FIGHT_S.get(rarity, 0) * max(0.5, float(settings.get("fight_time", 100) or 100) / 100)
+        self.until = now + self.length
+        self.reels = 0
+        self.helpers: dict[str, float] = {}  # key -> when they last counted
+        self.names: list[str] = []
+        chance = SNAP.get(rarity, 0.0) * ROD_HOLD.get(rod, 1.0) * (1.0 if settings.get("snaps", True) else 0.0)
+        self.snap_at = now + rng.uniform(0.25, 0.85) * self.length if rng.random() < chance else None
+
+    def reel(self, key: str, name: str, now: float) -> bool:
+        if now - self.helpers.get(key, -99.0) < 1.0:
+            return False
+        self.helpers[key] = now
+        if name not in self.names:
+            self.names.append(name)
+        self.reels += 1
+        return True
+
+    def state(self, now: float) -> str:
+        """"fighting", "landed", "snapped" or "away"."""
+        if self.snap_at is not None and now >= self.snap_at and self.reels < self.need:
+            return "snapped"
+        if self.reels >= self.need:
+            return "landed"
+        if now >= self.until:
+            return "away"
+        return "fighting"
 
 
 def an(name: str) -> str:
@@ -192,6 +219,7 @@ class Pond:
         self.waits: dict[str, float] = {}
         self.paused = False
         self.spot = "garden"
+        self.season, self.time = "summer", "day"
         self.tournament: Tournament | None = None
         self.version = 0
 
@@ -218,22 +246,57 @@ class Pond:
         self.version += 1
         return self.now
 
-    def tick(self, now: float) -> dict | None:
-        """The catch that landed now (to be given), if any."""
+    def tick(self, now: float, settings: dict[str, Any] | None = None) -> dict | None:
+        """The cast whose ending happened now, if any: landed ("caught", to be given) or "lost" ("snapped"/"away").
+        A cast that hooks a fish worth a fight gets "hooked" (the catch, not shown yet) and a Fight first."""
         if self.paused:
             return None
         cast = self.now
         if cast is None:
             return None
-        if "caught" not in cast and now >= cast["bite_at"]:
-            cast["caught"] = catch(self.rng, self.spot, cast.get("rod", "twig"), cast.get("bait", ""))
-            cast["until"] = now + SHOW_S
+        settings = settings or {}
+        if "hooked" not in cast and now >= cast["bite_at"]:
+            cast["hooked"] = catch(self.rng, self.spot, cast.get("rod", "twig"), cast.get("bait", ""), self.season,
+                                   self.time)
             self.version += 1
-            return cast
-        if "caught" in cast and now >= cast["until"]:
+            fight = Fight(cast["hooked"], cast.get("rod", "twig"), now, self.rng, settings) \
+                if settings.get("fights", True) else None
+            if fight is not None and (fight.need > 0 or fight.snap_at is not None):
+                cast["fight"] = fight
+                return cast  # hooked: the fight starts (no "caught" or "lost" yet)
+            return self._land(cast, now)
+        fight = cast.get("fight")
+        if fight is not None and "until" not in cast:
+            state = fight.state(now)
+            if state == "landed":
+                return self._land(cast, now)
+            if state in ("snapped", "away"):
+                cast["lost"] = state
+                cast["until"] = now + SHOW_S
+                self.version += 1
+                return cast
+            return None
+        if "until" in cast and now >= cast["until"]:
             self.now = None
             self.version += 1
         return None
+
+    def _land(self, cast: dict, now: float) -> dict:
+        cast["caught"] = cast["hooked"]
+        cast["until"] = now + SHOW_S
+        self.version += 1
+        return cast
+
+    def reel(self, key: str, name: str, now: float) -> bool:
+        """A !reel from chat for the fish on the line now (anyone can help, each once a second)."""
+        cast = self.now
+        fight = (cast or {}).get("fight")
+        if fight is None or "until" in cast or self.paused:
+            return False
+        if fight.reel(key, name, now):
+            self.version += 1
+            return True
+        return False
 
     def move(self, spot: str) -> bool:
         if spot not in SPOTS or spot == self.spot:
@@ -295,12 +358,13 @@ class Book:
         it finished (or "")}."""
         fish, cm = caught["id"], caught["cm"]
         mine = self.books.setdefault(key, {})
-        new = fish not in mine and fish != "boot"
+        row = ROW_BY_ID[fish]
+        new = fish not in mine and row["rarity"] != "junk"
         mine[fish] = max(cm, int(mine.get(fish, 0)))
         out = {"new": new, "record": False, "page": ""}
         best = self.records.get(fish)
         usual = RARITY[FISH_BY_ID[fish][2]][3]
-        if fish != "boot" and cm >= usual * RECORD_SIZE and (best is None or cm > int(best.get("cm", 0))):
+        if not row["curio"] and cm >= usual * RECORD_SIZE and (best is None or cm > int(best.get("cm", 0))):
             self.records[fish] = {"cm": cm, "name": name, "key": key}
             out["record"] = best is not None  # the very first catch of a kind sets it without a fanfare
         spot = caught.get("spot", "")
@@ -312,9 +376,13 @@ class Book:
 
     def found(self, key: str, spot: str = "") -> int:
         mine = self.books.get(key) or {}
-        pool = SPOTS[spot]["fish"] if spot in SPOTS else [f[0] for f in FISH if f[0] != "boot"]
-        return sum(1 for f in pool if f in mine)
+        every = [r["id"] for r in ROWS if not r["curio"]]
+        return sum(1 for f in (SPOTS[spot]["fish"] if spot in SPOTS else every) if f in mine)
+
+    def curios(self, key: str) -> int:
+        mine = self.books.get(key) or {}
+        return sum(1 for f in CURIOS if f in mine)
 
     @staticmethod
     def total(spot: str = "") -> int:
-        return len(SPOTS[spot]["fish"]) if spot in SPOTS else len(FISH) - 1
+        return len(SPOTS[spot]["fish"]) if spot in SPOTS else FISH_COUNT
