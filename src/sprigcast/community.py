@@ -13,6 +13,7 @@ import logging
 import math
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -840,10 +841,42 @@ def ending_changed(data: dict) -> None:
             log.debug("community: an ending watcher failed", exc_info=True)
 
 
+# This stream's redemptions, for Tools → Rewards' This Session (newest last; who, which reward, when). Cleared when
+# the stream ends (session_redeems sees a new stream start).
+_REDEEMED: deque = deque(maxlen=300)
+_REDEEMED_FOR = [None]  # the stream they were heard in (plugin_hooks.output_since("stream"))
+
+
+def session_redeems(platform: str, reward_id: str) -> list[dict]:
+    """Who redeemed this reward during the stream running now, newest first ([] while not live).
+    Each: {"user", "at" (time.monotonic())}. A plain read: cheap, from the UI thread."""
+    from sprigcast import plugin_hooks
+
+    since = plugin_hooks.output_since("stream")
+    if since is None or _REDEEMED_FOR[0] != since:
+        return []
+    return [{"user": e[2], "at": e[3]} for e in reversed(list(_REDEEMED))
+            if e[0] == platform and e[1] == reward_id and e[3] >= since]
+
+
+def _keep_redeem(event) -> None:
+    from sprigcast import plugin_hooks
+
+    since = plugin_hooks.output_since("stream")
+    if since is None or getattr(event, "test", False):
+        return  # offline (or a test from events.test): not part of a stream's session
+    if _REDEEMED_FOR[0] != since:  # a new stream: the last one's are gone
+        _REDEEMED.clear()
+        _REDEEMED_FOR[0] = since
+    _REDEEMED.append((str(event.platform), str(getattr(event, "reward_id", "") or ""),
+                      str(getattr(event, "user", "") or ""), float(getattr(event, "at", 0.0) or time.monotonic())))
+
+
 def _heard_redeem(event) -> None:
     """Any channel point redemption: one of a reward SprigCast didn't make holds the stage for the waiting plugins."""
     if getattr(event, "kind", "") != "redeem" or getattr(event, "platform", "") not in ("twitch", "kick"):
         return
+    _keep_redeem(event)
     rid = str(getattr(event, "reward_id", "") or "")
     own = next((r for r in list(_REWARDS) if r.id and r.id == rid), None)
     # Said in the log (Dew 2026-12-08: no redemption showed there, so overlaps couldn't be checked); no viewer name
