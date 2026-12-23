@@ -34,6 +34,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 import re
@@ -54,7 +55,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 74, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
@@ -114,6 +115,23 @@ def critters() -> list[tuple[str, str]]:
     return [(f"c:{art}", name) for _num, name, art in community.village()]
 
 
+TEMPLATES = Path(__file__).parent / "assets" / "critter_memes" / "templates"
+_TEMPLATES: list = []
+
+
+def templates() -> list[dict[str, str]]:
+    """The free meme templates that ship with SprigCast (user 2026-12-23 "commercial free meme templates ... just the
+    image"): CC0 or public domain, each with its source (templates.json beside them, and Third-party notices)."""
+    if not _TEMPLATES:
+        try:
+            rows = json.loads((TEMPLATES / "templates.json").read_text("utf-8")).get("templates") or []
+        except (OSError, ValueError):
+            rows = []
+        _TEMPLATES.append([r for r in rows if isinstance(r, dict) and r.get("id")
+                           and (TEMPLATES / str(r.get("file"))).is_file()])
+    return _TEMPLATES[0]
+
+
 def custom_pictures(settings: dict[str, Any]) -> list[Path]:
     folder = str(settings.get("folder") or "").strip().strip('"')
     if not folder:
@@ -138,6 +156,7 @@ def pictures(settings: dict[str, Any]) -> list[list]:
     s = _all(settings)
     out = [[CAM, "Your Webcam"]] if s.get("webcam") else []
     out += [[i, n] for i, n in critters()] if s.get("critters", True) else []
+    out += [[f"t:{t['id']}", str(t.get("name") or t["id"])] for t in templates()] if s.get("templates", True) else []
     out += [[_custom_id(p), _custom_name(p)] for p in custom_pictures(s)]
     return out
 
@@ -179,7 +198,9 @@ def menu(settings: dict[str, Any]) -> dict:
     return {"cost": int(_n(s, "cost", 300, 0, 10_000_000)), "ask": bool(s.get("ask_first", True)),
             "wait": int(_n(s, "wait_s", 60, 0, 3600)), "critters": bool(s.get("critters", True)),
             "cam": bool(s.get("webcam")), "snap_bits": snap_bits(s) if s.get("webcam") else 0, "moods": [list(m) for m in meme_moods.MOODS] if s.get("poses", True) else [],
-            "pics": [[_custom_id(p), _custom_name(p)] for p in custom_pictures(s)]}
+            "pics": [[_custom_id(p), _custom_name(p)] for p in custom_pictures(s)],
+            "templates": [[f"t:{t['id']}", str(t.get("name") or t["id"])] for t in templates()]
+            if s.get("templates", True) else []}
 
 
 _THUMBS: dict[tuple, str] = {}
@@ -476,6 +497,9 @@ def _picture_of(meme: dict, settings: dict[str, Any]):
     if picture.startswith("my:"):
         path = next((p for p in custom_pictures(settings) if p.stem[:30] == picture[3:]), None)
         return QImage(str(path)) if path else None
+    if picture.startswith("t:"):
+        row = next((t for t in templates() if t["id"] == picture[2:]), None)
+        return QImage(str(TEMPLATES / str(row["file"]))) if row else None
     return None
 
 
@@ -779,7 +803,7 @@ class CritterMemesSource(Source):
     defaults = {"ask_first": True, "cost": 300, "critters": True, "folder": "", "show_s": 8, "where": "middle",
                 "size": 100, "blocked": "", "say_chat": True, "wait_s": 60, "poses": True, "webcam": False,
                 "look": "classic", "sound": True, "sound_level": 100, "wall": False, "wall_folder": "",
-                "chat": True, "snap_bits": "100"}
+                "chat": True, "snap_bits": "100", "templates": True}
     ranges = {"cost": (0, 10_000_000, 50, ""), "show_s": (3, 60, 1, "s"), "size": (40, 200, 5, "%"),
               "wait_s": (0, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
     choices = {"where": WHERE, "look": LOOKS, "snap_bits": SNAP_PRICES}
@@ -788,14 +812,15 @@ class CritterMemesSource(Source):
               "blocked": "Blocked Words (commas between)", "say_chat": "Say Each Meme In Chat",
               "wait_s": "Each Viewer Waits", "poses": "Funny Poses And Faces", "webcam": "Viewers Can Snap My Webcam",
               "snap_bits": "Snap Price On Twitch",
+              "templates": "Free Meme Templates",
               "look": "Look", "sound": "Pop Sound", "sound_level": "Pop Volume", "wall": "Meme Wall (save each meme)",
               "wall_folder": "Meme Wall Folder (empty: Pictures)", "chat": "!meme In Chat (YouTube, Kick, Twitch)"}
     cards = (("Memes", ("ask_first", "cost", "wait_s", "chat", "say_chat")),
-             ("Pictures", ("critters", "poses", "folder", "webcam", "snap_bits")),
+             ("Pictures", ("critters", "poses", "templates", "folder", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level")),
              ("Meme Wall", ("wall", "wall_folder")), ("Safety", ("blocked",)))
     steps = (("How Viewers Send Them", ("ask_first", "cost", "wait_s", "chat", "blocked", "say_chat")),
-             ("What They Caption", ("critters", "poses", "folder", "webcam", "snap_bits")),
+             ("What They Caption", ("critters", "poses", "templates", "folder", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "wall", "wall_folder")))
     shows_when = {"sound_level": ("sound", (True,)), "wall_folder": ("wall", (True,)), "snap_bits": ("webcam", (True,))}
     sleeps = True

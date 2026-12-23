@@ -988,12 +988,13 @@ function memePicks() {
   if (!memes) return [];
   const out = memes.cam ? [["cam", "Snap the Streamer"]] : [];
   if (memes.critters) for (const c of state.village) out.push([`c:${c.name.toLowerCase()}`, c.name]);
-  return out.concat(memes.pics || []);
+  return out.concat(memes.templates || [], memes.pics || []);  // templates: free (CC0) pictures that ship with it
 }
 
 function memePicture(id) {
   if (id === "cam") return CAMERA_ICON;
   if (id.startsWith("my:")) return state.memePictures[id] || "throws/custom.png";
+  if (id.startsWith("t:")) return `templates/${id.slice(2).replace(/[^a-z0-9_-]/gi, "")}.webp`;
   const critter = id.startsWith("c:") && state.village.find((c) => c.name.toLowerCase() === id.slice(2));
   return critter ? art(critter) : "throws/custom.png";
 }

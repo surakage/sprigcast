@@ -139,6 +139,9 @@ def pack(out: Path) -> Path:
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
         for name, data in throwables():
             z.writestr(f"throws/{name}", data)
+        templates = ROOT / "src" / "sprigcast" / "store" / "assets" / "critter_memes" / "templates"
+        for row in json.loads((templates / "templates.json").read_text("utf-8")).get("templates") or []:
+            z.write(templates / row["file"], f"templates/{row['id']}.webp")  # Critter Memes' free templates (CC0)
         for font in ("Nunito-Regular.ttf", "Nunito-SemiBold.ttf", "Nunito-Bold.ttf", "Nunito-ExtraBold.ttf", "Nunito-Black.ttf",
                      "Nunito-OFL.txt"):  # SprigCast's font, in the weights style.css uses
             z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / font, f"fonts/{font}")
