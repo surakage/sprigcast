@@ -199,7 +199,7 @@ const tabletopFold = Rect.fromLTWH(0, 448, 412, 18);
 // Share holds Camera and Screen (user 2026-12-12 overhaul): its tab, then the pick at its top
 const tabs = ['Home', 'Chat', 'Camera', 'Screen'];
 const tabIcons = [Icons.home_rounded, Icons.chat_bubble_rounded, Icons.cast_rounded, Icons.cast_rounded];
-const sharePicks = {'Camera': Icons.videocam_rounded, 'Screen': Icons.stay_current_portrait_rounded};
+const sharePicks = {'Camera': 'share-camera', 'Screen': 'share-screen'};
 
 Future<void> loadFonts() async {
   final nunito = FontLoader('Nunito');
@@ -381,17 +381,15 @@ void main() {
             for (var i = 0; i < 5; i++) {
               await tester.pump(const Duration(milliseconds: 50));
             }
-            // Chat has its own pane side by side there, not a tab; upright screens (a half-open flip too) keep the tab
-            final tablet = phone.size.shortestSide >= 600;
-            final wide =
-                phone.size.width >= 600 &&
-                (!tablet || (phone.size.width >= 720 && phone.size.width > phone.size.height));
+            // a tablet has Chat beside its page and no Chat tab, wherever each side is at least a small phone wide
+            final shape = Shape.of(MediaQuery.of(tester.element(find.byType(Home))));
+            final tablet = shape.form.tablet, wide = shape.sides;
             // a tablet on its side gives Chat room for its full words (user 2026-12-15 iPad: "the chat is still
             // squeezed in landscape")
             if (wide && tablet && phone.size.width >= 960 && textScale == 1.0 && lang == 'en') {
               expect(find.text('Events Only'), findsOneWidget, reason: '${phone.name}: Chat is narrow');
             }
-            // the line between the page and Chat drags, stops at 380 for the page and 320 for Chat, and a double tap puts it back
+            // the line between the page and Chat drags, stops at 320 for either, and a double tap puts it back
             if (wide && phone.name == 'ipad-zoomed-sideways' && dark) {
               final grip = find.byKey(const Key('paneGrip'));
               final before = tester.getTopLeft(grip).dx;
@@ -399,11 +397,11 @@ void main() {
               await tester.pump();
               final moved = tester.getTopLeft(grip).dx;
               expect(moved, lessThan(before));
-              expect(moved - 92, greaterThanOrEqualTo(379)); // the tablet rail is 92 wide
+              expect(moved + 10 - 92, greaterThanOrEqualTo(319)); // the rail is 92 wide, the grip 20 on the line
               if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-page.png');
               await tester.drag(grip, const Offset(900, 0));
               await tester.pump();
-              expect(phone.size.width - tester.getTopRight(grip).dx, greaterThanOrEqualTo(319));
+              expect(phone.size.width - tester.getTopLeft(grip).dx - 10, greaterThanOrEqualTo(319));
               if (shots != null) await shot(tester, '$shots/${phone.name}-split-smallest-chat.png');
               await tester.tap(grip);
               await tester.pump(const Duration(milliseconds: 50));
@@ -413,14 +411,14 @@ void main() {
               expect(tester.takeException(), isNull);
             }
             for (final (i, tab) in tabs.indexed) {
-              if (wide && tab == 'Chat') continue;
+              if (wide && tablet && tab == 'Chat') continue;
               // by the tab's icon: short screens (Flip cover) show icons only; the tab bar comes last in the tree
               await tester.tap(find.byIcon(tabIcons[i]).last);
               for (var j = 0; j < 4; j++) {
                 await tester.pump(const Duration(milliseconds: 50));
               }
               if (sharePicks[tab] case final pick?) {
-                await tester.tap(find.descendant(of: find.byKey(const Key('sharePick')), matching: find.byIcon(pick)));
+                await tester.tap(find.byKey(Key(pick)));
                 for (var j = 0; j < 4; j++) {
                   await tester.pump(const Duration(milliseconds: 50));
                 }

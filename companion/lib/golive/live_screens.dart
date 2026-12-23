@@ -3,38 +3,41 @@
 import 'dart:async';
 import 'dart:math' show max, min, pi;
 
-import 'package:flutter/services.dart' show DeviceOrientation, HapticFeedback, SystemChrome;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart' show SystemChrome;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/chat_tab.dart' show PlatformMark;
-import '../ui/menu_sheet.dart';
+import '../ui/kit.dart';
+import '../ui/home.dart' show Shape;
+import '../ui/home_tab.dart' show PhoneHome;
+import '../ui/me_tab.dart';
+import 'go_sheet.dart';
 import '../ui/action_disc.dart' show raisedFill;
+import '../ui/panes.dart';
+import '../ui/tab_bar.dart';
 import '../ui/theme.dart';
-import 'net_check.dart';
-import '../ui/details_sheet.dart' show Ask, DetailsSheet, detailsPlatforms;
+import '../ui/tour.dart';
 import '../log.dart';
 import '../ui/event_look.dart';
 import '../ui/form.dart';
 import 'own_chat.dart';
 import 'phone_details.dart';
 import 'phone_live.dart';
+import 'places_page.dart';
 import 'read_aloud.dart';
-import 'setup.dart';
 import '../i18n.dart';
 
-const _anyWay = [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
-
 /// The bar at the top of a Go Live page: the logo, the page name and the violet menu (the Tip heart without a PC).
-/// Forget this PC (the menu's red Forget), set by Home so the Go Live pages' menus can do it too.
-VoidCallback? goForget;
-
 class GoHeader extends StatelessWidget {
-  const GoHeader(this.title, {super.key, this.model, this.back = true, this.backBlocked});
+  const GoHeader(this.title, {super.key, this.model, this.back = true, this.backBlocked, this.menu = true});
+
+  /// Off where the page has a Me tab.
+  final bool menu;
   final String title;
 
   /// A Back chevron at the top left whenever there is a page to go back to (user 2026-12-16 iPad: "there is no
@@ -74,7 +77,7 @@ class GoHeader extends StatelessWidget {
                   icon: Icon(Icons.arrow_back_ios_new_rounded, color: Canopy.bright, size: 22),
                   onPressed: () {
                     if (backBlocked?.call() == true) return;
-                    HapticFeedback.selectionClick();
+                    Buzz.selectionClick();
                     Navigator.of(context).maybePop();
                   },
                 ),
@@ -96,549 +99,177 @@ class GoHeader extends StatelessWidget {
           ),
           // the menu shows with or without a linked PC (user 2026-12-19: phone-only streamers need Updates + Send Logs);
           // the Tip heart lives inside it
-          IconButton(
-            key: const Key('goMenu'),
-            tooltip: t('Menu'),
-            padding: EdgeInsets.symmetric(horizontal: 4),
-            onPressed: () => showMenuSheet(context, model, () {
-              Navigator.of(context).popUntil((r) => r.isFirst);
-              goForget?.call();
-            }),
-            icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
-          ),
+          if (menu)
+            IconButton(
+              key: const Key('goMenu'),
+              tooltip: t('Menu'),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              onPressed: () => openMe(context, model),
+              icon: const HeaderDisc(fill: Canopy.menu, icon: Icons.menu_rounded, iconColor: Colors.white),
+            ),
         ],
       ),
     );
   }
 }
 
-/// The page for a phone that isn't linked to a PC: the same setup, on its own.
-class GoLivePage extends StatelessWidget {
-  const GoLivePage({super.key, this.model});
+/// The page for a phone that isn't linked to a PC: the same Home, with Me beside it. Chat, Deck and Share need a PC.
+class GoLivePage extends StatefulWidget {
+  const GoLivePage({super.key, this.model, this.startTab = 0});
   final CompanionModel? model;
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            GoHeader(t('Go Live On Phone'), model: model),
-            Expanded(
-              child: ListView(
-                padding: readablePadding(
-                  context,
-                  snug(context) ? EdgeInsets.fromLTRB(10, 10, 10, 16) : EdgeInsets.fromLTRB(16, 14, 16, 20),
-                ),
-                children: [
-                  GoLiveSetup(
-                    setup: goSetup,
-                    onNext: () => openReadyCheck(context, model: model),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Next on the setup: the Stream Details step first when a picked place is signed in on the phone (user 2026-12-11:
-/// change the title, tags, description and category there), then the Ready Check.
-Future<void> openReadyCheck(BuildContext context, {CompanionModel? model, PhoneDetails? details}) {
-  final ready = MaterialPageRoute<void>(
-    builder: (_) => ReadyCheck(setup: goSetup, live: phoneLive, model: model),
-  );
-  final places = goSetup.detailsPlaces;
-  final unsigned = [
-    for (final p in goSetup.picked)
-      if (needsSignIn(goSetup, p.id)) p.id,
-  ];
-  if (unsigned.isNotEmpty) PhoneLog.add('go live: no sign-in kept for ${unsigned.join(', ')}, so no details for them');
-  if (places.isEmpty) return Navigator.of(context).push(ready);
-  PhoneLog.add('go live: stream details for ${places.join(', ')}');
-  final phone = details ?? PhoneDetails(goSetup);
-  return Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (context) => DetailsStep(
-        ask: phone.ask,
-        places: places,
-        model: model,
-        onNext: () => Navigator.of(context).pushReplacement(ready),
-      ),
-    ),
-  );
-}
-
-/// The Stream Details step: the Live tab's sheet as a page, only the signed-in places, Next to the Ready Check.
-class DetailsStep extends StatelessWidget {
-  const DetailsStep({super.key, required this.ask, required this.places, required this.onNext, this.model});
-  final Ask ask;
-  final List<String> places;
-  final VoidCallback onNext;
-  final CompanionModel? model;
+  /// 0 is Home, 6 is Me (Home's own tab numbers).
+  final int startTab;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Column(
-        children: [
-          GoHeader(t('Go Live On Phone'), model: model),
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: DetailsSheet(
-                  ask: ask,
-                  platforms: [
-                    for (final p in detailsPlatforms)
-                      if (places.contains(p.$1)) p,
-                  ],
-                  onNext: onNext,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
+  State<GoLivePage> createState() => _GoLivePageState();
 }
 
-String _places(List<GoPlace> places) => switch (places.length) {
-  0 => '',
-  1 => places[0].name,
-  2 => t('{0} and {1}', [places[0].name, places[1].name]),
-  _ => t('{0} Places', [places.length]),
-};
+class _GoLivePageState extends State<GoLivePage> {
+  bool _touring = false;
+  late int _tab = widget.startTab;
 
-String _sourceWords(String source) => switch (source) {
-  'screen' => t('Screen'),
-  'both' => t('Screen And Face Bubble'),
-  _ => t('Front Camera'),
-};
+  /// Open fold: the page beside Me, and how many were shown.
+  Widget? _beside;
+  int _shown = 0;
 
-IconData _sourceIcon(String source) => switch (source) {
-  'screen' => Icons.smartphone_rounded,
-  'both' => Icons.picture_in_picture_alt_rounded,
-  _ => Icons.videocam_outlined,
-};
-
-enum _Mark { good, warn, bad, wait }
-
-/// Ready Check (golcheck): what's about to go live, and the checks before it does. A warning still lets you go.
-class ReadyCheck extends StatefulWidget {
-  const ReadyCheck({super.key, required this.setup, required this.live, this.model, this.check = true, this.problem});
-
-  /// Why the last try didn't go live (the iPhone's sheet closed without starting).
-  final String? problem;
-  final GoSetup setup;
-  final PhoneLive live;
-  final CompanionModel? model;
-
-  /// Run the upload and phone checks (off in tests: they show what they're given).
-  final bool check;
-
-  @override
-  State<ReadyCheck> createState() => ReadyCheckState();
-}
-
-class ReadyCheckState extends State<ReadyCheck> {
-  double? upload;
-  bool uploadDone = false;
-  PhoneStatus? status;
-  bool hidePopups = false;
-  String? problem;
+  /// On its own (no PC, and no Home under it), so Pip's tour is this page's to show.
+  late final bool _alone = widget.model == null && tourHosts == 0;
 
   @override
   void initState() {
     super.initState();
-    problem = widget.problem;
-    readAloud.addListener(_readChanged);
-    FormWatcher.holds++;
-    SystemChrome.setPreferredOrientations(_anyWay);
-    const FlutterSecureStorage().read(key: 'screen.hidePopups').then((v) {
-      if (mounted) setState(() => hidePopups = v == 'on');
-    }, onError: (_) {});
-    if (widget.check) {
-      uploadMbps().then((v) {
-        lastUploadMbps = v ?? lastUploadMbps;
-        if (mounted) {
-          setState(() {
-            upload = v;
-            uploadDone = true;
-          });
-        }
-      });
-      widget.live.status().then((s) {
-        if (mounted) setState(() => status = s);
-      });
-    }
+    if (!_alone) return;
+    tourWanted.addListener(_tour);
+    tourHosts++;
+    _welcome();
   }
 
-  /// Tests: what the checks found.
-  void show({double? upload, PhoneStatus? status, bool? hidePopups}) => setState(() {
-    this.upload = upload;
-    uploadDone = true;
-    this.status = status;
-    if (hidePopups != null) this.hidePopups = hidePopups;
-  });
+  void _tour() {
+    if (mounted) setState(() => _touring = true);
+  }
+
+  Future<void> _welcome() async {
+    if (!await const FirstRunSeen.phone().unseen()) return;
+    const FirstRunSeen.phone().seen();
+    _tour();
+  }
 
   @override
   void dispose() {
-    readAloud.removeListener(_readChanged);
-    FormWatcher.holds--;
-    if (!widget.live.live) restOrientation();
+    tourWanted.removeListener(_tour);
+    if (_alone) tourHosts--;
     super.dispose();
-  }
-
-  Future<void> _go() async {
-    HapticFeedback.mediumImpact();
-    setState(() => problem = null);
-    final missing = await widget.live.allow(widget.setup.source);
-    if (missing != null) {
-      setState(() => problem = missing);
-      return;
-    }
-    if (!mounted) return;
-    if (!GoSetup.camerasOnly(widget.setup.source) && !widget.setup.screenWarned) {
-      if (!await showScreenWarning(context, widget.setup) || !mounted) return;
-    }
-    // user 2026-12-10: every stream is one landscape box, whichever way the phone is held; the picture fits inside it
-    // (soft blurred sides) and Camera follows turns, so the whole picture is always on stream
-    const upright = false;
-    try {
-      await widget.live.start(
-        widget.setup,
-        upright: upright,
-        hidePopups: hidePopups && !GoSetup.camerasOnly(widget.setup.source),
-      );
-    } catch (e) {
-      if (mounted) setState(() => problem = '$e');
-      return;
-    }
-    // a phone stream reads its own chat (user 2026-12-10); a PC stream's chat comes over the link instead
-    final details = PhoneDetails(widget.setup);
-    ownChat
-      ..clear()
-      ..twitchCount = details.twitchViewers
-      ..start(widget.setup.chatToRead);
-    widget.model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
-    // the live screen takes the stream's shape, so the stream and the screen agree. iPhone Screen turns freely: iOS's
-    // own Start Broadcast sheet is still up here and a landscape lock squeezed it into a thin strip (Hawthorn
-    // 2026-12-11); the stream is one landscape box either way.
-    SystemChrome.setPreferredOrientations(
-      GoSetup.camerasOnly(widget.setup.source) || GoSetup.iPhone ? _anyWay : const [DeviceOrientation.landscapeLeft],
-    );
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => LiveScreen(live: widget.live, setup: widget.setup, model: widget.model),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final tight = snug(context);
-    final s = widget.setup;
-    final q = goQuality(s.quality);
-    final need = needsMbps(q.kbps, s.picked.length);
-    final st = status;
-    final rows = <(_Mark, String, String)>[
-      (
-        !uploadDone
-            ? _Mark.wait
-            : upload == null
-            ? _Mark.warn
-            : upload! >= need
-            ? _Mark.good
-            : upload! >= need * 0.75
-            ? _Mark.warn
-            : _Mark.bad,
-        t('Upload'),
-        !uploadDone
-            ? t('Checking…')
-            : upload == null
-            ? t('Couldn\'t Check')
-            : t('{0} Mbps', [upload!.toStringAsFixed(1)]),
-      ),
-      for (final p in s.picked) (_Mark.good, t('{0} Key', [p.name]), t('Saved')),
-      if (st != null) ...[
-        (
-          st.heatC >= 43
-              ? _Mark.bad
-              : st.heatC <= 0 || st.heatC >= 40
-              ? _Mark.warn
-              : _Mark.good,
-          t('Phone Heat'),
-          st.heatWord,
-        ),
-        (
-          st.saver || (!st.charging && st.battery >= 0 && st.battery < 30) || (!st.charging && st.battery < 70)
-              ? _Mark.warn
-              : _Mark.good,
-          t('Battery'),
-          st.saver
-              ? t('{0} On · Lowers Quality', [saverName])
-              : st.battery < 0
-              ? (st.charging ? t('Charging') : t('Unknown'))
-              : '${st.battery}% · ${st.charging ? t('Charging') : t('Not Charging')}',
-        ),
-      ],
-      if (!GoSetup.camerasOnly(s.source) && !GoSetup.iPhone)
-        (hidePopups ? _Mark.good : _Mark.warn, t('Pop-ups'), hidePopups ? t('Hidden') : t('Shown')),
-      // Read Chat Aloud: only into headphones, never the speaker the mic would hear (user 2026-12-11)
-      (
-        !readAloud.on
-            ? _Mark.good
-            : readAloud.headphones && !readAloud.silent
-            ? _Mark.good
-            : _Mark.warn,
-        t('Read Chat Aloud'),
-        !readAloud.on
-            ? t('Off')
-            : !readAloud.headphones
-            ? t('On · Connect Headphones')
-            : readAloud.silent
-            ? t('On · Phone Volume Is At 0')
-            : t('On · Headphones'),
-      ),
-      // the iPhone's broadcast sheet starts with its Microphone off
-      if (s.source == 'screen' && GoSetup.iPhone) (_Mark.warn, t('Microphone'), t('Turn On in the Sheet')),
-    ];
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
+    final shape = Shape.of(MediaQuery.of(context));
+    final tablet = shape.form.tablet;
+    final tabs = [(0, t('Home'), Icons.home_rounded), (6, t('Me'), Icons.person_rounded)];
+    final keys = {if (_alone) 6: tourKeys['me']!};
+    void pick(int i) => setState(() => _tab = i);
+    // each side of an open fold is a phone of its own, so sizes come from in there
+    Widget part(int at) => Builder(
+      builder: (context) {
+        final slim = shape.short || small(context);
+        return Column(
           children: [
-            GoHeader(t('Ready Check'), model: widget.model, backBlocked: () => widget.live.starting),
-            Expanded(
-              child: ListView(
-                padding: readablePadding(
-                  context,
-                  tight ? EdgeInsets.fromLTRB(10, 10, 10, 12) : EdgeInsets.fromLTRB(16, 14, 16, 16),
+            // its Home has a top of its own; a bar only where there's a page to go back to
+            if (at == 0 && !Navigator.canPop(context))
+              const SizedBox.shrink()
+            else if (at == 0)
+              GoHeader(t('Go Live On Phone'), model: widget.model, menu: false)
+            else
+              Padding(
+                padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, 14, slim ? 2 : 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    t('Me'),
+                    maxLines: 1,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: slim ? 21 : 26, color: Canopy.bright),
+                  ),
                 ),
-                children: [
-                  _preview(q, tight),
-                  SizedBox(height: tight ? 8 : 12),
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: tight ? 10 : 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Canopy.section,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-                    ),
-                    child: Column(
-                      children: [
-                        for (final (i, (mark, name, value)) in rows.indexed) ...[
-                          if (i > 0) Divider(height: 1, color: Canopy.edge),
-                          _row(
-                            mark,
-                            name,
-                            value,
-                            onTap: name == t('Pop-ups')
-                                ? _togglePopups
-                                : name == t('Read Chat Aloud')
-                                ? readAloud.toggle
-                                : null,
-                            on: name == t('Pop-ups')
-                                ? hidePopups
-                                : name == t('Read Chat Aloud')
-                                ? readAloud.on
-                                : null,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  if (problem != null) ...[
-                    SizedBox(height: 10),
-                    Text(
-                      problem!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Canopy.warn, fontSize: 15, fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                  SizedBox(height: tight ? 10 : 14),
-                  ListenableBuilder(
-                    listenable: widget.live,
-                    builder: (context, _) => GoLiveButton(
-                      label: t('Go Live on {0}', [_places(s.picked)]),
-                      busy: widget.live.starting,
-                      onTap: widget.live.starting || s.picked.isEmpty ? null : _go,
-                    ),
-                  ),
-                  // small phones: no Back here (Petal), the phone's own back works
-                  if (!tight)
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text(
-                        t('Back'),
-                        style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800, fontSize: 16),
-                      ),
-                    ),
-                ],
               ),
+            Expanded(
+              child: at == 0 ? PhoneHome(model: widget.model, guided: _alone) : MeTab(model: widget.model),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
-  }
-
-  void _readChanged() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _togglePopups() async {
-    setState(() => hidePopups = !hidePopups);
-    await const FlutterSecureStorage()
-        .write(key: 'screen.hidePopups', value: hidePopups ? 'on' : 'off')
-        .catchError((_) {});
-  }
-
-  /// What goes out (golcheck's top card). No camera picture here: the camera opens only once you go live, so the
-  /// check stays light and the phone stays cool.
-  Widget _preview(GoQuality q, bool tight) {
-    final s = widget.setup;
-    return Container(
-      height: tight ? 150 : 210,
-      decoration: BoxDecoration(
-        color: Canopy.chrome,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Canopy.sectionEdge, width: 1.5),
-      ),
+    final Widget page;
+    if (shape.sides && widget.model == null) {
+      // Home beside its places, Me beside the page picked in it
+      final beside = (_tab == 6 ? _beside : null) ?? const PlacesPage();
+      final left = Pane(
+        name: 'tab-$_tab',
+        child: Scaffold(body: part(_tab)),
+      );
+      page = SideBySide(
+        hinge: shape.hinge,
+        drags: tablet,
+        left: _tab == 0
+            ? left
+            : OtherSide(
+                showing: beside.runtimeType,
+                show: (page) => setState(() {
+                  _beside = page;
+                  _shown++;
+                }),
+                child: left,
+              ),
+        right: Pane(name: 'beside-$_tab-$_shown', child: beside),
+      );
+    } else {
+      page = part(_tab);
+    }
+    return PopScope(
+      // Android's Back on Me goes to Home first
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) pick(0);
+      },
       child: Stack(
         children: [
-          Positioned(
-            left: 10,
-            top: 10,
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(color: Canopy.panel, borderRadius: BorderRadius.circular(999)),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(_sourceIcon(s.source), size: 15, color: Canopy.bright),
-                  SizedBox(width: 6),
-                  Text(
-                    '${_sourceWords(s.source)} · ${q.label} ${q.fps}',
-                    style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 13),
-                  ),
-                ],
+          Scaffold(
+            body: SafeArea(
+              bottom: false,
+              child: tablet
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TabRail(tabs: tabs, at: _tab, onPick: pick, big: true, keys: keys),
+                        Expanded(child: page),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        Expanded(child: page),
+                        BottomTabs(tabs: tabs, at: _tab, onPick: pick, short: shape.short, keys: keys),
+                      ],
+                    ),
+            ),
+          ),
+          if (_touring)
+            Positioned.fill(
+              child: Material(
+                type: MaterialType.transparency,
+                child: Tour(phone: true, tabs: false, onTab: pick, onDone: () => setState(() => _touring = false)),
               ),
             ),
-          ),
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(height: 16),
-                Icon(_sourceIcon(s.source), size: tight ? 40 : 54, color: Canopy.camera),
-              ],
-            ),
-          ),
         ],
       ),
     );
   }
-
-  Widget _row(_Mark mark, String name, String value, {VoidCallback? onTap, bool? on}) {
-    final (color, icon) = switch (mark) {
-      _Mark.good => (Canopy.save.edge, Icons.check_rounded),
-      _Mark.warn => (Canopy.warn, Icons.priority_high_rounded),
-      _Mark.bad => (Canopy.bad, Icons.close_rounded),
-      _Mark.wait => (Canopy.muted, Icons.more_horiz_rounded),
-    };
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 11),
-        child: Row(
-          children: [
-            Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              child: Icon(icon, size: 15, color: Colors.white),
-            ),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15.5),
-              ),
-            ),
-            Text(
-              value,
-              style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14),
-            ),
-            // a row you can change gets a real switch, so it doesn't read like a plain check (user 2026-12-12)
-            if (on != null) ...[SizedBox(width: 10), CanopyToggle(value: on)],
-          ],
-        ),
-      ),
-    );
-  }
 }
 
-/// The Go Live button: the pearl header bubble with the pink waves (V1's Go Live).
-class GoLiveButton extends StatelessWidget {
-  const GoLiveButton({super.key, required this.label, required this.onTap, this.busy = false});
-  final String label;
-  final VoidCallback? onTap;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: onTap == null && !busy ? 0.55 : 1,
-      child: Material(
-        key: const Key('goLive'),
-        color: Canopy.pearl,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: Canopy.buttonEdge, width: 1.5),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: snug(context) ? 13 : 17, horizontal: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                busy
-                    ? SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Canopy.live),
-                      )
-                    : Icon(Icons.sensors_rounded, size: 26, color: Canopy.live),
-                SizedBox(width: 10),
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      busy ? t('Starting…') : label,
-                      maxLines: 1,
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: Canopy.pearlText),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+IconData sourceIcon(String source) => switch (source) {
+  'screen' => Icons.smartphone_rounded,
+  'both' => Icons.picture_in_picture_alt_rounded,
+  _ => Icons.videocam_outlined,
+};
 
 /// iPhone/iPad, when the app opens: a Screen stream that kept running in the broadcast extension while iOS closed
 /// the app gets its live page back, with its numbers and a working Hold to End (Hawthorn 2026-12-15 iPad log).
@@ -654,7 +285,7 @@ Future<bool> resumeScreenLive(NavigatorState? nav, {PhoneLive? live, GoSetup? se
     ..clear()
     ..twitchCount = PhoneDetails(s).twitchViewers
     ..start(s.chatToRead);
-  SystemChrome.setPreferredOrientations(_anyWay);
+  SystemChrome.setPreferredOrientations(anyWay);
   nav.push(
     MaterialPageRoute(
       builder: (_) => LiveScreen(live: l, setup: s, model: model),
@@ -707,7 +338,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     FormWatcher.holds++;
     unlockHold.addStatusListener((s) {
       if (s != AnimationStatus.completed) return;
-      HapticFeedback.mediumImpact();
+      Buzz.mediumImpact();
       unlockHold.value = 0;
       live.unlock();
     });
@@ -766,7 +397,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
       return;
     }
     popup = _waiting.removeAt(0);
-    HapticFeedback.lightImpact();
+    Buzz.lightImpact();
     _popTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(_nextPopup);
     });
@@ -801,7 +432,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _end() async {
-    HapticFeedback.heavyImpact();
+    Buzz.heavyImpact();
     await live.stop();
   }
 
@@ -810,17 +441,12 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     ownChat.stop();
     if (!mounted) return;
     if (live.cancelled) {
-      // nothing went live: back to the Ready Check, saying why
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => ReadyCheck(
-            setup: widget.setup,
-            live: live,
-            model: widget.model,
-            problem: live.endedWhy ?? t('Screen sharing didn\'t start.'),
-          ),
-        ),
-      );
+      // nothing went live: back to Go Live, saying why
+      restOrientation();
+      final nav = Navigator.of(context);
+      final why = live.endedWhy ?? t('Screen sharing didn\'t start.');
+      nav.pop();
+      showGoLive(nav.context, widget.model, problem: why);
       return;
     }
     restOrientation();
@@ -987,10 +613,18 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
 
   /// The picture with everything over it (the phone layout; a tablet keeps it beside its Chat column).
   Widget _stage(bool sideways, {required bool chatOverlay}) {
+    final chat = chatOn && _hasChat && chatOverlay;
     return Stack(
       fit: StackFit.expand,
       children: [
-        _picture(),
+        // the words of a screen share stay between the chips and Chat
+        _picture(
+          room: MediaQuery.paddingOf(context).add(
+            sideways
+                ? EdgeInsets.fromLTRB(16, 60, 90, chat ? 140 : 16)
+                : EdgeInsets.fromLTRB(16, 104, 16, chat ? 308 : 172),
+          ),
+        ),
         _tapNote(),
         SafeArea(
           child: Padding(
@@ -1009,8 +643,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Positioned(right: 0, top: 0, bottom: 0, child: _buttons(sideways))
                 else
                   Positioned(left: 0, right: 0, bottom: 66, child: _buttons(sideways)),
-                if (chatOn && _hasChat && chatOverlay)
-                  Positioned(left: 0, right: sideways ? 380 : 0, bottom: sideways ? 8 : 160, child: _chat(sideways)),
+                if (chat)
+                  Positioned(left: 0, right: sideways ? 380 : 0, bottom: sideways ? 8 : 170, child: _chat(sideways)),
                 Positioned(
                   left: 0,
                   right: sideways ? 90 : 70,
@@ -1158,7 +792,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   /// The camera (or the Both picture) as it goes out; for Screen, a note (the phone shows the shared app itself).
-  Widget _picture() {
+  Widget _picture({EdgeInsetsGeometry room = const EdgeInsets.all(16)}) {
     if (widget.stand != null) return widget.stand!;
     if (live.textureId >= 0 && !live.faceOverlay) {
       // The preview is the stream's own landscape box (user 2026-12-10: a portrait 1080x1920 box blew it up when
@@ -1201,14 +835,14 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     return Container(
       color: nightCanopy.bg, // the live screen stays dark in both looks, like a camera view
       alignment: Alignment.center,
-      padding: EdgeInsets.all(16),
+      padding: room,
       // a small picture box upright: the note shrinks to fit, never spills
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(_sourceIcon(live.source), size: 56, color: Canopy.camera),
+            Icon(sourceIcon(live.source), size: 56, color: Canopy.camera),
             SizedBox(height: 10),
             Text(
               t('Your Screen Is Live'),
@@ -1361,7 +995,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Text(
                     dead
                         ? t('Lost Signal · Viewers See Back Soon')
-                        : t('{0} · {1} Mbps', [weak ? t('Weak') : t('Good'), (live.kbps / 1000).toStringAsFixed(1)]),
+                        : t('{0} · {1} Mbps', [weak ? t('Weak') : t('Good'), decimal(live.kbps / 1000)]),
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
                   ),
                 ],
@@ -1370,7 +1004,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
             // Read Chat Aloud: always here, so it can be turned on mid-stream too (user 2026-12-12); tap switches it
             GestureDetector(
               onTap: () {
-                HapticFeedback.selectionClick();
+                Buzz.selectionClick();
                 readAloud.toggle();
               },
               child: _chip(
@@ -1526,7 +1160,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           fill: Canopy.privacy,
           ink: Colors.white,
           onTap: () {
-            HapticFeedback.heavyImpact();
+            Buzz.heavyImpact();
             live.lock();
           },
           small: sideways,
@@ -1769,7 +1403,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
           Listener(
             key: const Key('holdToUnlock'),
             onPointerDown: (_) {
-              HapticFeedback.selectionClick();
+              Buzz.selectionClick();
               unlockHold.forward();
             },
             onPointerUp: (_) => letGo(),
@@ -1835,7 +1469,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     return Listener(
       key: const Key('holdToEnd'),
       onPointerDown: (_) {
-        HapticFeedback.selectionClick();
+        Buzz.selectionClick();
         hold.forward();
       },
       onPointerUp: (_) => letGo(),
@@ -1952,7 +1586,7 @@ class _LiveButtonState extends State<_LiveButton> {
           onTapUp: (_) => _down(false),
           onTapCancel: () => _down(false),
           onTap: () {
-            HapticFeedback.lightImpact();
+            Buzz.lightImpact();
             widget.onTap();
           },
           child: SizedBox(
@@ -2083,8 +1717,8 @@ class StreamEnded extends StatelessWidget {
       (clock(Duration(seconds: seconds)), t('Time Live')),
       if (mostViewers != null) ('$mostViewers', t('Most Viewers')),
       if (chatLines != null) ('$chatLines', t('Chat Lines')),
-      ('${(dropped * 100 / frames).toStringAsFixed(1)}%', t('Frames Dropped')),
-      (t('{0} Mbps', [(avg / 1000).toStringAsFixed(1)]), t('Average Speed')),
+      ('${decimal(dropped * 100 / frames)}%', t('Frames Dropped')),
+      (t('{0} Mbps', [decimal(avg / 1000)]), t('Average Speed')),
       if (hottest > 0) ('${hottest.round()}°C', t('Hottest')),
     ];
     return Scaffold(

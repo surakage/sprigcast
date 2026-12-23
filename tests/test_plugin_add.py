@@ -204,7 +204,7 @@ def test_plugins_are_added_like_sprigs_not_leaves(window, monkeypatch):
     assert "Plugins" not in [a.text() for a in w.add_source_menu.actions()]
     w._plus = QMenu()
     w._fill_sprig_plus(w._plus)
-    assert "Plugins" in [a.text() for a in w._plus.actions()]
+    assert "Plugin Sprig" in [a.text() for a in w._plus.actions()]
 
     class Accept:
         def __init__(self, _title, values, *_a, **_k):

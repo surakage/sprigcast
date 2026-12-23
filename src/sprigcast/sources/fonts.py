@@ -21,6 +21,7 @@ _STYLE_WORDS = (  # the end of a registry name -> which file it is; longest firs
     ("bold", "bold"), ("regular", "regular"),
 )
 FONT_FILES = (".ttf", ".otf", ".ttc")
+OWN = {"Nunito": {"regular": "Nunito-Regular.ttf", "bold": "Nunito-ExtraBold.ttf"}}  # shipped with SprigCast (sources/text.py)
 
 
 
@@ -93,6 +94,7 @@ def families() -> dict[str, dict[str, str]]:
         if not family:
             continue
         found.setdefault(family, {}).setdefault(style, file)
+    found.update({family: dict(styles) for family, styles in OWN.items()})
     for styles in found.values():  # a family with only Bold, say: its first file stands in as its regular
         if "regular" not in styles:
             styles["regular"] = next(iter(styles.values()))

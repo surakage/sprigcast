@@ -6,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../guest/guest_call.dart';
-import 'scanner_error.dart';
-import 'form.dart';
+import 'action_disc.dart';
+import 'kit.dart';
+import 'pair_screen.dart' show ScanFrame;
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -38,7 +39,7 @@ class _GuestScreenState extends State<GuestScreen> {
   final name = TextEditingController();
   final renderer = RTCVideoRenderer();
   bool rendererReady = false;
-  bool scanning = false;
+  bool scanning = true;
   String? linkNote;
   GuestCall? call;
 
@@ -64,7 +65,6 @@ class _GuestScreenState extends State<GuestScreen> {
     c.addListener(_changed);
     setState(() {
       call = c;
-      scanning = false;
       linkNote = null;
     });
     if (widget.makeCall == null && !kIsWeb) {
@@ -126,210 +126,257 @@ class _GuestScreenState extends State<GuestScreen> {
   @override
   Widget build(BuildContext context) {
     final c = call;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Canopy.chrome,
-        foregroundColor: Canopy.bright,
-        title: Text(
-          widget.away ? t('Send From Anywhere') : t('Join As A Guest'),
-          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
-        ),
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, box) => ListView(
-            padding: readablePadding(
-              context,
-              snug(context) ? EdgeInsets.all(12) : EdgeInsets.fromLTRB(18, 16, 18, 24),
-              width: box.maxWidth,
-            ),
-            children: c == null ? _askLink() : _greenRoom(c),
-          ),
-        ),
-      ),
+    return KitPage(
+      title: widget.away ? t('Send From Anywhere') : t('Join A Friend'),
+      child: c == null ? _askLink() : _greenRoom(c),
     );
   }
 
-  List<Widget> _askLink() => [
-    Text(
-      t(
-        "Paste the guest link the streamer sent you, or scan its code. Your camera and mic go straight to the streamer's SprigCast.",
-      ),
-      style: TextStyle(color: Canopy.muted, fontSize: 16, height: 1.4),
-    ),
-    SizedBox(height: 14),
-    TextField(
-      key: const Key('guestLink'),
-      controller: link,
-      keyboardType: TextInputType.url,
-      onSubmitted: _useLink,
-      style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
-      decoration: _box('guest.slothbloom.com/g/…'),
-    ),
-    SizedBox(height: 10),
-    Row(
+  Widget _askLink() {
+    final camera = widget.camera && !kIsWeb;
+    final scan = camera && scanning;
+    final tight = small(context);
+    return EvenPage(
+      spread: scan ? MainAxisAlignment.center : MainAxisAlignment.start, // the link box starts under the title
+      gap: 26,
+      bottom: camera
+          ? BigButton(
+              key: const Key('guestType'),
+              icon: scan ? Icons.link_rounded : Icons.qr_code_scanner_rounded,
+              label: scan ? t('Use A Link Instead') : t('Scan A Code Instead'),
+              onTap: () => setState(() => scanning = !scanning),
+            )
+          : null,
       children: [
-        Expanded(
-          child: CanopyButton.job(Canopy.apply, label: t('Paste'), icon: Icons.content_paste_rounded, onTap: _paste),
-        ),
-        SizedBox(width: 10),
-        Expanded(
-          child: CanopyButton.job(Canopy.save, label: t('Next'), onTap: () => _useLink(link.text)),
-        ),
-      ],
-    ),
-    if (widget.camera && !kIsWeb) ...[
-      SizedBox(height: 10),
-      if (scanning)
-        Center(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: SizedBox(
-              width: 240,
-              height: 240,
-              child: MobileScanner(onDetect: _scanned, errorBuilder: scannerError),
-            ),
-          ),
-        ),
-      TextButton(
-        onPressed: () => setState(() => scanning = !scanning),
-        child: Text(
-          scanning ? t('Stop Scanning') : t('Scan A Code Instead'),
-          style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
-        ),
-      ),
-    ],
-    if (linkNote != null) ...[
-      SizedBox(height: 8),
-      Text(
-        linkNote!,
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Canopy.warn, fontSize: 15),
-      ),
-    ],
-  ];
-
-  /// The camera sends an upright picture (the phone is held upright).
-  bool get tallCamera => rendererReady && renderer.videoHeight > renderer.videoWidth && renderer.videoWidth > 0;
-
-  List<Widget> _greenRoom(GuestCall c) {
-    final joined = c.inCall;
-    final live = c.state == GuestState.live;
-    final bad = c.state == GuestState.failed;
-    return [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: AspectRatio(
-          aspectRatio: 16 / 9,
-          child: Container(
-            color: Colors.black,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (rendererReady && c.stream != null)
-                  // the whole camera picture, as the streamer gets it (user 2026-12-15: "does not use the full camera
-                  // it crops it so hard to be centered"); an upright phone shows dark sides
-                  RTCVideoView(
-                    renderer,
-                    key: const Key('guestPreview'),
-                    mirror: !c.back,
-                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                  )
-                else
-                  Center(child: Icon(Icons.videocam_rounded, color: Colors.white54, size: 40)),
-                if (live)
-                  Positioned(
-                    left: 10,
-                    top: 10,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(color: Canopy.live, borderRadius: BorderRadius.circular(999)),
-                      child: Text(
-                        widget.away ? t('IN SPRIGCAST') : t('ON WITH THE STREAMER'),
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      if (tallCamera) ...[
-        SizedBox(height: 8),
-        Row(
-          key: const Key('guestTurnHint'),
+        Column(
           children: [
-            Icon(Icons.screen_rotation_rounded, size: 18, color: Canopy.muted),
-            SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                t('Turn Your Phone Sideways For A Wide Picture'),
-                style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+            Text(
+              t("Join A Friend's Stream"),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: tight ? 21 : 26, fontWeight: FontWeight.w800, color: Canopy.bright),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              scan
+                  ? t('Your friend opens Tools > Guest Link in SprigCast and shows you its code.')
+                  : t('Paste the guest link your friend sent you.'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Canopy.muted, fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.35),
+            ),
+          ],
+        ),
+        if (scan)
+          ScanFrame(onDetect: _scanned)
+        else
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const Key('guestLink'),
+                controller: link,
+                keyboardType: TextInputType.url,
+                onSubmitted: _useLink,
+                style: TextStyle(color: Canopy.bright, fontSize: 16, fontWeight: FontWeight.w700),
+                decoration: _box('guest.slothbloom.com/g/…'),
               ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: BigButton(label: t('Paste'), icon: Icons.content_paste_rounded, onTap: _paste),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: BigButton(label: t('Next'), job: Canopy.save, onTap: () => _useLink(link.text)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        if (linkNote != null)
+          Text(
+            linkNote!,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Canopy.warn, fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ListCard(
+          children: [
+            KitRow(
+              leading: KitTile(Icons.videocam_rounded, Canopy.camera, size: tight ? 30 : 38),
+              title: t('Check Your Camera And Mic First'),
+              sub: t('They go straight to your friend, only after you join'),
+            ),
+            KitRow(
+              leading: KitTile(Icons.waving_hand_rounded, Canopy.warn, size: tight ? 30 : 38),
+              title: t('Leave Any Time'),
+              sub: t('Tap Leave or close the app'),
             ),
           ],
         ),
       ],
-      SizedBox(height: 10),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          Chip2(label: c.back ? t('Back Camera') : t('Front Camera'), on: true, onTap: c.flip),
-          Chip2(label: c.mic ? t('Mic On') : t('Mic Off'), on: c.mic, onTap: c.toggleMic),
-        ],
-      ),
-      SizedBox(height: 12),
-      if (!joined && !widget.away) ...[
-        TextField(
-          key: const Key('guestName'),
-          controller: name,
-          maxLength: 40,
-          textCapitalization: TextCapitalization.words,
-          style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
-          decoration: _box(t('Your Name')),
+    );
+  }
+
+  /// The camera sends an upright picture (the phone is held upright).
+  bool get tallCamera => rendererReady && renderer.videoHeight > renderer.videoWidth && renderer.videoWidth > 0;
+
+  Widget _greenRoom(GuestCall c) {
+    final joined = c.inCall;
+    final live = c.state == GuestState.live;
+    final bad = c.state == GuestState.failed;
+    final tight = small(context);
+    return EvenPage(
+      bottom: joined
+          ? BigButton(job: Canopy.remove, label: widget.away ? t('Stop') : t('Leave'), onTap: c.leave)
+          : BigButton(
+              job: Canopy.save,
+              label: widget.away
+                  ? (c.state == GuestState.idle ? t('Send Camera') : t('Send Again'))
+                  : (c.state == GuestState.idle ? t('Join') : t('Join Again')),
+              onTap: c.state == GuestState.starting
+                  ? null
+                  : () => c.join(widget.away ? (widget.leaf ?? '') : name.text),
+            ),
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: ConstrainedBox(
+                // as big as the page allows, with the words and buttons still in sight
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * (tallCamera ? 0.42 : 0.5)),
+                child: AspectRatio(
+                  aspectRatio: tallCamera ? 3 / 4 : (tight ? 16 / 9 : 4 / 3),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: ColoredBox(
+                      color: Colors.black,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (rendererReady && c.stream != null)
+                            // the whole camera picture, as the streamer gets it (user 2026-12-15: "does not use the full
+                            // camera it crops it so hard to be centered"); an upright phone shows dark sides
+                            RTCVideoView(
+                              renderer,
+                              key: const Key('guestPreview'),
+                              mirror: !c.back,
+                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                            )
+                          else
+                            const Center(child: Icon(Icons.videocam_rounded, color: Colors.white54, size: 40)),
+                          if (live)
+                            Positioned(
+                              left: 10,
+                              top: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(color: Canopy.live, borderRadius: BorderRadius.circular(999)),
+                                child: Text(
+                                  widget.away ? t('IN SPRIGCAST') : t('ON WITH THE STREAMER'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (tallCamera) ...[
+              const SizedBox(height: 8),
+              Row(
+                key: const Key('guestTurnHint'),
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.screen_rotation_rounded, size: 18, color: Canopy.muted),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      t('Turn Your Phone Sideways For A Wide Picture'),
+                      style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            SizedBox(height: tight ? 10 : 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                ActionDisc.pearl(
+                  key: const Key('guestMic'),
+                  icon: c.mic ? Icons.mic_rounded : Icons.mic_off_rounded,
+                  iconColor: c.mic ? Canopy.save.edge : Canopy.remove.fill,
+                  label: c.mic ? t('Mic On') : t('Mic Off'),
+                  size: tight ? 50 : 60,
+                  onTap: c.toggleMic,
+                ),
+                ActionDisc(
+                  key: const Key('guestFlip'),
+                  icon: Icons.cameraswitch_rounded,
+                  color: Canopy.camera,
+                  label: c.back ? t('Back Camera') : t('Front Camera'),
+                  size: tight ? 50 : 60,
+                  onTap: c.flip,
+                ),
+              ],
+            ),
+          ],
         ),
-        SizedBox(height: 6),
-      ],
-      Text(
-        c.note,
-        key: const Key('guestNote'),
-        textAlign: TextAlign.center,
-        style: TextStyle(color: bad ? Canopy.bad : Canopy.bright, fontSize: 15.5, fontWeight: FontWeight.w700),
-      ),
-      if (c.tips) ...[
-        SizedBox(height: 6),
-        for (final t in c.tipLines)
-          Padding(
-            padding: EdgeInsets.only(top: 3),
-            child: Text('• $t', style: TextStyle(color: Canopy.muted, fontSize: 14.5)),
-          ),
-      ],
-      SizedBox(height: 12),
-      if (joined)
-        CanopyButton.job(Canopy.remove, label: widget.away ? t('Stop') : t('Leave'), big: true, onTap: c.leave)
-      else
-        CanopyButton.job(
-          Canopy.save,
-          label: widget.away
-              ? (c.state == GuestState.idle ? t('Send Camera') : t('Send Again'))
-              : (c.state == GuestState.idle ? t('Join') : t('Join Again')),
-          big: true,
-          onTap: c.state == GuestState.starting ? null : () => c.join(widget.away ? (widget.leaf ?? '') : name.text),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!joined && !widget.away) ...[
+              TextField(
+                key: const Key('guestName'),
+                controller: name,
+                maxLength: 40,
+                textCapitalization: TextCapitalization.words,
+                style: TextStyle(color: Canopy.bright, fontSize: 17, fontWeight: FontWeight.w700),
+                decoration: _box(t('Your Name')),
+              ),
+              SizedBox(height: tight ? 8 : 14),
+            ],
+            Text(
+              c.note,
+              key: const Key('guestNote'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: bad ? Canopy.bad : Canopy.bright, fontSize: 15.5, fontWeight: FontWeight.w800),
+            ),
+            if (c.tips) ...[
+              const SizedBox(height: 6),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final t in c.tipLines)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text('• $t', style: TextStyle(color: Canopy.muted, fontSize: 14.5)),
+                    ),
+                ],
+              ),
+            ],
+          ],
         ),
-      SizedBox(height: 10),
-      Text(
-        widget.away
-            ? t(
-                'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.',
-                [widget.leaf ?? t('your Phone Camera leaf')],
-              )
-            : t('One guest per link. The streamer sees and hears you; you watch their stream to see them.'),
-        textAlign: TextAlign.center,
-        style: TextStyle(color: Canopy.muted, fontSize: 13.5),
-      ),
-    ];
+        Text(
+          widget.away
+              ? t(
+                  'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.',
+                  [widget.leaf ?? t('your Phone Camera leaf')],
+                )
+              : t('One guest per link. The streamer sees and hears you; you watch their stream to see them.'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
+      ],
+    );
   }
 
   InputDecoration _box(String hint) => InputDecoration(

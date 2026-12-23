@@ -39,17 +39,21 @@ def fit_font(font: QFont, text: str, room: float, least: float = 0.82) -> QFont:
 
 
 def draw_name(p, rect, text: str, font: QFont, least: float = 0.82) -> None:
-    """A row's name in `rect` (vertically centred): whole on one line, a little smaller if it must be; else on two
-    lines at that smaller size when the row is tall enough, the second ending in "…" only if it still runs over
-    (Lichen, build 19 Ubuntu: "Starting soon (v…" in a narrow Blooms list)."""
+    """A row's name in `rect` (vertically centred): whole on one line, else on two lines at the same size, so every
+    name in a list is the same size (Petal 2026-12-22: two of four blooms were smaller). Only a row too short for two
+    lines draws it a little smaller; "…" only when it still runs over (Lichen, build 19 Ubuntu: "Starting soon (v…"
+    in a narrow Blooms list)."""
     from PySide6.QtCore import QRectF
 
     room = rect.width()
-    fitted = fit_font(font, text, room, least)
-    metrics = QFontMetrics(fitted)
+    fitted, metrics = font, QFontMetrics(font)
     centre = Qt.AlignmentFlag.AlignVCenter
-    if metrics.horizontalAdvance(text) <= room or " " not in text.strip() \
-            or 2 * metrics.lineSpacing() > rect.height():
+    line = min(metrics.lineSpacing(), rect.height() / 2)  # a row a pixel or two short sets its lines closer
+    wraps = " " in text.strip() and line >= metrics.ascent() + metrics.descent() * 0.5
+    if metrics.horizontalAdvance(text) > room and not wraps:
+        fitted = fit_font(font, text, room, least)
+        metrics = QFontMetrics(fitted)
+    if metrics.horizontalAdvance(text) <= room or not wraps:
         p.setFont(fitted)
         p.drawText(rect, centre, metrics.elidedText(text, Qt.TextElideMode.ElideRight, int(room)))
         return
@@ -63,11 +67,11 @@ def draw_name(p, rect, text: str, font: QFont, least: float = 0.82) -> None:
     rest = text[len(first):].strip()
     first = metrics.elidedText(first, Qt.TextElideMode.ElideRight, int(room))
     rest = metrics.elidedText(rest, Qt.TextElideMode.ElideRight, int(room))
-    line = metrics.lineSpacing()
     top = rect.y() + (rect.height() - 2 * line) / 2
     p.setFont(fitted)
-    p.drawText(QRectF(rect.x(), top, room, line), centre, first)
-    p.drawText(QRectF(rect.x(), top + line, room, line), centre, rest)
+    flags = centre | Qt.TextFlag.TextDontClip
+    p.drawText(QRectF(rect.x(), top, room, line), flags, first)
+    p.drawText(QRectF(rect.x(), top + line, room, line), flags, rest)
 
 
 class _Elides:

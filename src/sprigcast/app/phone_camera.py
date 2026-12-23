@@ -380,7 +380,7 @@ class PhoneDialog(CardDialog):
         self.link_app.setStyleSheet(theme.button_style(12, "6px 16px") + theme.SAVE_COLORS)  # a link made: green
         self.link_app.setCursor(Qt.CursorShape.PointingHandCursor)
         self.link_app.setAutoDefault(False)
-        self.link_app.setToolTip(tr("Tools → Phone Companion: link the SprigCast Companion app once"))
+        self.link_app.setToolTip(tr("Tools → Phone & Guests → Phone Companion: link the SprigCast Companion app once"))
         self.link_app.clicked.connect(self._open_companion)
         app.addWidget(self.link_app, 0, Qt.AlignmentFlag.AlignLeft)
         self.fold = QPushButton()
@@ -551,7 +551,7 @@ class PhoneDialog(CardDialog):
         self._timer.start()
 
     def _companions(self) -> list:
-        """The Companion apps linked to this PC (Tools → Phone Companion), newest first."""
+        """The Companion apps linked to this PC (Tools → Phone & Guests → Phone Companion), newest first."""
         from sprigcast.app.phone_chat_window import PHONE_NAMES
 
         pairing = getattr(getattr(self.parent(), "control", None), "pairing", None)
@@ -613,15 +613,21 @@ class PhoneDialog(CardDialog):
         if self.isVisible():
             self.adjustSize()
 
+    def _far(self) -> bool:
+        """The phone is sending from anywhere now (app/phone_away.py): it isn't on the home link then."""
+        away = sys.modules.get("sprigcast.app.phone_away")
+        return not self.screen and away is not None and away._away is not None and self.code in away._away.in_use
+
     def _look(self) -> None:
         srv = server()
-        on = srv.connected(self.code)
+        far = self._far()  # (user 2026-12-22) it said "Waiting for your phone", with a firewall note, mid-call
+        on = srv.connected(self.code) or far
         self._fill_app(on)
         colour = theme.ACCENT if on else theme.MUTED
         self.dot.setStyleSheet(f"background: {colour}; border-radius: 6px;")
         battery = srv.battery_words(self.code) if on else ""  # (phone.update from the companion app)
-        words = tr("Waiting for your phone") if not on else tr("Connected, camera paused on the phone") \
-            if srv.paused(self.code) else tr("Connected and sending")
+        words = tr("Waiting for your phone") if not on else tr("Sending from anywhere") if far \
+            else tr("Connected, camera paused on the phone") if srv.paused(self.code) else tr("Connected and sending")
         self.status.setText(words
                             + (f" · {battery}" if battery else ""))
         pin = srv.pin(self.code)  # a new one after too many wrong tries

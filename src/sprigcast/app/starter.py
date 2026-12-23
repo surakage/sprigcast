@@ -39,7 +39,8 @@ from sprigcast.sources.audio import device_label as sound_label
 from sprigcast.core.lang import tr, tt
 
 BLOOMS = ("Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending")
-TITLES = {"Starting soon": "Starting soon", "Be right back": "Be right back", "Ending": "Thanks for watching!"}
+TITLES = {"Starting soon": "Starting Soon", "Be right back": "Be Right Back", "Ending": "Thanks For Watching!"}
+TITLE_FONT = "Nunito-ExtraBold.ttf"
 WITH_CAMERA = {"Just Chatting", "Gaming"}
 FULL_CAMERA = "Just Chatting"  # the camera fills this one; the others have it in a corner
 ART = {"Starting soon": "sloth-starting.png", "Be right back": "sloth-brb.png", "Ending": "sloth-ending.png"}
@@ -149,10 +150,7 @@ def build_starter(collection: SceneCollection, choice: StarterChoice) -> list[st
                 fit = min(canvas.width / main.width, canvas.height / main.height)
                 items.append(SceneItem(source=placement.id, scale=fit))
             if name in TITLES:
-                title = SourceConfig(id=collection.new_id("text"), kind="text", name=TITLES[name],
-                                     settings={"text": TITLES[name], "size": max(48, canvas.width // 18)})
-                collection.sources.append(title)
-                items.append(SceneItem(source=title.id, x=canvas.width * 0.08, y=canvas.height * 0.42))
+                items.append(title_item(collection, name, canvas))
             if name in ART:
                 items.append(_sloth_item(collection, pictures, name, canvas))
             shown = choice.names.get(name) or name
@@ -197,17 +195,33 @@ def _build_show(collection, choice, canvases, main, camera_src, capture_src, scr
 
     def title_items(name, canvas):
         items = []
-        words = TITLES.get(name)
-        if words:
-            title = SourceConfig(id=collection.new_id("text"), kind="text", name=words,
-                                 settings={"text": words, "size": max(48, canvas.width // 18)})
-            collection.sources.append(title)
-            items.append(SceneItem(source=title.id, x=canvas.width * 0.08, y=canvas.height * 0.42))
+        if name in TITLES:
+            items.append(title_item(collection, name, canvas))
         if name in ART:
             items.append(_sloth_item(collection, pictures, name, canvas))
         return items
 
     return build_show(collection, choice, canvases, main, camera_src, fills, title_items)
+
+
+def title_item(collection: SceneCollection, name: str, canvas) -> SceneItem:
+    """The bloom's words in SprigCast's own font: left of the sloth on a wide canvas, across the middle of a tall one,
+    inside the lines that keep them clear of a phone app's buttons (app/safe_zones.py)."""
+    from sprigcast.app import safe_zones
+    from sprigcast.sources.text import load_font
+
+    words = TITLES[name]
+    size = max(48, canvas.width // 18)
+    x, y = canvas.width * 0.08, canvas.height * 0.42
+    clear = safe_zones.clear_area(safe_zones.ALL, canvas.width, canvas.height)
+    if clear is not None:
+        wide = load_font(TITLE_FONT, 100).getlength(words) / 100  # how wide the words are, per size
+        size = int(min(canvas.width / 9, clear[2] * 0.94 / wide))
+        x, y = clear[0] + (clear[2] - wide * size) / 2, canvas.height * 0.36
+    title = SourceConfig(id=collection.new_source_id("text"), kind="text", name=collection.free_name(words, "leaf"),
+                         settings={"text": words, "font": TITLE_FONT, "size": size})
+    collection.sources.append(title)
+    return SceneItem(source=title.id, x=x, y=y)
 
 
 def _sloth_item(collection: SceneCollection, pictures: dict[str, SourceConfig], name: str, canvas) -> SceneItem:
@@ -228,13 +242,13 @@ def _sloth_item(collection: SceneCollection, pictures: dict[str, SourceConfig], 
         x, y = canvas.width * 0.94 - w * scale, canvas.height * 0.9 - h * scale  # bottom right, clear of the title
     else:
         scale = min(1.0, canvas.width * 0.6 / w, canvas.height * 0.3 / h)  # fits between the title and the bottom
-        x, y = (canvas.width - w * scale) / 2, canvas.height * 0.62
+        x, y = (canvas.width - w * scale) / 2, canvas.height * 0.77 - h * scale  # its feet above the captions
     if scale < 1.0:  # 1/2, 1/3...: each screen pixel then blends whole picture pixels, so the fur stays clean
         whole = 1.0 / math.ceil(1.0 / scale)
         if canvas.width >= canvas.height:
             x, y = x + w * (scale - whole), y + h * (scale - whole)  # keep the bottom-right corner
         else:
-            x = (canvas.width - w * whole) / 2
+            x, y = (canvas.width - w * whole) / 2, y + h * (scale - whole)
         scale = whole
     return SceneItem(source=config.id, scale=scale, x=x, y=y)
 

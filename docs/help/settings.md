@@ -4,26 +4,28 @@ group: Using SprigCast
 order: 9
 summary: What lives on each Settings page.
 keywords: preferences, options, stream key, privacy, hotkeys
-opens: settings:General
+opens: settings:My Setup
 ---
 
 Open Settings with **Ctrl+,**.
 
-> Settings is being redesigned. Some of these pages may look different or move in a coming version.
+**My Setup** opens first: your setup as a plant. A leaf turns green once that part is ready, and **Set Up** opens the page of one that isn't. Type in **Search Settings** to jump to any setting.
 
-![The Settings window with its pill menu](placeholder)
+![The Settings window on My Setup](placeholder)
 
 | Page | What's there |
 | --- | --- |
-| General | the basics |
-| Stream | the places you go live, one card each |
-| Output | every encoder your PC has (NVENC, AMD, Intel Quick Sync, H.264, HEVC, AV1, x264), replay and clip settings, the virtual camera |
-| Audio | Devices, Tracks, Sounds and Bitrate |
-| Video | base size and output size, and the downscale filter |
-| Hotkeys | grouped, with search: blooms, sounds, clips, Build and Live |
-| Connections | the control API, pairing, web links and Compatibility mode |
-| Advanced | process priority, recording file names, MP4 copies, color, and a stream delay |
-| Plugins | add and remove plugins from the store |
+| My Setup | what's ready, and what still needs setting up |
+| General | how SprigCast starts, going live, editing, privacy and logs, backup |
+| Look | theme, text size and colors, with a preview |
+| Stream | Destinations (a card for each place) and Quality (Light, Balanced or Sharp, and the encoder) |
+| Video | canvas sizes and frame rate, the virtual camera, and This PC with Optimize |
+| Recording | where recordings go, their quality, and clips |
+| Hotkeys | grouped, with search: stream, blooms, sound and plugins |
+| Connections | the apps you link, and Remote Control for the control API and pairing |
+| Updates | this version, what's new, and About |
+
+Turn on **Expert**, at the foot of the page list, for the rows most people never need: encoder fine tuning, scaling, file names, process priority and a stream delay.
 
 ## Stream keys
 

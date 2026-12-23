@@ -3,8 +3,8 @@ title: Sound
 group: Using SprigCast
 order: 5
 summary: Sound belongs to the whole show, with tracks, filters and Mic first.
-keywords: audio, mic, microphone, mixer, filters, tracks, desktop sound
-opens: settings:Audio
+keywords: audio, app split, ducking, mic, microphone, mixer, filters, tracks, desktop sound
+opens: tool:sound
 ---
 
 Sound belongs to the whole show, not to one bloom. That way it never plays twice when both canvases are live.
@@ -27,6 +27,13 @@ Turn on **Mic first** to dip other sounds while you talk.
 
 Right-click a game or window capture and choose **Sound** to bring in that app's own sound as its own row. Elgato Wave Link channels and mixes are offered first for desktop sound.
 
-## Settings
+## One window for sound
 
-**Settings → Audio** has tabs for Devices, Tracks, Sounds and Bitrate. There are five tracks, including a VOD-safe one, and each recording picks its tracks.
+**Tools → Sound** has everything in one place, and saves each change by itself:
+
+- **Devices**: your mic, desktop sound, headphones and push to talk.
+- **App Split**: put apps in the Music, SFX, TTS and Voice channels. Each channel goes to **Stream**, **Me** or **Both**, with one slider for your stream and one for your headphones.
+- **Loudness**: how loud your stream sounds to viewers.
+- **All Sounds**: every sound's volume, sync and tracks.
+- **Ducking**: what goes quieter while you talk.
+- **Tracks**: five tracks, including a VOD-safe one. Each recording picks its tracks.

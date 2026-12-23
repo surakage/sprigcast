@@ -24,7 +24,8 @@ from dataclasses import asdict, dataclass
 log = logging.getLogger(__name__)
 
 KEEP = 50
-KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem", "share", "likes", "online", "offline")
+KINDS = ("follow", "sub", "resub", "gift", "cheer", "raid", "redeem", "share", "likes", "online", "offline",
+         "ad", "hype")
 EVENT_READERS: set[str] = set()  # source kinds that react to stream events (their plugins add themselves)
 # What Twitch won't send because the sign-in predates its permission ("follows and subs"; "" when none), set by the
 # events link (chat/twitch_events.py): a plugin waiting for those says to connect Twitch again once.
@@ -38,7 +39,8 @@ class StreamEvent:
     user: str = ""  # who did it (shown name); "" for anonymous gifts and cheers
     user_id: str = ""
     amount: int = 0  # bits (cheer; TikTok: coins), viewers (raid), subs given (gift), months in all (resub),
-    # points (redeem), the like milestone reached (likes, TikTok)
+    # points (redeem), the like milestone reached (likes, TikTok),
+    # the ad break's seconds (ad), the train's level (hype)
     text: str = ""  # their message (resub, cheer) or what they typed for a reward
     reward: str = ""  # the channel point reward's title (redeem); the gift's name (Kicks, TikTok gifts: "Rose ×5")
     reward_id: str = ""
@@ -124,12 +126,13 @@ def sample(kind: str, platform: str = "twitch") -> StreamEvent:
     base = {"follow": {}, "sub": {"tier": "1"}, "resub": {"tier": "1", "amount": 6, "text": "Six months already!"},
             "gift": {"tier": "1", "amount": 5}, "cheer": {"amount": 100, "text": "Cheer100 nice play"},
             "raid": {"amount": 12}, "redeem": {"reward": "Hydrate!", "amount": 500},
-            "share": {}, "likes": {"amount": 1000}, "online": {}, "offline": {}}.get(kind)
+            "share": {}, "likes": {"amount": 1000}, "online": {}, "offline": {},
+            "ad": {"amount": 60}, "hype": {"amount": 1}}.get(kind)
     if base is None:
         raise ValueError(f"kind: one of {', '.join(KINDS)}")
     if platform == "tiktok" and kind == "cheer":
         base = {"amount": 5, "money": "5 coins", "reward": "Rose ×5"}
-    user = "" if kind in ("online", "offline") else "SprigTester"
+    user = "" if kind in ("online", "offline", "ad", "hype") else "SprigTester"
     return StreamEvent(kind=kind, platform=platform, user=user, user_id="0", test=True, **base)
 
 
@@ -187,7 +190,8 @@ def register_actions() -> None:
 
     register_action("events.test", "Send a made-up stream event to every plugin and app, to try alerts without "
                     "waiting for a real one. Apps hear it as alert.<kind> with test true.",
-                    {"kind": "?follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline",
+                    {"kind": "?follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online, "
+                             "offline, ad or hype",
                      "platform": "?twitch (default), youtube, kick or tiktok"}, test_action)
 
 
@@ -237,6 +241,10 @@ def from_twitch(kind: str, event: dict, message_id: str = "") -> StreamEvent | N
         return StreamEvent("raid", user=str(event.get("from_broadcaster_user_name") or ""),
                            user_id=str(event.get("from_broadcaster_user_id") or ""),
                            amount=int(event.get("viewers") or 0), **common)
+    if kind == "channel.ad_break.begin":
+        return StreamEvent("ad", amount=int(event.get("duration_seconds") or 0), **common)
+    if kind == "channel.hype_train.begin":
+        return StreamEvent("hype", amount=int(event.get("level") or 1), **common)
     if kind == "channel.channel_points_custom_reward_redemption.add":
         reward = event.get("reward") or {}
         return StreamEvent("redeem", user=name, user_id=uid, text=str(event.get("user_input") or ""),

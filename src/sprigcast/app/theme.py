@@ -72,10 +72,10 @@ CLIP_LEVEL = 0.95
 BAD = "#f2665e"
 INFO = "#7fb8ff"
 
-# Settings → Appearance: text size and a color preset. Both are read once, when SprigCast starts: every style in
+# Settings → Look: text size and a color preset. Both are read once, when SprigCast starts: every style in
 # the app is built from the names above as it loads, so a change shows after a restart (Settings says so).
 TEXT_SIZE_KEY = "appearance/text_size"
-# (user 2026-12-03) Settings → Appearance → Spacing: the room between and around things, for every layout.
+# (user 2026-12-03) Settings → Look → Spacing: the room between and around things, for every layout.
 SPACINGS = {"snug": ("Snug", 0.8), "normal": ("Normal", 1.0), "roomy": ("Roomy", 1.2)}
 SPACING_KEY = "appearance/spacing"
 COLORS_KEY = "appearance/colors"
@@ -198,7 +198,7 @@ THEMES = {
     "system": "System (Windows default)" if sys.platform == "win32" else "System",
 }
 # The light themes: each its own theme with its own name, drawn pale with dark text. A theme is in one mode only.
-# Which list a theme is in (Settings → Appearance → Light / Dark); the ones not named are dark. Windows' own look is
+# Which list a theme is in (Settings → Look → Light / Dark); the ones not named are dark. Windows' own look is
 # pale grey, so "system" is listed with the light ones.
 THEME_MODES = {"morning": "light", "clearpond": "light", "spring": "light", "meadow": "light", "pale": "light",
                "system": "light"}
@@ -375,7 +375,7 @@ _NIGHT_CANOPY: dict[str, str] = {name: value for name, value in list(globals().i
 
 
 def palette(theme_name: str = "slothbloom", preset: str = "default") -> dict[str, str]:
-    """Every theme color by name, for a theme and a color preset (what Settings → Appearance previews, and
+    """Every theme color by name, for a theme and a color preset (what Settings → Look previews, and
     what this run is drawn with)."""
     look = THEME_LOOKS.get(theme_name) or THEME_LOOKS["slothbloom"]
     colors = {**_NIGHT_CANOPY, **PRESET_COLORS.get(preset, {})}
@@ -514,7 +514,8 @@ EDIT_TILE = 26  # an icon-only Edit, the same size as the icon-only Add
 
 def edit_icon(button, editing: bool = False) -> None:
     """A card's Edit (Blooms, Sound, Destinations: Version 1) as its pencil tile alone, to save room (user
-    2026-12-02). While editing the tile turns green and the tooltip says Done; a click ends it as before."""
+    2026-12-02). While editing the tile stays its own yellow (green means
+    add) in a bright ring, held down, and the tooltip says Done; a click ends it as before."""
     from PySide6.QtCore import QSize
 
     from sprigcast.app import icons
@@ -523,10 +524,12 @@ def edit_icon(button, editing: bool = False) -> None:
     if button.property("edit_tip") is None:  # what Edit does, kept from the first call
         button.setProperty("edit_tip", button.toolTip())
         button.setText("")
-        button.setStyleSheet(bare_icon_style(EDIT_TILE))  # (user 2026-12-02: the icon tile alone, no button behind it)
         button.setFixedSize(EDIT_TILE + 4, EDIT_TILE + 4)
         button.setIconSize(QSize(EDIT_TILE, EDIT_TILE))
-    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["add" if editing else "edit"], EDIT_TILE))
+    button.setIcon(icons.tile_icon("pencil", TOOL_TILES["edit"], EDIT_TILE))
+    ring = f"QPushButton {{ border: 2px solid {TEXT_BRIGHT}; border-radius: 10px; }}" if editing else ""
+    if button.styleSheet() != bare_icon_style(EDIT_TILE) + ring:
+        button.setStyleSheet(bare_icon_style(EDIT_TILE) + ring)
     button.setProperty("editing", editing)
     button.setAccessibleName(tr("Done") if editing else tr("Edit"))
     button.setToolTip(tr("Done") if editing else button.property("edit_tip"))
@@ -1154,7 +1157,7 @@ QMenu::right-arrow {{ width: 8px; height: 8px; margin-right: 6px; }}
 QMenu::item:selected {{ background: {SELECT_BG}; color: {SELECT_TEXT}; }}
 QMenu::item:disabled {{ color: {MUTED}; }}
 QMenu::separator {{ height: 1px; background: {EDGE}; margin: 4px 8px; }}
-QSlider::groove:horizontal {{ height: 6px; background: {FIELD}; border-radius: 3px; }}
+QSlider::groove:horizontal {{ height: 6px; background: {EDGE if mode_in_use == 'light' else FIELD}; border-radius: 3px; }}
 QSlider::handle:horizontal {{
     background: {TEXT_BRIGHT}; border: 2px solid {ACCENT}; width: 10px; margin: -6px 0; border-radius: 7px;
 }}
@@ -1274,7 +1277,7 @@ def _same_font_everywhere(app: QApplication) -> None:
 
 
 def _set_text_size(app: QApplication) -> None:
-    """Settings → Appearance → Text size: the app's font, a little smaller or larger. Once, at start."""
+    """Settings → Look → Text size: the app's font, a little smaller or larger. Once, at start."""
     global text_size_in_use
     text_size_in_use = chosen_text_size()
     scale = TEXT_SIZES[text_size_in_use][1]
@@ -1289,7 +1292,7 @@ def _set_text_size(app: QApplication) -> None:
 
 
 def _set_spacing() -> None:
-    """Settings → Appearance → Spacing: every layout's gaps and margins a little tighter or roomier. Once, at
+    """Settings → Look → Spacing: every layout's gaps and margins a little tighter or roomier. Once, at
     start. It scales the numbers as SprigCast's own code hands them to a layout (a hook on the Python call, like
     fit_widgets), so Qt never calls into Python while it lays out or draws."""
     global spacing_in_use

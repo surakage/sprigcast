@@ -53,10 +53,11 @@ MODS_SCOPE = "moderation:read"  # Fan Crown's "Moderators may take it" (off): wh
 ANNOUNCE_SCOPE = "moderator:manage:announcements"
 MODERATORS_SCOPE = "channel:manage:moderators"
 VIPS_SCOPE = "channel:manage:vips"
+HYPE_SCOPE = "channel:read:hype_train"  # a Sprout's Hype Train trigger (sprouts.py)
 SCOPES = ("channel:read:stream_key user:write:chat channel:manage:broadcast " + " ".join(MOD_SCOPES)
           + f" {ADS_SCOPE} {CLIPS_SCOPE} {SETTINGS_SCOPE} {SHIELD_SCOPE} {COMMERCIAL_SCOPE} {RAIDS_SCOPE}"
           + f" {FOLLOWS_SCOPE} {REWARDS_SCOPE} {MODS_SCOPE} {SHOUTOUT_SCOPE} " + " ".join(EVENT_SCOPES)
-          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE}")
+          + f" {ANNOUNCE_SCOPE} {MODERATORS_SCOPE} {VIPS_SCOPE} {HYPE_SCOPE}")
 TOKEN_REF = "twitch/oauth"  # keyring entry holding {"access_token", "refresh_token", "expires_at", "login", "user_id"}
 DEVICE_URL = "https://id.twitch.tv/oauth2/device"
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"

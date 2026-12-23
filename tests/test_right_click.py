@@ -88,7 +88,7 @@ def test_main_window_menus(app, tmp_path, monkeypatch):
         size_menu = next(a.menu() for a in menu.actions() if a.text() == "Transform")
         fit = next(a for a in size_menu.actions() if a.text() == "Fit to Canvas")
         assert fit.shortcut().toString() == "Ctrl+F"  # the shortcut shows in the menu
-        assert _texts(w._preview_menu("horizontal", -1)) == ["Add", "Quick Layout", "Projector", "Snapping", "Canvas Size and Frame Rate…"]
+        assert _texts(w._preview_menu("horizontal", -1)) == ["Add", "Quick Layout", "Fit to View", "Zoom", "Show What Hangs Off", "Projector", "Snapping", "Canvas…", "Screenshot"]  # (Petal README 13 rccanvas)
         w._set_mode("live")
         w._edit_in_build("h2")
         assert w.mode == "build" and w.selected_scene_id == "h2"

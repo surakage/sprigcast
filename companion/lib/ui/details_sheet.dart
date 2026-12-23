@@ -4,12 +4,13 @@
 // titles Twitch 140, YouTube 100, Kick 100; Twitch 10 tags of 25 letters; YouTube 500 letters of tags; Kick none.
 import 'dart:async';
 
-import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
+import '../feel.dart';
 import '../api/client.dart' show ApiError;
 import '../golive/setup.dart' show GoPick, PlaceLogo;
 import '../log.dart';
+import 'kit.dart' show widest;
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -185,7 +186,7 @@ class DetailsSheetState extends State<DetailsSheet> {
   }
 
   void _pick(String which) {
-    HapticFeedback.selectionClick();
+    Buzz.selectionClick();
     setState(() {
       platform = which;
       result = null;
@@ -253,7 +254,7 @@ class DetailsSheetState extends State<DetailsSheet> {
       setState(() => result = (ok: true, words: t('Nothing Changed')));
       return;
     }
-    HapticFeedback.lightImpact();
+    Buzz.lightImpact();
     setState(() {
       saving = true;
       result = null;
@@ -266,12 +267,12 @@ class DetailsSheetState extends State<DetailsSheet> {
       final which = platform;
       loaded.remove(which)?.dispose();
       loaded[which] = StreamDetails({'platform': which, ...r});
-      HapticFeedback.mediumImpact();
+      Buzz.mediumImpact();
       result = (ok: true, words: t('Saved on {0}', [_name]));
       PhoneLog.add('details: saved on $platform (${changes.keys.join(', ')})');
     } catch (e) {
       if (!mounted) return;
-      HapticFeedback.heavyImpact();
+      Buzz.heavyImpact();
       result = (ok: false, words: t("Couldn't Save: {0}", [words(e, _name)]));
       PhoneLog.add('details: not saved on $platform: ${words(e, _name)}');
     }
@@ -333,7 +334,7 @@ class DetailsSheetState extends State<DetailsSheet> {
     return SafeArea(
       top: false,
       child: Container(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: 560),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: widest),
         margin: EdgeInsets.fromLTRB(8, 0, 8, 8 + MediaQuery.viewInsetsOf(context).bottom),
         decoration: BoxDecoration(
           color: Canopy.card,
@@ -477,7 +478,7 @@ class DetailsSheetState extends State<DetailsSheet> {
         InkWell(
           key: Key('category-${c['id']}'),
           onTap: () => setState(() {
-            HapticFeedback.selectionClick();
+            Buzz.selectionClick();
             d.category = c;
             found = [];
             search.clear();

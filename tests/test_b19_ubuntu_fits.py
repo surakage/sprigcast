@@ -32,17 +32,18 @@ def test_draw_name_uses_two_lines_when_the_row_is_tall_enough():
     image = QImage(200, 60, QImage.Format.Format_ARGB32)
     image.fill(0)
     p = QPainter(image)
-    drawn = []
+    drawn, sizes = [], set()
     real = p.drawText
 
     def record(rect, flags, text):
         drawn.append(text)
+        sizes.add(p.font().pixelSize())
         real(rect, flags, text)
 
     p.drawText = record
     draw_name(p, QRectF(0, 0, 90, 44), "Starting soon (vertical)", font)
     p.end()
-    assert len(drawn) == 2 and "…" not in "".join(drawn)
+    assert len(drawn) == 2 and "…" not in "".join(drawn) and sizes == {14}  # as big as the names that fit one line
 
 
 def test_also_pill_goes_under_a_long_name_and_back():

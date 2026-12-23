@@ -181,3 +181,12 @@ def test_follow_floods_card_shows_and_keeps_its_settings(page, monkeypatch):
     follow_flood.one().last = {"platform": "twitch", "follows": 42, "started": 0, "ended": 1}
     page.fill_floods()
     assert "42 follows on Twitch" in page.flood_last.text()
+    # (Dew, 0.7) one going on now comes first: it's why alerts are quiet
+    monkeypatch.setattr(follow_flood.one(), "status", lambda: {"flood": {"twitch": {"follows": 34, "since_s": 9}},
+                                                               "last": {"platform": "twitch", "follows": 42}})
+    follow_flood.one().settings["hold"] = True
+    page._say_floods()
+    assert page.flood_last.text() == "Holding follows on Twitch now: 34 so far"
+    follow_flood.one().settings["hold"] = False
+    page._say_floods()
+    assert page.flood_last.text() == "Follow flood on Twitch now: 34 so far"

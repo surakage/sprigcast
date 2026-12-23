@@ -1,6 +1,6 @@
 """Plugins: Python files that add new source kinds.
 
-Put a `.py` file in the plugins folder (Tools → Plugin store → Your plugins → Open plugins folder). At startup SprigCast
+Put a `.py` file in the plugins folder (Tools → Plugins → Plugin store → Your plugins → Open plugins folder). At startup SprigCast
 imports every file there, and any installed package that declares a `sprigcast.plugins`
 entry point. A plugin registers sources exactly like the built-in ones:
 
@@ -90,7 +90,7 @@ def load_plugin_file(path: Path) -> str | None:
 EXAMPLE = '''"""Example SprigCast plugin: a countdown timer source. Edit or copy it to make your own.
 
 Add it with Sources → + → Plugins → Example countdown. Double-click it to change the minutes and label.
-(For a countdown on stream, add Countdown from Tools → Plugin store: this one shows how a plugin is made.)
+(For a countdown on stream, add Countdown from Tools → Plugins → Plugin store: this one shows how a plugin is made.)
 """
 
 import time
@@ -119,7 +119,7 @@ class CountdownSource(TextSource):
 '''
 
 
-_NEW_DOC = 'Add it with Sources → + → Plugins → Example countdown. Double-click it to change the minutes and label.\n(For a countdown on stream, add Countdown from Tools → Plugin store: this one shows how a plugin is made.)'
+_NEW_DOC = 'Add it with Sources → + → Plugins → Example countdown. Double-click it to change the minutes and label.\n(For a countdown on stream, add Countdown from Tools → Plugins → Plugin store: this one shows how a plugin is made.)'
 _OLD_DOC = 'Add it with Sources → + → Plugins → Countdown. Double-click it to change the minutes and label.'
 _NEW_LAB = '    label = "Example countdown"\n    defaults = {**TextSource.defaults, "text": "", "minutes": 5, "label": "Starting in "}'
 _OLD_LAB = '    label = "Countdown"\n    defaults = {**TextSource.defaults, "text": "", "minutes": 5, "label": "Starting in "}'

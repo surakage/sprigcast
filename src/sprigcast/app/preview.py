@@ -16,19 +16,21 @@ import sys
 import weakref
 from typing import ClassVar
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from sprigcast.app import safe_zones, theme
+from sprigcast.app import leaf_border, safe_zones, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.terms import PART, a
 from sprigcast.core import edit
 from sprigcast.core.scene import Scene, SceneItem
 from sprigcast.core.lang import tr, tt
 
-HANDLE_PX = 12  # handle size on screen (user 2026-12-16: bigger, easier to grab)
-HIT_PX = 10  # how near a handle a press grabs it, screen pixels
+HANDLE_PX = 10  # a corner dot, green edge included (user 2026-12-22: the squares looked clunky)
+SIDE_PX = (16, 6)  # a side's pill: along the line, across it
+PIN_PX = 9  # the turning point's ring
+HIT_PX = 10  # how near a handle a press grabs it, screen pixels (more than is drawn: small to see, easy to grab)
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # Build canvas zoom, 1 = fits
 SNAP_PX = 10  # default snap distance on screen
 # The old way (smoothed previews, a 1x checker tile) for comparison: main_window.sharp_screen_cap reads it too.
@@ -209,6 +211,8 @@ class Preview(QWidget):
         # in its own sprig (scene.own_sprig) sits on the bloom as a sprig, so its sample is drawn through the sprig's
         # place (user 2026-12-06: most plugins showed nothing on the canvas).
         self.sprig_insides: dict[str, list] = {}
+        # source id -> the solid part of its picture (left, top, right, bottom), for the border (leaf_border.py)
+        self.inks: dict[str, tuple] = {}
         # (x, y, w, h) of this sprig that shows on its canvas when its bloom crops it: dragged leaves snap to its edges
         self.shown_area: tuple[float, float, float, float] | None = None
         self.paused = False  # Preview while live: Off (the main window sets it; nothing is copied back meanwhile)
@@ -245,6 +249,8 @@ class Preview(QWidget):
         self.show_overflow = False  # Build: hatch the parts of things hanging off the canvas (OVERFLOW_KEY)
         self.show_samples = show_samples_setting()  # Build: idle plugins' samples in sprigs (SAMPLES_KEY); off: the picked one
         self.live_safe_zones = "Off"  # Live keeps its own choice (off unless picked on the canvas's right-click)
+        self.names: dict[str, str] = {}  # source id -> its name, for the picked leaf's label
+        self.size_words = ""  # Build: the canvas's size and frame rate, in a chip in its corner
         self.part_names: dict[str, str] = {}  # placement source id -> part name, for the hover hint  # the part alone, drawn bright over the dimmed show
         self._image: QImage | None = None
         self._image_data: bytes | None = None  # what _image draws from, kept alive while it does
@@ -345,7 +351,14 @@ class Preview(QWidget):
         w, h = aw * scale, ah * scale
         spare = avail_w - w
         x = pad + (spare if self.align == "right" else 0.0 if self.align == "left" else spare / 2)
-        return QRectF(x + self.pan.x(), top + (avail_h - h) / 2 + self.pan.y(), w, h)
+        # On whole screen pixels, as the picture is drawn: a border worked out from anything else was up to a pixel off
+        # the leaf (user 2026-12-22 "make sure it is accurate to the pixel")
+        dpr = self.devicePixelRatioF() or 1.0
+        iw, ih = (self._image.width(), self._image.height()) if self._image is not None else (0, 0)
+        w = iw / dpr if abs(iw - w * dpr) <= 1.5 and abs(ih - h * dpr) <= 1.5 else max(1, round(w * dpr)) / dpr
+        h = ih / dpr if w == iw / dpr and abs(ih - h * dpr) <= 1.5 else max(1, round(h * dpr)) / dpr
+        x, y = x + self.pan.x(), top + (avail_h - h) / 2 + self.pan.y()
+        return QRectF(round(x * dpr) / dpr, round(y * dpr) / dpr, w, h)
 
     def _fit_scale(self) -> float:
         """Screen pixels per canvas pixel when the whole canvas fits."""
@@ -360,7 +373,7 @@ class Preview(QWidget):
         at the canvas edge (Dew's sweep 29: cut along the bottom)."""
         if self.live_look:
             return 6.0
-        return HANDLE_PX / 2 + 2 if self.editable else 0.0
+        return HANDLE_PX / 2 + 3 if self.editable else 0.0  # the dot, its dark edge, and the border under it
 
     def pixel_scale(self) -> float:
         """Screen pixels per canvas pixel right now: 1.0 is the canvas at its real size (OBS's 100%)."""
@@ -512,6 +525,7 @@ class Preview(QWidget):
         self._paint_inner(p)
         self._paint_overflow(p, rect, band)
         self._paint_safe_zones(p)
+        self._paint_size_chip(p, rect)
         self._paint_selection(p)
         self._paint_quick_bar(p)
         self._paint_zoom_bar(p)
@@ -1071,6 +1085,7 @@ class Preview(QWidget):
         """While dragging: the lines the item has snapped to, across the whole canvas."""
         self._paint_even(p)
         self._paint_thirds(p)
+        self._paint_start(p)
         guides = getattr(self, "_guides", None) if self._drag is not None else None
         if not guides:
             return
@@ -1079,6 +1094,51 @@ class Preview(QWidget):
         for axis, at in guides:
             a, b = ((at, 0), (at, bh)) if axis == 0 else ((0, at), (bw, at))
             p.drawLine(self.to_widget(*a), self.to_widget(*b))
+        self._paint_snap_hint(p)
+
+    def _paint_start(self, p: QPainter) -> None:
+        """While moving a leaf (Petal README 13 cv=drag): a faint dashed outline of where it started."""
+        if self._drag is None or self._drag[0] != "move":
+            return
+        selected = self._selected_item()
+        if selected is None:
+            return
+        box = self._drag[3].box(selected[1])
+        if not box or self._drag[3].x == selected[0].x and self._drag[3].y == selected[0].y:
+            return
+        a, b, c, d = (self.to_widget(x, y) for x, y in box)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 110), 1, Qt.PenStyle.DashLine))
+        p.drawPolygon(QPolygonF([a, b, d, c]))
+        p.restore()
+
+    def _paint_snap_hint(self, p: QPainter) -> None:
+        """Snapped: a small pill at the canvas foot saying so and how to move freely (Ctrl turns snapping off)."""
+        if self._drag is None or self._drag[0] != "move":
+            return
+        text = tr("Snapped · Hold Cmd to Move Freely") if sys.platform == "darwin" \
+            else tr("Snapped · Hold Ctrl to Move Freely")  # (Qt's Control is the Mac's Cmd key)
+        font = QFont(p.font())
+        font.setPointSizeF(max(8.0, font.pointSizeF() * 0.85))
+        p.save()
+        p.setFont(font)
+        metrics = QFontMetricsF(font)
+        width, height = metrics.horizontalAdvance(text) + 20.0, metrics.height() + 8.0
+        if width > self.width() - 16:
+            p.restore()
+            return  # no room for it whole: leave it out, never cut it
+        foot = self.to_widget(*self._bounds())
+        top = min(foot.y(), self.height()) - height - 10
+        pill = QRectF((self.width() - width) / 2, max(4.0, top), width, height)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.ACCENT), 1))
+        p.setBrush(QColor(theme.PANEL))
+        p.drawRoundedRect(pill, height / 2, height / 2)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
+        p.restore()
 
     def _paint_even(self, p: QPainter) -> None:
         """Equal gaps the dragged leaf sits in: a solid line across each gap with end ticks, so even spacing
@@ -1111,6 +1171,22 @@ class Preview(QWidget):
             p.drawLine(self.to_widget(0, bh * share), self.to_widget(bw, bh * share))
         p.restore()
 
+    def border_corners(self, item: SceneItem, size: tuple[int, int], box=None) -> list[QPointF]:
+        """The picked leaf's border on screen: its box, without the few clear pixels round a card or text (inks)."""
+        r = self.canvas_rect()
+        kx, ky = r.width() / self.aspect[0], r.height() / self.aspect[1]
+        ox, oy, k = 0.0, 0.0, 1.0  # the editing space on the canvas, in canvas pixels
+        if self.inner is not None:
+            x, y, k, left, top = self.inner
+            ox, oy = x - left * k, y - top * k
+        # (the canvas draws an unturned leaf on whole pixels of its own, then the screen shows it smaller)
+        whole = (lambda v: v) if item.rotation % 90 else round
+        corners = [QPointF(r.x() + whole(ox + x * k) * kx, r.y() + whole(oy + y * k) * ky)
+                   for x, y in box or item.box(size)]
+        if item.bounded:
+            return corners  # its box is the room it's given, not its picture
+        return leaf_border.inside(corners, leaf_border.trimmed(size, item.crop, self.inks.get(item.source)))
+
     def _paint_selection(self, p: QPainter) -> None:
         self._paint_ghost(p)
         self._paint_guides(p)
@@ -1121,50 +1197,75 @@ class Preview(QWidget):
         box = item.box(size)
         if not box:
             return
-        top_left, top_right, bottom_left, bottom_right = (self.to_widget(x, y) for x, y in box)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        outline = QPolygonF([top_left, top_right, bottom_right, bottom_left])
-        halo = QColor(0, 0, 0, 150)  # a dark edge under the green, so the box shows on any picture
+        corners = self.border_corners(item, size, box)
+        top_left, top_right, bottom_left, bottom_right = corners
+        halo = QColor(0, 0, 0, 150)  # a dark edge round the green, so the box shows on any picture
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(halo, 4))
-        p.drawPolygon(outline)
-        p.setPen(QPen(ACCENT, 2))
-        p.drawPolygon(outline)
+        whole = leaf_border.edges(corners, self.devicePixelRatioF() or 1.0)
+        if whole is not None:  # right beside the leaf's own pixels, none of them covered
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            for colour, near, far in ((halo, 2, 3), (ACCENT, 0, 2)):
+                a, b = whole.adjusted(-far, -far, far, far), whole.adjusted(-near, -near, near, near)
+                for part in (QRectF(a.left(), a.top(), a.width(), b.top() - a.top()),
+                             QRectF(a.left(), b.bottom(), a.width(), a.bottom() - b.bottom()),
+                             QRectF(a.left(), b.top(), b.left() - a.left(), b.height()),
+                             QRectF(b.right(), b.top(), a.right() - b.right(), b.height())):
+                    p.fillRect(part, colour)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            ring = whole.adjusted(-1, -1, 1, 1)  # the handles sit on the middle of the line
+            top_left, top_right, bottom_left, bottom_right = (ring.topLeft(), ring.topRight(), ring.bottomLeft(),
+                                                              ring.bottomRight())
+        else:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            outline = QPolygonF([top_left, top_right, bottom_right, bottom_left])
+            p.setPen(QPen(halo, 4))
+            p.drawPolygon(outline)
+            p.setPen(QPen(ACCENT, 2))
+            p.drawPolygon(outline)
         if not item.locked:  # a locked leaf has nothing to grab: the outline only
             turn = math.degrees(math.atan2(top_right.y() - top_left.y(), top_right.x() - top_left.x()))
             cropping = self.cropping()
             fill = ACCENT if cropping else QColor(theme.TEXT_BRIGHT)  # Crop on: the handles turn green
             edge = QColor(theme.BG) if cropping else ACCENT
 
+            ratio = self.devicePixelRatioF() or 1.0
+
             def handle(at: QPointF, w: float, h: float) -> None:
+                """A round dot or pill: filled shapes inside each other, on whole pixels, so its edge stays smooth."""
                 p.save()
-                p.translate(at)
+                p.translate(QPointF(round(at.x() * ratio) / ratio, round(at.y() * ratio) / ratio))
                 p.rotate(turn)
-                rect = QRectF(-w / 2, -h / 2, w, h)
-                p.setBrush(Qt.BrushStyle.NoBrush)
-                p.setPen(QPen(halo, 4))
-                p.drawRoundedRect(rect, 3, 3)
-                p.setBrush(fill)
-                p.setPen(QPen(edge, 2))
-                p.drawRoundedRect(rect, 3, 3)
+                for colour, more in ((halo, 1.0), (edge, 0.0), (fill, -1.5)):
+                    rect = QRectF(-w / 2, -h / 2, w, h).adjusted(-more, -more, more, more)
+                    r = min(rect.width(), rect.height()) / 2
+                    p.setBrush(colour)
+                    p.drawRoundedRect(rect, r, r)
                 p.restore()
 
-            for corner in (top_left, top_right, bottom_left, bottom_right):
-                handle(corner, HANDLE_PX, HANDLE_PX)
-            # Side handles: drag to stretch (aspect unlocked) or, with Crop (or Alt), to crop that side.
-            long, short = HANDLE_PX * 1.5, HANDLE_PX * 0.6
+            p.setPen(Qt.PenStyle.NoPen)
+            # Side handles: drag to stretch (aspect unlocked) or, with Crop (or Alt), to crop that side. A short side's
+            # pill shrinks to a dot, clear of the corners.
+            long, short = SIDE_PX
             for a_, b_, across in ((top_left, bottom_left, False), (top_right, bottom_right, False),
                                    (top_left, top_right, True), (bottom_left, bottom_right, True)):
-                handle((a_ + b_) / 2, long if across else short, short if across else long)
+                side = math.hypot(b_.x() - a_.x(), b_.y() - a_.y())
+                size_ = max(short, min(long, side - HANDLE_PX - 10))
+                handle((a_ + b_) / 2, size_ if across else short, short if across else size_)
+            for corner in (top_left, top_right, bottom_left, bottom_right):
+                handle(corner, HANDLE_PX, HANDLE_PX)
         # The pin point: where it turns around, and what Place's X and Y measure.
         pin = self.to_widget(*item.pin(size))
-        p.setPen(QPen(ACCENT, 1.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(pin, 6, 6)
+        for colour, width in ((halo, 3), (ACCENT, 1.5)):
+            p.setPen(QPen(colour, width))
+            p.drawEllipse(pin, PIN_PX / 2, PIN_PX / 2)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(ACCENT)
         p.drawEllipse(pin, 2, 2)
         if (self._drag is not None and self._drag[0] in ("move", "scale", "crop")) or self._nudging():
             self._paint_readout(p, item, size, (top_left, top_right, bottom_left, bottom_right))
+        elif self._drag is None:
+            self._paint_name(p, item, size, (top_left, top_right, bottom_left, bottom_right))
 
     def _nudging(self) -> bool:
         import time as _time
@@ -1191,6 +1292,8 @@ class Preview(QWidget):
         from sprigcast.app import quick_bar
 
         width, height, words = quick_bar.bar_size(self.width())
+        if words and getattr(self, "quick_icons", False):  # (Petal, under 1100 wide) icons only: more canvas in sight
+            (width, height), words = quick_bar.small_size(), False
         if not width or self.height() < height + 8:
             return None
         corners = [self.to_widget(x, y) for x, y in box]
@@ -1255,11 +1358,68 @@ class Preview(QWidget):
             self.quick_action.emit(self.canvas_id, key)
         self.update()
 
+    def _pill(self, p: QPainter, words: str, place) -> QRectF:
+        """Words in a small dark pill: place(width, height) -> its top left corner. Returns where it went."""
+        font = QFont(p.font())
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.Bold)
+        metrics = QFontMetricsF(font)
+        width, height = metrics.horizontalAdvance(words) + 18, 22.0
+        pill = QRectF(place(width, height), QSizeF(width, height))
+        p.save()
+        p.setFont(font)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.setBrush(QColor(12, 18, 15, 205))  # dark in both looks: it sits on the picture
+        p.drawRoundedRect(pill, 11, 11)
+        p.setPen(QColor("#eef4f0"))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, words)
+        p.restore()
+        return pill
+
+    def _paint_size_chip(self, p: QPainter, rect: QRectF) -> None:
+        """Build: the canvas's size in its corner, and how to leave a sprig that's open in place."""
+        self._size_chip = QRectF()
+        self._canvas_rect = QRectF(rect)
+        if not self.size_words or self.live_look or self.twin or not self.editable or self.show_title:
+            return
+        words = self.size_words + (f"  ·  {tr(self.subtitle)}" if self.inner is not None and self.subtitle else "")
+        self._size_chip = self._pill(p, words, lambda _w, _h: QPointF(max(rect.left(), 0) + 8, max(rect.top(), 0) + 8))
+
+    def _paint_name(self, p: QPainter, item, size, corners) -> None:
+        """The picked leaf's name and size over its corner; below or inside it when the quick bar is there."""
+        name = self.names.get(item.source, "")
+        if not name or self.live_look or self.twin:
+            return
+        w, h = item.drawn_size(size)
+        metrics = QFontMetricsF(p.font())
+        words = f"{metrics.elidedText(name, Qt.TextElideMode.ElideRight, 180)} · {round(w)}×{round(h)}"
+        xs, ys = [c.x() for c in corners], [c.y() for c in corners]
+        bar = self._quick_bar()
+        taken = [r for r in (bar[0] if bar else None, getattr(self, "_size_chip", None)) if r is not None and r.isValid()]
+        # It stays on the canvas, never on the card round it (Petal README 13b: small screens)
+        canvas = getattr(self, "_canvas_rect", None) or QRectF(self.rect())
+        room = canvas.intersected(QRectF(self.rect())).adjusted(4, 4, -4, -4)
+
+        def place(width: float, height: float) -> QPointF:
+            left = max(room.left(), min(min(xs), room.right() - width))
+            right = max(room.left(), min(max(xs) - width - 10, room.right() - width))  # at the leaf's right edge
+            spots = (min(ys) - height - 9, max(ys) + 9, min(ys) + 10, max(ys) - height - 10)
+            for x in (left, right):
+                for top in spots:
+                    spot = QRectF(x, top, width, height)
+                    if room.contains(spot) and not any(spot.intersects(r) for r in taken):
+                        return spot.topLeft()
+            return QPointF(right, max(room.top(), min(spots[2], room.bottom() - height)))
+
+        self._pill(p, words, place)
+
     def _paint_readout(self, p: QPainter, item, size, corners) -> None:
         """While dragging (user 2026-12-16: placement easy to use): a small pill under the box with where it is
         (moving) or how big it shows (resizing, cropping), in the canvas pixels Place shows."""
         if self._drag is None or self._drag[0] == "move":
-            text = f"X {round(item.x)}  ·  Y {round(item.y)}"
+            x, y = item.pin(size)  # the pin point, as Place's X and Y show it (Petal 371)
+            text = f"X {round(x)}  ·  Y {round(y)}"
         else:
             w, h = item.drawn_size(size)
             text = f"{round(w)} × {round(h)}"

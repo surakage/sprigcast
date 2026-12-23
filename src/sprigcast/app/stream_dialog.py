@@ -302,7 +302,7 @@ class StreamPage(QWidget):
         self._error_for = ""  # the place the last sign-in error belongs to
         self.live_ids: set[str] = set()  # the places sending right now (set_live)
         self._expert = False
-        self._in_part = self._built = False
+        self._in_part = self._built = self._begun = False
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -371,7 +371,7 @@ class StreamPage(QWidget):
         """Make the next part of the form (nothing once it's all made)."""
         if self._in_part:
             return
-        self._in_part = True
+        self._in_part = self._begun = True
         try:
             next(self._building, None)
         finally:
@@ -381,7 +381,7 @@ class StreamPage(QWidget):
         """Make whatever of the form is still to come, now."""
         if self._in_part:
             return
-        self._in_part = True
+        self._in_part = self._begun = True
         try:
             for _ in self._building:
                 pass
@@ -409,7 +409,7 @@ class StreamPage(QWidget):
         self.bandwidth_test = Switch()
         self.bandwidth_test.setToolTip(tr("On: the stream reaches Twitch so you can check it, but viewers don't see it"))
         self.bandwidth_test.toggled.connect(self._edited)
-        self.bandwidth_label = QLabel(tr("Test only"))
+        self.bandwidth_label = QLabel(tt("Test only"))
         self.bandwidth_label.setObjectName("streamMuted")
         self.bandwidth_label.setToolTip(self.bandwidth_test.toolTip())
         self.enabled = Switch()
@@ -484,7 +484,7 @@ class StreamPage(QWidget):
         self.use_account_row = QWidget()
         ua = QHBoxLayout(self.use_account_row)
         ua.setContentsMargins(0, 0, 0, 0)
-        use_label = QLabel(tr("Use my account's key"))  # (a switch's words, as the mockup writes them)
+        use_label = QLabel(tt("Use my account's key"))
         use_label.setObjectName("streamStrong")
         ua.addWidget(use_label)
         ua.addStretch(1)
@@ -598,6 +598,10 @@ class StreamPage(QWidget):
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(8)
         sl.addWidget(self.size_box)  # (snug to their choices, as every short drop-down: _fill_size_and_fps)
+        rate_label = QLabel(tt("FPS"))  # Size and FPS: two picks, each with its name
+        rate_label.setStyleSheet("font-weight: 600;")
+        sl.addSpacing(8)
+        sl.addWidget(rate_label)
         sl.addWidget(self.fps)
         sl.addStretch(1)
         self.size_box.setAccessibleName(tr("Resolution"))
@@ -628,7 +632,7 @@ class StreamPage(QWidget):
         kbps.setStyleSheet("font-weight: 600;")
         bl.addWidget(kbps)
         bl.addSpacing(8)
-        pilot = QLabel(tr("Auto-pilot"))
+        pilot = QLabel(tt("Auto-pilot"))
         pilot.setToolTip(self.auto_bitrate.toolTip())
         pilot.setStyleSheet("font-weight: 600;")
         bl.addWidget(pilot)
@@ -785,6 +789,39 @@ class StreamPage(QWidget):
             self._add()
         if self._expert:  # asked for while the form was still being made
             self.set_expert(True)
+
+    def set_enabled(self, output_id: str, on: bool) -> None:
+        """A place's switch on its card outside this form (Destinations' cards)."""
+        output = next((o for o in self.outputs if o.id == output_id), None)
+        if output is not None and output.id not in self.live_ids:
+            output.enabled = bool(on)
+            self.show_outputs()
+
+    def place_at(self, output_id: str, to: int) -> None:
+        """Move a place to another spot in the list (the order Live's Destinations shows them in too)."""
+        output = next((o for o in self.outputs if o.id == output_id), None)
+        if output is None:
+            return
+        shown = self._current()
+        self.outputs.remove(output)
+        self.outputs.insert(max(0, min(to, len(self.outputs))), output)
+        self._loading = True  # the same places in a new order: nothing to load
+        self.list.clear()
+        for each in self.outputs:
+            item = QListWidgetItem(self._card_icon(each), self._card_text(each))
+            item.setData(Qt.ItemDataRole.UserRole, each.id)
+            self.list.addItem(item)
+        if shown is not None:
+            self.list.setCurrentRow(self.outputs.index(shown))
+        self._loading = False
+
+    def show_outputs(self) -> None:
+        """The places changed outside this form: the cards' words and the shown place follow."""
+        for row, output in enumerate(self.outputs):
+            if self.list.item(row) is not None:
+                self.list.item(row).setText(self._card_text(output))
+        if self._built:
+            self._load(self.list.currentRow())
 
     def set_expert(self, on: bool) -> None:
         """Extras (bandwidth test, ignoring the service's recommendations) are expert rows."""
@@ -1026,12 +1063,12 @@ class StreamPage(QWidget):
         self.size_box.setCurrentIndex(max(0, index))
         self.fps.clear()
         for rate in sorted({canvas.fps, 30} if canvas.fps > 30 else {canvas.fps}, reverse=True):
-            self.fps.addItem(f"{rate} fps", (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
+            self.fps.addItem(str(rate), (0 if rate == canvas.fps else rate))  # (no "(canvas)": user 2026-12-02)
         self.fps.setCurrentIndex(max(0, self.fps.findData(fps or 0)))
         from sprigcast.app.card import snug_combo
 
         snug_combo(self.size_box, 120)  # snug to their choices, as every short drop-down (user 2026-12-10)
-        snug_combo(self.fps, 90)
+        snug_combo(self.fps, 72)
         self._loading = loading
 
     def _show_service(self, output: Output) -> None:
@@ -1089,13 +1126,13 @@ class StreamPage(QWidget):
             self.signin_state.setText(f"✓&nbsp; <b>{html.escape(_short_name(name))}</b>" if name else "")
             self.signin_state.setToolTip(tr("Signed in as {name}", name=name) if name else "")
             self.signin_state.setStyleSheet(CONNECTED_CHIP if name else "")
-            self.signin_state.setVisible(bool(name))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
+            self.signin_state.setVisible(bool(name) and not (central and self.chip_in_head))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
             self.sign_in_button.setStyleSheet(theme.REMOVE_PILL if not central else _GO_PILL)
             self.sign_out_button.setVisible(bool(central))
             self.reconnect_button.setVisible(bool(central))
             # TikTok shares no key with apps: its sign-in only shows which account is connected.
             self.sign_in_button.setVisible(gives_key or not central)
-            self.sign_in_button.setText((tr("Get key") if central else tr("Sign in")))
+            self.sign_in_button.setText(tt("Get key") if central else tt("Sign in"))
             self.sign_in_button.setToolTip((tr("Fill in the stream key from your account") if central else (tr("Sign in to fill in the stream key") if gives_key else tr("Sign in to show which account is connected"))))
         if not can_sign_in or output.id != self._error_for:
             self.signin_error.hide()
@@ -1115,13 +1152,15 @@ class StreamPage(QWidget):
                 self.twitch_label.setText(f"✓&nbsp; <b>{html.escape(_short_name(account))}</b>" if account else "")
                 self.twitch_label.setToolTip(tr("Connected as {account}", account=account) if account else "")
             self.twitch_label.setStyleSheet(EXPIRED_CHIP if expired else CONNECTED_CHIP if account else "")
-            self.twitch_label.setVisible(bool(account))
+            self.twitch_label.setVisible(expired or bool(account) and not self.chip_in_head)
             self.twitch_button.setText(tr("Connect Account (recommended)"))
             self.twitch_button.setToolTip(tr("Not connected"))
             self.twitch_button.setStyleSheet(theme.REMOVE_PILL)
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))
             self.twitch_reconnect.setVisible(bool(account))
+
+    chip_in_head = False  # the place's own window shows whose account it is beside its name (place_dialog)
 
     def _fit_list(self) -> None:
         """The place list as tall as its cards (so + Add place sits under the last), scrolling once it can't be."""
@@ -1449,7 +1488,8 @@ class StreamPage(QWidget):
 
     def apply_to(self, collection: SceneCollection) -> bool:
         """Write outputs back and save keys. Returns False (and says why) if a key could not be saved."""
-        self.finish()
+        if self._begun or getattr(self, "_add_when_built", False):  # (never opened: no form to make just to save)
+            self.finish()
         try:
             for key_ref, key in self.keys.items():
                 if key != self._saved_keys.get(key_ref, ""):

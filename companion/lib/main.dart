@@ -8,14 +8,19 @@ import 'api/client.dart';
 import 'api/model.dart';
 import 'api/near.dart';
 import 'api/pairing.dart';
+import 'feel.dart';
 import 'golive/live_screens.dart';
 import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
+import 'live_card.dart';
 import 'log.dart';
 import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
+import 'ui/me_tab.dart' show pairAnotherPc;
 import 'ui/pair_screen.dart';
+import 'ui/panes.dart' show PaneSplit;
+import 'ui/splash.dart';
 import 'ui/theme.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
@@ -29,7 +34,10 @@ void main() {
   restOrientation();
   PhoneLog.start().then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   // the saved language pick (or the phone's own language) before the first frame, so nothing flips to English first
-  loadLanguage().whenComplete(() => runApp(CompanionApp()));
+  Future.wait([loadLanguage(), feel.load(), loadDevice()]).whenComplete(() {
+    liveCard.look(); // from the start: this phone may go live with no PC paired
+    runApp(CompanionApp());
+  });
 }
 
 /// Dark, Light, or follow the phone ("system"). The two looks are the main app's Night Canopy and its Light twin.
@@ -51,6 +59,7 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     look.addListener(_changed);
+    feel.addListener(_felt);
     appLang.addListener(_language);
     store.look().then((saved) => look.value = saved ?? 'system');
   }
@@ -59,6 +68,7 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     look.removeListener(_changed);
+    feel.removeListener(_felt);
     appLang.removeListener(_language);
     super.dispose();
   }
@@ -82,6 +92,9 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     // "Phone's Language": follow a change made in the phone's settings while the app is open
     if (langPick == 'system') applyLanguage();
   }
+
+  /// Text size, motion or dimming changed in Me > Look.
+  void _felt() => setState(() {});
 
   void _changed() {
     store.keepLook(look.value);
@@ -113,16 +126,54 @@ class _CompanionAppState extends State<CompanionApp> with WidgetsBindingObserver
     Canopy.use(look.value == 'system' ? phoneDark : look.value == 'dark');
     return MaterialApp(
       title: 'SprigCast Companion',
-      builder: (context, child) => FormWatcher(child: fitTextToScreen(context, child)),
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        return FormWatcher(
+          child: MediaQuery(
+            data: media.copyWith(
+              disableAnimations: feel.calm || media.disableAnimations,
+              textScaler: feel.textSize == null ? null : TextScaler.linear(feel.textSize!),
+            ),
+            child: WithDuoFold(
+              child: ValueListenableBuilder(
+                valueListenable: KeepAwake.dims,
+                builder: (context, live, _) => DimWhenIdle(
+                  live: live,
+                  // from in here, so the picked text size and Calmer Motion count on iPhone too
+                  child: Splash(child: Builder(builder: (context) => fitTextToScreen(context, child))),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
       debugShowCheckedModeBanner: false,
       locale: Locale(appLang.value),
       supportedLocales: [for (final code in appLanguages.keys) Locale(code)],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: Canopy.theme(),
+      theme: feel.calm
+          ? Canopy.theme().copyWith(pageTransitionsTheme: const PageTransitionsTheme(builders: _still))
+          : Canopy.theme(),
       navigatorKey: appNavigator,
       home: Root(store: store),
     );
   }
+}
+
+/// Calmer Motion: pages just change.
+const _still = {TargetPlatform.android: _NoMotion(), TargetPlatform.iOS: _NoMotion()};
+
+class _NoMotion extends PageTransitionsBuilder {
+  const _NoMotion();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
 }
 
 /// The app's navigator, so start-up work (an iPhone Screen stream still running) can open a page.
@@ -188,23 +239,63 @@ class _RootState extends State<Root> {
   bool loading = true;
   String? problem;
 
+  /// Set up to stream by itself, with no PC: the app opens on its own Go Live page, not on the first question again.
+  bool phoneOnly = false;
+
+  /// The PC linked before Pair Another PC: kept until the new one answers.
+  Pairing? _before;
+
   @override
   void initState() {
     super.initState();
+    phoneLive.addListener(_phoneLive);
+    _phoneLive();
     // once each time the app opens (at most once a day): a newer copy in Google Play / the App Store gets a pop-up
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkForUpdate(context);
     });
+    pairAnotherPc = _another;
     PaneSplit.load(); // where the line between a page and Chat was dragged to
     // iPhone/iPad: iOS may have closed the app while the screen kept streaming; show that stream again
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       readAppVersion();
       WidgetsBinding.instance.addPostFrameCallback((_) => resumeScreenLive(appNavigator.currentState));
     }
-    widget.store.load().then((saved) {
+    Future.wait([widget.store.load(), if (GoSetup.supported) goSetup.load()]).then((r) {
+      final saved = r.first as Pairing?;
+      phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && goSetup.picked.isNotEmpty;
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
     });
+  }
+
+  @override
+  void dispose() {
+    phoneLive.removeListener(_phoneLive);
+    if (pairAnotherPc == _another) pairAnotherPc = null;
+    super.dispose();
+  }
+
+  void _phoneLive() {
+    if (phoneLive.live) Splash.aside.value = true;
+  }
+
+  /// Pair Another PC: the same scan page over everything. The PC linked now stays linked if the new one doesn't work.
+  void _another(BuildContext context) {
+    final nav = Navigator.of(context, rootNavigator: true);
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => PairScreen(
+          onPair: (host, port, code) async {
+            _before = await widget.store.load();
+            nav.popUntil((r) => r.isFirst);
+            if (!mounted) return;
+            _start(host, port, code: code);
+            setState(() {});
+          },
+        ),
+      ),
+    );
   }
 
   void _start(String host, int port, {String? key, String? code, String pcId = ''}) {
@@ -244,18 +335,36 @@ class _RootState extends State<Root> {
     };
     next.addListener(_watch);
     model = next;
+    if (code != null) goSetup.setMode('pc'); // just linked: the PC runs the stream (Change says otherwise)
     code == null ? client.start() : client.connect();
   }
 
   void _watch() {
     final m = model;
     if (m == null) return;
+    if (m.live) Splash.aside.value = true; // the PC is live: no opening logos in the way
+    if (m.link == Link.connected) _before = null;
     if (m.link == Link.unpaired || m.link == Link.codeExpired || m.link == Link.noAnswer) {
       problem = switch (m.link) {
         Link.codeExpired => t('That code was wrong or ran out. Press Pair A Device again for a new one.'),
         Link.noAnswer => noAnswerWords(m.client.why),
         _ => t('This phone was removed in SprigCast. Pair it again.'),
       };
+      final before = _before;
+      _before = null;
+      if (before != null && m.link != Link.unpaired) {
+        // the new PC didn't take it: back to the one that worked
+        m.removeListener(_watch);
+        final said = problem!;
+        problem = null;
+        _start(before.host, before.port, key: before.key, pcId: before.pcId);
+        setState(() {});
+        final top = appNavigator.currentContext;
+        if (top != null) {
+          ScaffoldMessenger.of(top).showSnackBar(SnackBar(content: Text(said), duration: const Duration(seconds: 6)));
+        }
+        return;
+      }
       if (m.link == Link.unpaired) widget.store.forget();
       m.removeListener(_watch);
       m.dispose();
@@ -268,11 +377,18 @@ class _RootState extends State<Root> {
     if (loading) return Scaffold();
     final m = model;
     if (m == null) {
+      if (phoneOnly && problem == null) return const GoLivePage();
       return PairScreen(
         problem: problem,
         onGuest: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GuestScreen())),
         onGoLive: GoSetup.supported
-            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GoLivePage()))
+            ? () {
+                goSetup.setMode('phone');
+                setState(() {
+                  phoneOnly = true;
+                  problem = null;
+                });
+              }
             : null,
         onPair: (host, port, code) => setState(() {
           problem = null;
@@ -281,6 +397,7 @@ class _RootState extends State<Root> {
       );
     }
     return Home(
+      key: ObjectKey(m), // another PC starts Home fresh
       model: m,
       onForget: () async {
         await widget.store.forget();
@@ -302,10 +419,10 @@ String noAnswerWords(Why why) => switch (why) {
     'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.',
   ),
   Why.refused => t(
-    "Your PC is there, but SprigCast isn't answering. Open Tools → Phone Companion again and scan the new code.",
+    "Your PC is there, but SprigCast isn't answering. Open Tools > Phone Companion again and scan the new code.",
   ),
   _ => t(
-    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools → Phone Companion: it says if Windows keeps phones out.",
+    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.",
   ),
 };
 

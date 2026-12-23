@@ -166,6 +166,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `phone.away` | phone.away {code, on}: Camera From Anywhere through the guest link (home network only); phone.cameras `away` {on, room, state}; the event `phone.away` (group "phone") when its state changes |
 | `phone.thumb` | phone.thumb: a small JPEG of a Phone leaf for the companion app's leaf cards |
 | `stream.marker` | stream.marker: a Twitch stream marker and/or a recording chapter, answering where it went |
+| `sprouts` | sprouts.list, sprouts.run and sprouts.stop: the streamer's own "when this happens, do these things"; the event `sprouts.changed` |
 | `browser.h264` | Only when Web pages play H.264/AAC themselves (video tags, streaming players); without it MP4 files still play, converted |
 
 ### Step lists
@@ -227,7 +228,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 
 **Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
 PC and the home network only (never a public address). It reads chat and sends it with `chat.send`, over the API
-like any other app, with its own paired key: Tools → Phone Chat shows a QR code of the page with a pairing code
+like any other app, with its own paired key: Tools → Phone & Guests → Phone Chat shows a QR code of the page with a pairing code
 after `#pair=`. It needs "Let phones and other computers on my network connect" and "Ask for a password" on in Settings → Connections (the window offers to
 turn them on).
 
@@ -299,13 +300,13 @@ for. The connection closes next. Look again in a second or two: it's often a res
 
 ### audio split
 
-Tools → Audio Split: four channels (Music, SFX, TTS, Voice), each holding the apps and devices you put in it. Every answer is what `audioSplit.get` says.
+Tools → Sound → App Split: four channels (Music, SFX, TTS, Voice), each holding the apps and devices you put in it. Every answer is what `audioSplit.get` says.
 
 | Action | What it does | Fields |
 | --- | --- | --- |
-| `audioSplit.get` | Whether Audio Split is `on`, and each channel's `name`, `on`, `mode` (`stream`, `me` or `both`), `mixed` (its sounds differ), `streamDb`, `headphoneDb`, `apps`, `devices` (`{device, soundId}`) and `soundIds`. | none |
-| `audioSplit.set` | Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was. | `on` (optional): true or false |
-| `audioSplit.toggle` | Turn Audio Split off if it's on, on if it's off. | none |
+| `audioSplit.get` | Whether App Split is `on`, and each channel's `name`, `on`, `mode` (`stream`, `me` or `both`), `mixed` (its sounds differ), `streamDb`, `headphoneDb`, `apps`, `devices` (`{device, soundId}`) and `soundIds`. | none |
+| `audioSplit.set` | Turn App Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was. | `on` (optional): true or false |
+| `audioSplit.toggle` | Turn App Split off if it's on, on if it's off. | none |
 | `audioSplit.setChannel` | Change one channel: `on`, who hears it (`mode`), its stream volume (its sounds move together, each keeping its own level) and its headphone volume. Send only what changes; at least one. | `channel`: Music, SFX, TTS or Voice, `on` (optional): true or false, `mode` (optional): stream, me or both, `streamDb` (optional): -60 to 26, `headphoneDb` (optional): -60 to 0, on top of the stream volume |
 | `audioSplit.addApp` | Put an app in a channel (out of any other): its sound plays there and only there. | `channel`: Music, SFX, TTS or Voice, `app`: the app's name, e.g. Spotify.exe |
 | `audioSplit.removeApp` | Take an app out of every channel: desktop sound has it again. `not_found` when it isn't in one. | `app`: the app's name |
@@ -461,7 +462,7 @@ With `overlaps`, each shape also has `overlaps`: `[{"a", "a_name", "a_in", "b", 
 | `sound.micFirst` | Lower everything else while your mic talks (ducking). Answers `on`; `sounds.list` says `ducking` and the `sound.ducking` event says when it changes. | `on`: true or false |
 | `sound.monitor` | Who hears a sound: `off` (the stream only), `on` (the stream and your headphones) or `only` (your headphones, never the stream): Monitor Off / On / Only in SprigCast. `sounds.list` and `sound.changed` say each sound's `monitor`. Desktop audio can only be off. | `sound`: name or id, `mode`: off, on or only |
 | `sound.musicMode` | Music Mode for one sound (music, instruments): it stays stereo, skips the filters made for speech, never lowers other sounds (ducking), and recordings carry it at 320 kbps. `sounds.list` says each sound's `musicMode`. | `sound`: name or id, `on`: true or false |
-| `sound.type` | Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). `Browser`, the type's old name, still works and means Web Pages. `not_found` when there's no such type. | `sound`: name or id, `type`: a type's name from `sounds.list` `soundTypes` |
+| `sound.type` | Put a sound in one of your Sound types, as the Sound card's Type does (App Split's channels and Live's main types follow it). `Browser`, the type's old name, still works and means Web Pages. `not_found` when there's no such type. | `sound`: name or id, `type`: a type's name from `sounds.list` `soundTypes` |
 | `sound.mute` | Mute or unmute a sound (no muted: toggle). | `sound`: name or id, `muted` (optional): true or false |
 | `sound.vodSafe` | Put a sound in or out of the VOD-safe mix (no on: toggle). Places set to VOD-safe sound (place.set audio vod) hear it only while it's on: mute the show's music on YouTube while Twitch keeps it. | `sound`: name or id, `on` (optional): true or false |
 | `sound.volume` | Set a sound's volume in dB, or change it by some dB. | `sound`: name or id, `db` (optional): new volume, -100 to 26, `change` (optional): dB to add (negative to lower) |
@@ -548,7 +549,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
 | `chat.timeout` | Time a chatter out (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId`, `seconds` (1 to 1209600) |
 | `chat.ban` | Ban a chatter (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId` |
-| `automod.get` | Auto Mod (Tools → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
+| `automod.get` | Auto Mod (Tools → Chat → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
 | `automod.set` | Change some of Auto Mod's `settings` (the others stay; `rules` merge one by one). Answers them all, tidied to their limits; an unknown key is `bad_request`. | `settings` (an object of the keys above) |
 | `automod.test` | Which rules a line would break, nothing done to anyone: `rules` (keys) and `words` (as the tab shows them). | `text` |
 | `automod.bans` | Auto Mod's ban log (the tab's Recent Bans, kept across restarts), newest first: `id`, `when` (seconds since 1970), `platform`, `user`, `rule`, `text`, `places`, `undone`. | none |
@@ -557,6 +558,9 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chatbot.run` | Run a command as you: Mod level, no cooldown, on each place it's on (its Also Does once). Answers `sent`, and `why` when it couldn't. | `command` (with or without `!`), `args` (optional: the words after it) |
 | `chatbot.timers` | Pause or resume every timed message. Answers `paused` and sends `chatbot.changed`. | `paused` |
 | `chatbot.unfollows` | Unfollows (Twitch only, private): who stopped following your Twitch channel and when, from a look at your whole follower list every 30 minutes while tracking is on (off at first). Answers `on`, `login`, `checked`, `followers`, `problem` and `unfollows` (`{id, name, left, back}` newest first). | `track` (optional): true / false; `checkNow` (optional): true to look again now; `forget` (optional): a viewer id, or `all` |
+| `sprouts.list` | Your Sprouts (when this happens, do these things): `sprouts` (`{id, name, on}`), `running` and `waiting` (`{id, sprout, name, user, platform, step, skipped, trying}`, the next in line first). The `sprouts.changed` event says when to read it again. | none |
+| `sprouts.run` | Start a Sprout, or put it in the line. Answers as `sprouts.list` without `sprouts`. | `sprout`: name or id |
+| `sprouts.stop` | Stop a Sprout, or all of them; what it changed goes back at once. Answers `stopped`, how many were running. | `sprout` (optional): name or id; `waiting` (optional): true for the ones in line too (their points go back) |
 | `chatbot.stats` | Command Stats for this stream (or the last one, until you go live again): `commands` (`{name: {used, top}}`), `timers` (`{id: times sent}`), `never` (turned-on commands nobody used) and `last` (the stream before's). | none |
 | `chatbot.try` | Test Chat: what the Chat Bot would answer if someone typed this line. Sends nothing, starts no cooldown, counts nothing. Answers `reply`, `does` (what Also Does would do) and `why` there's no reply. A reply with a Sap in it reads the site, at most 3 seconds. | `text`: the chat line, `platform` (optional): twitch (default), youtube or kick, `who` (optional): everyone (default), subscribers, vips or moderators, `user` (optional): the name it's from |
 | `chatbot.quotes` | The quote book behind !quote and !addquote: a page of `quotes` (`{id, text, addedBy, platform, game, at}`, newest first; `id` is the quote's number and never shifts after a delete), `total` matching and `all` in the book. `add` saves a new quote; `number` with `text` or `game` changes it; `number` with `delete` true deletes it. `changed` is the quote added or changed. | `search` (optional): words, or #n; `offset`, `limit` (optional, 50, up to 200); `add` (optional); `number` (optional); `text` (optional); `game` (optional); `delete` (optional): true |
@@ -569,13 +573,13 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `automod.addDefaults` | Put back SprigCast's own entries missing from one list (the tab's Add Missing Defaults); answers `added`. | `list`: `bot_phrases`, `bot_sales`, `words` or `sites` |
 | `chat.pin` | Pin a chat line on stream with the Pinned message plugin (`plugin_missing` without it). Answers and sends `chat.pinned` with `until`. | `platform`, `id`, `seconds` (optional: 1 to 3600; without it the line stays until `chat.unpin`) |
 | `chat.unpin` | Take the pinned line down; sends `chat.unpinned`. | none |
-| `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Accounts; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
+| `details.get` | Your stream's details on a platform, as the Stream Details card shows them, read with SprigCast's sign-in (Settings → Stream; `not_allowed` reason `not_signed_in` without one): `title`, `category` (`{id, name}` or null), `tags`, `canCategory`, `canTags`, `limits` (`{title, tags, tagLength, tagLetters}`), and for YouTube `description`, `privacy`, `videoCategoryId`, `videoCategories`, `waiting`. Answers once the platform does (a connected app only). | `platform` (`twitch`, `youtube` or `kick`) |
 | `details.set` | Change them, as the card's Save does: only the fields sent change. Answers the details as saved. Kick has no tags; YouTube has no category search (it uses `videoCategoryId`). | `platform`, `title` (optional, not empty), `categoryId` (optional: Twitch, Kick; `""` for none), `tags` (optional: Twitch up to 10 of 25 letters, YouTube 500 letters in all), `description`, `privacy` (`public`, `unlisted`, `private`), `latency` (optional, YouTube: `normal`, `low`, `ultraLow`; before the stream starts), `videoCategoryId` (optional, YouTube) |
 | `details.categories` | Twitch or Kick categories matching what was typed (2 letters or more): `categories` `[{id, name}]`, at most 12. | `platform` (`twitch` or `kick`), `query` |
 
 ### reward
 
-Channel point rewards on Twitch (and Kick). Only rewards SprigCast made (in Tools → Rewards) can be paused; another
+Channel point rewards on Twitch (and Kick). Only rewards SprigCast made (in Tools → Chat → Rewards) can be paused; another
 app's answers `not_allowed` with reason `not_mine`. A connected app's message waits for Twitch or Kick; a web link
 or a step uses the rewards SprigCast read last.
 
@@ -596,7 +600,7 @@ Pages shown by a Web page source get `window.sprigcast` (the same object as `win
 
 ## Store plugins
 
-Plugins added from **Tools → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
+Plugins added from **Tools → Plugins → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
 
 Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only the item in there changes, and the same source elsewhere stays as it is. `{"source": "Facecam", "in": "Gameplay"}` is the camera in Gameplay; `{"sprig": "Cam frame", "in": "Gameplay"}` is that sprig placed in Gameplay. Without `in`, it's the source everywhere it shows. Switching a Barrel roll filter on (`filter.set` with `on: true`, `filter.toggle`, or its tick in Filters) rolls once with the filter's own time and turns; `roll.spin` rolls every time it's called and switches the filter off again when it lands.
 
@@ -734,7 +738,7 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 
 **Chat Walkers** turns each chatter (Twitch, YouTube and Kick) into a Village Critter walking along the bottom of the stream while you're live; chat commands `!jump`, `!wave`, `!dance`, `!sleep`, `!walker <critter>` (one caught in Critter Catch, unless Only caught critters is off) and `!duel @name` (Duels, off). `walkers.get` answers `walkers` (name, critter, glimmer); `walkers.test` {count} brings made-up walkers (even off air), `walkers.clear` sends them all off.
 
-**Text to Speech** reads chat (everyone or subs, VIPs or mods; every message or only `!tts`), one channel point reward's text and cheer/resub messages out loud, one line at a time, in your computer's own voices (free), Piper (free, offline) or a service with your own key (ElevenLabs, Amazon Polly, Azure, Google Cloud, IBM Watson, Gemini, Acapela, CereProc, TTS Monster; keys kept encrypted, never in the garden file); a service that fails falls back to a free voice. `tts.say` takes `text`; `tts.skip`, `tts.clear`, `tts.pause` and `tts.resume` take nothing.
+**Text to Speech** reads chat (everyone or subs, VIPs or mods; every message or only `!tts`), one channel point reward's text and cheer/resub messages out loud, one line at a time, in your computer's own voices (free), Piper (free, offline) or a service with your own key (ElevenLabs, Amazon Polly, Azure, Google Cloud, IBM Watson, Gemini, Acapela, CereProc, TTS Monster; keys kept encrypted, never in the garden file); a service that fails falls back to a free voice. `punish.add` puts one of Streamer Punishments' exercises on its owed list (`name`, optional `viewer`). `tts.say` takes `text`; `tts.skip`, `tts.clear`, `tts.pause` and `tts.resume` take nothing.
 
 **Ad break countdown** reads Twitch's ad schedule (`channel:read:ads`) about every 30 seconds while you're live (every 10 close to an ad) and shows "Ads in 0:45" before and "Back in 0:30" while ads play. **Random clip player** plays your own Twitch clips (Get Clips, then Get Clips Download with `channel:manage:clips`), fetched one ahead on a worker and played by SprigCast itself; **Clip title** shows each one's title and who clipped it. Both permissions are asked for when you connect Twitch; a sign-in from before asks you to connect Twitch once more (the plugin's status says so).
 

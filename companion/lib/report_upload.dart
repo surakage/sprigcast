@@ -1,12 +1,16 @@
 // Send Logs straight to the SprigCast report inbox (user 2026-12-19), the same inbox the PC's Report A Problem uses:
 // the phone's log lines go up as a small zip and the inbox answers with a report number like SC-7F3K2M, which the
 // support team pulls by that number. Only the lines PhoneLog keeps (never chat text, names, keys, pairing codes or
-// whole addresses); no account, no key, no install id. When the upload fails, the menu falls back to the PC or Share.
+// whole addresses); no account. A random key made on this phone (never shown, the inbox keeps only its hash) goes with
+// it, so Me > Help > My Reports can read the answers back. When the upload fails, the menu falls back to the PC or Share.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'whats_new.dart' show appVersion, buildNumber, buildSha;
 
@@ -30,7 +34,8 @@ typedef ReportPoster = Future<String> Function(Uint8List zip, Map<String, String
 ReportPoster? reportPosterForTests;
 
 /// Uploads [lines] (already clean) from a phone running [platform] ('android' or 'ios'); answers the report number.
-Future<String> uploadPhoneLog(List<String> lines, {required String platform}) {
+/// [note]: what the streamer wrote in Report A Problem.
+Future<String> uploadPhoneLog(List<String> lines, {required String platform, String note = ''}) async {
   final zip = zipOne(reportLogName, utf8.encode(['SprigCast $reportVersion, $platform', ...lines].join('\n')));
   final headers = {
     'Content-Type': 'application/zip',
@@ -38,6 +43,11 @@ Future<String> uploadPhoneLog(List<String> lines, {required String platform}) {
     'X-SprigCast-Version': reportVersion,
     'X-SprigCast-Kind': 'problem',
     'X-SprigCast-Cause': 'phone app logs ($platform)',
+    'X-SprigCast-Key': await reportKey(),
+    if (note.trim().isNotEmpty) ...{
+      'X-SprigCast-Note': base64Encode(utf8.encode(note.trim())),
+      'X-SprigCast-Title': base64Encode(utf8.encode(_firstLine(note))),
+    },
   };
   return (reportPosterForTests ?? _post)(zip, headers);
 }
@@ -52,10 +62,61 @@ Future<String> _post(Uint8List zip, Map<String, String> headers) async {
     final response = await request.close().timeout(const Duration(seconds: 30));
     final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 30));
     // the inbox answers 201 Created for a new report (tester log 2026-12-21: sent, but the phone said it failed)
-    if (response.statusCode < 200 || response.statusCode > 299) throw HttpException('the report inbox said ${response.statusCode}');
+    if (response.statusCode < 200 || response.statusCode > 299) {
+      throw HttpException('the report inbox said ${response.statusCode}');
+    }
     final id = '${(jsonDecode(body) as Map)['id'] ?? ''}';
     if (!reportIdShape.hasMatch(id)) throw const HttpException('the report inbox gave no number');
     return id;
+  } finally {
+    client.close(force: true);
+  }
+}
+
+String _firstLine(String note) {
+  final line = note.trim().split('\n').first;
+  return line.length <= 80 ? line : '${line.substring(0, 79)}…';
+}
+
+/// This phone's own report key: 32 random hex digits, made once.
+Future<String> reportKey() async {
+  const s = FlutterSecureStorage();
+  const name = 'report.key';
+  try {
+    final kept = await s.read(key: name);
+    if (kept != null && RegExp(r'^[0-9a-f]{32}$').hasMatch(kept)) return kept;
+    final r = Random.secure();
+    final made = [for (var i = 0; i < 16; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+    await s.write(key: name, value: made);
+    return made;
+  } catch (_) {
+    return ''; // storage not answering: the report still goes, only without My Reports
+  }
+}
+
+/// Asks the inbox about this phone's own reports; [text] writes back. Answers the decoded JSON. Swappable in tests.
+typedef MyReportsAsk = Future<Object?> Function(String path, {String? text});
+
+@visibleForTesting
+MyReportsAsk? myReportsAskForTests;
+
+Future<Object?> askMyReports(String path, {String? text}) => (myReportsAskForTests ?? _askMine)(path, text: text);
+
+Future<Object?> _askMine(String path, {String? text}) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final url = reportUrl.replace(path: '/v1/mine$path');
+    final request = await (text == null ? client.getUrl(url) : client.postUrl(url));
+    request.headers.set('User-Agent', 'SprigCastCompanion/$appVersion');
+    request.headers.set('X-SprigCast-Key', await reportKey());
+    if (text != null) {
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({'text': text}));
+    }
+    final response = await request.close().timeout(const Duration(seconds: 20));
+    final body = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) throw HttpException('the report inbox said ${response.statusCode}');
+    return jsonDecode(body);
   } finally {
     client.close(force: true);
   }

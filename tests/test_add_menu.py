@@ -100,7 +100,7 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
         # (user 2026-12-11) Co-Stream; Guest Link's place is Tools now (user 2026-12-14)
-        assert labels == ["Frame", "New Sprig…", "Plugin", "Co-Stream Bloom…"]
+        assert labels == ["Add to B", "Frame", "New Sprig…", "Plugin Sprig", "Co-Stream Bloom…"]
         from sprigcast.core.scene import SourceConfig
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))
@@ -297,13 +297,10 @@ def test_the_inspector_fits_beside_its_scroll_bar(tmp_path, monkeypatch):
         w.close()
 
 
-def test_audio_input_and_output_list_their_devices_in_the_menu(tmp_path, monkeypatch):
-    """(user 2026-12-05) "a drop down would be better… save space and time": + → Audio Input lists every mic
-    right in the menu (Default first); one click adds it, with no picker or name window. The Source drop-down
-    in a sound's settings switches its device the same way."""
+def test_a_sounds_source_drop_down_switches_its_device(tmp_path, monkeypatch):
+    """(user 2026-12-05) "a drop down would be better… save space and time": every mic, Default first; one click
+    switches, with no picker window. (Adding one is Add a Sound's sheet: test_add_sound.)"""
     from types import SimpleNamespace
-
-    from PySide6.QtWidgets import QMenu
 
     from sprigcast.app import main_window
 
@@ -313,17 +310,10 @@ def test_audio_input_and_output_list_their_devices_in_the_menu(tmp_path, monkeyp
             SimpleNamespace(name="USB Microphone"), SimpleNamespace(name="Wave Link Stream")])
         monkeypatch.setattr(main_window.MainWindow, "_pick_audio_device",
                             lambda *a, **k: pytest.fail("no picker window"))
-        menu = QMenu()
-        w._fill_device_menu(menu, "audio_input")
-        words = [a.text() for a in menu.actions()]
-        assert len(words) == 3 and "USB Microphone" in words[1] and "Wave Link" in words[2]
-        assert not any(a.isChecked() for a in menu.actions())
-        menu.actions()[1].trigger()
+        w._add_audio("audio_input", "USB Microphone")
         mic = next(c for c in col.sources if c.kind == "audio_input")
         assert mic.settings["device"] == "USB Microphone"
         assert mic.name == main_window.sound_name("audio_input", "USB Microphone")
-        w._fill_device_menu(menu, "audio_input")
-        assert menu.actions()[1].isChecked()  # already in Sound
 
         names, _labels = w._sound_devices(mic.id)
         assert names == ["default", "USB Microphone", "Wave Link Stream"]
@@ -367,16 +357,17 @@ def test_camera_and_capture_card_each_list_their_own(tmp_path, monkeypatch):
 
 
 def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
-    """(user 2026-12-14) Tools → Guest Link: one card to make the link, let the guest in, add them and end it."""
+    """(user 2026-12-14) Tools → Phone & Guests → Guest Link: one card to make the link, let the guest in, add them and end it."""
     from sprigcast.app import co_stream_card, guest
 
     col, w = _window(tmp_path, monkeypatch)
     try:
-        labels = [a.text() for a in w._tools_menu.actions() if a.text()]
-        assert "Guest Link…" in labels
+        guests = next(a.menu() for a in w._tools_menu.actions() if a.menu() and a.text() == "Phone && Guests")
+        labels = [a.text() for a in guests.actions() if a.text()]
+        assert labels == ["Phone Companion…", "Guest Link…"]
         opened = []
         monkeypatch.setattr(co_stream_card, "open_guest_link", lambda window: opened.append(window))
-        next(a for a in w._tools_menu.actions() if a.text() == "Guest Link…").trigger()
+        next(a for a in guests.actions() if a.text() == "Guest Link…").trigger()
         assert opened == [w]
 
         room = {"room": "abcdefghijklmnop", "key": "k" * 32, "guest_url": "https://guest.slothbloom.com/g/abc",

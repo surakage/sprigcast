@@ -346,6 +346,10 @@ def _name_chat(service: str, name: str) -> None:
             names = {}
         if not isinstance(names, dict) or names.get(service):
             return
+        settings.setValue(CHAT_NAMED.format(service), True)  # named once: the start-up look-up doesn't run again
+        if settings.value(CHAT_OFF.format(service), False, type=bool):
+            log.info("sign-in: %s chat stays off (its name was cleared in Chat From)", service)
+            return
         from sprigcast.core import privacy
 
         privacy.remember_name(name)  # never in the log
@@ -360,6 +364,9 @@ def _name_chat(service: str, name: str) -> None:
 
 
 CHAT_NAMED = "{}/chat_named"  # QSettings: chat was pointed at this sign-in's channel once (name_chat_from_sign_in)
+# QSettings: you cleared this platform's name in Chat From, so signing in doesn't fill it again (Maple, the Mac
+# 2026-12-22: removing the YouTube name still read YouTube chat, since the sign-in named it again). Typing one clears it.
+CHAT_OFF = "{}/chat_off"
 
 
 def name_chat_from_sign_in(service: str) -> bool:
@@ -372,7 +379,8 @@ def name_chat_from_sign_in(service: str) -> bool:
     from sprigcast.output import stream_details
 
     settings = QSettings()
-    if service not in ("youtube", "kick") or settings.value(CHAT_NAMED.format(service), False, type=bool):
+    if service not in ("youtube", "kick") or settings.value(CHAT_NAMED.format(service), False, type=bool) \
+            or settings.value(CHAT_OFF.format(service), False, type=bool):
         return False
     account = stream_details.account(service)
     if not account:

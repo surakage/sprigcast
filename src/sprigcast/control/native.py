@@ -118,6 +118,7 @@ FEATURES = (
     "chatbot.saps",        # chatbot.saps, chatbot.sap
     "chatbot.extras",      # chatbot.stats, chatbot.try, chatbot.raffle
     "chatbot.quotes",      # chatbot.quotes {search?, offset?, limit?, add?, number?, text?, game?, delete?}
+    "sprouts",             # sprouts.list, sprouts.run, sprouts.stop; event sprouts.changed
     "chatbot.unfollows",   # chatbot.unfollows {track?, checkNow?, forget?}; event chatbot.unfollows.changed (Twitch)
     "looks.timed",         # look.flash, look.shake, look.blur, look.tint, look.stop: built in, off by themselves
     "bloom.rename",        # bloom.rename (twins and its own sprig follow), sprig.rename
@@ -141,7 +142,7 @@ FEATURES = (
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
     "events.alert",        # event groups "alert" (follows, subs, cheers, raids, redemptions) and "chat" (by name)
-    "chat.send.tiktok",    # chat.send platform tiktok (through TikFinity, Tools → TikFinity → Send TikTok Chat), in "all"
+    "chat.send.tiktok",    # chat.send platform tiktok (through TikFinity, Tools → Chat → TikFinity → Send TikTok Chat), in "all"
 )
 
 
@@ -573,7 +574,7 @@ class NativeApi:
         if found is None:
             plugin = _store_action_plugins().get(name)
             if plugin is not None:  # a store plugin's action, but that plugin isn't added
-                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugin store).")
+                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugins → Plugin store).")
             raise ApiError("unknown_action", f"No action {name!r}. app.actions lists them all.")
         return found.run(data)
 
@@ -1486,7 +1487,7 @@ class NativeApi:
         return {"sounds": [self._sound_info(s) for s in self.col.sources if self._has_sound(s)],
                 "ducking": bool(self.col.audio.ducking), "soundTypes": self._sound_types()}
 
-    @action("sound.type", "Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's "
+    @action("sound.type", "Put a sound in one of your Sound types, as the Sound card's Type does (App Split's "
             "channels and Live's main types follow it). The old name Browser means Web Pages.",
             sound="name or id", type="a type's name (sounds.list soundTypes)")
     def sound_type(self, data):
@@ -2058,7 +2059,7 @@ class NativeApi:
 
     @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
-            "Tools → TikFinity sends TikTok chat)",
+            "Tools → Chat → TikFinity sends TikTok chat)",
             room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
             **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
     def chat_send(self, data):
@@ -2074,7 +2075,7 @@ class NativeApi:
             raise _bad("platform must be one of all, twitch, youtube, kick, tiktok.")
         tiktok = tikfinity_send.ready()
         if platform == "tiktok" and not tiktok:
-            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools → TikFinity to write in TikTok chat.")
+            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools → Chat → TikFinity to write in TikTok chat.")
         who = _get(data, "as", str, optional=True, default="me")
         if who not in ("me", "bot"):
             raise _bad("as must be one of me, bot.")
@@ -2509,6 +2510,41 @@ class NativeApi:
             chat_unfollows.forget(None if forget == "all" else forget)
         return chat_unfollows.unfollows()
 
+    @action("sprouts.list", "Your Sprouts (when this happens, do these things): id, name and on; what's running and "
+            "who's waiting in line.")
+    def sprouts_list(self, data):
+        from sprigcast import sprouts
+
+        return {"sprouts": [{"id": s["id"], "name": s["name"], "on": s["on"]} for s in sprouts.all_sprouts()],
+                **sprouts.state()}
+
+    def _sprout(self, wanted: str) -> str:
+        from sprigcast import sprouts
+
+        rows = sprouts.all_sprouts()
+        found = next((s for s in rows if s["id"] == wanted), None) or next((s for s in rows if s["name"] == wanted), None)
+        if found is None:
+            raise _missing(f"No Sprout called {wanted!r}. sprouts.list lists them.", "sprout", wanted)
+        return found["id"]
+
+    @action("sprouts.run", "Start a Sprout, or put it in the line.", sprout="name or id")
+    def sprouts_run(self, data):
+        from sprigcast import sprouts
+
+        why = sprouts.start_now(self._sprout(_get(data, "sprout", str)))
+        if why:
+            raise ApiError("not_allowed", why)
+        return sprouts.state()
+
+    @action("sprouts.stop", "Stop a Sprout (none named: all of them): what it changed goes back at once.",
+            sprout="?name or id", waiting="?true: the ones waiting in line too (their points go back)")
+    def sprouts_stop(self, data):
+        from sprigcast import sprouts
+
+        wanted = _get(data, "sprout", str, optional=True)
+        waiting = _get(data, "waiting", bool, optional=True, default=False)
+        return {"stopped": sprouts.stop(self._sprout(wanted) if wanted else "", waiting=waiting)}
+
     @action("chatbot.quotes", "The quote book (!quote, !addquote): a page of quotes newest first, or those with "
             "search's words (#n: that one). add saves a new one; number with text or game changes that quote; "
             "number with delete true deletes it. Numbers never shift after a delete.",
@@ -2680,7 +2716,7 @@ class NativeApi:
         workers.run(chat_modes.clear, place, name="chat-clear")
         return {"queued": True}
 
-    @action("automod.get", "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast "
+    @action("automod.get", "Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast "
             "opened: matched, acted, failed and held back, and matches by rule.")
     def automod_get(self, data):
         from sprigcast.chat import automod
@@ -2770,7 +2806,7 @@ class NativeApi:
             raise _bad("seconds must be 1 to 3600.")
         pin = _PLUGIN_ACTIONS.get("pin.set")
         if pin is None:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
         if message.notice or not message.text:
             raise ApiError("not_allowed", "Only a chatter's line can be pinned.")
         pin.run(self, {"text": message.text, "user": message.user})
@@ -2804,10 +2840,10 @@ class NativeApi:
     @action("chat.unpin", "Take the pinned chat line down.")
     def chat_unpin(self, data):
         if "pin.clear" not in _PLUGIN_ACTIONS:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
         return self._unpin()
 
-    # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Accounts' sign-ins
+    # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Stream' sign-ins
     def _details_platform(self, data: dict[str, Any]) -> str:
         from sprigcast.output import stream_details as sd
 
@@ -2815,7 +2851,7 @@ class NativeApi:
         if platform not in sd.SERVICES:
             raise _bad("platform must be one of twitch, youtube, kick.")
         if not sd.account(platform):
-            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Accounts) to "
+            raise ApiError("not_allowed", f"Sign in to {sd.LABELS[platform]} in SprigCast (Settings → Stream) to "
                            "change its stream details.", reason="not_signed_in")
         return platform
 
@@ -2868,7 +2904,7 @@ class NativeApi:
         return out
 
     @action("details.get", "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details "
-            "card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts).",
+            "card shows them (read from the platform with SprigCast's sign-in, Settings → Stream).",
             platform="twitch, youtube or kick")
     def details_get(self, data):
         from sprigcast.output import stream_details as sd
@@ -3002,7 +3038,7 @@ class NativeApi:
                 [r for r in found if r.id == name] or [r for r in found if r.title.lower() == name.lower()]
             if not match:
                 raise _missing(f"No {platform} reward called {name!r}"
-                               + ("" if found else " (open Tools → Rewards once, or ask from a connected app)")
+                               + ("" if found else " (open Tools → Chat → Rewards once, or ask from a connected app)")
                                + ".", "reward", name)
             reward = match[0]
             if not reward.ours:
@@ -3210,14 +3246,14 @@ class NativeApi:
             output.audio = audio
         self.host.commit("places")
 
-    # Audio Split (Tools → Audio Split): Music, SFX, TTS and Voice, each with the apps and devices put in it -------
+    # App Split (Tools → Sound → App Split): Music, SFX, TTS and Voice, each with the apps and devices put in it -------
     def _split_channel(self, data) -> str:
         from sprigcast.audio import split
 
         wanted = _get(data, "channel", str).strip()
         name = next((c for c in split.SPLIT_CHANNELS if c.lower() == wanted.lower()), None)
         if name is None:
-            raise _missing(f"No Audio Split channel {wanted!r}: Music, SFX, TTS or Voice.", "channel", wanted)
+            raise _missing(f"No App Split channel {wanted!r}: Music, SFX, TTS or Voice.", "channel", wanted)
         return name
 
     def _split_info(self) -> dict[str, Any]:
@@ -3235,7 +3271,7 @@ class NativeApi:
         return {"on": split.split_enabled(col), "channels": out, "modes": list(split.MODES)}
 
     def _split_changed(self, change: Callable[[], Any]) -> dict[str, Any]:
-        """Run one Audio Split change, log each sound it touched, and send the garden on once."""
+        """Run one App Split change, log each sound it touched, and send the garden on once."""
         before = {s.id: dict(s.settings or {}) for s in self.col.sources}
         change()
         held = getattr(self.host, "sound_changes", None)
@@ -3250,12 +3286,12 @@ class NativeApi:
         self.host.commit("sound")
         return self._split_info()
 
-    @action("audioSplit.get", "Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, SFX, TTS, "
+    @action("audioSplit.get", "App Split (Tools → Sound → App Split): whether it's on, and each channel (Music, SFX, TTS, "
             "Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices.")
     def audio_split_get(self, data):
         return self._split_info()
 
-    @action("audioSplit.set", "Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and "
+    @action("audioSplit.set", "Turn App Split on or off as a whole (no on: toggle). Off: its sounds go silent and "
             "desktop sound has their apps again; on: each comes back as it was.", on="?true or false")
     def audio_split_set(self, data):
         from sprigcast.audio import split
@@ -3264,11 +3300,11 @@ class NativeApi:
         on = not split.split_enabled(self.col) if on is None else on
         return self._split_changed(lambda: split.set_split_on(self.col, on))
 
-    @action("audioSplit.toggle", "Turn Audio Split off if it's on, on if it's off.")
+    @action("audioSplit.toggle", "Turn App Split off if it's on, on if it's off.")
     def audio_split_toggle(self, data):
         return self.audio_split_set({})
 
-    @action("audioSplit.setChannel", "Change one Audio Split channel: on or off, who hears it (stream, me or both), "
+    @action("audioSplit.setChannel", "Change one App Split channel: on or off, who hears it (stream, me or both), "
             "its stream volume (its sounds move together) and its headphone volume. Send only what changes.",
             channel="Music, SFX, TTS or Voice", on="?true or false", mode="?stream, me or both",
             streamDb="?-60 to 26", headphoneDb="?-60 to 0, on top of the stream volume")
@@ -3304,7 +3340,7 @@ class NativeApi:
 
         return self._split_changed(change)
 
-    @action("audioSplit.addApp", "Put an app in an Audio Split channel (out of any other): its sound plays there "
+    @action("audioSplit.addApp", "Put an app in an App Split channel (out of any other): its sound plays there "
             "and only there. app is the program's name, e.g. Spotify.exe or Spotify.",
             channel="Music, SFX, TTS or Voice", app="the app's name")
     def audio_split_add_app(self, data):
@@ -3316,7 +3352,7 @@ class NativeApi:
             raise _bad("app is missing.", field="app")
         return self._split_changed(lambda: split.add_app(self.col, name, app))
 
-    @action("audioSplit.removeApp", "Take an app out of every Audio Split channel: desktop sound has it again.",
+    @action("audioSplit.removeApp", "Take an app out of every App Split channel: desktop sound has it again.",
             app="the app's name")
     def audio_split_remove_app(self, data):
         from sprigcast.audio import split
@@ -3324,7 +3360,7 @@ class NativeApi:
 
         app = _get(data, "app", str).strip()
         if not any(plain_app(app) == plain_app(a) for c in split.split_channels(self.col) for a in c.apps):
-            raise _missing(f"{app!r} isn't in Audio Split.", "app", app)
+            raise _missing(f"{app!r} isn't in App Split.", "app", app)
         return self._split_changed(lambda: split.remove_app(self.col, app))
 
     # Leaf Record: a leaf records its own file next to the recording, with the sounds sent to it ------------------
@@ -3458,7 +3494,7 @@ class NativeApi:
                 "tracks": list(rec.clip_tracks), "trackNames": self._clip_track_names(), "last": self.last_clip}
 
     def _clip_track_names(self) -> list[str]:
-        """Index 0 the Clips mix, then tracks 1-5 as named in Settings → Audio → Tracks."""
+        """Index 0 the Clips mix, then tracks 1-5 as named in Tools → Sound → Tracks."""
         from sprigcast.core.scene import AUDIO_TRACKS
 
         audio = self.col.audio

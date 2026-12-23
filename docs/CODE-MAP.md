@@ -40,10 +40,10 @@ Shared pieces used by both the window and the engine: plugins, the plugin store,
 | [`events.py`](../src/sprigcast/events.py) [223] | Stream events (follows, subs, gifts, cheers, raids, channel point redemptions, going live and offline), shared by every plugin that reacts to them: alerts, the Emote wall's showers, redemption cards. |
 | [`extension_link.py`](../src/sprigcast/extension_link.py) [280] | The link between SprigCast and the SprigCast Twitch extension (integrations/twitch-extension). |
 | [`plugin_hooks.py`](../src/sprigcast/plugin_hooks.py) [489] | What a plugin can add to SprigCast besides sources and filters: hotkeys and right-click entries. |
-| [`plugin_store.py`](../src/sprigcast/plugin_store.py) [328] | The plugin store: optional plugins you can add to SprigCast from Tools → Plugin store. |
+| [`plugin_store.py`](../src/sprigcast/plugin_store.py) [328] | The plugin store: optional plugins you can add to SprigCast from Tools → Plugins → Plugin store. |
 | [`plugins.py`](../src/sprigcast/plugins.py) [176] | Plugins: Python files that add new source kinds. |
 | [`quick_looks.py`](../src/sprigcast/quick_looks.py) [254] | Quick looks: a flash, shake, blur or color on one leaf or sprig for a few seconds, off by itself (Control API look.*). |
-| [`rewards.py`](../src/sprigcast/rewards.py) [314] | Rewards: your channel point rewards on Twitch and Kick, in one list (Tools → Rewards; user 2026-12-06). |
+| [`rewards.py`](../src/sprigcast/rewards.py) [314] | Rewards: your channel point rewards on Twitch and Kick, in one list (Tools → Chat → Rewards; user 2026-12-06). |
 | [`sprigcore.py`](../src/sprigcast/sprigcore.py) [2896] | SprigCast's native engine (native/core, sprigcore.dll), reached from Python. |
 | [`update.py`](../src/sprigcast/update.py) [504] | Updates: find a newer SprigCast on GitHub Releases, download its installer, check it and run it. |
 | [`update_unix.py`](../src/sprigcast/update_unix.py) [189] | Updates for the Mac app and the Linux download, as Setup does them on Windows. |
@@ -59,9 +59,13 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/about.py`](../src/sprigcast/app/about.py) [125] | Help → About SprigCast: the sloth, the S logo, the version, the code, the licenses and a tip link. |
 | [`app/accounts_page.py`](../src/sprigcast/app/accounts_page.py) [85] | Accounts: who is signed in to Twitch, YouTube and Kick, and signing out. |
 | [`app/activity_panel.py`](../src/sprigcast/app/activity_panel.py) [272] | Activity: the built-in tab beside Chat (Version 1). Follows, subs, gift subs, raids, cheers, Super Chats and memberships from the chats you read, newest first, each on a small card: the platform's logo, what it was, who and how much, and how long ago. Filter … |
+| [`app/add_sound.py`](../src/sprigcast/app/add_sound.py) [586] | Add a Sound, the sheet behind the + beside Build's Sound: mics, desktop sound, app sounds and audio files, with live meters. |
 | [`app/android_screen_dialog.py`](../src/sprigcast/app/android_screen_dialog.py) [263] | The Phone Screen leaf's pop-up: which phone, how big, and how to switch on USB debugging. |
-| [`app/audio_page.py`](../src/sprigcast/app/audio_page.py) [1673] | Settings → Audio, in tabs: Devices, Sounds (which go on each track) and Tracks. |
-| [`app/audio_split_window.py`](../src/sprigcast/app/audio_split_window.py) [475] | Tools → Audio Split (0.6, user 2026-12-06): your sound split into channels the way Wave Link does it, with no virtual driver. |
+| [`app/audio_page.py`](../src/sprigcast/app/audio_page.py) [1673] | The pages of Tools → Sound that set your sounds up: Devices, All Sounds, Ducking and Tracks. |
+| [`app/app_split_page.py`](../src/sprigcast/app/app_split_page.py) [677] | Tools → Sound → App Split: your sound split into channels the way Wave Link does it, with no virtual driver. |
+| [`app/rail_window.py`](../src/sprigcast/app/rail_window.py) [244] | One window with its pages in a rail on the left (0.7): Sound, and the windows after it. Pages are made when first picked. |
+| [`app/sound_menu.py`](../src/sprigcast/app/sound_menu.py) [109] | The mute and Monitor row and the Keep On Live switch in a sound's right-click menu. |
+| [`app/sound_window.py`](../src/sprigcast/app/sound_window.py) [219] | Tools → Sound (0.7): devices, App Split, loudness, all sounds, ducking and tracks in one window that saves by itself. |
 | [`app/autostart.py`](../src/sprigcast/app/autostart.py) [159] | Start SprigCast when Windows starts, and start it minimised. |
 | [`app/badged.py`](../src/sprigcast/app/badged.py) [47] | A section card with a small badge at the right of its title: "Expert" on Video's Sent out at, the server's state on Connections' Remote control. |
 | [`app/between_blooms.py`](../src/sprigcast/app/between_blooms.py) [535] | Between Blooms (Version 1 mockups 20 and 21): transitions for particular switches, like a stinger into BRB. |
@@ -156,7 +160,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/place_picker.py`](../src/sprigcast/app/place_picker.py) [111] | Show all: every place to stream to, A to Z, with a search box. |
 | [`app/platform_logos.py`](../src/sprigcast/app/platform_logos.py) [130] | Each platform's official logo on a tile of its own colour, wherever a place shows (Destinations, Get started, + Add, Show all, Settings → Stream, the Chat panel). |
 | [`app/plugin_helper.py`](../src/sprigcast/app/plugin_helper.py) [646] | Your own plugins' sources in a helper process, so a broken or slow one can never freeze or crash SprigCast. |
-| [`app/plugin_store_page.py`](../src/sprigcast/app/plugin_store_page.py) [454] | Tools → Plugin store: the plugin store, and the plugins you added yourself. |
+| [`app/plugin_store_page.py`](../src/sprigcast/app/plugin_store_page.py) [454] | Tools → Plugins → Plugin store: the plugin store, and the plugins you added yourself. |
 | [`app/pngtuber_dialog.py`](../src/sprigcast/app/pngtuber_dialog.py) [880] | The PNGtuber's settings, as one rounded card with three parts (user 2026-11-25): |
 | [`app/pop_look.py`](../src/sprigcast/app/pop_look.py) [90] | One look for the Tools and Help windows (Stream doctor, Hotkeys, Plugin store, Seeds, Keyboard shortcuts, Report a problem, About, Support): the same title, text sizes, cards and buttons as the Version 1 pop-ups. |
 | [`app/preview.py`](../src/sprigcast/app/preview.py) [1127] | A widget that shows one canvas and lets you edit the active scene's items with the mouse. |
@@ -169,11 +173,11 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/restart.py`](../src/sprigcast/app/restart.py) [97] | Settings' Restart now: start SprigCast again the way the app starts, once this copy has closed. |
 | [`app/restyle.py`](../src/sprigcast/app/restyle.py) [285] | A new theme or colors on Apply, with no restart (user 2026-12-04: "theme/text size/colors apply live on Apply"). |
 | [`app/reward_folders.py`](../src/sprigcast/app/reward_folders.py) [102] | (user 2026-12-06) Folders for the Rewards window: SprigCast's own grouping (Twitch and Kick have none). Your own folders hold your rewards; rewards another app made sit in their own "Other Apps" folder by themselves. A folder can be shut, and everything lists … |
-| [`app/rewards_window.py`](../src/sprigcast/app/rewards_window.py) [1126] | Tools → Rewards (user 2026-12-06): your channel point rewards on Twitch and Kick in one V1 window. |
+| [`app/rewards_window.py`](../src/sprigcast/app/rewards_window.py) [1126] | Tools → Chat → Rewards (user 2026-12-06): your channel point rewards on Twitch and Kick in one V1 window. |
 | [`app/safe_mode.py`](../src/sprigcast/app/safe_mode.py) [126] | Safe mode: one start with plugins and web panels off and the old (Python) engine, after SprigCast didn't close properly. |
 | [`app/safe_zones.py`](../src/sprigcast/app/safe_zones.py) [86] | Safe zones for vertical video: where TikTok, Twitch, YouTube Shorts and Instagram Reels draw their own buttons, captions, chat and tabs over your stream. Keep faces, text and alerts out of them. |
 | [`app/screenshot.py`](../src/sprigcast/app/screenshot.py) [339] | Screenshots: one PNG of what's on air in each shape, saved next to recordings (Screenshots folder). |
-| [`app/seeds_window.py`](../src/sprigcast/app/seeds_window.py) [390] | Tools → Seeds: small scripts that tend your stream (scripting/host.py runs them in a helper of their own). |
+| [`app/seeds_window.py`](../src/sprigcast/app/seeds_window.py) [390] | Tools → Brand Kit → Seeds: small scripts that tend your stream (scripting/host.py runs them in a helper of their own). |
 | [`app/segmented.py`](../src/sprigcast/app/segmented.py) [93] | A row of quick picks in one rounded box (Faster \| Balanced \| Sharper): one is lit, a click picks another. |
 | [`app/settings_dialog.py`](../src/sprigcast/app/settings_dialog.py) [2101] | A settings form built from a source's `defaults`, used by the text source and by plugins. |
 | [`app/settings_file.py`](../src/sprigcast/app/settings_file.py) [82] | File → Export settings / Import settings: one small file to move a setup to another PC, or to share it. |
@@ -186,7 +190,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/socials_editor.py`](../src/sprigcast/app/socials_editor.py) [189] | (user 2026-12-03 "easier to set up instead of one box to type everything in") the Socials leaf's list as rows: each a platform picked from a drop-down (its official icon in its brand colour) and the handle to show, with a red trash to take it out and the … |
 | [`app/sound_card.py`](../src/sprigcast/app/sound_card.py) [1245] | Live's Sound card: sounds in groups, showing only what's playing, with a Tune page per sound. |
 | [`app/sound_pickers.py`](../src/sprigcast/app/sound_pickers.py) [340] | The sound pickers as Version 1 draws them (mockup 44): Audio Input, Audio Output and an app sound's apps. |
-| [`app/sound_pop.py`](../src/sprigcast/app/sound_pop.py) [508] | A sound's settings as a pop-up (Version 1 mockup 41, "spop"): the user moved them out of the card into a pop-up (2026-12-02). Live's Sound card opens it when a sound is clicked. |
+| [`app/sound_pop.py`](../src/sprigcast/app/sound_pop.py) [900] | A sound's settings as a pop-up (0.7): Hear It or a file's Preview, the main settings first, the rest under More. |
 | [`app/sound_strips.py`](../src/sprigcast/app/sound_strips.py) [809] | Build's sound strips: every sound as a small upright strip under the canvas. |
 | [`app/sound_type_dialog.py`](../src/sprigcast/app/sound_type_dialog.py) [557] | Types (V1, Petal's sound-types v1 / add v2 / rename v1, user OK 2026-12-02): one pop-up for every sound type. |
 | [`app/preview_menu.py`](../src/sprigcast/app/preview_menu.py) [48] | Right-click > Preview: a plugin's own moments, played on the canvas. |
@@ -214,6 +218,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/unix_signals.py`](../src/sprigcast/app/unix_signals.py) [66] | Linux and macOS: a polite "please close" from the system is a clean close. |
 | [`app/updates.py`](../src/sprigcast/app/updates.py) [572] | Check for updates: the window side of sprigcast/update.py. |
 | [`app/warm_files.py`](../src/sprigcast/app/warm_files.py) [80] | Read SprigCast's own code files once in the background, just after the window shows. |
+| [`app/waveform.py`](../src/sprigcast/app/waveform.py) [165] | A sound file drawn as its loudness over time, in a sound's settings: a click jumps there. |
 | [`app/web_page_dialog.py`](../src/sprigcast/app/web_page_dialog.py) [344] | A web page's settings, as one rounded card: where the page comes from, its size, its sound, how it rests when it's not on screen, and its look. Same keys as sources/browser.py DEFAULTS. |
 | [`app/wheel_guard.py`](../src/sprigcast/app/wheel_guard.py) [154] | The mouse wheel scrolls the page, not the drop-down or number box that happens to be under the pointer. |
 | [`app/window_list.py`](../src/sprigcast/app/window_list.py) [216] | The open-windows drop-down for Window capture and Game capture: each window by its app's name, icon and title. |
@@ -322,7 +327,7 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 
 | File | What it does |
 | --- | --- |
-| [`audio/__init__.py`](../src/sprigcast/audio/__init__.py) [5] | Sound: mixing every sound source into one track, its levels, monitoring on headphones, and Audio Split. |
+| [`audio/__init__.py`](../src/sprigcast/audio/__init__.py) [5] | Sound: mixing every sound source into one track, its levels, monitoring on headphones, and App Split. |
 | [`audio/default_device.py`](../src/sprigcast/audio/default_device.py) [111] | Which speakers and microphone Windows uses as the default right now. |
 | [`audio/listen.py`](../src/sprigcast/audio/listen.py) [73] | Let a plugin hear a sound SprigCast is already mixing, without opening the device again. |
 | [`audio/mixer.py`](../src/sprigcast/audio/mixer.py) [493] | Mixes every audio source into one 48 kHz stereo track and measures levels. |
@@ -330,7 +335,7 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 | [`audio/native_mixer.py`](../src/sprigcast/audio/native_mixer.py) [1172] | The engine's sound mixer driven like audio/mixer.py's Mixer (docs/native-engine.md "Sound"). |
 | [`audio/peek.py`](../src/sprigcast/audio/peek.py) [55] | Let the Filters window hear a sound as it comes in, before its filters, while the window is open. |
 | [`audio/preview.py`](../src/sprigcast/audio/preview.py) [173] | The Filters window's sound preview: a sound as it comes in, run through a draft of its filters. |
-| [`audio/split.py`](../src/sprigcast/audio/split.py) [289] | Audio Split (Tools > Audio Split, 0.6): sound split into channels the way Elgato Wave Link does it, with no virtual driver. |
+| [`audio/split.py`](../src/sprigcast/audio/split.py) [289] | App Split (Tools > App Split, 0.6): sound split into channels the way Elgato Wave Link does it, with no virtual driver. |
 
 ## output/ — recordings, streams, clips, virtual camera, sign-ins
 
@@ -416,7 +421,7 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 
 ## store/ — Plugin store plugins
 
-Each file is one plugin from Tools → Plugin store. They ship switched off; installing one copies it into the plugins folder.
+Each file is one plugin from Tools → Plugins → Plugin store. They ship switched off; installing one copies it into the plugins folder.
 
 | File | What it does |
 | --- | --- |

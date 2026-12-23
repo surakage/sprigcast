@@ -38,6 +38,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **sound**: [`sound.balance`](#soundbalance), [`sound.micFirst`](#soundmicfirst), [`sound.monitor`](#soundmonitor), [`sound.musicMode`](#soundmusicmode), [`sound.mute`](#soundmute), [`sound.toggle`](#soundtoggle), [`sound.type`](#soundtype), [`sound.vodSafe`](#soundvodsafe), [`sound.volume`](#soundvolume), [`sounds.list`](#soundslist)
   - **source**: [`source.get`](#sourceget), [`source.new`](#sourcenew), [`source.refresh`](#sourcerefresh), [`source.remove`](#sourceremove), [`source.rename`](#sourcerename), [`source.rotate`](#sourcerotate), [`source.set`](#sourceset), [`source.standBy`](#sourcestandby), [`sources.list`](#sourceslist)
   - **sprig**: [`sprig.addToBlooms`](#sprigaddtoblooms), [`sprig.copyForBloom`](#sprigcopyforbloom), [`sprig.remove`](#sprigremove), [`sprig.rename`](#sprigrename), [`sprig.state`](#sprigstate), [`sprigs.list`](#sprigslist)
+  - **sprout**: [`sprouts.list`](#sproutslist), [`sprouts.run`](#sproutsrun), [`sprouts.stop`](#sproutsstop)
   - **stream**: [`stream.marker`](#streammarker), [`stream.start`](#streamstart), [`stream.status`](#streamstatus), [`stream.stop`](#streamstop), [`stream.toggle`](#streamtoggle)
   - **transition**: [`transition.get`](#transitionget), [`transition.set`](#transitionset)
   - **viewers**: [`viewers.counts`](#viewerscounts)
@@ -71,7 +72,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Random clip player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
   - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
-  - **[Streamer Punishments](#streamer-punishments)**: [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
+  - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
   - **[Word Bloom](#word-bloom)**: [`wordbloom.end`](#wordbloomend), [`wordbloom.get`](#wordbloomget), [`wordbloom.next`](#wordbloomnext), [`wordbloom.pause`](#wordbloompause), [`wordbloom.restart`](#wordbloomrestart), [`wordbloom.resume`](#wordbloomresume), [`wordbloom.shuffle`](#wordbloomshuffle), [`wordbloom.start`](#wordbloomstart), [`wordbloom.startOver`](#wordbloomstartover)
@@ -233,7 +234,7 @@ The made-up Twitch, YouTube and Kick events a plugin leaf's right-click > Previe
 
 #### `audioSplit.addApp`
 
-Put an app in an Audio Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.
+Put an app in an App Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -246,11 +247,11 @@ Put an app in an Audio Split channel (out of any other): its sound plays there a
 
 #### `audioSplit.get`
 
-Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
+App Split (Tools → Sound → App Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `on` | boolean | Audio Split is on |
+| `on` | boolean | App Split is on |
 | `channels` | array | {name, on, mode, mixed, streamDb, headphoneDb, apps, devices [{device, soundId}], soundIds}: Music, SFX, TTS, Voice |
 | `modes` | array | stream, me, both |
 
@@ -260,7 +261,7 @@ Audio Split (Tools → Audio Split): whether it's on, and each channel (Music, S
 
 #### `audioSplit.removeApp`
 
-Take an app out of every Audio Split channel: desktop sound has it again.
+Take an app out of every App Split channel: desktop sound has it again.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -272,7 +273,7 @@ Take an app out of every Audio Split channel: desktop sound has it again.
 
 #### `audioSplit.set`
 
-Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.
+Turn App Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -284,7 +285,7 @@ Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent
 
 #### `audioSplit.setChannel`
 
-Change one Audio Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.
+Change one App Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -300,7 +301,7 @@ Change one Audio Split channel: on or off, who hears it (stream, me or both), it
 
 #### `audioSplit.toggle`
 
-Turn Audio Split off if it's on, on if it's off.
+Turn App Split off if it's on, on if it's off.
 
 ```json
 {"id": "1", "do": "audioSplit.toggle"}
@@ -334,7 +335,7 @@ Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since
 
 #### `automod.get`
 
-Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
+Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -659,7 +660,7 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `text` | yes | string | what to say |
-| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → TikFinity sends TikTok chat) |
+| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → Chat → TikFinity sends TikTok chat) |
 | `room` | no | string | YouTube: one live stream's chat (a chat.received line's room); without it each live stream's (a YouTube video id (chat.received's room)) |
 | `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
 
@@ -673,7 +674,7 @@ How reading each chat is going: connected, connecting, failed (why) or off. *(lo
 
 | Answer | Type | About |
 | --- | --- | --- |
-| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off |
+| `places` | array | {platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off. tiktok too while TikFinity is linked, with send: true when chat.send takes tiktok |
 
 ```json
 {"id": "1", "do": "chat.status"}
@@ -943,7 +944,7 @@ Categories on Twitch or Kick matching what was typed (2 letters or more), for de
 
 #### `details.get`
 
-Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Accounts). *(looks only)*
+Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings → Stream). *(looks only)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2190,7 +2191,7 @@ Mute it if it's on, unmute it if it's muted. *(can be in one_step)*
 
 #### `sound.type`
 
-Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). The old name Browser means Web Pages.
+Put a sound in one of your Sound types, as the Sound card's Type does (App Split's channels and Live's main types follow it). The old name Browser means Web Pages.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -2446,6 +2447,56 @@ Every sprig, its Live states and the state showing. *(looks only)*
 
 ```json
 {"id": "1", "do": "sprigs.list"}
+```
+
+### sprout
+
+#### `sprouts.list`
+
+Your Sprouts (when this happens, do these things): id, name and on; what's running and who's waiting in line. *(looks only)*
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `sprouts` | array | {id, name, on} |
+| `running` | array | {id, sprout, name, user, platform, step, skipped, trying} |
+| `waiting` | array | the same, the next first |
+
+```json
+{"id": "1", "do": "sprouts.list"}
+```
+
+#### `sprouts.run`
+
+Start a Sprout, or put it in the line.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprout` | yes | string | name or id |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `running` | array | as sprouts.list |
+| `waiting` | array | as sprouts.list |
+
+```json
+{"id": "1", "do": "sprouts.run", "sprout": "Name"}
+```
+
+#### `sprouts.stop`
+
+Stop a Sprout (none named: all of them): what it changed goes back at once.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `sprout` | no | string | name or id |
+| `waiting` | no | boolean | true: the ones waiting in line too (their points go back) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `stopped` | integer | how many were running |
+
+```json
+{"id": "1", "do": "sprouts.stop"}
 ```
 
 ### stream
@@ -3803,6 +3854,19 @@ Start the stream timer, or pause it if it's going.
 
 ### Streamer Punishments
 
+#### `punish.add`
+
+Put an exercise on the owed list, as its reward does.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `name` | yes | string | an exercise of yours |
+| `viewer` | no | string | who it's from |
+
+```json
+{"id": "1", "do": "punish.add", "name": "Name"}
+```
+
 #### `punish.clear`
 
 Clear the owed list.
@@ -4153,7 +4217,7 @@ Send a made-up stream event to every plugin and app, to try alerts without waiti
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline |
+| `kind` | no | string | follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online, offline, ad or hype |
 | `platform` | no | string | twitch (default), youtube, kick or tiktok |
 
 ```json
@@ -4376,6 +4440,7 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 | `replay.saved` | `source` string, `sourceId` string, `file` string | Save This Replay wrote its file (file is empty, with error, when it couldn't). (Instant replay plugin) |
 | `replay.started` | `source` string, `sourceId` string, `seconds` number, `speed` number | A replay started playing. (Instant replay plugin) |
 | `snap.taken` | none | A screenshot became a polaroid on stream. (Snap plugin) |
+| `sprouts.changed` | none | A Sprout started, ended or joined the line, or your Sprouts changed: read sprouts.list again. |
 | `stream.limit` | none | The stream limit is close. (Break & End Guard plugin) |
 | `timer.changed` | `source` string, `mode` string, `seconds` number, `running` boolean, `done` boolean, `text` string | A stream timer changed. (Stream timer plugin) |
 | `timer.done` | `source` string | A countdown reached 0 on screen. (Stream timer plugin) |
@@ -4398,9 +4463,11 @@ Ask for groups (`"bloom"`) or single events by name (`"place.changed"`) in `even
 
 | Event | Fields | About |
 | --- | --- | --- |
+| `alert.ad` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | An ad break started on Twitch; amount is its seconds. |
 | `alert.cheer` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward). |
 | `alert.follow` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone followed. |
 | `alert.gift` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Someone gifted subs; amount says how many (user empty: anonymous). |
+| `alert.hype` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | A Hype Train started on Twitch; amount is its level. |
 | `alert.likes` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | Your TikTok LIVE reached a like milestone; amount is the likes so far, user who reached it. |
 | `alert.offline` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went offline there. |
 | `alert.online` | `platform` string, `kind` string, `user` string, `user_id` string, `amount` number, `text` string, `reward` string, `reward_id` string, `tier` string, `money` string, `test` boolean, `id` string, `ref` string, `picture` string | The channel went live on that platform. |
@@ -4428,7 +4495,7 @@ High volume: only when asked for by name.
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |
 | `chat.pinned` | `platform` string, `id` string, `until` ['number', 'null'] | A chat line was pinned on stream (chat.pin). until: when it comes down, in seconds since 1970, or null until unpinned. |
-| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). |
+| `chat.received` | `platform` string, `id` string, `user` string, `userId` string, `text` string, `color` string, `badges` array, `action` boolean, `notice` boolean, `kind` string, `amountText` string, `time` number, `first` boolean, `parts` array, `badgeInfo` array, `room` string, `who` string | A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: you, bot (yours or a well-known one), listed (on your Ignore List) or viewer. |
 | `chat.status` | `places` array | How reading chat is going changed: places has {platform, state, why?} for twitch, youtube and kick; state is connected, connecting, failed or off. |
 | `chat.unpinned` | `platform` string, `id` string | The pinned chat line came down (chat.unpin or its seconds ran out). |
 | `chatbot.changed` | `timersPaused` boolean, `automod` boolean | The Chat Bot changed: timersPaused (chatbot.timers), automod (Auto Mod on or off), or neither when commands were added, removed or renamed (read chatbot.list again). |

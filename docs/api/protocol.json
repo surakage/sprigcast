@@ -111,6 +111,43 @@
       }
     },
     {
+      "name": "alert.ad",
+      "group": "alert",
+      "about": "An ad break started on Twitch; amount is its seconds.",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
       "name": "alert.cheer",
       "group": "alert",
       "about": "Someone cheered: Twitch bits (amount), a YouTube Super Chat, Kick's Kicks or a TikTok gift (money says what was paid, as the platform shows it; TikTok: coins in amount, the gift in reward).",
@@ -188,6 +225,43 @@
       "name": "alert.gift",
       "group": "alert",
       "about": "Someone gifted subs; amount says how many (user empty: anonymous).",
+      "fields": [
+        "platform",
+        "kind",
+        "user",
+        "user_id",
+        "amount",
+        "text",
+        "reward",
+        "reward_id",
+        "tier",
+        "money",
+        "test",
+        "id",
+        "ref",
+        "picture"
+      ],
+      "fieldTypes": {
+        "platform": "string",
+        "kind": "string",
+        "user": "string",
+        "user_id": "string",
+        "amount": "number",
+        "text": "string",
+        "reward": "string",
+        "reward_id": "string",
+        "tier": "string",
+        "money": "string",
+        "test": "boolean",
+        "id": "string",
+        "ref": "string",
+        "picture": "string"
+      }
+    },
+    {
+      "name": "alert.hype",
+      "group": "alert",
+      "about": "A Hype Train started on Twitch; amount is its level.",
       "fields": [
         "platform",
         "kind",
@@ -655,7 +729,7 @@
     {
       "name": "chat.received",
       "group": "chat",
-      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere).",
+      "about": "A chat line from Twitch, YouTube, Kick or TikTok, as the Chat panel shows it (parts: the words in order, {text} or an emote picture {emote, url, w, h}, w and h at 28 tall). badgeInfo: {id, title, url} for each badge (url empty for now; badges keeps the plain names). first: their first line in this channel (Twitch). notice: an event the platform announced (sub, raid); kind and amountText say which. time: when it came, in seconds since 1970. room: on YouTube, the live video it was written in (a channel live twice, horizontal and vertical, has a chat for each; empty elsewhere). who: you, bot (yours or a well-known one), listed (on your Ignore List) or viewer.",
       "fields": [
         "platform",
         "id",
@@ -672,7 +746,8 @@
         "first",
         "parts",
         "badgeInfo",
-        "room"
+        "room",
+        "who"
       ],
       "fieldTypes": {
         "platform": "string",
@@ -690,7 +765,8 @@
         "first": "boolean",
         "parts": "array",
         "badgeInfo": "array",
-        "room": "string"
+        "room": "string",
+        "who": "string"
       }
     },
     {
@@ -1410,6 +1486,13 @@
       }
     },
     {
+      "name": "sprouts.changed",
+      "group": "plugin",
+      "about": "A Sprout started, ended or joined the line, or your Sprouts changed: read sprouts.list again.",
+      "fields": [],
+      "fieldTypes": {}
+    },
+    {
       "name": "stream.changed",
       "group": "output",
       "about": "The stream started or ended.",
@@ -1661,6 +1744,7 @@
     "chatbot.saps",
     "chatbot.extras",
     "chatbot.quotes",
+    "sprouts",
     "chatbot.unfollows",
     "looks.timed",
     "bloom.rename",
@@ -2073,7 +2157,7 @@
     {
       "name": "audioSplit.addApp",
       "group": "audioSplit",
-      "about": "Put an app in an Audio Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.",
+      "about": "Put an app in an App Split channel (out of any other): its sound plays there and only there. app is the program's name, e.g. Spotify.exe or Spotify.",
       "fields": [
         {
           "name": "channel",
@@ -2101,7 +2185,7 @@
     {
       "name": "audioSplit.get",
       "group": "audioSplit",
-      "about": "Audio Split (Tools \u2192 Audio Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices.",
+      "about": "App Split (Tools \u2192 Sound \u2192 App Split): whether it's on, and each channel (Music, SFX, TTS, Voice) with on, mode (stream, me or both), streamDb, headphoneDb, its apps and its devices.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
@@ -2109,7 +2193,7 @@
         {
           "name": "on",
           "type": "boolean",
-          "about": "Audio Split is on"
+          "about": "App Split is on"
         },
         {
           "name": "channels",
@@ -2126,7 +2210,7 @@
     {
       "name": "audioSplit.removeApp",
       "group": "audioSplit",
-      "about": "Take an app out of every Audio Split channel: desktop sound has it again.",
+      "about": "Take an app out of every App Split channel: desktop sound has it again.",
       "fields": [
         {
           "name": "app",
@@ -2142,7 +2226,7 @@
     {
       "name": "audioSplit.set",
       "group": "audioSplit",
-      "about": "Turn Audio Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.",
+      "about": "Turn App Split on or off as a whole (no on: toggle). Off: its sounds go silent and desktop sound has their apps again; on: each comes back as it was.",
       "fields": [
         {
           "name": "on",
@@ -2157,7 +2241,7 @@
     {
       "name": "audioSplit.setChannel",
       "group": "audioSplit",
-      "about": "Change one Audio Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.",
+      "about": "Change one App Split channel: on or off, who hears it (stream, me or both), its stream volume (its sounds move together) and its headphone volume. Send only what changes.",
       "fields": [
         {
           "name": "channel",
@@ -2211,7 +2295,7 @@
     {
       "name": "audioSplit.toggle",
       "group": "audioSplit",
-      "about": "Turn Audio Split off if it's on, on if it's off.",
+      "about": "Turn App Split off if it's on, on if it's off.",
       "fields": [],
       "looksOnly": false,
       "oneStep": false
@@ -2255,7 +2339,7 @@
     {
       "name": "automod.get",
       "group": "automod",
-      "about": "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule.",
+      "about": "Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
@@ -2873,7 +2957,7 @@
         {
           "name": "platform",
           "required": false,
-          "about": "twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools \u2192 TikFinity sends TikTok chat)",
+          "about": "twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools \u2192 Chat \u2192 TikFinity sends TikTok chat)",
           "type": "string"
         },
         {
@@ -2909,7 +2993,7 @@
         {
           "name": "places",
           "type": "array",
-          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off"
+          "about": "{platform, state, why?} for twitch, youtube, kick; state: connected, connecting, failed or off. tiktok too while TikFinity is linked, with send: true when chat.send takes tiktok"
         }
       ]
     },
@@ -3778,7 +3862,7 @@
     {
       "name": "details.get",
       "group": "detail",
-      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Accounts).",
+      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Stream).",
       "fields": [
         {
           "name": "platform",
@@ -4029,7 +4113,7 @@
         {
           "name": "kind",
           "required": false,
-          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online or offline",
+          "about": "follow (default), sub, resub, gift, cheer, raid, redeem, share, likes, online, offline, ad or hype",
           "type": "string"
         },
         {
@@ -7513,6 +7597,28 @@
       "plugin": "PNGtuber"
     },
     {
+      "name": "punish.add",
+      "group": "punish",
+      "about": "Put an exercise on the owed list, as its reward does.",
+      "fields": [
+        {
+          "name": "name",
+          "required": true,
+          "about": "an exercise of yours",
+          "type": "string"
+        },
+        {
+          "name": "viewer",
+          "required": false,
+          "about": "who it's from",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Streamer Punishments"
+    },
+    {
       "name": "punish.clear",
       "group": "punish",
       "about": "Clear the owed list.",
@@ -8140,7 +8246,7 @@
     {
       "name": "sound.type",
       "group": "sound",
-      "about": "Put a sound in one of your Sound types, as the Sound card's Type does (Audio Split's channels and Live's main types follow it). The old name Browser means Web Pages.",
+      "about": "Put a sound in one of your Sound types, as the Sound card's Type does (App Split's channels and Live's main types follow it). The old name Browser means Web Pages.",
       "fields": [
         {
           "name": "sound",
@@ -8585,6 +8691,88 @@
           "name": "sprigs",
           "type": "array",
           "about": "{id, name, state, states, shapes}"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.list",
+      "group": "sprout",
+      "about": "Your Sprouts (when this happens, do these things): id, name and on; what's running and who's waiting in line.",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "sprouts",
+          "type": "array",
+          "about": "{id, name, on}"
+        },
+        {
+          "name": "running",
+          "type": "array",
+          "about": "{id, sprout, name, user, platform, step, skipped, trying}"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "the same, the next first"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.run",
+      "group": "sprout",
+      "about": "Start a Sprout, or put it in the line.",
+      "fields": [
+        {
+          "name": "sprout",
+          "required": true,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "running",
+          "type": "array",
+          "about": "as sprouts.list"
+        },
+        {
+          "name": "waiting",
+          "type": "array",
+          "about": "as sprouts.list"
+        }
+      ]
+    },
+    {
+      "name": "sprouts.stop",
+      "group": "sprout",
+      "about": "Stop a Sprout (none named: all of them): what it changed goes back at once.",
+      "fields": [
+        {
+          "name": "sprout",
+          "required": false,
+          "about": "name or id",
+          "type": "string",
+          "accepts": "name or id"
+        },
+        {
+          "name": "waiting",
+          "required": false,
+          "about": "true: the ones waiting in line too (their points go back)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "stopped",
+          "type": "integer",
+          "about": "how many were running"
         }
       ]
     },

@@ -241,6 +241,8 @@ void main() {
           await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
           await tester.pump(const Duration(milliseconds: 50));
         }
+        await tester.tap(find.byKey(const Key('shareOptions')));
+        await tester.pumpAndSettle();
         expect(find.byKey(const Key('awaySwitch')), findsOneWidget);
         expect(find.text(t('Camera From Anywhere')), findsOneWidget);
         expect(find.text(t('Ready. Off home Wi-Fi, tap Send From Anywhere here.')), findsOneWidget);

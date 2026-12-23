@@ -62,4 +62,5 @@ def test_adding_it_puts_a_small_clock_in_the_corner_of_both_shapes():
         w = 640 * item.scale
         top = 0.12 * canvas.height if canvas.height > canvas.width else min(canvas.width, canvas.height) * 0.035
         assert w < canvas.width / 2 and item.y == pytest.approx(top)  # small, at the top (under TikTok's tabs)
-        assert item.x + w == pytest.approx(canvas.width - min(canvas.width, canvas.height) * 0.035)  # right edge
+        clear = 0.15 * canvas.width if canvas.height > canvas.width else 0  # a phone app's buttons down the right
+        assert item.x + w == pytest.approx(canvas.width - clear - min(canvas.width, canvas.height) * 0.035)

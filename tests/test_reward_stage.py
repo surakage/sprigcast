@@ -124,7 +124,9 @@ def test_a_redemption_alert_waits_its_turn(monkeypatch):
     community.stage_hold("punishments", 5.0, now=100.0)
     assert wall._next(101.0) is None  # Punishments' effect is on screen
     assert wall._next(106.0) is None  # the short gap after it (TURN_GAP_S)
-    shown = wall._next(105.0 + community.TURN_GAP_S + 0.5)
+    turn = 105.0 + community.TURN_GAP_S + 0.5
+    assert wall._next(turn) is None  # its box is said first, so its place has moved before it shows
+    shown = wall._next(turn + alerts.PLACE_S + 0.01)
     assert shown is not None and shown.event.kind == "redeem"
     assert community.stage_busy("text_to_speech", {"queue": "Redemptions", "other_redeem_wait": 0}, now=107.0)
 

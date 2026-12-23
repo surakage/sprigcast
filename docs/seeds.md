@@ -1,7 +1,7 @@
 # Seeds
 
 A Seed is a small script that tends your stream for you: switch blooms on a timer, count down into a text, change a
-text when you go live. Open **Tools → Seeds**.
+text when you go live. Open **Tools → Brand Kit → Seeds**.
 
 - **+ Plant** adds one: Bloom Rotator, Countdown, Live Sign, a new empty Seed, or a file someone gave you.
 - Each Seed has a switch. **Growing** means it runs, **Resting** means it is off, **Wilted** means a mistake stopped

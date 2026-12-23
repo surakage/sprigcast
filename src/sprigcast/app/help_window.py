@@ -123,7 +123,7 @@ class HelpWindow(CardDialog):
         elif kind == "screen" and hasattr(window, "_set_mode"):
             window._set_mode("live" if where == "live" else "build")
         elif kind == "tool":
-            opener = {"rewards": "open_rewards", "chat-bot": "open_chat_bot", "audio-split": "open_audio_split",
+            opener = {"rewards": "open_rewards", "chat-bot": "open_chat_bot", "audio-split": "open_audio_split", "sound": "open_sound",
                       "optimize": "open_optimizer", "garden-check": "_open_garden_check",
                       "loudness": "open_loudness", "ai": "open_ai", "lights": "open_lights"}.get(where)  # open_ai: Tools > AI (0.7)
             if opener and hasattr(window, opener):

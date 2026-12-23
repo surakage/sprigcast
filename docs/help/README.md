@@ -16,12 +16,12 @@ group: Using SprigCast            # Start here, Using SprigCast or Help
 order: 5                          # place in the guide
 summary: One plain sentence.      # under 140 characters; search results show it
 keywords: audio, mic, mixer       # extra words people search for, comma-separated
-opens: settings:Audio             # optional: where the app's Go There button jumps
+opens: settings:Stream            # optional: where the app's Go There button jumps
 ---
 ```
 
-`opens` is one of `settings:<Settings tab>` (General, Appearance, Stream, Audio, Video, Recording,
-Connections), `tool:rewards`, `tool:chat-bot`, `tool:ai`, `tool:audio-split`, `tool:optimize`, `tool:garden-check`, `tool:loudness`,
+`opens` is one of `settings:<Settings tab>` (General, Look, Stream, Video, Recording,
+Connections), `tool:rewards`, `tool:chat-bot`, `tool:ai`, `tool:sound`, `tool:audio-split`, `tool:optimize`, `tool:garden-check`, `tool:loudness`,
 `screen:live` or `screen:build`.
 
 Links to other help pages and the website use full `https://sprigcast.slothbloom.com/...` addresses.

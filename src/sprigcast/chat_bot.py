@@ -630,6 +630,9 @@ def plugin_words(api=None) -> dict[str, str]:
         words.update(light_viewers.chat_words())
     except Exception:  # noqa: BLE001
         log.debug("chat bot: the lights' word couldn't be read", exc_info=True)
+    from sprigcast import sprouts
+
+    words.update(sprouts.chat_words())  # a Sprout's own !flash
     return words
 
 
@@ -852,7 +855,7 @@ def _bot_refresh(tokens: dict) -> dict:
                                                           "grant_type": "refresh_token",
                                                           "refresh_token": latest.get("refresh_token", "")})
         if "error" in reply or not latest.get("refresh_token"):
-            raise BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat Bot).")
+            raise BotError("The bot's Twitch sign-in expired. Sign it in again (Tools > Chat > Chat Bot).")
         fresh = {**latest, "access_token": reply["access_token"],
                  "refresh_token": reply.get("refresh_token") or latest["refresh_token"],
                  "expires_at": time.time() + int(reply.get("expires_in", 3600)) - 60}
@@ -1735,6 +1738,14 @@ def spend(key: str, amount: int) -> bool:
             return False
         row["points"] -= int(amount)
         return True
+
+
+def refund(key: str, amount: int, name: str = "") -> None:
+    """Give back points spend() took: not earned again, so the leaderboards and levels don't move."""
+    with _LEDGER_LOCK:
+        row = _ledger()["viewers"].get(key) if _owned(key) else None
+        if row is not None and amount > 0:
+            row["points"] += int(amount)
 
 
 def leaders(period: str = "month", count: int = 10) -> list[dict[str, Any]]:
@@ -2878,6 +2889,7 @@ def _chatted(message, now: float) -> None:
 
 def tick(now: float | None = None) -> None:
     """Once a second on the UI thread: new chat lines (only when the feed moved), then timed messages."""
+    from sprigcast import sprouts
     from sprigcast.chat.feed import FEED
 
     now = time.monotonic() if now is None else now
@@ -2911,6 +2923,11 @@ def tick(now: float | None = None) -> None:
                             chat_ai.handled(line.message)
                     except Exception:
                         log.info("chat bot: a command failed", exc_info=True)
+                if "!" in line.message.text and ignored in ("", "own"):
+                    try:
+                        sprouts.heard_line(line.message)
+                    except Exception:
+                        log.info("sprouts: a command failed", exc_info=True)
                 greet, RUN.greet = RUN.greet, ""
                 if greet:  # the AI didn't answer that line after all
                     say(greet, (reply_place(line.message),))
@@ -3006,7 +3023,10 @@ def _first_time(message) -> None:
     the others it's a viewer SprigCast has never seen chat or earn points there."""
     data = load()
     setting = data.get("first") or {}
-    if not _sends("first", message.platform, data) or not _viewers_live() or getattr(message, "notice", False):
+    from sprigcast import sprouts
+
+    hello, sprout = _sends("first", message.platform, data), sprouts.wants("first")
+    if not (hello or sprout) or not _viewers_live() or getattr(message, "notice", False):
         return
     if str(getattr(message, "user", "")).lower() in bot_names() | {(_channel(message.platform) or "").lower()}:
         return
@@ -3016,6 +3036,10 @@ def _first_time(message) -> None:
     if message.platform == "twitch":
         known = "first" not in set(getattr(message, "badges", ()) or ())
     if not chat_extras.first_time(owner, key, known):
+        return
+    if sprout:
+        sprouts.first_chat(message)
+    if not hello:
         return
     log.info("chat bot: first-time hello on %s", message.platform)  # no names
     _hello("first", fill_words(setting["text"], message.platform, message, data=data), message, data)
@@ -3140,6 +3164,10 @@ def wanted(_collection=None) -> bool:
     data = load()
     if chat_ai.on():
         return True  # Tools > AI reads chat to answer, sum up and learn
+    from sprigcast import sprouts
+
+    if sprouts.wants("command") or sprouts.wants("first"):
+        return True
     return data["enabled"] and (data["points"]["enabled"] or data["levels"]["enabled"] or data["walk_ons"]["enabled"]
                                 or any(c["enabled"] for c in data["commands"])
                                 or (data["timed"]["enabled"] and any(i["enabled"] for i in data["timed"]["items"])))

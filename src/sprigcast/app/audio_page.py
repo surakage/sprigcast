@@ -1,11 +1,12 @@
-"""Settings → Audio, in tabs: Devices, Sounds (which go on each track) and Tracks.
+"""The pages of Tools → Sound that set your sounds up: Devices, All Sounds, Ducking and Tracks (app/sound_window.py).
 
 - Global devices: the Desktop audio and Mic every setup starts with. Switched off, they are not opened
   at all and leave the Sound list, so only the mics and desktop sounds you add yourself play.
 - Tracks: a recording can keep up to five sound tracks. 1 is everything, 2 is VOD-safe (everything
   but the sounds you keep out of it, music by default), 3 is your voice, 4 and 5 are yours to fill.
 - Sounds: one row per sound: volume, balance, mono, delay, who hears it and its tracks (the numbered
-  pills). The Sound card's ⚙ opens it. Ducking's two everyday picks sit under the table.
+  pills). The Sound card's ⚙ opens it.
+- Ducking: what goes quieter while you talk.
 
 Sound bitrate sits with the rest of each encoder (Stream → Quality and Recording, expert rows).
 """
@@ -31,7 +32,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +42,7 @@ from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.names import sound_name_is_ours
 from sprigcast.app.segmented import Segmented
+from sprigcast.app.settings_parts import short_tabs
 from sprigcast.audio.mixer import is_monitor_only, is_music, planned_tracks, source_tracks
 from sprigcast.core.scene import AUDIO_DEVICE_KINDS, AUDIO_TRACKS, TRACK_NAMES, SceneCollection, SourceConfig
 from sprigcast.sources.audio import device_label as nice_device_name
@@ -143,7 +144,7 @@ def page_style() -> str:
         f"QFrame#audioSplit {{ background: {t.SECTION_EDGE}; border: none; }}"
         f"QLabel#duckNote {{ color: {t.LABEL if light else t.MUTED}; font-weight: 500; }}"
         f"QFrame#audioLine {{ background: {t.SECTION_EDGE}; border: none; max-height: 1px; min-height: 1px; }}"
-        f"QLabel#audioHead {{ color: {head}; font-size: 11px; font-weight: {700 if light else 600}; letter-spacing: 1px; }}"
+        f"QLabel#audioHead {{ color: {head}; font-size: 12px; font-weight: 700; }}"
         f"QLabel#audioName {{ color: {t.TEXT_BRIGHT}; font-weight: 600; }}"
         f"QLabel#audioDb {{ color: {t.LABEL}; }}"
         f"QGroupBox QLabel {{ color: {t.TEXT_BRIGHT}; font-weight: 600; }}"  # sharp, as the mockup's (user 2026-12-02)
@@ -153,8 +154,8 @@ def page_style() -> str:
         f" border-radius: 12px; min-width: 24px; max-width: 24px; min-height: 24px; max-height: 24px; padding: 0;"
         f" font-weight: 800; }}"
         f"QPushButton#trackAdd:hover {{ border-color: {t.ACCENT}; }}"
-        f"QLabel#audioChip {{ background: {chip}; color: {t.TEXT_BRIGHT}; border-radius: 12px;"
-        f" padding: 3px 10px; font-weight: 600; }}"
+        f"QLabel#audioChip {{ background: {chip}; color: {t.TEXT_BRIGHT}; border: 1px solid {t.SECTION_EDGE}; border-radius: 12px;"
+        f" padding: 2px 9px; font-weight: 600; }}"
         f"QPushButton#trackPill {{ background: {t.RAISED}; color: {t.TEXT_BRIGHT}; border: 1px solid transparent;"
         f" border-radius: 13px; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0;"
         f" font-weight: 700; }}"
@@ -205,8 +206,29 @@ def _pick_style(name: str = "audioPick", field: bool = False) -> str:
     )
 
 
+def _mute_button(muted: bool) -> QPushButton:
+    """The pearl with its speaker, as every mute in the app: green playing, red muted (user 2026-12-04)."""
+    from sprigcast.app import icons
+
+    button = QPushButton()
+    button.setCheckable(True)
+    button.setChecked(muted)
+    button.setFixedSize(28, 28)
+    button.setStyleSheet(theme.pearl_mute_disc(28))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+
+    def show(off: bool) -> None:
+        button.setIcon(icons.icon("volume-off", theme.MUTE_OFF_INK, 15) if off
+                       else icons.icon("volume-on", theme.MUTE_ON_INK, 15))
+
+    button.toggled.connect(show)
+    show(muted)
+    return button
+
+
 def _head(text: str) -> QLabel:
-    label = QLabel(tr(text).upper())
+    label = QLabel(tt(text))  # Title Case, as App Split's (Petal's check 2026-12-22)
     label.setObjectName("audioHead")
     return label
 
@@ -267,7 +289,7 @@ class KeyBox(QLineEdit):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._kept = QKeySequence(sequence) if sequence is not None else QKeySequence()
         self._waiting: object | None = None
-        self.setPlaceholderText(tr("Click to set"))
+        self.setPlaceholderText(tt("Click to set"))
         if theme.mode_in_use == "light":  # never faded on the cream (user 2026-12-02)
             from PySide6.QtGui import QPalette
 
@@ -302,7 +324,7 @@ class KeyBox(QLineEdit):
         if self.hasFocus():
             self.setPlaceholderText(tr("Press a key"))
         else:
-            self.setPlaceholderText(tr("Click to set"))
+            self.setPlaceholderText(tt("Click to set"))
 
     def focusInEvent(self, event) -> None:  # noqa: N802 - Qt
         super().focusInEvent(event)
@@ -398,7 +420,7 @@ class ChipRow(QWidget):
             more.setProperty("names", [])
             self.row.insertWidget(self.row.count() - 1, more)
         names = hidden + extra_names
-        more.setText(tr("+{value} more", value=len(names)))
+        more.setText(tt("+{value} more", value=len(names)))
         more.setToolTip(", ".join(names))
         more.setVisible(bool(names))
 
@@ -461,7 +483,7 @@ class DbSlider(QWidget):
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(-120, 24)  # half dBs
         self.slider.setPageStep(6)
-        self.slider.setMinimumWidth(120)
+        self.slider.setMinimumWidth(104)
         self.slider.setMaximumWidth(300)  # takes the room its column has (mockup 31), within reason
         self.text = QLabel()
         self.text.setObjectName("audioDb")
@@ -494,14 +516,16 @@ class DbSlider(QWidget):
 
 
 class AudioPage(QWidget):
-    TABS = ("Devices", "Sounds", "Tracks")
+    TABS = ("Devices", "Sounds", "Ducking", "Tracks")
 
     def __init__(self, collection: SceneCollection, audio_devices, recording: bool = False,
-                 streaming: bool = False, first: str | None = None, levels=None, parent: QWidget | None = None):
+                 streaming: bool = False, first: str | None = None, levels=None, parent: QWidget | None = None,
+                 only: bool = False):
         """audio_devices: a dict, or something that gives one when called (Settings: waits for the scan).
         first: make only this tab now; the others are listed in `later` (Settings makes them a tick apart, see
         SettingsWindow._slice) and made by finish() if still waiting. None: every tab now.
-        levels: gives (when heard, {sound id: (peak, rms dB)}) for the Devices meters; None: no meters."""
+        levels: gives (when heard, {sound id: (peak, rms dB)}) for the Devices meters; None: no meters.
+        only: just `first`, with no tabs (a page of the Sound window)."""
         super().__init__(parent)
         self.setStyleSheet(page_style())
         self._levels = levels
@@ -518,17 +542,28 @@ class AudioPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.device_combos: dict[str, QComboBox] = {}
         self.on_ducking = None  # set by the main window: opens the Ducking window
-        self.tabs = QTabWidget()
+        self.on_change = None  # called at each change made here (the Sound window saves by itself)
+        self.only, self.first = only, first
+        self.touched = False  # something here was changed and isn't in the garden yet
+        self._saw = self._state()
+        self.tabs = short_tabs()
         self._holders: dict[str, QVBoxLayout] = {}
         for name in self.TABS:
             tab = QWidget()
             box = QVBoxLayout(tab)
-            box.setContentsMargins(0, 4, 0, 0)
+            box.setContentsMargins(0, 0 if only else 4, 0, 0)
             self._holders[name] = box
-            self.tabs.addTab(tab, tr(name))
-        layout.addWidget(self.tabs)
+            if not only:
+                self.tabs.addTab(tab, tr(name))
+            elif name == first:  # straight on the page: a tab bar takes its height even when hidden
+                layout.addWidget(tab)
+        if only:
+            self.tabs.setParent(self)
+            self.tabs.hide()
+        else:
+            layout.addWidget(self.tabs)
         names = list(self.TABS) if first not in self.TABS else [first]
-        self.later = [n for n in self.TABS if n not in names]
+        self.later = [] if only else [n for n in self.TABS if n not in names]
         for name in names:
             self.build_tab(name)
         if first in self.TABS:
@@ -580,24 +615,31 @@ class AudioPage(QWidget):
             devices = self._audio_devices
             devices = devices() if callable(devices) else devices
             self.device_cards = CardColumns()
+            self.device_cards.fill = self.only  # the last card ends level with the rail
             self.device_cards.add(self._devices(devices))
             if self._own_card is not None:
                 self.device_cards.add(self._own_card)
             box.addWidget(self.device_cards)
-            box.addStretch(1)
+            if not self.only:
+                box.addStretch(1)
             target = self.device_cards
             more = [(1, lambda: self._hearing(devices.get("playback", devices.get("audio_output", [])))),
                     (3, self._push)]
         else:
-            card = self._tracks(self.recording) if name == "Tracks" else self._grid()
+            card = (self._tracks(self.recording) if name == "Tracks" else self._ducking() if name == "Ducking"
+                    else self._grid())
             bar = getattr(self, "_sound_bar", None) if name == "Sounds" else None
             if bar is not None:
                 box.addLayout(bar)
             box.addWidget(card)
-            box.addStretch(1)
+            if self.only:
+                from sprigcast.app.settings_window import fill_down
+
+                fill_down(card)
+            else:
+                box.addStretch(1)
             target = box
-            if name == "Sounds":
-                more = [(2 if bar is not None else 1, self._ducking)]
+        QTimer.singleShot(0, self, self._even_labels)
         for at, make in more:
             part = (target, at, make)
             self._parts_waiting.append(part)
@@ -655,16 +697,16 @@ class AudioPage(QWidget):
         top.setSpacing(12)
         self.duck_on = Switch()
         self.duck_on.setAccessibleName(tr("Lower other sounds while I talk"))
-        said = QLabel(tr("Lower other sounds while I talk"))
+        said = QLabel(tt("Lower other sounds while I talk"))
         said.setObjectName("duckSaid")
         said.mousePressEvent = lambda _e: self.duck_on.toggle()
         top.addWidget(self.duck_on)
         top.addWidget(said)
         top.addStretch(1)
-        grid.addLayout(top, 0, 0, 1, 5)
+        grid.addLayout(top, 0, 0, 1, 2)
         self.duck_picks: dict[str, Segmented] = {}
         for at, (field, label, picks, tip) in enumerate(self.DUCK_TUNING):  # how it sounds: one column, left
-            pick = Segmented(list(picks))
+            pick = Segmented(self._duck_choices(field, picks))
             pick.setAccessibleName(tr(label))
             pick.setToolTip(tr(tip))
             name = QLabel(tt(label))
@@ -675,13 +717,14 @@ class AudioPage(QWidget):
         wide = max(p.sizeHint().width() for p in self.duck_picks.values())
         for pick in self.duck_picks.values():  # every bar one width, so the column reads even (user 2026-12-03)
             pick.setFixedWidth(wide)
-        # Which sounds: the right half shows who counts as talking and what goes down (mockup 44's Priority and
-        # Background), so the card holds the whole of ducking (user 2026-12-02). Each list sits on the row of a
-        # pick at its left, behind a thin divider, so both halves line up (user 2026-12-03: "organize them better").
+        # Which sounds: who counts as talking and what goes down (mockup 44's Priority and Background), so the card
+        # holds the whole of ducking (user 2026-12-02). Under the picks and as wide as the card: a half beside them
+        # cut "Desktop Sound" short in the Sound window.
         split = QFrame()
         split.setObjectName("audioSplit")
-        split.setFixedWidth(1)
-        grid.addWidget(split, 0, 2, 1 + len(self.DUCK_TUNING), 1)
+        split.setFixedHeight(1)
+        under = 1 + len(self.DUCK_TUNING)
+        grid.addWidget(split, under, 0, 1, 2)
         # (user 2026-12-16 "make the priority easier to understand ... the background sounds i want ducking to
         # have priority over") Priority: the sounds that count as you talking. Turn Down: only the sounds you pick go
         # quieter; a sound in neither list keeps its volume (duck_keep).
@@ -692,14 +735,13 @@ class AudioPage(QWidget):
             name.setToolTip(tr(tip))
             chips = ChipRow()
             self.duck_lists[role] = chips
-            grid.addWidget(name, 1 + at, 3)
-            grid.addWidget(chips, 1 + at, 4)
+            grid.addWidget(name, under + 1 + at, 0)
+            grid.addWidget(chips, under + 1 + at, 1)
         said = QLabel(tr("When a Priority sound talks (your mic), the Turn Down sounds go quieter. Sounds in neither "
                          "list keep their volume. Press + to add a sound, or × to take it off."))
         said.setObjectName("duckNote")
         said.setWordWrap(True)
         said.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
-        grid.addWidget(said, 4, 3, 2, 2, Qt.AlignmentFlag.AlignTop)
         # (Root, 2026-12-16) the user's mic sat in the other list, so their own voice never started ducking
         # (Root, 2026-12-16) the user's mic sat in the other list, so their own voice never started ducking; user
         # "make it more reliable and user friendly so that mistake wont happen again": a warning with Fix It, mics
@@ -720,18 +762,69 @@ class AudioPage(QWidget):
         self.duck_fix.clicked.connect(self.fix_duck_mics)
         warn_row.addWidget(self.duck_fix, 0, Qt.AlignmentFlag.AlignVCenter)
         self.duck_warn.hide()
-        grid.addWidget(self.duck_warn, 3, 3, 1, 2, Qt.AlignmentFlag.AlignTop)
-        grid.setHorizontalSpacing(28)
+        words = QVBoxLayout()  # right under the two lists
+        words.setSpacing(8)
+        words.addWidget(self.duck_warn)
+        words.addWidget(said)
+        words.addStretch(1)
+        grid.addLayout(words, under + 3, 0, 1, 2)
+        grid.setHorizontalSpacing(20)
         grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(4, 1)
         self.duck_by = self.duck_picks["duck_amount_db"]
         self.duck_on.toggled.connect(self._duck_enable)
         self._load_ducking()
+        self._follow(self.duck_on, *self.duck_picks.values())
         return group
+
+    def _state(self) -> int:
+        """What these pages show, in short: another page of the Sound window that changed it makes this one stale."""
+        c = self.collection
+        return hash((repr(c.audio), repr(c.recording.audio_tracks), repr([(s.id, s.name, s.settings) for s in c.sources
+                                                                         if has_sound(s)])))
+
+    @property
+    def stale(self) -> bool:
+        return not self.touched and self._saw != self._state()
+
+    def _touched(self, *_args) -> None:
+        self.touched = True
+        if self.on_change is not None:
+            self.on_change()
+
+    def _follow(self, *widgets) -> None:
+        """A change to any of these is a change made here (on_change)."""
+        for widget in widgets:
+            for name in ("picked", "toggled", "keySequenceChanged", "currentIndexChanged", "editingFinished", "valueChanged"):
+                signal = getattr(widget, name, None)
+                if signal is not None:
+                    signal.connect(self._touched)
+                    break
 
     def _duck_enable(self, on: bool) -> None:
         for pick in self.duck_picks.values():
             pick.setEnabled(on)
+
+    def _even_labels(self) -> None:
+        """Devices' cards share one column of labels, so their boxes start on one line."""
+        if not hasattr(self, "device_cards"):
+            return
+        labels = [label for form in self.device_cards.findChildren(QFormLayout) for row in range(form.rowCount())
+                  if (item := form.itemAt(row, QFormLayout.ItemRole.LabelRole)) is not None
+                  and isinstance(label := item.widget(), QLabel) and label.text()]
+        wide = max((label.sizeHint().width() for label in labels), default=0)
+        for label in labels:
+            label.setMinimumWidth(wide)
+        for form in self.device_cards.findChildren(QFormLayout):
+            form.setHorizontalSpacing(18)
+
+    def _duck_choices(self, field: str, picks) -> list[tuple[float, str]]:
+        """The picks, with the value set now in place of the nearest one when it's another (-14 dB, as a new garden has)."""
+        now = float(getattr(self.collection.audio, field))
+        if field == "duck_threshold_db" or now in [value for value, _words in picks]:
+            return list(picks)
+        words = f"{now:g} dB" if now < 0 else f"{now / 1000:g} s" if picks[0][1].endswith(" s") else f"{now:g} ms"
+        nearest = min(picks, key=lambda pick: abs(pick[0] - now))
+        return [(now, words) if pick is nearest else pick for pick in picks]
 
     def _load_ducking(self) -> None:
         """Show what the collection has now (at first, and after More… saved its own changes)."""
@@ -766,6 +859,7 @@ class AudioPage(QWidget):
         for sid in self._duck_mics():
             self.duck_role[sid] = "voice"
         self._fill_duck_lists()
+        self._touched()
 
     def _duck_words(self, source: SourceConfig) -> str:
         """A sound's name and its type, as the Sound list shows them: "Elgato · Game"."""
@@ -859,6 +953,7 @@ class AudioPage(QWidget):
             return  # a mic is never turned down under another sound
         self.duck_role[source_id] = role
         self._fill_duck_lists()
+        self._touched()
 
     def _more_ducking(self) -> None:
         if self.on_ducking:
@@ -869,7 +964,7 @@ class AudioPage(QWidget):
 
     def _tab_shown(self, *_args) -> None:
         self._fit_tabs()
-        name = self.TABS[self.tabs.currentIndex()]
+        name = self.first if self.only else self.TABS[self.tabs.currentIndex()]
         want = bool(self.meters) and self._levels is not None and name == "Devices" and self.isVisible()
         if want != self._meter_timer.isActive():
             self._meter_timer.start() if want else self._meter_timer.stop()
@@ -904,7 +999,7 @@ class AudioPage(QWidget):
 
         combo = ElideCombo()  # a long device name ends in "…" (Dew's sweep 19)
         combo.addItem(tr("None"), NO_DEVICE)  # takes the sound away on Save (user 2026-11-20: no way to remove it)
-        combo.addItem(tr(systems.default_device_label(source.kind)), "default")
+        combo.addItem(tt(systems.default_device_label(source.kind)), "default")
         for name in names:
             combo.addItem(nice_device_name(name), name)
         current = str(source.settings.get("device", "default"))
@@ -913,6 +1008,7 @@ class AudioPage(QWidget):
         combo.setCurrentIndex(combo.findData(current))
         room_for_default(combo)
         self.device_combos[source.id] = combo
+        self._follow(combo)
         return combo
 
     def _devices(self, audio_devices: dict[str, list[str]]) -> QWidget:
@@ -957,6 +1053,7 @@ class AudioPage(QWidget):
                 combo = self._combo(source, audio_devices.get(source.kind, []))
                 own_form.addRow(source.name, self._with_meter(source, combo))
         self.global_on.toggled.connect(self._global_toggled)
+        self._follow(self.global_on)
         self._global_toggled(self.global_on.isChecked())
         return group
 
@@ -973,7 +1070,7 @@ class AudioPage(QWidget):
         from sprigcast.app.card import ElideCombo
 
         self.listen_through = ElideCombo()
-        self.listen_through.addItem(tr(systems.default_device_label()), "")
+        self.listen_through.addItem(tt(systems.default_device_label()), "")
         for name in speakers:
             self.listen_through.addItem(nice_device_name(name), name)
         room_for_default(self.listen_through)
@@ -994,6 +1091,7 @@ class AudioPage(QWidget):
         else:
             self.windows_ducking_off.setParent(group)
             self.windows_ducking_off.hide()
+        self._follow(self.listen_through, self.windows_ducking_off)
         return group
 
     def _push(self) -> QWidget:
@@ -1013,7 +1111,6 @@ class AudioPage(QWidget):
         form.addRow(tt("Mic"), self.push_mode)
         self.push_mode.setToolTip((tr("Holds {name}", name=mic.name) if mic is not None else tr("Add a mic first")))
         self.push_key = KeyBox(QKeySequence(audio.push_key))
-        self.push_key.setFixedWidth(170)
         self.push_key.setToolTip(tr("Click, press the key to hold, then Enter"))
         self.push_note = QLabel()
         self.push_note.setStyleSheet(f"color: {theme.WARN}")
@@ -1026,9 +1123,13 @@ class AudioPage(QWidget):
         self.push_release.setToolTip(tr("Letting go counts this much later, so the end of a word isn't cut off"))
         form.addRow(tt("Let go after"), self.push_release)
         self._push_rows = (self.push_key, self.push_release)
+        wide = max(self.push_mode.sizeHint().width(), self.push_release.sizeHint().width())
+        for box in (self.push_mode, *self._push_rows):  # one width, so their right edges line up
+            box.setFixedWidth(wide)
         self.push_mode.picked.connect(self._push_changed)
         self.push_key.keySequenceChanged.connect(self._push_changed)
         self._push_changed()
+        self._follow(self.push_mode, self.push_key, self.push_release)
         if mic is None:
             self.push_mode.setEnabled(False)
         return group
@@ -1127,6 +1228,7 @@ class AudioPage(QWidget):
             self.track_kept.append(keep)
             self.track_chips.append(chips)
         self._kept_loaded = [n for n, keep in enumerate(self.track_kept, 1) if keep.isChecked()]
+        self._follow(*self.track_names, *self.track_kept)
         grid.setColumnStretch(2, 1)
         box.addWidget(table)
         if recording:
@@ -1178,7 +1280,7 @@ class AudioPage(QWidget):
                     item.widget().deleteLater()
             shown = names[:CHIPS_SHOWN]
             for text in shown or ["Nothing yet"]:
-                chip = QLabel(tr(text), self)
+                chip = QLabel(text if shown else tt(text), self)
                 if shown:  # the sound's type dot, then its name (mockup 33)
                     import html
 
@@ -1199,7 +1301,7 @@ class AudioPage(QWidget):
                     chip.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600;")
                 chips.addWidget(chip)
             if len(names) > len(shown):
-                more = QLabel(tr("+{value} more", value=len(names) - len(shown)), self)
+                more = QLabel(tt("+{value} more", value=len(names) - len(shown)), self)
                 more.setObjectName("chipMore")
                 more.setProperty("extra", len(names) - len(shown))
                 more.setProperty("names", names[len(shown):])
@@ -1238,9 +1340,20 @@ class AudioPage(QWidget):
         if source_id is None:
             return
         self.finish()  # every sound row made, so its ticks hold the change and Save keeps it
-        ticks = self.track_ticks.get(source_id)
-        row = self.sound_rows.get(source_id)
-        if not ticks or row is None:
+        ticks = getattr(self, "track_ticks", {}).get(source_id)
+        row = getattr(self, "sound_rows", {}).get(source_id)
+        if not ticks or row is None:  # (Tracks on a page of its own: no rows, straight on the sound)
+            source = next((s for s in self.collection.sources if s.id == source_id), None)
+            if source is None:
+                return
+            if on and is_monitor_only(source):
+                source.settings = {**source.settings, "monitor": True}
+            if on and number == 2:
+                put_on_track(source, 1, True)  # VOD-safe is a part of track 1
+            put_on_track(source, number, on)
+            self._chips_shown = None
+            self._fill_chips()
+            self._touched()
             return
         if on and row["hear"].currentData() == "only":
             row["hear"].setCurrentIndex(row["hear"].findData(True))  # "Only" (just me) is on no track
@@ -1274,7 +1387,7 @@ class AudioPage(QWidget):
         table.setObjectName("soundTable")
         grid = QGridLayout(table)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(16)
+        grid.setHorizontalSpacing(12)  # (16 px didn't fit a 1024 px screen with long sound names)
         grid.setVerticalSpacing(8)
         tracks = len(AUDIO_TRACKS)
         self._heads = []
@@ -1384,7 +1497,7 @@ class AudioPage(QWidget):
         balance.setObjectName("balance")
         balance.setRange(-100, 100)
         balance.setValue(round(float(st.get("balance", 0.0) or 0.0) * 100))
-        balance.setMinimumWidth(64)
+        balance.setMinimumWidth(56)
         balance.setMaximumWidth(150)
         balance.setToolTip(tr("Left / right"))
         side = QWidget()  # the slider and where it sits in words ("Center"), as mockup 31
@@ -1452,8 +1565,8 @@ class AudioPage(QWidget):
         from sprigcast.audio import split
 
         if split.split_enabled(self.collection) and split.split_member(source):
-            hear.setEnabled(False)  # its Audio Split channel says who hears it: one place, not two (user 2026-12-15)
-            hear.setToolTip(tr("Set in Audio Split's {channel} channel", channel=split.channel_of(source)))
+            hear.setEnabled(False)  # its App Split channel says who hears it: one place, not two (user 2026-12-15)
+            hear.setToolTip(tr("Set in App Split's {channel} channel", channel=split.channel_of(source)))
         hear.setMinimumWidth(104)
         hear.setMaximumWidth(150)
         hear.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -1492,9 +1605,9 @@ class AudioPage(QWidget):
         pills.addStretch(4)  # and a clear margin before Mute
         grid.addLayout(pills, 2 * row, 6)
         pills.setSpacing(6)  # the least room; the stretches spread them on a wide window (user 2026-12-03)
-        mute = QCheckBox()
-        mute.setChecked(bool(st.get("muted", False)))
+        mute = _mute_button(bool(st.get("muted", False)))
         mute.setToolTip(tr("Mute {name}", name=source.name))
+        mute.setAccessibleName(tr("Mute {name}", name=source.name))
         grid.addWidget(mute, 2 * row, 7, alignment=_CENTRE)
         self.track_ticks[source.id] = ticks
         self._cells.setdefault(source.id, []).extend(
@@ -1503,6 +1616,7 @@ class AudioPage(QWidget):
         self.sound_rows[source.id] = {"volume": volume, "mono": mono, "balance": balance, "sync": sync,
                                       "hear": hear, "mute": mute, **mixes,
                                       "vod": bool(st.get("vod", not is_music(source)))}
+        self._follow(volume.slider, mono, balance, sync, hear, mute, *mixes.values(), *ticks)
         for pill in mixes.values():
             pill.setEnabled(current != "only")
         if len(ticks) > 1:
@@ -1542,9 +1656,9 @@ class AudioPage(QWidget):
         bar.setContentsMargins(0, 0, 0, 0)
         bar.setSpacing(10)
         self.sound_find = QLineEdit()
-        self.sound_find.setPlaceholderText(tr("Find a sound"))
+        self.sound_find.setPlaceholderText(tt("Find a sound"))
         self.sound_find.setClearButtonEnabled(True)
-        self.sound_find.setAccessibleName(tr("Find a sound"))
+        self.sound_find.setAccessibleName(tt("Find a sound"))
         self.sound_find.setMinimumWidth(110)
         self.sound_find.setMaximumWidth(230)
         self.sound_find.textChanged.connect(lambda _t: self._filter_sounds())
@@ -1702,7 +1816,7 @@ class AudioPage(QWidget):
             self._show_row(source_id)
             shown += self.sound_shown(source_id)
         total = len(self._sound_name)
-        self.sound_count.setText((tr("{shown} of {total}", shown=shown, total=total) if shown != total else tr("{total} sounds", total=total)))
+        self.sound_count.setText((tr("{shown} of {total}", shown=shown, total=total) if shown != total else tt("{total} sounds", total=total)))
 
     def _track_names(self, tracks: int) -> list[str]:
         """The tracks' names, worked out once a build of the page (each row's ticks asked again)."""
@@ -1726,42 +1840,53 @@ class AudioPage(QWidget):
 
     # Saving ------------------------------------------------------------------------------
 
-    def apply_to(self, collection: SceneCollection, recording: bool = False) -> None:
-        self.finish()
+    def apply_to(self, collection: SceneCollection, recording: bool = False, now: bool = False,
+                 leaving: bool = False) -> None:
+        """Keep what's set here. now: mid-way, as the Sound window does at each change: only the parts made so far,
+        and a device set to None stays in the garden until the window closes (leaving): it can still be picked again."""
+        if not now:
+            self.finish()
         audio = collection.audio
         if audio.global_sources is None:  # pin the global devices before anything else moves
             audio.global_sources = collection.global_device_ids()
-        audio.global_devices = self.global_on.isChecked()
-        audio.monitor_device = self.listen_through.currentData() or ""
-        audio.windows_ducking_off = self.windows_ducking_off.isChecked()
-        audio.push_mode = self.push_mode.value() or "off"
-        audio.push_key = self.push_key_text()
-        if self.push_release.value() is not None:  # (a time set by hand in the file lights none: left as it is)
-            audio.push_release_ms = int(self.push_release.value())
-        audio.track_names = [e.text().strip() or TRACK_NAMES[i] for i, e in enumerate(self.track_names)]
+        if hasattr(self, "global_on"):
+            audio.global_devices = self.global_on.isChecked()
+        if hasattr(self, "listen_through"):
+            audio.monitor_device = self.listen_through.currentData() or ""
+            audio.windows_ducking_off = self.windows_ducking_off.isChecked()
+        if hasattr(self, "push_release"):
+            audio.push_mode = self.push_mode.value() or "off"
+            audio.push_key = self.push_key_text()
+            if self.push_release.value() is not None:  # (a time set by hand in the file lights none: left as it is)
+                audio.push_release_ms = int(self.push_release.value())
+        if hasattr(self, "track_names"):
+            audio.track_names = [e.text().strip() or TRACK_NAMES[i] for i, e in enumerate(self.track_names)]
         for source in collection.sources:  # Priority / Turn Down / neither, only where it changed
             role = getattr(self, "duck_role", {}).get(source.id)
             if role is not None and role != duck_role(source):
                 source.settings = {**source.settings, "duck_voice": role == "voice", "duck_keep": role == "keep"}
-        if self.duck_on.isChecked() != self._duck_loaded["ducking"]:  # only what was changed here: More… saves its own
-            audio.ducking = self.duck_on.isChecked()
-        for field, pick in self.duck_picks.items():
-            if pick.value() is not None and float(pick.value()) != self._duck_loaded[field]:
-                setattr(audio, field, float(pick.value()))
-        self._duck_loaded = {"ducking": bool(audio.ducking),
-                             **{field: float(getattr(audio, field)) for field in self.duck_picks}}
-        kept = [n for n, keep in enumerate(self.track_kept, 1) if keep.isChecked()]
-        if not recording and kept != self._kept_loaded:  # only if changed here: Recording has the same picker
+        if hasattr(self, "_duck_loaded"):
+            if self.duck_on.isChecked() != self._duck_loaded["ducking"]:  # only what was changed here: More… saves its own
+                audio.ducking = self.duck_on.isChecked()
+            for field, pick in self.duck_picks.items():
+                if pick.value() is not None and float(pick.value()) != self._duck_loaded[field]:
+                    setattr(audio, field, float(pick.value()))
+            self._duck_loaded = {"ducking": bool(audio.ducking),
+                                 **{field: float(getattr(audio, field)) for field in self.duck_picks}}
+        kept = [n for n, keep in enumerate(getattr(self, "track_kept", ()), 1) if keep.isChecked()]
+        if kept and not recording and kept != self._kept_loaded:  # only if changed here: Recording has the same picker
             collection.recording.audio_tracks = kept
             collection.recording.voice_track = 3 in collection.recording.audio_tracks
+            self._kept_loaded = kept
         gone = [s.id for s in collection.sources
                 if (combo := self.device_combos.get(s.id)) is not None and combo.currentData() == NO_DEVICE]
-        for source_id in gone:  # "None": the sound leaves, global or not
+        for source_id in () if now and not leaving else gone:  # "None": the sound leaves, global or not
             audio.global_sources = [i for i in audio.global_sources if i != source_id]
             collection.remove_source_if_unused(source_id, sounds_too=True)
         for source in collection.sources:
             combo = self.device_combos.get(source.id)
-            if combo is not None and combo.currentData() != source.settings.get("device", "default"):
+            if (combo is not None and combo.currentData() != NO_DEVICE
+                    and combo.currentData() != source.settings.get("device", "default")):
                 device = combo.currentData()
                 old = str(source.settings.get("device", "default") or "default")
                 source.settings = {**source.settings, "device": device}
@@ -1773,7 +1898,7 @@ class AudioPage(QWidget):
                 if label is not None:  # the Sounds row says the new name now, not after the page is made again
                     label.setText(source.name)
                     label.setToolTip(source.name)
-            row = self.sound_rows.get(source.id)
+            row = getattr(self, "sound_rows", {}).get(source.id)
             if row is not None:
                 wanted = {"volume_db": round(row["volume"].value(), 1), "mono": row["mono"].isChecked(),
                           "balance": row["balance"].value() / 100, "delay_ms": row["sync"].value(),
@@ -1783,7 +1908,7 @@ class AudioPage(QWidget):
                 changed = {k: v for k, v in wanted.items() if source.settings.get(k, defaults[k]) != v}
                 if changed:
                     source.settings = {**source.settings, **changed}
-            ticks = self.track_ticks.get(source.id)
+            ticks = getattr(self, "track_ticks", {}).get(source.id)
             if ticks is not None and not is_monitor_only(source):
                 for n, tick in enumerate(ticks, 1):
                     if tick.isEnabled():  # (VOD-safe without track 1 keeps its own setting for when it's back)
@@ -1795,3 +1920,4 @@ class AudioPage(QWidget):
                             main = [t for t in have if t in ("stream", "recording", "voice", "clips")]
                             source.settings = {**source.settings, "tracks": [t for t in main if t != key]
                                                + ([key] if row[key].isChecked() else [])}
+        self._saw = self._state()

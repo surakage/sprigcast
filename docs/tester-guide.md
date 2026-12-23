@@ -65,7 +65,7 @@ Please send one for anything that feels off, even small things like a stutter, a
 - **After a crash**, SprigCast offers to send a report the next time it starts. Please say yes.
 - **Help improve SprigCast (optional):** after your first stream, SprigCast asks whether to send a summary
   after each stream. Saying yes is the most helpful thing you can do: I see how every stream went without you
-  writing anything. You can change it any time in **Settings → General → Logs**.
+  writing anything. You can change it any time in **Settings → General → Privacy**.
 - **Can't send from the app?** Use **Help → Export report**. It saves a .zip to your Desktop that you can send
   me any way you like, or attach it to your post in #bug-reports.
 

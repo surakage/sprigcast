@@ -870,7 +870,7 @@ def sort_by_content(col: SceneCollection) -> None:
 def _merge_sounds(col: SceneCollection, sources: dict[int, SourceConfig], globals_: set[str],
                   notes: list[str]) -> None:
     """Sounds the import would double: OBS's mic (or desktop sound) on the default device, or the only mic
-    it has when that device isn't on this PC, becomes your Mic (or Desktop audio) from Settings → Audio,
+    it has when that device isn't on this PC, becomes your Mic (or Desktop audio) from Tools → Sound,
     with OBS's volume, mute and filters. Other sounds whose device isn't here start muted."""
     mine = {c.kind: c for c in col.sources if c.id in globals_ and c.kind in ("audio_input", "audio_output")}
     imported = [c for c in sources.values() if c.kind in ("audio_input", "audio_output")]
@@ -890,7 +890,7 @@ def _merge_sounds(col: SceneCollection, sources: dict[int, SourceConfig], global
                     sources[key] = target
             col.sources.remove(config)
             mine.pop(config.kind)  # one OBS sound per device of yours
-            notes.append(f"{config.name}: uses your {target.name} from Settings → Audio.")
+            notes.append(f"{config.name}: uses your {target.name} from Tools → Sound.")
         elif unmatched:
             config.settings["muted"] = True
             notes.append(f"{config.name}: muted until you pick its sound device (that device wasn't found).")
@@ -1189,7 +1189,7 @@ def _scene_filters(scenes: list[dict[str, Any]], by_name: dict[str, dict], sourc
                                            settings=_move_settings(s, obs_item, (scales or {}).get(id(scene), 1.0))))
                 starts = item.effects[-1].settings["when"] != "asked"
                 notes.append(f"{label}: now a Move on {target.name} in {here.name}"
-                             + ("" if starts else "; give it a hotkey in Tools → Hotkeys") + " (it needs the Move plugin).")
+                             + ("" if starts else "; give it a hotkey in Settings → Hotkeys") + " (it needs the Move plugin).")
                 continue
             if kind == "move_source_swap_filter" and here is not None:
                 a = sources.get(id(by_name.get(str(s.get("source_a", "")), {})))
@@ -1813,7 +1813,7 @@ def guess_name(path: Path, data: Any) -> str:
     return path.stem.replace("_", " ")
 
 
-# OBS's profile (Settings → Output and Video), the SprigCast way. A scene collection doesn't hold these: they sit
+# OBS's profile (Settings → Recording and Video), the SprigCast way. A scene collection doesn't hold these: they sit
 # in the profile folder next to it (obs-studio/basic/profiles/<name>/basic.ini + streamEncoder.json). Stream keys
 # (service.json) are never read.
 

@@ -133,7 +133,7 @@ sprigcast/
 │   ├── core/             The garden's data model and shared helpers (no Qt here)
 │   ├── render/           The render thread, Python compositor, bridge to the C++ engine
 │   ├── sources/          Built-in leaf kinds (camera, capture, image, text, media, sound…)
-│   ├── audio/            Sound mixing, monitoring, Audio Split
+│   ├── audio/            Sound mixing, monitoring, App Split
 │   ├── output/           Recording, streaming, clips, virtual camera, sign-ins, stream keys
 │   ├── chat/             Reading chat and events from Twitch, YouTube, Kick
 │   ├── control/          The Control API for Stream Deck, Streamer.bot and other apps
@@ -227,7 +227,7 @@ All colours are in `src/sprigcast/app/theme.py`.
 5. House rules to keep: pink only for Live/Recording; one colour per button job, never shared between jobs;
    strong contrast in both modes.
 6. Prefer the named colour (`theme.ACCENT`) over a new `"#…"` in another file, so all themes follow it.
-7. **Check:** run the app, look in Dark and Light (Settings → Appearance), then run the colour tests: `tests/test_button_contrast.py` and `tests/test_nature_theme.py`.
+7. **Check:** run the app, look in Dark and Light (Settings → Look), then run the colour tests: `tests/test_button_contrast.py` and `tests/test_nature_theme.py`.
 
 ### 4.3 Add a simple on/off setting
 
@@ -269,7 +269,7 @@ The full guide is [plugins.md](plugins.md). The short version:
    that inherits `Source` and is marked `@register("my_kind")`. `defaults = {...}` lists its settings; the
    settings form is built from them.
 3. Store plugins go in `src/sprigcast/store/`; your own test plugins can go in the plugins folder
-   (Tools → Plugin Store → Open plugins folder).
+   (Tools → Plugins → Plugin Store → Open plugins folder).
 4. Keep it light: draw only when something changes, never do slow work on the window's thread.
 
 ### 4.6 Run the app and the tests from the source code

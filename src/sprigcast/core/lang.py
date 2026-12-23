@@ -1,7 +1,7 @@
 """SprigCast in other languages (user 2026-11-28: Spanish and French first).
 
 Every piece of text the window shows goes through tr("English text"), which gives it back in the language picked
-in Settings → Appearance → Language, or as written when that language has no translation for it yet. Text with
+in Settings → Look → Language, or as written when that language has no translation for it yet. Text with
 something filled in names it: tr("Freeze for {seconds} s", seconds="5"). A person's own names (blooms, leaves,
 places) never go through tr(), so a bloom called "Main" stays "Main".
 
@@ -170,11 +170,11 @@ def title_case(text: str) -> str:
         core = word[lead:]
         bare = core.rstrip(".,:;!?…)\"'”’]>").lower()
         if (not core or not core[0].isalpha() or not core[0].islower() or any(ch.isdigit() for ch in core)
-                or bare in UNITS or (bare in SMALL_WORDS and i not in (first, last))):
+                or bare in UNITS or (bare in SMALL_WORDS and i not in (first, last) and "/" not in words[i - 1:i + 2])):
             out.append(word)
             continue
         out.append(word[:lead] + core[0].upper() + core[1:])
-    return " ".join(out)
+    return " ".join(out).replace("Auto-pilot", "Auto-Pilot")
 
 
 def tt(text: str, /, **values) -> str:

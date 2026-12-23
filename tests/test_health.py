@@ -119,7 +119,7 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         w.meter_timer.stop()  # the numbers below are ours: on a slow run the 2 s sample replaced them mid-test
         w.last_resources = {"cpu": 4.6, "ram_mb": 209}
         w._refresh_garden()
-        assert side.garden.numbers.text() == "CPU 4.6%  ·  209 MB  ·  0 dropped" and side.garden.level == "good"
+        assert side.garden.numbers.text() == "CPU 4.6%  ·  209 MB  ·  0 Dropped" and side.garden.level == "good"
         w._disk_free_gb(w._recordings_folder())  # measured on a worker (as the window does at start)
         w._disk_job.result(timeout=10)
         health.save(QSettings(), health.HealthRecord(started="2026-11-15 20:10", seconds=600))
