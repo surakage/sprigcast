@@ -33,7 +33,6 @@ const es = <String, String>{
   'A timer shows how long you have been sharing, and Share Again restarts a share that stopped.':
       'Un contador muestra cuánto llevas compartiendo, y Compartir de nuevo reinicia una transmisión que se detuvo.',
   'A tip before sharing on slow or weak Wi-Fi.': 'Un consejo antes de compartir con Wi-Fi lento o débil.',
-  'AUTHORIZED': 'AUTORIZADO',
   'Above the chat box': 'Encima de la caja del chat',
   'Act': 'Actuar',
   'Actions': 'Acciones',
@@ -225,8 +224,6 @@ const es = <String, String>{
   'Couldn\'t save on {0}: {1}': 'No se pudo guardar en {0}: {1}',
   'Curtain Closed': 'Telón cerrado',
   'Cyan': 'Cian',
-  'DISTURB': 'MOLESTAR',
-  'DO NOT': 'NO',
   'Dark': 'Oscuro',
   'Data An Hour': 'Datos por hora',
   'Dead Zone': 'Sin señal',
@@ -368,9 +365,7 @@ const es = <String, String>{
   'Hottest': 'Máxima',
   'Howto & Style': 'Consejos y estilo',
   'I\'m Not Home': 'No Estoy En Casa',
-  'IDENTITY HIDDEN': 'IDENTIDAD OCULTA',
   'IN SPRIGCAST': 'EN SPRIGCAST',
-  'INTERMISSION': 'INTERMEDIO',
   'If your PC gets a new address, the app finds it again by itself.':
       'Si tu PC cambia de dirección, la app lo vuelve a encontrar sola.',
   'If your phone leaves Wi-Fi, sharing stops and tells you why.':
@@ -662,7 +657,6 @@ const es = <String, String>{
   'PC Address': 'Dirección del PC',
   'PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.':
       'La conexión con el PC necesita Wi-Fi. Se reconecta cuando este teléfono vuelve al mismo Wi-Fi que SprigCast.',
-  'PLANTS ONLY': 'SOLO PLANTAS',
   'PLEASE': 'POR FAVOR',
   'PLEASE STAND BY': 'POR FAVOR, ESPERA',
   'PRIVACY BREAK': 'PAUSA DE PRIVACIDAD',
@@ -1010,7 +1004,6 @@ const es = <String, String>{
   'Swipe for more. Hold a button to change it.': 'Desliza para ver más. Mantén un botón para cambiarlo.',
   'Swipe to Scroll · Tap the Bubble to Close': 'Desliza para desplazarte · Toca la burbuja para cerrar',
   'Switch this phone to mobile data and tap Join again.': 'Pasa este teléfono a datos móviles y toca Unirse otra vez.',
-  'TOP SECRET': 'ALTO SECRETO',
   'TV Static': 'Estática de TV',
   'Tablet Heat': 'Calor de la tableta',
   'Tablet\'s Language': 'Idioma de la tableta',
@@ -1106,7 +1099,6 @@ const es = <String, String>{
   'The screen share wasn\'t allowed, so nothing went live.':
       'No se permitió compartir la pantalla, así que nada salió en directo.',
   'The shared app closed, so Android ended the share. Leave it with Home, not Back, to keep sharing.': 'La app compartida se cerró, así que Android terminó la transmisión. Sal con Inicio, no con Atrás, para seguir compartiendo.',
-  'The show goes on soon': 'El show sigue pronto',
   'The signal took a scenic detour.': 'La señal tomó el camino panorámico.',
   'The stream didn\'t start.': 'El directo no empezó.',
   'The streamer stepped away. Waiting for them…': 'El streamer se ausentó. Esperándole…',
