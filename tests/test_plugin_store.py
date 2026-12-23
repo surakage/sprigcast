@@ -322,7 +322,7 @@ def test_the_store_is_a_grid_with_search_categories_and_a_page_per_plugin(tmp_pa
     from sprigcast.app.plugin_store_page import PluginStorePage, featured
 
     page = PluginStorePage(tmp_path / "plugins", PluginReport())
-    page.resize(1000, 800)
+    page.resize(1300, 800)
     page.show()
     app.processEvents()
     assert page.columns == 4 and page.grid.itemAtPosition(0, 3) is not None

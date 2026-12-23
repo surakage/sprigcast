@@ -50,7 +50,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
   - **[Break & End Guard](#break--end-guard)**: [`break.end`](#breakend), [`break.get`](#breakget), [`break.later`](#breaklater), [`break.pause`](#breakpause), [`break.start`](#breakstart), [`end.in`](#endin), [`end.later`](#endlater), [`end.stop`](#endstop)
-  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.test`](#walkerstest)
+  - **[Chat Walkers](#chat-walkers)**: [`walkers.clear`](#walkersclear), [`walkers.get`](#walkersget), [`walkers.house`](#walkershouse), [`walkers.royale`](#walkersroyale), [`walkers.teams`](#walkersteams), [`walkers.test`](#walkerstest), [`walkers.tourney`](#walkerstourney)
   - **[Chat Word Counter](#chat-word-counter)**: [`wordcount.add`](#wordcountadd), [`wordcount.get`](#wordcountget), [`wordcount.reset`](#wordcountreset)
   - **[Countdown](#countdown)**: [`countdown.add`](#countdownadd), [`countdown.get`](#countdownget), [`countdown.pause`](#countdownpause), [`countdown.reset`](#countdownreset), [`countdown.start`](#countdownstart), [`countdown.toggle`](#countdowntoggle)
   - **[Critter Bingo](#critter-bingo)**: [`bingo.call`](#bingocall), [`bingo.get`](#bingoget), [`bingo.start`](#bingostart), [`bingo.stop`](#bingostop)
@@ -2877,6 +2877,18 @@ Open a Battle Royale now. House walkers join when the join time is up, so it run
 {"id": "1", "do": "walkers.royale"}
 ```
 
+#### `walkers.teams`
+
+Open a Team Battle now: viewers !join (or !join acorn / !join dew), Acorn vs Dew.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | no | integer | points to get in (default 0) |
+
+```json
+{"id": "1", "do": "walkers.teams"}
+```
+
 #### `walkers.test`
 
 Made-up walkers come in (even off air), to see how it looks.
@@ -2887,6 +2899,18 @@ Made-up walkers come in (even off air), to see how it looks.
 
 ```json
 {"id": "1", "do": "walkers.test"}
+```
+
+#### `walkers.tourney`
+
+Open a Tournament now: up to 16 viewers !join a bracket, one match at a time.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `entry` | no | integer | points to get in (default 0) |
+
+```json
+{"id": "1", "do": "walkers.tourney"}
 ```
 
 ### Chat Word Counter

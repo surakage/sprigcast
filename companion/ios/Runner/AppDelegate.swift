@@ -1,6 +1,7 @@
 import AVFoundation
 import Flutter
 import ReplayKit
+import SafariServices
 import StoreKit
 import UIKit
 
@@ -17,6 +18,9 @@ import UIKit
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastStorefront") {
       StorefrontChannel.register(messenger: registrar.messenger())
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastSignIn") {
+      SignInChannel.register(messenger: registrar.messenger())
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SprigCastShare") {
       ShareChannel.register(messenger: registrar.messenger())
@@ -381,6 +385,32 @@ final class ReadAloud: NSObject, AVSpeechSynthesizerDelegate {
       logged = nil
     }
     done()
+  }
+}
+
+/// Channel "sprigcast/signIn":
+///   pageOpen -> Bool: a sign-in page (Safari view) is still up inside the app. iOS doesn't tell Dart when the
+///               streamer closes it with Done, so Kick's sign-in kept waiting with its button grey (user 2026-12-23).
+///               "resumed" alone can't tell: it also comes after locking the phone with the page still up.
+enum SignInChannel {
+  static func register(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "sprigcast/signIn", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "pageOpen" else { return result(FlutterMethodNotImplemented) }
+      result(pageOpen())
+    }
+  }
+
+  private static func pageOpen() -> Bool {
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    return windows.contains { window in
+      var shown = window.rootViewController?.presentedViewController
+      while let page = shown {
+        if page is SFSafariViewController { return !page.isBeingDismissed }
+        shown = page.presentedViewController
+      }
+      return false
+    }
   }
 }
 
