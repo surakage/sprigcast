@@ -418,9 +418,9 @@ STREAM = _Stream()
 
 
 def _live() -> float | None:
-    from sprigcast.plugin_hooks import output_since
+    from sprigcast.plugin_hooks import live_for_viewers
 
-    return output_since("stream")
+    return live_for_viewers()  # a Test Only stream isn't live for chat
 
 
 def _track(name: str, parsed: Any) -> None:

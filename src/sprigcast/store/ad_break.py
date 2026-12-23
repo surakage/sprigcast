@@ -41,15 +41,15 @@ from sprigcast.core import cards, family, moments, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 70, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 71, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Snooze Next Ad: right-click the card or use a hotkey. Connect Twitch once more to allow it."}
+          "new": "A Test Only stream doesn't count as live: no ad countdown."}
 
 KIND = "ad_break"
 H = cards.H
@@ -231,7 +231,7 @@ def look_now(api) -> None:
     """Read the schedule on a worker when it's due, while live with a countdown in the garden."""
     if api is None or not any(s.kind == KIND for s in api.col.sources):
         return
-    if output_since("stream") is None:
+    if live_for_viewers() is None:  # a Test Only stream has no ads
         SCHEDULE.clear()
         _ending.update(guard=False, bloom=False)
         return

@@ -96,6 +96,9 @@ endif()
 
 add_executable(sprigcore_tests tests/core_tests.cpp)
 target_link_libraries(sprigcore_tests PRIVATE sprigcore)
+if(WIN32)
+  target_link_libraries(sprigcore_tests PRIVATE d3d11)  # its own device, for card_upload.h
+endif()
 
 # The capture helper (tools/capture_helper.cpp): captures run in it, so ending it gives Windows' capture memory back.
 add_executable(SprigCastCapture tools/capture_helper.cpp)

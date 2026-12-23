@@ -89,7 +89,7 @@ def test_asking_a_local_runner_and_its_models(runner):
 
 def test_the_chat_bot_answers_a_line_to_it_once_per_cooldown(runner, monkeypatch):
     sent = []
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="", who="": sent.append(
         (text, tuple(places))))
     from sprigcast.core import workers
 
@@ -145,7 +145,7 @@ def test_only_on_a_computer_that_can_run_a_model():
 
 def test_chat_summary_recap_and_memory(runner, monkeypatch):
     sent = []
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="", who="": sent.append(
         (text, tuple(places))))
     from sprigcast.core import workers
 
@@ -204,7 +204,7 @@ def test_memory_is_one_note_a_line_appended_backed_up_and_cleared(tmp_path, monk
 
 def test_ai_answers_with_the_chat_bot_off(runner, monkeypatch):
     sent = []
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(text))
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="", who="": sent.append(text))
     from sprigcast.core import workers
 
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
@@ -360,7 +360,7 @@ def bot(runner, monkeypatch):
     from sprigcast.core import workers
 
     sent = []
-    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="": sent.append(
+    monkeypatch.setattr(chat_bot, "_send_now", lambda text, places, as_bot=True, what="", who="": sent.append(
         (text, tuple(places))))
     monkeypatch.setattr(workers, "run", lambda fn, *a, name="": fn(*a))
     monkeypatch.setattr(chat_bot, "bot_names", set)  # no bot account: lines go out as your own

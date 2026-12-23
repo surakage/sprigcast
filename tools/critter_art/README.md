@@ -1,16 +1,9 @@
 # Critter Catch art
 
 `src/sprigcast/store/assets/critters/` holds a picture of each of the 151 Village Critters (and its Glimmer colours),
-drawn from THSV StreamBridge's `critters.js` (SVG art with CSS colours and animations, which Qt's SVG renderer can't
-draw: no CSS variables, no clip paths). `village.json` is StreamBridge's `VILLAGE` list plus each critter's base catch
-rate: `[number, name, rarity, type, stage, Field Journal entry, rate]`.
-
-To draw them again (a new critter, new colours):
-
-    node tools/critter_art/shots.js path/to/critters.js /tmp/critters 256
-
-then save each PNG as WebP at quality 80 (QImage.save(path, "webp", 80)) under the assets folder as `name.webp` and
-`name-glimmer.webp`. 256 px is sharp for the card's 300-unit picture at 1080p; all 302 come to about 1.9 MB.
+256 px, standing: what chat, alerts, plugin previews and the Twitch extension show. They're the first picture of each
+critter's Critter Catch film (below), written by `models/stage_pack.py`. `village.json` is StreamBridge's `VILLAGE` list
+plus each critter's base catch rate: `[number, name, rarity, type, stage, Field Journal entry, rate]`.
 
 ## The critters that move (Chat Walkers)
 
@@ -43,3 +36,19 @@ one without arms waves with an ear, a wing, a leaf or its eye stalks. `models/an
 says which real animal each critter is, and so what its paws, claws, hooves and legs are like. The paint is flat, like a hand-coloured cartoon
 frame (`kit.cel`: the colour, one shadow tone, an ink line round every shape), with no shine except in the eyes. Asleep,
 legs fold and heads sink; snails and tortoises draw into their shells (`Critter.tuck`).
+
+## Critter Catch: the larger films and the Baskets
+
+`stage/` in the assets folder holds each critter again, larger, in the moves a catch needs (idle, spawn, call, alarm,
+flail, burst, look, run: 116 pictures, about 90 KB each), and the three Baskets (`basket-jar`, `basket-honey`,
+`basket-moon`), with `stage.json` saying what's where. `src/sprigcast/critter_stage.py` reads them. To make them again:
+
+    python tools/critter_art/models/stage_poses.py                                       # -> stage_poses.json
+    PX=110 POSES=stage_poses.json python tools/critter_art/models/render.py pilfurr /tmp/stage   # in Blender's Python
+    python tools/critter_art/models/basket.py honey /tmp/baskets                         # in Blender's Python
+    python tools/critter_art/models/stage_pack.py /tmp/stage pilfurr                     # -> the film and both stills
+    python tools/critter_art/models/stage_pack.py /tmp/baskets honey
+
+`basket.py` weaves a real basket (staves, and bands that go over one and under the next), so when it bursts each strand
+flies off on its own. Its mouth stays down and its feet at 0, as the critters' are. After new stills, pack the Twitch
+extension again (`integrations/twitch-extension/tools/pack.py`) and upload it.

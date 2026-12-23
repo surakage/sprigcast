@@ -134,6 +134,19 @@ class ResourceMeter:
                 "gpu": self.gpu_pct, "encoder": windows_encoder_load(), "at": time.monotonic()}
 
 
+def memory_tip(sample: dict | None) -> str:
+    """The same words wherever SprigCast's memory is shown (status pill, Garden check, All the Numbers): it is the
+    main program with its helpers, and helpers come and go (a web page leaf, a capture), so the number moves
+    with them (Dew, 0.7 test build 3: 252, 168 and 436 MB in four minutes read as three different things)."""
+    if not sample or sample.get("ram_mb") is None:
+        return ""
+    own = sample.get("own_ram_mb")
+    if own is None:
+        return tr("SprigCast and its helpers")
+    return tr("SprigCast {own} MB, its helpers (web pages, captures) {helpers} MB",
+              own=format(own, ".0f"), helpers=format(max(0.0, sample["ram_mb"] - own), ".0f"))
+
+
 def _helper_bytes(info) -> float:
     """A helper's own memory, without the libraries every process shares (counting those once per helper made the
     page helpers read as hundreds of MB more than they hold): Windows' private bytes, Linux's resident less shared."""

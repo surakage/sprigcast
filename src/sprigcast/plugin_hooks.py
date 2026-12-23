@@ -463,6 +463,7 @@ def event_heard(api, message) -> None:
 
 _OUTPUT_SINCE: dict[str, float] = {}  # "stream" / "record" -> time.monotonic() when it started
 _OUTPUT_SESSION: dict[str, Any] = {}  # "stream" / "record" -> the session running now (its paths, elapsed...)
+_SEEN_BY_VIEWERS: list[bool | None] = [None]  # the stream reaches a place viewers see (None: not told, so yes)
 
 
 def output_changed(what: str, started_at: float | None, session: Any = None) -> None:
@@ -471,6 +472,8 @@ def output_changed(what: str, started_at: float | None, session: Any = None) -> 
     if started_at is None:
         _OUTPUT_SINCE.pop(what, None)
         _OUTPUT_SESSION.pop(what, None)
+        if what == "stream":
+            _SEEN_BY_VIEWERS[0] = None
     else:
         _OUTPUT_SINCE[what] = float(started_at)
         if session is not None:
@@ -487,3 +490,21 @@ def output_since(what: str) -> float | None:
     """When going live ("stream") or recording ("record") started (time.monotonic()), or None while it's off.
     A plain read: safe from the render thread, costs nothing."""
     return _OUTPUT_SINCE.get(what)
+
+
+def viewers_changed(seen: bool | None) -> bool | None:
+    """The main window, when going live or adding/stopping a place: does the stream reach any place viewers see?
+    False while every place is a test viewers never see (Twitch's Test Only). None: can't tell (counts as seen).
+    Returns what it was before."""
+    was, _SEEN_BY_VIEWERS[0] = _SEEN_BY_VIEWERS[0], seen
+    return was
+
+
+def live_for_viewers() -> float | None:
+    """Like output_since("stream"), but None while the stream only goes to test places viewers never see (Twitch's
+    Test Only), so nothing writes in chat, changes rewards, runs ads or counts viewers for it (Dew 2026-12-23: a
+    Test Only stream had Critter Catch post 22 lines in real Twitch chat). A test place sent together with a real
+    place counts as live. Use output_since("stream") for things only seen in the picture (timers, looks).
+    A plain read: safe from any thread, costs nothing."""
+    since = output_since("stream")
+    return None if since is None or _SEEN_BY_VIEWERS[0] is False else since
