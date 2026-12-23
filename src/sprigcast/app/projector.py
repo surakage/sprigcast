@@ -178,6 +178,10 @@ class HoverBar(QFrame):
         self.top.clicked.connect(lambda on: projector.set_on_top(on))
         self.screen_pick = self._button(tt("Full Screen"), projector.screens_menu)
         self.top.setMinimumHeight(32)
+        # (Petal) on = the green toggle tile, off = the grey pill
+        self.top.setStyleSheet(theme.button_style(radius=11, padding="4px 12px") +
+                               f"QPushButton:checked {{ background: {theme.ON_GREEN}; color: {theme.ACCENT_TEXT};"
+                               f" border-color: {theme.ACCENT_DARK}; }}")
         close = QPushButton()
         close.setToolTip(tt("Close  (Esc)"))
         close.setAccessibleName(tt("Close"))
@@ -215,6 +219,7 @@ class HoverBar(QFrame):
         self.size.show_text(tt("Fit") if p.fit == FIT else tt("Original"))
         self.top.setText(tt("On Top"))
         self.top.setChecked(p.on_top)
+        self.top.setIcon(icons.icon("pack:pin", theme.ACCENT_TEXT if p.on_top else theme.TEXT, 16))
         self.screen_pick.show_text(tt("Full Screen") if p.isFullScreen() else tt("In a Window"), self._tile("monitor"))
         self.adjustSize()
         self.move(max(8, (p.width() - self.width()) // 2), 16)
