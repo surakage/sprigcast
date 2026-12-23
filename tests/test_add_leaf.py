@@ -107,6 +107,24 @@ def test_the_sheet_picks_finds_and_names_phones(window):
         sheet.deleteLater()
 
 
+def test_one_pick_across_capture_and_decorate(window):
+    """(Lichen, 0.7-3 Linux) with Camera picked, a click or double click on a Decorate tile added a Camera: each
+    card's tiles were only exclusive among themselves."""
+    from sprigcast.app import add_leaf
+
+    plugins, again = add_leaf.offers(window)
+    sheet = add_leaf.AddLeafSheet(window, "Gameplay", plugins=plugins, again=again)
+    try:
+        assert sheet.current().kind.key != "text"
+        camera = sheet.current()
+        sheet.tiles["text"].click()
+        assert not camera.isChecked() and sheet.current().kind.key == "text" and sheet.add.text() == "Add Text"
+        sheet.tiles["image"].mouseDoubleClickEvent(None)  # (not QTest.mouseDClick: it leaves the button held)
+        assert add_leaf.label_of(sheet.picked)[0] == "image"
+    finally:
+        sheet.deleteLater()
+
+
 def test_chips_keep_to_one_line_and_the_rest_go_under_more(window):
     from PySide6.QtWidgets import QApplication
 
