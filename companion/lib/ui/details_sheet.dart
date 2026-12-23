@@ -420,6 +420,16 @@ class DetailsSheetState extends State<DetailsSheet> {
         ],
       ),
     ),
+    // offline, Kick sends no title or category: the phone's or the PC's last ones are filled in
+    if (d.raw['platform'] == 'kick' && d.raw['note'] != null)
+      Padding(
+        key: const Key('detailsLast'),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          t('Last used on Kick'),
+          style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
+        ),
+      ),
     TextField(
       key: const Key('detailsTitle'),
       controller: d.title,
@@ -583,12 +593,6 @@ class DetailsSheetState extends State<DetailsSheet> {
           ),
         ),
       ),
-    ] else if (!d.youtube && platform == 'kick') ...[
-      gap,
-      Text(
-        t('Kick has no tags.'),
-        style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
-      ),
     ],
     if (d.youtube) ...[
       gap,
@@ -672,7 +676,7 @@ class DetailsSheetState extends State<DetailsSheet> {
         ),
       ],
     ],
-    if (d.raw['note'] != null) ...[
+    if (d.raw['note'] != null && d.raw['platform'] != 'kick') ...[
       SizedBox(height: 10),
       Text(
         '${d.raw['note']}',

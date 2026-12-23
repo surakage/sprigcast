@@ -406,9 +406,6 @@ const fr = <String, String>{
       'Kick n\'a pas renvoyé votre chaîne. Acceptez toutes les autorisations demandées par Kick.',
   'Kick didn\'t share the stream key. Sign in again and allow it.':
       'Kick n\'a pas partagé la clé de stream. Reconnectez-vous et autorisez-le.',
-  'Kick doesn\'t send these while you\'re offline, so these are your last ones.':
-      'Kick n\'envoie pas ces infos quand vous êtes hors ligne, voici donc les dernières.',
-  'Kick has no tags.': 'Kick n\'a pas de tags.',
   'LIVE {0}': 'LIVE {0}',
   'LOADING... 99%': 'CHARGEMENT... 99%',
   'LOST SIGNAL': 'SIGNAL PERDU',
@@ -416,6 +413,7 @@ const fr = <String, String>{
   'Language': 'Langue',
   'Large': 'Grand',
   'Largest': 'Très grand',
+  'Last used on Kick': 'Dernières infos utilisées sur Kick',
   'Later': 'Plus tard',
   'Learn': 'Découvrir',
   'Leave': 'Quitter',

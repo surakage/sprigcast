@@ -223,8 +223,7 @@ class PhoneDetails {
           'category': category,
           'limits': {'title': 100},
           'canTags': false,
-          if (said.isEmpty && title.isNotEmpty || cat == null && category != null)
-            'note': t("Kick doesn't send these while you're offline, so these are your last ones."),
+          if (said.isEmpty && title.isNotEmpty || cat == null && category != null) 'note': t('Last used on Kick'),
         };
       default:
         await _pullYoutube();
