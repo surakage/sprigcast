@@ -21,7 +21,8 @@ on:
             "src/sprigcast/sources/camera.py", "tests/test_native_camera.py", "tests/test_native_camera_reader.py",
             "native/camera/**",
             "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py",
-            "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**"]
+            "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**",
+            "packaging/unix/mac_screen.m"]
   pull_request:
     paths: ["native/core/**", ".github/workflows/core.yml", "src/sprigcast/sprigcore.py", "src/sprigcast/render/**",
             "src/sprigcast/core/filters.py", "src/sprigcast/core/scene.py", "tests/test_sprigcore.py",
@@ -38,7 +39,8 @@ on:
             "src/sprigcast/sources/camera.py", "tests/test_native_camera.py", "tests/test_native_camera_reader.py",
             "native/camera/**",
             "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py",
-            "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**"]
+            "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**",
+            "packaging/unix/mac_screen.m"]
 
 jobs:
   build:
@@ -142,7 +144,7 @@ jobs:
             files=$(for page in $(seq 1 30); do
               got=$(gh api "repos/${{ github.repository }}/pulls/$PR/files?per_page=100&page=$page" --jq '.[].filename') || exit 1
               [ -z "$got" ] && break; echo "$got"; done)
-            echo "$files" | grep -Eq '^(native/core/|src/sprigcast/sprigcore\.py|src/sprigcast/render/|\.github/workflows/core\.yml)' || mac=no
+            echo "$files" | grep -Eq '^(native/core/|packaging/unix/mac_screen\.m|src/sprigcast/sprigcore\.py|src/sprigcast/render/|\.github/workflows/core\.yml)' || mac=no
           fi
           if [ "$mac" = yes ]; then os='["ubuntu-24.04","macos-latest"]'; else os='["ubuntu-24.04"]'; fi
           echo "Mac runner: $mac"; echo "os=$os" >> "$GITHUB_OUTPUT"
@@ -173,6 +175,12 @@ jobs:
           cmake --build build/core --config Release --target sprigcore -j 4
           lib=$(ls "$PWD"/build/core/libsprigcore.* | head -1)
           echo "SPRIGCAST_MEDIA_LIB=$lib" >> "$GITHUB_ENV"
+      - name: The Mac screen helper compiles (as packaging/build_unix.sh does)
+        if: runner.os == 'macOS'
+        run: |
+          clang -fobjc-arc -O2 -Wall -Werror -mmacosx-version-min=14.0 -framework Foundation -framework ScreenCaptureKit \
+            -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework AppKit \
+            -o /tmp/SprigCastScreen packaging/unix/mac_screen.m
       - name: Pixel checks
         run: |
           uv sync --frozen
