@@ -13617,11 +13617,11 @@ class MainWindow(QMainWindow):
         after_closing(self, card)
 
     def open_brand_kit(self) -> None:
-        """Tools → Brand Kit: colours, fonts and pictures every card's Style can use by name (app/card_style.py)."""
-        from sprigcast.app.card_style import open_brand_kit
+        """Tools → Brand Kit: colours, fonts and pictures every card's Style can use by name, with Seeds and Lights
+        in the same window (app/brand_kit_window.py). Cards using brand-… names follow the kit when it closes."""
+        from sprigcast.app.brand_kit_window import open_brand_kit
 
-        open_brand_kit(self)
-        self._refresh_all()  # cards using brand-… names follow the kit
+        open_brand_kit(self, "brand")
 
     def open_rewards(self) -> None:
         """Tools → Chat → Rewards: your channel point rewards on Twitch and Kick (app/rewards_window.py)."""
@@ -13704,9 +13704,9 @@ class MainWindow(QMainWindow):
 
     def open_lights(self):
         """Tools → Brand Kit → Lights (0.7): Wi-Fi lights on/off, brightness and temperature."""
-        from sprigcast.app.lights_window import open_lights
+        from sprigcast.app.brand_kit_window import open_brand_kit
 
-        return open_lights(self)
+        return open_brand_kit(self, "lights")
 
     def open_loudness(self) -> None:
         """Tools → Sound → Loudness (P3): the stream's loudness against a Podcast or YouTube target."""
@@ -13717,9 +13717,9 @@ class MainWindow(QMainWindow):
         if self.seeds is None:
             self.statusBar().showMessage(tr("Seeds are off in safe mode."), 8000)
             return
-        from sprigcast.app.seeds_window import SeedsWindow
+        from sprigcast.app.brand_kit_window import open_brand_kit
 
-        modal(SeedsWindow(self.seeds, self.collection, self))
+        open_brand_kit(self, "seeds")
 
     def back_to_stable(self) -> None:
         """A test build's Settings > Updates > Go Back to Stable (user 2026-12-10): the updater offers the newest stable
