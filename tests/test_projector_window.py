@@ -31,7 +31,7 @@ def test_hover_bar_and_right_click_change_this_projector(tmp_path, monkeypatch):
                                      Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
         assert p.bar is not None and p.bar.isVisible() and p.showing_words() == "Gaming · Horizontal"
         p.set_fit(pj.ORIGINAL)
-        assert p.bar.size.words.text() == "Original"
+        assert p.bar.size_pick.words.text() == "Original"
         p.set_pointer_hidden(True)
         assert p.cursor().shape() == Qt.CursorShape.BlankCursor
         menu = V1Menu("", p)

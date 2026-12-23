@@ -169,7 +169,7 @@ class HoverBar(QFrame):
         row.setContentsMargins(6, 6, 6, 6)
         row.setSpacing(6)
         self.showing = self._button("", projector.showing_menu)
-        self.size = self._button("", projector.size_menu)
+        self.size_pick = self._button("", projector.size_menu)
         self.top = QPushButton()
         self.top.setCheckable(True)
         self.top.setIcon(icons.icon("pack:pin", theme.TEXT, 16))
@@ -188,7 +188,7 @@ class HoverBar(QFrame):
         close.setCursor(Qt.CursorShape.PointingHandCursor)
         theme.make_cross(close, 30, red=True)
         close.clicked.connect(projector.close)
-        for widget in (self.showing, self.size, self.top, self.screen_pick, close):
+        for widget in (self.showing, self.size_pick, self.top, self.screen_pick, close):
             row.addWidget(widget)
         self.hide()
 
@@ -216,7 +216,7 @@ class HoverBar(QFrame):
     def refresh(self) -> None:
         p = self.projector
         self.showing.show_text(p.showing_words(), self._tile("bloom" if p.target[0] == "bloom" else "monitor"))
-        self.size.show_text(tt("Fit") if p.fit == FIT else tt("Original"))
+        self.size_pick.show_text(tt("Fit") if p.fit == FIT else tt("Original"))
         self.top.setText(tt("On Top"))
         self.top.setChecked(p.on_top)
         self.top.setIcon(icons.icon("pack:pin", theme.ACCENT_TEXT if p.on_top else theme.TEXT, 16))
