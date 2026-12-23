@@ -435,7 +435,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
         title: t('Go Live'),
         head: SmallButton(
           key: const Key('goFrom'),
-          label: pc ? t('My PC') : t('This Phone'),
+          label: pc ? t('My PC') : thisDevice(),
           icon: Icons.expand_more_rounded,
           iconAfter: true,
           onTap: () => showStreamFrom(context, m),
