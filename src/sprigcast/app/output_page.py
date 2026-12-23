@@ -1184,6 +1184,14 @@ class RecordingTabs(QWidget):
                                        "the settings below."))
         self.same_as_stream.setChecked(rec.same_as_stream)
         switch_row(picture_form, tt("Same as stream while live"), self.same_as_stream)
+        # (Dew's settings review 12-23) with it on, Size, Bitrate and Encoder look in use but rest while live
+        self.same_note = QLabel(tr("While you're live, recordings use your stream's size, bitrate and encoder. "
+                                   "These are used when you record without going live."))
+        self.same_note.setWordWrap(True)
+        self.same_note.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        picture_form.addRow("", self.same_note)
+        self.same_as_stream.toggled.connect(lambda on: picture_form.setRowVisible(self.same_note, on))
+        picture_form.setRowVisible(self.same_note, self.same_as_stream.isChecked())
         rows_of(picture_form)
         self.saved_to.setEnabled(not recording)
         files.setEnabled(not recording)
