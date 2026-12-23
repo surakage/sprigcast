@@ -1038,6 +1038,8 @@ class SettingsDialog(CardDialog):
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
                 plugin_steps.fit_preview(self)
+        if self.stepped and getattr(self, "preview", None) is None:
+            plugin_steps.no_preview(self)  # (Lichen, 0.7-3) no Preview here: no empty column where it would be
         text = self.fields.get("text")
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()

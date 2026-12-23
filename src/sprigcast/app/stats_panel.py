@@ -355,7 +355,15 @@ class StatsPanel(QWidget):
         else:
             pc["Free Space for Recordings"].say("—", theme.MUTED)
         readbacks = getattr(engine_stats, "readbacks", 0) if engine_stats is not None else None
-        if readbacks is not None:
+        if getattr(self, "_no_card", None) is None:
+            from sprigcast.render.native_bridge import _software_here
+
+            self._no_card = _software_here()  # (Lichen, 0.7-3) no graphics card: nothing is copied from one
+            for part in (self.pc.labels["GPU → CPU Copies"], pc["GPU → CPU Copies"]):
+                part.setVisible(not self._no_card)
+        if self._no_card:
+            pc = {k: v for k, v in pc.items() if k != "GPU → CPU Copies"}
+        elif readbacks is not None:
             pc["GPU → CPU Copies"].say(tr("{value} a Second", value=format(readbacks, ".0f")), _good(),
                                        tip=tr("Pictures copied from the graphics card: the previews you can see "
                                               "and the outputs"))
