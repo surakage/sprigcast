@@ -16,7 +16,7 @@ You need Windows 10 (1809 or newer) or Windows 11, 64-bit, and a graphics card w
 ## 2. First start
 
 SprigCast asks a few quick questions (what you stream, where to) and checks your PC. It then suggests
-settings that fit, such as 720p30 on an older PC. You can run it again from **Tools → Get started**.
+settings that fit, such as 720p30 on an older PC. You can run it again from **Tools → Get Started**.
 
 SprigCast has two screens:
 

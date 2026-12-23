@@ -65,8 +65,10 @@ def test_scenes_list_and_live_panel_show_folders(tmp_path, monkeypatch):
     col = _collection()
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
-        names = iter([("Main Scenes", True), ("Just Chatting", True)])
-        monkeypatch.setattr(popups, "ask_text", lambda *a, **k: next(names))
+        from sprigcast.app import new_bloom
+
+        monkeypatch.setattr(popups, "ask_text", lambda *a, **k: ("Main Scenes", True))
+        monkeypatch.setattr(new_bloom, "ask", lambda window: new_bloom.Choice("Just Chatting", ["horizontal", "vertical"]))
         w._add_folder()
         folder = col.folders[0]
         assert w.selected_folder_id == folder.id

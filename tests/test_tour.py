@@ -156,7 +156,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
 
     stops = tour.stops()
     titles = [s.title for s in stops]
-    for title in ("Blooms, sprigs and leaves", "Leaves", "Place, Crop and Look", "Sprigs and plugins",
+    for title in ("Blooms, sprigs and leaves", "Sprigs and leaves", "Place, Crop and Look", "Sprigs and plugins",
                   "Chat and Activity", "Rewards", "Chat Bot", "Timed messages", "App Split", "Make a sprig",
                   "Put it in your blooms", "Add an audio file", "On air and off air"):
         assert title in titles
@@ -165,7 +165,7 @@ def test_the_tour_covers_blooms_sprigs_leaves_and_the_new_tools(window):
     _settle()
     assert window.library.tab == PART_ROOT  # the stop opens the Sprigs tab and lights it up
     assert t._spot() is not None
-    t._go(titles.index("Leaves"))
+    t._go(titles.index("Sprigs and leaves"))
     _settle()
     assert window.library.tab == ""  # back on Blooms for the leaves
     assert t._spot() is not None
@@ -216,8 +216,8 @@ def test_on_a_mac_the_tour_says_mac_keys_and_shows_the_menus_from_the_top(window
     t = tour.Tour(window, [mac["Chat Bot"]])
     t.start()
     _settle()
-    assert len(t.opened) == 1  # just the Tools menu, hanging from the top of the window
-    assert t.shade.hole is not None and t.shade.hole.contains(t.opened[0].geometry().center())
+    assert len(t.opened) == 2  # the Tools menu, hanging from the top of the window, and its Chat group
+    assert t.shade.hole is not None and t.shade.hole.contains(t.opened[-1].geometry().center())
     t.end()
 
 

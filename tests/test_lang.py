@@ -66,7 +66,7 @@ def test_own_names_stay_english(code):
 FIT = r'''
 import os, sys, tempfile
 from pathlib import Path
-from PySide6.QtCore import QCoreApplication, QSettings
+from PySide6.QtCore import QCoreApplication, QSettings, Qt
 from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QLabel, QLineEdit, QTabBar, QWidget
 
 app = QApplication([])
@@ -89,7 +89,8 @@ def check(root, where):
     for w in [root] + root.findChildren(QWidget):
         if not w.isVisible() or w.width() <= 0 or isinstance(w, Elided):
             continue
-        if isinstance(w, QAbstractButton) and w.text() and not w.text().endswith(" …"):
+        icon_only = getattr(w, "toolButtonStyle", lambda: None)() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        if isinstance(w, QAbstractButton) and w.text() and not w.text().endswith(" …") and not icon_only:
             icon = w.iconSize().width() + 8 if not w.icon().isNull() else 0
             if w.fontMetrics().horizontalAdvance(w.text().replace("&", "")) + icon > w.width():
                 cut.add(f"{where}: button {w.text()!r}")

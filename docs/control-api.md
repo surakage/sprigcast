@@ -228,7 +228,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 
 **Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
 PC and the home network only (never a public address). It reads chat and sends it with `chat.send`, over the API
-like any other app, with its own paired key: Tools → Phone Chat shows a QR code of the page with a pairing code
+like any other app, with its own paired key: Tools → Phone & Guests → Phone Chat shows a QR code of the page with a pairing code
 after `#pair=`. It needs "Let phones and other computers on my network connect" and "Ask for a password" on in Settings → Connections (the window offers to
 turn them on).
 
@@ -549,7 +549,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
 | `chat.timeout` | Time a chatter out (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId`, `seconds` (1 to 1209600) |
 | `chat.ban` | Ban a chatter (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId` |
-| `automod.get` | Auto Mod (Tools → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
+| `automod.get` | Auto Mod (Tools → Chat → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
 | `automod.set` | Change some of Auto Mod's `settings` (the others stay; `rules` merge one by one). Answers them all, tidied to their limits; an unknown key is `bad_request`. | `settings` (an object of the keys above) |
 | `automod.test` | Which rules a line would break, nothing done to anyone: `rules` (keys) and `words` (as the tab shows them). | `text` |
 | `automod.bans` | Auto Mod's ban log (the tab's Recent Bans, kept across restarts), newest first: `id`, `when` (seconds since 1970), `platform`, `user`, `rule`, `text`, `places`, `undone`. | none |
@@ -579,7 +579,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 
 ### reward
 
-Channel point rewards on Twitch (and Kick). Only rewards SprigCast made (in Tools → Rewards) can be paused; another
+Channel point rewards on Twitch (and Kick). Only rewards SprigCast made (in Tools → Chat → Rewards) can be paused; another
 app's answers `not_allowed` with reason `not_mine`. A connected app's message waits for Twitch or Kick; a web link
 or a step uses the rewards SprigCast read last.
 
@@ -600,7 +600,7 @@ Pages shown by a Web page source get `window.sprigcast` (the same object as `win
 
 ## Store plugins
 
-Plugins added from **Tools → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
+Plugins added from **Tools → Plugins → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
 
 Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only the item in there changes, and the same source elsewhere stays as it is. `{"source": "Facecam", "in": "Gameplay"}` is the camera in Gameplay; `{"sprig": "Cam frame", "in": "Gameplay"}` is that sprig placed in Gameplay. Without `in`, it's the source everywhere it shows. Switching a Barrel roll filter on (`filter.set` with `on: true`, `filter.toggle`, or its tick in Filters) rolls once with the filter's own time and turns; `roll.spin` rolls every time it's called and switches the filter off again when it lands.
 

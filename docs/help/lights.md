@@ -7,7 +7,7 @@ keywords: lights, key light, elgato, control center, hue, philips, lifx, govee, 
 opens: tool:lights
 ---
 
-**Tools → Lights** controls your Wi-Fi lights the way Elgato's Control Center does, and no light's own app needs to be open. Everything stays on your home network, with no account.
+**Tools → Brand Kit → Lights** controls your Wi-Fi lights the way Elgato's Control Center does, and no light's own app needs to be open. Everything stays on your home network, with no account.
 
 ## Add your lights
 
@@ -39,18 +39,18 @@ Your computer and the lights must be on the same network. Lights that need an on
 
 - **A bloom**: right-click it, then **Lights**. **Use Lights As They Are Now** keeps how every light is set right now, and puts them back that way each time that bloom goes on air. **Turn Lights On** turns them all on, at the temperature and brightness each had last. **Turn Lights Off** turns them all off. **Leave Lights Alone** does nothing. Setting a rule on the bloom that is on air now changes the lights at once. **Tools → Lights → Rules** has the same choices for every bloom in the open garden, and marks the ones with a rule with a ●.
 - With a horizontal and a vertical canvas, each bloom uses its rule when it goes on air. When both change together, the horizontal one's rule is used.
-- **Going Live** and **Stream Ends**: the same four choices, in Tools → Lights.
-- **Hotkeys**: Tools → Hotkeys has a **Lights** group: on, off, on / off, brighter, dimmer, warmer, cooler for each light, and for all lights at once.
+- **Going Live** and **Stream Ends**: the same four choices, in Tools → Brand Kit → Lights.
+- **Hotkeys**: Settings → Hotkeys has a **Lights** group: on, off, on / off, brighter, dimmer, warmer, cooler for each light, and for all lights at once.
 - **Stream Deck**: the **Light** key turns a light (or all of them) on or off, brighter, dimmer, warmer, cooler, or to a color, and lights up while the light is on.
 - **The phone's Deck**: **+**, then **Lights**: the same jobs as the Stream Deck key.
 - **Apps** can use the Control API's `lights.set`, `lights.color` and `lights.list`.
 
 ## Let your viewers change them
 
-The **Viewers** page in Tools → Lights (off until you turn on **Let Viewers Change Them**):
+The **Viewers** page in Tools → Brand Kit → Lights (off until you turn on **Let Viewers Change Them**):
 
 - **Chat Command**: viewers type `!light purple`, `!light #ff8800` or `!light warm`, on the places you pick. **Who** can use it, and **Waits** for everyone and for each viewer. Moderators don't wait.
-- **Rewards**: make a reward that asks viewers for text in **Tools → Rewards**, then pick it here (Twitch, Kick). A word that isn't a color gets the viewer's points back.
+- **Rewards**: make a reward that asks viewers for text in **Tools → Chat → Rewards**, then pick it here (Twitch, Kick). A word that isn't a color gets the viewer's points back.
 - **Lights**: pick which lights viewers can change. None picked means all of them.
 - **Go Back After**: puts the lights back as they were after that many seconds. What you, a hotkey or a rule change meanwhile stays. **0** leaves them.
 - **Only While Live**: on by default.

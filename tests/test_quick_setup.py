@@ -30,12 +30,12 @@ def _col():
 
 
 def test_new_bloom_is_made_on_every_canvas_linked(tmp_path, monkeypatch):
-    from sprigcast.app import card as popups
+    from sprigcast.app import new_bloom
 
     col = _col()
     w = _window(tmp_path, monkeypatch, col)
     try:
-        monkeypatch.setattr(popups, "ask_text", lambda *a, **k: ("Starting Soon", True))
+        monkeypatch.setattr(new_bloom, "ask", lambda window: new_bloom.Choice("Starting Soon", [H, V]))
         w.build_canvas = V
         w._add_scene()
         made = [s for s in col.scenes if s.kind == "show" and s.name.startswith("Starting Soon")]
@@ -188,7 +188,7 @@ def test_bloom_add_menu_has_plugin_in_one_step(tmp_path, monkeypatch):
     try:
         w.selected_scene_id = "b"
         w._fill_add_source_menu()
-        plugin = next(a for a in w.add_source_menu.actions() if a.menu() and a.text().replace("&", "") == "Plugin")
+        plugin = next(a for a in w.add_source_menu.actions() if a.menu() and a.text().replace("&", "") == "Plugin Sprig")
         assert plugin.property(NOTE) == "Adds Its Own Sprig"
         plugin.menu().aboutToShow.emit()
         assert any(a.text() == "Slide Show" for a in plugin.menu().actions())

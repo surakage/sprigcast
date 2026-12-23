@@ -518,20 +518,22 @@ def _stops() -> list[Stop]:
              # (user 2026-12-20 "explain sprigs more") leaves never go straight into a bloom
              "A leaf never goes straight into a bloom: it goes in a sprig, and the sprig goes in the bloom. Each bloom "
              "has a sprig of its own for that, kept in the Nested Scenes folder."), _attr("library"), mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Next lights up once "
-             "it's made.") + " " + tr(
-             # (tour refresh 2026-12-16) New Bloom on every canvas + Start From, PRs 1916/1919
-             "A new bloom is made on every canvas; an empty one offers Start From Horizontal to copy your leaves over."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
+        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Pick what to "
+             "start from, switch on what goes in it, and press Create. Next lights up once it's made.") + " " + tr(
+             # (0.7) New Bloom's sheet makes the bloom, its sprig and its leaves
+             "Create also makes its sprig and puts your camera, game and chat in place. On Both, you get a Horizontal and "
+             "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
              opens=_library_plus(False), ring=("New Bloom…",)),
-        Stop(tr("Build"), tr("Leaves"), tr("Everything inside the bloom or sprig you picked, top to bottom. A new bloom comes "
-             "with a sprig of its own; that's where your leaves go. Right-click a leaf for more.") + " " + tr(
+        Stop(tr("Build"), tr("Sprigs and leaves"), tr("What's inside the one you picked, top to bottom: a bloom lists its Sprigs, "
+             "and a sprig lists its Leaves. A new bloom comes with a sprig of its own; that's where your leaves go. "
+             "Right-click a row for more.") + " " + tr(
              # (tour rule) leaf Show/Hide transitions, PR 1656
              "Show Transition and Hide Transition there fade or slide a leaf in and out.") + " " + tr(
              # (tour refresh 2026-12-16) find a leaf, Swap With, PRs 1916/1919
              "Swap With trades a leaf for another and keeps its spot. Once the list is long, a search above it finds a leaf by name."),
              _named("leavesCard"),
              mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in Leaves to open it. The canvas then shows "
+        Stop(tr("Build"), tr("Open its sprig"), tr("Try it: double-click the sprig in the list to open it. The canvas then shows "
              "just that sprig, ready for leaves. Next lights up once it's open."), _named("leavesCard"), mode="build",
              done=_sprig_opened),
         Stop(tr("Build"), tr("Add your camera"), tr("Try it: press the green + beside Leaves, then Camera, then New…, and pick "
@@ -559,21 +561,23 @@ def _stops() -> list[Stop]:
              "things snap to the edges and to each other; hold {key} to place freely.", key=_hold()) + " " + tr(
              # (tour refresh 2026-12-16) leaf quick bar, click again, Quick Layout, PRs 1911/1916/1917/1922
              "A picked leaf gets a bar to Fit, Center, Align, Lock or Crop it, and clicking again picks the leaf under it. "
-             "Layouts, above the canvas, puts your camera and game in a common spot in one click."),
+             "Layouts, above the canvas, puts your camera and game in a common spot in one click.") + " " + tr(
+             # (0.7) the path bar
+             "The path over it, Bloom › Sprig › Leaf, shows the level you're on. Click one to go back up."),
              _attr("center"), mode="build"),
         Stop(tr("Build"), tr("Place, Crop and Look"), tr("Pick a leaf and this side shows where it sits, its size and turn, its "
              "crop, and its Look: Filters like a background remover, color fixes or mic noise removal."),
              _named("inspectorCard"), mode="build"),
         Stop(tr("Build"), tr("Sprigs and plugins"), tr("Every sprig, in folders. Change a sprig once and every bloom using it "
-             "changes too. Plugins are added here: the + beside Sprigs, then Plugins, makes one, like Alerts or a Goal "
+             "changes too. Plugins are added here: the + beside Sprigs, then Plugin Sprig, makes one, like Alerts or a Goal "
              "Tracker, as its own sprig in the Plugins folder. Plugin Store gets more.") + " " + tr(
              # (tour refresh 2026-12-16) Add to Blooms, + Add > Plugin, PRs 1916/1922
-             "Right-click a sprig, then Add to Blooms, to put it in many blooms at once. In a bloom, + then Plugin adds one "
-             "straight in.") + " " + tr(
+             "Right-click a sprig, then Add To, then Pick Blooms, to put it in many blooms at once. In a bloom, + then Plugin "
+             "Sprig adds one straight in.") + " " + tr(
              # (tour 0.6.x) pick many, PR 1976
              "Shift-click or {key}-click picks several to move or remove together.", key="⌘" if _on_mac() else "Ctrl"), _tabs_and_add, mode="build",
              # (Lichen, 0.7 build 1) Pip's card kept off the Sprigs list it talks about
-             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugins",), ring=("Plugin Store…",),
+             prepare=sprigs_tab, opens=_library_plus(True), path=("Plugin Sprig",), ring=("Plugin Store…",),
              work=_attr("library")),
         # (user 2026-12-20 "walk them into adding single sprigs, add leaves to them and add them to the nested scenes")
         Stop(tr("Build"), tr("Make a sprig"), tr("Try it: press the green + beside Sprigs, then New Sprig, and call it "
@@ -624,7 +628,7 @@ def _stops() -> list[Stop]:
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
              "switch. Made a change you regret? Gardens > Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
-        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get started, the Stream doctor, Hotkeys, Seeds and Check for updates. "
+        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools: Get Started and the Stream Doctor, then Chat, Phone & Guests, Brand Kit, Sound and Plugins, each with its own tools inside. "
              "The Plugin store adds overlays like Alerts and Critter Catch: search it or browse by category, and click a "
              "card to see everything about it. Brand Kit keeps your colors, fonts and "
              "pictures so every overlay matches.", where=_menus_at())
@@ -637,13 +641,13 @@ def _stops() -> list[Stop]:
              + " " + tr("Twitch Extension pairs SprigCast's Twitch extension with your channel.")
              # (tour 0.6.x) Word Bloom, PRs 2109-2144
              + " " + tr("In the store, Word Bloom is a word game your whole chat plays together."), _menu(tr("Tools")),
-             opens=_menu_button_list, path=("Tools",), ring=("Plugin store…", "Brand Kit…")),
+             opens=_menu_button_list, path=("Tools",), ring=("Plugins", "Brand Kit")),
         # (user 2026-12-20 "the different areas of audio split, chat bot, timed messages and rewards")
-        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools has Rewards: your channel point rewards on Twitch and Kick, "
+        Stop(tr("Menus"), tr("Rewards"), tr("{where} Tools → Chat has Rewards: your channel point rewards on Twitch and Kick, "
              "made in SprigCast. Your rewards are on the left, in folders, and other apps' rewards are grayed. The one "
              "you pick is set up in the middle: its name, cost, cooldown and the blooms it shows in. Viewers' card is "
              "on the right, as you type. Plugins then pick a reward from a list.", where=_menus_at()),
-             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Rewards…",)),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Rewards…",)),
         Stop(tr("Menus"), tr("Make a reward"), tr("Your turn. Press the green + at the top of the list to make a "
              "reward. Give it a name, like Hydrate, and a cost, pick the blooms it shows in, then press Apply. It's on "
              "your channel right away. Not signed in to Twitch or Kick yet? Press Skip and come back later."),
@@ -651,7 +655,7 @@ def _stops() -> list[Stop]:
              can=_can_reward, plain=tr("Once you sign in to Twitch (Settings → Stream), or turn on Kick Rewards, the "
              "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
              "blooms it shows in, then press Apply. It's on your channel right away.")),
-        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools has Chat Bot, which runs on your {computer} with no account. "
+        Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools → Chat has Chat Bot, which runs on your {computer} with no account. "
              "Bot Account signs in a second account to answer as. Commands is your list: each has its replies per place, "
              "who can use it, its waits, and what it also does, like play a sound or switch blooms. Test Chat tries a "
              "line without sending it, and Sap puts live numbers, like your rank, in a reply.", where=_menus_at(),
@@ -659,7 +663,7 @@ def _stops() -> list[Stop]:
              # (tour 0.6.x) games, hello, thank-yous, unfollows, PRs 1981/2027/2098/2099
              "Points and Games let viewers earn points and spend them on roulette, slots and duels. Auto Mod stops spam "
              "bots, and Unfollows tells you who left on Twitch, just for you."),
-             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Chat Bot…",)),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"), ring=("Chat Bot…",)),
         Stop(tr("Menus"), tr("Make a command"), tr("Your turn. Press the green + to add a command. Type its name, "
              "like !discord, and its reply, like Join us at discord.gg/yours, then press Apply. Under it you pick who can "
              "use it and how long it waits between uses, and Test Chat tries it without sending anything."),
@@ -669,7 +673,7 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Timed messages"), tr("Chat Bot's Timed Actions tab sends messages while you're live, like "
              "a Discord link every 15 minutes. Each one picks its places and can wait until chat has said enough lines. "
              "They pause on breaks if you like. The Bot Account tab also has First-Time Hello for new chatters and "
-             "Thank-Yous for follows, subs and raids."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",),
+             "Thank-Yous for follows, subs and raids."), _menu(tr("Tools")), opens=_menu_button_list, path=("Tools", "Chat"),
              ring=("Chat Bot…",)),
         Stop(tr("Menus"), tr("Add a timed message"), tr("Your turn. Press the green + beside Messages, type a line "
              "like Follow so you never miss a stream!, and press Enter. Tick the places it goes to. When They Send, "
@@ -679,7 +683,7 @@ def _stops() -> list[Stop]:
              "message: type the line and tick the places it goes to.")),
         Stop(tr("Menus"), tr("Sound"), tr("{where} Tools has Sound, for everything you hear: your mic and desktop sound, "
              "App Split, the loudness meter, ducking and tracks. Changes save by themselves.", where=_menus_at()),
-             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Sound…",)),
+             _menu(tr("Tools")), opens=_menu_button_list, path=("Tools",), ring=("Sound",)),
         Stop(tr("Menus"), tr("Mic and desktop sound"), tr("Pick your mic and the sounds SprigCast hears.") + (
              # (Rowan 2026-12-09) ASIO (PR 1555), Windows only: an audio interface's own driver
              " " + tr("Musicians: your audio interface's ASIO inputs are in the mic list, for the lowest delay.")

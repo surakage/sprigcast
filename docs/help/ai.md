@@ -7,7 +7,7 @@ keywords: ai, ai replies, chat bot ai, ollama, llama, local ai, free ai, openai,
 opens: tool:ai
 ---
 
-**Tools → AI** gives your chat an AI model. By default it's free and runs on your own computer, or on another computer at home, with no account or key. If you already pay for an AI service such as OpenAI, you can use that account instead (see [Use your own AI account](#use-your-own-ai-account)). If you'd rather not set anything up, there's [SlothBloom AI](#slothbloom-ai-already-set-up) for a monthly fee. It's off until you turn it on.
+**Tools → Chat → AI** gives your chat an AI model. By default it's free and runs on your own computer, or on another computer at home, with no account or key. If you already pay for an AI service such as OpenAI, you can use that account instead (see [Use your own AI account](#use-your-own-ai-account)). If you'd rather not set anything up, there's [SlothBloom AI](#slothbloom-ai-already-set-up) for a monthly fee. It's off until you turn it on.
 
 It does five things:
 
@@ -21,7 +21,7 @@ It does five things:
 
 This is only for the free model on your own computer. With [your own AI account](#use-your-own-ai-account) or [SlothBloom AI](#slothbloom-ai-already-set-up) the model runs somewhere else, so any computer can use it.
 
-SprigCast checks when it opens. If this computer can't run a model next to your stream, the free model in **Tools → AI** is greyed out and says why. You can still use a model on another computer at home. You need at least 8 GB of memory, and either:
+SprigCast checks when it opens. If this computer can't run a model next to your stream, the free model in **Tools → Chat → AI** is greyed out and says why. You can still use a model on another computer at home. You need at least 8 GB of memory, and either:
 
 - a graphics card (NVIDIA GeForce or RTX, AMD Radeon RX, Intel Arc) or a Mac with an Apple chip, or
 - a newer processor with 8 or more threads and 16 GB of memory. The model then runs on the processor, so keep to the smallest model.
@@ -39,7 +39,7 @@ Chat Bot commands, Says phrases and points games still answer first. The AI only
 
 ## With your Chat Bot
 
-Open **Tools → AI → Chat Bot**. Two switches make the AI and the Chat Bot work side by side.
+Open **Tools → Chat → AI → Chat Bot**. Two switches make the AI and the Chat Bot work side by side.
 
 **Take Over From the Chat Bot** makes the AI send these messages, different each time. Each message has one sender: the AI for the ones you pick, the Chat Bot for the rest, never both. Pick which ones:
 
@@ -83,7 +83,7 @@ Summaries can miss a joke or get something wrong, so read them as a quick guide.
 
 While AI is on, the model reads the newest chat every 150 lines, or every 30 minutes in a quieter chat with at least 20 new lines, and keeps up to 5 short notes worth remembering. Notes about one viewer are only used when that viewer talks to the bot.
 
-- The memory is locked: only the bot writes notes. In **Tools → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**.
+- The memory is locked: only the bot writes notes. In **Tools → Chat → AI → Memory** you can see how many notes it has and how much space they take, **Back Up…** a copy, or **Clear Memory**.
 - Notes are kept one per line in a small text file (`chat-ai-memory.jsonl`). Each new note is added to the end of it. Once the file passes about 5 MB (about 30,000 notes), the oldest notes go.
 - It never keeps things that look private, like e-mail addresses, phone numbers, where someone lives, their age or their health.
 - Turn **Learn From Chat** off to stop new notes. The ones you have are still used.
@@ -92,7 +92,7 @@ The notes and your settings stay in SprigCast's own folder on this computer. Cha
 
 ## Set it up (about 10 minutes)
 
-Open **Tools → AI**. The steps are listed there and tick off by themselves as you do them.
+Open **Tools → Chat → AI**. The steps are listed there and tick off by themselves as you do them.
 
 1. **Install a free AI runner.** The easiest is **Ollama**: press **Get Ollama**, install it, and leave it running (it sits in the tray or menu bar). LM Studio and llama.cpp's server work too.
 2. **Download a small model.** Press **Download**. Ollama fetches the model shown under **Model**, which starts as `llama3.2:1b` (about 1.3 GB, one time). To pick another one, type its name there first: `qwen2.5:0.5b` (about 0.4 GB, fastest, simplest answers) or `gemma3:1b` (about 0.8 GB). If you stop the download, it goes on from there next time. In other runners, download a model in the runner itself.
@@ -103,7 +103,7 @@ Open **Tools → AI**. The steps are listed there and tick off by themselves as 
 
 ## Use your own AI account
 
-If you already have an account with an AI service, SprigCast can use it instead of the free model. In **Tools → AI**, under **Use My Own Account**, pick the service, paste your key, press **Load Models** and pick one, then press **Test**.
+If you already have an account with an AI service, SprigCast can use it instead of the free model. In **Tools → Chat → AI**, under **Use My Own Account**, pick the service, paste your key, press **Load Models** and pick one, then press **Test**.
 
 | Service | Where to make a key | Starts with |
 |---|---|---|
@@ -127,10 +127,10 @@ Good to know:
 SlothBloom AI is Claude, ready to use on any computer, with no key and nothing to install. It costs $3 a month because it costs money to run. Everything else in SprigCast stays free, and so do the free model and your own account.
 
 1. Join on Ko-fi and connect your Discord account there. Ko-fi gives you a role in the SprigCast Discord.
-2. In **Tools → AI**, pick **SlothBloom AI** and press **Sign In With Discord**. Use the same Discord account.
+2. In **Tools → Chat → AI**, pick **SlothBloom AI** and press **Sign In With Discord**. Use the same Discord account.
 3. Press **Test**.
 
-Each month includes 5,000 replies, 200 summaries and 400 memory notes. A `!recap`, a Join In message or a message it took over from the Chat Bot counts as a reply. Those last two stop when a fifth of the month's replies are left, so viewers who ask still get answers. **Tools → AI** shows what's left, and it starts over on the 1st. When something runs out, the bot goes quiet for that part until then. SlothBloom AI can also pause for everyone if it reaches its own monthly spending limit; the window says so, and the other two choices keep working.
+Each month includes 5,000 replies, 200 summaries and 400 memory notes. A `!recap`, a Join In message or a message it took over from the Chat Bot counts as a reply. Those last two stop when a fifth of the month's replies are left, so viewers who ask still get answers. **Tools → Chat → AI** shows what's left, and it starts over on the 1st. When something runs out, the bot goes quiet for that part until then. SlothBloom AI can also pause for everyone if it reaches its own monthly spending limit; the window says so, and the other two choices keep working.
 
 What goes where: the lines the AI answers, recent chat for summaries, your Persona, matching memory notes and, with **Knows Your Viewers** on, that viewer's level, title, points and streak go to Anthropic through SlothBloom. SlothBloom keeps your Discord user id and counts of what you used, never chat words or viewers' names. SprigCast only sees which SprigCast Discord roles you have. Your sign-in is kept in your system's password store, and **Sign Out** removes it from this computer.
 

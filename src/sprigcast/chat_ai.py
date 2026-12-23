@@ -513,7 +513,7 @@ def _refused(exc: urllib.error.HTTPError, setting: dict) -> AIError:
         if "memory" in said_why.lower():
             return AIError(f"There isn't enough free memory for {model}. Close something, or pick a smaller model.")
         if exc.code == 404:
-            return AIError(f"The runner doesn't have the model {model}. Download it, or pick one it has (Tools > AI).")
+            return AIError(f"The runner doesn't have the model {model}. Download it, or pick one it has (Tools > Chat > AI).")
         return AIError(f"The AI runner said no ({exc.code})" + (f": {said_why}" if said_why else "."))
     name = PROVIDERS[setting["provider"]]["name"]
     if exc.code in (401, 403):

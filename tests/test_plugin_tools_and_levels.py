@@ -49,9 +49,9 @@ def test_the_tools_menu_shows_plugin_entries(tmp_path, monkeypatch):
     plugin_hooks.register_tool("My window…", lambda api: ran.append(api))
     w = MainWindow(load_collection(tmp_path / "scenes.json"), tmp_path / "scenes.json")
     try:
-        w._tools_menu.aboutToShow.emit()
-        w._tools_menu.aboutToShow.emit()  # filled again, not twice
-        actions = [a for a in w._tools_menu.actions() if a.text() == "My window…"]
+        w._plugins_menu.aboutToShow.emit()
+        w._plugins_menu.aboutToShow.emit()  # filled again, not twice
+        actions = [a for a in w._plugins_menu.actions() if a.text() == "My window…"]
         assert len(actions) == 1
         actions[0].trigger()
         assert ran == [w.api]

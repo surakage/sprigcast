@@ -3,7 +3,7 @@ design"): the list of YouTube videos viewers asked for, in one V1 window.
 
 Left: Now Playing (its picture, title, who asked, how far along, Play or Pause and Skip) over Up Next (drag a row by
 its grip to move it in line, Play Now, Remove, and a box to add a link yourself). Right: the rules (Settings) and the
-reward each place uses, picked from the ones made in Tools → Rewards (user rule 2026-12-08: plugins never make their
+reward each place uses, picked from the ones made in Tools → Chat → Rewards (user rule 2026-12-08: plugins never make their
 own). Done alone at the bottom.
 
 The list itself is the Video Requests plugin (store/video_requests.py, Root); this window only shows it and calls it.
@@ -634,7 +634,7 @@ class VideoRequestsWindow(CardDialog):
         self.youtube = youtube
         self._place_row(box, "youtube", "YouTube", youtube)
         self.fill_rewards()
-        note = QLabel(tr("Make rewards in Tools → Rewards, then pick one here. Too long, a repeat or not a YouTube"
+        note = QLabel(tr("Make rewards in Tools → Chat → Rewards, then pick one here. Too long, a repeat or not a YouTube"
                          " link: the viewer is told why in chat and gets their points back."))
         note.setWordWrap(True)
         note.setStyleSheet(_note_css())
@@ -665,7 +665,7 @@ class VideoRequestsWindow(CardDialog):
         box.addLayout(row)
 
     def fill_rewards(self) -> None:
-        """Each place's drop-down: None, then the rewards made in Tools → Rewards (A-Z)."""
+        """Each place's drop-down: None, then the rewards made in Tools → Chat → Rewards (A-Z)."""
         from sprigcast import community
 
         s = self.settings()

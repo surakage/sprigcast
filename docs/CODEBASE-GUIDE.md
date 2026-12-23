@@ -269,7 +269,7 @@ The full guide is [plugins.md](plugins.md). The short version:
    that inherits `Source` and is marked `@register("my_kind")`. `defaults = {...}` lists its settings; the
    settings form is built from them.
 3. Store plugins go in `src/sprigcast/store/`; your own test plugins can go in the plugins folder
-   (Tools → Plugin Store → Open plugins folder).
+   (Tools → Plugins → Plugin Store → Open plugins folder).
 4. Keep it light: draw only when something changes, never do slow work on the window's thread.
 
 ### 4.6 Run the app and the tests from the source code

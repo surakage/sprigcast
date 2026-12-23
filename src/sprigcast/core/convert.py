@@ -1189,7 +1189,7 @@ def _scene_filters(scenes: list[dict[str, Any]], by_name: dict[str, dict], sourc
                                            settings=_move_settings(s, obs_item, (scales or {}).get(id(scene), 1.0))))
                 starts = item.effects[-1].settings["when"] != "asked"
                 notes.append(f"{label}: now a Move on {target.name} in {here.name}"
-                             + ("" if starts else "; give it a hotkey in Tools → Hotkeys") + " (it needs the Move plugin).")
+                             + ("" if starts else "; give it a hotkey in Settings → Hotkeys") + " (it needs the Move plugin).")
                 continue
             if kind == "move_source_swap_filter" and here is not None:
                 a = sources.get(id(by_name.get(str(s.get("source_a", "")), {})))
