@@ -70,7 +70,7 @@ Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train
   the extension a critter moves when it's pointed at (#2292).
 - Twitch extension: its Configure page on Twitch says Connected by itself once SprigCast has the code (and stops when
   you press Disconnect), and has a switch for each thing viewers can see. Viewers get a Levels board with every title,
-  and their own level, XP and next title (#PRNUM).
+  and their own level, XP and next title (#2304).
 - New leaves come in at their real size (or the Width and Height you set), centred, and shrink only when bigger
   than the canvas (#2246). Leaf borders sit right beside the leaf's pixels (#2227).
 - Alerts: the box fits each picture, GIF or video, and the sub message has its own words and look; Preview is on
