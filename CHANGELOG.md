@@ -47,7 +47,7 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
 - Find Lights asks on every network adapter and falls back to checking Elgato's port on the local network (#2182).
 - Chat Walkers v70: all 151 critters redrawn as moving characters built on their real animals, fights with a finishing
   move, and settings in tabs (#2226, #2259).
-- Critter Catch v71: the same critters, larger, with moves of their own (they walk in, look about, call, spot the
+- Critter Catch v72: the same critters, larger, with moves of their own (they walk in, look about, call, spot the
   Basket, kick in its light, burst free and run), and three Baskets in 3D that fall, open, wobble, bloom on a catch,
   break apart or get kicked away. Chat, alerts, plugin previews and the Twitch extension show the new critters, and in
   the extension a critter moves when it's pointed at (#2292).
@@ -62,6 +62,10 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
 - The Lights window no longer cuts off on the right (#2182).
 - Linux: the Alerts Text tab shows whole, the free part of Tools > AI fades when Test is off, the TikTok tab shows
   only on Windows, the Lights window uses Linux words, and Pip is off the Sprigs list (#2183).
+- Critter Catch: Simulate's catch no longer brings the critter back; a critter sent by hand waits for the last one's move
+  and shows from its first moment; a rush of throws no longer drops the Basket playing; one that only some caught runs
+  off when time's up; "Broke free!" and "It ran off!" show at their moment and aren't cut short; a throw while the last
+  Basket plays is told the critter is in a Basket (#2292).
 - The Twitch extension's upload file can be made again after the font was split into weights (#2292).
 
 ## Beta 0.6.1 (2026-12-20)

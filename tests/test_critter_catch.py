@@ -154,7 +154,7 @@ def test_the_first_catch_ends_the_visit_by_default(cc):
     cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
     assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
     assert cc.STATE.visit.status == "caught"
-    assert cc.throw(s, "kick:9", "Pal", "jar", 2.0, paid=False, rng=Rolls([0.0])) == "none"
+    assert cc.throw(s, "kick:9", "Pal", "jar", 2.0, paid=False, rng=Rolls([0.0])) == "in a basket"
 
 
 def test_an_older_leaf_that_saved_the_old_default_gets_the_new_one(cc):
@@ -576,7 +576,7 @@ def test_a_catch_right_as_or_after_it_wanders_off_is_told_too_late_and_throws_no
     assert not [m for m in cc.STATE.moves if m[0] == "throw"]  # no Jar plays: it only runs off
     cc.calls.clear()
     assert cc.throw(s, "twitch:2", "Pal", "jar", visit.ends + 3, paid=False) == "too late"  # just after
-    assert said(cc) == ["Pal, too late: Moplet already wandered off, so no Jar was thrown. Watch for the next visitor!"]
+    assert said(cc) == ["Pal, too late: Moplet already wandered off, so no Basket was thrown. Watch for the next visitor!"]
     assert not [m for m in cc.STATE.moves if m[0] == "throw"]
     cc.calls.clear()
     assert cc.throw(s, "twitch:3", "Ivy", "jar", visit.ends + cc.TOO_LATE_S + 1, paid=False) == "none"
@@ -640,3 +640,87 @@ def test_every_critter_and_basket_has_its_stage_film():
         assert had == moves["basket-jar" if name in baskets else "moplet"], name
         assert files[name] < (300 if name in baskets else 240) * 1024, f"{name}'s film is too big"
     assert sum(files.values()) < 20e6
+
+
+def test_a_critter_caught_never_comes_back_on_stage(cc, monkeypatch):
+    """(user 2026-12-23 "when you catch successfully the critter respawns") played through as the leaf draws it."""
+    s = cc._SETTINGS
+    clock = [100.0]
+    monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
+    leaf = cc.CritterCatchSource("a", dict(s))
+    cc.spawn(s, 100.0, cc.find("Moplet"), rng=Rolls())
+    clock[0] = 103.0
+    assert cc.throw(s, "twitch:1", "Fern", "jar", 103.0, paid=False, rng=Rolls([0.0])) == "caught"
+    pulled_in = 103.0 + cc.FALL_S + cc.BEAM_S + cc.PULL_S + 0.05
+    while clock[0] < 120.0:
+        if clock[0] % 1 < 0.05:
+            cc.tick(s, clock[0])
+        move = cc.moving()
+        if clock[0] > pulled_in and cc.STATE.card:
+            assert not cc._pose(cc.STATE.card, move, "critter", clock[0]).shown, clock[0]
+        clock[0] += 0.05
+    assert cc.STATE.visit is None and cc.STATE.card == ()
+    # and the Simulate button's catch the same
+    assert leaf.simulate("youtube:chat")
+    clock[0] += cc._move_length("throw", "caught") - 0.02
+    card = leaf._trial.now()
+    assert card and not cc._pose(card, leaf._sim_move(), "critter", clock[0]).shown
+    clock[0] += 0.05
+    assert leaf._trial.now() is None
+
+
+def test_one_sent_by_hand_waits_for_the_last_ones_move(cc):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0]))
+    assert cc.boss_command("spawn", "Pilfurr", s, 3.0) == "spawn"
+    assert cc.STATE.visit.critter.name == "Moplet" and cc.STATE.moves[0][0] == "throw"  # the catch isn't cut off
+    cc.calls.clear()
+    assert cc.throw(s, "twitch:2", "Pal", "jar", 3.5, paid=False) == "in a basket"
+    assert said(cc, 3.5) == ["Pal, Moplet is in a Basket right now. Watch the stream!"]
+    done = 1.0 + cc._move_length("throw", "caught")
+    cc.tick(s, done + 0.1)
+    assert cc.STATE.visit.critter.name == "Pilfurr" and cc.STATE.card[0] == "pilfurr"  # drawn from its first moment
+
+
+def test_one_that_some_caught_still_runs_off_when_times_up(cc):
+    s = cc._SETTINGS
+    s["first_catch_only"] = False
+    visit = cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0]))
+    cc.tick(s, visit.ends + 0.1)
+    assert visit.status == "left" and cc.STATE.moves[-1][0] == "run" and cc.STATE.card[6] is False
+
+
+def test_a_rush_of_throws_never_drops_the_one_playing(cc):
+    s = cc._SETTINGS
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.moves.clear()
+    for i in range(20):
+        assert cc.throw(s, f"twitch:{i}", f"V{i}", "jar", 1.0, paid=False, rng=Rolls([0.99])) == "missed"
+    assert cc.STATE.moves[0][4] == "V0" and cc.moving(1.5)[4] == "V0" and len(cc.STATE.moves) == cc.QUEUE_MOST
+    assert cc.throw(s, "twitch:99", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.0])) == "caught"
+    assert cc.STATE.moves[-1][3:5] == ("caught", "Fern")
+
+
+def test_after_a_move_it_never_starts_halfway_through_a_look(cc):
+    turn = next(n for n in range(50) if cc._standing(n * cc.ROUND_S + 2.0) in range(10, 22))
+    now = turn * cc.ROUND_S + 2.0
+    cc.STATE.still = now - 0.05
+    assert cc._standing(now) < 8
+
+
+def test_the_words_over_the_stage_come_at_their_moment_and_are_never_cut_short(cc):
+    card = ("moplet", False, "A wild Moplet", "Common · Moss", "common", 0.5, False)
+    cc.STATE.look = "card"
+    for result, word in (("caught", "Caught!"), ("missed", "Broke free!"), ("fled", "It ran off!")):
+        length = cc._move_length("throw", result)
+        shown = [(t, pose) for t in (i / 30 for i in range(int(length * 30) + 1)) if t < length
+                 if (pose := cc._pose(card, ("throw", t, "jar", result, "Fern", False), "card", 0.0)).banner]
+        assert {pose.banner[0] for _, pose in shown} == {word}
+        assert max(pose.banner[3] / pose.banner[4] for _, pose in shown) > 0.97  # it rises away before the move ends
+        if result == "fled":
+            assert shown[0][1].act[0] == "run"
+            assert min(age for _, age in shown[-1][1].dust) > 0.7  # no new dust once it's gone

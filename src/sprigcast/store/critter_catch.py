@@ -68,7 +68,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 71, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
@@ -105,8 +105,9 @@ MISSED = "{critter} broke out of {name}'s {jar}!"
 FLED = "{critter} broke out of {name}'s {jar} and scurried off into the woods."
 LEFT = "{critter} wandered off. Watch for the next visitor!"
 NONE_HERE = "{name}, no critter is wandering about right now. Watch the stream!"
-TOO_LATE = "{name}, too late: {critter} already wandered off, so no Jar was thrown. Watch for the next visitor!"
+TOO_LATE = "{name}, too late: {critter} already wandered off, so no Basket was thrown. Watch for the next visitor!"
 TOO_LATE_S = 10.0  # a !catch this soon after a critter left is told it was too late (it may have been typed in time)
+IN_BASKET = "{name}, {critter} is in a Basket right now. Watch the stream!"
 ALREADY = "{name}, you already caught {critter} on this visit. Wait for the next critter!"
 HAVE_IT = "{name}, {critter} is already in your Field Journal (#{number}). Let someone else catch it!"
 CAUGHT_AGAIN = "{name} caught {critter} again with a {jar}! It's already in their Field Journal ({count} of {total})."
@@ -306,6 +307,8 @@ class State:
     look: str = "critter"  # "critter" (Just the Critter) or "card" (Name and Timer): how long a walk-in takes
     next_call: float | None = None  # when the waiting critter calls out again
     later: list = field(default_factory=list)  # chat lines held until their throw has played: (at, text, place)
+    coming: tuple = ()  # a critter asked for while the last one's move still plays: (Critter or None for any,)
+    still: float = 0.0  # when the last move ended and it stood still again
 
 
 JOURNAL = community.board("critter-catch.json",
@@ -401,7 +404,9 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         JOURNAL.save()
     STATE.visit = Visit(critter, glimmer, now + STAY_S[critter.rarity])
     STATE.next_at = None
+    STATE.coming = ()
     _queue("spawn", now=now)
+    STATE.card = card_now(settings, now)  # at once: the leaf drew the last critter, or none, till the next look
     STATE.next_call = now + rng.uniform(*CALL_EVERY)
     try:  # made here, not on the mixer thread
         STATE.call = (STATE.call[0] + 1 if STATE.call else 1, spawn_sound(critter, glimmer))
@@ -420,8 +425,9 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
     if visit is None or visit.status != "wild":
         return
     visit.status, visit.ended = status, now
-    if status == "left" and not visit.caught_by:
+    if status == "left":  # caught by some or not, it's still standing there: it runs off
         _queue("run", now=now)
+    STATE.card = card_now(settings, now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
         for place in _places(settings):
@@ -452,6 +458,11 @@ def throw(settings: dict[str, Any], key: str, name: str, jar: str, now: float, p
         if not paid:  # a paid Jar is refunded with the same reason (heard)
             say(community.words(TOO_LATE, name=name, critter=visit.critter.name))
         return "too late"
+    if visit is not None and visit.status != "wild" and throw_playing(now):
+        # the Basket that ends the visit still plays: how it ends isn't given away, nor is it "no critter"
+        if not paid:
+            say(community.words(IN_BASKET, name=name, critter=visit.critter.name))
+        return "in a basket"
     if visit is None or visit.status != "wild":
         if not paid:
             say(community.words(NONE_HERE, name=name))
@@ -532,6 +543,7 @@ def heard(event: StreamEvent, now: float | None = None) -> str | None:
     if not thrown:
         reason = {"already": "you caught it already",
                   "too late": f"too late, {STATE.visit.critter.name if STATE.visit else 'it'} already wandered off",
+                  "in a basket": f"{STATE.visit.critter.name if STATE.visit else 'it'} is in a Basket right now",
                   "have it": f"{STATE.visit.critter.name if STATE.visit else 'it'} is already in your Field Journal"
                   }.get(result, "no critter is here right now")
         _say(settings, community.words(REFUNDED, name=name, jar=JARS[jar][0], reason=reason), event.platform)
@@ -594,11 +606,19 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
 
 
 
+def call_in(settings: dict[str, Any], now: float, wanted: Critter | None = None) -> None:
+    """A critter sent by hand: now, or once the last one's move has played out (it was cut off before)."""
+    if busy(now):
+        STATE.coming = (wanted,)
+    else:
+        spawn(settings, now, wanted)
+
+
 def boss_command(sub: str, rest: str, settings: dict[str, Any], now: float) -> str:
     if sub == "spawn":
         if STATE.visit is not None and STATE.visit.status == "wild":
             return ""
-        spawn(settings, now, find(rest))
+        call_in(settings, now, find(rest))
         return "spawn"
     if sub == "end":
         if STATE.visit is None or STATE.visit.status != "wild":
@@ -644,13 +664,15 @@ def tick(settings: dict[str, Any], now: float) -> None:
     visit = STATE.visit
     if visit is not None and visit.status == "wild" and now >= visit.ends and not throw_playing(now):
         end(settings, now)  # (user 2026-12-19) a Jar thrown just before time's up plays out before it runs off
-    elif ((visit is None or visit.status != "wild") and STATE.live and not STATE.paused
-          and STATE.next_at is not None and now >= STATE.next_at):
-        spawn(settings, now)
+    elif (visit is None or visit.status != "wild") and not busy(now):
+        if STATE.coming:
+            spawn(settings, now, STATE.coming[0])
+        elif STATE.live and not STATE.paused and STATE.next_at is not None and now >= STATE.next_at:
+            spawn(settings, now)
     STATE.look = _look(settings)
     visit = STATE.visit
     if (visit is not None and visit.status == "wild" and STATE.next_call is not None and now >= STATE.next_call
-            and not STATE.moves):  # it calls out now and then while it waits
+            and not STATE.moves and _standing(now) < 8):  # (never halfway through a look about) it calls out now and then while it waits
         STATE.next_call = now + random.uniform(*CALL_EVERY)
         _queue("call", now=now)
         try:
@@ -810,6 +832,8 @@ CAUGHT_WAIT_S, SETTLE_S, SIT_S, FADE_S, GROW_S = 0.25, 0.55, 2.8, 0.5, 0.65
 CAUGHT_S = CAUGHT_WAIT_S + SETTLE_S + SIT_S + FADE_S + GROW_S
 STRUGGLE_WAIT_S, STRUGGLE_S, BREAK_S, OUT_GAP_S, OUT_HOLD_S = 0.2, 0.6, 0.9, 0.15, 0.35
 OUT_S = STRUGGLE_WAIT_S + STRUGGLE_S + BREAK_S + OUT_GAP_S + GROW_S + OUT_HOLD_S
+FREE_S = BREAK_S + OUT_GAP_S + GROW_S + OUT_HOLD_S  # "Broke free!": from the Basket's break to the move's end
+RAN_S = 1.8  # "It ran off!": from when it bolts (SCURRY_S), so it's read before it goes
 M = ART / 170  # the mockup's pixels (its critter is 170 px) in box units
 BASKET_W = ART * 0.66
 BASKET_H = BASKET_W * 62 / 66
@@ -828,7 +852,10 @@ def _move_length(kind: str, result: str = "") -> float:
         return CALL_S
     if result == "caught":
         return PRE_S + CAUGHT_S
-    return PRE_S + OUT_S + (SCURRY_S + 0.2 if result == "fled" else 0.0)
+    return PRE_S + OUT_S + (RAN_S if result == "fled" else 0.0)
+
+
+QUEUE_MOST = 12  # throws waiting their turn; dropping the one playing left the critter standing idle for minutes
 
 
 def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: float | None = None) -> float:
@@ -840,8 +867,10 @@ def _queue(kind: str, jar: str = "", result: str = "", keeper: str = "", now: fl
     if kind == "spawn":
         STATE.moves = [(kind, now, jar, result, keeper, flung)]
         return now
+    if kind == "throw" and result == "missed" and len(STATE.moves) >= QUEUE_MOST:
+        return max(m[1] + _move_length(m[0], m[3]) for m in STATE.moves)  # a long wait already: said, not drawn
     start = max(now, max((m[1] + _move_length(m[0], m[3]) for m in STATE.moves), default=now))
-    STATE.moves = (STATE.moves + [(kind, start, jar, result, keeper, flung)])[-12:]
+    STATE.moves = STATE.moves + [(kind, start, jar, result, keeper, flung)]
     return start
 
 
@@ -851,11 +880,17 @@ def throw_playing(now: float) -> bool:
     return any(m[0] == "throw" and m[1] + _move_length(m[0], m[3]) > now for m in STATE.moves)
 
 
+def busy(now: float) -> bool:
+    """Any move is still playing or waiting its turn."""
+    return any(m[1] + _move_length(m[0], m[3]) > now for m in STATE.moves)
+
+
 def moving(now: float | None = None) -> tuple:
     """The move being drawn now, as (kind, seconds into it, jar, result, Keeper, flung), or () when still."""
     t = time.monotonic() if now is None else now
     while STATE.moves and t - STATE.moves[0][1] >= _move_length(STATE.moves[0][0], STATE.moves[0][3]):
-        STATE.moves.pop(0)
+        last = STATE.moves.pop(0)
+        STATE.still = last[1] + _move_length(last[0], last[3])
     if not STATE.moves or t < STATE.moves[0][1]:
         return ()
     kind, started, jar, result, keeper, *rest = STATE.moves[0]
@@ -937,7 +972,7 @@ def _standing(now: float) -> int:
     t = now - turn * ROUND_S
     rng = random.Random(turn)
     look, blink = rng.uniform(0.3, 3.0), rng.uniform(4.6, ROUND_S - BLINK_S)
-    if 0 <= t - look < 16 / IDLE_FPS:
+    if 0 <= t - look < 16 / IDLE_FPS and turn * ROUND_S + look >= STATE.still:  # never from halfway, after a move
         return 8 + int((t - look) * IDLE_FPS)
     if 0 <= t - blink < BLINK_S:
         return 24
@@ -959,7 +994,7 @@ def _scurry(pose: _Pose, t: float) -> None:
     pose.act, pose.right = ("run", int(t / STRIDE_S * 16) % 16), False
     pose.critter = (where(k), 0.0, 1.0, 1.0, 0.0, fade)
     pose.shown, pose.plate, pose.shadow, pose.shadow_dx = fade > 0, 0.0, fade, where(k)
-    pose.dust = [(where(i * 0.09 / SCURRY_S) + ART * 0.12, t - i * 0.09) for i in range(int(t / 0.09) + 1)]
+    pose.dust = [(where(i * 0.09 / SCURRY_S) + ART * 0.12, t - i * 0.09) for i in range(int(min(t, SCURRY_S) / 0.09) + 1)]
 
 
 def _pose(card: tuple, move: tuple, look: str = "critter", now: float = 0.0) -> _Pose:
@@ -1095,7 +1130,7 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         t -= CAUGHT_WAIT_S
         if look == "card":
             pose.banner = ("Caught!", f"{keeper} · {name}" if keeper else name, "#f2c94c" if glimmer else "#b6e37a",
-                           t)
+                           t, BANNER_S)
         pose.sparks.append((cx, ground - BASKET_H * 0.8, t / 0.9, ART * 0.6,
                             ("#fff3b0", "#ffd36e", "#ffffff", "#f2c94c") if glimmer else ("#ffe27a", "#ffffff"),
                             20 if glimmer else 12, 17))
@@ -1115,7 +1150,7 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         t -= FADE_S
         pose.keeper = ""
         if here:  # still wild: it's back for the next Keeper
-            _grow(pose, t, look, "spawn", 8)
+            _grow(pose, t, look, "spawn", 8, GROW_S)
         else:
             pose.shadow = 0.0
         return
@@ -1128,6 +1163,8 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         basket(ground, "struggle", _film_at(t, STRUGGLE_S, 0, 13))
         return
     t -= STRUGGLE_S
+    if look == "card" and result != "fled":  # (it was cut off halfway through when it waited for the critter)
+        pose.banner = ("Broke free!", f"{name} · {keeper}" if keeper else name, "#ffd2c8", t, FREE_S)
     if t < BREAK_S:
         k = t / BREAK_S
         fade = min(1.0, (1 - k) / 0.3)
@@ -1143,9 +1180,6 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         return
     t -= BREAK_S
     pose.keeper = ""
-    if look == "card":
-        pose.banner = ("It ran off!" if result == "fled" else "Broke free!",
-                       f"{name} · {keeper}" if keeper and result != "fled" else name, "#ffd2c8", t)
     if t < OUT_GAP_S:
         pose.shadow = 0.0
         return
@@ -1155,13 +1189,15 @@ def _basket_pose(pose: _Pose, card: tuple, at: float, jar: str, result: str, kee
         _grow(pose, t, look if result != "fled" else "critter", "burst", 0)  # a fled one's plate stays away
         return
     t -= GROW_S + OUT_HOLD_S
+    if look == "card":  # said as it bolts, not while it still stands there
+        pose.banner = ("It ran off!", name, "#ffd2c8", t, RAN_S)
     _scurry(pose, t)  # and it bolts
 
 
-def _grow(pose: _Pose, t: float, look: str, move: str, first: int) -> None:
+def _grow(pose: _Pose, t: float, look: str, move: str, first: int, length: float = GROW_S + OUT_HOLD_S) -> None:
     """The critter springs back out, from small to its full size, and shakes itself (its film's move, from `first` on)."""
     dy, size, op = _keys([(0, (0, 0.12, 0.3)), (0.18, (-34 * M, 0.9, 1)), (0.36, (0, 1, 1)), (1, (0, 1, 1))], t / GROW_S, "out")
-    pose.act = (move, _film_at(t, GROW_S + OUT_HOLD_S - 0.05, first, 16))
+    pose.act = (move, _film_at(t, length - 0.05, first, 16))
     pose.shown, pose.critter, pose.shadow = True, (0.0, dy, size, size, 0.0, op), min(1.0, op)
     pose.plate = (0.0 if t < GROW_S else min(1.0, (t - GROW_S) / 0.3)) if look == "card" else 0.0
 
@@ -1484,8 +1520,8 @@ def paint(card: tuple, settings: dict[str, Any], detail: float = 1.0, move: tupl
     for spark in pose.sparks:
         _sparkles(p, spark)
     if pose.banner is not None:  # "Caught!" over the stage: pops in, holds, rises away
-        big, small, colour, t = pose.banner
-        k = t / BANNER_S
+        big, small, colour, t, length = pose.banner
+        k = t / length
         if 0 <= k < 1:
             s, op, rise = _keys([(0, (0.6, 0, 0)), (0.25, (1.08, 1, 0)), (0.35, (1, 1, 0)), (0.85, (1, 1, 0)),
                                  (1, (1, 0, -10))], k, "ease")
@@ -1845,7 +1881,10 @@ class CritterCatchSource(Source):
             return False
         kind = "spawn" if simulation.endswith(":visit") else "throw"
         self._sim = (time.monotonic(), kind, SAMPLE_NAMES[1])
-        self._trial.show(card, _move_length(kind, "caught") + 1.5)
+        if kind == "throw":  # caught: it's gone once the Basket has left (it stood there again before)
+            self._trial.show((*card[:6], False), _move_length(kind, "caught"))
+        else:
+            self._trial.show(card, _move_length(kind) + 1.5)
         self._hidden = False
         return True
 
@@ -2010,7 +2049,7 @@ def _spawn(api, data):
         wanted = find(str(data["critter"]))
         if wanted is None:
             raise ApiError("not_found", f"There's no Village Critter called {data['critter']}.")
-    spawn(settings, time.monotonic(), wanted)
+    call_in(settings, time.monotonic(), wanted)
     return _get(api, data)
 
 
