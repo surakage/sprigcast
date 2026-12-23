@@ -728,15 +728,17 @@ class OptimizeWizard(CardWindow):
         self.upload = QDoubleSpinBox()
         self.upload.setRange(0, 1000)
         self.upload.setDecimals(1)
-        self.upload.setSuffix(" Mbps")
-        self.upload.setSpecialValueText(tr("Not tested"))
+        self.upload.setSpecialValueText("–")  # not tested: the words beside it say so
         self.upload.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.upload.setStyleSheet(UPLOAD_FIELD_STYLE)
-        self.upload.setFixedWidth(150)
+        # (Petal 0.7) snug to its number, centred, the unit outside the box
+        self.upload.setFixedWidth(QFontMetrics(self.upload.font()).horizontalAdvance("100.0") + 44)
         self.upload.setProperty("snug", True)
         self.upload.setToolTip(tr("Change it to see what fits: a speed test site such as speedtest.net shows it."))
         self.upload.valueChanged.connect(self._upload_changed)
         upload.addWidget(self.upload)
+        upload.addWidget(_label("Mbps", f"color: {theme.LABEL}; font-weight: 700;"))
+        upload.addSpacing(6)
         self.upload_label = QLabel("")
         self.upload_label.setStyleSheet(theme.MUTED_STYLE)
         self.upload_label.setWordWrap(True)
@@ -1055,12 +1057,14 @@ class OptimizeWizard(CardWindow):
         if at_quality:
             kbps = at_quality[0]  # what Apply sets, not the step's usual number
         if quality != self.plan.recommended:
-            grow = "YOU PICKED"
+            grow = "You Picked"
         elif optimize.upload_is_the_limit(self.profile, self.collection):
-            grow = "YOUR UPLOAD CAN CARRY"  # the PC isn't what holds it back (user 2026-11-19)
+            grow = "Your Upload Can Carry"  # the PC isn't what holds it back (user 2026-11-19)
         else:
-            grow = "YOUR PC CAN GROW TO"
-        self.grow_label.setText(tr(grow))
+            grow = "Your PC Can Grow To"
+        # (Petal 0.7) the key for the green tiles: a green dot and its words, in Title Case
+        self.grow_label.setText(f"<span style='color:{theme.ACCENT}'>●</span>&nbsp; "
+                                + machine_words(tt(grow), title=True))
         p = self.profile
         encoder = tr("Graphics Card") if p.hardware else tr("Processor")
         self.stage_title.setText(tr("{name} · {value} · {kbps} kbps · {encoder}", name=name,

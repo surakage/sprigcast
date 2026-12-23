@@ -170,7 +170,7 @@ def test_wizard_runs_checks_and_applies_ticked_changes(monkeypatch):
     assert w.upload_gauge.pct is not None and w.upload_gauge.pct <= optimize.GREEN_PCT
     w.stages[-1].click()  # Bloom picked by hand: every stream follows, TikTok keeps its limit
     assert w.plan.quality == (1080, 60) and any("dropped frames" in n for n in w.plan.notes)
-    assert w.stages[-1].isChecked() and "YOU PICKED" in w.grow_label.text()
+    assert w.stages[-1].isChecked() and "You Picked" in w.grow_label.text()
     chips = [w.chips.itemAt(i).widget().text() for i in range(w.chips.count()) if w.chips.itemAt(i).widget()]
     assert any("TikTok · 720p30, its limit" in t for t in chips)
     assert w.upload_gauge.pct > 85  # 6 Mbps can't carry it: the gauge goes red
@@ -369,10 +369,10 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         assert w.upload_row.isVisibleTo(w) and w.test_again.isVisibleTo(w)  # Test Again in the footer (Petal 0.7)
         assert "border-radius: 13px" in w.upload.styleSheet() and "width: 0px" in w.upload.styleSheet()
         assert w.plan.quality == (720, 30)
-        assert w.grow_label.text() == "YOUR UPLOAD CAN CARRY" and "2100 kbps" in w.stage_title.text()
+        assert w.grow_label.text().endswith("Your Upload Can Carry") and "2100 kbps" in w.stage_title.text()
         w.test_again.click()  # by hand, without starting over
         assert w.upload.value() == 24.3 and w.profile.upload_kbps == 24300
-        assert w.grow_label.text() == tr("YOUR PC CAN GROW TO")  # YOUR MAC / YOUR COMPUTER off Windows
+        assert w.grow_label.text().endswith(machine_words("Your PC Can Grow To", title=True))  # Mac / Computer off Windows
         assert w.plan.quality == (1080, 60) and w.test_again.isEnabled() and w.test_again.text() == "Test again"
         w.test_again.click()  # offline now: what was measured stays
         assert w.profile.upload_kbps == 24300 and "Couldn't measure" in w.upload_label.text()
@@ -796,7 +796,7 @@ def test_the_load_check_reads_the_cpu_the_card_and_the_drawing(monkeypatch):
                                  {"draw_ms": 6.5, "fps": 59.8, "target": 60, "gpu": 44.0},
                                  {"draw_ms": 30.0, "fps": 60.0, "target": 60, "gpu": 97.0}]  # one spike doesn't count
     said = optimize._check_load(p)
-    assert said == "CPU 91% · graphics 44% · 6.5 ms a frame"
+    assert said == "Processor 91% · Graphics 44% · 6.5 ms a frame"
     assert p.extra[optimize.BUSY] == 91.4 and p.extra[optimize.DRAW_MS] == 6.5 and p.extra[optimize.GPU_BUSY] == 44.0
     assert "load" in [ch.key for ch in optimize.CHECKS]
     monkeypatch.undo()
@@ -947,8 +947,8 @@ def test_how_busy_result_is_short_enough_to_fit(monkeypatch):
     p = optimize.PcProfile()
     p.extra[optimize.SAMPLES] = [{"gpu": 20.0, "draw_ms": 4.2, "fps": 40, "target": 60}] * 3
     said = optimize._check_load(p)
-    assert said == "CPU 34% · graphics 20% · 4.2 ms a frame · 67% frames on time"
-    assert len(said) <= 60
+    assert said == "Processor 34% · Graphics 20% · 4.2 ms a frame · 67% frames on time"
+    assert len(said) <= 70  # (0.7: "Processor"/"Graphics" as the rows say, Petal; the row wraps it if need be)
 
 
 def test_an_over_its_limit_pc_with_nothing_to_lower_is_not_told_it_fits(monkeypatch):

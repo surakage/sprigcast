@@ -469,12 +469,12 @@ def _check_load(p: PcProfile) -> str:
     said = []
     if busy is not None:
         p.extra[BUSY] = busy
-        said.append(f"CPU {busy:.0f}%")
+        said.append(f"Processor {busy:.0f}%")
     seen = [s for s in list(p.extra.get(SAMPLES) or ()) if isinstance(s, dict)]
     gpu = _middle([float(s["gpu"]) for s in seen if s.get("gpu") is not None])
     if gpu is not None:
         p.extra[GPU_BUSY] = gpu
-        said.append(f"graphics {gpu:.0f}%")
+        said.append(f"Graphics {gpu:.0f}%")
     draw = _middle([float(s["draw_ms"]) for s in seen if s.get("draw_ms")])
     if draw:
         p.extra[DRAW_MS] = draw
