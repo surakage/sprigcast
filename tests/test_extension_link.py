@@ -270,7 +270,8 @@ def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
     from PySide6.QtWidgets import QApplication, QWidget
 
     QApplication.instance() or QApplication([])
-    from sprigcast.app.extension_card import ExtensionCard, open_twitch_extension
+    from sprigcast.app.extension_card import ExtensionCard
+    from sprigcast.app.extension_window import open_twitch_extension
 
     link = ext.Link()
     monkeypatch.setattr(ext, "LINK", link)
@@ -278,6 +279,9 @@ def test_tools_twitch_extension_opens_one_pairing_window(monkeypatch):
     link.status = "not connected: get a code from the extension's setup page"
     main = QWidget()
     window = open_twitch_extension(main)
+    window._show("link")
+    for _ in range(5):
+        QApplication.processEvents()  # the page shows on the loop's next turn
     assert isinstance(window.card, ExtensionCard) and window.card.badge.text() == "Not Connected"
     assert window.card.code_row.isVisibleTo(window)
     assert open_twitch_extension(main) is window  # opened again: the same window
