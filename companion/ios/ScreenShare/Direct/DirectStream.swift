@@ -146,10 +146,12 @@ final class DirectStream {
     // every 50 ms: silence while iOS sends no sound; every 1 s of a still screen: the picture again
     timer.schedule(deadline: .now() + 0.05, repeating: 0.05, leeway: .milliseconds(10))
     timer.setEventHandler { [weak self] in
-      self?.audio?.keepGoing(now: CMClockGetTime(CMClockGetHostTimeClock()).seconds)
-      self?.resendIfStill()
-      self?.checkLoad()
-      self?.reportLevel()
+      guard let self else { return }
+      self.audio?.keepGoing(
+        now: CMClockGetTime(CMClockGetHostTimeClock()).seconds, begin: self.muted && self.lastVideo > 0)
+      self.resendIfStill()
+      self.checkLoad()
+      self.reportLevel()
     }
     timer.resume()
     idle = timer
@@ -170,6 +172,7 @@ final class DirectStream {
     work.async { [weak self] in
       guard let self, self.paused != on else { return }
       self.paused = on
+      self.video.hideReal = on
       ShareLog.write(on ? "privacy pause on" : "privacy pause off")
       self.video.keyframeNext()
       // on the pictures' own clock, as the still-screen resend does
