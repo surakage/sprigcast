@@ -243,11 +243,11 @@ def rubber_duck():
     soft(r, (-.16, 0, .30), (.26, .25, .25), yellow, det=6)
     soft(r, (-.40, -.02, .25), (.15, .12, .06), "#ff8a1e", det=5)  # beak
     soft(r, (-.38, -.02, .21), (.12, .10, .03), "#e0661a", det=4)
-    for x in (-.24, -.06):
-        soft(r, (x, -.22, .37), (.05, .02, .06), "#1c1c22", det=4, w=0)
-        soft(r, (x - .015, -.24, .39), (.015, .006, .018), "#ffffff", det=3, w=0)
+    for side in (-1, 1):  # glossy eyes on each side of the head, the far one half hidden
+        d = Vector((-.34, .80 * side, .50)).normalized()
+        at = Vector((-.16, 0, .30)) + Vector((d.x * .26, d.y * .25, d.z * .25)) * .92
+        eye(r, tuple(at), .078, iris="#3a2410", look=tuple(d))
     soft(r, (.05, -.30, -.08), (.18, .04, .10), "#f0b020", det=4, w=.01)  # wing
-    soft(r, (-.20, -.28, .44), (.06, .01, .04), "#fff6c0", det=3, w=0)
     soft(r, (-.28, -.20, .22), (.05, .01, .03), "#ffa0a0", det=3, w=0)  # cheek
 
 
