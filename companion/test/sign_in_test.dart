@@ -263,6 +263,88 @@ void main() {
     await expectLater(done, throwsA(isA<SignInProblem>()));
   });
 
+  group("Kick's fixed port", () {
+    late int port;
+    late SignInPort? held;
+    setUp(() async {
+      final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      port = s.port;
+      await s.close();
+    });
+    tearDown(() async => (await SignInPort.open(port, pause: Duration.zero))?.close());
+
+    Future<void> visit(String path) async {
+      final sock = await Socket.connect('127.0.0.1', port);
+      sock.write('GET $path HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+      await sock.flush();
+      await sock.drain<void>();
+      sock.destroy();
+    }
+
+    // Report SC-R844RF: after a stopped try the phone called the port busy for minutes, so every next try failed.
+    test('a stopped try keeps the port, and the next try uses it', () async {
+      final states = <String>[];
+      Future<(String, String, String)> start(KeySignIn run) => run.loopbackForTest(
+        (r, c, state) {
+          states.add(state);
+          return Uri.parse('https://example.invalid/auth');
+        },
+        port: port,
+        host: 'localhost',
+      );
+      final first = KeySignIn(open: (_) async {});
+      final stopped = expectLater(start(first), throwsA(isA<SignInProblem>()));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      held = await SignInPort.open(port);
+      first.cancel();
+      await stopped;
+      // still ours: nothing asks the phone for it a second time
+      await expectLater(HttpServer.bind(InternetAddress.loopbackIPv4, port), throwsA(isA<SocketException>()));
+      await visit('/callback?code=late&state=${states[0]}'); // nobody waits: only answered
+
+      final second = start(KeySignIn(open: (_) async {}));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(await SignInPort.open(port), same(held));
+      await visit('/callback?code=late&state=${states[0]}'); // the first try's page can't finish the second
+      await visit('/callback?code=abc&state=${states[1]}');
+      final (code, redirect, _) = await second;
+      expect(code, 'abc');
+      expect(redirect, 'http://localhost:$port/callback');
+    });
+
+    test('a port the phone closed is opened again', () async {
+      held = await SignInPort.open(port);
+      await held!.close();
+      final again = await SignInPort.open(port);
+      expect(again, isNot(same(held)));
+      await visit('/');
+    });
+
+    test('a port that is busy for a moment is waited for; one that stays busy says so', () async {
+      final other = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+      // the phone's IPv6 half may be free, and is enough by itself: this machine may have none
+      if (await SignInPort.open(port, pause: Duration.zero) case final half?) {
+        await half.close();
+        await other.close();
+        return;
+      }
+      Timer(const Duration(milliseconds: 60), other.close);
+      expect(await SignInPort.open(port, pause: const Duration(milliseconds: 50)), isNotNull);
+    });
+  });
+
+  test('stopped while the port was opening: no page opens', () async {
+    var pages = 0;
+    final run = KeySignIn(open: (_) async => pages++);
+    final done = expectLater(
+      run.loopbackForTest((r, c, s) => Uri.parse('https://example.invalid/auth')),
+      throwsA(isA<SignInProblem>()),
+    );
+    run.cancel();
+    await done;
+    expect(pages, 0);
+  });
+
   test('YouTube takes the key a stream waits on, like the PC', () {
     Map s(String id, String key) => {
       'id': id,
