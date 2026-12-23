@@ -1793,6 +1793,18 @@ def standings() -> tuple[list[dict[str, Any]], dict[str, int], str]:
                 str(ledger["month"]))
 
 
+def level_standings() -> list[dict[str, Any]]:
+    """For the Twitch extension's Levels board: everyone with XP, [{"key", "name", "xp"}], most first."""
+    from sprigcast import ignored
+
+    with _LEDGER_LOCK:
+        rows = [{"key": k, "name": v["name"], "xp": int(v.get("xp", 0))} for k, v in _ledger()["viewers"].items()
+                if v.get("xp", 0) > 0]
+    rows = [r for r in rows if not ignored.is_ignored(r["key"].split(":", 1)[0], r["name"])]
+    rows.sort(key=lambda r: (-r["xp"], r["name"].lower()))
+    return rows
+
+
 def reset_points(what: str = "month") -> None:
     """The window's Reset: "month" (this month's board), or "all" (everyone's points and boards)."""
     with _LEDGER_LOCK:
