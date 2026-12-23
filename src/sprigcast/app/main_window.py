@@ -1783,19 +1783,34 @@ class MainWindow(QMainWindow):
         menu.addAction(action)
 
         def find(text: str) -> None:
-            words = text.strip().lower()
-            for act in menu.actions():
-                sprig_id = act.data()
-                sub = act.menu()
-                if sub is not None and act.property("sprigFolder"):
-                    hits = 0
-                    for inner in sub.actions():
-                        hit = not words or words in inner.text().lower() or words in act.text().lower()
-                        inner.setVisible(hit)
-                        hits += hit
-                    act.setVisible(hits > 0)
-                elif isinstance(sprig_id, str) and act.property("sprigPick"):
-                    act.setVisible(not words or words in act.text().lower())
+            # (Dew, PC 0.7-3: "video req" found nothing) every word, anywhere in the name, in folders and in the
+            # Plugin Sprig list too, so a plugin not made into a sprig yet is found where it's added
+            words = text.lower().split()
+
+            def hit(name: str) -> bool:
+                name = name.replace("&&", "&").lower()
+                return all(w in name for w in words)
+
+            def walk(into: QMenu, shown_whole: bool) -> int:
+                hits = 0
+                for act in into.actions():
+                    if act is action:
+                        continue
+                    if act.isSeparator():
+                        act.setVisible(not words)
+                        continue
+                    sub = act.menu()
+                    if sub is not None:
+                        whole = shown_whole or (bool(words) and hit(act.text()))
+                        inner = walk(sub, whole)
+                        act.setVisible(not words or whole or inner > 0)
+                        hits += act.isVisible()
+                        continue
+                    on = not words or shown_whole or hit(act.text())
+                    act.setVisible(on)
+                    hits += on
+                return hits
+            walk(menu, False)
         field.textChanged.connect(find)
         # Dew 0.7-3: the menu is filled again and again, and each fill deletes the old field. Connect the focus
         # once per menu and look up its newest field when it opens, so no deleted field is ever touched.
@@ -11386,7 +11401,9 @@ class MainWindow(QMainWindow):
                 if canvas_draft is not None:
                     canvas_draft.stop(saved)
             old_auto = _name_from(config.settings, config.name, config.kind)
-            config.settings = {**config.settings, **dialog.values()}  # volume, mute... aren't in the form
+            # volume, mute... aren't in the form; untouched boxes the leaf never had stay out (Dew, PC 0.7-3)
+            config.settings = (dialog.to_save(config.settings) if hasattr(dialog, "to_save")
+                               else {**config.settings, **dialog.values()})
             if canvas_draft is not None:
                 config.settings.update(dialog.canvas_pick())  # the alert the canvas shows: the one just worked on
             self._keep_media_key(config.id, dialog)
