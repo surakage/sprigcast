@@ -87,8 +87,10 @@ class _BotTabState extends State<BotTab> {
   bool get hasMod =>
       m.features.contains('chat.modes') || m.features.contains('automod.bans') || m.features.contains('chat.moderate');
 
-  void _say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void _say(String text) {
+    if (!mounted) return; // the PC answered after this page closed
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -731,8 +733,10 @@ class _ModSideState extends State<ModSide> {
     if (mounted) setState(() => bansRead = true);
   }
 
-  void _say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void _say(String text) {
+    if (!mounted) return; // the PC answered after this page closed
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
 
   void _pick(String p) {
     setState(() => part = p);

@@ -238,8 +238,10 @@ class _DeckTabState extends State<DeckTab> {
     );
   }
 
-  void _say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void _say(String text) {
+    if (!mounted) return; // the PC answered after this page closed
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
 
   // Pressing --------------------------------------------------------------------------------------------------
 
