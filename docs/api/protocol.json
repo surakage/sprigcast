@@ -7783,7 +7783,8 @@
           "name": "answer",
           "required": true,
           "about": "the answer as typed",
-          "type": "any"
+          "type": "string",
+          "accepts": "what a viewer typed (Canopy Quiz)"
         }
       ],
       "looksOnly": false,
@@ -7835,13 +7836,15 @@
           "name": "column",
           "required": false,
           "about": "category from 1, left to right",
-          "type": "any"
+          "type": "integer",
+          "accepts": "1 = the first column"
         },
         {
           "name": "row",
           "required": false,
           "about": "row from 1, top down",
-          "type": "any"
+          "type": "integer",
+          "accepts": "1 = the cheapest tile"
         }
       ],
       "looksOnly": false,
@@ -7866,7 +7869,8 @@
           "name": "answer",
           "required": true,
           "about": "the answer as typed",
-          "type": "any"
+          "type": "string",
+          "accepts": "what a viewer typed (Canopy Quiz)"
         }
       ],
       "looksOnly": false,
