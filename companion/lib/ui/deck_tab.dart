@@ -238,8 +238,10 @@ class _DeckTabState extends State<DeckTab> {
     );
   }
 
-  void _say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void _say(String text) {
+    if (!mounted) return; // the PC answered after this page closed
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
 
   // Pressing --------------------------------------------------------------------------------------------------
 
@@ -306,7 +308,7 @@ class _DeckTabState extends State<DeckTab> {
         await m.client
             .ask('clip.save')
             .then(
-              (r) => _say(r['clip'] == true ? t('Saving a clip.') : '${r['note'] ?? "Couldn't save a clip."}'),
+              (r) => _say(r['clip'] == true ? t('Saving a clip.') : '${r['note'] ?? t("Couldn't save a clip.")}'),
               onError: (Object e) => _say(e is ApiError ? e.message : '$e'),
             );
       case KeyKind.mark:
