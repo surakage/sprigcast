@@ -5837,5 +5837,19 @@
  "Nothing Here Yet": "Rien ici pour l’instant",
  "Nothing Here Yet · Add a Camera, Screen, Text or Sprig": "Rien ici pour l’instant · Ajoutez une caméra, un écran, du texte ou un sprig",
  "Add a Sprig": "Ajouter un sprig",
- "Add a Leaf": "Ajouter une feuille"
+ "Add a Leaf": "Ajouter une feuille",
+ "Showing": "Affiche",
+ "A Bloom": "Une fleur",
+ "A Sprig": "Un brin",
+ "Full Screen On": "Plein écran sur",
+ "Always On Top": "Toujours au-dessus",
+ "Original": "Original",
+ "Hide Mouse Pointer": "Masquer le pointeur",
+ "In a Window": "Dans une fenêtre",
+ "On Top": "Au-dessus",
+ "Stays above other windows": "Reste au-dessus des autres fenêtres",
+ "What goes out on that canvas": "Ce qui sort sur cette toile",
+ "The whole picture, as big as this fits": "L'image entière, aussi grande que possible",
+ "One picture pixel a screen pixel": "Un pixel d'image par pixel d'écran",
+ "This note goes away in a few seconds": "Cette note part dans quelques secondes"
 }

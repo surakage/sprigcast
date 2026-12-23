@@ -2292,6 +2292,7 @@ class MainWindow(QMainWindow):
             self.engine.set_view(view, canvas_id, kind, ref)
             self.engine.add_frame_tap(f"view:{view}", projector.tap)
         projector.target = (kind, ref or canvas_id)
+        projector.host = self
         self.projectors.append(projector)
         QTimer.singleShot(0, self, self._pace_poll)  # once it's shown: a projector wants every picture
         return projector
