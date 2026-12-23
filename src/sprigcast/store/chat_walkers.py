@@ -55,16 +55,15 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
 from sprigcast.core import motion
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import output_since
+from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 70, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 71, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "All 151 critters are redrawn as moving characters, fights end in a finishing move, and the settings are "
-                 "a few short tabs whose Preview shows what each one changes."}
+          "new": "A Test Only stream doesn't count as live, since viewers can't see it."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -909,7 +908,7 @@ class ChatWalkersSource(Source):
         settings = self.settings
         self._asked(now)
         self._extension_picks(now)
-        live = output_since("stream") is not None
+        live = live_for_viewers() is not None
         self.crowd.read_chat(settings, now, live)
         asked = _HOUSE[0]
         self.crowd.keep_house(int(number(settings, "house_walkers", 0, 0, HOUSE_MOST)) if asked is None else asked,

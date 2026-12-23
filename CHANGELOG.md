@@ -7,7 +7,9 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280).
+
+Connect Twitch again once in 0.7 test build 3, so SprigCast can reach Hype Train and ad controls (#2223, #2261).
 
 ### Added
 
@@ -34,7 +36,24 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
   blooms, rewards, commands, timed messages and Audio Split (#2158, #2160).
 - Control API: media.set, chat rooms for chat.send, and every plugin action in the guide (#2159).
 - Chat Bot: a quote book behind !quote, !quote #, !addquote and !subquote #, with a Quotes tab and the Control API
-  action chatbot.quotes (#2180, #2181).
+  action chatbot.quotes (#2180, #2181). A ready-made !editquote joins them (#2188).
+- New setup windows: New Bloom, New Sprig, Add a Leaf (the + beside Leaves), Add a Sound and the Sound window, with
+  Start From cards and Plays In rows (#2234, #2235, #2236, #2240, #2241, #2248, #2250, #2251, #2256).
+- Live menus, Tools groups, a path bar, the Build screen and its menus, simpler Settings (My Setup first), menu
+  headings and icons, Gardens and Paths in one drop-down, and header search (#2214, #2217, #2218, #2228, #2233,
+  #2239, #2243, #2244, #2260, #2265, #2272).
+- Projector: a hover bar and a full right-click menu (#2262). A Record My Screen bar (#2266, #2267), the All the
+  Numbers panel (#2268), and a Trim window (#2264).
+- Ad Break Snooze, and Pause in Break & End Guard (#2261).
+- Lights: a Turn Lights On rule for blooms, Going Live and Stream Ends (#2184).
+- Chat Walkers v26 to v70: all 151 critters as animated characters, finishing moves, dust for the defeated, a
+  four-tab settings page with a Preview on each, and Pair for the Twitch extension (#2215, #2226, #2259). About
+  21 MB more download.
+- Plugin revamp begins: Ad Break Countdown, Audio Visualizer, and every font in the Font list (#2245).
+- Tools > AI: the free setup works end to end, one message per chat event (the Chat Bot or AI, never both), Join
+  In, and recaps that see chat (#2185, #2186, #2196, #2213).
+- Phone app: a new, simpler design, a tablet layout with Chat beside the page, and Clip and Mark kept in sight on
+  short phones (#2225, #2242, #2247, #2255).
 
 ### Changed
 
@@ -45,6 +64,19 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
   graphics (#2179).
 - Alerts settings open without a ~0.45 s hold: sub-tab pages are made one at a time after opening (#2178).
 - Find Lights asks on every network adapter and falls back to checking Elgato's port on the local network (#2182).
+- Critter Catch v72: the same critters, larger, with moves of their own (they walk in, look about, call, spot the
+  Basket, kick in its light, burst free and run), and three Baskets in 3D that fall, open, wobble, bloom on a catch
+  and break apart on an escape. Chat, alerts, plugin previews and the Twitch extension show the new critters, and in
+  the extension a critter moves when it's pointed at (#2292).
+- New leaves come in at their real size (or the Width and Height you set), centred, and shrink only when bigger
+  than the canvas (#2246). Leaf borders sit right beside the leaf's pixels (#2227).
+- Alerts: the box fits each picture, GIF or video, and the sub message has its own words and look; Preview is on
+  right-click for every overlay plugin; GIFs keep to a memory budget (#2187, #2198, #2219, #2224).
+- Engine: the right graphics card on computers with two or more, recording on a laptop's built-in chip, big
+  cameras shrunk on the graphics card, one copy less to the encoder on Mac and Linux, and undo history about 18
+  times smaller (#2205, #2207, #2208, #2209, #2210, #2211, #2231, #2232).
+- Late-frame lines say where a picture's time went and which source it was for (#2197, #2203).
+- Chat Bot opens quicker (#2195). Rewards and Video Requests are tidied (#2270, #2271).
 
 ### Fixed
 
@@ -56,6 +88,26 @@ Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test
 - The Lights window no longer cuts off on the right (#2182).
 - Linux: the Alerts Text tab shows whole, the free part of Tools > AI fades when Test is off, the TikTok tab shows
   only on Windows, the Lights window uses Linux words, and Pip is off the Sprigs list (#2183).
+- Critter Catch: Simulate's catch no longer brings the critter back; a critter sent by hand waits for the last one's move
+  and shows from its first moment; a rush of throws no longer drops the Basket playing; one that only some caught runs
+  off when time's up; "Broke free!" and "It ran off!" show at their moment and aren't cut short; a throw while the last
+  Basket plays is told the critter is in a Basket; the running sound plays as it runs, not while it looks about; a
+  !catch just after it left is told it was too late; taking Critter Catch off the garden hides its rewards; big paws,
+  antlers and ears are never cut off or behind the name (#2292).
+- The Twitch extension's upload file can be made again after the font was split into weights (#2292).
+- Lights: a bloom's rule belongs to its garden, a light that doesn't answer no longer stops the others, and the
+  "..." menu is no longer see-through (#2184, #2189, #2193, #2204).
+- Twitch: a 429 or server error while renewing no longer counts as an expired sign-in; Twitch and Kick chat retry a
+  stuck connect after 30 s; a stale EventSub answer is ignored (#2278).
+- A dropped stream is noticed sooner, and Twitch Enhanced shows the right status while it reconnects (#2276).
+- Music Mode recordings carry its sound at 320 kbps again (#2277).
+- A cleared YouTube or Kick chat name stays off after signing in again (#2229).
+- Shuffled playlists with Crossfade no longer repeat or skip songs (#2216).
+- Plugins: a crash when a preview and its on-screen card drew at once, and input fixes in Live Captions, PNGtuber,
+  Hide It, Video Requests and Word Count (#2279).
+- A freeze from a picture read on a worker while a button was measured (#2230); Hemlock's light fixes (#2253).
+- Phone: sixteen bugs in sharing, streaming and chat, Camera From Anywhere from the first switch-on, a steadier
+  link, and iPhone Go Live fixes (#2191, #2192, #2199, #2200, #2201, #2202, #2206, #2212, #2237, #2275, #2280).
 
 ## Beta 0.6.1 (2026-12-20)
 

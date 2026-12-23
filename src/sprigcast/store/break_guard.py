@@ -83,7 +83,7 @@ from sprigcast.core import cards, family, moments, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
@@ -92,11 +92,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 71, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 72, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "Pause and Resume: right-click the card or use a hotkey to hold every break and the stream limit "
-                 "while you finish something, then pick up where they left off."}
+          "new": "A Test Only stream doesn't count as live: no ads, raids or chat lines."}
 
 KIND = "break_guard"
 H = cards.H
@@ -654,8 +653,8 @@ def _off_thread(job, name: str) -> None:
 
 def _twitch_live(api) -> bool:
     """Live, with Twitch connected (ads and raids are Twitch's; Twitch answers "not live" itself when it isn't one
-    of the places going out)."""
-    if output_since("stream") is None:
+    of the places going out). Never for a Test Only stream: viewers would get an ad for a stream they can't see."""
+    if live_for_viewers() is None:
         return False
     try:
         from sprigcast.output import twitch_auth
@@ -717,7 +716,7 @@ def _chat(settings: dict[str, Any], key: str, **fill) -> None:
     from sprigcast import community
 
     text = str(settings.get(key, "") or "").strip()
-    if settings.get("end_chat", True) and text:
+    if settings.get("end_chat", True) and text and _twitch_live(None):  # never for a Test Only stream
         community.say(community.words(text, **fill).replace(" playing !", "!"))
 
 
@@ -1049,7 +1048,7 @@ class RaidPicks:
 
     def look(self, api, settings: dict[str, Any]) -> None:
         login = ""
-        if settings.get("viewer_raid_picks", False) and output_since("stream") is not None:
+        if settings.get("viewer_raid_picks", False) and live_for_viewers() is not None:
             try:
                 from sprigcast.output import twitch_auth
 

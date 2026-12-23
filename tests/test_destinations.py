@@ -744,7 +744,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}
-        assert {machine_words("Optimize for this PC"), "Starter kit", "Check for updates", "Stats", "Main", "Stream details"} <= palette
+        assert {machine_words("Optimize for this PC"), "Starter kit", "Check for updates", "All the Numbers", "Main", "Stream details"} <= palette
         shown = []
         monkeypatch.setattr("sprigcast.app.card.CardDialog.exec", lambda self: shown.append(self))  # (V1 card)
         help_menu = w.menuBar().actions()[6].menu()

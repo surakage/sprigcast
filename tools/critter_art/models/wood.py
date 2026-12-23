@@ -205,7 +205,7 @@ def seedlet():
     for s in (-1, 1):
         e = leaf(hat, (s * .52, 0, .02), (0, s * 1.15, 0), (.15, .035, .38), lambda p: mix("#8bd45e", "#4f9438", step(.02, .008, abs(p.x)) * step(.33, .28, p.z)), .75, cup=.03)
         c.sway(e, .06, s * .16)
-        c.wavers.append((e, (0, -s, 0), .80, s))
+        c.wavers.append((e, (0, -s, 0), .45, s))
         c.leg(s, b, (s * .16, -.02, -.46), .08, .085, "#b06f30", (.105, .14, .080), "#a5642b", toe=.03, foot_z=.04)
     c.crown = ("hat", (0, 0, .66))
     return c

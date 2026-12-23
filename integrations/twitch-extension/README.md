@@ -27,7 +27,8 @@ for the Walker tab.
 ```
 frontend/   the pages Twitch hosts (zipped by tools/pack.py with the critter art)
 worker/     the small helper at https://extension.slothbloom.com (Cloudflare Worker, free plan)
-tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch
+tools/      pack.py: makes dist/sprigcast-extension.zip to upload to Twitch (run it with SprigCast's own Python: each
+            critter also gets a small moving picture, shown when it's pointed at)
 ```
 
 ## How the pieces talk

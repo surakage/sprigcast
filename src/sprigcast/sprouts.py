@@ -1119,13 +1119,13 @@ _TIMER: list = [None]
 def tick(now: float | None = None) -> None:
     """Goes live, blooms, recording, ads, every few minutes, and the line. The window's thread."""
     from sprigcast import chat_extras
-    from sprigcast.plugin_hooks import output_since
+    from sprigcast.plugin_hooks import live_for_viewers, output_since
 
     now = time.monotonic() if now is None else now
     if _AD[0] and now >= _AD[0]:
         _AD[0] = 0.0
         fire("ad", lambda w: w["state"] == "ends")
-    since = output_since("stream")
+    since = live_for_viewers()  # a Test Only stream isn't live for viewers
     places = chat_extras.live_places() if since is not None else set()
     here = set(PLACES) if places is None else places  # not known yet: every place
     if since is not None and since != _SEEN["live"] and here:

@@ -301,6 +301,7 @@ class CompanionModel extends ChangeNotifier {
       _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
         ..addListener(() {
           _sendPaused();
+          _sendBattery(newOnly: true);
           _wantSecret(_codeOf(_slots[screen]?.link)); // linked (again) after phone.cameras said its switch is on
         });
 
@@ -428,7 +429,10 @@ class CompanionModel extends ChangeNotifier {
     final want = on && (features.contains('phone.update') || features.contains('phone.status'));
     if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
     _batteryOn = want;
-    if (!want) _batteryLater?.cancel();
+    if (!want) {
+      _batteryLater?.cancel();
+      _batteryTold.clear();
+    }
     _device.setMethodCallHandler(want ? _onDevice : deviceCalls);
     _device.invokeMethod('battery', {'on': want}).catchError((_) => null);
   }
@@ -450,15 +454,22 @@ class CompanionModel extends ChangeNotifier {
     }
   }
 
-  void _sendBattery() {
+  /// The leaves that have a reading since the link came up.
+  final Set<String> _batteryTold = {};
+
+  /// [newOnly]: a leaf linked after the last reading gets that one now. A full or slow battery may not change for an
+  /// hour, and its leaf showed none until then.
+  void _sendBattery({bool newOnly = false}) {
     final pct = _batteryPct;
-    if (pct == null || link != Link.connected) return;
-    _batterySent = DateTime.now();
+    if (pct == null || link != Link.connected || !_batteryOn) return;
     final battery = {'pct': pct, 'charging': _batteryCharging};
     final codes = {
       for (final slot in _slots.values)
-        if (slot.link?.url.pathSegments.lastOrNull case final String code) code,
+        if (slot.link?.url.pathSegments.lastOrNull case final String code)
+          if (!newOnly || !_batteryTold.contains(code)) code,
     };
+    if (!newOnly) _batterySent = DateTime.now();
+    _batteryTold.addAll(codes);
     for (final code in codes) {
       client.ask('phone.update', {'code': code, 'battery': battery}).catchError((_) => <String, dynamic>{});
     }

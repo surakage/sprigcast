@@ -50,7 +50,8 @@ def build(name):
     cast.WHO[0] = name
     c = cast.ALL[name]()
     _tail(c)
-    c.rest = {o: (o.location.copy(), o.rotation_euler.copy()) for o in c.b.values()}
+    loose = [o for o, *_ in (*c.wavers, *c.swayers, *c.wings)]  # (some are a leaf or an ear, not a bone)
+    c.rest = {o: (o.location.copy(), o.rotation_euler.copy()) for o in (*c.b.values(), *loose)}
     if c.tuck and "shell" in c.b:  # how far a shell is off the ground: let down that far when it sleeps in it
         bpy.context.view_layer.update()
         parts = [o for o in c.b["shell"].children_recursive if o.type == "MESH"]
@@ -61,7 +62,7 @@ def build(name):
 def main():
     name, out, want = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else ""
     s = setup(int(os.environ.get("SMP", "8")))
-    data = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "poses.json")))[name]["actions"]
+    data = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.environ.get("POSES", "poses.json"))))[name]["actions"]
     c = build(name)
     os.makedirs(out, exist_ok=True)
     jobs = []
