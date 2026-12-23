@@ -1953,4 +1953,4 @@ def _stream_encoder(col: SceneCollection, folder: Path, out: dict[str, str], adv
         for place in col.outputs:
             if place.type == "stream":
                 place.bitrate_kbps = bitrate
-        notes.append(f"OBS streamed at {bitrate} kbps; set each place's bitrate in Settings → Stream if it differs.")
+        notes.append(f"OBS streamed at {bitrate} kbps; set each place's bitrate in Settings › Going Live › Destinations if it differs.")

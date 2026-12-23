@@ -724,8 +724,8 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
             return [a.text() for a in menu.actions() if not a.isSeparator() and not a.property("menuGroup")]
 
         # Only what has no other home on screen (each removed item is still reachable elsewhere).
-        assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Trim and Export…", "Record My Screen",
-                            "Save Settings to a File…", "Load Settings from a File…", "Quit"]
+        # (Settings 0.8) File keeps the Settings File and Quit; recordings live in the Record button's menu
+        assert texts(0) == ["Save Settings to a File…", "Load Settings from a File…", "Quit"]
         assert texts(1) == ["Undo", "Redo"]
         assert texts(2)[-2:] == ["Web Panels…", "Reset Panels"]
         assert "Stats" not in texts(2) and "Projector" not in texts(2)
@@ -775,7 +775,7 @@ def test_support_pop_up_offers_me_or_either_charity(app):
     assert TIP_URL == "https://slothbloom.com/tip"
 
 
-def test_file_menu_repots_a_recording_as_mp4(app, tmp_path, monkeypatch):
+def test_record_menu_repots_a_recording_as_mp4(app, tmp_path, monkeypatch):
     import av
     import keyring
     import numpy as np
@@ -794,8 +794,11 @@ def test_file_menu_repots_a_recording_as_mp4(app, tmp_path, monkeypatch):
             out.mux(packet)
     w = MainWindow(_collection(), tmp_path / "scenes.json")
     try:
-        file_menu = w.menuBar().actions()[0].menu()
-        assert "Repot as MP4…" in [a.text() for a in file_menu.actions()]
+        from sprigcast.app import record_menu
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", w)  # (Settings 0.8) Record's menu › Another Recording… (File keeps the Settings File)
+        assert "Repot as MP4…" in [a.text() for a in record_menu.fill(w, menu)["other"].actions()]
         w.repot([src]).join(30)
         for _ in range(20):
             app.processEvents()

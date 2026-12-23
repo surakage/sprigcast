@@ -1,6 +1,6 @@
 """Fan Crown: a "king of the hill" crown your viewers take from each other with a channel point reward.
 
-Add Fan Crown (+ → Plugins → Fan Crown) and connect Twitch (Settings → Stream): SprigCast makes the "Fan Crown"
+Add Fan Crown (+ → Plugins → Fan Crown) and connect Twitch (Settings › Going Live › Destinations): SprigCast makes the "Fan Crown"
 reward on your channel (it must be SprigCast's own, as Twitch lets only the app that made a reward refund it).
 Each claim that follows the rules takes the crown: the price goes up, the reward is renamed "Pal holds the Fan
 Crown", chat hears about it and a card shows the new holder for Card seconds. A claim that breaks a rule (the holder
@@ -50,11 +50,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 70, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 71, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "A simpler settings page in steps: the crown, its cost, the rules and what chat says; the queue waits under More."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

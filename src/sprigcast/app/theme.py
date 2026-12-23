@@ -1,6 +1,6 @@
 """The Slothbloom look, "Night Canopy": calm near-neutral greens, one green accent, pink only for Live.
 
-Uses Qt's Fusion style so it looks the same on every Windows version. Settings → General picks
+Uses Qt's Fusion style so it looks the same on every Windows version. Settings › Look picks
 the theme (saved in QSettings "general/theme"); the environment variable SPRIGCAST_THEME=system
 overrides it.
 """
@@ -1335,8 +1335,8 @@ def roomy_style():
     as each one is made (fit_widgets), not in the style.
 
     The style used to be a Python subclass whose polish() Qt called for every widget: ~3,600 calls for
-    Settings → Stream, each waiting for Python's lock while the render thread and workers ran. Opening a
-    pop-up froze the window and the canvases for a second (PC 2026-11-18: Settings → Stream 1.5 s, the minute
+    Settings › Going Live › Destinations, each waiting for Python's lock while the render thread and workers ran. Opening a
+    pop-up froze the window and the canvases for a second (PC 2026-11-18: Settings › Going Live › Destinations 1.5 s, the minute
     at 26 fps). Measured with two busy Python threads: 1,348 ms with the Python style, 291 ms without.
     """
     from PySide6.QtWidgets import QStyleFactory
