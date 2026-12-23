@@ -492,6 +492,7 @@ class MainActivity : FlutterActivity() {
                 fps = call.argument<Int>("fps") ?: 30,
                 hevc = call.argument<String>("video") == "hevc",
                 turnNotes = call.argument<Boolean>("rotation") == true,
+                muted = call.argument<Boolean>("muted") == true,
             )
             result.success(mapOf("textureId" to id))
         } catch (e: Exception) {

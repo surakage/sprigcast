@@ -344,7 +344,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     });
     unlockHold.addListener(() => setState(() {}));
     _endSub = live.ended.listen((_) => _showEnded());
-    _chatSeen = widget.model?.chat.length ?? 0;
+    _chatSeen = widget.model?.chatTotal ?? 0;
     widget.model?.addListener(_counts);
     ownChat.addListener(_own);
     readAloud.addListener(_readChanged);
@@ -407,8 +407,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     final m = widget.model;
     if (m == null) return;
     mostViewers = max(mostViewers, m.viewers ?? 0);
-    if (m.chat.length > _chatSeen) chatLines += m.chat.length - _chatSeen;
-    _chatSeen = m.chat.length;
+    chatLines = m.chatTotal - _chatSeen; // counted, not the kept lines: those stop at ${CompanionModel.keep}
     if (!ownChat.on) {
       readAloud.feed(_feed);
       final had = popup;
@@ -437,7 +436,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
   }
 
   void _showEnded() {
-    if (ownChat.on) chatLines = ownChat.lines.length;
+    if (ownChat.on) chatLines = ownChat.total;
     ownChat.stop();
     if (!mounted) return;
     if (live.cancelled) {

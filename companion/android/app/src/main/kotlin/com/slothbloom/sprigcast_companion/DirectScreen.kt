@@ -260,7 +260,9 @@ object DirectScreen {
         paused = on
         if (on) {
             display?.surface = null
-            paintPaused()
+            // the card can't be drawn where the screen was (some phones): a fresh encoder gets it, else SprigCast would
+            // keep the last real picture
+            if (!paintPaused()) pauseContext?.let { openVideo(it, pauseMax, pauseFps) }
         } else {
             val ctx = pauseContext ?: return
             openVideo(ctx, pauseMax, pauseFps)
@@ -269,9 +271,10 @@ object DirectScreen {
         AppLog.i(TAG, if (on) "privacy pause" else "resumed")
     }
 
-    private fun paintPaused() {
-        val surface = inputSurface ?: return
-        try {
+    /** False when the card couldn't be drawn. */
+    private fun paintPaused(): Boolean {
+        val surface = inputSurface ?: return false
+        return try {
             val canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) surface.lockHardwareCanvas() else surface.lockCanvas(null)
             canvas.drawColor(android.graphics.Color.rgb(0x0A, 0x0E, 0x0C))
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -282,8 +285,10 @@ object DirectScreen {
             }
             canvas.drawText(Tr.t("Screen paused"), width / 2f, height / 2f, paint)
             surface.unlockCanvasAndPost(canvas)
+            true
         } catch (e: Exception) {
             AppLog.w(TAG, "pause card: $e")
+            false
         }
     }
 
@@ -600,6 +605,7 @@ object DirectScreen {
                     val got = record.read(pcm, 0, pcm.size)
                     if (got <= 0) {
                         if (soundRecord !== record) break
+                        if (got < 0) Thread.sleep(20) // the sound went away: no spinning on it
                         continue
                     }
                     if (paused || muted) java.util.Arrays.fill(pcm, 0, got, 0.toByte()) else headroom(pcm, got)

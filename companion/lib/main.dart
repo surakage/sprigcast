@@ -265,7 +265,12 @@ class _RootState extends State<Root> {
       readAppVersion();
       WidgetsBinding.instance.addPostFrameCallback((_) => resumeScreenLive(appNavigator.currentState));
     }
-    Future.wait([widget.store.load(), if (GoSetup.supported) goSetup.load()]).then((r) {
+    // a phone whose secure storage can't be read (a restored backup) starts at the first page, never on an empty one
+    final saved = widget.store.load().catchError((Object e) {
+      PhoneLog.add('app: saved PC not read: ${e.runtimeType}');
+      return null;
+    });
+    Future.wait([saved, if (GoSetup.supported) goSetup.load().catchError((_) {})]).then((r) {
       final saved = r.first as Pairing?;
       phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && goSetup.picked.isNotEmpty;
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);

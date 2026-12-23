@@ -742,6 +742,9 @@ class PhoneLive extends ChangeNotifier {
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;
       _setup = setup;
       paused = false;
+      // drawn for the last stream: another shape, and maybe another mic state
+      _awayCard = null;
+      _lockCard = null;
       // the card fits the stream's shape, at most 1280 on its long side (the stream scales it)
       final w = upright ? q.short : q.long, h = upright ? q.long : q.short;
       final scale = (w > h ? w : h) > 1280 ? 1280 / (w > h ? w : h) : 1.0;
@@ -869,7 +872,11 @@ class PhoneLive extends ChangeNotifier {
     PhoneLog.add('go live: mic ${on ? 'off' : 'on'}');
     if (on) micLevel.value = 0;
     tell(on ? t('Mic Off') : t('Mic On'));
-    if (live && GoSetup.camerasOnly(source)) unawaited(_readyAwayCard()); // its mic line follows
+    if (live) {
+      // the cards say whether viewers hear the mic: they follow, also the one viewers see right now
+      if (GoSetup.camerasOnly(source)) unawaited(_readyAwayCard().then((_) => _showAwayCard()));
+      unawaited(_readyDeadZoneCard());
+    }
     // a phone without its own lock is held silent by a mute: Mic On waits for the unlock
     if (locked && !_nativeLock) return;
     await _ch.invokeMethod('mute', {'on': on}).catchError((_) => null);
@@ -1094,6 +1101,15 @@ class PhoneLive extends ChangeNotifier {
     } catch (e) {
       PhoneLog.add('go live: away card not handed over: $e');
     }
+  }
+
+  /// The Privacy Break card is up while the mic changed: viewers get the one that says so.
+  Future<void> _showAwayCard() async {
+    final card = _awayCard;
+    if (!live || !awayPaused || locked || card == null) return;
+    await _ch
+        .invokeMethod('standBy', {'rgba': card.rgba, 'width': card.width, 'height': card.height})
+        .catchError((_) => null);
   }
 
   /// The Lost Signal card (user 2026-12-18, dead zones), handed to the phone ahead: the phone swaps it in by itself
