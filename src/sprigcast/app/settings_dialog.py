@@ -1722,6 +1722,8 @@ class SettingsDialog(CardDialog):
     def _tab_path(self) -> list[str]:
         """The open tabs' names, top first (["YouTube", "Super Chat", "Alert"])."""
         path, pages = [], self.tabs
+        if pages is None and getattr(self, "step_pill", None) is not None:  # a long step page's tabs (Thyme)
+            return [self.step_tab_titles[self.step_pill.value()]]
         while isinstance(pages, QTabWidget) and pages.count():
             index = pages.currentIndex()
             path.append(pages.tabText(index))

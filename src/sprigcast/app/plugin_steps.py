@@ -100,11 +100,15 @@ def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
     def show(index: int) -> None:
         for i, (_t, frame) in enumerate(tabbed):
             frame.setVisible(i == index)
+        if getattr(dialog, "preview_focus", None) is not None or getattr(dialog._cls, "tab_samples", None):
+            dialog._focus_preview()  # `tab_samples`: the Preview follows the open tab (Punishments' effects)
 
     pill.group.idClicked.connect(show)
     column.insertWidget(0, pill)
     dialog.step_pill = pill
-    show(0)
+    dialog.step_tab_titles = [t for t, _f in tabbed]
+    for i, (_t, frame) in enumerate(tabbed):
+        frame.setVisible(i == 0)
 
 
 def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
