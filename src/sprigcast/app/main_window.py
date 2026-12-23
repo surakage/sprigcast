@@ -8010,7 +8010,7 @@ class MainWindow(QMainWindow):
         for canvas in turned_on:
             canvas.enabled = True
         here = self.build_canvas if self.build_canvas in choice.canvases else choice.canvases[0]
-        bloom = self._new_blooms(choice.name, here, choice.canvases)
+        bloom = self._new_blooms(choice.name, here, choice.canvases, folder=choice.folder)
         made = new_bloom.make_leaves(self.collection, self.collection.linked_with(bloom.id)[0]
                                      if bloom.linked_to is None else self.collection.scene(bloom.linked_to), choice,
                                      self._device_source_settings, self.source_sizes)
@@ -8077,12 +8077,19 @@ class MainWindow(QMainWindow):
                                          getattr(cls, "own_sprig_band", None))
         part.folder = self.collection.plugins_folder().id
 
-    def _new_blooms(self, name: str, canvas_id: str, canvases: list[str]) -> Scene:
+    def _new_blooms(self, name: str, canvas_id: str, canvases: list[str], folder=...) -> Scene:
         """(user 2026-12-16 "get live faster") New Bloom makes it on every canvas that's on, already linked, so a
         scene is made once, not once per canvas. What's in it is still set up on each canvas on its own. The
         bloom on the main canvas comes first; the others are linked to it ("Starting Soon (Vertical)")."""
-        picked = self.selected_folder_id
-        here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        if folder is ...:  # (no pick made) the folder picked in the Blooms list
+            picked = self.selected_folder_id
+            here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        else:  # New Bloom's Folder: a name, or None for no folder; one made there (New Folder…) is made now, on each
+            here = next((f for c in canvases for f in self.collection.folders_for(c) if f.name == folder), None)
+            if here is None and folder:  # canvas the bloom goes on
+                for canvas in canvases:
+                    made_folder = self.collection.add_folder(canvas, folder, holds="show")
+                    here = here or made_folder
         main: Scene | None = None
         made: dict[str, Scene] = {}
         for canvas in canvases:

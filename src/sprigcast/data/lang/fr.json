@@ -5824,5 +5824,9 @@
  "Your Name": "Votre nom",
  "{name} Uses {device}": "{name} utilise {device}",
  "Named After the Plugin": "Porte le nom du plugin",
- "Pick the Plugin Next · It Gets a Sprig of Its Own in Plugins": "Choisissez ensuite le plugin · Il a son propre sprig dans Plugins"
+ "Pick the Plugin Next · It Gets a Sprig of Its Own in Plugins": "Choisissez ensuite le plugin · Il a son propre sprig dans Plugins",
+ "Shows Horizontal and Vertical": "S'affiche à l'horizontale et à la verticale",
+ "Shows on Every Canvas": "S'affiche sur chaque canevas",
+ "Shows {shape} Only": "S'affiche seulement en {shape}",
+ "You Can Change All of This Later": "Vous pourrez tout changer plus tard"
 }
