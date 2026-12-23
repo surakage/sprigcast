@@ -223,3 +223,40 @@ def test_every_add_filter_name_shows_whole_inside_its_tile(app, bigger):
             assert height <= picker.TILE.height(), (label, height)
     picker.fill(filter_kinds("audio"), set(), "audio")
     assert "\n" in picker.tiles["Noise Suppression"].text()
+
+
+def test_quick_looks_set_tone_and_crisp_only_until_apply():
+    """(Petal's Build pop-ups, user OK) a Quick Look sets Tone (made when there's none) and, for Crisp, Crisp's
+    sharpness; nothing reaches the source until Apply."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.filter_looks import LOOKS, look_of, tone_for
+    from sprigcast.app.filters_dialog import FiltersDialog
+    from sprigcast.core.scene import Filter, SourceConfig
+
+    cam = SourceConfig(id="cam", kind="camera", name="Camera", settings={},
+                       filters=[Filter(id="g", kind="chroma_key", name="Greenscreen", settings={})])
+    import numpy as np
+
+    pic = np.zeros((36, 64, 4), np.uint8)
+    window = FiltersDialog(cam, lambda save=True: None, grab=lambda sid, back, raw, limit, filters=None: back(pic))
+    try:
+        assert window.looks is not None and window.on_this.text() == "On This Camera" and window.count.text() == "1"
+        crisp = next(lk for lk in LOOKS if lk.key == "crisp")
+        window.use_look(crisp)
+        kinds = [f.kind for f in window.source.filters]
+        assert kinds.count("color_correction") == 1 and kinds.count("sharpen") == 1 and "chroma_key" in kinds
+        tone = next(f for f in window.source.filters if f.kind == "color_correction")
+        assert all(tone.settings[k] == v for k, v in tone_for(crisp).items())
+        assert look_of(window.source.filters) == "crisp" and window.looks.tiles["crisp"].isChecked()
+        assert [f.kind for f in cam.filters] == ["chroma_key"]  # not on the source (or stream) yet
+        window.use_look(LOOKS[0])  # None: Tone back to its defaults, nothing removed
+        assert look_of(window.source.filters) in ("none", None) and len(window.source.filters) == 3
+        window.apply()
+        assert len(cam.filters) == 3
+    finally:
+        window.deleteLater()
