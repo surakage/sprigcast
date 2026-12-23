@@ -5822,5 +5822,9 @@
  "Follow flood on {place} now: {count} so far": "Oleada de seguimientos en {place} ahora: {count} hasta el momento",
  "Full screen": "Pantalla completa",
  "Not in both": "No está en ambas",
- "While the clip covers the screen": "Mientras el clip cubre la pantalla"
+ "While the clip covers the screen": "Mientras el clip cubre la pantalla",
+ "Shows Horizontal and Vertical": "Se ve en horizontal y vertical",
+ "Shows on Every Canvas": "Se ve en todos los lienzos",
+ "Shows {shape} Only": "Solo se ve en {shape}",
+ "You Can Change All of This Later": "Puedes cambiar todo esto después"
 }

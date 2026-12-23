@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from PySide6.QtCore import QObject, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from sprigcast.app import icons, theme
@@ -82,6 +82,7 @@ class Choice:
     canvases: list[str]
     template: str = "blank"
     parts: dict[str, Pick | None] = field(default_factory=dict)  # what's on, and the device it uses
+    folder: str | None = None  # the bloom folder it goes in, by name (each canvas's of that name); None = no folder
 
 
 # Placing ------------------------------------------------------------------------------------------------------
@@ -451,8 +452,9 @@ class NewBloomSheet(CardDialog):
     WIDE = 1040
 
     def __init__(self, parent, collection: SceneCollection, canvas_id: str, *, can_turn_on: bool = True,
-                 plugins_dir=None, find: Callable[[], Found] = find_devices):
-        """canvas_id: the canvas you're building on. can_turn_on: a canvas that's off may be picked (not while live)."""
+                 plugins_dir=None, find: Callable[[], Found] = find_devices, folder: str | None = None):
+        """canvas_id: the canvas you're building on. can_turn_on: a canvas that's off may be picked (not while live).
+        folder: the folder picked in the Blooms list, where it starts."""
         room = screen_room(parent)
         super().__init__("New Bloom", parent, width=min(self.WIDE, room.width() - 24 if room is not None else self.WIDE))
         self.collection, self.plugins_dir, self.find = collection, plugins_dir, find
@@ -476,7 +478,6 @@ class NewBloomSheet(CardDialog):
         self.name.setStyleSheet(FIELD_STYLE)
         self.name.setFixedHeight(38)
         self.name.setMinimumWidth(180)
-        self.name.setMaximumWidth(330)
         self.name.setAccessibleName(tt("Name"))
         self.name.textEdited.connect(self._typed)
         self.name.textChanged.connect(lambda _t: self._ready())
@@ -484,7 +485,11 @@ class NewBloomSheet(CardDialog):
         self.canvas = self._canvas_pick(canvas_id, can_turn_on)
         if self.canvas is not None:
             line.addLayout(self._labelled("Canvas", self.canvas))
-        line.addStretch(1)
+        # (Petal's Build pop-ups, user OK 2026-12-22) Name | Canvas | Folder on one line; the folder starts as the
+        # one picked in the Blooms list
+        self.folder = self._folder_pick(canvas_id, folder)
+        if self.folder is not None:
+            line.addLayout(self._labelled("Folder", self.folder))
         self.body.addLayout(line)
 
         tiles = QHBoxLayout()
@@ -495,11 +500,9 @@ class NewBloomSheet(CardDialog):
             tile.clicked.connect(lambda _=False, key=template.key: self.start_from(key))
             tiles.addWidget(tile, 1)
             self.tiles[template.key] = tile
-        starts = QVBoxLayout()
-        starts.setSpacing(6)
-        starts.addWidget(field_label("Start From"))
+        starts = self.section(spacing=10)
+        starts.addWidget(section_title("Start From"))
         starts.addLayout(tiles)
-        self.body.addLayout(starts)
 
         holds = self.section(spacing=10)
         holds.addWidget(section_title("What Goes In It"))
@@ -513,6 +516,12 @@ class NewBloomSheet(CardDialog):
             self.rows[key] = row
         holds.addLayout(grid)
         self.create = self.add_buttons("Create")
+        self.sum = QLabel()
+        self.sum.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px; background: transparent;")
+        self.button_row.insertWidget(0, self.sum, 1)
+        if self.canvas is not None:
+            self.canvas.picked.connect(lambda _v: self._say_where())
+        self._say_where()
         self._say_plain_rows()
         self.start_from("gameplay")
 
@@ -537,6 +546,56 @@ class NewBloomSheet(CardDialog):
             if not canvas.enabled:
                 pick.buttons[canvas.id].setToolTip(tr("Turns the {name} canvas on", name=tt(canvas.id.capitalize())))
         return pick
+
+    def _folder_pick(self, here: str, picked: str | None):
+        """The bloom folders on this canvas as a drop-down (its colour dot, its name); None when there are none."""
+        folders = self.collection.folders_for(here)
+        if not folders:
+            self._folder = None
+            return None
+        from sprigcast.app.menu_look import V1Menu
+        from sprigcast.app.transitions_panel import MENU_STYLE, KindPick
+
+        self._folder = next((f.name for f in folders if f.id == picked), None)
+        button = KindPick()
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setAccessibleName(tt("Folder"))
+        menu = V1Menu("", button)
+        menu.setStyleSheet(menu.styleSheet() + MENU_STYLE)
+        menu.anchor_right = button  # under it, right edges lined up: it never runs off the sheet
+
+        def use(name: str | None) -> None:
+            self._folder = name
+            button.setText(name if name is not None else tt("No Folder"))
+            colour = next((f.colour for f in folders if f.name == name), None)
+            button.dot.setPixmap(_dot_pixmap(colour) if colour else QPixmap())
+            button.dot.setVisible(colour is not None)
+            # as wide as its name (the label inside doesn't widen the button by itself)
+            words = button.name.fontMetrics().horizontalAdvance(button.text())
+            button.setFixedWidth(16 + (20 if colour else 0) + words + 8 + 16 + 14 + 4)
+
+        for folder in folders:
+            menu.addAction(_dot_icon(folder.colour), folder.name.replace("&", "&&")).triggered.connect(
+                lambda _=False, n=folder.name: use(n))
+        menu.addSeparator()
+        menu.addAction(tt("No Folder")).triggered.connect(lambda _=False: use(None))
+        button.setMenu(menu)
+        button.dot = QLabel(button)
+        button.dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        button.dot.setStyleSheet("background: transparent;")
+        button.layout().insertWidget(0, button.dot)
+        button.layout().setContentsMargins(16, 0, 14, 0)
+        button.layout().setSpacing(8)
+        use(self._folder)
+        return button
+
+    def _say_where(self) -> None:
+        shapes = self.canvases()
+        if len(shapes) > 1:
+            where = tt("Shows Horizontal and Vertical") if len(shapes) == 2 else tt("Shows on Every Canvas")
+        else:
+            where = tt("Shows {shape} Only", shape=tt(shapes[0].capitalize()))
+        self.sum.setText(f"{where} · {tt('You Can Change All of This Later')}")
 
     def canvases(self) -> list[str]:
         value = self.canvas.value() if self.canvas is not None else self._here
@@ -605,7 +664,24 @@ class NewBloomSheet(CardDialog):
 
     def choice(self) -> Choice:
         parts = {key: row.pick for key, row in self.rows.items() if row.switch.isChecked()}
-        return Choice(self.name.text().strip(), self.canvases(), self.template, parts)
+        return Choice(self.name.text().strip(), self.canvases(), self.template, parts, self._folder)
+
+
+def _dot_pixmap(colour: str, size: int = 12) -> QPixmap:
+    """A folder's colour tag."""
+    pix = QPixmap(size, size)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setBrush(QColor(colour))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawEllipse(1, 1, size - 2, size - 2)
+    p.end()
+    return pix
+
+
+def _dot_icon(colour: str) -> QIcon:
+    return QIcon(_dot_pixmap(colour))
 
 
 def plugin_line(kind: str, plugins_dir) -> tuple[str, str, bool]:
@@ -629,7 +705,8 @@ def ask(window) -> Choice | None:
     from sprigcast.app.modal import modal
 
     sheet = NewBloomSheet(window, window.collection, window.build_canvas, plugins_dir=window.plugins_dir,
-                          can_turn_on=window.streaming is None and window.recording is None)
+                          can_turn_on=window.streaming is None and window.recording is None,
+                          folder=window.selected_folder_id)
     try:
         return sheet.choice() if modal(sheet) else None
     finally:

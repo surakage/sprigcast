@@ -5808,5 +5808,9 @@
  "Follow flood on {place} now: {count} so far": "Vague de suivis sur {place} en ce moment : {count} jusqu’ici",
  "Full screen": "Plein écran",
  "Not in both": "Pas dans les deux",
- "While the clip covers the screen": "Pendant que le clip couvre l'écran"
+ "While the clip covers the screen": "Pendant que le clip couvre l'écran",
+ "Shows Horizontal and Vertical": "S'affiche à l'horizontale et à la verticale",
+ "Shows on Every Canvas": "S'affiche sur chaque canevas",
+ "Shows {shape} Only": "S'affiche seulement en {shape}",
+ "You Can Change All of This Later": "Vous pourrez tout changer plus tard"
 }
