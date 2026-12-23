@@ -34,7 +34,9 @@ void main() {
   // Phones: upright everywhere; only the Deck tab turns the app sideways (user 2026-12-10). Tablets and open
   // foldables turn every way (user 2026-12-15: the layout follows the form factor).
   restOrientation();
-  PhoneLog.start().then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
+  // the installed version first (an iPhone reads it from the system), so the log's first line names the right one
+  Future.wait([PhoneLog.start(), readAppVersion()])
+      .then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   // the saved language pick (or the phone's own language) before the first frame, so nothing flips to English first
   Future.wait([loadLanguage(), feel.load(), loadDevice()]).whenComplete(() {
     liveCard.look(); // from the start: this phone may go live with no PC paired
