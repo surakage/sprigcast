@@ -2216,6 +2216,9 @@ def create_context() -> moderngl.Context:
     draws on the CPU with the Mesa Qt ships (render/software_gl.py). Raises GraphicsError, with a message for the
     user, only when that can't start either.
     Intel HD 2500/4000 and newer offer OpenGL 4.0 or more on Windows, so 2012 PCs onwards are fine."""
+    from sprigcast.render import early_card
+
+    early_card.wait()  # macOS: the card is awake before moderngl asks, which keeps Python's lock while it does
     try:
         ctx = moderngl.create_standalone_context(require=330)
     except Exception as first:
@@ -2235,4 +2238,5 @@ def create_context() -> moderngl.Context:
         log.info("graphics: %s, OpenGL %s", ctx.info.get("GL_RENDERER"), ctx.info.get("GL_VERSION"))
     except Exception:
         pass
+    early_card.close()
     return ctx
