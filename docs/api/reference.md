@@ -2835,7 +2835,7 @@ Canopy Quiz: count an answer right after all (everyone who typed it).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `answer` | yes | any | the answer as typed |
+| `answer` | yes | string | the answer as typed (what a viewer typed (Canopy Quiz)) |
 
 ```json
 {"id": "1", "do": "quiz.accept", "answer": "Name"}
@@ -2887,8 +2887,8 @@ Canopy Quiz: open a tile (column and row from 1, top left first); none for Sprig
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `column` | no | any | category from 1, left to right |
-| `row` | no | any | row from 1, top down |
+| `column` | no | integer | category from 1, left to right (1 = the first column) |
+| `row` | no | integer | row from 1, top down (1 = the cheapest tile) |
 
 ```json
 {"id": "1", "do": "quiz.open"}
@@ -2908,7 +2908,7 @@ Canopy Quiz: count an answer wrong after all (everyone who typed it).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
-| `answer` | yes | any | the answer as typed |
+| `answer` | yes | string | the answer as typed (what a viewer typed (Canopy Quiz)) |
 
 ```json
 {"id": "1", "do": "quiz.reject", "answer": "Name"}
