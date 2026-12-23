@@ -428,7 +428,6 @@
  "Kick didn't return your channel.": "Kick no devolvió tu canal.",
  "Kick didn't return your channel. Allow every permission Kick asks for.": "Kick no devolvió tu canal. Acepta todos los permisos que pide Kick.",
  "Kick didn't share the stream key. Sign in again and allow it.": "Kick no compartió la clave de directo. Inicia sesión otra vez y permítelo.",
- "Kick has no tags.": "Kick no tiene etiquetas.",
  "LIVE {0}": "LIVE {0}",
  "LOADING... 99%": "CARGANDO... 99%",
  "LOST SIGNAL": "SIN SEÑAL",
@@ -1458,5 +1457,6 @@
  "Resume first, then turn the mic on.": "Reanuda primero y luego activa el micrófono.",
  "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast no respondió, así que el micrófono sigue desactivado. Inténtalo de nuevo en un momento.",
  "Mic Muted": "Micro silenciado",
- "Sound Muted": "Sonido silenciado"
+ "Sound Muted": "Sonido silenciado",
+ "Last used on Kick": "Lo último que usaste en Kick"
 }

@@ -302,8 +302,8 @@ class DetailsSheetState extends State<DetailsSheet> {
     ),
   );
 
-  Widget _label(String text) => Padding(
-    padding: EdgeInsets.only(bottom: 6),
+  Widget _label(String text, {double under = 6}) => Padding(
+    padding: EdgeInsets.only(bottom: under),
     child: Text(
       text,
       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
@@ -410,13 +410,26 @@ class DetailsSheetState extends State<DetailsSheet> {
   }
 
   List<Widget> _form(StreamDetails d, Widget gap) => [
-    Row(
-      children: [
-        PlaceLogo(platform, size: 24),
-        SizedBox(width: 8),
-        Expanded(child: _label(t('Title'))),
-      ],
+    Padding(
+      padding: const EdgeInsets.only(bottom: 8), // the logo is taller than the word: it touched the box
+      child: Row(
+        children: [
+          PlaceLogo(platform, size: 24),
+          const SizedBox(width: 8),
+          Expanded(child: _label(t('Title'), under: 0)),
+        ],
+      ),
     ),
+    // offline, Kick sends no title or category: the phone's or the PC's last ones are filled in
+    if (d.raw['platform'] == 'kick' && d.raw['note'] != null)
+      Padding(
+        key: const Key('detailsLast'),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          t('Last used on Kick'),
+          style: TextStyle(color: Canopy.muted, fontSize: 13.5, fontWeight: FontWeight.w700),
+        ),
+      ),
     TextField(
       key: const Key('detailsTitle'),
       controller: d.title,
@@ -580,12 +593,6 @@ class DetailsSheetState extends State<DetailsSheet> {
           ),
         ),
       ),
-    ] else if (!d.youtube && platform == 'kick') ...[
-      gap,
-      Text(
-        t('Kick has no tags.'),
-        style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
-      ),
     ],
     if (d.youtube) ...[
       gap,
@@ -669,7 +676,7 @@ class DetailsSheetState extends State<DetailsSheet> {
         ),
       ],
     ],
-    if (d.raw['note'] != null) ...[
+    if (d.raw['note'] != null && d.raw['platform'] != 'kick') ...[
       SizedBox(height: 10),
       Text(
         '${d.raw['note']}',
