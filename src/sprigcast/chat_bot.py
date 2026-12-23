@@ -1091,9 +1091,25 @@ def _targets(place: str) -> list[tuple[str, str]]:
     return [(platform, channel)] if channel else []
 
 
-def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
+def sender_name(skip: tuple[str, ...] = ()) -> str:
+    """Which part of SprigCast is sending a line: the first module on the call stack outside the chat paths (a
+    plugin's file name, like "critter_catch"), for the log only (Dew 2026-12-23: a Test Only stream's lines took
+    a while to trace)."""
+    import sys
+
+    paths = ("sprigcast.chat_bot", "sprigcast.community", "sprigcast.core.workers") + tuple(skip)
+    frame = sys._getframe(1)
+    while frame is not None:
+        module = str(frame.f_globals.get("__name__", ""))
+        if module.startswith("sprigcast.") and module not in paths:
+            return module.rpartition(".")[2]
+        frame = frame.f_back
+    return "chat bot"
+
+
+def _send_now(text: str, places, as_bot: bool = True, what: str = "", who: str = "") -> None:
     """Send on each place (a helper thread). what ("timer:<id>", "command:<name>"): whose line, so a refusal shows on
-    its row."""
+    its row. who: what sent it, for the log (sender_name())."""
     from sprigcast.chat import moderation
 
     for platform, channel in [t for place in places for t in _targets(place)]:
@@ -1118,7 +1134,7 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "") -> None:
                 break
         if went:
             RUN.spoke = time.monotonic()
-            log.info("chat bot: line sent on %s", platform)  # no words
+            log.info("chat bot: line sent on %s (%s)", platform, who or what or "chat bot")  # no words
             _refused(what, platform, "")
 
 
@@ -1169,7 +1185,7 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
     from sprigcast.core import workers
 
     workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
-                name="chat-bot")
+                what or sender_name(), name="chat-bot")
 
 
 # Takes Over (Tools > AI, off until turned on): hellos, thank-yous, level-ups and shoutouts, worded a new way each
@@ -1944,9 +1960,9 @@ RUN = _Run()
 
 
 def _live_since() -> float | None:
-    from sprigcast.plugin_hooks import output_since
+    from sprigcast.plugin_hooks import live_for_viewers
 
-    return output_since("stream")
+    return live_for_viewers()  # a Test Only stream isn't live for chat
 
 
 def _viewers_live() -> bool:

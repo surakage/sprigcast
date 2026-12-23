@@ -1,7 +1,7 @@
 {
  "ad_break": [
-  70,
-  "ff15e95b9e856caf882827fefd6fd96acb63fcfa3cf5c895b052f95ba49093e6"
+  71,
+  "126b112acb7bde758389f3fa599d493ed5460703447ff1b893d52754370f7de6"
  ],
  "alerts": [
   70,
@@ -16,12 +16,12 @@
   "6ebf69297d1571c686bbad79c5333843e97a1ebb63450a6fd1f3d2b2493c5cb7"
  ],
  "break_guard": [
-  71,
-  "acbe18ddb21f8350c06fdb9906a012cb7a0ac92da9df88c2cce2ea469f01e05b"
+  72,
+  "5c0c19e277e109d691b2f6790ab051be1cc40c7174f16d2fe41237954d61cc10"
  ],
  "chat_walkers": [
-  70,
-  "44b99130339389d38f31bf66f1dd22f73dd0e98af8c50447e72808f026fe8016"
+  71,
+  "04805b5a18acffae793c3621195062a3de74aae915e4af60aa821cdc91e7017a"
  ],
  "clip_player": [
   70,
@@ -36,8 +36,8 @@
   "2280e529dac656683788a4e25c264c30354f119e002ae00f310776116d5b8b35"
  ],
  "critter_catch": [
-  70,
-  "2d0ed138de6d0708bd0e1db81a28cffaaf3cd4282c7198a2a8b2eb5286277e5b"
+  71,
+  "abd71660da79a28dcef3063b5f88bd42e9da8d284d65d8f0c18d0d43afbf3ec2"
  ],
  "death_count": [
   70,
@@ -56,8 +56,8 @@
   "9696e06f970d9d65785aed9491a1b6d2784330d14a985bc85056bb0194912d2a"
  ],
  "first_five": [
-  70,
-  "0acf4441767ad287c333475c8a82f959a705bc1a1d27a5aeb488b06b8c61ca50"
+  71,
+  "21b4ad3cd271d3c1e73e11d1eb9a7430dc0d13dae40249489b9eac4886702d56"
  ],
  "freeze": [
   70,
@@ -132,8 +132,8 @@
   "4d32970a9726866ea2dde26ecb5d3a3beb40994a54dc400cc4cf12eaad089952"
  ],
  "punishments": [
-  70,
-  "a2f75418e38239e09f28ec9dfacc42c70b51c6ad937988810033f5060b4bf4f3"
+  71,
+  "bca1b23faeccc5397584a0d634ec0fcf82b70baba8aaa2eaa1cde7a22d19f0be"
  ],
  "roll_call": [
   70,
@@ -172,12 +172,12 @@
   "bb345f7c76909075c4b687e8a713111a61cb9b1f4802be16c82908d4debfed77"
  ],
  "video_requests": [
-  71,
-  "2eb2782d77e70f554e4ce07373226e48c6e8be7796246cf2ff703c38b99a984d"
+  72,
+  "2926fe0a278ea0d6b34dbcd70d90bc080c32d7241de9b9bc6fd8d31d2e833d2b"
  ],
  "word_bloom": [
-  70,
-  "be15069054cfbf480ae358865ab7f3f12ef3cec9582d54f0b23d205b0f0f52cf"
+  71,
+  "55c8c551d4dc0c73b0d9c6168a1803c8b5420065fe35de695787c6c2af219248"
  ],
  "word_count": [
   71,
