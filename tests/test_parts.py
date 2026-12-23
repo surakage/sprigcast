@@ -467,6 +467,7 @@ def test_new_sprig_sheet(app):
     assert fresh.name.text() == "Name Bar" and fresh.create.isEnabled()
     fresh.start_from("plugin")
     assert fresh.create.text() == "Pick a Plugin" and fresh.create.isEnabled()
+    assert not fresh.name.isEnabled() and fresh.name.placeholderText() == "Named After the Plugin"
 
 
 def test_a_new_sprig_starts_with_its_leaf_on_each_canvas():

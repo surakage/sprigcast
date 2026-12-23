@@ -279,7 +279,7 @@ class NewSprigSheet(CardDialog):
         line = QHBoxLayout()
         line.setSpacing(16)
         self.name = self.line_edit("Webcam frame, Alerts, Brand bar")
-        self.name.setStyleSheet(FIELD_STYLE)
+        self.name.setStyleSheet(FIELD_STYLE + f"QLineEdit:disabled {{ color: {theme.LABEL}; background: {theme.RAISED}; }}")
         self.name.setFixedHeight(38)
         self.name.setMinimumWidth(180)
         self.name.setAccessibleName(tt("Name"))
@@ -442,7 +442,7 @@ class NewSprigSheet(CardDialog):
             return
         start = BY_KEY[self.start]
         if self.start == "plugin":
-            self.sum.setText(tt("Pick the Plugin Next · It Gets a Sprig of Its Own"))
+            self.sum.setText(tt("Pick the Plugin Next · It Gets a Sprig of Its Own in Plugins"))
             return
         first = ""
         if start.uses == "camera":
@@ -463,6 +463,12 @@ class NewSprigSheet(CardDialog):
             self.create.setText(tt("Pick a Plugin") if plugin else tt("Create"))
             self.create.setEnabled(plugin or bool(self.name.text().strip()))
             self.name.setEnabled(not plugin)
+            # its own sprig goes in the Plugins folder with a layout on every canvas, in no bloom yet: nothing to set
+            for picker in (self.canvas, self.folder, self.all, *self.blooms):
+                if picker is not None:
+                    picker.setEnabled(not plugin)
+            # (Petal 2026-12-23) a plugin's sprig names itself: say so instead of the examples
+            self.name.setPlaceholderText(tt("Named After the Plugin") if plugin else tr("Webcam frame, Alerts, Brand bar"))
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
