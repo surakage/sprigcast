@@ -53,6 +53,8 @@ export const MAX_RANKED = 5000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const MAX_EXTRAS = 16 * 1024;
 export const MAX_ACTS = 300;
+export const BITS_SKU = /^(catch|throw)-\d{1,5}$/;  // the products in the developer console (README)
+const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
 export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
 export const TOLD_KEEP_MS = 5 * 60 * 1000;
 export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
@@ -92,7 +94,7 @@ export async function signJwt(payload, secretB64) {
   return `${head}.${body}.${b64urlBytes(new Uint8Array(sig))}`;
 }
 
-export async function verifyJwt(token, secretB64, now = Date.now()) {
+export async function verifyJwt(token, secretB64, now = Date.now(), forChannel = true) {
   const parts = String(token || "").split(".");
   if (parts.length !== 3 || !secretB64) return null;
   try {
@@ -102,7 +104,9 @@ export async function verifyJwt(token, secretB64, now = Date.now()) {
                                           enc.encode(`${parts[0]}.${parts[1]}`));
     if (!ok) return null;
     const claims = JSON.parse(new TextDecoder().decode(bytesOfB64(parts[1])));
-    if (!claims.exp || claims.exp * 1000 < now || !claims.channel_id) return null;
+    if (forChannel ? !claims.exp || claims.exp * 1000 < now || !claims.channel_id : claims.exp && claims.exp * 1000 < now) {
+      return null;
+    }
     return claims;
   } catch {
     return null;
@@ -350,8 +354,14 @@ export class ChannelData {
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
-    if (now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: try again in a couple of seconds";
+    if (!(body && body.bits) && now - (last[userId] || 0) < ACT_GAP_MS) return "one moment: try again in a couple of seconds";
     const row = { user: userId, kind, at: now };
+    const bits = body && body.bits;
+    if (bits) {
+      if (!{ catch: "catch-", throw: "throw-" }[kind] || !bits.sku.startsWith(`${kind}-`)) return "that purchase is for something else";
+      if (((await this.storage.get("txs")) || []).includes(bits.tx)) return "that purchase was used already";
+      row.bits = bits.amount;
+    }
     const short = (text, most) => String(text || "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, most);
     if (kind === "request" || kind === "throw") {
       row.id = short(body.id, 40);
@@ -372,6 +382,11 @@ export class ChannelData {
     } else if (kind === "guess") {
       row.word = short(body.word, 20).toLowerCase().replace(/[^a-z]/g, "");
       if (!row.word) return "type a word";
+    }
+    if (bits) {
+      const txs = (await this.storage.get("txs")) || [];
+      txs.push(bits.tx);
+      await this.storage.put("txs", txs.slice(-TXS_KEPT));
     }
     const acts = (await this.storage.get("acts")) || [];
     acts.push(row);
@@ -403,6 +418,18 @@ export class ChannelData {
 }
 
 // Twitch: the extension's message to every viewer of a channel ------------------------------------------------
+
+// Bits: the receipt Twitch hands the viewer's page after a purchase (onTransactionComplete), signed with the
+// extension secret. What it bought, or null when it isn't a real receipt for this viewer.
+export async function bitsOf(receipt, userId, secretB64, now = Date.now()) {
+  const claims = await verifyJwt(receipt, secretB64, now, false);
+  const data = claims && claims.topic === "bits_transaction_receipt" && claims.data;
+  const product = data && data.product;
+  if (!product || String(data.userId) !== String(userId) || !data.transactionId) return null;
+  const amount = Number(product.cost && product.cost.amount);
+  if (!BITS_SKU.test(String(product.sku)) || !Number.isInteger(amount) || amount < 1) return null;
+  return { sku: String(product.sku), amount, tx: String(data.transactionId).slice(0, 80) };
+}
 
 export async function broadcast(env, channel, message, fetcher = fetch) {
   if (!env.EXT_SECRET || !env.EXT_CLIENT_ID || !env.EXT_OWNER_ID) return false;
@@ -648,12 +675,19 @@ export default {
       const stub = channelStub(env, claims.channel_id);
       if (path === "/v1/told") return ask(stub, "told", { user: claims.user_id });
       const text = await request.text();
-      if (text.length > 1024) return reply({ error: "too big" }, 413);
+      if (text.length > 4096) return reply({ error: "too big" }, 413);
       let act = {};
       try {
         act = JSON.parse(text) || {};
       } catch {
         return reply({ error: "not JSON" }, 400);
+      }
+      const receipt = act.receipt;
+      delete act.receipt;
+      delete act.bits;  // only a checked receipt says Bits were used
+      if (receipt) {
+        act.bits = await bitsOf(receipt, claims.user_id, env.EXT_SECRET);
+        if (!act.bits) return reply({ error: "that purchase couldn't be checked" }, 403);
       }
       return ask(stub, "act", { user: claims.user_id, act });
     }

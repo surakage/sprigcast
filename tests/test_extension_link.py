@@ -527,11 +527,11 @@ def test_viewers_acts_go_to_their_plugin_and_answer_them_alone(monkeypatch):
 
     told_to = []
     catch = types.SimpleNamespace(CritterCatchSource=types.SimpleNamespace(defaults={"extension_button": True}),
-                                  extension_throw=lambda s, key, name: told_to.append((key, name)) or "Thrown!")
+                                  extension_throw=lambda s, key, name, bits=0: told_to.append((key, name, bits)) or "Thrown!")
     monkeypatch.setattr(extension_acts, "_loaded", lambda kind: catch if kind == "critter_catch" else None)
     monkeypatch.setattr(viewer_requests, "request", lambda key, name, item, note: f"asked {item}")
-    acts = [{"user": "11", "name": "Fern", "kind": "catch"}, {"user": "12", "name": "Moss", "kind": "request", "id": "hug"},
+    acts = [{"user": "11", "name": "Fern", "kind": "catch", "bits": 50}, {"user": "12", "name": "Moss", "kind": "request", "id": "hug"},
             {"user": "13", "kind": "throw", "id": "acorn"}, {"user": "x", "kind": "catch"}]
     told = extension_acts.handle(acts, {"critter_catch": {}})
     assert told == {"11": "Thrown!", "12": "asked hug", "13": "Acorn Toss isn't on right now."}
-    assert told_to == [("twitch:11", "Fern")]
+    assert told_to == [("twitch:11", "Fern", 50)]

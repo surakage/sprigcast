@@ -46,14 +46,18 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 70, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 71, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: viewers aim and throw from the Twitch extension, for Chat Bot points."}
+          "new": "New: viewers aim and throw from the Twitch extension, for Chat Bot points or Bits, and the throwables are drawn like the critters."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
 # (id, name, usual cost, colour of its splat): our own art, drawn below (user 2026-12-23: own art only)
+# (user 2026-12-23 "implement bits as well") Bits a throw costs, from the extension's products in the developer
+# console (throw-<n>: the Bits amounts in BITS_TIERS); 0: Leaves only
+BITS_TIERS = (0, 10, 25, 50, 100, 250, 500)
+BITS_DEFAULT = {"acorn": 10, "berry": 10, "pinecone": 25, "leaves": 25, "mud": 50}
 ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), ("pinecone", "Pinecone", 100, "#6d4a2a"),
          ("leaves", "Leaf Pile", 100, "#d9822b"), ("mud", "Mud Ball", 200, "#5e4128"))
 NAMES = {i: n for i, n, _c, _s in ITEMS}
@@ -131,13 +135,24 @@ def custom_pictures(settings: dict[str, Any]) -> list[Path]:
 
 
 def menu(settings: dict[str, Any]) -> list[list]:
-    """What viewers can throw: [id, name, cost] (the extension's Throw tab)."""
+    """What viewers can throw: [id, name, cost in points (-1: not for points), Bits (0: none)] (the extension's Throw tab)."""
     s = {**AcornTossSource.defaults, **settings}
-    out = [[i, n, int(_n(s, f"cost_{i}", c, 0, 10_000_000))] for i, n, c, _ in ITEMS if s.get(f"on_{i}", True)]
-    cost = int(_n(s, "custom_cost", 100, 0, 10_000_000))
-    out += [[f"my:{p.stem[:30]}", p.stem.replace("_", " ").replace("-", " ").title()[:30], cost]
+    leaves = bool(s.get("pay_points", True))
+    out = [[i, n, int(_n(s, f"cost_{i}", c, 0, 10_000_000)) if leaves else -1, bits_of(s, i)] for i, n, c, _ in ITEMS
+           if s.get(f"on_{i}", True)]
+    cost = int(_n(s, "custom_cost", 100, 0, 10_000_000)) if leaves else -1
+    out += [[f"my:{p.stem[:30]}", p.stem.replace("_", " ").replace("-", " ").title()[:30], cost, bits_of(s, "custom")]
             for p in custom_pictures(s)]
     return out
+
+
+def bits_of(settings: dict[str, Any], item: str) -> int:
+    """Bits a throw of `item` costs in the Twitch extension (0: not for Bits)."""
+    try:
+        bits = int(settings.get(f"bits_{item}", BITS_DEFAULT.get(item, 25)))
+    except (TypeError, ValueError):
+        return 0
+    return bits if bits in BITS_TIERS else 0
 
 
 def throw(item: str, x: float, y: float, name: str = "", now: float | None = None) -> Throw:
@@ -150,8 +165,9 @@ def throw(item: str, x: float, y: float, name: str = "", now: float | None = Non
     return t
 
 
-def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float | None = None) -> str:
-    """A throw from the Twitch extension (extension_acts, the UI thread): what to tell the viewer."""
+def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float | None = None, bits: int = 0) -> str:
+    """A throw from the Twitch extension (extension_acts, the UI thread): what to tell the viewer. `bits`: paid with
+    that many Bits (Twitch's receipt checked by the helper): it always flies, with no wait and no points."""
     from sprigcast import viewer_requests
 
     settings = dict(_SETTINGS)
@@ -161,6 +177,16 @@ def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float |
     if choice is None:
         return "That isn't something you can throw right now."
     now = time.monotonic() if now is None else now
+    if bits > 0:
+        throw(item, x, y, name, now)
+        log.info("acorn toss: a viewer threw with Bits from the Twitch extension")
+        if settings.get("say_chat", False) or settings.get("say_bits", True):
+            from sprigcast import community
+
+            community.say(f"{name} threw {_a(choice[1])} for {bits} Bits!")
+        return f"Your {choice[1]} is on its way! Thanks for the {bits} Bits."
+    if choice[2] < 0:
+        return f"{choice[1]}s are for Bits only here."
     gap = _n(settings, "cooldown", 10, 0, 3600)
     if now - _LAST.get(key, -1e9) < gap:
         return f"Your arm needs a rest: throw again in {max(1, int(gap - (now - _LAST[key]) + 0.999))} s."
@@ -391,6 +417,31 @@ def _custom_picture(path: Path, px: int):
     return image.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
 
+ART = Path(__file__).parent / "assets" / "acorn_toss"
+SPLATS_EACH = 3  # <item>-splat-<n>.webp
+
+
+def _art_folder() -> Path:
+    if ART.exists():
+        return ART
+    from sprigcast import plugin_store  # installed in the plugins folder: the art stays with SprigCast
+
+    return plugin_store.STORE_DIR / "assets" / "acorn_toss"
+
+
+def drawn_art(kind: str, item: str, px: int, seed: int = 0):
+    """(user 2026-12-23 "draw the throwables properly with proper splatter") the throwable or one of its splats as
+    drawn in the critters' cartoon paint (tools/critter_art/models/throwables.py), at px; None when it isn't there."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    name = f"{item}.webp" if kind == "item" else f"{item}-splat-{seed % SPLATS_EACH}.webp"
+    image = QImage(str(_art_folder() / name))
+    if image.isNull():
+        return None
+    return image.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
 class _Pictures:
     def __init__(self):
         self._made: dict[tuple, Any] = {}
@@ -402,7 +453,8 @@ class _Pictures:
         image = None
         if item in NAMES:
             colour = next(c for i, _n, _c, c in ITEMS if i == item)
-            image = paint_item(item, px) if kind == "item" else paint_splat(item, colour, px, seed % 4)
+            image = drawn_art(kind, item, px, seed) or (paint_item(item, px) if kind == "item" else
+                                                         paint_splat(item, colour, px, seed % 4))
         elif item.startswith("my:"):
             path = next((p for p in folder if p.stem[:30] == item[3:]), None)
             if path is not None:
@@ -534,6 +586,9 @@ def sfx(name: str) -> np.ndarray:
 LAND_SOUND = {"acorn": "thud", "pinecone": "thud", "leaves": "rustle"}
 
 
+BITS_CHOICES = tuple((str(b), f"{b} Bits" if b else "Off") for b in BITS_TIERS)
+
+
 @register(KIND)
 class AcornTossSource(Source):
     label = "Acorn Toss"
@@ -541,8 +596,9 @@ class AcornTossSource(Source):
                 **{f"vol_{i}": 100 for i, _n, _c, _s in ITEMS},
                 "folder": "", "custom_cost": 100, "cooldown": 10, "free_every": 0, "storm_goal": 0, "storm_s": 60,
                 "say_storm": True, "on_screen": 12, "size_pick": "medium", "stay": 4,
-                "sound": True, "sound_level": 80, "say_chat": False}
-    choices = {"size_pick": SIZES}
+                "sound": True, "sound_level": 80, "say_chat": False,
+                **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True, "pay_points": True}
+    choices = {"size_pick": SIZES, **{f"bits_{i}": BITS_CHOICES for i, _n, _c, _s in ITEMS}, "bits_custom": BITS_CHOICES}
     ranges = {**{f"cost_{i}": (0, 10_000_000, 10, "") for i, _n, _c, _s in ITEMS}, "custom_cost": (0, 10_000_000, 10, ""),
               **{f"vol_{i}": (0, 200, 5, "%") for i, _n, _c, _s in ITEMS},
               "cooldown": (0, 3600, 1, "s"), "on_screen": (1, 60, 1, ""), "free_every": (0, 86400, 30, "s"),
@@ -553,16 +609,20 @@ class AcornTossSource(Source):
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
               "on_screen": "Most On Screen", "size_pick": "Size", "stay": "Splats Stay", "sound": "Sounds",
               "say_chat": "Say Each Throw In Chat", "free_every": "Free Throw Every (0: off)",
-              "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm In Chat"}
+              "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm In Chat",
+              **{f"bits_{i}": f"{n} for Bits" for i, n, _c, _s in ITEMS}, "bits_custom": "Each of Yours for Bits",
+              "say_bits": "Thank Bits Throws In Chat", "pay_points": "Viewers Can Pay With Chat Bot Points"}
     cards = (("Throwables", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))),
              ("Your Own", ("folder", "custom_cost")),
              ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat")),
+             ("Paying", ("pay_points", *(f"bits_{i}" for i, _n, _c, _s in ITEMS), "bits_custom", "say_bits")),
              ("Acorn Storm", ("storm_goal", "storm_s", "say_storm")),
              ("Sound", ("sound", "sound_level", *(f"vol_{i}" for i, _n, _c, _s in ITEMS))))
     shows_when = {**{f"cost_{i}": (f"on_{i}", (True,)) for i, _n, _c, _s in ITEMS}, "sound_level": ("sound", (True,)),
                   **{f"vol_{i}": ("sound", (True,)) for i, _n, _c, _s in ITEMS}}
     steps = (("What Viewers Throw", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))
               + ("folder", "custom_cost")),
+             ("Paying", ("pay_points", *(f"bits_{i}" for i, _n, _c, _s in ITEMS), "bits_custom", "say_bits")),
              ("Free Throws and the Storm", ("cooldown", "free_every", "storm_goal", "storm_s", "say_storm")),
              ("How It Looks", ("on_screen", "size_pick", "stay", "say_chat", "sound", "sound_level",
                                *(f"vol_{i}" for i, _n, _c, _s in ITEMS))))

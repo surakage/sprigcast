@@ -184,3 +184,36 @@ def test_next_stream_sends_the_whole_week_soonest_first():
                                                                                         "Mon 19:00"]
     assert times["next"] == times["slots"][0] and times["label"] == "Next"
     assert nxt.schedule({"when": "", "week": ""}, now) is None
+
+
+def test_bits_throws_fly_at_once_with_no_points_and_can_be_bits_only(requests):
+    _vr, wallet, said = requests
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "pay_points": False})
+    acorns.THROWS.clear()
+    acorns._LAST.clear()
+    rows = {row[0]: row for row in acorns.menu(acorns._SETTINGS)}
+    assert rows["acorn"][2:] == [-1, 10] and rows["mud"][3] == 50
+    assert "Bits only" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.0)
+    assert "Thanks for the 10 Bits" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.0, bits=10)
+    assert "Thanks" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.5, bits=10)  # no wait
+    assert len(acorns.THROWS) == 2 and wallet["twitch:1"] == 1000 and "10 Bits" in said[-1]
+    assert acorns.drawn_art("item", "acorn", 64) is not None and acorns.drawn_art("splat", "mud", 64, seed=5) is not None
+
+
+def test_the_catch_button_throws_for_bits_and_saves_a_basket_it_cant_throw(monkeypatch):
+    catch = _plugin("critter_catch")
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "say", lambda text: None)
+    thrown = []
+    monkeypatch.setattr(catch, "throw", lambda s, key, name, jar, now, paid: thrown.append((jar, paid)) or results.pop(0))
+    catch.SAVED.clear()
+    settings = {**catch.CritterCatchSource.defaults}
+    assert "channel points" in catch.extension_throw(settings, "twitch:1", "Fern", now=1.0)  # no Bits: never free
+    results = ["none", "caught"]
+    assert "saved" in catch.extension_throw(settings, "twitch:1", "Fern", now=2.0, bits=50)
+    assert catch.SAVED == {"twitch:1": 1}
+    assert catch.extension_throw(settings, "twitch:1", "Fern", now=3.0) == catch.EXTENSION_SAYS["caught"]
+    assert catch.SAVED == {} and thrown == [("honey", True), ("honey", True)]

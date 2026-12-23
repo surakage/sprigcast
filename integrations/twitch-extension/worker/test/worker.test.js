@@ -279,3 +279,23 @@ test("the lists and Next Stream's times reach viewers, live or not, unless hidde
   assert.deepEqual(state.quotes, [[1, "hi"]]);
   assert.equal((await call(env, "/v1/extras", { method: "POST", token: app, body: { quotes: "x".repeat(20000) } })).status, 413);
 });
+
+test("a Bits purchase plays once, only with Twitch's receipt for that viewer and that kind of act", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const act = (body) => call(env, "/v1/act", { method: "POST", token: viewer, body });
+  const receipt = (sku, amount, tx = "tx-1", userId = "7") => signJwt({ topic: "bits_transaction_receipt",
+    exp: Math.floor(Date.now() / 1000) + 60, data: { transactionId: tx, userId,
+      product: { sku, cost: { amount, type: "bits" } } } }, SECRET);
+  assert.equal((await act({ kind: "throw", id: "mud", x: 0.5, y: 0.5, bits: 500 })).status, 200);  // made-up Bits: none
+  assert.equal((await act({ kind: "throw", id: "mud", receipt: "nonsense" })).status, 403);
+  assert.equal((await act({ kind: "throw", id: "mud", receipt: await receipt("throw-50", 50, "tx-1", "8") })).status, 403);
+  assert.equal((await act({ kind: "catch", receipt: await receipt("throw-50", 50) })).status, 409);  // another kind
+  assert.equal((await act({ kind: "throw", id: "mud", x: 0.2, y: 0.3, receipt: await receipt("throw-50", 50) })).status, 200);
+  assert.equal((await act({ kind: "throw", id: "mud", receipt: await receipt("throw-50", 50) })).status, 409);  // used
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => a.bits), [undefined, 50]);
+});

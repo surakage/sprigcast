@@ -22,7 +22,8 @@ const STALE_MS = 60 * 1000;  // the viewer's own points and the commands are ask
 
 const state = { token: "", linked: false, snapshot: {}, journal: null, walker: null, village: [], tab: "", board: "",
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
-                memes: null, quotes: [], play: "", spend: "", item: "", meme: "" };
+                memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
+                productsAsked: false, pending: null, pay: "", saved: false };
 
 const $ = (id) => document.getElementById(id);
 
@@ -512,6 +513,7 @@ async function act(body, waiting = "Sent…") {
       const told = (await ask("/v1/told")).told;
       if (told && told.at >= sent - 1000) {
         state.note = told.text;
+        if (/Basket is saved/.test(told.text)) state.saved = true;
         draw();
         return;
       }
@@ -573,14 +575,70 @@ function drawPlay(view) {
 function drawCatch(view) {
   const c = state.snapshot.catch;
   const critter = state.village.find((v) => v.name === c.name) || { name: c.name };
+  const sku = `catch-${c.bits}`;
+  const jar = c.jar || "Basket";
   view.append(el("div", { class: "card hero live" },
     el("div", { class: "walking" }, critter.num ? portrait(critter, c.glimmer, { alt: "" }, true) : "",
        el("div", {}, el("small", { class: "quiet" }, c.glimmer ? "A Glimmer is out!" : "A wild critter is out!"),
           el("b", { class: "big" }, `${c.name}${c.glimmer ? " ✦" : ""}`),
-          c.until ? el("small", { class: "quiet" }, ticking("Leaves in ", c.until)) : "")),
-    el("button", { type: "button", class: "primary", onclick: () => act({ kind: "catch" }, "Throwing a Basket…") },
-       "Throw a Basket")));
-  view.append(el("p", { class: "quiet small" }, "Free, like !catch in chat. Caught critters go in your Dex."));
+          c.until ? el("small", { class: "quiet" }, ticking("Runs off in ", c.until)) : "")),
+    bitsFor(sku) ? el("button", { type: "button", class: "bits-button", onclick: () => buy(sku, { kind: "catch" }) },
+      el("span", {}, `Throw a ${jar}`), el("b", { class: "bits" }, `${bitsFor(sku)}`)) : "",
+    state.saved ? el("button", { type: "button", class: "primary wide", onclick: () => {
+      state.saved = false;
+      act({ kind: "catch" }, "Throwing your saved Basket…");
+    } }, "Throw My Saved Basket") : ""));
+  const rewards = c.rewards || [];
+  if (rewards.length) {
+    view.append(section("With Channel Points", el("ul", { class: "menu" }, rewards.map(([title, cost]) => el("li", {},
+      el("span", {}, title), el("b", { class: "channel-points" }, Number(cost).toLocaleString())))),
+      el("p", { class: "quiet small" }, "Redeem one under the chat.")));
+  } else if (!bitsFor(sku)) {
+    view.append(el("p", { class: "quiet" }, "Redeem a Basket with channel points under the chat."));
+  }
+  view.append(el("p", { class: "quiet small" }, "Caught critters go in your Dex."));
+}
+
+// Bits (user 2026-12-23): only where Twitch says this channel takes Bits in extensions, for the products set up in the
+// developer console (catch-<n>, throw-<n>). Twitch shows its own box to confirm; its receipt goes to the helper,
+// which checks it before SprigCast plays the act.
+function bitsFor(sku) {
+  return state.bitsOn ? state.products[sku] || 0 : 0;
+}
+
+function buy(sku, body) {
+  if (!state.linked) {
+    window.Twitch.ext.actions.requestIdShare();
+    return;
+  }
+  state.pending = { sku, body };
+  window.Twitch.ext.bits.useBits(sku);
+}
+
+function bought(tx) {
+  const pending = state.pending;
+  if (!tx || tx.initiator !== "current_user" || !pending || !tx.product || tx.product.sku !== pending.sku) return;
+  state.pending = null;
+  act({ ...pending.body, receipt: tx.transactionReceipt }, "Thanks for the Bits! Sending it…");
+}
+
+function startBits() {
+  const ext = window.Twitch.ext;
+  if (!ext.bits || !ext.features) return;
+  const look = () => {
+    state.bitsOn = Boolean(ext.features.isBitsEnabled);
+    if (state.bitsOn && !state.productsAsked) {
+      state.productsAsked = true;
+      ext.bits.getProducts().then((products) => {
+        for (const p of products || []) state.products[p.sku] = Number((p.cost || {}).amount) || 0;
+        draw();
+      }).catch(() => { state.productsAsked = false; });
+    }
+  };
+  look();
+  ext.features.onChanged(() => { look(); draw(); });
+  ext.bits.onTransactionComplete(bought);
+  ext.bits.onTransactionCancelled(() => { state.pending = null; });
 }
 
 function itemPicture(id) {
@@ -598,12 +656,23 @@ function drawThrow(view) {
       el("p", { class: "quiet small" }, `${storm.spent.toLocaleString()} of ${storm.goal.toLocaleString()} ${pointsUnit()} `
         + "thrown. At the goal, every throw is free for a little while.")));
   }
-  view.append(section("Pick Something", el("ul", { class: "grid" }, items.map(([id, name, cost]) => el("li", {
+  view.append(section("Pick Something", el("ul", { class: "grid" }, items.map(([id, name, cost, bits]) => el("li", {
     class: `cell caught${id === state.item ? " chosen" : ""}` },
     el("button", { type: "button", "aria-pressed": id === state.item ? "true" : "false",
                    onclick: () => { state.item = id; draw(); } },
       el("img", { src: itemPicture(id), alt: "" }), el("span", {}, name),
-      el("small", { class: "points" }, cost ? cost.toLocaleString() : "Free")))))));
+      cost >= 0 ? el("small", { class: "points" }, cost ? cost.toLocaleString() : "Free") : "",
+      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, `${bits}`) : ""))))));
+  const chosen = items.find(([id]) => id === state.item) || [];
+  const ways = [];
+  if (chosen[2] >= 0) ways.push(["points", pointsUnit()]);
+  if (bitsFor(`throw-${chosen[3]}`)) ways.push(["bits", "Bits"]);
+  if (!ways.some(([id]) => id === state.pay)) state.pay = ways.length ? ways[0][0] : "";
+  if (ways.length > 1) {
+    view.append(el("nav", { class: "subtabs", role: "tablist", "aria-label": "Pay with" }, ways.map(([id, label]) => el("button", {
+      type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
+      onclick: () => { state.pay = id; draw(); } }, `Pay with ${label}`))));
+  }
   const aim = el("div", { class: "aim", role: "button", tabindex: "0", "aria-label": "Tap where it lands" },
     el("span", { class: "quiet" }, "Tap where it lands"));
   aim.addEventListener("click", (event) => {
@@ -619,7 +688,10 @@ function drawThrow(view) {
 
 function throwAt(x, y) {
   if (!state.item) return;
-  act({ kind: "throw", id: state.item, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 }, "Throwing…");
+  const body = { kind: "throw", id: state.item, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
+  const item = (state.throws || []).find(([id]) => id === state.item) || [];
+  if (state.pay === "bits" && bitsFor(`throw-${item[3]}`)) buy(`throw-${item[3]}`, body);
+  else if (item[2] >= 0) act(body, "Throwing…");
 }
 
 // Behind the video: the window hides, and a tap anywhere on the video throws there
@@ -804,10 +876,14 @@ function draw() {
   const tabs = tabsOn();
   if (!tabs.some(([id]) => id === state.tab)) state.tab = tabs.length ? tabs[0][0] : "";
   const nav = $("tabs");
+  const slid = nav.scrollLeft;
+  if (state.tab !== nav.dataset.tab) delete nav.dataset.fitted;  // a new pick: slide it into view once
+  nav.dataset.tab = state.tab;
   nav.replaceChildren(...tabs.map(([id, label]) => el("button", {
     type: "button", role: "tab", "aria-selected": id === state.tab ? "true" : "false",
     onclick: () => openTab(id),
   }, label)));
+  nav.scrollLeft = slid;
   const view = $("view");
   view.replaceChildren();
   if (state.note) view.append(el("p", { class: "note" }, state.note));
@@ -824,6 +900,35 @@ function draw() {
   else if (state.tab === "stream") drawStream(view);
   else if (state.tab === "commands") drawCommands(view);
   else drawBoards(view);
+  fitTabs();
+}
+
+// A row of tabs wider than the window slides: fade the edge that has more, and keep the picked one in view
+function fitTabs() {
+  for (const row of document.querySelectorAll("#tabs, .subtabs")) {
+    const picked = row.querySelector('[aria-selected="true"]');
+    if (picked && !row.dataset.fitted) {
+      row.dataset.fitted = "1";
+      const left = picked.offsetLeft - row.offsetLeft, right = left + picked.offsetWidth;
+      if (left < row.scrollLeft || right > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 24;
+    }
+    const mark = () => {
+      row.classList.toggle("more-left", row.scrollLeft > 2);
+      row.classList.toggle("more-right", row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+    };
+    if (!row.dataset.watched) {
+      row.dataset.watched = "1";
+      row.addEventListener("scroll", mark, { passive: true });
+      // a mouse wheel slides the row too
+      row.addEventListener("wheel", (event) => {
+        if (row.scrollWidth > row.clientWidth && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+          row.scrollLeft += event.deltaY;
+          event.preventDefault();
+        }
+      }, { passive: false });
+    }
+    mark();
+  }
 }
 
 // The countdowns tick on their own between SprigCast's updates.
@@ -852,7 +957,10 @@ async function start() {
     const first = !state.token;
     state.token = auth.token;
     state.linked = Boolean(window.Twitch.ext.viewer.isLinked);
-    if (first) load();
+    if (first) {
+      load();
+      startBits();
+    }
   });
   window.Twitch.ext.viewer.onChanged(() => {
     const linked = Boolean(window.Twitch.ext.viewer.isLinked);

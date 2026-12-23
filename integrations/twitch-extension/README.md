@@ -101,6 +101,28 @@ Upload `dist/sprigcast-extension.zip` under Files → Upload Version, then Move 
 own channel. When it works, fill in the listing (icons, screenshots, terms and privacy links on slothbloom.com) and
 Submit for Review. Twitch's review takes about 8 to 14 days, and a channel must be live with it during review.
 
+## Bits (Catch and Acorn Toss)
+
+On Twitch, catching is paid: channel points (the streamer's Critter Catch rewards, listed under the
+Catch button) or Bits. Leaves (Chat Bot points) still pay for chat commands on every platform and,
+if the streamer leaves "Pay with Leaves" on, for Acorn Toss throws. Requests and memes stay
+Leaves only, because a streamer can say no to them and Bits can't be handed back.
+
+The helper checks every purchase receipt with the extension secret (topic `bits_transaction_receipt`,
+the viewer's own id, a known product), plays it once (the transaction id is kept so a receipt can't be
+reused) and drops any `bits` number a viewer's page sends by itself. A Bits Basket thrown while no
+critter is out is saved and thrown by the viewer's next press.
+
+Turn it on in the developer console (once):
+
+1. Monetization tab: finish Bits onboarding (not needed when the channel is Affiliate or Partner).
+2. Version settings > Monetization: turn on "Bits enabled".
+3. Add these products (SKU, Bits), "In Development" on until Twitch reviews the version:
+   `catch-25` 25, `catch-50` 50, `catch-100` 100, `catch-250` 250, `catch-500` 500,
+   `throw-10` 10, `throw-25` 25, `throw-50` 50, `throw-100` 100, `throw-250` 250, `throw-500` 500.
+
+Buying on your own channel while testing spends no Bits.
+
 ## Tests
 
 ```

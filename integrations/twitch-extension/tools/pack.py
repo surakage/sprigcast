@@ -97,7 +97,8 @@ def throwables() -> list[tuple[str, bytes]]:
         image.save(buffer, "PNG")
         return bytes(data)
 
-    files = [(f"{item}.png", png(acorn_toss.paint_item(item, SIDE))) for item, *_rest in acorn_toss.ITEMS]
+    files = [(f"{item}.png", png(acorn_toss.drawn_art("item", item, SIDE) or acorn_toss.paint_item(item, SIDE)))
+             for item, *_rest in acorn_toss.ITEMS]
     image = QImage(SIDE, SIDE, QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
     p = QPainter(image)

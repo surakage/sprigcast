@@ -717,7 +717,7 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["stream"] = stream_view(guard, picks, cost, now_mono, now_wall)
     if "critter_catch" in found and (c := _loaded("critter_catch")) is not None:
         settings = {**c.CritterCatchSource.defaults, **found["critter_catch"]}
-        if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall)) is not None:
+        if settings.get("extension_button", True) and (view := c.extension_view(now_mono, now_wall, settings)) is not None:
             out["catch"] = view
     if "word_bloom" in found and (w := _loaded("word_bloom")) is not None:
         out["bloom"] = w.extension_view(now_mono, now_wall)

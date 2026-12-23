@@ -5,10 +5,10 @@ pass as another) and hands them here every few seconds. Each act goes to the plu
 its chat command would (cooldowns, points, what's on screen) and says what to tell the viewer. The answers go back
 to each viewer alone.
 
-    catch    the Catch button: a plain Basket at the critter out now (Critter Catch)
+    catch    the Catch button: a Basket bought with Bits at the critter out now (Critter Catch)
     request  Viewer Requests: an item off the streamer's list, for the streamer's OK (points taken now, given back
              if they say no)
-    throw    Acorn Toss: something thrown at a spot on the video
+    throw    Acorn Toss: something thrown at a spot on the video, for points or Bits
     meme     Critter Memes: a picture with a caption (for the streamer's OK unless that's off)
     guess    Word Bloom: a word, played as if typed in Twitch chat
     bingo    Critter Bingo: the viewer pressed Bingo (their card is checked)
@@ -48,11 +48,13 @@ def one(act: dict[str, Any], found: dict[str, dict]) -> str:
     module = _loaded(part) if part in found else None
     if module is None:
         return NOT_ON[part]
+    bits = int(act.get("bits") or 0)  # only when the helper checked Twitch's receipt
     if kind == "catch":
         settings = {**module.CritterCatchSource.defaults, **found[part]}
-        return module.extension_throw(settings, key, name)
+        return module.extension_throw(settings, key, name, bits=bits)
     if kind == "throw":
-        return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0))
+        return module.from_viewer(key, name, str(act.get("id", "")), float(act.get("x") or 0), float(act.get("y") or 0),
+                                  bits=bits)
     if kind == "meme":
         return module.from_viewer(key, name, str(act.get("id", "")), str(act.get("top", "")), str(act.get("bottom", "")))
     if kind == "guess":
