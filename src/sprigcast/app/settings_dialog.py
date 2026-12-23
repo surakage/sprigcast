@@ -916,6 +916,8 @@ class SettingsDialog(CardDialog):
                 made[key] = widget
             made.update(self._secret_rows())  # (Thyme) key boxes go where the steps put them (Text to Speech)
             plugin_steps.build(self, cls, made, off_form)
+            for key, (source, fill) in self.follows.items():  # (Petal) a voice list filled for the service picked
+                self._refill(key, fill, self._value_of(source))
             self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
             self._watch_drivers()
             self._show_rows()

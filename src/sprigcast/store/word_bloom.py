@@ -1474,22 +1474,22 @@ class WordBloomSource(Source):
                "music_track": MUSIC_PICKS,
                "when_failed": [("over", "Game Over (Next Game From Level 1)"), ("stay", "More Time, Same Letters"),
                                ("again", "Same Level, New Letters")]}
-    ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, ""), "hint_cost": (0, 5000, 5, ""), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, ""), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
+    ranges = {"duel_s": (15, 300, 5, "s"), "duel_most": (1, 100000, 10, ""), "hint_cost": (0, 5000, 5, " points"), "hint_lock_s": (10, 300, 5, "s"), "pass_bonus": (0, 20, 1, ""), "idle_s": (30, 1800, 30, "s"), "sound_level": (0, 200, 5, "%"), "music_level": (0, 200, 5, "%"), "level_s": (0, 1800, 15, "s"), "find_wait_s": (0, 120, 1, "s"), "next_s": (3, 300, 1, "s")}
     labels = {"command": "Chat Command", "level_s": "Level Time", "find_wait_s": "Wait After a Find",
               "auto_restart": "Restart On Its Own", "next_s": "Pause Between Levels", "stars_skip": "Stars Skip Levels",
               "only_live": "Only While Live", "first_letters": "Show First Letters Near the End",
-              "golden_word": "Golden Word (Triple Leaves)", "rush": "Double Leaves in the Last 20 Seconds",
-              "streaks": "On a Roll (Bonus for 3 Finds)", "bonus_words": "Bonus Words (1 Leaf)",
+              "golden_word": "Golden Word", "rush": "Double Leaves in the Last 20 Seconds",
+              "streaks": "On a Roll", "bonus_words": "Bonus Words",
               "boss_levels": "Boss Level Every 10th", "sounds": "Sounds", "sound_level": "Sound Level",
               "music": "Lofi Music", "music_level": "Music Level", "music_track": "Track",
               "idle_pause": "Pause the Clock While Chat Is Quiet",
               "when_failed": "When a Level Isn't Passed",
-              "duels": "Word Duels in Chat (!bloom duel)", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
-              "buy_hints": "Hints for Points (!bloom hint)", "hint_cost": "Hint Cost (Points)",
+              "duels": "Word Duels in Chat", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
+              "buy_hints": "Hints for Points", "hint_cost": "Hint Cost",
               "hint_lock_s": "Word Is Theirs For",
-              "pass_bonus": "Pass Bonus (Leaves for Each Word Found)", "idle_s": "Quiet For",
+              "pass_bonus": "Pass Bonus", "idle_s": "Quiet For",
               "new_viewer_tip": "Show New Viewers How to Play", "say_milestones": "Say Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
-              "give_leaves": "Give Leaves (Chat Bot Points)", "monthly_reset": "Reset Board Each Month",
+              "give_leaves": "Give Leaves", "monthly_reset": "Reset Board Each Month",
               "global_board": "Send Best Rounds to the Global Board",
               "say_levels": "Say Each Level", "say_finds": "Say Each Find", "say_winner": "Say the Month's Winner",
               "level_words": "Level Words", "done_words": "Done Words", "winner_words": "Winner Words",
@@ -1524,7 +1524,8 @@ class WordBloomSource(Source):
              ("Pick a Look", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color",
                               "font")))
     long_text = ("level_words", "done_words", "winner_words")
-    hints = {"level_s": "0 Means No Clock", "command": "No ! Needed"}
+    hints = {"level_s": "0 Means No Clock", "command": "No ! Needed",
+             "golden_word": "Triple Leaves", "streaks": "Bonus for 3 Finds", "bonus_words": "1 Leaf", "duels": "Chat Starts One With !bloom Duel", "buy_hints": "Chat Asks With !bloom Hint", "pass_bonus": "Leaves for Each Word Found", "give_leaves": "Chat Bot Points"}  # (Petal) a label's brackets as its grey line
     sleeps = True
     keeps_picture = True
     sharp = True
