@@ -55,7 +55,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 73, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 74, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
