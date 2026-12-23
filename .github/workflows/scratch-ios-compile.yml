@@ -1,0 +1,34 @@
+# Scratch, never merged: compiles the iPhone app on whichever Mac is free first.
+name: Scratch iOS compile
+on:
+  push:
+    branches: [claude/iphone-compile-check]
+jobs:
+  ios:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sound and picture code on the Mac
+        working-directory: companion/ios/tools
+        run: |
+          xcodebuild -version
+          D=../ScreenShare/Direct
+          xcrun swiftc -O -o /tmp/quiet scratch/main.swift $D/AudioEncoder.swift && /tmp/quiet
+          cd direct_stream_check && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install av numpy
+          PY=/tmp/v/bin/python PAUSE=1 ./run.sh
+      - uses: subosito/flutter-action@v2
+        if: always()
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - if: always()
+        run: flutter pub get && flutter build ios --debug --no-codesign
