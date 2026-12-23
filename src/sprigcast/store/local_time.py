@@ -104,6 +104,7 @@ class LocalTimeSource(Source):
                 "corners": "leaf", "custom_look": ""}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
     steps = (("What It Shows", ("show_date", "hour_24", "seconds", "time_zone")),)
+    labels = {"hour_24": "24-Hour Clock"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Clock", ("hour_24", "seconds", "time_zone")),)
     sleeps = True  # hidden, it does nothing; shown again, it draws the time as it is then
@@ -114,6 +115,14 @@ class LocalTimeSource(Source):
     card_box = (OLD_W, "right")  # the box it had before (main_window keeps the card where it was)
     own_sprig_height = 0.14  # starts readable: the card about a seventh of the canvas tall
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """(Petal: a Preview is never empty) the card with the time now, as it shows on stream."""
+        s = {**cls.defaults, **settings}
+        now = datetime.now()
+        clock, under = words(now, s)
+        return paint(clock, under, s, detail, cards.card_width(widest(s), cards.look_of(s)), daytime(now))
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

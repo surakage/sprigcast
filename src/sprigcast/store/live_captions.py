@@ -561,7 +561,7 @@ class Helper:
 def _sounds() -> list[tuple[str, str]]:
     from sprigcast.audio import listen
 
-    return [("", "My mic"), *listen.sounds()]
+    return [("", "My Mic"), *listen.sounds()]
 
 
 # Caption styles: ready-made looks (the Style tab's Looks and V1's tiles), each the settings it writes. Sizes are
