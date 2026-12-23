@@ -68,7 +68,7 @@ class _SignInAgainState extends State<SignInAgain> {
       key: const Key('stopAgain'),
       onPressed: () => _run?.cancel(),
       child: Text(
-        t('Cancel'),
+        t('Stop Waiting'),
         style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800),
       ),
     );

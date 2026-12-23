@@ -690,7 +690,7 @@
  "Pair Another PC": "Emparejar otro PC",
  "Passwords, bank and shopping apps": "Contraseñas, banco y apps de compras",
  "Paste": "Pegar",
- "Paste or type your key": "Pega o escribe tu clave",
+ "Paste your key": "Pega tu clave",
  "Paste the guest link the streamer sent you, or scan its code. Your camera and mic go straight to the streamer's SprigCast.": "Pega el enlace de invitado que te envió el streamer o escanea su código. Tu cámara y tu micro van directo al SprigCast del streamer.",
  "Paste the guest link your friend sent you.": "Pega el enlace de invitado que te envió tu amigo.",
  "Pasted by you": "Pegada por ti",
@@ -1459,5 +1459,6 @@
  "Sound Muted": "Sonido silenciado",
  "Last used on Kick": "Lo último que usaste en Kick",
  "Sign In Again": "Iniciar sesión de nuevo",
- "Sign-In Ran Out": "La sesión caducó"
+ "Sign-In Ran Out": "La sesión caducó",
+ "Stop Waiting": "Dejar de esperar"
 }

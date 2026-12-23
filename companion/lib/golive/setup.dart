@@ -350,7 +350,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
               enableSuggestions: false,
               style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, letterSpacing: show ? 0 : 2),
               decoration: _box(
-                hint: t('Paste or type your key'),
+                hint: t('Paste your key'),
                 suffix: IconButton(
                   tooltip: show ? t('Hide The Key') : t('Show The Key'),
                   icon: Icon(show ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: Canopy.text),
@@ -382,7 +382,7 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                       key: const Key('stopSignIn'),
                       onPressed: () => signingIn?.cancel(),
                       child: Text(
-                        t('Cancel'),
+                        t('Stop Waiting'),
                         style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w800),
                       ),
                     ),
