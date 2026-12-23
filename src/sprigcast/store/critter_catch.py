@@ -1,6 +1,6 @@
 """Critter Catch: wild Village Critters wander onto the stream now and then, and viewers throw Baskets to catch them.
 
-Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch (Settings → Stream). It's for Twitch only (user
+Add Critter Catch (+ → Plugins → Critter Catch) and connect Twitch (Settings › Going Live › Destinations). It's for Twitch only (user
 2026-12-06): while you're live and signed in to Twitch a critter wanders in every 6 to 12 minutes (Shortest / Longest
 wait) and stays a while (Common 90 s, Uncommon 75, Rare 60, Guardian 120). Viewers throw a Jar by typing !catch in
 Twitch chat (YouTube and Kick chat are left alone; Seconds between a viewer's throws, 30), or with channel point rewards SprigCast makes (its own, so it may refund them): Throw a Jar
@@ -1993,6 +1993,7 @@ class CritterCatchSource(Source):
     def sleep(self) -> None:
         self._frame.release()
         self._playing = []
+        critter_stage.rest_soon()  # (asleep, its films aren't drawn)
 
     def video_frame(self) -> np.ndarray | None:
         card = self._trial.now() or STATE.card
@@ -2013,6 +2014,7 @@ class CritterCatchSource(Source):
             self._card.drop()
             self._frame.release()
             critter_stage.rest(2.0)
+            critter_stage.rest_soon()  # (a film drawn under 2 s ago outlived the line above)
             return painted.clear_frame(W, TALL)
         self._hidden = False
         move = self._sim_move() if self._trial.now() else moving()

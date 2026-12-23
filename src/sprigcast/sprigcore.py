@@ -610,6 +610,26 @@ def old_engine_warning() -> str:
 _software: list[bool] = []  # worked out once: whether Windows has only a software renderer
 
 
+_cards: list[dict] = []  # what software_only() found
+
+
+def drawing_card() -> str:
+    """The name of the card the engine draws on: OpenGL's on a Mac and Linux, on Windows the one chosen in
+    Settings, else Windows' preferred one. "" when it can't be told."""
+    try:
+        software_only()
+    except Exception:  # noqa: BLE001 (a look at the system only)
+        return ""
+    names = [str(card.get("name", "")) for card in _cards]
+    if sys.platform == "win32" and len(names) > 1:
+        from sprigcast.core import graphics_card
+
+        picked = graphics_card.chosen()
+        if picked in names:
+            return picked
+    return names[0] if names else ""
+
+
 def software_only() -> bool:
     """True when every graphics card Windows lists is a software renderer (the Microsoft Basic Render Driver: no
     graphics driver, as on a build machine or a fresh install). The engine draws there on the CPU and falls far
@@ -617,6 +637,7 @@ def software_only() -> bool:
     still asks for the engine. Linux draws with the engine all the same (_python_for_software)."""
     if not _software:
         found = adapters() if sys.platform == "win32" else _opengl_card()
+        _cards[:] = found
         _software.append(bool(found) and all(_is_software(card) for card in found))
         if _software[0]:
             log.info("native engine: only a software renderer here (%s); %s",

@@ -132,3 +132,28 @@ def test_a_leafs_tile_is_the_one_leaves_shows():
                                    SourceConfig(id="cam", kind="camera", name="Logitech C920")])
     tiles = [crumbs_for(col, bloom, item, None, MainWindow._look_kind)[-1].tile for item in bloom.items]
     assert tiles == [KIND_TILES["capture_card"], KIND_TILES["camera"]]
+
+
+def test_blooms_and_sprigs_tabs_switch_what_is_open_at_once(tmp_path, monkeypatch):
+    """(user 2026-12-23) Blooms shows a bloom's sprigs on the right, Sprigs a sprig's leaves, as soon as it's picked."""
+    import keyring
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.library import PART_ROOT
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        w._set_mode("build")
+        w.show()
+        w._pick_bloom("b1")
+        w.source_list.setCurrentRow(-1)
+        w.library.tab_buttons[PART_ROOT].click()
+        assert w._scene().id == "p1" and w.build_stage.inside_title.text() == "Leaves"  # the bloom's own sprig
+        w.library.tab_buttons[""].click()
+        assert w._scene().id == "b1" and w.build_stage.inside_title.text() == "Sprigs"
+        assert w.library.tab == ""
+    finally:
+        w.close()

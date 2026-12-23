@@ -10,7 +10,7 @@ A Mac starts it with a LaunchAgent (~/Library/LaunchAgents/com.slothbloom.sprigc
 lists under Login Items), and Linux with an autostart entry (~/.config/autostart/sprigcast.desktop, the
 freedesktop way every desktop follows). Both run the app's own launcher with --minimized.
 
-"Start minimised" is a setting for every start, picked in Settings → General.
+"Start minimised" is a setting for every start, picked in Settings › App.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ _known: bool | None = None  # what the registry said last (read at start-up, kep
 
 def enabled(fresh: bool = False) -> bool:
     """Whether Windows starts SprigCast. Read once (at start-up, off the window's thread: see refresh) and then
-    remembered: read again when Settings → General was made, it was 141 ms of the warm-up while live on the PC
+    remembered: read again when Settings › App was made, it was 141 ms of the warm-up while live on the PC
     (2026-11-18). fresh: read the registry again."""
     global _known
     if not supported():

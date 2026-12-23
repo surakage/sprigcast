@@ -58,6 +58,10 @@ def test_the_menu_shows_the_last_recording(tmp_path, monkeypatch):
         assert parts["path"] == rec / "a.mkv"
         assert parts["play"].isEnabled() and parts["repot"].isEnabled()
         assert parts["card"].detail.text().endswith("MKV")
+        # (Settings 0.8) another, older file: Trim and Export… or Repot as MP4…; the ⌄ beside Record opens it all
+        assert [a.text() for a in parts["other"].actions()] == ["Trim and Export…", "Repot as MP4…"]
+        assert parts["other_repot"].isEnabled()  # (greyed only while recording)
+        assert w.live_side.record_more.toolTip()  # the ⌄ beside Record, its name said on hover
     finally:
         w.close()
 

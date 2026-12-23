@@ -1,6 +1,6 @@
 """Roll Call: a daily check-in for your viewers with a channel point reward, and a monthly leaderboard.
 
-Add Roll Call (+ → Plugins → Roll Call) and connect Twitch (Settings → Stream): SprigCast makes the "Roll Call"
+Add Roll Call (+ → Plugins → Roll Call) and connect Twitch (Settings › Going Live › Destinations): SprigCast makes the "Roll Call"
 reward on your channel. Each viewer checks in once a day (your PC's calendar). A check-in is kept (chat says their
 count and rank, and a card shows who checked in and the top names); a second one the same day is refunded and,
 with Say already, chat tells them. At the turn of the month the viewer with the most check-ins wins (a tie goes to
@@ -37,11 +37,11 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 70, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 71, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "A simpler settings page in steps: the check-in, the card, what chat says; the queue waits under More."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)

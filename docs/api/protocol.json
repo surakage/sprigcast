@@ -1644,7 +1644,7 @@
     },
     {
       "reason": "missing_scope",
-      "about": "The sign-in is missing a permission; scope names it, and Settings \u2192 Stream reconnects."
+      "about": "The sign-in is missing a permission; scope names it, and Settings \u203a Going Live \u203a Destinations reconnects."
     },
     {
       "reason": "not_paired",
@@ -3965,7 +3965,7 @@
     {
       "name": "details.get",
       "group": "detail",
-      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u2192 Stream).",
+      "about": "Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream Details card shows them (read from the platform with SprigCast's sign-in, Settings \u203a Going Live \u203a Destinations).",
       "fields": [
         {
           "name": "platform",

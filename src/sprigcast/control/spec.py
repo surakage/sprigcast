@@ -636,7 +636,7 @@ ERROR_REASONS: dict[str, str] = {
     "conflict": "Two spellings of one field (bloom and bloomId) name different things.",
     "not_mine": "Twitch and Kick let only the app that made a reward change it, and SprigCast didn't make this one.",
     "needs_affiliate": "The channel needs Twitch Affiliate or Partner for this (channel points, polls, predictions).",
-    "missing_scope": "The sign-in is missing a permission; scope names it, and Settings → Stream reconnects.",
+    "missing_scope": "The sign-in is missing a permission; scope names it, and Settings › Going Live › Destinations reconnects.",
     "not_paired": "Only a paired device (Settings → Connections) may ask this, not a web link or password sign-in.",
 }
 

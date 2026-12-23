@@ -461,7 +461,7 @@ class Output(BaseModel):
 
 
 class EncoderSettings(BaseModel):
-    """How video is encoded (Settings → Stream → Quality), like OBS's NVENC options. x264 gets the closest match."""
+    """How video is encoded (Settings › Going Live › Destinations → Quality), like OBS's NVENC options. x264 gets the closest match."""
 
     encoder: str = "auto"  # an FFmpeg encoder name (h264_nvenc, hevc_amf, libx264...); auto = best on this PC
     x264_preset: str = "veryfast"  # x264 (CPU) only: ultrafast .. slow

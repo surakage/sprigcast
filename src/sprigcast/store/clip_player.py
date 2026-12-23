@@ -17,7 +17,7 @@ while a clip plays and go between clips.
 Where the clips come from: the newest Clips (20) on your Twitch channel, Shortest to Longest seconds (5 to 60),
 read with the Twitch sign-in SprigCast already has. Twitch hands over a clip's video only to the channel's owner
 and with its channel:manage:clips permission: if you connected Twitch before SprigCast asked for it, connect
-Twitch once more in Settings → Stream (its status says so). Each clip is fetched on a worker just before it plays
+Twitch once more in Settings › Going Live › Destinations (its status says so). Each clip is fetched on a worker just before it plays
 and kept a while in SprigCast's clip folder (the newest 30, none older than a day), so nothing waits on the web.
 
 Raider's clip (on): when someone raids you while the clip player is on air, one of the raider's most-watched clips
@@ -53,12 +53,12 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 70, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 71, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "A simpler settings page in steps: your clips, how they play, then Pick a Look."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
