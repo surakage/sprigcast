@@ -113,7 +113,7 @@ def test_detail_gives_the_mesh_and_openness(lib, astronaut):
     lib.sc_faces_want(13, 1.0, 10, 1, 1)
     (face,) = _run(lib, astronaut, detail=True, source=13)
     mesh = (ctypes.c_float * (468 * 3))()
-    assert lib.sc_faces_mesh(13, 0, mesh, 468 * 3) == 468 * 3
+    assert lib.sc_faces_mesh(13, 0, 0, mesh, 468 * 3) == 468 * 3
     xs = np.array(mesh[0::3])
     assert (xs > face["box"][0] - 0.01).all() and (xs < face["box"][0] + face["box"][2] + 0.01).all()
     assert 0.0 <= face["mouth_open"] <= 1.0 and face["eye_open"][0] > 0.3  # her eyes are open
@@ -168,3 +168,132 @@ def test_off_switch(lib, astronaut):
     assert lib.sc_faces_stop() == 0
     info = native_faces.status(lib)
     assert info is not None and not info["running"]
+
+
+class _Lib:
+    """The engine's face calls, faked: one camera shown on two canvases at two places (horizontal + vertical)."""
+
+    def __init__(self, camera, places):
+        self.camera = camera
+        self.places = places  # scene key -> corners (8 floats)
+        self.live = []
+        self.calls = []
+
+    def sc_faces_want(self, *a):
+        self.calls.append(("want", a))
+        return 0
+
+    def sc_faces_live(self, scenes, count):
+        self.live = [scenes[i] for i in range(count)]
+        return 0
+
+    def sc_faces_look(self, *a):
+        return 0
+
+    def sc_faces_get(self, source, scene, max_age, out, most, when):
+        if scene not in self.places:
+            return 0
+        face = out[0]
+        face.id, face.score = 1, 0.9
+        for i, v in enumerate((0.25, 0.25, 0.5, 0.5)):
+            face.box[i] = v
+        for i, v in enumerate((0.4, 0.4, 0.6, 0.4)):
+            face.eyes[i] = v
+        face.nose[:] = (0.5, 0.5)
+        face.mouth[:] = (0.5, 0.6)
+        face.ears[:] = (0.25, 0.5, 0.75, 0.5)
+        face.top[:] = (0.5, 0.2)
+        face.chin[:] = (0.5, 0.75)
+        face.size = 0.5
+        face.time = 10.0
+        return 1
+
+    def sc_faces_where(self, source, scene, parent, corners):
+        for i, v in enumerate(self.places[scene]):
+            corners[i] = v
+        return 2
+
+    def sc_faces_sources(self, max_age, out, scenes, most):
+        for i, scene in enumerate(self.places):
+            out[i], scenes[i] = self.camera, scene
+        return len(self.places)
+
+    def sc_faces_mesh(self, *a):
+        return 0
+
+    def sc_faces_info(self, out):
+        return 0
+
+    def sc_faces_clock(self):
+        return 10.0
+
+    def sc_faces_stop(self):
+        return 0
+
+
+class _Reader:
+    def __init__(self, per_canvas):
+        self.got = []
+        if per_canvas:
+            self.publish = self._publish_canvas
+
+    def wanted(self):
+        return True
+
+    def publish(self, faces, now=None):
+        self.got.append((None, faces))
+
+    def _publish_canvas(self, faces, now=None, canvas=None):
+        self.got.append((canvas, faces))
+
+
+def _two_canvases(per_canvas):
+    from types import SimpleNamespace
+
+    from sprigcast import sprigcore
+    from sprigcast.render.native_bridge import canvas_key
+
+    collection = SimpleNamespace(
+        canvases=[SimpleNamespace(id="horizontal", enabled=True), SimpleNamespace(id="vertical", enabled=True)],
+        sources=[SimpleNamespace(id="cam", kind="camera", name="Facecam", settings={"name": "Facecam"})])
+    wide, tall = (sprigcore.key(canvas_key(c)) for c in ("horizontal", "vertical"))
+    lib = _Lib(sprigcore.key("cam"), {wide: (0.5, 0.0, 1.0, 0.0, 0.5, 0.5, 1.0, 0.5),
+                                      tall: (0.0, 0.5, 1.0, 0.5, 0.0, 1.0, 1.0, 1.0)})
+    native_faces._typed[id(lib)] = True  # plain Python calls: nothing to type
+    feed = native_faces.FaceFeed(lib)
+    reader = _Reader(per_canvas)
+    feed._faces = reader
+    feed.tick(collection)
+    return lib, reader
+
+
+def test_one_camera_on_two_canvases():
+    lib, reader = _two_canvases(per_canvas=True)
+    assert len(lib.live) == 2
+    got = dict(reader.got)
+    wide, tall = got["horizontal"][0], got["vertical"][0]
+    assert wide["canvas"] == "horizontal" and tall["canvas"] == "vertical"
+    assert wide["nose"] == pytest.approx((0.75, 0.25))  # the camera in the wide canvas's top right quarter
+    assert tall["nose"] == pytest.approx((0.5, 0.75))   # and across the tall one's bottom half
+    assert wide["source"] == tall["source"] == "cam"
+
+
+def test_one_canvas_reader_gets_the_main_canvas():
+    _, reader = _two_canvases(per_canvas=False)
+    ((canvas, faces),) = reader.got
+    assert canvas is None and [f["canvas"] for f in faces] == ["horizontal"]
+
+
+def test_the_off_switch_for_testers(monkeypatch, lib):
+    monkeypatch.setenv("SPRIGCAST_NO_FACES", "1")
+    assert native_faces.library(lib) is None
+    monkeypatch.delenv("SPRIGCAST_NO_FACES")
+    assert native_faces.library(lib) is lib
+
+
+def test_scene_zero_is_the_newest_look(lib, astronaut):
+    _run(lib, astronaut, source=18)
+    out = (native_faces.Face * 2)()
+    when = ctypes.c_double()
+    assert lib.sc_faces_get(18, 0, 1e9, out, 2, ctypes.byref(when)) == 1
+    assert lib.sc_faces_get(18, 12345, 1e9, out, 2, ctypes.byref(when)) == 0  # never looked at on that canvas

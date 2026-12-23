@@ -1306,17 +1306,19 @@ SC_API int sc_faces_live(const uint64_t *scenes, int count);
  * `stride` bytes a row. Writes up to `max` faces, best first, and returns how many. */
 SC_API int sc_faces_look(uint64_t source, const uint8_t *rgba, int width, int height, int stride, double time,
                          int detail, sc_face *out, int max);
-/* The faces seen on `source` in its newest look (0 if none, or none for `max_age` seconds). *time: that look's. */
-SC_API int sc_faces_get(uint64_t source, double max_age, sc_face *out, int max, double *time);
-/* Where `source`'s newest look was: the live bloom it was drawn for, the sprig (or that bloom) whose picture it was
- * drawn into, and the leaf's four corners (top left, top right, bottom left, bottom right; x, y 0 to 1). Returns 2
- * when the corners are on the bloom's canvas (followed up through every sprig it sits in), 1 when they are only
- * on the parent's picture (a sprig not placed yet), 0 when it had no look. */
-SC_API int sc_faces_where(uint64_t source, uint64_t *scene, uint64_t *parent, float *corners);
-/* Up to `max` sources that had a look in the last `max_age` seconds: the ids sc_faces_get takes. */
-SC_API int sc_faces_sources(double max_age, uint64_t *out, int max);
-/* Face `index` of `source`'s newest look as 468 points x (x, y, z), when it had detail: returns the floats written. */
-SC_API int sc_faces_mesh(uint64_t source, int index, float *out, int max);
+/* A camera on two live canvases (horizontal and vertical) is looked at on each: `scene` names the canvas's live
+ * bloom, or 0 for the newest look on any (sc_faces_look's own looks are on 0). */
+/* The faces seen on `source` in its look on `scene` (0 if none, or none for `max_age` seconds). *time: that look's. */
+SC_API int sc_faces_get(uint64_t source, uint64_t scene, double max_age, sc_face *out, int max, double *time);
+/* Where `source`'s look on `scene` was: the sprig (or that bloom) whose picture it was drawn into, and the leaf's four
+ * corners (top left, top right, bottom left, bottom right; x, y 0 to 1). Returns 2 when the corners are on the
+ * bloom's canvas (followed up through every sprig it sits in), 1 when they are only on the parent's picture (a
+ * sprig not placed yet), 0 when it had no look. */
+SC_API int sc_faces_where(uint64_t source, uint64_t scene, uint64_t *parent, float *corners);
+/* Up to `max` (source, scene) pairs that had a look in the last `max_age` seconds; `scenes` may be NULL. */
+SC_API int sc_faces_sources(double max_age, uint64_t *out, uint64_t *scenes, int max);
+/* Face `index` of `source`'s look on `scene` as 468 points x (x, y, z), with detail: returns the floats written. */
+SC_API int sc_faces_mesh(uint64_t source, uint64_t scene, int index, float *out, int max);
 SC_API int sc_faces_info(sc_faces_status *out);
 /* The finder's clock now, seconds (sc_face.time is on it): Python's clocks may run apart from it. */
 SC_API double sc_faces_clock(void);

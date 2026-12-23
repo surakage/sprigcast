@@ -354,7 +354,6 @@ struct Renderer {
         GLint was = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
         const int was_w = target_w, was_h = target_h;
-        bool drew = false;
         face_snap(dev, source, face_scene, face_parent, quad_w, quad_h, corners, frame,
                   [&](GLuint fbo, int w, int h) {
                       bind_target(fbo, w, h);
@@ -363,9 +362,9 @@ struct Renderer {
                                            {0, double(h), q[2].u, q[2].v},
                                            {double(w), double(h), q[3].u, q[3].v}};
                       draw_piece(0, 1.0, p, upright, no_effects(), w, h);
-                      drew = true;
                   });
-        if (drew) bind_target(static_cast<GLuint>(was), was_w, was_h);
+        // Always: making the small target (or its pixel buffers) binds others, also when it then fails (Oak).
+        bind_target(static_cast<GLuint>(was), was_w, was_h);
     }
 
     // compositor.cpp Renderer::shade: the item's picture after its own shader (sc_shader_set, the Prism plugin), as

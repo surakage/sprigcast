@@ -3513,7 +3513,12 @@ class Engine:
                 from sprigcast.render.native_faces import FaceFeed
 
                 self._face_feed = FaceFeed()
-            self._face_feed.tick(self._collection)
+            if self._face_feed:
+                try:
+                    self._face_feed.tick(self._collection)
+                except Exception:  # never the engine's problem: faces stop for this run (Oak)
+                    log.exception("faces: the face feed failed, so memes and face filters go without faces")
+                    self._face_feed = False
             sprigcore_drain()
             self._mark("native engine")
         else:

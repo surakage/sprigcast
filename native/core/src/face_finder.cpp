@@ -1093,6 +1093,19 @@ void fill(const Found &f, const Leaf &leaf, sc_face &o) {
     }
 }
 
+// `source`'s look on canvas `scene`, or with scene 0 its newest on any (sc_faces_look's own are on 0).
+const Leaf *leaf_of(const State &s, uint64_t source, uint64_t scene) {
+    if (scene) {
+        auto it = s.leaves.find({source, scene});
+        return it != s.leaves.end() && it->second.time >= 0 ? &it->second : nullptr;
+    }
+    const Leaf *best = nullptr;
+    for (auto &[k, leaf] : s.leaves) {
+        if (k.first == source && leaf.time >= 0 && (!best || leaf.time > best->time)) best = &leaf;
+    }
+    return best;
+}
+
 }  // namespace
 
 bool faces_active() { return g_active_until.load(std::memory_order_relaxed) > now_seconds(); }
@@ -1185,20 +1198,18 @@ extern "C" SC_API int sc_faces_live(const uint64_t *scenes, int count) {
     });
 }
 
-extern "C" SC_API int sc_faces_where(uint64_t source, uint64_t *scene, uint64_t *parent, float *corners) {
+extern "C" SC_API int sc_faces_where(uint64_t source, uint64_t scene, uint64_t *parent, float *corners) {
     return sc::guarded("sc_faces_where", [&]() -> int {
         State &s = state();
         std::lock_guard<std::mutex> hold(s.lock);
-        const Leaf *best = nullptr;
-        uint64_t at = 0;
-        for (auto &[k, leaf] : s.leaves) {
-            if (k.first == source && leaf.time >= 0 && (!best || leaf.time > best->time)) {
-                best = &leaf;
-                at = k.second;
+        const Leaf *best = leaf_of(s, source, scene);
+        uint64_t at = scene;
+        if (best && !at) {
+            for (auto &[k, leaf] : s.leaves) {
+                if (&leaf == best) at = k.second;
             }
         }
         if (!best) return 0;
-        if (scene) *scene = at;
         if (parent) *parent = best->parent;
         if (corners) std::memcpy(corners, best->corners, sizeof best->corners);
         // Up through the sprigs it sits in to the bloom itself: 2 when the corners are on the canvas.
@@ -1248,17 +1259,15 @@ extern "C" SC_API int sc_faces_look(uint64_t source, const uint8_t *rgba, int wi
     });
 }
 
-extern "C" SC_API int sc_faces_get(uint64_t source, double max_age, sc_face *out, int max, double *time) {
+extern "C" SC_API int sc_faces_get(uint64_t source, uint64_t scene, double max_age, sc_face *out, int max,
+                                   double *time) {
     return sc::guarded("sc_faces_get", [&]() -> int {
         if (max < 0 || (max > 0 && !out)) return sc::fail(SC_ERR_ARGUMENT, "sc_faces_get: nowhere to put the faces");
         State &s = state();
         std::lock_guard<std::mutex> hold(s.lock);
         const double now = now_seconds();
-        const Leaf *best = nullptr;
-        for (auto &[k, leaf] : s.leaves) {
-            if (k.first != source || leaf.time < 0 || now - leaf.time > max_age) continue;
-            if (!best || leaf.time > best->time) best = &leaf;
-        }
+        const Leaf *best = leaf_of(s, source, scene);
+        if (best && now - best->time > max_age) best = nullptr;
         if (time) *time = best ? best->time : 0;
         if (!best) return 0;
         const int n = std::min(max, static_cast<int>(best->faces.size()));
@@ -1267,35 +1276,29 @@ extern "C" SC_API int sc_faces_get(uint64_t source, double max_age, sc_face *out
     });
 }
 
-extern "C" SC_API int sc_faces_sources(double max_age, uint64_t *out, int max) {
+extern "C" SC_API int sc_faces_sources(double max_age, uint64_t *out, uint64_t *scenes, int max) {
     return sc::guarded("sc_faces_sources", [&]() -> int {
         if (max < 0 || (max > 0 && !out)) return sc::fail(SC_ERR_ARGUMENT, "sc_faces_sources: nowhere to put them");
         State &s = state();
         std::lock_guard<std::mutex> hold(s.lock);
         const double now = now_seconds();
         int n = 0;
-        uint64_t last = 0;
-        bool any = false;
         for (auto &[k, leaf] : s.leaves) {  // sorted by source, then canvas
-            if (leaf.time < 0 || now - leaf.time > max_age || (any && k.first == last)) continue;
-            if (n < max) out[n] = k.first;
+            if (leaf.time < 0 || now - leaf.time > max_age || n >= max) continue;
+            out[n] = k.first;
+            if (scenes) scenes[n] = k.second;
             ++n;
-            last = k.first;
-            any = true;
         }
-        return std::min(n, max);
+        return n;
     });
 }
 
-extern "C" SC_API int sc_faces_mesh(uint64_t source, int index, float *out, int max) {
+extern "C" SC_API int sc_faces_mesh(uint64_t source, uint64_t scene, int index, float *out, int max) {
     return sc::guarded("sc_faces_mesh", [&]() -> int {
         if (max < 0 || (max > 0 && !out)) return sc::fail(SC_ERR_ARGUMENT, "sc_faces_mesh: nowhere to put it");
         State &s = state();
         std::lock_guard<std::mutex> hold(s.lock);
-        const Leaf *best = nullptr;
-        for (auto &[k, leaf] : s.leaves) {
-            if (k.first == source && leaf.time >= 0 && (!best || leaf.time > best->time)) best = &leaf;
-        }
+        const Leaf *best = leaf_of(s, source, scene);
         if (!best || index < 0 || index >= static_cast<int>(best->faces.size())) return 0;
         const std::vector<float> &m = best->faces[size_t(index)].mesh;
         const int n = std::min(max, static_cast<int>(m.size()));

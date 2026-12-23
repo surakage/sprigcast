@@ -13,14 +13,21 @@ time.monotonic()), "source" (the camera), "canvas" (the canvas it shows on), and
 camera leaf's own picture (after its crop and flip, before it's turned or placed), for filters that belong to the
 camera. With detail asked for, "mesh" is the 468 face mesh points in that leaf's own picture.
 
+A camera shown on two live canvases (horizontal and vertical) is looked at on each, and each canvas gets its own
+faces: faces.publish(faces, canvas=<canvas id>) once a canvas when faces.py takes `canvas`, otherwise the first live
+canvas that shows a face (the main one first).
+
 The engine functions are looked up by name, so an older engine without them simply finds no faces.
+SPRIGCAST_NO_FACES=1 turns the finder off (for testers).
 """
 
 from __future__ import annotations
 
 import ctypes
+import inspect
 import logging
 import math
+import os
 import time
 
 from sprigcast import sprigcore
@@ -58,11 +65,14 @@ _SIGS = {
     "sc_faces_live": (ctypes.c_int, [ctypes.POINTER(ctypes.c_uint64), ctypes.c_int]),
     "sc_faces_look": (ctypes.c_int, [ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                      ctypes.c_double, ctypes.c_int, ctypes.POINTER(Face), ctypes.c_int]),
-    "sc_faces_get": (ctypes.c_int, [ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(Face), ctypes.c_int,
-                                    ctypes.POINTER(ctypes.c_double)]),
-    "sc_faces_where": (ctypes.c_int, [ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64),
-                                      ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_float)]),
-    "sc_faces_mesh": (ctypes.c_int, [ctypes.c_uint64, ctypes.c_int, ctypes.POINTER(ctypes.c_float), ctypes.c_int]),
+    "sc_faces_get": (ctypes.c_int, [ctypes.c_uint64, ctypes.c_uint64, ctypes.c_double, ctypes.POINTER(Face),
+                                    ctypes.c_int, ctypes.POINTER(ctypes.c_double)]),
+    "sc_faces_where": (ctypes.c_int, [ctypes.c_uint64, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64),
+                                      ctypes.POINTER(ctypes.c_float)]),
+    "sc_faces_sources": (ctypes.c_int, [ctypes.c_double, ctypes.POINTER(ctypes.c_uint64),
+                                        ctypes.POINTER(ctypes.c_uint64), ctypes.c_int]),
+    "sc_faces_mesh": (ctypes.c_int, [ctypes.c_uint64, ctypes.c_uint64, ctypes.c_int, ctypes.POINTER(ctypes.c_float),
+                                     ctypes.c_int]),
     "sc_faces_info": (ctypes.c_int, [ctypes.POINTER(FacesStatus)]),
     "sc_faces_clock": (ctypes.c_double, []),
     "sc_faces_stop": (ctypes.c_int, []),
@@ -71,7 +81,9 @@ _typed: dict[int, bool] = {}
 
 
 def library(lib=None):
-    """The engine with the face finder (its calls typed), or None."""
+    """The engine with the face finder (its calls typed), or None. SPRIGCAST_NO_FACES=1 turns it off (testers)."""
+    if os.environ.get("SPRIGCAST_NO_FACES", "").strip() not in ("", "0"):
+        return None
     if lib is None:
         lib = sprigcore._lib() or sprigcore._gl_lib()
     if lib is None or not all(hasattr(lib, name) for name in _SIGS):
@@ -163,6 +175,9 @@ class FaceFeed:
         self._buf = (Face * 8)()
         self._corners = (ctypes.c_float * 8)()
         self._mesh = (ctypes.c_float * (MESH_POINTS * 3))()
+        self._pairs_src = (ctypes.c_uint64 * 32)()
+        self._pairs_scene = (ctypes.c_uint64 * 32)()
+        self._per_canvas = None  # whether faces.publish takes canvas= (one list for each canvas)
 
     def tick(self, collection) -> None:
         faces = self._faces
@@ -184,31 +199,50 @@ class FaceFeed:
         if mono - self._asked >= ASK_EVERY:
             self._asked = mono
             self._ask(lib, collection, faces)
-        found = []
+        by_canvas = self.collect(lib, mono, bool(getattr(faces, "DETAIL", False)))
+        if self._per_canvas is None:
+            try:
+                self._per_canvas = "canvas" in inspect.signature(faces.publish).parameters
+            except (TypeError, ValueError):
+                self._per_canvas = False
+        if self._per_canvas:
+            for canvas_id in self._canvases.values():
+                faces.publish(by_canvas.get(canvas_id, []), now=mono, canvas=canvas_id)
+        else:  # a faces.py with one canvas: the first live one that shows a face (the main canvas first)
+            first = next((by_canvas[c] for c in self._canvases.values() if by_canvas.get(c)), [])
+            faces.publish(first, now=mono)
+
+    def collect(self, lib, mono: float, detail: bool) -> dict[str, list[dict]]:
+        """Each live canvas's faces (canvas id -> faces, best first), each placed through its own camera leaf."""
+        n = lib.sc_faces_sources(MAX_AGE, self._pairs_src, self._pairs_scene, len(self._pairs_src))
         clock = lib.sc_faces_clock()
         when = ctypes.c_double()
-        scene, parent = ctypes.c_uint64(), ctypes.c_uint64()
-        detail = bool(getattr(faces, "DETAIL", False))
-        for key, source_id in self._cameras.items():
-            n = lib.sc_faces_get(key, MAX_AGE, self._buf, 8, ctypes.byref(when))
-            if n <= 0:
+        parent = ctypes.c_uint64()
+        out: dict[str, list[dict]] = {}
+        for k in range(max(0, n)):
+            key, scene = self._pairs_src[k], self._pairs_scene[k]
+            source_id, canvas_id = self._cameras.get(key), self._canvases.get(scene)
+            if source_id is None or canvas_id is None:
                 continue
-            placed = lib.sc_faces_where(key, ctypes.byref(scene), ctypes.byref(parent), self._corners)
-            if placed != 2:  # its sprig hasn't been placed on the canvas yet
+            got = lib.sc_faces_get(key, scene, MAX_AGE, self._buf, 8, ctypes.byref(when))
+            if got <= 0:
                 continue
+            if lib.sc_faces_where(key, scene, ctypes.byref(parent), self._corners) != 2:
+                continue  # its sprig hasn't been placed on the canvas yet
             corners = _pairs(self._corners)
-            for i in range(n):
+            for i in range(got):
                 face = as_dict(self._buf[i])
                 face["time"] = mono - (clock - face["time"])
                 if detail:
-                    got = lib.sc_faces_mesh(key, i, self._mesh, MESH_POINTS * 3)
-                    if got == MESH_POINTS * 3:
-                        face["mesh"] = [tuple(self._mesh[j:j + 3]) for j in range(0, got, 3)]
-                placed_face = on_canvas(face, corners)
-                placed_face.update(source=source_id, canvas=self._canvases.get(scene.value, ""))
-                found.append(placed_face)
-        found.sort(key=lambda f: -f["score"])
-        faces.publish(found, now=mono)
+                    m = lib.sc_faces_mesh(key, scene, i, self._mesh, MESH_POINTS * 3)
+                    if m == MESH_POINTS * 3:
+                        face["mesh"] = [tuple(self._mesh[j:j + 3]) for j in range(0, m, 3)]
+                placed = on_canvas(face, corners)
+                placed.update(source=source_id, canvas=canvas_id)
+                out.setdefault(canvas_id, []).append(placed)
+        for found in out.values():
+            found.sort(key=lambda f: -f["score"])
+        return out
 
     def _ask(self, lib, collection, faces) -> None:
         from sprigcast.render.native_bridge import canvas_key
