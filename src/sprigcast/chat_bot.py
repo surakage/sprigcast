@@ -1607,8 +1607,10 @@ def points_of(key: str) -> int:
     return row["points"] if row else 0
 
 
-def add_points(key: str, amount: int, name: str = "") -> int:
-    """Give (or, below 0, take) points; earned and this month's count only go up. The new balance."""
+def add_points(key: str, amount: int, name: str = "", earned: bool = True) -> int:
+    """Give (or, below 0, take) points; earned and this month's count only go up. The new balance. earned=False
+    moves points without counting them as earned (the points games: a win is points won from the house or another
+    viewer, so betting often never climbs the boards)."""
     with _LEDGER_LOCK:
         if not _owned(key):
             return 0  # signed out there: points wait for the account
@@ -1617,7 +1619,7 @@ def add_points(key: str, amount: int, name: str = "") -> int:
         if name:
             row["name"] = name[:40]
         row["points"] = max(0, row["points"] + int(amount))
-        if amount > 0:
+        if amount > 0 and earned:
             row["earned"] += int(amount)
             row["month"] += int(amount)
         return row["points"]
@@ -1853,7 +1855,10 @@ def _points_command(word: str, args: list[str], message, data: dict) -> str | No
 
 
 def _bank() -> "chat_games.Bank":
-    return chat_games.Bank(points_of, add_points, save_points, load()["points"]["name"])
+    def move(key: str, amount: int, name: str = "") -> int:
+        return add_points(key, amount, name, earned=False)  # a win isn't earned: the boards stay fair
+
+    return chat_games.Bank(points_of, move, save_points, load()["points"]["name"])
 
 
 def _games_command(word: str, args: list[str], message, data: dict, now: float,
@@ -1879,9 +1884,12 @@ def _games_command(word: str, args: list[str], message, data: dict, now: float,
     boss = bool(set(getattr(message, "badges", ()) or ()) & MODS)
     # heard() says the answer it gets back, so play() itself stays quiet here: saying it in both places posted every
     # game result twice (user 2026-12-19, !roulette and !slots)
+    challenged = key in chat_games.TABLE.duels
     answer = chat_games.play(game, args, key, _named(message, data), message.platform, boss, data["games"], _bank(),
                              now, _live_since() is not None, lambda text: None, find)
-    if answer and data["levels"]["per_game"]:
+    # XP only for a game really played (a bet placed, or a duel taken): a help line ("Use !slots <bet>") gives none
+    played = chat_games.TABLE.played.get(key) == now or (challenged and key not in chat_games.TABLE.duels)
+    if answer and played and data["levels"]["per_game"]:
         add_xp(key, data["levels"]["per_game"], message.user, "a game", data)
     return answer
 

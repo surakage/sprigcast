@@ -86,7 +86,7 @@ def test_roulette_wins_doubles_and_losses_take_the_bet():
 def test_cooldown_short_and_live_only():
     bank = _Bank(**{"twitch:1": 50})
     assert "smallest bet" in play("roulette", ["5"], bank=bank)[0]
-    assert "you have 50" in play("roulette", ["60"], bank=bank)[0]
+    assert "you have 50" in play("roulette", ["60"], bank=bank, now=100.0 + g.HINT_GAP_S)[0]
     play("roulette", ["20"], bank=bank, rnd=_Rnd([0.9]))
     assert play("roulette", ["20"], bank=bank, now=110.0)[0] == ""  # the spam gate keeps it quiet
     assert "when the stream is live" in play("slots", ["20"], bank=bank, now=500.0, live=False)[0]
@@ -154,3 +154,29 @@ def test_a_player_who_spent_their_points_gives_only_what_is_left():
     said = []
     g.tick(1000.0, bank.bank(), lambda text, place: said.append(text), _Rnd([0.99]))
     assert bank.points == {"twitch:1": 0, "twitch:2": 120}
+
+
+def test_help_lines_go_to_a_viewer_once_per_gap():
+    """Typing a game wrong over and over can't flood chat: one help line per viewer per HINT_GAP_S."""
+    bank = _Bank(**{"twitch:1": 50, "twitch:3": 50})
+    assert "Use !slots <bet>" in play("slots", [], bank=bank, now=100.0)[0]
+    assert play("slots", [], bank=bank, now=101.0)[0] == ""
+    assert play("roulette", ["5"], bank=bank, now=102.0)[0] == ""  # any help line counts
+    assert "Use !slots" in play("slots", [], key="twitch:3", bank=bank, now=102.0)[0]  # someone else still gets it
+    assert "Use !slots" in play("slots", [], bank=bank, now=100.0 + g.HINT_GAP_S)[0]
+    assert "when the stream is live" in play("slots", ["20"], bank=bank, now=500.0, live=False)[0]
+    assert play("slots", ["20"], bank=bank, now=501.0, live=False)[0] == ""
+    assert bank.points == {"twitch:1": 50, "twitch:3": 50}  # nothing was bet
+
+
+def test_someone_with_a_duel_waiting_cannot_start_another():
+    bank = _Bank(**{"twitch:1": 100, "twitch:2": 100, "twitch:3": 100})
+    assert "challenges Moss" in play("duel", ["@moss", "10"], bank=bank)[0]
+    # Moss was challenged: Moss can't challenge someone else meanwhile, and nobody can challenge Fern
+    out, _ = play("duel", ["@rue", "10"], key="twitch:2", name="Moss", bank=bank, now=101.0,
+                  find=lambda name: ("twitch:3", "Rue"))
+    assert "already has a duel waiting" in out
+    out, _ = play("duel", ["@fern", "10"], key="twitch:3", name="Rue", bank=bank, now=102.0,
+                  find=lambda name: ("twitch:1", "Fern"))
+    assert "already has a duel waiting" in out
+    assert len(g.TABLE.duels) == 1

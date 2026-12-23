@@ -23,6 +23,10 @@ Nothing is held back while a duel or pot waits: points move only when it ends, a
 they still have then, so leaving early never costs more than was put in and nothing needs refunding (like
 walker_arena).
 
+Wins move points without counting them as earned (chat_bot._bank: add_points(earned=False)), so the month and
+all-time boards show what viewers earned by chatting, watching and plugins, never how much they bet. Help lines
+("Use !slots <bet>", "you have 40 Leaves") go to each viewer once per HINT_GAP_S, so they can't flood chat.
+
 Settings live in chat-bot.json under "games" (clean() below). Test Chat (chat_bot.try_line) only describes a game:
 nothing is bet.
 """
@@ -38,6 +42,7 @@ from typing import Any, Callable
 log = logging.getLogger(__name__)
 
 DUEL_ASK_S = 30.0
+HINT_GAP_S = 15.0  # a help line ("Use !slots <bet>", "the games open when live") goes to one viewer once per this
 REELS = ("🍃", "🌸", "🍯", "⭐", "🦥")
 JACKPOT = "🦥"
 PAIR_PAYS, THREE_PAYS, JACKPOT_PAYS = 1.5, 5, 15  # what comes back, the bet included
@@ -138,11 +143,13 @@ class Pot:
 @dataclass
 class Table:
     played: dict[str, float] = field(default_factory=dict)  # key -> when they last played (the cooldown)
+    hinted: dict[str, float] = field(default_factory=dict)  # key -> when they last got a help line (HINT_GAP_S)
     duels: dict[str, Duel] = field(default_factory=dict)  # challenged key -> their duel
     pots: dict[str, Pot] = field(default_factory=dict)  # place -> its open pot
 
     def reset(self) -> None:
         self.played.clear()
+        self.hinted.clear()
         self.duels.clear()
         self.pots.clear()
 
@@ -197,8 +204,16 @@ def play(game: str, args: list[str], key: str, name: str, platform: str, boss: b
         say(text)
         return text
 
+    def hint(text: str) -> str:
+        """A help line, not a game: once per HINT_GAP_S per viewer, so typing it wrong over and over can't flood
+        chat (nor, in chat_bot, earn XP)."""
+        if not boss and now - TABLE.hinted.get(key, -1e9) < HINT_GAP_S:
+            return ""
+        TABLE.hinted[key] = now
+        return answer(text)
+
     if games["live_only"] and not live:
-        return answer(f"{name}, the games open when the stream is live.")
+        return hint(f"{name}, the games open when the stream is live.")
     if game == "accept":
         return _accept(key, games, bank, now, say, rnd)
     if not boss and now - TABLE.played.get(key, -1e9) < games["cooldown_s"]:
@@ -217,14 +232,14 @@ def play(game: str, args: list[str], key: str, name: str, platform: str, boss: b
         args = [a for a in args if a != target]
         other_key, other_name = find(target) if target else ("", "")
         if not other_key or other_key == key:
-            return answer(f"Use {usage} (someone who has {unit}).")
+            return hint(f"Use {usage} (someone who has {unit}).")
     bet = bet_of(args[0], have, games) if args else None
     if bet is None or (game == "coinflip" and not side):
-        return answer(f"Use {usage}. Bets: {games['min_bet']:,}-{games['max_bet']:,} {unit}, all, half or 25%.")
+        return hint(f"Use {usage}. Bets: {games['min_bet']:,}-{games['max_bet']:,} {unit}, all, half or 25%.")
     if bet < games["min_bet"]:
-        return answer(f"{name}, the smallest bet is {games['min_bet']:,} {unit}.")
+        return hint(f"{name}, the smallest bet is {games['min_bet']:,} {unit}.")
     if have < bet:
-        return answer(f"{name}, you have {have:,} {unit}.")
+        return hint(f"{name}, you have {have:,} {unit}.")
     TABLE.played[key] = now
     if game == "roulette":
         if rnd.random() * 100 < games["win_chance"]:
@@ -252,9 +267,10 @@ def play(game: str, args: list[str], key: str, name: str, platform: str, boss: b
         left = bank.add(key, bet if won else -bet, name)
         said = (f"🪙 {landed.title()}! {name} {'won' if won else 'lost'} {bet:,} {unit} (now {left:,}).")
     elif game == "duel":
-        if other_key in TABLE.duels or any(d.a == key for d in TABLE.duels.values()):
+        busy = {key, other_key}
+        if busy & set(TABLE.duels) or any(d.a in busy for d in TABLE.duels.values()):
             TABLE.played.pop(key, None)
-            return answer(f"{name}, one of you already has a duel waiting.")
+            return hint(f"{name}, one of you already has a duel waiting.")
         TABLE.duels[other_key] = Duel(key, name, other_key, other_name, bet, platform, now + DUEL_ASK_S)
         bank.save()
         return answer(f"⚔️ {name} challenges {other_name} to a duel for {bet:,} {unit}! {other_name}, type !accept "

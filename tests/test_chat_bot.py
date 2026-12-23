@@ -529,6 +529,34 @@ def test_every_bot_reply_is_said_once(sent, monkeypatch):
     chat_games.TABLE.reset()
 
 
+def test_game_wins_never_climb_the_boards_and_help_lines_give_no_xp(sent, monkeypatch):
+    """A win at the points games is points moved, not earned: betting often can't climb this month's board. And
+    XP per game comes only from a game really played, not from "Use !slots <bet>"."""
+    from sprigcast import chat_games
+
+    chat_games.TABLE.reset()
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 0.0)
+    monkeypatch.setattr(chat_bot, "plugin_words", lambda api=None: {})
+    monkeypatch.setattr(chat_games.random, "random", lambda: 0.0)  # roulette wins
+    data = chat_bot.defaults()
+    data["points"]["enabled"] = True
+    data["levels"]["enabled"] = True
+    data["games"] = {"enabled": True, "min_bet": 10, "cooldown_s": 0}
+    chat_bot.save(data, taken={})
+    chat_bot.add_points("twitch:f", 100, "Fern")
+    month = chat_bot._ledger()["viewers"]["twitch:f"]["month"]
+    for at in (1.0, 2.0, 3.0):
+        chat_bot.heard(msg("!roulette 50", user_id="f"), now=at, taken={})
+    row = chat_bot._ledger()["viewers"]["twitch:f"]
+    assert row["points"] > 100 and row["month"] == month and row["earned"] == month
+    if "twitch" in chat_bot.load()["levels"]["places"]:
+        xp = chat_bot.xp_of("twitch:f")
+        assert xp > 0  # games really played give XP
+        chat_bot.heard(msg("!slots", user_id="f"), now=20.0, taken={})  # a help line
+        assert chat_bot.xp_of("twitch:f") == xp
+    chat_games.TABLE.reset()
+
+
 def test_plugins_reward_chat_bot_points_only_while_points_are_on():
     data = chat_bot.defaults()
     chat_bot.save(data, taken={})
