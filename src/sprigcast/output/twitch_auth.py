@@ -96,16 +96,22 @@ def _post(url: str, fields: dict) -> dict:
     request = urllib.request.Request(url, data=data, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return json.loads(response.read() or b"{}")
+            raw = response.read() or b"{}"
     except urllib.error.HTTPError as exc:
         try:
             body = json.loads(exc.read() or b"{}")
         except ValueError:
             body = {}
+        if not isinstance(body, dict):
+            body = {}
         body.setdefault("status", exc.code)
         return {"error": body}
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise TwitchAuthError(f"Couldn't reach Twitch: {exc}") from exc
+    try:
+        return json.loads(raw)
+    except ValueError as exc:  # a web page instead of Twitch's answer (a Wi-Fi sign-in page in the way)
+        raise TwitchAuthError("Couldn't reach Twitch: the answer wasn't Twitch's") from exc
 
 
 def _get(path: str, token: str, cid: str) -> dict:
@@ -342,6 +348,14 @@ def _refresh(tokens: dict, cid: str) -> dict:
             if again and again.get("refresh_token") != latest["refresh_token"] and again.get("access_token"):
                 return again
             error = reply["error"] if isinstance(reply["error"], dict) else {"message": str(reply["error"])}
+            if error.get("status") not in (400, 401):
+                # Twitch busy (429, 5xx) or something in the way (a hotel Wi-Fi page): not a refusal, so the
+                # sign-in isn't marked expired. Before, one 503 stopped events, rewards and chat sending until
+                # Twitch was connected again by hand; the next call tries again.
+                log.info("twitch: renewing the sign-in got Twitch answer %s; trying again on the next call",
+                         error.get("status", "?"))
+                _clear_renewal(latest)
+                raise TwitchAuthError("Couldn't renew the Twitch sign-in right now. SprigCast tries again in a minute.")
             _say_refused(f"Twitch answered {error.get('status', '?')}: "
                          f"{str(error.get('message') or error.get('error') or 'no reason')[:120]}; token {old}, "
                          f"{_how_saved(latest)}{_unfinished(latest)}")
