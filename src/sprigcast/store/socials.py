@@ -35,7 +35,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "socials", "name": "Socials", "version": 70, "adds": "Source",
+PLUGIN = {"id": "socials", "name": "Socials", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "Your handles one at a time, each with its platform's icon, in a small card on stream.",
           "new": "A simpler settings page in steps: your handles, then Pick a Look."}
@@ -137,6 +137,12 @@ class SocialsSource(Source):
     own_sprig_corner = "bottom_left"
     own_sprig_height = 0.12
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The first handle on its card (the Preview is never empty: Petal)."""
+        listed = entries({**cls.defaults, **settings}.get("socials", DEFAULT_LIST))
+        return paint_fitted(listed, 0, {**cls.defaults, **settings}, detail) if listed else None
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

@@ -2573,6 +2573,11 @@ class MainWindow(QMainWindow):
             else:
                 part = self.collection.main_part(scene)
                 self._add_plugin_previews(menu, self._leaves_of(part, self.build_canvas))
+                for leaf in self._leaves_of(part, self.build_canvas):  # its plugins' own entries (Snooze Next Ad)
+                    entries: list = []
+                    plugin_hooks.fill_item_menu(self.api, leaf, lambda label, fn, e=entries: e.append((label, fn)))
+                    for label, fn in entries:
+                        menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: self._plugin_menu_ran(f))
                 # (Petal 371: one Add To, Pick Blooms… last; it keeps the sprig's name, user 2026-12-09)
                 add_to = menu.addMenu(tt("Add “{value}” To", value=literal(part.name)))
                 self._fill_add_to(add_to, part)
@@ -9931,12 +9936,24 @@ class MainWindow(QMainWindow):
         """Right-click entries plugins add for their own sources (Add a minute, Reset to 0, Stop replay...).
         Effects on one item (Pixelate, Black out, Freeze) are not listed: they're filters (user, 2026-11-20)."""
         entries: list[tuple[str, object]] = []
-        plugin_hooks.fill_item_menu(self.api, self.collection.source(source_id),
-                                    lambda label, fn: entries.append((label, fn)))
+        config = self.collection.source(source_id)
+        # (Thyme 2026-12-23) a plugin card in its own sprig: right-clicking the card is right-clicking the sprig,
+        # so the plugin's entries (Snooze Next Ad, Add One) come from the leaves inside it
+        inside = self._plugin_leaves(source_id, self._scene().canvas) if config is not None \
+            and config.kind == PART_KIND else [config]
+        for leaf in inside:
+            plugin_hooks.fill_item_menu(self.api, leaf, lambda label, fn: entries.append((label, fn)))
         if entries:
             menu.addSeparator()
         for label, fn in entries:
-            menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: f())
+            menu.addAction(tt(label)).triggered.connect(lambda _=False, f=fn: self._plugin_menu_ran(f))
+
+    def _plugin_menu_ran(self, fn) -> None:
+        """A plugin's right-click entry; words it gives back ("Next ad pushed back 5 minutes...") go in the status
+        bar, as a plugin hotkey's do."""
+        said = fn()
+        if isinstance(said, str) and said:
+            self._say(said)
 
     def _plugin_leaves(self, source_id: str, canvas_id: str) -> list[SourceConfig]:
         """The leaves a right-clicked leaf stands for: itself, or the ones in a sprig (at any depth) as that canvas

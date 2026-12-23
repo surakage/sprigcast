@@ -558,3 +558,42 @@ def test_a_short_stream_limit_is_kept_as_set(bg):
     assert bg.limit_s({"limit": 10}) == 600
     assert bg.limit_s({"limit": 0}) == 0
     assert bg.limit_s({"limit": 5000}) == 1440 * 60
+
+
+def test_pause_holds_every_clock_until_resumed():
+    """User 2026-12-23 "the ability to pause [the break and end guard] and resume it back incase i am doing
+    something": paused, no break or limit comes; Resume moves them all on by the time paused."""
+    from sprigcast.store import break_guard as bg
+
+    g = bg.Guard()
+    s = {"every": 60, "first_break": 60, "warn": 5, "break": 5, "limit": 240}
+    g.tick(s, 0.0, 0.0)
+    nxt, end = g.next_break, g.end_at
+    assert g.pause(100.0) and not g.pause(101.0)
+    assert g.tick(s, 0.0, nxt + 10) == []  # nothing comes while paused
+    assert g.answer(nxt + 10)["paused"] and g.answer(nxt + 10)["nextBreakIn"] == round(nxt - 100)
+    assert g.resume(700.0) and not g.resume(701.0)
+    assert g.next_break == nxt + 600 and g.end_at == end + 600
+    g.tick(s, None, 800.0)
+    g.tick(s, 1000.0, 1000.0)
+    assert g.paused_at is None
+
+
+def test_pause_menu_and_hotkey_say_what_happened(monkeypatch):
+    from types import SimpleNamespace
+
+    from sprigcast.store import break_guard as bg
+
+    g = bg.Guard()
+    monkeypatch.setattr(bg, "GUARD", g)
+    monkeypatch.setattr(bg, "_settings", lambda api: {})
+    found = []
+    bg._menu(None, SimpleNamespace(kind=bg.KIND), lambda label, fn: found.append(label))
+    assert "Pause Guard" not in found  # off air: nothing to pause
+    assert "only runs while you're live" in bg._run_hotkey(None, "break:pause")
+    g.tick({}, 0.0, 0.0)
+    assert "paused" in bg._run_hotkey(None, "break:pause")
+    found.clear()
+    bg._menu(None, SimpleNamespace(kind=bg.KIND), lambda label, fn: found.append(label))
+    assert "Resume Guard" in found
+    assert "resumed" in bg._run_hotkey(None, "break:pause")
