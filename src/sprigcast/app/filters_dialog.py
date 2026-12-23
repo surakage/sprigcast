@@ -862,6 +862,8 @@ class BeforeAfter(QWidget):
                 if picture is not None and getattr(picture, "ndim", 0) == 3 and picture.shape[0] and picture.shape[1]:
                     h, w = picture.shape[:2]
                     image = QImage(picture.tobytes(), w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+                    if picture.shape[2] == 4 and not picture[..., 3].any():
+                        image.setText("seeThrough", "1")  # nothing in it: said in words, not a dark box
                 bridge.got.emit(image, raw)
 
             self._waiting += 1
@@ -915,9 +917,18 @@ class BeforeAfter(QWidget):
                 p.setClipRect(side, Qt.ClipOperation.IntersectClip)
                 p.drawImage(picture, image)
                 p.restore()
+        def clear(image) -> bool:
+            return image is None or image.isNull() or image.text("seeThrough") == "1"
+
         if self.before is None and self.after is None:
             p.setPen(QColor(theme.MUTED))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, tr("No picture yet"))
+        elif clear(self.before) and clear(self.after):
+            # Dew 0.7-3: a web page leaf with nothing drawn (an alert box between alerts, or a page asleep because no
+            # bloom on screen shows it) left the box empty and dark, with no word why
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(box.adjusted(24, 0, -24, 0), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                       tr("Nothing to see yet: this leaf is see-through right now"))
         # the split, its round handle, and the two chips
         p.setPen(QPen(QColor(theme.TEXT_BRIGHT), 2))
         p.drawLine(QPointF(split_x, box.top()), QPointF(split_x, box.bottom()))
