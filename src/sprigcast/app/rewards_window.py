@@ -68,6 +68,7 @@ LIMITS = (("max_per_stream", "Stream", "times", 9_999), ("max_per_viewer", "View
 TEXT_BOX = (f"QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
             f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 8px; }}"
             f"QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
+PROMPT_ONE = 36  # Description, one line tall (a short screen)
 RELOAD_EVERY_S = 5.0  # back to the window: the list is read again at most this often
 NOTE_CSS = "background: transparent; font-weight: 700;"
 
@@ -863,6 +864,13 @@ class RewardsWindow(CardDialog):
         self.prompt = QPlainTextEdit()
         self.prompt.setStyleSheet(TEXT_BOX)
         self.prompt.setFixedHeight(54)  # (two lines: 64 left the window too tall for Ubuntu at 1280x800)
+        # (Petal, 1024x768) a short screen: one line, two once the words need them, so Limits shows whole
+        room = screen_room(self)
+        self.short = room is not None and room.height() < 860
+        if self.short:
+            self.prompt.setFixedHeight(PROMPT_ONE)
+            self.prompt.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # two lines at most
+            fields.setSpacing(6)
         self.prompt.setPlaceholderText(tr("What viewers get, in a sentence"))
         self.prompt.textChanged.connect(self._prompt_changed)
         fields.addWidget(self.prompt)
@@ -876,6 +884,7 @@ class RewardsWindow(CardDialog):
         cost_row = QHBoxLayout()
         cost_row.setSpacing(8)
         self.cost = _number(100, 1, COST_MOST)
+        # no thousands comma in the box (user 2026-12-06, the input bug: a comma got in the way of typing)
         self.cost.valueChanged.connect(self._changed)
         cost_row.addWidget(self.cost)
         unit = QLabel(tr("points"))
@@ -1323,6 +1332,7 @@ class RewardsWindow(CardDialog):
             self.name.setMaxLength(rewards.TITLE_MAX[reward.platform])
             self.name.setText(reward.title)
             self.prompt.setPlainText(reward.prompt)
+            self._fit_prompt()
             self.cost.setValue(max(1, reward.cost))
             self.colour.set_value(reward.color or DEFAULT_COLOR[reward.platform])
             self.on.setChecked(reward.enabled)
@@ -1372,10 +1382,11 @@ class RewardsWindow(CardDialog):
         self.viewer_pop.adjustSize()
         at = self.eye.mapToGlobal(self.eye.rect().topRight())
         x, y = at.x() + 10, at.y() - 40
-        room = screen_room(self)
-        if room is not None:
-            x = min(x, room.right() - self.viewer_pop.width() - 8)
-            y = max(room.top() + 8, min(y, room.bottom() - self.viewer_pop.height() - 8))
+        # (Petal) inside the window, 8 px from its edges: upward from the eye when there's no room under it
+        card = getattr(self, "_card", None)
+        inside = card.geometry().translated(self.geometry().topLeft()) if card is not None else self.geometry()  # the card, not its shadow
+        x = max(inside.left() + 8, min(x, inside.right() - self.viewer_pop.width() - 8))
+        y = max(inside.top() + 8, min(y, inside.bottom() - self.viewer_pop.height() - 8))
         self.viewer_pop.move(x, y)
         self.viewer_pop.show()
 
@@ -1492,7 +1503,17 @@ class RewardsWindow(CardDialog):
             cursor.setPosition(at)
             self.prompt.setTextCursor(cursor)
             return
+        self._fit_prompt()
         self._changed()
+
+    def _fit_prompt(self) -> None:
+        """A short screen: Description is one line tall, two once the words wrap past it."""
+        if not getattr(self, "short", False):
+            return
+        lines = self.prompt.document().documentLayout().documentSize().height()  # (plain text: lines)
+        height = PROMPT_ONE if lines <= 1 else 54
+        if self.prompt.height() != height:
+            self.prompt.setFixedHeight(height)
 
     def _changed(self, *_args) -> None:
         if self._filling:
