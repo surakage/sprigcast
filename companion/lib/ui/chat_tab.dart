@@ -159,12 +159,12 @@ class _ChatTabState extends State<ChatTab> {
   }
 
   Future<void> _pickTarget() async {
-    final picked = await _placeSheet('Send To', sendTo, sending: true);
+    final picked = await _placeSheet(t('Send To'), sendTo, sending: true);
     if (picked != null && mounted) setState(() => sendTo = picked);
   }
 
   Future<void> _pickShow() async {
-    final picked = await _placeSheet('Show Chat From', show);
+    final picked = await _placeSheet(t('Show Chat From'), show);
     if (picked != null && mounted) {
       setState(() {
         show = picked;

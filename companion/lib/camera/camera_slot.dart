@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../feel.dart';
+import '../log.dart';
 import 'camera_link.dart';
 import 'camera_sender.dart';
 
@@ -45,7 +46,15 @@ class CameraSlot extends ChangeNotifier {
       } else {
         notifyListeners();
       }
-    });
+    }, onError: (e) => _unread(e));
+  }
+
+  /// The phone's secure storage didn't answer: the tab asks to link again instead of staying empty.
+  void _unread(Object why) {
+    PhoneLog.add('${screen ? 'screen' : 'camera'}: saved link not read: ${why.runtimeType}');
+    if (_gone) return;
+    loading = false;
+    notifyListeners();
   }
 
   final bool screen;
@@ -97,6 +106,9 @@ class CameraSlot extends ChangeNotifier {
       screen: screen,
       iPhone: defaultTargetPlatform == TargetPlatform.iOS,
     )..addListener(_changed);
+    // another leaf picked while sending: the old share is over, and so is what it held on to
+    KeepAwake.want('slot$screen', false);
+    _popups();
     notifyListeners();
   }
 

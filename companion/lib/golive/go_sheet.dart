@@ -10,7 +10,7 @@ import '../api/model.dart';
 import '../feel.dart';
 import '../i18n.dart';
 import '../log.dart';
-import '../ui/form.dart' show tabletScreen;
+import '../ui/form.dart' show tabletScreen, thisDevice;
 import '../ui/kit.dart';
 import '../ui/me_tab.dart' show showStreamFrom;
 import '../ui/theme.dart';
@@ -435,7 +435,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
         title: t('Go Live'),
         head: SmallButton(
           key: const Key('goFrom'),
-          label: pc ? t('My PC') : t('This Phone'),
+          label: pc ? t('My PC') : thisDevice(),
           icon: Icons.expand_more_rounded,
           iconAfter: true,
           onTap: () => showStreamFrom(context, m),

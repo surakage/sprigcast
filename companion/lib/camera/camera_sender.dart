@@ -16,7 +16,10 @@ import '../i18n.dart';
 enum Sending { off, starting, waiting, live, retrying, failed }
 
 class CameraSender extends ChangeNotifier {
-  CameraSender(this.signal, {this.screen = false, this.iPhone = false});
+  CameraSender(this.signal, {this.screen = false, this.iPhone = false, @visibleForTesting this.capture});
+
+  /// Tests: the camera's tracks, instead of a real camera.
+  final Future<MediaStream> Function()? capture;
 
   final CameraSignal signal;
 
@@ -56,6 +59,10 @@ class CameraSender extends ChangeNotifier {
   RTCPeerConnection? _pc;
   Timer? _again;
   bool _running = false;
+
+  /// Counts every start and stop, so a start that was still waiting (the leaf, Android's yes, the camera) sees that
+  /// Stop was tapped meanwhile and lets go, instead of sending after the stop.
+  int _go = 0;
   int _offer = 0;
   bool _ready = false;
   Timer? _beat;
@@ -81,6 +88,7 @@ class CameraSender extends ChangeNotifier {
   /// reconnected, because a fresh capture needs a new "Start now" tap (Android gives each yes for one share), so a
   /// retry while nobody looks at the phone used to sit in "starting" until someone tapped it.
   Future<void> start({bool again = false}) async {
+    final mine = ++_go;
     if (!again) _tries = 0;
     if (again && screen && !iPhone && !androidDirect && _stream != null && _stream!.getVideoTracks().isNotEmpty) {
       _running = true;
@@ -104,15 +112,18 @@ class CameraSender extends ChangeNotifier {
       try {
         await signal.check();
       } on CameraError catch (e) {
+        if (mine != _go) return;
         lost = e.kind == 'unpaired' || e.kind == 'changedCertificate' || e.kind == 'gone';
         _running = false;
         await _set(Sending.failed, e.message);
         return;
       }
     }
-    if (!screen && await _cameraDirect()) return;
-    if (screen && iPhone && await _iPhoneDirect()) return;
-    if (screen && !iPhone && await _androidDirect()) return;
+    if (mine != _go) return;
+    if (!screen && await _cameraDirect(mine)) return;
+    if (screen && iPhone && await _iPhoneDirect(mine)) return;
+    if (screen && !iPhone && await _androidDirect(mine)) return;
+    if (mine != _go) return;
     // the WebRTC preview only for WebRTC shares (the direct ones have their own or none)
     if (!_ready) {
       await preview.initialize();
@@ -120,8 +131,22 @@ class CameraSender extends ChangeNotifier {
     }
     try {
       await _stopMedia();
-      _stream = screen ? await _shareScreen() : await _openCamera();
+      final got = screen ? await _shareScreen() : await (capture ?? _openCamera)();
+      if (mine != _go) {
+        for (final track in got.getTracks()) {
+          await track.stop();
+        }
+        await got.dispose();
+        if (!_running) {
+          await _stopMedia();
+          await _background(false);
+        }
+        return;
+      }
+      _stream = got;
+      _gate(); // a fresh capture starts with everything on: a mute or a Privacy Pause stays through a reconnect
     } catch (e) {
+      if (mine != _go) return;
       debugPrint('CameraSender: ${screen ? 'screen share' : 'camera'} did not start: $e');
       _running = false;
       await _background(false);
@@ -224,9 +249,10 @@ class CameraSender extends ChangeNotifier {
     if (iPhone && direct) _setDirectLink(_directHow).catchError((_) {});
   }
 
-  Future<bool> _iPhoneDirect() async {
+  Future<bool> _iPhoneDirect(int mine) async {
     direct = false;
     final caps = await signal.caps();
+    if (mine != _go) return true;
     final formats = (caps?['stream'] as List?) ?? const [];
     try {
       if (!formats.contains('mpegts-h264')) {
@@ -242,6 +268,7 @@ class CameraSender extends ChangeNotifier {
       };
       _directHow = how;
       await _setDirectLink(how);
+      if (mine != _go) return true;
       await _share.invokeMethod('showPicker');
     } on MissingPluginException {
       return false;
@@ -302,35 +329,48 @@ class CameraSender extends ChangeNotifier {
   /// SprigCast's engine reads turn notes ("SPRG" in the stream, caps "rotation": ["sprg1"]).
   static bool _turnNotes(Map<String, dynamic>? caps) => ((caps?['rotation'] as List?) ?? const []).contains('sprg1');
 
-  Future<bool> _cameraDirect() async {
+  /// Answers true when it's handled: sending, or stopped while it was still opening.
+  Future<bool> _cameraDirect(int mine) async {
     cameraDirect = false;
     final caps = await signal.caps();
+    if (mine != _go) return true;
     final kinds = (caps?['kinds'] as List?) ?? const [];
     final formats = (caps?['stream'] as List?) ?? const [];
     if (!kinds.contains('camera') || !formats.contains('mpegts-h264')) return false;
+    final front = !back;
     try {
       _camera.setMethodCallHandler(_onCamera);
       final answer = await _camera.invokeMethod<Map>('start', {
         'url': signal.url.toString(),
         'key': signal.link.key,
         'fingerprint': signal.link.fingerprint,
-        'front': !back,
+        'front': front,
         'audio': mic,
+        'muted': muted,
         'maxLongSide': min((caps!['maxLongSide'] as num?)?.toInt() ?? 1920, height >= 1080 ? 1920 : 1280),
         'fps': min((caps['fps'] as num?)?.toInt() ?? 30, 30),
         if (formats.contains('mpegts-hevc')) 'video': 'hevc',
         // the engine turns the pictures itself (Oak PR 1609): the phone never restarts its encoder on a turn
         'rotation': _turnNotes(caps),
       });
+      if (mine != _go) {
+        // Stop was tapped while the camera was opening: it must not go on sending
+        if (!_running) await _camera.invokeMethod('stop').catchError((_) => null);
+        return true;
+      }
       previewTexture = (answer?['textureId'] as num?)?.toInt();
     } on MissingPluginException {
       return false;
     } catch (e) {
+      if (mine != _go) return true;
       // camera not allowed, or no direct camera on this phone: WebRTC tries (and says what's wrong)
       debugPrint('CameraSender: direct camera did not start: $e');
       return false;
     }
     cameraDirect = true;
+    if (front == back) await _camera.invokeMethod('flip').catchError((_) => null); // turned while it was opening
+    await _tellNative(_camera);
+    if (mine != _go) return true;
     await _set(Sending.waiting, t('Waiting for SprigCast…'));
     return true;
   }
@@ -374,9 +414,10 @@ class CameraSender extends ChangeNotifier {
   /// MPEG-TS, one long POST), when the leaf's /caps offers it. Lighter on the PC than WebRTC. Older PCs keep WebRTC.
   bool androidDirect = false;
 
-  Future<bool> _androidDirect() async {
+  Future<bool> _androidDirect(int mine) async {
     androidDirect = false;
     final caps = await signal.caps();
+    if (mine != _go) return true;
     final formats = (caps?['stream'] as List?) ?? const [];
     if (!formats.contains('mpegts-h264')) return false;
     try {
@@ -384,11 +425,12 @@ class CameraSender extends ChangeNotifier {
       if (await _direct.invokeMethod<bool>('consent', {'sound': mic}) != true) {
         throw StateError('screen capture refused');
       }
+      if (mine != _go) return true;
       if (!await _background(true)) throw StateError('no foreground service');
       // Android only hands out the capture once the foreground service has fully started, which can lag the start
       // call a little (first tap failed on the S25 with "require a foreground service"); the "Start now" yes keeps.
       var started = false;
-      for (var i = 0; i < 5 && !started; i++) {
+      for (var i = 0; i < 5 && !started && mine == _go; i++) {
         if (i > 0) await Future.delayed(Duration(milliseconds: 300 * i));
         started =
             await _direct.invokeMethod<bool>('start', {
@@ -405,10 +447,18 @@ class CameraSender extends ChangeNotifier {
             }) ==
             true;
       }
+      if (mine != _go) {
+        if (!_running) {
+          await _direct.invokeMethod('stop').catchError((_) => null);
+          await _background(false);
+        }
+        return true;
+      }
       if (!started) throw StateError('direct share did not start');
     } on MissingPluginException {
       return false;
     } catch (e) {
+      if (mine != _go) return true;
       debugPrint('CameraSender: direct Android share did not start: $e');
       _running = false;
       await _background(false);
@@ -417,6 +467,8 @@ class CameraSender extends ChangeNotifier {
     }
     androidDirect = true;
     phoneSound = mic;
+    await _tellNative(_direct);
+    if (mine != _go) return true;
     await _set(Sending.waiting, t('Waiting for SprigCast…'));
     return true;
   }
@@ -531,6 +583,35 @@ class CameraSender extends ChangeNotifier {
   /// Mute works on Android shares and WebRTC; an iPhone screen's sound comes from its extension.
   bool get canMute => !(iPhone && screen);
 
+  /// A Mute or a Privacy Pause tapped while the share was still opening: said again now that it can hear it.
+  Future<void> _tellNative(MethodChannel channel) async {
+    try {
+      if (muted) await channel.invokeMethod('mute', {'on': true});
+    } catch (e) {
+      _notMuted(e, false);
+    }
+    try {
+      if (paused) await channel.invokeMethod('pause', {'on': true});
+    } catch (_) {
+      paused = false;
+      notifyListeners();
+    }
+  }
+
+  /// What goes out over WebRTC: nothing while paused, no sound while muted.
+  void _gate() {
+    for (final track in _stream?.getTracks() ?? const <MediaStreamTrack>[]) {
+      track.enabled = !paused && !(muted && track.kind == 'audio');
+    }
+  }
+
+  /// The phone didn't take the mute: the button says what is really going out.
+  void _notMuted(Object why, bool was) {
+    muted = was;
+    PhoneLog.add("${screen ? 'screen' : 'camera'}: mute didn't work: $why");
+    notifyListeners();
+  }
+
   Future<void> mute(bool on) async {
     if (!canMute || on == muted) return;
     muted = on;
@@ -541,21 +622,23 @@ class CameraSender extends ChangeNotifier {
       } else if (cameraDirect) {
         await _camera.invokeMethod('mute', {'on': on});
       } else {
-        for (final t in _stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
-          t.enabled = !on;
-        }
+        _gate();
       }
-    } catch (_) {}
-    if (on) level.value = 0;
+    } catch (e) {
+      _notMuted(e, !on);
+    }
+    if (muted) level.value = 0;
     if (_serviceOn) _service.invokeMethod('update', _serviceWords()).catchError((_) => null);
     notifyListeners();
   }
 
   Future<void> _connect() async {
     final pc = await createPeerConnection({'iceServers': <Map<String, dynamic>>[], 'sdpSemantics': 'unified-plan'});
+    final media = _stream;
+    if (!_running || media == null) return pc.close(); // stopped meanwhile
     _pc = pc;
-    for (final track in _stream!.getTracks()) {
-      final sender = await pc.addTrack(track, _stream!);
+    for (final track in media.getTracks()) {
+      final sender = await pc.addTrack(track, media);
       if (track.kind == 'audio') _soundSender = sender;
       if (track.kind == 'video') {
         final p = sender.parameters;
@@ -600,6 +683,7 @@ class CameraSender extends ChangeNotifier {
     };
     await pc.setLocalDescription(await pc.createOffer());
     await gathered.future.timeout(const Duration(milliseconds: 2500), onTimeout: () {});
+    if (!identical(pc, _pc)) return; // stopped meanwhile
     await _set(Sending.waiting, t('Waiting for SprigCast…'));
     try {
       final local = await pc.getLocalDescription();
@@ -635,6 +719,7 @@ class CameraSender extends ChangeNotifier {
   static const _mostTries = 10;
 
   void _retry(String text) {
+    if (!_running) return; // stopped: nothing to try again
     debugPrint('CameraSender: retrying: $text');
     if (++_tries > _mostTries) {
       _tries = 0;
@@ -670,6 +755,7 @@ class CameraSender extends ChangeNotifier {
   }
 
   Future<void> stop({bool quiet = false}) async {
+    _go++;
     if (cameraDirect) {
       cameraDirect = false;
       previewTexture = null;
@@ -744,10 +830,7 @@ class CameraSender extends ChangeNotifier {
       } else if (cameraDirect) {
         await _camera.invokeMethod('pause', {'on': on});
       } else {
-        // WebRTC: a turned-off track sends black pictures and silence
-        for (final t in _stream?.getTracks() ?? const <MediaStreamTrack>[]) {
-          t.enabled = !on;
-        }
+        _gate(); // WebRTC: a turned-off track sends black pictures and silence
       }
     } catch (_) {
       paused = !on; // this phone's camera can't pause yet (an older iPhone build)
@@ -789,6 +872,7 @@ class CameraSender extends ChangeNotifier {
 
   @override
   void dispose() {
+    _go++;
     _meter?.cancel();
     level.dispose();
     _watch?.cancel();

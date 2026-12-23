@@ -352,6 +352,9 @@ class CompanionModel extends ChangeNotifier {
   /// The PC's lights (none until one is added in Tools > Lights there).
   List<LightInfo> lights = [];
   final List<ChatLine> chat = [];
+
+  /// Every line and event since the app opened, also those no longer kept.
+  int chatTotal = 0;
   Map<String, dynamic> reading = {};
 
   /// The chat line pinned on stream (chat.pin), and everyone watching now across places (viewers.counts; null: none
@@ -675,7 +678,14 @@ class CompanionModel extends ChangeNotifier {
   }
 
   Future<void> _loadStream() async {
-    final s = await client.ask('stream.status');
+    final Map<String, dynamic> s;
+    try {
+      s = await client.ask('stream.status');
+    } catch (_) {
+      // one slow answer (a weak moment on Wi-Fi) must not stop the health reading for the rest of the stream
+      if (live && link == Link.connected && !client.closed) _healthSoon();
+      rethrow;
+    }
     final on = s['on'] == true;
     final seconds = (s['seconds'] as num?)?.toDouble() ?? 0;
     liveSince = on ? DateTime.now().subtract(Duration(milliseconds: (seconds * 1000).round())) : null;
@@ -687,8 +697,13 @@ class CompanionModel extends ChangeNotifier {
       reconnecting: s['reconnecting'] == true,
     );
     _healthTimer?.cancel();
-    if (on) _healthTimer = Timer(const Duration(seconds: 5), () => _loadStream().catchError((_) {}));
+    if (on) _healthSoon();
     notifyListeners();
+  }
+
+  void _healthSoon() {
+    _healthTimer?.cancel();
+    _healthTimer = Timer(const Duration(seconds: 5), () => _loadStream().catchError((_) {}));
   }
 
   Future<void> _loadRecord() async {
@@ -852,12 +867,29 @@ class CompanionModel extends ChangeNotifier {
 
   Future<void> _loadChat() async {
     final c = await client.ask('chat.recent');
+    final before = List.of(chat);
     chat
       ..clear()
       ..addAll(((c['lines'] as List?) ?? const []).whereType<Map>().map((m) => ChatLine.from(m.cast())));
+    _putEventsBack(before);
     reading = (c['reading'] as Map?)?.cast<String, dynamic>() ?? {};
     notifyListeners();
     if (features.contains('chat.status')) await refreshReading();
+  }
+
+  /// The PC answers with chat lines only, so follows, subs and raids left the feed each time the phone came back to
+  /// it: each one goes back after the line it followed.
+  void _putEventsBack(List<ChatLine> before) {
+    var at = 0; // events older than every line the PC still has go first
+    for (final l in before) {
+      if (l.isEvent) {
+        chat.insert(at++, l);
+      } else if (l.id.isNotEmpty) {
+        final found = chat.indexWhere((o) => !o.isEvent && o.platform == l.platform && o.id == l.id, at);
+        if (found >= 0) at = found + 1;
+      }
+    }
+    if (chat.length > keep) chat.removeRange(0, chat.length - keep);
   }
 
   /// chat.status places (connected, connecting, failed, off + why) in chat.recent's reading words, so one status line
@@ -963,6 +995,7 @@ class CompanionModel extends ChangeNotifier {
     switch (e.name) {
       case 'chat.received':
         chat.add(ChatLine.from(e.data));
+        chatTotal++;
         if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'chat.deleted':
         chat.removeWhere((l) => !l.isEvent && l.platform == e.data['platform'] && l.id == '${e.data['id']}');
@@ -979,6 +1012,7 @@ class CompanionModel extends ChangeNotifier {
         final card = ChatLine.fromAlert(name, e.data);
         if (card == null) return;
         chat.add(card);
+        chatTotal++;
         if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'stream.changed' || 'place.changed':
         _loadStream().catchError((_) {});
@@ -1106,6 +1140,8 @@ class CompanionModel extends ChangeNotifier {
   void dispose() {
     PhoneLog.away.removeListener(_sightChanged);
     _healthTimer?.cancel();
+    _batteryLater?.cancel();
+    _watchBattery(false); // the phone stops telling a model that's gone
     _pinTimer?.cancel();
     _checkAgain?.cancel();
     logs.dispose();
