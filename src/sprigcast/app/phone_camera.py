@@ -384,7 +384,7 @@ class PhoneDialog(CardDialog):
         self.link_app.setStyleSheet(theme.button_style(12, "6px 16px") + theme.SAVE_COLORS)  # a link made: green
         self.link_app.setCursor(Qt.CursorShape.PointingHandCursor)
         self.link_app.setAutoDefault(False)
-        self.link_app.setToolTip(tr("Tools → Phone Companion: link the SprigCast Companion app once"))
+        self.link_app.setToolTip(tr("Tools → Phone & Guests → Phone Companion: link the SprigCast Companion app once"))
         self.link_app.clicked.connect(self._open_companion)
         app.addWidget(self.link_app, 0, Qt.AlignmentFlag.AlignLeft)
         self.fold = QPushButton()
@@ -555,7 +555,7 @@ class PhoneDialog(CardDialog):
         self._timer.start()
 
     def _companions(self) -> list:
-        """The Companion apps linked to this PC (Tools → Phone Companion), newest first."""
+        """The Companion apps linked to this PC (Tools → Phone & Guests → Phone Companion), newest first."""
         from sprigcast.app.phone_chat_window import PHONE_NAMES
 
         pairing = getattr(getattr(self.parent(), "control", None), "pairing", None)

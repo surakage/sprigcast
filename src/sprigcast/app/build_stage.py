@@ -203,6 +203,10 @@ class BuildStage(QWidget):
         self.short = False  # a short window: tighter gaps round the canvas (set_short)
         middle.addWidget(bar)
         bar.hide()  # the shape tabs say where you are now; the list shows the bloom
+        from sprigcast.app.build_path import PathBar
+
+        self.path_bar = PathBar()  # Bloom › Sprig › Leaf: the level you're on (0.7)
+        middle.addWidget(self.path_bar)
         # (V1) Over the canvas: the shape tabs on the left, the zoom and canvas tools on the right. The main
         # window fills it.
         # The row never makes the window wider: it takes the canvas's width and its parts fit themselves to it
@@ -227,6 +231,8 @@ class BuildStage(QWidget):
         self.card_row.setContentsMargins(0, 0, 0, 0)
         self.card_row.setSpacing(16)
         self.card_row.addWidget(self.card, 1)
+        self._aspect = 0.0  # the open canvas's height over its width (set_aspect)
+        self.card.installEventFilter(self)
         middle.addLayout(self.card_row, 1)
         self.below_card = middle  # Sound's strips go under the canvas
         self.sound_beside = False
@@ -244,9 +250,8 @@ class BuildStage(QWidget):
         self.left.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(8)
-        title = heading(tr("Leaves"), 15)
-        title.setToolTip(tr("The sources in this bloom: camera, screen, text, sprigs..."))
-        top.addWidget(title)
+        self.inside_title = heading(tr("Leaves"), 15)  # "Sprigs" in a bloom (MainWindow._name_inside)
+        top.addWidget(self.inside_title)
         from sprigcast.app.live_stage import Elided
 
         # (Dew's sweep 14) a long sprig name ends in "…": it squashed the green + beside it
@@ -315,9 +320,32 @@ class BuildStage(QWidget):
         self.middle.setSpacing(SHORT_GAP if short else 16)
         self.card_row.setSpacing(SHORT_GAP if short else 16)
         self.tools_bar.set_short(short)
+        self.path_bar.set_short(short)
         inner = 8 if short else 13  # with the card's 1 px edge
         self.card_slot.setContentsMargins(inner, inner, inner, inner)
         self._gaps()
+
+    def set_aspect(self, tall_over_wide: float) -> None:
+        """The open canvas's shape: the canvas card is never taller than that canvas at the card's width needs."""
+        self._aspect = tall_over_wide
+        self._cap_card()
+
+    def _cap_card(self) -> None:
+        """(Petal, Build screen check: empty bands above and below a 16:9 canvas while Sound was cramped) the card
+        stops at the height its canvas needs; Sound under it takes the rest. Beside a tall canvas it fills."""
+        most = 16777215
+        if self._aspect and not self.sound_beside and self.card.width() > 0:
+            margins = self.card_slot.contentsMargins()
+            inner = self.card.width() - margins.left() - margins.right()
+            most = max(160, round(inner * self._aspect) + margins.top() + margins.bottom() + 20)
+        if self.card.maximumHeight() != most:
+            self.card.setMaximumHeight(most)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.card and event.type() == QEvent.Type.Resize:
+            if event.size().width() != event.oldSize().width():
+                self._cap_card()
+        return super().eventFilter(watched, event)
 
     def set_sound_beside(self, sound: QWidget, on: bool, width: int = 0) -> None:
         """(user 2026-12-19 "in short windows move them to the side") Sound beside the canvas, `width` wide, or back
@@ -327,6 +355,7 @@ class BuildStage(QWidget):
                 sound.setFixedWidth(width)
             return
         self.sound_beside = on
+        self._cap_card()
         if on:
             self.below_card.removeWidget(sound)
             sound.setFixedWidth(width)
@@ -772,7 +801,7 @@ class InsideDelegate(QStyledItemDelegate):
             width = int(top.right() - room - x - what_w - 8)
         from sprigcast.app.fit import draw_name
 
-        draw_name(p, QRectF(x, top.y(), width, top.height()), name, font)  # smaller, then two lines, before "…"
+        draw_name(p, QRectF(x, top.y(), width, top.height()), name, font)  # two lines, before "…"
         if what:
             p.setFont(small)
             p.setPen(QColor(quiet))

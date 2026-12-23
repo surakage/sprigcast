@@ -717,7 +717,7 @@ IGNORE_LIST_USERS = frozenset(("alerts", "chat", "chat_walkers", "critter_catch"
 
 def uses_ignore_list(cls) -> bool:
     """A plugin that reads chat or events and skips Ignore List accounts (a class may say so with
-    `uses_ignore_list = True`). Only when Tools > Chat Bot is in this build: that's where the list is kept."""
+    `uses_ignore_list = True`). Only when Tools > Chat > Chat Bot is in this build: that's where the list is kept."""
     if cls is None:
         return False
     own = getattr(cls, "uses_ignore_list", None)
@@ -835,7 +835,7 @@ class SettingsDialog(CardDialog):
         self.look_tiles = None
         off_form = {self.tile_key, *(getattr(cls, "tile_hides", None) or ())} if self.tile_key else set()
         # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
-        # picked from the ones made in Tools > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
+        # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
         self.reward_picks = _reward_picks(cls, settings)
         if self.reward_picks:
@@ -1042,7 +1042,7 @@ class SettingsDialog(CardDialog):
             text.setFocus()
 
     def _ignore_link(self) -> QPushButton:
-        """Edit Ignore List, at the left of Save: Chat Bot's tile and plain words, opening Tools > Chat Bot on its
+        """Edit Ignore List, at the left of Save: Chat Bot's tile and plain words, opening Tools > Chat > Chat Bot on its
         Ignore List tab (a link, so no button colour of its own)."""
         from sprigcast.app import icons
 
@@ -1051,7 +1051,7 @@ class SettingsDialog(CardDialog):
         link.setIconSize(QSize(22, 22))
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         link.setAutoDefault(False)  # Enter means Save
-        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat Bot) are left out here"))
+        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat > Chat Bot) are left out here"))
         link.setStyleSheet(
             f"QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px;"
             f" color: {theme.TEXT_BRIGHT}; font-weight: 800; padding: 4px 8px; min-height: 0; text-align: left; }}"
@@ -2352,7 +2352,7 @@ class SettingsDialog(CardDialog):
                 index = box.count() - 1
             box.setCurrentIndex(max(0, index))
             if key in self.reward_picks:
-                box.setToolTip(tr("Make rewards in Tools → Rewards, then pick one here."))
+                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
             self.fields[key] = box
             return box
         if isinstance(default, bool):
@@ -2605,7 +2605,7 @@ def _reward_picks(cls: type | None, settings: dict[str, Any]) -> dict[str, tuple
 
 
 def _reward_list(place: str) -> list[tuple[str, str]]:
-    """A reward drop-down's list: None, then the rewards SprigCast can handle on that place (Tools > Rewards)."""
+    """A reward drop-down's list: None, then the rewards SprigCast can handle on that place (Tools > Chat > Rewards)."""
     from sprigcast import community
 
     choices = getattr(community, "reward_choices", None)

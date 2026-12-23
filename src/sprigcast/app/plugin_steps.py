@@ -87,6 +87,26 @@ def _step_card(n: int | None, title: str):
     return frame, box, head
 
 
+def _step_tabs(dialog, column: QVBoxLayout, tabbed: list, names: dict) -> None:
+    """A long page's steps as tabs (user 2026-12-23): a pill of short names over the steps, one step shown at a
+    time; More stays under them. The steps not shown are hidden, so Qt skips laying them out and painting them."""
+    from sprigcast.app.leaf_pops import crisp_pill
+    from sprigcast.app.media_dialog import Choice
+
+    pill = crisp_pill(Choice([(i, names.get(t, t)) for i, (t, _f) in enumerate(tabbed)], 0, pill=True))
+    for chip in pill.group.buttons():
+        chip.setMinimumHeight(30)
+
+    def show(index: int) -> None:
+        for i, (_t, frame) in enumerate(tabbed):
+            frame.setVisible(i == index)
+
+    pill.group.idClicked.connect(show)
+    column.insertWidget(0, pill)
+    dialog.step_pill = pill
+    show(0)
+
+
 def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     """Lay out the pop-up as steps. made: key -> the field's widget as _field gave it (in the pop-up's own order)."""
     from sprigcast.app.settings_dialog import TAB_LEFT, TAB_RIGHT, _label
@@ -107,6 +127,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
     column.setContentsMargins(0, 0, 6, 0)
     column.setSpacing(14)
     dialog.step_cards = {}
+    tab_names = dict(getattr(cls, "step_tabs", None) or {})  # (user 2026-12-23 "Tabs for long pages only")
+    tabbed: list[tuple[str, QWidget]] = []
     n = 0
     for title, members in steps:
         more = title == MORE_TITLE
@@ -152,7 +174,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             _needs_sign_in(dialog, platform, rows, head)
         box.addWidget(rows)
         dialog.step_cards[title] = frame
+        if tab_names and not more:
+            tabbed.append((title, frame))
         column.addWidget(frame)
+    if tabbed:
+        _step_tabs(dialog, column, tabbed, tab_names)
     column.addStretch(1)
 
     page.setFixedWidth(TAB_RIGHT + TAB_LEFT - side)  # the pop-up's own scroll takes a page taller than the screen

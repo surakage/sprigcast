@@ -96,7 +96,7 @@ class GameCaptureDialog(CardDialog):
         self.mode_note.setWordWrap(True)
         self.mode_note.setStyleSheet(theme.MUTED_STYLE + "; font-size: 12px;")
         pick.addWidget(self.mode_note)
-        self.hotkey_note = QLabel(tr("Set its key in Tools → Hotkeys."))
+        self.hotkey_note = QLabel(tr("Set its key in Settings → Hotkeys."))
         self.hotkey_note.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 12px; font-weight: 700;"
                                        " background: transparent;")
         pick.addWidget(self.hotkey_note)

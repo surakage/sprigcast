@@ -684,7 +684,7 @@ class PlaceChips(QWidget):
         """The tooltip says on or off (the icon already shows it: colour on, grey off)."""
         name = tr(name or chip.property("place_name") or "")
         if not chip.isEnabled():
-            chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → TikFinity first"))
+            chip.setToolTip(tr("TikTok: turn on Send TikTok Chat in Tools → Chat → TikFinity first"))
         elif chip.property("place_name") == "TikTok" and tiktok_waiting():
             chip.setToolTip(tr("TikTok: TikFinity links with the first TikTok chat or alert of your LIVE. "
                                "Off-air, click Test Connection in TikFinity's Streamer.bot setup."))
@@ -2232,7 +2232,7 @@ class ChatBotWindow(CardDialog):
             parts.on.setChecked(mine["enabled"])
             parts.announce.setChecked(mine["announce"])
             taken = place in _bot().ai_took("levels")  # Tools > AI sends them there, once
-            parts.announce.setToolTip(tr("The AI sends this here (Tools → AI), starting from your words.") if taken else
+            parts.announce.setToolTip(tr("The AI sends this here (Tools → Chat → AI), starting from your words.") if taken else
                                       tr("The bot says so in this chat when someone levels up"))
             parts.text.setText(mine["text"])
             parts.title_text.setText(mine["title_text"])
@@ -2577,7 +2577,7 @@ class ChatBotWindow(CardDialog):
         for kinds, note in ((("back",), self.streak_ai), (("first",), self.first_ai),
                             (_bot().THANKS_KINDS, self.thanks_ai)):
             places = list(dict.fromkeys(place for kind in kinds for place in _bot().ai_took(kind)))
-            note.setText(tr("The AI sends this on {places} (Tools → AI), starting from your words.",
+            note.setText(tr("The AI sends this on {places} (Tools → Chat → AI), starting from your words.",
                             places=", ".join(_bot().PLACE_NAMES.get(p, "TikTok") for p in places)))
             note.setVisible(bool(places))
 

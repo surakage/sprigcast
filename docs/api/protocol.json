@@ -2339,7 +2339,7 @@
     {
       "name": "automod.get",
       "group": "automod",
-      "about": "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule.",
+      "about": "Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule.",
       "fields": [],
       "looksOnly": true,
       "oneStep": false,
@@ -2957,7 +2957,7 @@
         {
           "name": "platform",
           "required": false,
-          "about": "twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools \u2192 TikFinity sends TikTok chat)",
+          "about": "twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools \u2192 Chat \u2192 TikFinity sends TikTok chat)",
           "type": "string"
         },
         {
@@ -9097,7 +9097,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.get",
@@ -9114,7 +9114,7 @@
       ],
       "looksOnly": true,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.pause",
@@ -9131,7 +9131,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.reset",
@@ -9148,7 +9148,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.start",
@@ -9171,7 +9171,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "timer.toggle",
@@ -9188,7 +9188,7 @@
       ],
       "looksOnly": false,
       "oneStep": false,
-      "plugin": "Stream timer"
+      "plugin": "Stream Timer"
     },
     {
       "name": "transition.get",

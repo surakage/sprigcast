@@ -17,6 +17,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 import urllib.request
@@ -35,7 +36,8 @@ PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 70, "adds": "
           "platforms": ("twitch",),
           "works_with": "Break & End Guard's ending (ad, raid, offline)",
           "about": "Wrapping Up, the ad countdown, a Next Stop raid pop-up and See You Soon, in order, as you end.",
-          "new": "A simpler settings page: one numbered step per card, in the order they play."}
+          "new": "A simpler settings page: one numbered step per card, in the order they play. The raid card keeps "
+                 "showing when its words have a { or a fill-in it doesn't know."}
 
 KIND = "ending_cards"
 W, H = 1920, 1080
@@ -104,6 +106,12 @@ def _clock(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def _filled(words: str, fill: dict[str, str]) -> str:
+    """`words` with {name}, {game} and {viewers} filled in. Anything else in braces stays as typed: str.format stopped
+    the card on a {user} or a lone { (Dew, 0.7)."""
+    return re.sub(r"\{(\w+)\}", lambda m: fill.get(m[1], m[0]), str(words))
+
+
 def shown(now: dict[str, Any], clock: float, words: dict[str, Any]) -> dict[str, Any] | None:
     """What the card says now: {kind, eyebrow, pill, big, small, accent, left, share, picture} or None (nothing)."""
     step = now.get("step")
@@ -127,9 +135,9 @@ def shown(now: dict[str, Any], clock: float, words: dict[str, Any]) -> dict[str,
                 "viewers": str(now.get("viewers") if now.get("viewers") not in (None, "") else "a few")}
         if length and left <= 0:  # Twitch's countdown ran out: the raid has gone
             return {"kind": "plain", "eyebrow": "RAID SENT", "pill": "ENDING", "accent": VIOLET,
-                    "big": w["sent_big"].format(**fill), "small": w["sent_small"].format(**fill)}
+                    "big": _filled(w["sent_big"], fill), "small": _filled(w["sent_small"], fill)}
         return {"kind": "raid", "eyebrow": "NEXT STOP", "pill": f"RAID IN {_clock(left)}" if length else "RAID",
-                "big": fill["name"], "small": w["raid_small"].format(**fill), "accent": VIOLET,
+                "big": fill["name"], "small": _filled(w["raid_small"], fill), "accent": VIOLET,
                 "share": 1.0 - (left / length) if length else 0.0, "picture": str(now.get("picture") or "")}
     if step == "offline":
         return {"kind": "plain", "eyebrow": "SEE YOU SOON", "pill": "OFFLINE", "big": w["offline_big"],

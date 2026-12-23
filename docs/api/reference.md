@@ -71,7 +71,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Pinned Message](#pinned-message)**: [`pin.clear`](#pinclear), [`pin.get`](#pinget), [`pin.set`](#pinset)
   - **[Random Clip Player](#random-clip-player)**: [`clips.get`](#clipsget), [`clips.next`](#clipsnext)
   - **[Roll Call](#roll-call)**: [`rollcall.get`](#rollcallget), [`rollcall.resetMonth`](#rollcallresetmonth)
-  - **[Stream timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
+  - **[Stream Timer](#stream-timer)**: [`timer.add`](#timeradd), [`timer.get`](#timerget), [`timer.pause`](#timerpause), [`timer.reset`](#timerreset), [`timer.start`](#timerstart), [`timer.toggle`](#timertoggle)
   - **[Streamer Punishments](#streamer-punishments)**: [`punish.add`](#punishadd), [`punish.clear`](#punishclear), [`punish.done`](#punishdone), [`punish.get`](#punishget), [`punish.next`](#punishnext), [`punish.off`](#punishoff), [`punish.resetMonth`](#punishresetmonth)
   - **[Text to Speech](#text-to-speech)**: [`tts.clear`](#ttsclear), [`tts.pause`](#ttspause), [`tts.resume`](#ttsresume), [`tts.say`](#ttssay), [`tts.skip`](#ttsskip)
   - **[Video Requests](#video-requests)**: [`vr.add`](#vradd), [`vr.clear`](#vrclear), [`vr.list`](#vrlist), [`vr.move`](#vrmove), [`vr.pause`](#vrpause), [`vr.playNow`](#vrplaynow), [`vr.remove`](#vrremove), [`vr.resume`](#vrresume), [`vr.skip`](#vrskip)
@@ -335,7 +335,7 @@ Auto Mod's ban log, newest first (kept across restarts): id, when (seconds since
 
 #### `automod.get`
 
-Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
+Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast opened: matched, acted, failed and held back, and matches by rule. *(looks only)*
 
 | Answer | Type | About |
 | --- | --- | --- |
@@ -660,7 +660,7 @@ Say something in chat. It goes out on a helper thread; sent lists where it's goi
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
 | `text` | yes | string | what to say |
-| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → TikFinity sends TikTok chat) |
+| `platform` | no | string | twitch, youtube, kick, tiktok or all (default all; all has TikTok while Tools → Chat → TikFinity sends TikTok chat) |
 | `room` | no | string | YouTube: one live stream's chat (a chat.received line's room); without it each live stream's (a YouTube video id (chat.received's room)) |
 | `as` | no | `me` \| `bot`, default `"me"` | me (default) or bot: the Chat bot account where one is signed in there |
 
@@ -3776,7 +3776,7 @@ Start this month's Roll Call counts again.
 {"id": "1", "do": "rollcall.resetMonth"}
 ```
 
-### Stream timer
+### Stream Timer
 
 #### `timer.add`
 

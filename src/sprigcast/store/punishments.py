@@ -634,6 +634,8 @@ class PunishmentsSource(Source):
         ("Queue", community.WAIT_KEYS),
     )
     # (user 2026-12-22 "with this style") the step page; the queue waits under More
+    # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
+    step_tabs = {"Screen Effects": "Effects", "Exercises": "Exercises", "What Chat Sees": "Chat", "Pick a Look": "Look"}
     steps = (("Screen Effects", ("effects", "waiting_effects", "effect_gap")),
              ("Exercises", ("exercises", "grace", "most_exercises", "exercise_bloom", "switch_back")),
              ("What Chat Sees", ("on_screen", "chat_replies", "monthly_reset")))

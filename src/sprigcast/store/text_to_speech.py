@@ -808,6 +808,8 @@ class TextToSpeechSource(Source):
                     "voice": "Pick One, or Type a Voice ID"}
     # (user 2026-12-22 "with this style") the step page; the key boxes show only for the voice picked, the queue
     # waits under More
+    # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
+    step_tabs = {"Pick a Voice": "Voice", "What Gets Read": "Reading", "Keep It Clean": "Filters", "Pick a Look": "Look"}
     steps = (("Pick a Voice", ("engine", "voice", "piper_program", "piper_voice_file", "speed",
                                "elevenlabs_key", "polly_key_id", "polly_secret", "polly_region", "azure_key",
                                "azure_region", "google_key", "watson_key", "watson_url", "gemini_key", "acapela_email",

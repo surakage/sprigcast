@@ -38,7 +38,9 @@ def short_name(original: str, fallback: str) -> str:
     text = re.sub(r"\(.*?\)|\[.*?\]", " ", original or "")
     words = [w for w in re.split(r"\s+", text) if w]
     kept = [w for w in words if w.lower().strip(".,:") not in BRANDS and not _is_model(w)]
-    name = " ".join(kept).strip(" -·:") or fallback
+    name = " ".join(kept).strip(" -·:")
+    if len(name) < 2:  # nothing left, or a stray letter of a model ("Elgato HD60 X" was named "X")
+        name = fallback
     if len(name) > MAX:
         name = name[:MAX].rsplit(" ", 1)[0] if " " in name[:MAX] else name[: MAX - 1] + "…"
     return name

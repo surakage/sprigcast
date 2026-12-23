@@ -175,8 +175,9 @@ def test_build_canvas_tabs_and_linking(app, tmp_path, monkeypatch):
         assert col.scene("v1").linked_to is None
         # (user 2026-12-16 "get live faster") New Bloom makes it on both canvases at once, already linked; the one
         # on the tab you're on is picked
-        answers = iter([("Gameplay", True)])
-        monkeypatch.setattr(popups, "ask_text", lambda *a, **k: next(answers))
+        from sprigcast.app import new_bloom
+
+        monkeypatch.setattr(new_bloom, "ask", lambda window: new_bloom.Choice("Gameplay", ["horizontal", "vertical"]))
         w._add_scene()
         new = col.scene(w.selected_scene_id)
         main = next(s for s in col.scenes if s.kind == "show" and s.name == "Gameplay")
@@ -553,9 +554,11 @@ def test_projector_shows_a_canvas_full_size(app, tmp_path, monkeypatch):
         menu = w._preview_menu("vertical", -1)
         full = next(a for a in menu.actions() if a.text() == "Projector").menu()
         labels = [a.text() for a in full.actions() if a.text()]
-        assert labels[0].startswith("Full screen on Screen 1") and "In a Window" in labels
+        assert labels[:2] == ["Full Screen", "Screen 1"] or labels[:2] == ["Full screen", "Screen 1"]
+        assert "In a Window" in labels and "Close Projectors" not in labels  # none open
+        assert str(full.actions()[1].property("menuNote")).startswith("Main · ")
         texts = [a.text() for a in menu.actions() if a.text()]  # Live: this canvas only, no editing items
-        assert texts == ["Projector", "Safe Zones", "Preview", "Canvas…"]
+        assert texts == ["Preview", "Projector", "Safe Zones", "Fit to View", "Canvas…"]
         zones = next(a for a in menu.actions() if a.text() == "Safe Zones").menu()
         next(a for a in zones.actions() if a.text() == "TikTok").trigger()
         assert w.previews["vertical"].live_safe_zones == "TikTok" and w.previews["vertical"].safe_zones == "All platforms"
@@ -729,12 +732,15 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Restore Earlier Version", "Missing Files…",
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
-        assert texts(5) == ["Get Started…", "Stream Doctor…", "Hotkeys…", "Plugin Store…", "Seeds…", "Brand Kit…", "Rewards…", "Phone Companion…",
-                            "Guest Link…", "Twitch Extension…",
-                            *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else []),
-                            "Chat Bot…", "AI…",
-                            "Sound…", "Lights…",
-                            "Check for Updates…"]
+        assert texts(5) == ["Get Started", "Stream Doctor", "Chat", "Twitch Extension", "Phone && Guests", "Brand Kit", "Sound",
+                            "Plugins"]
+        inside = {a.text(): [b.text() for b in a.menu().actions()] for a in w._tools_menu.actions() if a.menu()}
+        assert inside == {
+            "Chat": ["Chat Bot…", "AI…", "Rewards…",
+                     *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else [])],
+            "Phone && Guests": ["Phone Companion…", "Guest Link…"],
+            "Brand Kit": ["Brand Kit…", "Seeds…", "Lights…"],
+            "Plugins": ["Plugin Store…"]}
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}
@@ -1137,7 +1143,7 @@ def test_a_place_is_ended_and_started_again_while_the_rest_stay_live(app, tmp_pa
         QSettings().clear()
 
 
-def test_a_tall_canvas_card_has_safe_zones(app, tmp_path, monkeypatch):
+def test_a_tall_canvas_menu_says_its_safe_zones(app, tmp_path, monkeypatch):
     import keyring
 
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
@@ -1150,11 +1156,13 @@ def test_a_tall_canvas_card_has_safe_zones(app, tmp_path, monkeypatch):
     try:
         w.show()
         w._set_mode("live")
-        card = w._live_canvas_card("vertical")
-        assert "Safe Zones" in card.texts() and card.zone_buttons["Off"].isChecked()
-        card.zone_buttons["TikTok"].click()
-        assert w.previews["vertical"].live_safe_zones == "TikTok"
-        assert w._live_canvas_card("vertical").zone_buttons["TikTok"].isChecked()
+        def zones():
+            return next(a for a in w._preview_menu("vertical", -1).actions() if a.text() == "Safe Zones")
+
+        row = zones()
+        assert row.property("menuNote") == "Off"  # the pick shows without opening the list
+        next(a for a in row.menu().actions() if a.text() == "TikTok").trigger()
+        assert w.previews["vertical"].live_safe_zones == "TikTok" and zones().property("menuNote") == "TikTok"
     finally:
         w.close()
         QSettings().clear()

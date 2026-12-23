@@ -1,4 +1,4 @@
-"""The plugin store: optional plugins you can add to SprigCast from Tools → Plugin store.
+"""The plugin store: optional plugins you can add to SprigCast from Tools → Plugins → Plugin store.
 
 Store plugins ship with SprigCast in sprigcast/store/ but stay switched off until you install one:
 installing copies its file into your plugins folder and loads it straight away, so nothing in the
@@ -45,7 +45,7 @@ class StorePlugin:
 
 # Store plugins brought up to date at this start (refresh_installed), for the "updated" note once the window is up.
 updated_at_start: list[str] = []
-# Updates asked for while live or recording, held until both stop (Tools → Plugin store).
+# Updates asked for while live or recording, held until both stop (Tools → Plugins → Plugin store).
 waiting: dict[str, StorePlugin] = {}
 
 
@@ -167,8 +167,8 @@ def needs_sign_in(platforms: tuple[str, ...]) -> str:
 
         if not tikfinity.SUPPORTED:  # TikTok comes through TikFinity's Windows app only
             return f"Sign in to {said}" if said else "TikTok needs the TikFinity app, which runs on Windows only"
-        return (f"Sign in to {said} or turn on Tools → TikFinity" if said
-                else "Get TikFinity and turn it on in Tools → TikFinity")
+        return (f"Sign in to {said} or turn on Tools → Chat → TikFinity" if said
+                else "Get TikFinity and turn it on in Tools → Chat → TikFinity")
     return f"Sign in to {said}"
 
 

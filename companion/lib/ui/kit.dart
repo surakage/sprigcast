@@ -83,8 +83,10 @@ class EvenPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tight = small(context);
+    final screen = MediaQuery.sizeOf(context);
+    final side = screen.height >= upright && screen.width < 600;
     final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, tight ? 10 : 16);
-    final page = _Rows(
+    final page = RowsAtLeast(
       least: rows,
       child: LayoutBuilder(
         builder: (context, box) => SingleChildScrollView(
@@ -92,7 +94,7 @@ class EvenPage extends StatelessWidget {
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: 560,
+                maxWidth: widest,
                 minHeight: box.maxHeight.isFinite
                     ? (box.maxHeight - pad.top - (bottom == null ? pad.bottom : (tight ? 6 : 10))).clamp(
                         0,
@@ -102,9 +104,18 @@ class EvenPage extends StatelessWidget {
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisAlignment: spread ?? (tight ? MainAxisAlignment.spaceBetween : MainAxisAlignment.spaceEvenly),
+                mainAxisAlignment:
+                    spread ??
+                    (side
+                        ? MainAxisAlignment.start
+                        : tight
+                        ? MainAxisAlignment.spaceBetween
+                        : MainAxisAlignment.spaceEvenly),
                 children: [
-                  for (final (i, c) in children.indexed) ...[if (i > 0) SizedBox(height: tight ? 8 : gap), c],
+                  for (final (i, c) in children.indexed) ...[
+                    if (i > 0) SizedBox(height: side ? 24 : (tight ? 8 : gap)),
+                    c,
+                  ],
                 ],
               ),
             ),
@@ -121,7 +132,10 @@ class EvenPage extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, pad.bottom),
             child: Center(
               heightFactor: 1,
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: bottom),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: widest),
+                child: bottom,
+              ),
             ),
           ),
         ],
@@ -131,18 +145,30 @@ class EvenPage extends StatelessWidget {
 }
 
 /// The row height an [EvenPage] asks for.
-class _Rows extends InheritedWidget {
-  const _Rows({required this.least, required super.child});
+class RowsAtLeast extends InheritedWidget {
+  const RowsAtLeast({super.key, required this.least, required super.child});
   final double? least;
 
-  static double? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Rows>()?.least;
+  static double? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<RowsAtLeast>()?.least;
 
   @override
-  bool updateShouldNotify(_Rows old) => old.least != least;
+  bool updateShouldNotify(RowsAtLeast old) => old.least != least;
 }
 
-/// Taller rows where the phone has the room for them: tall phones only.
-double? roomyRows(BuildContext context) => MediaQuery.sizeOf(context).height >= 780 ? 64 : null;
+/// How wide a page's rows and a sheet get: one side of a sideways tablet, filled.
+const widest = 660.0;
+
+/// Taller rows where there's room for them: tall phones, sideways tablets, and taller still on an upright tablet.
+double? roomyRows(BuildContext context) => switch (MediaQuery.sizeOf(context).height) {
+  final tall when tall >= upright => (tall * 0.075).clamp(80, 96),
+  >= 780 => 64,
+  // a sideways tablet's side: wide, so nothing wraps
+  >= 720 when MediaQuery.sizeOf(context).width >= 480 => 64,
+  _ => null,
+};
+
+/// From this height a page is one side of an upright tablet: its parts start at the top, evenly apart.
+const upright = 1040.0;
 
 /// A tablet gets the phone's page bigger, instead of the same rows with wide gaps around them.
 class _Grown extends StatelessWidget {
@@ -270,11 +296,18 @@ class KitRow extends StatelessWidget {
       button: onTap != null && toggled == null,
       toggled: toggled,
       child: Ink(
-        color: picked ? Canopy.button : null,
+        // a clear step from the card in light too, where the button's cream is almost the card's
+        color: !picked
+            ? null
+            : Canopy.dark
+            ? Canopy.button
+            : Color.alphaBlend(Canopy.pick.withValues(alpha: 0.24), Canopy.section),
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: big ? (tight ? 58 : 70) : (_Rows.of(context) ?? (tight ? 44 : 56))),
+            constraints: BoxConstraints(
+              minHeight: big ? (tight ? 58 : 70) : (RowsAtLeast.of(context) ?? (tight ? 44 : 56)),
+            ),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 14, vertical: tight ? 3 : 7),
               child: Row(
@@ -684,7 +717,7 @@ class KitPage extends StatelessWidget {
               Center(
                 heightFactor: 1,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
+                  constraints: const BoxConstraints(maxWidth: widest),
                   child: Padding(padding: EdgeInsets.fromLTRB(18, 4, 18, tight ? 10 : 16), child: bottom),
                 ),
               ),
@@ -742,7 +775,7 @@ class KitSheet extends StatelessWidget {
     final side = tight ? 14.0 : 18.0;
     // the panel reaches the screen's edge; only what's on it stays clear of an iPhone's home bar
     return Container(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: 560),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92, maxWidth: widest),
       decoration: BoxDecoration(
         color: Canopy.panel,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),

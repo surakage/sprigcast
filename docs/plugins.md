@@ -7,12 +7,12 @@ Plugins run with the same rights as SprigCast, so only add ones you trust.
 ## Set up
 
 1. Install SprigCast.
-2. Open **Tools → Plugin store**, then **Open plugins folder** under **Your plugins** (also under **+ → Plugins**). It's `%LOCALAPPDATA%\Slothbloom\SprigCast\plugins`.
+2. Open **Tools → Plugins → Plugin store**, then **Open plugins folder** under **Your plugins** (also under **+ → Plugins**). It's `%LOCALAPPDATA%\Slothbloom\SprigCast\plugins`.
 3. Put your `.py` file there and restart SprigCast.
 
 You don't need to install Python: SprigCast brings its own (3.12). A plugin can use Python's standard library and what SprigCast already ships with: NumPy, Pillow and PySide6 (Qt). Other packages from pip aren't there.
 
-Files whose name starts with `_` are skipped. A plugin that fails to load is skipped too, and its error shows under **Your plugins** in Tools → Plugin store and in the log (`Documents\SprigCast\Logs`). It never stops SprigCast.
+Files whose name starts with `_` are skipped. A plugin that fails to load is skipped too, and its error shows under **Your plugins** in Tools → Plugins → Plugin store and in the log (`Documents\SprigCast\Logs`). It never stops SprigCast.
 
 ## Start here: Hello sprig
 
@@ -23,7 +23,7 @@ line that matters. Copy it into your plugins folder, restart, and add it with **
 2. **Settings**: `defaults` gives it a name, a color and a wave count. Double-click the card to change them.
 3. **Drawing**: `video_frame()` draws the card with Pillow, only when a setting changed.
 4. **An action**: `hello_sprig.wave`, for Streamer.bot, Stream Deck or a web link.
-5. **A hotkey**: Hello sprig: Wave, in Tools → Hotkeys → Plugins.
+5. **A hotkey**: Hello sprig: Wave, in Settings → Hotkeys → Plugins.
 
 Rename `KIND`, `label` and the action and hotkey names, and it's yours.
 
@@ -58,7 +58,7 @@ with your own name, like `ana_shout`.
 | A source | `@register("id")` on a `Source` class | + → Plugins |
 | An action for apps | `register_action(name, about, fields, run)` | The API, `app.actions` |
 | An event for apps | `send_event(api, name, data)` | The API's `plugin` event group |
-| Hotkeys | `register_hotkeys(list_fn, run_fn)` | Tools → Hotkeys → Plugins |
+| Hotkeys | `register_hotkeys(list_fn, run_fn)` | Settings → Hotkeys → Plugins |
 | Right-click entries | `register_item_menu(fn)` | Right-click on something in a bloom |
 | A Tools menu entry | `register_tool(label, fn)` | Tools menu |
 | An audio filter | `register_filter(kind, label, "audio", fields)` | A source's Filters |
@@ -166,7 +166,7 @@ For anything that isn't text, subclass `sprigcast.core.source.Source` and give i
 ## Test it
 
 1. Restart SprigCast after each change to your file.
-2. Check **Tools → Plugin store → Your plugins**: a ✓ means it loaded, a ✗ shows the error.
+2. Check **Tools → Plugins → Plugin store → Your plugins**: a ✓ means it loaded, a ✗ shows the error.
 3. Add your source and try its settings.
 4. Call your actions from Streamer.bot, or open `http://127.0.0.1:PORT/api?password=YOUR_KEY` to see every action, yours included (web links must be on).
 5. If something goes wrong, the log in `Documents\SprigCast\Logs` has the full error.
@@ -175,4 +175,4 @@ For anything that isn't text, subclass `sprigcast.core.source.Source` and give i
 
 Send people your `.py` file. They put it in their plugins folder and restart SprigCast. If your plugin uses pictures or sounds, keep them in a folder next to the file and find them with `Path(__file__).parent`.
 
-The plugins in Tools → Plugin store ship with SprigCast itself. Plugins made by others aren't listed there.
+The plugins in Tools → Plugins → Plugin store ship with SprigCast itself. Plugins made by others aren't listed there.

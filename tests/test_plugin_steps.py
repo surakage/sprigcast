@@ -81,3 +81,27 @@ def test_a_platform_step_is_greyed_with_sign_in_until_signed_in(monkeypatch):
     monkeypatch.setattr(accounts_page, "signed_in_as", lambda service: "someone")
     d2 = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     assert not getattr(d2, "sign_in_buttons", []) and d2.rows["raid_to"].isEnabled()
+
+
+def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
+    """User 2026-12-23 "Tabs for long pages only": Word Bloom's steps are tabs, one shown at a time;
+    a setting on a tab not shown still saves."""
+    mod = _plugin("word_bloom")
+    cls = mod.WordBloomSource
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    d = SettingsDialog("Word Bloom", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    chips = d.step_pill.group.buttons()
+    assert [c.text() for c in chips] == ["Players", "Game", "Extras", "Chat", "Sound", "Look"]
+    shown = [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"]  # More (if any) stays under them
+    assert shown == ["Who Plays"]
+    chips[4].click()
+    assert [t for t, f in d.step_cards.items() if f.isVisible() and t != "More"] == ["Sound"]
+    d._set("level_s", 240)  # on the Game tab, not shown
+    assert d.values()["level_s"] == 240
+    d.close()
+    short = _plugin("ad_break").AdBreakSource
+    d = SettingsDialog("Ad Break Countdown", dict(short.defaults), dict(short.defaults), None, cls=short)
+    assert getattr(d, "step_pill", None) is None  # a short page stays one page
+    d.close()

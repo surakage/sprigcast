@@ -1511,6 +1511,8 @@ class WordBloomSource(Source):
         ("Card", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
     # (user 2026-12-22 "with this style") the step page: one long Game card split by what each part is for
+    # (user 2026-12-23 "Tabs for long pages only") a long page: its steps as tabs, these short names on the pill
+    step_tabs = {"Who Plays": "Players", "The Game": "Game", "Extras": "Extras", "Chat and the Board": "Chat", "Sound": "Sound", "Pick a Look": "Look"}
     steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command", "only_live", "give_leaves")),
              ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "auto_restart", "next_s",
                            "stars_skip", "idle_pause", "idle_s")),

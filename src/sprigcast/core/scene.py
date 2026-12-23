@@ -2761,7 +2761,6 @@ CORNERS = ("top_left", "top_right", "bottom_left", "bottom_right")
 PART_CORNER_W = 0.45  # in a sprig shown small, a corner plugin is at most this share of the part's width
 PART_CORNER_H = 0.3  # ...and of its height
 SIDE_BUTTONS = 0.15  # share of a portrait canvas's width TikTok, Shorts and Reels use for buttons down the right
-SIDE_BUTTONS_FROM = 0.36  # ...from this share of its height down
 
 
 def _overlaps(a, b, gap: float = 0.0) -> bool:
@@ -2859,8 +2858,8 @@ def _free_spot(canvas: Canvas, size: tuple[int, int], corner: str, height_share:
     def at(spot: str):
         x = margin if "left" in spot else canvas.width - w - margin
         y = top if "top" in spot else canvas.height - h - bottom
-        if portrait and "right" in spot and y + h > canvas.height * SIDE_BUTTONS_FROM:
-            x -= canvas.width * SIDE_BUTTONS  # clear of the like / comment / share buttons
+        if portrait and "right" in spot:  # clear of the like / comment / share buttons, and in one line with cards
+            x -= canvas.width * SIDE_BUTTONS  # further down (Petal's New Bloom check 2026-12-22)
         return (x, y, x + w, y + h)
 
     vertical, side = corner.split("_", 1) if "_" in corner else ("bottom", "left")
