@@ -194,10 +194,13 @@ def _check_memory(p: PcProfile) -> str:
     try:
         import psutil
 
-        p.memory_gb = psutil.virtual_memory().total / 2**30
+        memory = psutil.virtual_memory()
+        p.memory_gb = memory.total / 2**30
+        p.extra[MEMORY_USED] = float(memory.percent)  # in use now, for Optimize's Memory gauge (Petal 0.7)
+        free = memory.available / 2**30
     except Exception:
         return "Couldn't tell"
-    return f"{round(p.memory_gb)} GB"
+    return f"{round(p.memory_gb)} GB · {round(free)} GB Free"
 
 
 def _check_graphics(p: PcProfile) -> str:
@@ -427,6 +430,7 @@ def remember_measured(kbps: int | None) -> None:
 BUSY = "cpu_busy"  # PcProfile.extra: how much of the CPU everything on this PC is using right now, in percent
 GPU_BUSY = "gpu_busy"  # PcProfile.extra: the same for the graphics card
 DRAW_MS = "draw_ms"  # PcProfile.extra: how long SprigCast takes to draw one frame of the open garden, in ms
+MEMORY_USED = "memory_used"  # PcProfile.extra: the share of memory in use right now, in percent
 DRAWN = "drawn"  # PcProfile.extra: the share of its frames the open garden is drawing on time (1.0 = all of them)
 SAMPLES = "samples"  # PcProfile.extra: readings the window adds while the checks run, one a second:
 #   {"draw_ms": ..., "fps": ..., "target": ..., "gpu": ...}, each optional

@@ -149,6 +149,33 @@ class LeafChoice(QPushButton):
                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap, tr(self.detail))
 
 
+def _bolt_tile(size: int):
+    """Optimize's own tile: the bolt (as on its Set Up for This PC rows) on the violet of the icon pack's tiles."""
+    from PySide6.QtGui import QPixmap
+
+    from sprigcast.app import icon_pack, icons
+
+    light, mid, rim = icon_pack.TILE["violet"]
+    ratio = 2.0
+    pix = QPixmap(int(size * ratio), int(size * ratio))
+    pix.setDevicePixelRatio(ratio)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(rim), 1.6))
+    from PySide6.QtGui import QLinearGradient
+
+    fill = QLinearGradient(0, 0, 0, size)
+    fill.setColorAt(0, QColor(light))
+    fill.setColorAt(1, QColor(mid))
+    p.setBrush(fill)
+    p.drawRoundedRect(QRectF(1, 1, size - 2, size - 2), size * 0.28, size * 0.28)
+    inner = int(size * 0.62)
+    p.drawPixmap(int((size - inner) / 2), int((size - inner) / 2), icons.pixmap("bolt", rim, inner))
+    p.end()
+    return pix
+
+
 class StageButton(QPushButton):
     """One Seed-to-Bloom stage: a leaf that grows with the stage, its name and its size and fps."""
 
@@ -171,14 +198,10 @@ class StageButton(QPushButton):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         on = self.isChecked()
-        if on:
-            p.setPen(QPen(QColor(theme.ACCENT), 1.2))
-            p.setBrush(QColor(theme.SELECT_BG))
-            p.drawRoundedRect(r, 12, 12)
-        elif self.underMouse():
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.RAISED))
-            p.drawRoundedRect(r, 12, 12)
+        # (Petal 0.7 opt-result) every stage a raised tile; the picked one outlined in green
+        p.setPen(QPen(QColor(theme.ACCENT), 2) if on else Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.SELECT_BG if on else theme.RAISED_HOVER if self.underMouse() else theme.RAISED))
+        p.drawRoundedRect(r, 14, 14)
         colour = QColor(theme.SELECT_TEXT if on else theme.ACCENT if self.reached else "#5d6b64")
         size = 18 + self.index * 5  # the leaf grows stage by stage
         cx, base = r.center().x(), r.top() + 14 + 42
@@ -204,47 +227,107 @@ class StageButton(QPushButton):
 
 
 class Gauge(QWidget):
-    """A half-ring that fills with how much of something a quality takes: green, yellow when tight, red."""
+    """How much of something a quality takes, as a raised row: its name, the share in its colour, a bar over the
+    green, amber and red bands (the same GREEN_PCT and 85% Optimize judges by) and what it is measured against."""
+
+    H = 96
 
     def __init__(self, title: str):
         super().__init__()
         self.title, self.pct, self.caption = tr(title), None, ""  # "Mac room used" on a Mac (Maple, build 21)
-        self.setMinimumSize(QSize(200, 136))
-        self.setFixedHeight(136)
+        self.setMinimumSize(QSize(200, self.H))
+        self.setFixedHeight(self.H)
 
-    def set(self, pct: int | None, caption: str) -> None:
+    def set(self, pct: int | None, caption: str, title: str | None = None) -> None:
         self.pct, self.caption = pct, caption
+        if title is not None:
+            self.title = tr(title)
         self.setAccessibleName(tr("{title}: {caption}", title=self.title, caption=caption))
         self.update()
 
     def paintEvent(self, _event) -> None:
+        from sprigcast.app.optimize import GREEN_PCT
+
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w = self.width()
-        radius = min(w / 2 - 14, 68)
-        box = QRectF(w / 2 - radius, 10, radius * 2, radius * 2)
-        pen = QPen(QColor(theme.RAISED), 12, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-        p.setPen(pen)
-        p.drawArc(box, 180 * 16, -180 * 16)
-        if self.pct is not None:
-            pen.setColor(QColor(_room_colour(self.pct)))
-            p.setPen(pen)
-            p.drawArc(box, 180 * 16, int(-180 * 16 * min(self.pct, 100) / 100))
-        font = p.font()
-        font.setPointSizeF(font.pointSizeF() * 1.7)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(theme.RAISED))
+        p.drawRoundedRect(r, 14, 14)
+        inner = r.adjusted(18, 12, -18, -12)
+        font = QFont(self.font())
         font.setBold(True)
         p.setFont(font)
+        line = QFontMetrics(font).height()
+        colour = QColor(_room_colour(self.pct))
         p.setPen(QColor(theme.TEXT_BRIGHT))
-        big = "?" if self.pct is None else f"{self.pct}%"
-        p.drawText(QRectF(0, 10 + radius - 30, w, 34), Qt.AlignmentFlag.AlignCenter, tr(big))
-        font.setPointSizeF(font.pointSizeF() / 1.7)
+        p.drawText(QRectF(inner.left(), inner.top(), inner.width(), line),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), self.title)
+        p.setPen(colour)
+        p.drawText(QRectF(inner.left(), inner.top(), inner.width(), line),
+                   int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+                   "?" if self.pct is None else f"{self.pct}%")
+        bar = QRectF(inner.left(), inner.top() + line + 9, inner.width(), 10)
+        p.setPen(Qt.PenStyle.NoPen)
+        for start, end, band in ((0, GREEN_PCT, theme.ACCENT), (GREEN_PCT, 85, theme.WARN), (85, 100, theme.BAD)):
+            faint = QColor(band)
+            faint.setAlpha(46)
+            p.setBrush(faint)
+            p.drawRoundedRect(QRectF(bar.left() + bar.width() * start / 100, bar.top(),
+                                     bar.width() * (end - start) / 100, bar.height()), 5, 5)
+        if self.pct is not None:
+            p.setBrush(colour)
+            p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(bar.height(), bar.width() * min(self.pct, 100) / 100),
+                                     bar.height()), 5, 5)
         font.setBold(False)
         p.setFont(font)
-        p.setPen(QColor(theme.MUTED))
-        p.drawText(QRectF(0, 10 + radius + 10, w, 18), Qt.AlignmentFlag.AlignCenter, tr(self.title))
-        p.drawText(QRectF(0, 10 + radius + 28, w, 18), Qt.AlignmentFlag.AlignCenter, tr(self.caption))
+        p.setPen(QColor(theme.LABEL))
+        p.drawText(QRectF(inner.left(), bar.bottom() + 8, inner.width(), line),
+                   int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                   QFontMetrics(font).elidedText(tr(self.caption), Qt.TextElideMode.ElideRight, int(inner.width())))
+        p.end()
 
 
+class ChangeRow(QFrame):
+    """One change on "What Changes": what it becomes, what it is now, and its switch (Petal 0.7: a switch in place of
+    the old tick list). The switch sets the change's tick in the wizard's change_list, which Apply reads."""
+
+    def __init__(self, item: QListWidgetItem, change):
+        from sprigcast.app.live_stage import Switch
+
+        super().__init__()
+        self.item, self.change = item, change
+        self.setObjectName("changeRow")
+        self.setStyleSheet(f"#changeRow {{ background: {theme.RAISED}; border-radius: 14px; }}"
+                           " QLabel { background: transparent; }")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(18, 12, 16, 12)
+        row.setSpacing(14)
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        self.what = _label(change.label, f"color: {theme.TEXT_BRIGHT}; font-weight: 700;")
+        self.what.setWordWrap(True)
+        words.addWidget(self.what)
+        if change.now:
+            self.was = _label(tr("Now: {now}", now=tr(change.now)), f"color: {theme.LABEL};")
+            self.was.setWordWrap(True)
+            words.addWidget(self.was)
+        row.addLayout(words, 1)
+        self.switch = Switch()
+        self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.switch.setToolTip(tr("Off: this stays as it is"))
+        self.switch.setChecked(item.checkState() == Qt.CheckState.Checked)
+        self.switch.toggled.connect(self._toggled)
+        row.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def _toggled(self, on: bool) -> None:
+        self.item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+
+    def follow(self) -> None:
+        """The tick changed elsewhere (a test, the list): the switch shows it."""
+        self.switch.blockSignals(True)
+        self.switch.setChecked(self.item.checkState() == Qt.CheckState.Checked)
+        self.switch.blockSignals(False)
 
 
 def _chip(text: str, colour: str) -> QLabel:
@@ -275,10 +358,12 @@ def _clear(layout) -> None:
 
 
 class CheckRow(QStyledItemDelegate):
-    """A row on "Checking your PC": a tile with a tick (done) or a clock (still checking), the check's name in
-    bold and what it found under it, in the V1 look (the plain list read faint on Windows)."""
+    """A row on "Checking Your PC" (Petal 0.7 opt-check): a raised row with a round mark (a green tick when done,
+    ⋯ while it checks), the check's name, and what it found in a column beside it (under it when narrow)."""
 
-    TILE = 28
+    TILE = 30
+    NAME_W = 220  # the name column; what it found starts after it
+    GAP = 10  # between rows
 
     def _lines(self, index) -> tuple[str, str, bool]:
         data = index.data(Qt.ItemDataRole.UserRole)
@@ -293,61 +378,70 @@ class CheckRow(QStyledItemDelegate):
         found.setWeight(QFont.Weight.DemiBold)
         return name, found
 
-    def _text_width(self, option) -> int:
+    def _row_width(self, option) -> int:
         view = self.parent()
-        width = view.viewport().width() if view is not None else option.rect.width()
-        return max(120, width - self.TILE - 40)
+        return view.viewport().width() if view is not None else option.rect.width()
+
+    def _columns(self, option) -> tuple[int, int, bool]:
+        """(the name's width, what it found's width, side by side)."""
+        inner = max(160, self._row_width(option) - self.TILE - 64)
+        side = inner >= self.NAME_W + 200
+        return (self.NAME_W, inner - self.NAME_W, True) if side else (inner, inner, False)
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         label, result, _done = self._lines(index)
-        width = self._text_width(option)
-        key = (label, result, width, option.font.key())
+        name_w, found_w, side = self._columns(option)
+        key = (label, result, name_w, found_w, option.font.key())
         cache = self.__dict__.setdefault("_sizes", {})
         size = cache.get(key)
         if size is None:  # (Maple, Mac build 22: Optimize held 348 ms opening, each row measured over and over)
             name, found = self._fonts(option)
-            height = QFontMetrics(name).height()
-            if result:
-                height += 2 + QFontMetrics(found).boundingRect(QRect(0, 0, width, 10_000),
-                                                             Qt.TextFlag.TextWordWrap, result).height()
+            line = QFontMetrics(name).height()
+            said = QFontMetrics(found).boundingRect(QRect(0, 0, found_w, 10_000), Qt.TextFlag.TextWordWrap,
+                                                    result).height() if result else 0
+            height = max(line, said) if side else line + (2 + said if result else 0)
             if len(cache) > 200:
                 cache.clear()
-            size = cache[key] = QSize(width, max(self.TILE, height) + 16)
+            size = cache[key] = QSize(self._row_width(option), max(self.TILE, height) + 28 + self.GAP)
         return QSize(size)
 
     def paint(self, p: QPainter, option, index) -> None:
-        from sprigcast.app import icons
-
         label, result, done = self._lines(index)
         name, found = self._fonts(option)
-        r = option.rect
+        r = QRectF(option.rect).adjusted(0, 0, 0, -self.GAP)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        tile = QRectF(r.x() + 8, r.y() + 8, self.TILE, self.TILE)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.ACCENT if done else theme.RAISED))
-        p.drawRoundedRect(tile, 8, 8)
+        p.setBrush(QColor(theme.RAISED))
+        p.drawRoundedRect(r, 14, 14)
+        tile = QRectF(r.x() + 18, r.y() + (r.height() - self.TILE) / 2, self.TILE, self.TILE)
+        p.setBrush(QColor(theme.ACCENT if done else theme.BG))
+        p.drawEllipse(tile)
+        c = tile.center()
         if done:
             pen = QPen(QColor(theme.ACCENT_TEXT), 2.4)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
-            c = tile.center()
             p.drawPolyline([QPointF(c.x() - 6, c.y() + 0.5), QPointF(c.x() - 1.5, c.y() + 5),
                             QPointF(c.x() + 6.5, c.y() - 5)])
-        else:
-            icons.paint_icon(p, tile.adjusted(6, 6, -6, -6), "clock", theme.LABEL)
-        x = tile.right() + 14
-        width = self._text_width(option)
+        else:  # still checking: three dots
+            p.setBrush(QColor(theme.LABEL))
+            for dx in (-6, 0, 6):
+                p.drawEllipse(QPointF(c.x() + dx, c.y()), 1.6, 1.6)
+        x = tile.right() + 16
+        name_w, found_w, side = self._columns(option)
+        line = QFontMetrics(name).height()
+        top = r.y() + 14
         p.setFont(name)
         p.setPen(QColor(theme.TEXT_BRIGHT))
-        line = QFontMetrics(name).height()
-        p.drawText(QRectF(x, r.y() + 8, width, line), Qt.AlignmentFlag.AlignVCenter, label)
+        p.drawText(QRectF(x, top, name_w, line), int(Qt.AlignmentFlag.AlignVCenter), label)
         if result:
             p.setFont(found)
             p.setPen(QColor(theme.LABEL))
-            p.drawText(QRectF(x, r.y() + 10 + line, width, r.height() - line - 10),
-                       int(Qt.TextFlag.TextWordWrap), result)
+            box = (QRectF(x + name_w, top, found_w, r.bottom() - top - 12) if side else
+                   QRectF(x, top + line + 2, found_w, r.bottom() - top - line - 14))
+            p.drawText(box, int(Qt.TextFlag.TextWordWrap), result)
         p.restore()
 
 
@@ -371,9 +465,6 @@ def _upload_on_worker(check: optimize.Check, probe: optimize.PcProfile, results:
 
 
 SET_UP = "Optimize"  # the Paths menu's name for it (user 2026-12-01: one word; one feature, not two)
-GROUP_ICONS = {"Video": "monitor", "Stream": "broadcast", "Recording": "record", "Encoder": "gear"}
-
-
 def _rounded(value, places: int, unit: str = "") -> str:
     """A reading for the log, rounded with its unit (the graphics card showed as 12.857142857142858%); "not read"
     when there was none (not "not read%", Ubuntu build 37)."""
@@ -389,9 +480,9 @@ class OptimizeWizard(CardWindow):
         # one_click (user 2026-12-01: Optimize and Auto setup are one thing): no questions. It checks the PC for
         # what this path does (its places, recording if it records) and shows what it sets and why (page 3);
         # Adjust opens the hands-on suggestions (page 2), Apply sets them; Cancel, × or Escape changes nothing.
-        super().__init__("Optimize for this PC", parent, (680, 620))
+        super().__init__("Optimize for this PC", parent, (760, 640))
         self.one_click = one_click
-        self.setMinimumSize(640, 600)
+        self.setMinimumSize(640, 560)
         self.collection = collection
         self.waiting_fps = waiting_fps or {}
         self.run_in_thread = run_in_thread
@@ -412,7 +503,6 @@ class OptimizeWizard(CardWindow):
         # page are made when first needed, after the checks: opening shows only Checking (or Start)
         self._later_built = False
         self.pages.addWidget(QWidget())
-        self.pages.addWidget(QWidget())
 
         self.back = QPushButton(tt("Back"))
         self.back.clicked.connect(self._back)
@@ -425,7 +515,15 @@ class OptimizeWizard(CardWindow):
         self.go.setStyleSheet(theme.PRIMARY_STYLE)
         self.go.setDefault(True)
         self.go.clicked.connect(self._next)
+        # (Petal 0.7 opt-result) Test Again in the footer, violet as every test; only for a stream
+        self.test_again = QPushButton(tt("Test again"))
+        self.test_again.setStyleSheet(theme.TEST_COLORS)
+        self.test_again.setAutoDefault(False)
+        self.test_again.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.test_again.setToolTip(tr("Measure the upload again now (about 20 seconds)"))
+        self.test_again.clicked.connect(self.test_upload_again)
         buttons = QHBoxLayout()
+        buttons.addWidget(self.test_again)
         buttons.addWidget(self.back)
         buttons.addStretch(1)
         buttons.addWidget(self.cancel)
@@ -433,6 +531,20 @@ class OptimizeWizard(CardWindow):
         root = QVBoxLayout(self.card)
         root.setContentsMargins(22, 20, 22, 18)
         root.setSpacing(14)
+        # (Petal 0.7) the window's own title with its bolt tile, over Checking and the result (Start has its own)
+        from sprigcast.app import pop_look
+
+        self.head = QWidget()
+        head = QHBoxLayout(self.head)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(12)
+        head.addWidget(pop_look.title("Optimize"))
+        mark = QLabel()
+        mark.setPixmap(_bolt_tile(30))
+        mark.setStyleSheet("background: transparent;")
+        head.addWidget(mark)
+        head.addStretch(1)
+        root.addWidget(self.head)
         # The pages scroll on a short screen instead of the window growing past it: on a 1600x900 all-in-one the
         # suggestions needed 895 px of an 860 px screen, so Windows put Apply under the taskbar (Mikedog151,
         # 2026-11-23, "Unable to set geometry ... OptimizeWizard").
@@ -462,10 +574,9 @@ class OptimizeWizard(CardWindow):
 
     # Pages -------------------------------------------------------------------------
 
-    LATER = frozenset({"_spacer", "change_list", "chips", "details_button", "done_changes", "done_facts", "done_note",
-                       "done_pc", "done_rows", "done_title", "done_upload", "done_why", "follows", "grow_label",
-                       "headline", "notes", "pc_gauge", "stage_title", "stages", "test_again", "upload",
-                       "upload_gauge", "upload_label", "upload_row"})
+    LATER = frozenset({"best_card", "change_list", "change_rows", "changes_card", "chips", "columns", "done_note",
+                       "follows", "grow_label", "headline", "memory_gauge", "notes", "now_gauge", "pc_gauge",
+                       "stage_title", "stages", "upload", "upload_gauge", "upload_label", "upload_row"})
 
     def __getattr__(self, name: str):
         """A part of the suggestions or done page asked for before they're made: both are made then."""
@@ -478,11 +589,10 @@ class OptimizeWizard(CardWindow):
         if self._later_built:
             return
         self._later_built = True
-        for index, make in ((2, self._result_page), (3, self._done_page)):
-            stand_in = self.pages.widget(index)
-            self.pages.insertWidget(index, make())
-            self.pages.removeWidget(stand_in)
-            stand_in.deleteLater()
+        stand_in = self.pages.widget(2)
+        self.pages.insertWidget(2, self._result_page())
+        self.pages.removeWidget(stand_in)
+        stand_in.deleteLater()
 
 
     def _start_page(self, first_run: bool) -> QWidget:
@@ -526,38 +636,95 @@ class OptimizeWizard(CardWindow):
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(_label(tr("Checking your PC…"), TITLE_STYLE))
+        from sprigcast.app import card as cards
+
+        checking, inner = cards.section(machine_words("Checking Your PC", title=True), spacing=12)
         self.check_list = QListWidget()
         self.check_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.check_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        self.check_list.setStyleSheet(LIST_STYLE)
+        self.check_list.setStyleSheet("QListWidget { background: transparent; border: none; padding: 0; }"
+                                      " QListWidget::item { border: none; background: transparent; }")
         self.check_list.setItemDelegate(CheckRow(self.check_list))
         self.check_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.check_list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        box.addSpacing(8)
         # (2026-12-04) the list card as tall as its rows, never stretched past the bottom of the page: stretched, its
         # lower edge ran off under the buttons and looked cut off
         self.check_list.setSizeAdjustPolicy(QListWidget.SizeAdjustPolicy.AdjustToContents)
         self.check_list.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.check_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        box.addWidget(self.check_list)
-        box.addSpacing(8)
+        inner.addWidget(self.check_list)
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
         self.progress.setMaximumHeight(6)
-        box.addWidget(self.progress)
+        inner.addWidget(self.progress)
+        box.addWidget(checking)
         box.addStretch(1)
         return page
 
+    SIDE_BY_SIDE = 1000  # What Changes beside the other two cards from this page width; under them below it
+
     def _result_page(self) -> QWidget:
+        """What it sets (Petal 0.7 opt-result): Best For This PC (the stages, picked one outlined), At This Setting
+        (the gauges, real readings only) and What Changes (a switch per change), side by side when there's room."""
+        from PySide6.QtWidgets import QBoxLayout, QGridLayout
+
+        from sprigcast.app import card as cards
+
         page = QWidget()
-        box = QVBoxLayout(page)
-        box.setContentsMargins(0, 0, 0, 0)
+        self.columns = QBoxLayout(QBoxLayout.Direction.LeftToRight, page)
+        self.columns.setContentsMargins(0, 0, 0, 0)
+        self.columns.setSpacing(16)
+        left = QVBoxLayout()
+        left.setSpacing(16)
+
+        self.best_card, best = cards.section("", spacing=10)
+        top = QHBoxLayout()
+        top.addWidget(cards.section_title(machine_words("Best For This PC", title=True)))
+        top.addStretch(1)
+        self.grow_label = _label("", KICKER_STYLE)
+        self.grow_label.setWordWrap(False)
+        top.addWidget(self.grow_label)
+        best.addLayout(top)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.stages: list[StageButton] = []
+        for index, (name, step) in enumerate(optimize.STAGES):
+            button = StageButton(index, name, step)
+            button.clicked.connect(lambda _=False, st=step: self._pick(st))
+            row.addWidget(button)
+            self.stages.append(button)
+        best.addLayout(row)
+        ends = QHBoxLayout()
+        ends.addWidget(_label(tr("‹ Lighter"), f"color: {theme.LABEL}; font-weight: 700;"))
+        self.stage_title = _label("", f"color: {theme.TEXT_BRIGHT}; font-weight: 700;")
+        self.stage_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ends.addWidget(self.stage_title, 1)
+        ends.addWidget(_label(tr("Sharper ›"), f"color: {theme.LABEL}; font-weight: 700;"))
+        best.addLayout(ends)
+        chips, self.chips = _chips_box()
+        best.addWidget(chips)
         self.headline = _label("", f"color: {theme.LABEL};")
-        # Upload speed: its own titled card, with the number to type over and the test to run again by hand.
-        self.upload_row = QGroupBox(tt("Upload speed"))
+        best.addWidget(self.headline)
+        self.follows = self.headline  # one line under the stages says what fits this PC, and why
+        left.addWidget(self.best_card)
+
+        at, at_box = cards.section("At This Setting", spacing=12)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(14)
+        self.pc_gauge = Gauge("Processor")  # what this setting takes: of the CPU (x264) or the graphics card
+        self.upload_gauge = Gauge("Upload")
+        self.now_gauge = Gauge("Graphics Card")  # the other one, as busy as it is now (only when it was read)
+        self.memory_gauge = Gauge("Memory")
+        for n, gauge in enumerate((self.pc_gauge, self.now_gauge, self.upload_gauge, self.memory_gauge)):
+            grid.addWidget(gauge, n // 2, n % 2)
+        at_box.addLayout(grid)
+        # Upload speed: the number to type over (the test runs again from Test Again below)
+        self.upload_row = QWidget()
         upload = QHBoxLayout(self.upload_row)
+        upload.setContentsMargins(0, 0, 0, 0)
         upload.setSpacing(12)
+        upload.addWidget(cards.field_label("Upload Speed"))
         self.upload = QDoubleSpinBox()
         self.upload.setRange(0, 1000)
         self.upload.setDecimals(1)
@@ -566,91 +733,69 @@ class OptimizeWizard(CardWindow):
         self.upload.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.upload.setStyleSheet(UPLOAD_FIELD_STYLE)
         self.upload.setFixedWidth(150)
+        self.upload.setProperty("snug", True)
         self.upload.setToolTip(tr("Change it to see what fits: a speed test site such as speedtest.net shows it."))
         self.upload.valueChanged.connect(self._upload_changed)
         upload.addWidget(self.upload)
         self.upload_label = QLabel("")
         self.upload_label.setStyleSheet(theme.MUTED_STYLE)
+        self.upload_label.setWordWrap(True)
         upload.addWidget(self.upload_label, 1)
-        self.test_again = QPushButton(tt("Test again"))
-        self.test_again.setAutoDefault(False)
-        self.test_again.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.test_again.setToolTip(tr("Measure the upload again now (about 20 seconds)"))
-        self.test_again.clicked.connect(self.test_upload_again)
-        upload.addWidget(self.test_again)
+        at_box.addWidget(self.upload_row)
+        left.addWidget(at)
+        left.addStretch(1)
+        self.columns.addLayout(left, 3)
 
-        intro = QVBoxLayout()
-        intro.setSpacing(2)
-        self.grow_label = _label("", KICKER_STYLE)
-        intro.addWidget(self.grow_label)
-        self.stage_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
-        intro.addWidget(self.stage_title)
-        intro.addWidget(self.headline)
-        box.addLayout(intro)
-
-        card = QFrame()
-        card.setObjectName("qualityCard")
-        card.setStyleSheet(f"#qualityCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE};"
-                           " border-radius: 12px; }")
-        inner = QVBoxLayout(card)
-        inner.setContentsMargins(12, 10, 12, 10)
-        inner.setSpacing(4)
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.stages: list[StageButton] = []
-        for index, (name, step) in enumerate(optimize.STAGES):
-            button = StageButton(index, name, step)
-            button.clicked.connect(lambda _=False, st=step: self._pick(st))
-            row.addWidget(button)
-            self.stages.append(button)
-        inner.addLayout(row)
-        ends = QHBoxLayout()
-        ends.addWidget(_label(tr("Lighter"), f"color: {theme.MUTED}; font-size: 8pt;"))
-        ends.addStretch(1)
-        ends.addWidget(_label(tr("Sharper"), f"color: {theme.MUTED}; font-size: 8pt;"))
-        inner.addLayout(ends)
-        box.addWidget(card)
-
-        gauges = QHBoxLayout()
-        self.pc_gauge = Gauge("PC room used")
-        self.upload_gauge = Gauge("Upload used")
-        gauges.addWidget(self.pc_gauge)
-        gauges.addWidget(self.upload_gauge)
-        box.addLayout(gauges)
-
-        chips, self.chips = _chips_box()
-        box.addWidget(chips)
-        box.addSpacing(8)
-        box.addWidget(self.upload_row)
-        box.addSpacing(4)
-        self.follows = self.headline  # one line under the title says what fits this PC
-
-        self.details_button = QPushButton(tt("Fine-tune each setting"))
-        self.details_button.setCheckable(True)
-        self.details_button.setAutoDefault(False)
-        self.details_button.toggled.connect(self._toggle_details)
-        details_row = QHBoxLayout()
-        details_row.addWidget(self.details_button)
-        details_row.addStretch(1)
-        box.addLayout(details_row)
-        self.change_list = QListWidget()
-        self.change_list.setWordWrap(True)
-        self.change_list.setSpacing(4)
-        self.change_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        self.change_list.setStyleSheet(LIST_STYLE)
-        self.change_list.setMinimumHeight(150)
-        self.change_list.setVisible(False)
-        box.addWidget(self.change_list, 1)
+        self.changes_card, changes = cards.section("What Changes", spacing=10)
+        self.change_rows = QVBoxLayout()
+        self.change_rows.setSpacing(10)
+        changes.addLayout(self.change_rows)
         self.notes = _label("", f"{theme.NOTE_STYLE} padding: 8px 10px;")
-        box.addWidget(self.notes)
-        self._spacer = QWidget()
-        box.addWidget(self._spacer, 1)
+        self.notes.setWordWrap(True)
+        changes.addWidget(self.notes)
+        self.done_note = _label("", theme.MUTED_STYLE)
+        changes.addWidget(self.done_note)
+        changes.addStretch(1)
+        side = QVBoxLayout()
+        side.setSpacing(0)
+        side.addWidget(self.changes_card)
+        side.addStretch(1)
+        self.columns.addLayout(side, 2)
+        # The ticks Apply reads: one item per change, never shown (the switches set them)
+        self.change_list = QListWidget(page)
+        self.change_list.hide()
+        self.change_list.itemChanged.connect(self._tick_changed)
+        page.installEventFilter(self)
         return page
 
-    def _toggle_details(self, shown: bool) -> None:
-        self.change_list.setVisible(shown)
-        self._spacer.setVisible(not shown)
-        self._fit_height()
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        from PySide6.QtCore import QEvent
+
+        if event.type() == QEvent.Type.Resize and watched is self.pages.widget(2) and self._later_built:
+            self._lay_columns(watched.width())
+        return super().eventFilter(watched, event)
+
+    def _lay_columns(self, width: int) -> None:
+        from PySide6.QtWidgets import QBoxLayout
+
+        side = width >= self.SIDE_BY_SIDE
+        wanted = QBoxLayout.Direction.LeftToRight if side else QBoxLayout.Direction.TopToBottom
+        if self.columns.direction() != wanted:
+            self.columns.setDirection(wanted)
+            self.columns.setStretch(0, 3 if side else 0)
+            self.columns.setStretch(1, 2 if side else 0)
+
+    def _tick_changed(self, _item) -> None:
+        for n in range(self.change_rows.count()):
+            row = self.change_rows.itemAt(n).widget()
+            if isinstance(row, ChangeRow):
+                row.follow()
+        self._say_restart()
+
+    def _say_restart(self) -> None:
+        waits = any(change.fps or change.size for change in self._ticked())
+        self.done_note.setText(tr("The canvas changes after a restart.") if waits else "")
+        self.done_note.setVisible(waits)
 
     def _fit_height(self) -> None:
         """The window is at least as tall as what it shows (the list of changes, a second row of places): at
@@ -687,34 +832,28 @@ class OptimizeWizard(CardWindow):
     # Flow ------------------------------------------------------------------------------
 
     def _back(self) -> None:
-        page = self.pages.currentIndex()
-        if page == 3:  # Adjust: the hands-on suggestions, as they were ticked
-            self.pages.setCurrentIndex(2)
-        elif page == 2 and self.one_click:  # back to what it sets, with any ticks changed
-            self.chosen = self._ticked()
-            self._fill_done()
-            self.pages.setCurrentIndex(3)
-        else:
-            self.pages.setCurrentIndex(0)
+        self.pages.setCurrentIndex(0)
         self._show_buttons()
         self._fit_height()
 
     def _show_buttons(self) -> None:
         page = self.pages.currentIndex()
-        self.back.setVisible(page in (2, 3))
-        self.back.setText(tr("Adjust") if page == 3 else tr("Back"))
+        self.head.setVisible(page != 0)
+        # Optimize from the menu starts with the checks: there is no Start page to go back to
+        self.back.setVisible(page == 2 and not self.one_click)
+        self.back.setText(tr("Back"))
         self.go.setVisible(page != 1)
+        self.test_again.setVisible(page == 2 and self.profile.wants_stream)
         if page == 0:
             self.go.setText(tr("Check my PC"))
+            self.go.setStyleSheet(theme.PRIMARY_STYLE)
             self.go.setEnabled(self.wants_stream.isChecked() or self.wants_record.isChecked())
         elif page == 2:
-            self.go.setText(tr("Apply"))
+            # (Petal 0.7) the button says what it does; green as every Save. Cancel, × and Escape change nothing
+            self.go.setText(machine_words("Set For This PC", title=True))
+            self.go.setStyleSheet(theme.SAVE_COLORS)
             self.go.setEnabled(bool(self.plan and self.plan.changes))
-        elif page == 3:
-            # (Maple, Mac build 21) this page's button sets the changes, so it says so; Cancel, × and Escape leave
-            # without them
-            self.go.setText(tr("Apply"))
-            self.go.setEnabled(True)
+            self.cancel.setText(tt("Not now"))
         self.cancel.setVisible(True)
 
     def _next(self) -> None:
@@ -722,8 +861,6 @@ class OptimizeWizard(CardWindow):
             self.start_checks()
         elif self.pages.currentIndex() == 2:
             self._apply()
-        elif self.pages.currentIndex() == 3:
-            self.accept()
 
     def start_checks(self) -> None:
         self.profile = optimize.PcProfile(wants_stream=self.wants_stream.isChecked(),
@@ -826,13 +963,10 @@ class OptimizeWizard(CardWindow):
         self._show_upload_source()
         self.profile.extra.pop(optimize.QUALITY, None)
         self._fill_plan()
-        if self.one_click:
-            self.chosen = self._ticked()  # the suggestions Apply would take; applied when the page closes
-            self._fill_done()
-            self.pages.setCurrentIndex(3)
-            self._show_buttons()
-            self._fit_height()
-            return
+        room = self.screen().availableGeometry() if self.screen() is not None else None
+        wide = 1240 if room is None else min(1240, room.width() - 24)
+        if self.width() < wide:  # the three cards side by side where the screen has room
+            self.resize(wide, self.height())
         self.pages.setCurrentIndex(2)
         self._show_buttons()
         self._fit_height()
@@ -927,12 +1061,29 @@ class OptimizeWizard(CardWindow):
         else:
             grow = "YOUR PC CAN GROW TO"
         self.grow_label.setText(tr(grow))
-        self.stage_title.setText(tr("{name}  <span style='font-size:13pt; font-weight:normal; color:{SELECT_TEXT}'>{value} · {kbps} kbps</span>", name=name, SELECT_TEXT=theme.SELECT_TEXT, value=optimize.step_text(quality), kbps=kbps))
-        pc, upload = optimize.room(self.profile, self.collection, quality)
-        self.pc_gauge.set(pc, "Graphics-card encoder" if self.profile.hardware else "CPU encoder")
-        self.upload_gauge.setVisible(self.profile.wants_stream)
-        usable = optimize.usable_upload(self.profile)
-        proven = (usable or 0) > (self.profile.upload_kbps or 0)
+        p = self.profile
+        encoder = tr("Graphics Card") if p.hardware else tr("Processor")
+        self.stage_title.setText(tr("{name} · {value} · {kbps} kbps · {encoder}", name=name,
+                                    value=optimize.step_text(quality), kbps=kbps, encoder=encoder))
+        pc, upload = optimize.room(p, self.collection, quality)
+        # What this setting takes, of the part that encodes, next to what is running now (optimize.room)
+        self.pc_gauge.set(pc, "With What's Running Now", title=encoder)
+        other = None if p.hardware else p.extra.get(optimize.GPU_BUSY)
+        if p.hardware:
+            other = p.extra.get(optimize.BUSY)
+        self.now_gauge.setVisible(other is not None)  # only a reading that was taken (accuracy rule)
+        if other is not None:
+            self.now_gauge.set(round(float(other)), "In Use Now, Before This Setting",
+                               title="Processor" if p.hardware else "Graphics Card")
+        memory = p.extra.get(optimize.MEMORY_USED)
+        self.memory_gauge.setVisible(memory is not None)
+        if memory is not None:
+            free = p.memory_gb * (100 - float(memory)) / 100
+            self.memory_gauge.set(round(float(memory)), tr("{value} GB Free", value=format(free, ".0f")))
+        self.upload_gauge.setVisible(p.wants_stream)
+        self.upload_row.setVisible(p.wants_stream)
+        usable = optimize.usable_upload(p)
+        proven = (usable or 0) > (p.upload_kbps or 0)
         self.upload_gauge.set(upload, (f"of {usable / 1000:.1f} Mbps" + (" (your streams)" if proven else ""))
                               if upload is not None else "Type your speed below")
         _clear(self.chips)
@@ -953,67 +1104,36 @@ class OptimizeWizard(CardWindow):
     def _fill_plan(self) -> None:
         self.plan = optimize.plan(self.profile, self.collection, self.waiting_fps)
         self._fill_quality()
-        light = self.profile.weak_reasons
-        headline = machine_words(f"Kept light for this PC: {', '.join(light)}.") if light else ""
-        if not self.plan.changes:
-            headline += (" " if headline else "") + "Your settings already match."
-        self.headline.setText(headline)
-        self.headline.setVisible(bool(headline))
+        self.headline.setText(self._why())
+        self.change_list.blockSignals(True)
         self.change_list.clear()
         for change in self.plan.changes:
             item = QListWidgetItem(tr("{label}\nNow: {now}", label=change.label, now=change.now), self.change_list)
             item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked)
             item.setData(Qt.ItemDataRole.UserRole, change)
+        self.change_list.blockSignals(False)
+        _clear(self.change_rows)
+        for n in range(self.change_list.count()):
+            item = self.change_list.item(n)
+            self.change_rows.addWidget(ChangeRow(item, item.data(Qt.ItemDataRole.UserRole)))
         if not self.plan.changes:
-            QListWidgetItem(tr("Your settings already fit this PC. Nothing to change."), self.change_list)
+            pc, upload = optimize.room(self.profile, self.collection, self.plan.quality)
+            # "Everything already fits" sat under "over its limit ... expect missed frames" when the stream was
+            # already at the lightest stage (Lichen, Ubuntu VM, 0.6 build 5): nothing to change isn't "fits".
+            fits = pc <= optimize.GREEN_PCT and (upload or 0) <= optimize.GREEN_PCT
+            self.change_rows.addWidget(_label(tr("Everything already fits this PC. Nothing to change.") if fits else
+                                              tr("Nothing left for Optimize to lower: these are already the "
+                                                 "lightest settings it uses."), f"color: {theme.TEXT};"))
+            self.change_rows.itemAt(0).widget().setWordWrap(True)
         self.notes.setText("\n".join(self.plan.notes))
         self.notes.setVisible(bool(self.plan.notes))
+        self._say_restart()
         QTimer.singleShot(0, self, self._fit_height)  # once the chips and notes just changed are laid out
 
-    def _done_page(self) -> QWidget:
-        page = QWidget()
-        box = QVBoxLayout(page)
-        box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(10)
-        box.addWidget(_label(tt("Set For This PC"), KICKER_STYLE))
-        self.done_title = _label("", TITLE_STYLE.replace("15pt", "20pt"))
-        box.addWidget(self.done_title)
-        self.done_why = _label("", f"color: {theme.LABEL};")
-        box.addWidget(self.done_why)
-        # (user 2026-12-04 "break up the sections") the PC as checked and its gauges in one titled card
-        from sprigcast.app import card as cards
-
-        this_pc, pc_box = cards.section("This PC", spacing=10)
-        facts, self.done_facts = _chips_box()  # this PC as it was checked: processor, memory, encoder, upload
-        pc_box.addWidget(facts)
-        gauges = QHBoxLayout()
-        self.done_pc = Gauge("PC room used")
-        self.done_upload = Gauge("Upload used")
-        gauges.addWidget(self.done_pc)
-        gauges.addWidget(self.done_upload)
-        pc_box.addLayout(gauges)
-        box.addWidget(this_pc)
-        self.done_changes = QGroupBox(tt("What changed"))
-        self.done_rows = QVBoxLayout(self.done_changes)
-        self.done_rows.setSpacing(10)
-        box.addWidget(self.done_changes)
-        self.done_note = _label("", f"{theme.NOTE_STYLE} padding: 8px 10px;")
-        box.addWidget(self.done_note)
-        box.addStretch(1)
-        return page
-
-    def _fill_done(self) -> None:
-        """Auto setup's last page: the quality it picked and why, the PC it checked, and each change (was → now)."""
-        from sprigcast.app import icons
-
+    def _why(self) -> str:
+        """Why this quality: what holds it there (the PC or the upload), and when nothing green is left, what helps."""
         quality = self.plan.quality
-        kbps = optimize.STEP_KBPS[quality]
-        streams = [k for _, step, k in optimize.stream_steps(self.profile, self.collection, quality,
-                                                             optimize._budget(self.profile, self.collection))
-                   if step == quality]
-        kbps = streams[0] if streams else kbps
-        self.done_title.setText(tr("{name}  <span style='font-size:13pt; font-weight:normal; color:{SELECT_TEXT}'>{value} · {kbps} kbps</span>", name=optimize.STAGE_NAME[quality], SELECT_TEXT=theme.SELECT_TEXT, value=optimize.step_text(quality), kbps=kbps))
         if optimize.upload_is_the_limit(self.profile, self.collection):
             why = tr("The sharpest your upload carries smoothly.")
         else:
@@ -1044,57 +1164,9 @@ class OptimizeWizard(CardWindow):
                       "other apps helps."))
         if light:
             why += " " + tr("Kept light: {value}.", value=", ".join(light))
-        self.done_why.setText(why)
-        _clear(self.done_facts)
-        p = self.profile
-        facts = [p.cpu_name or tr("Processor"), f"{p.memory_gb:.0f} GB" if p.memory_gb else "",
-                 tr("Graphics-card encoder") if p.hardware else tr("CPU encoder")]
-        if p.extra.get(optimize.BUSY) is not None:
-            facts.append(tr("CPU {value}% In Use Now", value=format(p.extra[optimize.BUSY], ".0f")))
-        if p.extra.get(optimize.GPU_BUSY) is not None:
-            facts.append(tr("Graphics Card {value}% In Use Now", value=format(p.extra[optimize.GPU_BUSY], ".0f")))
-        usable = optimize.usable_upload(p)
-        if p.wants_stream and usable:
-            facts.append(tr("Upload {value} Mbps", value=f"{usable / 1000:.1f}"))
-        for fact in filter(None, facts):
-            self.done_facts.addWidget(_chip(fact, theme.ACCENT))
-        pc, upload = optimize.room(p, self.collection, quality)
-        self.done_pc.set(pc, "Graphics-card encoder" if p.hardware else "CPU encoder")
-        self.done_upload.setVisible(p.wants_stream)
-        self.done_upload.set(upload, f"of {usable / 1000:.1f} Mbps" if upload is not None and usable else "Not tested")
-        while self.done_rows.count():
-            item = self.done_rows.takeAt(0)
-            if item.layout():
-                while item.layout().count():
-                    inner = item.layout().takeAt(0)
-                    if inner.widget():
-                        inner.widget().deleteLater()
-            if item.widget():
-                item.widget().deleteLater()
-        for change in self.chosen:
-            row = QHBoxLayout()
-            row.setSpacing(12)
-            mark = QLabel()
-            mark.setPixmap(icons.pixmap(GROUP_ICONS.get(change.group, "bolt"), theme.ACCENT, 18))
-            mark.setFixedWidth(22)
-            row.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
-            words = QVBoxLayout()
-            words.setSpacing(1)
-            words.addWidget(_label(tr(change.label), f"color: {theme.TEXT_BRIGHT}; font-weight: bold;"))
-            if change.now:
-                words.addWidget(_label(tr("was {value}", value=tr(change.now)), f"color: {theme.LABEL};"))
-            row.addLayout(words, 1)
-            self.done_rows.addLayout(row)
-        if not self.chosen:
-            # "Everything already fits" sat under "over its limit ... expect missed frames" when the stream was
-            # already at the lightest stage (Lichen, Ubuntu VM, 0.6 build 5): nothing to change isn't "fits".
-            fits = pc_now <= optimize.GREEN_PCT and (upload_now or 0) <= optimize.GREEN_PCT
-            self.done_rows.addWidget(_label(tr("Everything already fits this PC. Nothing to change.") if fits else
-                                            tr("Nothing left for Optimize to lower: these are already the lightest "
-                                               "settings it uses."), f"color: {theme.TEXT};"))
-        waits = any(change.fps or change.size for change in self.chosen)
-        self.done_note.setText(tr("The canvas changes after a restart.") if waits else "")
-        self.done_note.setVisible(waits)
+        if not self.plan.changes:
+            why += " " + tr("Your settings already match.")
+        return machine_words(why)
 
     def _ticked(self) -> list:
         return [self.change_list.item(i).data(Qt.ItemDataRole.UserRole)

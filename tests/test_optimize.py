@@ -342,7 +342,7 @@ def test_three_places_on_a_fast_line_keep_full_quality():
 def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(monkeypatch):
     """User 2026-11-19: the pop-up "still shows the old square looking input ... and there is no option to run
     it manually"."""
-    from PySide6.QtWidgets import QApplication, QGroupBox
+    from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
     from sprigcast.app.wizard import OptimizeWizard
@@ -366,7 +366,7 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         w.show()
         w.start_checks()
         assert w.pages.currentIndex() == 2 and w.upload.value() == 11.4
-        assert isinstance(w.upload_row, QGroupBox) and w.upload_row.title() == "Upload Speed"
+        assert w.upload_row.isVisibleTo(w) and w.test_again.isVisibleTo(w)  # Test Again in the footer (Petal 0.7)
         assert "border-radius: 13px" in w.upload.styleSheet() and "width: 0px" in w.upload.styleSheet()
         assert w.plan.quality == (720, 30)
         assert w.grow_label.text() == "YOUR UPLOAD CAN CARRY" and "2100 kbps" in w.stage_title.text()
@@ -378,10 +378,9 @@ def test_the_upload_can_be_tested_again_by_hand_and_shows_in_a_rounded_field(mon
         assert w.profile.upload_kbps == 24300 and "Couldn't measure" in w.upload_label.text()
         w.upload.setValue(30.0)
         assert w.upload_label.text() == "Typed in"
-        # The list of changes opens without squeezing what's above it into each other.
-        w.details_button.setChecked(True)
+        # The changes, stages and gauges never squeeze into each other.
         QApplication.processEvents()
-        assert all(b.height() == 108 for b in w.stages) and w.pc_gauge.height() == 136
+        assert all(b.height() == 108 for b in w.stages) and w.pc_gauge.height() == w.pc_gauge.H
         assert not w.cancel.autoDefault() and not w.back.autoDefault()
     finally:
         w.close()
@@ -658,6 +657,7 @@ def test_a_lighter_cpu_preset_reaches_the_setting_x264_follows():
 
 def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     """Optimize (user 2026-12-01: one feature): no questions, what it sets and why, Fine-tune for the choices."""
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QDialog
 
     from sprigcast.app import optimize
@@ -675,15 +675,18 @@ def test_optimize_checks_and_sets_in_one_click(monkeypatch):
     assert w.wants_stream.isChecked()  # the path streams
     w.test_upload.setChecked(False)
     app.processEvents()  # the checks start by themselves
-    assert w.pages.currentIndex() == 3 and w.go.text() == "Apply" and not w.cancel.isHidden()
-    assert not w.back.isHidden() and w.back.text() == "Adjust"
-    w.back.click()  # the hands-on suggestions, then back to what it sets
-    assert w.pages.currentIndex() == 2 and w.back.text() == "Back"
-    w.back.click()
-    assert w.pages.currentIndex() == 3
-    assert w.chosen and all(ch in w.plan.changes for ch in w.chosen)
-    assert w.done_rows.count() == len(w.chosen)  # one row for each change, was and now
-    assert w.done_title.text().startswith(optimize.STAGE_NAME[w.plan.quality])
+    # (Petal 0.7) one page: the stages, the gauges and a switch for each change; no Adjust step
+    assert w.pages.currentIndex() == 2 and w.go.text() == machine_words("Set For This PC", title=True) and not w.cancel.isHidden()
+    assert w.back.isHidden()
+    from sprigcast.app.wizard import ChangeRow
+
+    rows = [w.change_rows.itemAt(i).widget() for i in range(w.change_rows.count())]
+    assert rows and all(isinstance(r, ChangeRow) for r in rows) and len(rows) == len(w.plan.changes)
+    rows[0].switch.click()  # off: that change stays as it is
+    assert w._ticked() == w.plan.changes[1:]
+    w.change_list.item(0).setCheckState(Qt.CheckState.Checked)  # the switch follows the tick
+    assert rows[0].switch.isChecked()
+    assert w.stage_title.text().startswith(optimize.STAGE_NAME[w.plan.quality])
     w.reject()  # (Maple, Mac build 21) ×, Escape or Cancel on this page changes nothing
     assert w.result() == QDialog.DialogCode.Rejected
 
@@ -930,7 +933,7 @@ def test_a_game_that_already_fills_the_card_is_said_not_room_left(monkeypatch):
     w = OptimizeWizard(_collection(), run_in_thread=False, one_click=True)
     w.test_upload.setChecked(False)
     app.processEvents()
-    text = w.done_why.text()
+    text = w.headline.text()
     assert "room left" not in text and machine_words("can't keep this PC in the green") in text and "75%" in text
     assert "frame rate" in text
     w.reject()
@@ -968,10 +971,11 @@ def test_an_over_its_limit_pc_with_nothing_to_lower_is_not_told_it_fits(monkeypa
     app.processEvents()
     pc, _ = optimize.room(w.profile, w.collection, w.plan.quality)
     assert pc > 100 and tuple(w.plan.quality) == optimize.STAGES[0][1]
-    assert "even at the lightest setting" in w.done_why.text() and "A lower stage" not in w.done_why.text()
-    w.chosen = []  # the stream already at the lightest stage: nothing for Optimize to change
-    w._fill_done()
-    rows = [w.done_rows.itemAt(i).widget() for i in range(w.done_rows.count())]
+    assert "even at the lightest setting" in w.headline.text() and "A lower stage" not in w.headline.text()
+    w.plan.changes = []  # the stream already at the lightest stage: nothing for Optimize to change
+    monkeypatch.setattr(optimize, "plan", lambda *a, **k: w.plan)
+    w._fill_plan()
+    rows = [w.change_rows.itemAt(i).widget() for i in range(w.change_rows.count())]
     said = " ".join(r.text() for r in rows if isinstance(r, QLabel))
     assert "already fits" not in said and "Nothing left for Optimize to lower" in said
     w.reject()
