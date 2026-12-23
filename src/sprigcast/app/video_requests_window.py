@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import platform_logos, theme
-from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, section
+from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, screen_room, section
 from sprigcast.app.leaf_pops import _number
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
@@ -64,7 +64,9 @@ MINE_REFUSED = {"no link": "that isn't a YouTube video link", "in list": "it's a
                 "not embeddable": "it can't play outside YouTube", "live": "live streams can't be requested",
                 "not found": "YouTube couldn't find it", "player broke": "YouTube's player couldn't play it",
                 "stopped": "YouTube's player stopped it partway"}
-ROUND = {"play": ("#7cebaa", "#43cf84", "#2a9a5c", "#0c2b1a"), "skip": ("#b3c2d3", "#8597ad", "#5d6f86", "#101b27")}
+ROUND = {"play": ("#7cebaa", "#43cf84", "#2a9a5c", "#0c2b1a"), "skip": ("#b3c2d3", "#8597ad", "#5d6f86", "#101b27"),
+         # (petal/pc-07 s18) Pause is the header's amber: the colour that means "pause" everywhere in the app
+         "pause": ("#ffdb90", "#efb34a", "#b07a1e", "#3a2504")}
 
 
 def plugin():
@@ -94,14 +96,6 @@ def _pill(words: str, colours: str, tip: str = "") -> QPushButton:
     button.setAutoDefault(False)
     if tip:
         button.setToolTip(tr(tip))
-    return button
-
-
-def _remove_pill() -> QPushButton:
-    button = QPushButton(tt("Remove"))
-    button.setStyleSheet(theme.REMOVE_PILL + SMALL_PILL)
-    button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setAutoDefault(False)
     return button
 
 
@@ -226,7 +220,7 @@ class RoundButton(QAbstractButton):
         return QSize(44, 44)
 
     def paintEvent(self, _event) -> None:  # noqa: N802
-        top, bottom, edge, ink = ROUND[self.job]
+        top, bottom, edge, ink = ROUND["pause" if self.job == "play" and self.mark == "pause" else self.job]
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
@@ -341,11 +335,11 @@ class QueueRow(QFrame):
                                  "{name} · " + length if length else "{name}")
         words.addLayout(who)
         row.addLayout(words, 1)
-        self.play_now = _pill("Play Now", theme.APPLY_COLORS, "Play it now, ahead of the one playing")
+        # (petal/pc-07 s18) icons with tooltips, so the title has the room: Play Now's play tile, Remove's red trash
+        self.play_now = _tile_button("play", "blue", tr("Play Now: ahead of the one playing"), tt("Play Now"))
         self.play_now.clicked.connect(lambda: window.play_now(entry["id"]))
         row.addWidget(self.play_now)
-        self.remove = _remove_pill()
-        self.remove.setToolTip(tr("Take it off the list"))
+        self.remove = _tile_button("trash", "red", tr("Remove: take it off the list"), tt("Remove"))
         self.remove.clicked.connect(lambda: window.remove(entry["id"]))
         row.addWidget(self.remove)
 
@@ -478,6 +472,8 @@ class VideoRequestsWindow(CardDialog):
         self.run = run or _Runner(self)
         self._seen = -1
         self._filling = False
+        room = screen_room(self)
+        self.short = room is not None and room.height() < 860  # 1024x768, 1366x768: a smaller picture, 3 rows
 
         cols = QHBoxLayout()
         cols.setSpacing(16)
@@ -492,6 +488,9 @@ class VideoRequestsWindow(CardDialog):
 
         self.done_button = self.add_buttons("Done", cancel=None, close=True)
         self.done_button.setAutoDefault(False)
+        # (petal/pc-07 s18) what Play Now and Remove do: beside Done, not a line of its own under the list
+        self.tip.setWordWrap(False)
+        self.button_row.insertWidget(0, self.tip, 1)
 
         self._timer = QTimer(self)
         self._timer.setInterval(POLL_MS)
@@ -507,7 +506,7 @@ class VideoRequestsWindow(CardDialog):
         box.addLayout(head)
         row = QHBoxLayout()
         row.setSpacing(16)
-        self.now_thumb = Thumb(THUMB_W, THUMB_H, 14)
+        self.now_thumb = Thumb(*((160, 90) if self.short else (THUMB_W, THUMB_H)), 14)
         row.addWidget(self.now_thumb, 0, Qt.AlignmentFlag.AlignVCenter)
         side = QVBoxLayout()
         side.setSpacing(4)
@@ -562,7 +561,8 @@ class VideoRequestsWindow(CardDialog):
         self.area.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
                                 " { background: transparent; }")
         self.area.setWidget(self.rows)
-        self.area.setFixedHeight(LIST_ROWS * ROW_H + (LIST_ROWS - 1) * 8)
+        self.list_rows = 3 if self.short else LIST_ROWS
+        self.area.setFixedHeight(self.list_rows * ROW_H + (self.list_rows - 1) * 8)
         box.addWidget(self.area)
         self.empty = QLabel()
         self.empty.setWordWrap(True)
@@ -577,7 +577,7 @@ class VideoRequestsWindow(CardDialog):
         self.link.setPlaceholderText(tr("Paste a YouTube link to add one yourself"))
         self.link.textChanged.connect(self._link_changed)
         self.link.returnPressed.connect(self.add_link)
-        self.add = _tile_button("add", "green", tr("Add it to the list"), tr("Add"))
+        self.add = _pill("Add", theme.SAVE_COLORS, "Add it to the list")  # Add is green, in words
         self.add.clicked.connect(self.add_link)
         add.addWidget(self.link, 1)
         add.addWidget(self.add)
@@ -801,6 +801,9 @@ class VideoRequestsWindow(CardDialog):
                            else tr("Nothing waiting. Viewers ask with the reward you picked."))
         self.area.setVisible(bool(items))
         self.empty.setVisible(not items)
+        # (user rule: no empty patch in a card) as tall as the rows there are, up to LIST_ROWS, then it scrolls
+        shown = max(1, min(count, self.list_rows))
+        self.area.setFixedHeight(shown * ROW_H + (shown - 1) * 8)
         refund = settings.get("refund_removed", True)
         self.tip.setText(tr("Play Now jumps it ahead of the one playing. Remove gives the viewer's points back.")
                          if refund else tr("Play Now jumps it ahead of the one playing."))
