@@ -195,6 +195,11 @@ def sub_words(event: StreamEvent, settings: dict[str, Any], fill: dict[str, str]
         return template.strip()
 
 
+def _kind_of(sound) -> str:
+    """A sound file's type for the log ("mp3"), never its name: testers share these logs."""
+    return Path(str(sound)).suffix.lstrip(".").lower() or "no type"
+
+
 class _Missing(dict):
     def __missing__(self, key):
         return "{" + key + "}"
@@ -1254,12 +1259,12 @@ class AlertsSource(Source):
             self._sound_at, self._sound = 0, samples
             self._sound_heard = False
             # (Dew, PC 0.7-3: a previewed Follow sound left no trace) say what plays, and how loud
-            log.info("alerts: %s %s sound %s plays, %.1f s at volume %d%% (sound level %d%%)", event.platform,
-                     event.kind, Path(str(current.sound)).name, len(samples) / SOUND_RATE, round(self._sound_volume * 100),
-                     _n(self.settings, "sound_level", 100, 0, 200))
+            log.info("alerts: %s %s sound (%s) plays, %.1f s at volume %d%% (sound level %d%%)", event.platform,
+                     event.kind, _kind_of(current.sound), len(samples) / SOUND_RATE, round(self._sound_volume * 100),
+                     _n(self.settings, "sound_level", 100, 0, 200))  # the file's type only: no file names in the log
         elif current.sound and samples is None and now - current.since > SOUND_LATE_S and not current.sounded:
-            log.info("alerts: %s wasn't ready to play in time (missing, or not a sound SprigCast reads): silent",
-                     Path(str(current.sound)).name)
+            log.info("alerts: a %s sound wasn't ready to play in time (missing, or not a sound SprigCast reads): "
+                     "silent", _kind_of(current.sound))
         current.sounded = samples is not None or not current.sound or now - current.since > SOUND_LATE_S
 
     def video_frame(self) -> np.ndarray | None:
