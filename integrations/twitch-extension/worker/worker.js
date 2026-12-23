@@ -33,7 +33,7 @@
 //   GET  /v1/state           the snapshot and the commands, plus the viewer's own journal, walker and Chat Bot
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
-//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo", ...}: a viewer's act
+//   POST /v1/act             body {"kind": "catch" | "request" | "throw" | "meme" | "guess" | "bingo" | "stamp", ...}: a viewer's act
 //                            (identity shared), queued for SprigCast, which checks it, spends their points and answers
 //   GET  /v1/told            the answer to the viewer's last act ({"text", "at"} or null)
 //
@@ -53,7 +53,9 @@ export const MAX_RANKED = 5000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
 export const MAX_EXTRAS = 16 * 1024;
 export const MAX_ACTS = 300;
-export const BITS_SKU = /^(catch|throw)-\d{1,5}$/;  // the products in the developer console (README)
+export const BITS_SKU = /^(catch|throw)-\d{1,5}$/;
+export const ACORN_PER_CALL = 100;  // viewers' Acorn Toss parts in one /v1/points (each its own key)
+const SKU_OF = { catch: "catch-", throw: "throw-", stamp: "throw-" };  // which products pay for which act  // the products in the developer console (README)
 const TXS_KEPT = 2000;  // purchases already used, so one receipt never plays twice
 export const ACT_GAP_MS = 2000;  // one act per viewer every 2 s at most
 export const TOLD_KEEP_MS = 5 * 60 * 1000;
@@ -266,6 +268,31 @@ export class ChannelData {
     await this.mergeNumbers("points", 3, viewers);
   }
 
+  // Acorn Toss's part of each viewer (Pouch, medals, Stamp Card, Golden Acorns), one key each: {"p": [[item, n]],
+  // "m": [[item, medal, throws]], "s": [in a row, goal, stamped today 0/1, a missed day to buy 0/1], "g": n}; null drops
+  async mergeAcorn(viewers) {
+    const puts = {};
+    const drops = [];
+    const word = (w) => typeof w === "string" && /^[a-z0-9:_ -]{1,40}$/i.test(w);
+    const count = (n) => Number.isInteger(n) && n >= 0 && n <= 1e6;
+    for (const [id, row] of Object.entries(viewers || {}).slice(0, ACORN_PER_CALL)) {
+      if (!/^\d{1,20}$/.test(id)) continue;
+      if (row === null) { drops.push(`acorn:${id}`); continue; }
+      if (!row || typeof row !== "object") continue;
+      const kept = {
+        p: (Array.isArray(row.p) ? row.p : []).filter((r) => Array.isArray(r) && word(r[0]) && count(r[1])).slice(0, 40)
+          .map((r) => [r[0], r[1]]),
+        m: (Array.isArray(row.m) ? row.m : []).filter((r) => Array.isArray(r) && word(r[0]) && ["", "bronze", "silver", "gold",
+          "platinum"].includes(r[1]) && count(r[2])).slice(0, 24).map((r) => [r[0], r[1], r[2]]),
+        s: Array.isArray(row.s) && row.s.length === 4 && row.s.every(count) ? row.s : [0, 0, 0, 0],
+        g: count(row.g) ? row.g : 0,
+      };
+      puts[`acorn:${id}`] = kept;
+    }
+    if (drops.length) await this.storage.delete(drops);
+    if (Object.keys(puts).length) await this.storage.put(puts);
+  }
+
   async mergeLevels(viewers) {
     await this.mergeNumbers("levels", 5, viewers);
   }
@@ -304,6 +331,8 @@ export class ChannelData {
       out.journal = keepers[userId] || { v: "", g: "" };
       out.walker = walkers[userId] || null;
       out.points = points && !hide.includes("chat_points") ? { rank: points[0], score: points[1], points: points[2] } : null;
+      const acorn = hide.includes("acorn_toss") ? null : await this.storage.get(`acorn:${userId}`);
+      if (acorn) out.acorn = acorn;
       if (level && !hide.includes("levels")) {
         out.level = { rank: level[0], level: level[1], into: level[2], next: level[3], xp: level[4] };
       }
@@ -350,7 +379,7 @@ export class ChannelData {
     const kind = String((body && body.kind) || "");
     const hide = await this.hidden();
     const part = { catch: "catch_button", request: "requests", throw: "acorn_toss", meme: "critter_memes",
-                   guess: "word_bloom", bingo: "critter_bingo" }[kind];
+                   guess: "word_bloom", bingo: "critter_bingo", stamp: "acorn_toss" }[kind];
     if (!part) return "not something the extension does";
     if (hide.includes(part)) return "the streamer turned this off";
     const last = (await this.storage.get("actAt")) || {};
@@ -358,7 +387,7 @@ export class ChannelData {
     const row = { user: userId, kind, at: now };
     const bits = body && body.bits;
     if (bits) {
-      if (!{ catch: "catch-", throw: "throw-" }[kind] || !bits.sku.startsWith(`${kind}-`)) return "that purchase is for something else";
+      if (!SKU_OF[kind] || !bits.sku.startsWith(SKU_OF[kind])) return "that purchase is for something else";
       if (((await this.storage.get("txs")) || []).includes(bits.tx)) return "that purchase was used already";
       row.bits = bits.amount;
     }
@@ -370,6 +399,9 @@ export class ChannelData {
       if (kind === "throw") {
         row.x = Math.min(1, Math.max(0, Number(body.x) || 0));
         row.y = Math.min(1, Math.max(0, Number(body.y) || 0));
+        if ([10, 25].includes(body.n)) row.n = body.n;  // a bundle, into the Pouch
+        if (body.pouch === true) row.pouch = true;  // thrown from the Pouch
+        if (body.note) row.note = short(body.note, 100);  // what Chimeling Says says
       }
     } else if (kind === "meme") {
       row.id = short(body.id, 40);
@@ -504,6 +536,7 @@ export class Channel {
     if (op === "points") {
       await this.data.mergePoints(body.viewers);
       await this.data.mergeLevels(body.levels);
+      await this.data.mergeAcorn(body.acorn);
       return reply({ ok: true });
     }
     if (op === "picks") return reply({ picks: await this.data.takePicks(), acts: await this.data.takeActs() });
@@ -651,7 +684,8 @@ export default {
       if (path === "/v1/setup") return ask(who.stub, "setup", { parts: body.parts });
       if (path === "/v1/extras") return ask(who.stub, "extras", { extras: body });
       if (path === "/v1/schedule") return ask(who.stub, "schedule", { schedule: body });
-      if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {} });
+      if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {},
+                                                                     acorn: body.acorn || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }
 

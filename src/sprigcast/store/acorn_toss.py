@@ -17,6 +17,19 @@ Each costs Chat Bot points (your "Leaves"), set per item; a viewer waits Each Vi
     Splats Stay        how long a splat stays before it drips off (4 s)
     Sounds             each throwable has its own volume
 
+(user 2026-12-23, our own take on what Viewer Attack has)
+    Specials           Owl Swoop, Bee Swarm, Peck Peck, Stink Cloud, Big Bark, Critter Stampede, Chimeling Says: the
+                       Village Critters take over the screen with their own sounds (acorn_specials); Bits by default
+    Paid With          Leaves only, Bits only, or both, for each throwable and special
+    The Pouch          what a viewer bought and didn't throw yet (bundles, a Stamp Card's prize, a saved Bits Basket,
+                       Bits that couldn't play): kept on this PC between streams (acorn_extras); nothing runs out
+    Bundles            10 or 25 of one thing for Leaves, 10% and 20% off (you set both)
+    Medals             Bronze, Silver, Gold, Platinum for 5, 10, 15, 25 of one thing; a Platinum shows on stream
+    Stamp Card         a stamp a stream day; Stamps In a Row fill it and win a special; Bits buy a missed day
+    Golden Acorn       a Bits goal: whoever's Bits reach it throws the Golden Acorn
+    Acorn Storm        a Leaves goal and a Bits goal: either one starts it
+    Moderators         !toss on|off <thing>, !toss price <thing> <n>, !toss bits <thing> <n>, !toss storm, !toss clear
+
 Light on purpose: nothing is drawn while nothing is on screen, each picture is made once, and with the new engine
 the throws are a list the engine draws.
 
@@ -40,28 +53,37 @@ from typing import Any
 
 import numpy as np
 
-from sprigcast.control.native import ApiError, register_action
+from sprigcast import acorn_extras, acorn_specials
+from sprigcast.chat.feed import CHAT_READERS, FEED
+from sprigcast.control.native import ApiError, commit_settings, register_action
 from sprigcast.core import drawn, motion, painted
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 72, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 73, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "New: viewers aim and throw from the Twitch extension, for Leaves or Bits (you pick for each), and the throwables are drawn like the critters."}
+          "new": "New: specials starring the Village Critters with their own sounds, a Pouch that keeps what viewers bought, bundles, medals, a Stamp Card, the Golden Acorn and !toss for moderators."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
 # (id, name, usual cost, colour of its splat): our own art, drawn below (user 2026-12-23: own art only)
 # (user 2026-12-23 "implement bits as well") Bits a throw costs, from the extension's products in the developer
 # console (throw-<n>: the Bits amounts in BITS_TIERS); 0: Leaves only
-BITS_TIERS = (0, 10, 25, 50, 100, 250, 500)
+BITS_TIERS = (0, 10, 25, 50, 100, 250, 500, 1000)
 BITS_DEFAULT = {"acorn": 10, "berry": 10, "pinecone": 25, "leaves": 25, "mud": 50}
 # (user 2026-12-23 "acorn toss points for some bits for others") how each throwable is paid for in the Twitch extension
 PAY_WAYS = (("both", "Leaves or Bits"), ("leaves", "Leaves Only"), ("bits", "Bits Only"))
 PAY_DEFAULT = {"acorn": "leaves", "berry": "leaves", "leaves": "leaves", "pinecone": "both", "mud": "bits",
-               "custom": "both"}
+               "custom": "both", **{f"sp_{sid}": "bits" for sid in acorn_specials.IDS}}
+BITS_DEFAULT.update({f"sp_{sid}": bits for sid, _n, _c, _s, bits, _a in acorn_specials.SPECIALS})
+SPECIALS = acorn_specials.SPECIALS  # (user 2026-12-23 "premium ones like sounds") scenes with the Village Critters
+SP = tuple(f"sp:{sid}" for sid, *_rest in SPECIALS)  # their ids as things to throw
+SP_COST = 1000  # Leaves, if a streamer sells one for Leaves too
+STAMP_PRIZES = (("random", "A Random Special"), *((f"sp:{sid}", name) for sid, name, *_r in SPECIALS))
+MOD_HELP = "!toss on|off <thing>, !toss price <thing> <Leaves>, !toss bits <thing> <Bits>, !toss storm, !toss clear"
+SPECIALS_AT_ONCE = 2
 ITEMS = (("acorn", "Acorn", 50, "#8a5a2b"), ("berry", "Berry", 50, "#c0304a"), ("pinecone", "Pinecone", 100, "#6d4a2a"),
          ("leaves", "Leaf Pile", 100, "#d9822b"), ("mud", "Mud Ball", 200, "#5e4128"))
 NAMES = {i: n for i, n, _c, _s in ITEMS}
@@ -72,6 +94,11 @@ MOST_FPS = 30
 PICTURE_TYPES = (".png", ".webp", ".jpg", ".jpeg", ".gif")
 CUSTOM_MOST = 12
 _LEAVES: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
+CHAT_READERS.add(KIND)  # moderators' !toss
+PLAYING: list = []  # specials on screen now (acorn_specials.Special), under _LOCK
+GOLD = {"bits": 0}  # this stream's Bits toward the Golden Acorn
+BANNER = {"words": "", "until": 0.0}  # a line across the top a few seconds (a Platinum medal, the Golden Acorn)
+_CHAT = {"version": -1, "seen": None}
 
 
 @dataclass
@@ -94,7 +121,7 @@ _FREE: dict[str, float] = {}  # viewer key -> when they last threw for free
 _SETTINGS: dict[str, Any] = {}  # the leaf's settings, for the extension (the UI thread)
 SIZES = (("small", "Small"), ("medium", "Medium"), ("large", "Large"))
 SIZE_PX = {"small": 100, "medium": 150, "large": 220}
-STORM = {"spent": 0, "until": 0.0, "bar_until": 0.0}  # this stream's points toward the Acorn Storm, and the storm
+STORM = {"spent": 0, "bits": 0, "until": 0.0, "bar_until": 0.0}  # this stream's points toward the Acorn Storm, and the storm
 
 
 def size_px(settings: dict[str, Any]) -> float:
@@ -108,16 +135,19 @@ def storm_on(now: float) -> bool:
 def storm_view(settings: dict[str, Any], now: float) -> dict | None:
     """For the extension: {"goal", "spent"} toward the storm, or {"until": unix s} while it blows."""
     goal = int(_n(settings, "storm_goal", 0, 0, 10_000_000))
-    if not goal:
+    bits_goal = int(_n(settings, "storm_bits_goal", 0, 0, 1_000_000))
+    if not goal and not bits_goal:
         return None
     if storm_on(now):
         return {"until": int(time.time() + STORM["until"] - now)}
-    return {"goal": goal, "spent": min(goal, int(STORM["spent"]))}
+    return {"goal": goal, "spent": min(goal, int(STORM["spent"])), "bits_goal": bits_goal,
+            "bits": min(bits_goal, int(STORM["bits"]))}
 
 
 def new_stream() -> None:
     """The stream started again: the storm's goal starts from nothing."""
-    STORM.update(spent=0, until=0.0, bar_until=0.0)
+    STORM.update(spent=0, bits=0, until=0.0, bar_until=0.0)
+    GOLD["bits"] = 0
 
 
 def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
@@ -141,11 +171,14 @@ def custom_pictures(settings: dict[str, Any]) -> list[Path]:
 def menu(settings: dict[str, Any]) -> list[list]:
     """What viewers can throw: [id, name, cost in points (-1: not for points), Bits (0: none)] (the extension's Throw tab)."""
     s = {**AcornTossSource.defaults, **settings}
-    out = [[i, n, int(_n(s, f"cost_{i}", c, 0, 10_000_000)) if _leaves_ok(s, i) else -1, bits_of(s, i)]
+    out = [[i, n, int(_n(s, f"cost_{i}", c, 0, 10_000_000)) if _leaves_ok(s, i) else -1, bits_of(s, i), ""]
            for i, n, c, _ in ITEMS if s.get(f"on_{i}", True)]
     cost = int(_n(s, "custom_cost", 100, 0, 10_000_000)) if _leaves_ok(s, "custom") else -1
-    out += [[f"my:{p.stem[:30]}", p.stem.replace("_", " ").replace("-", " ").title()[:30], cost, bits_of(s, "custom")]
+    out += [[f"my:{p.stem[:30]}", p.stem.replace("_", " ").replace("-", " ").title()[:30], cost, bits_of(s, "custom"), ""]
             for p in custom_pictures(s)]
+    out += [[f"sp:{sid}", name, int(_n(s, f"cost_sp_{sid}", SP_COST, 0, 10_000_000)) if _leaves_ok(s, f"sp_{sid}") else -1,
+             bits_of(s, f"sp_{sid}"), "note" if sid == "chime" else "special"]
+            for sid, name, *_rest in SPECIALS if s.get(f"on_sp_{sid}", True)]
     return [row for row in out if row[2] >= 0 or row[3] > 0]  # one that can't be paid for at all isn't shown
 
 
@@ -179,62 +212,269 @@ def throw(item: str, x: float, y: float, name: str = "", now: float | None = Non
     return t
 
 
-def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float | None = None, bits: int = 0) -> str:
-    """A throw from the Twitch extension (extension_acts, the UI thread): what to tell the viewer. `bits`: paid with
-    that many Bits (Twitch's receipt checked by the helper): it always flies, with no wait and no points."""
+def label_of(item: str) -> str:
+    if item in NAMES:
+        return NAMES[item]
+    if item.startswith("sp:"):
+        return acorn_specials.NAMES.get(item[3:], "Special")
+    if item == "golden":
+        return "Golden Acorn"
+    return item[3:].replace("_", " ").replace("-", " ").title()[:30] if item.startswith("my:") else item
+
+
+def _known(item: str) -> bool:
+    return item in NAMES or item in SP or (item.startswith("my:") and 3 < len(item) <= 33)
+
+
+def bundle_price(settings: dict[str, Any], cost: int, n: int) -> int:
+    """Leaves for n of something that costs `cost` (10 or 25: the bundle's discount off)."""
+    off = {10: _n(settings, "bundle_10", 10, 0, 90), 25: _n(settings, "bundle_25", 20, 0, 90)}.get(n, 0)
+    return round(cost * n * (100 - off) / 100)
+
+
+def _say(text: str) -> None:
+    from sprigcast import community
+
+    community.say(text)
+
+
+def _storm_add(settings: dict[str, Any], now: float, leaves: int = 0, bits: int = 0) -> None:
+    """Leaves or Bits spent move the Acorn Storm on (each has its own goal; either one reached starts it)."""
+    if storm_on(now):
+        return
+    goal = int(_n(settings, "storm_goal", 0, 0, 10_000_000))
+    bits_goal = int(_n(settings, "storm_bits_goal", 0, 0, 1_000_000))
+    moved = False
+    if goal and leaves > 0:
+        STORM["spent"] += leaves
+        moved = True
+    if bits_goal and bits > 0:
+        STORM["bits"] += bits
+        moved = True
+    if not moved:
+        return
+    STORM["bar_until"] = now + 6
+    if (goal and STORM["spent"] >= goal) or (bits_goal and STORM["bits"] >= bits_goal):
+        STORM.update(spent=0, bits=0, until=now + _n(settings, "storm_s", 60, 10, 600))
+        if settings.get("say_storm", True):
+            _say("ACORN STORM! Every throw is free for a little while. Open the SprigCast extension to throw!")
+
+
+def _golden_add(settings: dict[str, Any], key: str, name: str, bits: int, now: float) -> None:
+    """Bits toward the Golden Acorn: whoever's Bits reach the goal throws it (it flies on its own, somewhere)."""
+    goal = int(_n(settings, "golden_goal", 0, 0, 1_000_000))
+    if not goal or bits <= 0:
+        return
+    GOLD["bits"] += bits
+    if GOLD["bits"] < goal:
+        return
+    GOLD["bits"] = 0
+    rnd = random.Random()
+    throw("golden", rnd.uniform(0.25, 0.75), rnd.uniform(0.25, 0.6), name, now + 0.8)
+    times = acorn_extras.golden(key, name)
+    banner(f"{name} threw the GOLDEN ACORN!", now + 0.8)
+    if settings.get("say_golden", True):
+        more = f" That's their {_nth(times)}!" if times > 1 else ""
+        _say(f"✨ {name}'s Bits reached the goal: the Golden Acorn is theirs!{more}")
+
+
+def _nth(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def banner(words: str, now: float, seconds: float = 4.0) -> None:
+    BANNER.update(words=words[:60], until=now + seconds, at=now)
+
+
+def blocked_words(settings: dict[str, Any]) -> list[str]:
+    return [w.strip().lower() for w in str(settings.get("blocked") or "").replace("\n", ",").split(",") if w.strip()]
+
+
+def clean_note(text: str, settings: dict[str, Any]) -> str:
+    """What Chimeling Says shows: one line, no links, never a blocked word (it's shown as ***)."""
+    import re
+
+    text = re.sub(r"https?://\S+|www\.\S+", "(link)", " ".join(str(text or "").split()))[:acorn_specials.NOTE_MOST]
+    for word in blocked_words(settings):
+        text = re.sub(re.escape(word), "***", text, flags=re.IGNORECASE)
+    return text
+
+
+def special(kind: str, x: float, y: float, name: str = "", note: str = "", now: float | None = None):
+    """Starts a special (after the ones playing, when SPECIALS_AT_ONCE are on)."""
+    now = time.monotonic() if now is None else now
+    with _LOCK:
+        playing = [sp for sp in PLAYING if acorn_specials.alive(sp, now)]
+        if len(playing) >= SPECIALS_AT_ONCE:
+            now = min(sp.born + sp.seconds for sp in playing)
+    sp = acorn_specials.make(kind, x, y, now, name, note)
+    with _LOCK:
+        PLAYING.append(sp)
+        del PLAYING[:-12]
+    return sp
+
+
+def _tts(name: str, text: str) -> None:
+    """Chimeling Says is read out by Text to Speech when it's added (and on air)."""
+    import sys
+
+    from sprigcast.core.source import source_class
+
+    try:
+        module = sys.modules.get(source_class("text_to_speech").__module__)
+    except Exception:  # noqa: BLE001 (Text to Speech isn't added)
+        return
+    for source in list(getattr(module, "_SOURCES", ()) or ()):
+        try:
+            words = module.clean(text, source.settings, module.blocked_words(source.settings))
+            source.offer(f"{name} says {words}", name=name)
+        except Exception:
+            log.debug("acorn toss: Text to Speech couldn't take Chimeling's line", exc_info=True)
+
+
+def _launch(settings: dict[str, Any], key: str, name: str, item: str, x: float, y: float, now: float,
+            note: str = "") -> None:
+    """It flies (or the special plays), and it counts toward the viewer's medals."""
+    if item.startswith("sp:"):
+        words = clean_note(note, settings) if item == "sp:chime" else ""
+        special(item[3:], x, y, name, words, now)
+        if words:
+            _tts(name, words)
+    else:
+        throw(item, x, y, name, now)
+    if not settings.get("medals", True):
+        return
+    medal = acorn_extras.count_throw(key, item, name)
+    if medal:
+        what = f"{acorn_extras.MEDAL_NAMES[medal]} {label_of(item)} medal"
+        if medal == "platinum" and settings.get("show_medals", True):
+            banner(f"{name} earned the Platinum {label_of(item)} medal!", now + 0.7)
+        if settings.get("say_medals", True):
+            _say(f"🏅 {name} earned the {what}!")
+
+
+def from_viewer(key: str, name: str, item: str, x: float, y: float, now: float | None = None, bits: int = 0,
+                n: int = 1, pouch: bool = False, note: str = "") -> str:
+    """A throw from the Twitch extension (extension_acts, the UI thread): what to tell the viewer.
+
+    `bits`: paid with that many Bits (Twitch's receipt checked by the helper): it plays with no wait and no points,
+    and a Bits purchase is never lost: when it can't play now (Acorn Toss isn't on, the streamer took it off) it
+    goes in the viewer's Pouch. `n` 10 or 25: a bundle for Leaves, into the Pouch. `pouch`: thrown from the Pouch.
+    `note`: Chimeling Says' message."""
     from sprigcast import viewer_requests
 
-    settings = dict(_SETTINGS)
-    if not settings:
-        return "Acorn Toss isn't on screen right now."
-    choice = next((row for row in menu(settings) if row[0] == item), None)
-    if choice is None:
-        return "That isn't something you can throw right now."
+    settings = {**AcornTossSource.defaults, **_SETTINGS}
+    on_screen = bool(_SETTINGS)
     now = time.monotonic() if now is None else now
-    if bits > 0 and choice[3] > 0:
-        throw(item, x, y, name, now)
+    choice = next((row for row in menu(settings) if row[0] == item), None)
+    label = choice[1] if choice else label_of(item)
+    if bits > 0:
+        acorn_extras.earned(item, bits=bits)
+        _storm_add(settings, now, bits=bits)
+        _golden_add(settings, key, name, bits, now)
+        if not on_screen or choice is None:
+            if not _known(item):
+                item, label = "acorn", "Acorn"
+            acorn_extras.pouch_add(key, item, 1, name)
+            log.info("acorn toss: a Bits purchase went in the viewer's Pouch (it couldn't play now)")
+            return f"Thanks for the {bits} Bits! Your {label} is in your Pouch: throw it when Acorn Toss is on."
+        _launch(settings, key, name, item, x, y, now, note)
         log.info("acorn toss: a viewer threw with Bits from the Twitch extension")
         if settings.get("say_chat", False) or settings.get("say_bits", True):
-            from sprigcast import community
-
-            community.say(f"{name} threw {_a(choice[1])} for {bits} Bits!")
-        return f"Your {choice[1]} is on its way! Thanks for the {bits} Bits."
-    if bits > 0:  # paid, but this one isn't sold for Bits now: never lose a purchase
-        throw(item, x, y, name, now)
-        return f"Your {choice[1]} is on its way! Thanks for the {bits} Bits."
+            _say(f"{name} threw {_a(label)} for {bits} Bits!")
+        return f"Your {label} is on its way! Thanks for the {bits} Bits."
+    if not on_screen:
+        return "Acorn Toss isn't on screen right now."
+    if choice is None:
+        return "That isn't something you can throw right now."
+    if pouch:
+        if not acorn_extras.pouch_take(key, item):
+            return f"There's no {label} in your Pouch."
+        _launch(settings, key, name, item, x, y, now, note)
+        left = acorn_extras.pouch(key).get(item, 0)
+        return f"Your {label} is on its way! {left} more in your Pouch." if left else f"Your {label} is on its way!"
     if choice[2] < 0 and not storm_on(now):  # the Storm makes every throw free, the Bits-only ones too
-        return f"{choice[1]}s are for Bits only here."
+        return f"{label}s are for Bits only here." if not item.startswith("sp:") else f"{label} is for Bits only here."
+    if n in (10, 25):
+        if not settings.get("bundles", True) or choice[2] <= 0:
+            return "Bundles aren't on here."
+        price = bundle_price(settings, choice[2], n)
+        why = viewer_requests.charge(key, price)
+        if why:
+            return why
+        acorn_extras.pouch_add(key, item, n, name)
+        acorn_extras.earned(item, leaves=price)
+        _storm_add(settings, now, leaves=price)
+        return f"{n} {label}s are in your Pouch, for {price:,}. Throw them any time."
     gap = _n(settings, "cooldown", 10, 0, 3600)
     if now - _LAST.get(key, -1e9) < gap:
         return f"Your arm needs a rest: throw again in {max(1, int(gap - (now - _LAST[key]) + 0.999))} s."
     free_every = _n(settings, "free_every", 0, 0, 86400)
-    free = storm_on(now) or (choice[2] >= 0 and free_every > 0 and now - _FREE.get(key, -1e9) >= free_every)
+    free = storm_on(now) or (choice[2] >= 0 and not item.startswith("sp:") and free_every > 0
+                             and now - _FREE.get(key, -1e9) >= free_every)
     if not free:
         why = viewer_requests.charge(key, choice[2])
         if why:
             return why
-        goal = int(_n(settings, "storm_goal", 0, 0, 10_000_000))
-        if goal and choice[2] > 0:
-            STORM["spent"] += choice[2]
-            STORM["bar_until"] = now + 6
-            if STORM["spent"] >= goal:
-                STORM.update(spent=0, until=now + _n(settings, "storm_s", 60, 10, 600))
-                if settings.get("say_storm", True):
-                    from sprigcast import community
-
-                    community.say("ACORN STORM! Every throw is free for a little while. Open the SprigCast extension to throw!")
+        acorn_extras.earned(item, leaves=choice[2])
+        _storm_add(settings, now, leaves=choice[2])
     elif not storm_on(now):
         _FREE[key] = now
     _LAST[key] = now
     for k in [k for k, at in _LAST.items() if now - at > max(gap, 60)]:
         del _LAST[k]
-    throw(item, x, y, name, now)
+    _launch(settings, key, name, item, x, y, now, note)
     log.info("acorn toss: a viewer threw from the Twitch extension")
     if settings.get("say_chat", False):
-        from sprigcast import community
+        _say(f"{name} threw {_a(label)}!")
+    return f"Your free {label} is on its way!" if free else f"Your {label} is on its way!"
 
-        community.say(f"{name} threw {_a(choice[1])}!")
-    return f"Your free {choice[1]} is on its way!" if free else f"Your {choice[1]} is on its way!"
+
+def from_stamp(key: str, name: str, bits: int = 0, now: float | None = None) -> str:
+    """A viewer's stamp for today (or, with Bits, for the stream day they missed). A full card puts a special in
+    their Pouch."""
+    settings = {**AcornTossSource.defaults, **_SETTINGS}
+    now = time.monotonic() if now is None else now
+    goal = int(_n(settings, "stamp_goal", 5, 2, 30))
+    if bits > 0:
+        acorn_extras.earned("stamp", bits=bits)
+        _storm_add(settings, now, bits=bits)
+        _golden_add(settings, key, name, bits, now)
+    elif not _SETTINGS or not settings.get("stamps", True):
+        return "The Stamp Card isn't on right now."
+    what, row = acorn_extras.stamp(key, goal, name, bought=bits > 0)
+    if what == "nothing missed" and bits > 0:  # bought with nothing to fill: today's, or three Acorns, never lost
+        what, row = acorn_extras.stamp(key, goal, name)
+        if what == "already":
+            acorn_extras.pouch_add(key, "acorn", 3, name)
+            return f"Thanks for the {bits} Bits! You had every stamp already, so 3 Acorns are in your Pouch."
+    if what == "already":
+        return "You have today's stamp. Come back next stream!"
+    if what == "full":
+        prize = str(settings.get("stamp_prize") or "random")
+        if prize not in SP:
+            on = [p for p in SP if settings.get(f"on_{p.replace(':', '_')}", True)] or list(SP)
+            prize = random.choice(on)
+        acorn_extras.pouch_add(key, prize, 1, name)
+        if settings.get("say_stamps", True):
+            _say(f"🎟️ {name} filled their Stamp Card and won a free {label_of(prize)}!")
+        return f"Your Stamp Card is full! A free {label_of(prize)} is in your Pouch."
+    return f"Stamped! {row} of {goal} in a row." + (f" Thanks for the {bits} Bits." if bits else "")
+
+
+def extension_view(settings: dict[str, Any], now: float) -> dict[str, Any]:
+    """For everyone's extension: the bundles' prices off, the Stamp Card, the Golden Acorn's goal."""
+    s = {**AcornTossSource.defaults, **settings}
+    out: dict[str, Any] = {}
+    if s.get("bundles", True):
+        out["bundles"] = [int(_n(s, "bundle_10", 10, 0, 90)), int(_n(s, "bundle_25", 20, 0, 90))]
+    if s.get("stamps", True):
+        out["stamps"] = {"goal": int(_n(s, "stamp_goal", 5, 2, 30)), "bits": bits_of(s, "stamp")}
+    goal = int(_n(s, "golden_goal", 0, 0, 1_000_000))
+    if goal:
+        out["golden"] = {"goal": goal, "got": min(goal, GOLD["bits"])}
+    out["medals"] = bool(s.get("medals", True))
+    return out
 
 
 def _a(name: str) -> str:
@@ -470,7 +710,9 @@ class _Pictures:
         if key in self._made:
             return self._made[key]
         image = None
-        if item in NAMES:
+        if item == "golden":
+            image = acorn_specials.golden_art(kind, px)
+        elif item in NAMES:
             colour = next(c for i, _n, _c, c in ITEMS if i == item)
             image = drawn_art(kind, item, px, seed) or (paint_item(item, px) if kind == "item" else
                                                          paint_splat(item, colour, px, seed % 4))
@@ -530,16 +772,31 @@ def storm_bar(settings: dict[str, Any], now: float):
     view = storm_view(settings, now)
     if view is None or (not storm_on(now) and now >= STORM["bar_until"]):
         return None
-    words = (f"ACORN STORM! Everything's free for {max(0, int(STORM['until'] - now + 0.999))} s" if storm_on(now)
-             else f"Acorn Storm {view['spent']:,} / {view['goal']:,}")
-    share = 1.0 if storm_on(now) else view["spent"] / max(1, view["goal"])
+    if storm_on(now):
+        words, share = f"ACORN STORM! Everything's free for {max(0, int(STORM['until'] - now + 0.999))} s", 1.0
+    else:
+        parts = ([f"{view['spent']:,} / {view['goal']:,}"] if view["goal"] else []) + \
+                ([f"{view['bits']:,} / {view['bits_goal']:,} Bits"] if view["bits_goal"] else [])
+        words = "Acorn Storm " + " · ".join(parts)
+        share = max(view["spent"] / max(1, view["goal"]) if view["goal"] else 0.0,
+                    view["bits"] / max(1, view["bits_goal"]) if view["bits_goal"] else 0.0)
     key = f"{words}:{share:.2f}"
     if _BAR.get("key") != key:
         _BAR.update(key=key, image=_paint_bar(words, share))
     return _BAR["image"], key
 
 
-def _paint_bar(words: str, share: float):
+def banner_picture(now: float):
+    """(picture, key) of the line across the top (a Platinum medal, the Golden Acorn), or None."""
+    if not BANNER["words"] or not (BANNER.get("at", 0.0) <= now < BANNER["until"]):
+        return None
+    key = f"banner:{BANNER['words']}"
+    if _BAR.get("banner_key") != key:
+        _BAR.update(banner_key=key, banner=_paint_bar(BANNER["words"], 1.0, "#f0c23a"))
+    return _BAR["banner"], key
+
+
+def _paint_bar(words: str, share: float, colour: str = ""):
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 
@@ -553,7 +810,7 @@ def _paint_bar(words: str, share: float):
         p.setBrush(QColor(21, 28, 25, 225))
         p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), 30, 30)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#e0a066" if share < 1 else "#f0c23a"))
+        p.setBrush(QColor(colour or ("#e0a066" if share < 1 else "#f0c23a")))
         p.drawRoundedRect(QRectF(8, 8, max(48.0, (w - 16) * share), h - 16), 24, 24)
         font = QFont("Nunito")
         font.setPixelSize(26)
@@ -602,7 +859,7 @@ def sfx(name: str) -> np.ndarray:
     return _SFX[name]
 
 
-LAND_SOUND = {"acorn": "thud", "pinecone": "thud", "leaves": "rustle"}
+LAND_SOUND = {"acorn": "thud", "pinecone": "thud", "leaves": "rustle", "golden": "thud"}
 
 
 BITS_CHOICES = tuple((str(b), f"{b} Bits" if b else "Off") for b in BITS_TIERS)
@@ -616,15 +873,30 @@ class AcornTossSource(Source):
                 "folder": "", "custom_cost": 100, "cooldown": 10, "free_every": 0, "storm_goal": 0, "storm_s": 60,
                 "say_storm": True, "on_screen": 12, "size_pick": "medium", "stay": 4,
                 "sound": True, "sound_level": 80, "say_chat": False,
-                **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True, "pay_points": True,
-                **{f"pay_{i}": PAY_DEFAULT[i] for i in (*(i for i, _n, _c, _s in ITEMS), "custom")}}
-    choices = {"size_pick": SIZES, **{f"pay_{i}": PAY_WAYS for i in (*(i for i, _n, _c, _s in ITEMS), "custom")},
-               **{f"bits_{i}": BITS_CHOICES for i, _n, _c, _s in ITEMS}, "bits_custom": BITS_CHOICES}
+                **{f"bits_{i}": str(BITS_DEFAULT[i]) for i, _n, _c, _s in ITEMS}, "bits_custom": "25", "say_bits": True,
+                "pay_points": True, **{f"pay_{i}": PAY_DEFAULT[i] for i in (*(i for i, _n, _c, _s in ITEMS), "custom")},
+                # (user 2026-12-23 "All of the list") specials, bundles, the Pouch, medals, stamps, Bits goals, mods
+                **{f"on_sp_{sid}": True for sid in acorn_specials.IDS},
+                **{f"pay_sp_{sid}": "bits" for sid in acorn_specials.IDS},
+                **{f"bits_sp_{sid}": str(bits) for sid, _n, _c, _s, bits, _a in SPECIALS},
+                **{f"cost_sp_{sid}": SP_COST for sid in acorn_specials.IDS},
+                **{f"vol_sp_{sid}": 100 for sid in acorn_specials.IDS},
+                "blocked": "", "bundles": True, "bundle_10": 10, "bundle_25": 20,
+                "stamps": True, "stamp_goal": 5, "bits_stamp": "50", "stamp_prize": "random", "say_stamps": True,
+                "medals": True, "say_medals": True, "show_medals": True,
+                "storm_bits_goal": 0, "golden_goal": 0, "say_golden": True, "mods": True}
+    _PAYS = (*(i for i, _n, _c, _s in ITEMS), "custom", *(f"sp_{sid}" for sid in acorn_specials.IDS))
+    choices = {"size_pick": SIZES, **{f"pay_{i}": PAY_WAYS for i in _PAYS},
+               **{f"bits_{i}": BITS_CHOICES for i in _PAYS}, "bits_stamp": BITS_CHOICES, "stamp_prize": STAMP_PRIZES}
     ranges = {**{f"cost_{i}": (0, 10_000_000, 10, "") for i, _n, _c, _s in ITEMS}, "custom_cost": (0, 10_000_000, 10, ""),
               **{f"vol_{i}": (0, 200, 5, "%") for i, _n, _c, _s in ITEMS},
+              **{f"cost_sp_{sid}": (0, 10_000_000, 50, "") for sid in acorn_specials.IDS},
+              **{f"vol_sp_{sid}": (0, 200, 5, "%") for sid in acorn_specials.IDS},
               "cooldown": (0, 3600, 1, "s"), "on_screen": (1, 60, 1, ""), "free_every": (0, 86400, 30, "s"),
               "storm_goal": (0, 10_000_000, 100, ""), "storm_s": (10, 600, 5, "s"),
-              "stay": (1, 30, 1, "s"), "sound_level": (0, 200, 5, "%")}
+              "stay": (1, 30, 1, "s"), "sound_level": (0, 200, 5, "%"),
+              "bundle_10": (0, 90, 5, "%"), "bundle_25": (0, 90, 5, "%"), "stamp_goal": (2, 30, 1, ""),
+              "storm_bits_goal": (0, 1_000_000, 100, ""), "golden_goal": (0, 1_000_000, 100, "")}
     labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} Costs" for i, n, _c, _s in ITEMS},
               "folder": "Your Pictures (a folder)", "custom_cost": "Each of Yours Costs", "cooldown": "Each Viewer Waits",
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
@@ -633,23 +905,52 @@ class AcornTossSource(Source):
               "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm In Chat",
               **{f"bits_{i}": f"{n} for Bits" for i, n, _c, _s in ITEMS}, "bits_custom": "Each of Yours for Bits",
               "say_bits": "Thank Bits Throws In Chat", "pay_points": "Viewers Can Pay With Chat Bot Points",
-              **{f"pay_{i}": f"{n} Is Paid With" for i, n, _c, _s in ITEMS}, "pay_custom": "Yours Are Paid With"}
+              **{f"pay_{i}": f"{n} Is Paid With" for i, n, _c, _s in ITEMS}, "pay_custom": "Yours Are Paid With",
+              **{f"on_sp_{sid}": name for sid, name, *_r in SPECIALS},
+              **{f"pay_sp_{sid}": f"{name} Is Paid With" for sid, name, *_r in SPECIALS},
+              **{f"bits_sp_{sid}": f"{name} for Bits" for sid, name, *_r in SPECIALS},
+              **{f"cost_sp_{sid}": f"{name} for Leaves" for sid, name, *_r in SPECIALS},
+              **{f"vol_sp_{sid}": f"{name} Volume" for sid, name, *_r in SPECIALS},
+              "blocked": "Words Chimeling Never Says (commas)", "bundles": "Bundles (into the Pouch)",
+              "bundle_10": "10 of One: Off", "bundle_25": "25 of One: Off", "stamps": "Stamp Card",
+              "stamp_goal": "Stamps In a Row", "bits_stamp": "A Missed Stamp for Bits", "stamp_prize": "A Full Card Wins",
+              "say_stamps": "Say Full Cards In Chat", "medals": "Medals", "say_medals": "Say New Medals In Chat",
+              "show_medals": "Show Platinum Medals On Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
+              "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn In Chat",
+              "mods": "Moderators Can Use !toss"}
+    _SPECIAL_KEYS = tuple(k for sid in acorn_specials.IDS
+                          for k in (f"on_sp_{sid}", f"pay_sp_{sid}", f"bits_sp_{sid}", f"cost_sp_{sid}"))
+    _PAYING = ("pay_points", *(k for i, _n, _c, _s in ITEMS for k in (f"pay_{i}", f"bits_{i}")), "pay_custom",
+               "bits_custom", "say_bits")
+    _EXTRAS = ("bundles", "bundle_10", "bundle_25", "stamps", "stamp_goal", "bits_stamp", "stamp_prize", "say_stamps",
+               "medals", "say_medals", "show_medals")
+    _GOALS = ("storm_goal", "storm_bits_goal", "storm_s", "say_storm", "golden_goal", "say_golden")
+    _SOUNDS = ("sound", "sound_level", *(f"vol_{i}" for i, _n, _c, _s in ITEMS),
+               *(f"vol_sp_{sid}" for sid in acorn_specials.IDS))
     cards = (("Throwables", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))),
              ("Your Own", ("folder", "custom_cost")),
+             ("Specials", (*_SPECIAL_KEYS, "blocked")),
              ("Throwing", ("cooldown", "free_every", "on_screen", "size_pick", "stay", "say_chat")),
-             ("Paying", ("pay_points", *(k for i, _n, _c, _s in ITEMS for k in (f"pay_{i}", f"bits_{i}")), "pay_custom",
-                         "bits_custom", "say_bits")),
-             ("Acorn Storm", ("storm_goal", "storm_s", "say_storm")),
-             ("Sound", ("sound", "sound_level", *(f"vol_{i}" for i, _n, _c, _s in ITEMS))))
-    shows_when = {**{f"bits_{i}": (f"pay_{i}", ("both", "bits")) for i in (*(i for i, _n, _c, _s in ITEMS), "custom")},**{f"cost_{i}": (f"on_{i}", (True,)) for i, _n, _c, _s in ITEMS}, "sound_level": ("sound", (True,)),
-                  **{f"vol_{i}": ("sound", (True,)) for i, _n, _c, _s in ITEMS}}
+             ("Paying", _PAYING),
+             ("Pouch, Stamps and Medals", _EXTRAS),
+             ("Acorn Storm and Golden Acorn", _GOALS),
+             ("Moderators", ("mods",)),
+             ("Sound", _SOUNDS))
+    shows_when = {**{f"bits_{i}": (f"pay_{i}", ("both", "bits")) for i in _PAYS},
+                  **{f"cost_sp_{sid}": (f"pay_sp_{sid}", ("both", "leaves")) for sid in acorn_specials.IDS},
+                  **{f"cost_{i}": (f"on_{i}", (True,)) for i, _n, _c, _s in ITEMS}, "sound_level": ("sound", (True,)),
+                  **{f"vol_{i}": ("sound", (True,)) for i, _n, _c, _s in ITEMS},
+                  **{f"vol_sp_{sid}": ("sound", (True,)) for sid in acorn_specials.IDS},
+                  **{k: ("bundles", (True,)) for k in ("bundle_10", "bundle_25")},
+                  **{k: ("stamps", (True,)) for k in ("stamp_goal", "bits_stamp", "stamp_prize", "say_stamps")},
+                  **{k: ("medals", (True,)) for k in ("say_medals", "show_medals")}}
     steps = (("What Viewers Throw", tuple(k for i, _n, _c, _s in ITEMS for k in (f"on_{i}", f"cost_{i}"))
               + ("folder", "custom_cost")),
-             ("Paying", ("pay_points", *(k for i, _n, _c, _s in ITEMS for k in (f"pay_{i}", f"bits_{i}")), "pay_custom",
-                         "bits_custom", "say_bits")),
-             ("Free Throws and the Storm", ("cooldown", "free_every", "storm_goal", "storm_s", "say_storm")),
-             ("How It Looks", ("on_screen", "size_pick", "stay", "say_chat", "sound", "sound_level",
-                               *(f"vol_{i}" for i, _n, _c, _s in ITEMS))))
+             ("Specials", (*_SPECIAL_KEYS, "blocked")),
+             ("Paying", _PAYING),
+             ("Pouch, Stamps and Medals", _EXTRAS),
+             ("Free Throws and Goals", ("cooldown", "free_every", *_GOALS)),
+             ("How It Looks", ("on_screen", "size_pick", "stay", "say_chat", *_SOUNDS, "mods")))
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order
@@ -725,7 +1026,9 @@ class AcornTossSource(Source):
         with _LOCK:
             THROWS[:] = [t for t in THROWS if alive(t, now, stay)][-most:]
             shown = [t for t in THROWS if t.born <= now]
-        if not shown and storm_bar(self.settings, now) is None:
+            PLAYING[:] = [sp for sp in PLAYING if acorn_specials.alive(sp, now)]
+            scenes = [sp for sp in PLAYING if sp.born <= now]
+        if not shown and not scenes and storm_bar(self.settings, now) is None and banner_picture(now) is None:
             self.status = "waiting for a throw"
             if self._empty_sent:
                 return None
@@ -734,7 +1037,7 @@ class AcornTossSource(Source):
         if now - self._last < 1.0 / motion.fps(MOST_FPS) - 0.002:
             return None
         self._last, self._empty_sent = now, False
-        self.status = f"{len(shown)} on screen"
+        self.status = f"{len(shown) + len(scenes)} on screen"
         size = size_px(self.settings)
         folder = custom_pictures(self.settings) if any(t.item.startswith("my:") for t in shown) else []
         d = drawn.Drawn(W, H)
@@ -756,9 +1059,19 @@ class AcornTossSource(Source):
             d.opacity(opacity)
             d.image(f"acorn:{what}:{t.item}:{px}:{t.seed % 4}", picture, -w / 2, -h / 2, w, h)
             d.restore()
+        for sp in scenes:  # the specials over the splats
+            acorn_specials.draw(d, sp, now, W, H)
         bar = storm_bar(self.settings, now)
+        top = 24
         if bar is not None:
-            d.image(f"acorn:bar:{bar[1]}", bar[0], (W - bar[0].width()) / 2, 24, bar[0].width(), bar[0].height())
+            d.image(f"acorn:bar:{bar[1]}", bar[0], (W - bar[0].width()) / 2, top, bar[0].width(), bar[0].height())
+            top += bar[0].height() + 10
+        line = banner_picture(now)
+        if line is not None:
+            d.save()
+            d.opacity(min(1.0, (BANNER["until"] - now) / 0.4, (now - BANNER.get("at", now)) / 0.25 + 0.2))
+            d.image(f"acorn:{line[1]}", line[0], (W - line[0].width()) / 2, top, line[0].width(), line[0].height())
+            d.restore()
         return d if drawn.wanted() else d.picture()
 
     # Sound (mixer thread) ------------------------------------------------------------------------------------------
@@ -777,6 +1090,17 @@ class AcornTossSource(Source):
                     t.heard.add("land")
                     volume = _n(self.settings, f"vol_{t.item}", 100, 0, 200) / 100
                     self._playing.append([sfx(LAND_SOUND.get(t.item, "splat")) * volume, 0])
+                    if t.item == "golden":
+                        self._playing.append([acorn_specials.sfx("sparkle"), 0])
+            with _LOCK:
+                scenes = list(PLAYING)
+            for sp in scenes:
+                age = now - sp.born
+                volume = _n(self.settings, f"vol_sp_{sp.kind}", 100, 0, 200) / 100
+                for at, name in acorn_specials.CUES.get(sp.kind, ()):
+                    if at <= age < at + 0.5 and (at, name) not in sp.heard:
+                        sp.heard.add((at, name))
+                        self._playing.append([acorn_specials.sfx(name) * volume, 0])
         if not self._playing:
             if self._quiet is None or len(self._quiet) != count:
                 self._quiet = np.zeros((count, 2), dtype=np.float32)
@@ -789,6 +1113,111 @@ class AcornTossSource(Source):
             playing[1] = at + count
         self._playing = [p for p in self._playing if p[1] < len(p[0])][-8:]
         return block * (_n(self.settings, "sound_level", 80, 0, 200) / 100)
+
+
+# Moderators: !toss in chat (user 2026-12-23, from Viewer Attack's "moderators can enable or disable attacks and
+# change their prices") ------------------------------------------------------------------------------------------
+
+MODS = {"moderator", "broadcaster", "owner"}
+
+
+def _thing(word: str) -> str:
+    """The setting's part for a throwable or special named in chat ("acorn", "leaf pile", "owl", "owl swoop",
+    "yours"), or ""."""
+    word = " ".join(word.lower().replace("_", " ").split())
+    for i, n, _c, _s in ITEMS:
+        if word in (i, n.lower(), n.lower().rstrip("s"), n.lower() + "s"):
+            return i
+    for sid, n, *_r in SPECIALS:
+        if word in (sid, n.lower(), n.lower().split()[-1], n.lower().split()[0]):
+            return f"sp_{sid}"
+    return "custom" if word in ("yours", "custom", "mine", "pictures") else ""
+
+
+def mod_command(text: str, settings: dict[str, Any], now: float) -> tuple[dict[str, Any], str]:
+    """(settings to change, what to say) for a moderator's !toss; ({}, "") when it isn't one."""
+    words = text.strip().split()
+    if not words or words[0].lower() != "!toss":
+        return {}, ""
+    if len(words) == 1:
+        return {}, f"Acorn Toss: {MOD_HELP}"
+    what = words[1].lower()
+    if what == "storm":
+        STORM.update(spent=0, bits=0, until=now + _n(settings, "storm_s", 60, 10, 600), bar_until=now + 6)
+        return {}, "ACORN STORM! Every throw is free for a little while."
+    if what == "clear":
+        with _LOCK:
+            THROWS.clear()
+            PLAYING.clear()
+        return {}, "Acorn Toss: the screen is clean."
+    if what in ("on", "off") and len(words) >= 3:
+        part = _thing(" ".join(words[2:]))
+        if not part or part == "custom":
+            return {}, f"Acorn Toss: I don't know {' '.join(words[2:])!r}."
+        return {f"on_{part}": what == "on"}, f"Acorn Toss: {label_of(_item(part))} is {what}."
+    if what in ("price", "bits") and len(words) >= 4 and words[-1].isdigit():
+        part, amount = _thing(" ".join(words[2:-1])), int(words[-1])
+        if not part:
+            return {}, f"Acorn Toss: I don't know {' '.join(words[2:-1])!r}."
+        if what == "bits":
+            if amount not in BITS_TIERS:
+                return {}, f"Acorn Toss: Bits can be {', '.join(str(b) for b in BITS_TIERS)}."
+            return {f"bits_{part}": str(amount)}, f"Acorn Toss: {label_of(_item(part))} is {amount} Bits now."
+        key = "custom_cost" if part == "custom" else f"cost_{part}"
+        amount = min(amount, 10_000_000)
+        return {key: amount}, f"Acorn Toss: {label_of(_item(part))} costs {amount:,} now."
+    return {}, f"Acorn Toss: {MOD_HELP}"
+
+
+def _item(part: str) -> str:
+    return f"sp:{part[3:]}" if part.startswith("sp_") else ("my:Yours" if part == "custom" else part)
+
+
+def read_chat(api, now: float) -> None:
+    """Moderators' !toss, on the UI thread once a second (only while Acorn Toss is added and Moderators Can is on)."""
+    sources = [src for src in api.col.sources if src.kind == KIND] if api is not None else []
+    version = FEED.version
+    if not sources or version == _CHAT["version"]:
+        return
+    _CHAT["version"], lines = FEED.snapshot()
+    if _CHAT["seen"] is None:  # what chat said before it was added isn't for it
+        _CHAT["seen"] = max((line.at for line in lines), default=0.0)
+        return
+    settings = {**AcornTossSource.defaults, **sources[0].settings}
+    newest = _CHAT["seen"]
+    for line in lines:
+        if line.at <= _CHAT["seen"]:
+            continue
+        newest = max(newest, line.at)
+        message = line.message
+        if message.notice or getattr(message, "ignored", "") or not message.text.lower().startswith("!toss") \
+                or not (MODS & set(message.badges)) or not settings.get("mods", True):
+            continue
+        changes, reply = mod_command(message.text, settings, now)
+        if changes:
+            for src in sources:
+                src.settings = {**src.settings, **changes}
+            commit_settings(api.host, sources, "acorn toss")
+            settings.update(changes)
+        if reply:
+            _say(reply)
+    _CHAT["seen"] = newest
+
+
+def _look(api) -> None:
+    try:
+        read_chat(api, time.monotonic())
+    except Exception:
+        log.debug("acorn toss: chat couldn't be read", exc_info=True)
+
+
+def _timer():
+    from sprigcast import community
+
+    return community.every(1000, _look)
+
+
+_TIMER = _timer()
 
 
 # Apps ------------------------------------------------------------------------------------------------------------

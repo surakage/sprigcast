@@ -65,6 +65,7 @@ POINTS_ROWS = 25  # the points board holds more than a plugin's: it's the one mo
 MAX_COMMANDS = 4096
 COMMAND_ROWS = 40
 COMMAND_TEXT = 80
+ACORN_PER_ROUND = 100  # viewers' Acorn Toss parts (Pouch, medals, Stamp Card) in one round (the helper's most)
 RANKS_PER_ROUND = 800  # viewers' points sent in one round at most (the rest go 5 s later)
 
 
@@ -172,7 +173,8 @@ def snapshot(on: set[str], files: dict[str, dict], monthly: dict[str, bool], liv
     if LEVELS in on and levels is not None:
         shown["boards"][LEVELS] = {**levels, "rows": [list(r) for r in levels.get("rows") or []]}
     for key, kind in (("punish", "punishments"), ("stream", "break_guard"), ("catch", "critter_catch"),
-                      ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo")):
+                      ("bloom", "word_bloom"), ("storm", "acorn_toss"), ("bingo", "critter_bingo"),
+                      ("acorn", "acorn_toss")):
         if live and kind in on and live.get(key) is not None:
             shown[key] = live[key]
     text = json.dumps(shown, separators=(",", ":"))
@@ -521,6 +523,13 @@ class Link:
             bot = (live or {}).get("bot")
             if bot is not None:
                 jobs += self._bot_jobs(bot)
+            if {"acorn_toss", "critter_catch"} & on:  # each viewer's Pouch, medals and Stamp Card that changed
+                from sprigcast import acorn_extras
+
+                rows = acorn_extras.twitch_rows(acorn_extras.take_changed(ACORN_PER_ROUND),
+                                                int((live or {}).get("stamp_goal") or 5))
+                if rows:
+                    jobs.append(("/v1/points", {"viewers": {}, "acorn": rows}, "POST"))
             extras = (live or {}).get("extras")
             if extras is not None:
                 text = extras_text(extras)
@@ -563,6 +572,9 @@ class Link:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
         self._last_levels, self._last_setup = {}, {}
+        from sprigcast import acorn_extras
+
+        acorn_extras.mark_all()
         self._last_extras, self._last_schedule = "", None
         self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
 
@@ -723,6 +735,8 @@ def live_parts(found: dict[str, dict]) -> dict:
         out["bloom"] = w.extension_view(now_mono, now_wall)
     if "acorn_toss" in found and (a := _loaded("acorn_toss")) is not None:
         out["storm"] = a.storm_view({**a.AcornTossSource.defaults, **found["acorn_toss"]}, now_mono)
+        out["acorn"] = a.extension_view(found["acorn_toss"], now_mono)
+        out["stamp_goal"] = out["acorn"].get("stamps", {}).get("goal", 5)
     if "critter_bingo" in found and (b := _loaded("critter_bingo")) is not None:
         out["bingo"] = b.extension_view(now_mono, now_wall)
     return out
@@ -862,7 +876,12 @@ def look(api) -> None:
             times = ns.schedule({**ns.NextStreamSource.defaults, **found["next_stream"]})
         LINK.send_schedule(times, now)
     if live_for_viewers() is None:  # a Test Only stream isn't live for viewers
-        LINK.take_acts()
+        acts = LINK.take_acts()
+        paid = [a for a in acts if int(a.get("bits") or 0) > 0]
+        if paid:  # Bits are never lost: off air, what was bought waits in the viewer's Pouch
+            from sprigcast import extension_acts
+
+            LINK.tell(extension_acts.kept_all(paid))
         return
     if LINK.acts:
         from sprigcast import extension_acts

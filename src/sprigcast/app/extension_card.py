@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget)
 
-from sprigcast import extension_link, viewer_requests
+from sprigcast import acorn_extras, extension_link, viewer_requests
 from sprigcast.app import theme
 from sprigcast.app.badged import BadgedGroup
 from sprigcast.app.card import SAVE_PILL, CardDialog
@@ -168,6 +168,67 @@ class RequestsCard(BadgedGroup):
         self.refresh()
 
 
+class EarningsCard(BadgedGroup):
+    """Earnings (user 2026-12-23, our take on Viewer Attack's Revenue page): the Bits and Leaves viewers spent in the
+    extension each day for 30 days (Acorn Toss's throws, specials, bundles, stamps), and what they threw most."""
+
+    DAYS = 30
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(tt("Earnings"), "", theme.SELECT_TEXT, parent)
+        box = QVBoxLayout(self)
+        box.setSpacing(8)
+        self.totals = QLabel()
+        self.totals.setStyleSheet(f"color: {theme.TEXT}; font-weight: 800")
+        box.addWidget(self.totals)
+        self.chart = QLabel()
+        self.chart.setMinimumHeight(96)
+        box.addWidget(self.chart)
+        self.top = QLabel()
+        self.top.setWordWrap(True)
+        self.top.setStyleSheet(f"color: {theme.TEXT}")
+        box.addWidget(self.top)
+        about = QLabel(tr("Twitch pays Bits to you as usual; SprigCast takes none. Counted on this computer."))
+        about.setWordWrap(True)
+        about.setStyleSheet(f"color: {theme.TEXT}; font-size: 11px")
+        box.addWidget(about)
+        self.refresh()
+
+    def refresh(self) -> None:
+        got = acorn_extras.earnings(self.DAYS)
+        self.set_badge(f"{got['bits']:,} Bits" if got["bits"] else "Nothing yet")
+        self.totals.setText(tr("Last {days} days: {bits} Bits and {leaves} Leaves").format(
+            days=self.DAYS, bits=f"{got['bits']:,}", leaves=f"{got['leaves']:,}"))
+        self.chart.setPixmap(_bars(got["days"], 520, 96))
+        if got["top"]:
+            self.top.setText(tr("Thrown most: ") + ", ".join(f"{acorn_extras.thrown_name(i)} ({n:,})" for i, n in got["top"][:6]))
+        else:
+            self.top.setText(tr("Thrown most: nothing yet."))
+
+
+def _bars(days: list, w: int, h: int):
+    """A bar a day of Bits (purple) over the last days, the busiest the tallest."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QPainter, QPixmap
+
+    pix = QPixmap(w, h)
+    pix.fill(QColor(0, 0, 0, 0))
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QColor(theme.TEXT))
+    p.drawLine(0, h - 1, w, h - 1)
+    most = max([d[1] for d in days] or [0]) or 1
+    width = w / max(30, len(days))
+    p.setPen(QColor(0, 0, 0, 0))
+    p.setBrush(QColor("#9147ff"))
+    for n, (_day, bits, _leaves) in enumerate(days[-30:]):
+        tall = (h - 6) * bits / most
+        if tall > 0:
+            p.drawRoundedRect(QRectF(n * width + 1, h - 1 - tall, max(2.0, width - 3), tall), 2, 2)
+    p.end()
+    return pix
+
+
 class WaitingCard(BadgedGroup):
     """Waiting for You: each request and meme from the extension, oldest first, with Yes and No."""
 
@@ -268,6 +329,8 @@ class ExtensionWindow(CardDialog):
         self.body.addWidget(self.waiting)
         self.requests = RequestsCard()
         self.body.addWidget(self.requests)
+        self.earnings = EarningsCard()
+        self.body.addWidget(self.earnings)
 
 
 def open_twitch_extension(window) -> ExtensionWindow:
@@ -276,6 +339,7 @@ def open_twitch_extension(window) -> ExtensionWindow:
     if card is None:
         card = window._extension_window = ExtensionWindow(window)
     card.card.refresh()
+    card.earnings.refresh()
     card.show()
     card.raise_()
     card.activateWindow()

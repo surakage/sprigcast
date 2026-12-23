@@ -8,8 +8,11 @@ const SECRET = btoa("a test extension secret, 32 bytes");
 class Storage {
   constructor() { this.map = new Map(); }
   async get(k) { return this.map.get(k); }
-  async put(k, v) { this.map.set(k, structuredClone(v)); }
-  async delete(k) { this.map.delete(k); }
+  async put(k, v) {  // as Durable Object storage: one key, or an object of up to 128 keys
+    if (typeof k === "object") for (const [key, value] of Object.entries(k)) this.map.set(key, structuredClone(value));
+    else this.map.set(k, structuredClone(v));
+  }
+  async delete(k) { for (const key of Array.isArray(k) ? k : [k]) this.map.delete(key); }
   async deleteAll() { this.map.clear(); }
   async setAlarm(when) { this.alarm = when; }
 }
@@ -298,4 +301,32 @@ test("a Bits purchase plays once, only with Twitch's receipt for that viewer and
   assert.equal((await act({ kind: "throw", id: "mud", receipt: await receipt("throw-50", 50) })).status, 409);  // used
   const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
   assert.deepEqual(acts.map((a) => a.bits), [undefined, 50]);
+});
+
+test("each viewer sees only their own Pouch, medals and Stamp Card, and a stamp can be bought", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const send = (acorn) => call(env, "/v1/points", { method: "POST", token: `42.${key}`, body: { viewers: {}, acorn } });
+  const seen = async (user_id) => (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id }) })).json();
+  await send({ 7: { p: [["acorn", 9], ["sp:owl", 1], ["<b>", 2]], m: [["acorn", "gold", 17], ["mud", "shiny", 3]],
+                    s: [3, 5, 0, 1], g: 1 }, x: { p: [] } });
+  assert.deepEqual((await seen("7")).acorn, { p: [["acorn", 9], ["sp:owl", 1]], m: [["acorn", "gold", 17]], s: [3, 5, 0, 1], g: 1 });
+  assert.equal((await seen("8")).acorn, undefined);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: ["acorn_toss"] } });
+  assert.equal((await seen("7")).acorn, undefined);
+  await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
+  await send({ 7: null });
+  assert.equal((await seen("7")).acorn, undefined);
+  const viewer = await jwt({ role: "viewer", user_id: "7" });
+  const receipt = await signJwt({ topic: "bits_transaction_receipt", exp: Math.floor(Date.now() / 1000) + 60,
+    data: { transactionId: "tx-s", userId: "7", product: { sku: "throw-50", cost: { amount: 50, type: "bits" } } } }, SECRET);
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: viewer, body: { kind: "stamp", receipt } })).status, 200);
+  const later = await jwt({ role: "viewer", user_id: "9" });
+  assert.equal((await call(env, "/v1/act", { method: "POST", token: later,
+    body: { kind: "throw", id: "acorn", n: 10, note: "hi", pouch: true } })).status, 200);
+  const { acts } = await (await call(env, "/v1/picks", { token: `42.${key}` })).json();
+  assert.deepEqual(acts.map((a) => [a.kind, a.bits, a.n, a.pouch]), [["stamp", 50, undefined, undefined],
+                                                                     ["throw", undefined, 10, true]]);
 });

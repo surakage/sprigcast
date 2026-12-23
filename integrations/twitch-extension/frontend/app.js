@@ -23,7 +23,8 @@ const STALE_MS = 60 * 1000;  // the viewer's own points and the commands are ask
 const state = { token: "", linked: false, snapshot: {}, journal: null, walker: null, village: [], tab: "", board: "",
                 note: "", commands: [], points: null, level: null, loadedAt: 0, schedule: null, requests: [], throws: [],
                 memes: null, quotes: [], play: "", spend: "", item: "", meme: "", bitsOn: false, products: {},
-                productsAsked: false, pending: null, pay: "", saved: false };
+                productsAsked: false, pending: null, pay: "", saved: false, acorn: null, many: 1, fromPouch: "",
+                message: "" };
 
 const $ = (id) => document.getElementById(id);
 
@@ -106,7 +107,7 @@ async function ask(path, options = {}) {
   return body;
 }
 
-async function load() {
+async function load(keepNote = false) {
   try {
     const body = await ask("/v1/state");
     state.snapshot = body.snapshot || {};
@@ -120,8 +121,10 @@ async function load() {
     state.throws = Array.isArray(body.throws) ? body.throws : [];
     state.memes = body.memes && Array.isArray(body.memes.pics) ? body.memes : null;
     state.quotes = Array.isArray(body.quotes) ? body.quotes : [];
+    state.acorn = body.acorn || null;
+    state.saved = pouchOf("basket") > 0;
     state.loadedAt = Date.now();
-    state.note = "";
+    if (!keepNote) state.note = "";
   } catch (error) {
     state.note = error.message;
   }
@@ -515,6 +518,7 @@ async function act(body, waiting = "Sent…") {
         state.note = told.text;
         if (/Basket is saved/.test(told.text)) state.saved = true;
         draw();
+        setTimeout(() => load(true), 7000);  // the Pouch, medals and Stamp Card, once SprigCast has sent them
         return;
       }
     } catch {
@@ -642,39 +646,94 @@ function startBits() {
 }
 
 function itemPicture(id) {
+  if (id.startsWith("sp:")) return `throws/${id.slice(3)}.png`;
   return id.startsWith("my:") ? "throws/custom.png" : `throws/${id}.png`;
+}
+
+// The viewer's own Acorn Toss part (user 2026-12-23): what waits in their Pouch, their medals, their Stamp Card
+function pouchOf(id) {
+  const row = ((state.acorn || {}).p || []).find(([item]) => item === id);
+  return row ? row[1] : 0;
+}
+
+const MEDAL = { bronze: "Bronze", silver: "Silver", gold: "Gold", platinum: "Platinum" };
+
+function nameOf(id) {
+  const row = (state.throws || []).find(([item]) => item === id);
+  if (row) return row[1];
+  return id === "basket" ? "Basket" : id.replace(/^(sp|my):/, "").replace(/[-_]/g, " ");
+}
+
+function cell(row, chosen, pick) {
+  const [id, name, cost, bits] = row;
+  const left = pouchOf(id);
+  return el("li", { class: `cell caught${chosen ? " chosen" : ""}` },
+    el("button", { type: "button", "aria-pressed": chosen ? "true" : "false", onclick: pick },
+      el("img", { src: itemPicture(id), alt: "" }), el("span", {}, name),
+      left ? el("small", { class: "pouch-count" }, `${left} in Pouch`) : "",
+      cost >= 0 ? el("small", { class: "points" }, cost ? cost.toLocaleString() : "Free") : "",
+      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, `${bits}`) : ""));
 }
 
 function drawThrow(view) {
   const items = state.throws || [];
+  const extras = state.snapshot.acorn || {};
   if (!items.some(([id]) => id === state.item)) state.item = items.length ? items[0][0] : "";
   const storm = state.snapshot.storm;
   if (storm && storm.until) view.append(card(ticking("Acorn Storm! Free for ", storm.until), "Every throw is free", "live"));
-  else if (storm && storm.goal) {
-    view.append(section("Acorn Storm", el("div", { class: "bar gold" },
-      el("i", { style: `width:${Math.round((100 * storm.spent) / storm.goal)}%` })),
-      el("p", { class: "quiet small" }, `${storm.spent.toLocaleString()} of ${storm.goal.toLocaleString()} ${pointsUnit()} `
-        + "thrown. At the goal, every throw is free for a little while.")));
+  else if (storm && (storm.goal || storm.bits_goal)) {
+    const share = Math.max(storm.goal ? storm.spent / storm.goal : 0, storm.bits_goal ? storm.bits / storm.bits_goal : 0);
+    const said = [storm.goal ? `${storm.spent.toLocaleString()} of ${storm.goal.toLocaleString()} ${pointsUnit()}` : "",
+                  storm.bits_goal ? `${storm.bits.toLocaleString()} of ${storm.bits_goal.toLocaleString()} Bits` : ""]
+      .filter(Boolean).join(" or ");
+    view.append(section("Acorn Storm", el("div", { class: "bar gold" }, el("i", { style: `width:${Math.round(100 * share)}%` })),
+      el("p", { class: "quiet small" }, `${said} thrown. At the goal, every throw is free for a little while.`)));
   }
-  view.append(section("Pick Something", el("ul", { class: "grid" }, items.map(([id, name, cost, bits]) => el("li", {
-    class: `cell caught${id === state.item ? " chosen" : ""}` },
-    el("button", { type: "button", "aria-pressed": id === state.item ? "true" : "false",
-                   onclick: () => { state.item = id; draw(); } },
-      el("img", { src: itemPicture(id), alt: "" }), el("span", {}, name),
-      cost >= 0 ? el("small", { class: "points" }, cost ? cost.toLocaleString() : "Free") : "",
-      bitsFor(`throw-${bits}`) ? el("small", { class: "bits" }, `${bits}`) : ""))))));
+  if (extras.golden) {
+    const g = extras.golden;
+    view.append(section("Golden Acorn", el("div", { class: "bar golden" }, el("i", { style: `width:${Math.round((100 * g.got) / g.goal)}%` })),
+      el("p", { class: "quiet small" }, `${g.got.toLocaleString()} of ${g.goal.toLocaleString()} Bits. `
+        + "Whoever's Bits reach the goal throws the Golden Acorn.")));
+  }
+  const pick = (id) => () => { state.item = id; state.fromPouch = pouchOf(id) ? state.fromPouch : ""; draw(); };
+  const plain = items.filter((row) => !row[4]);
+  const specials = items.filter((row) => row[4]);
+  view.append(section("Pick Something", el("ul", { class: "grid" }, plain.map((row) => cell(row, row[0] === state.item, pick(row[0]))))));
+  if (specials.length) {
+    view.append(section("Specials", el("p", { class: "quiet small" }, "The Village Critters take over the stream, with sound."),
+      el("ul", { class: "grid" }, specials.map((row) => cell(row, row[0] === state.item, pick(row[0]))))));
+  }
   const chosen = items.find(([id]) => id === state.item) || [];
+  const inPouch = pouchOf(state.item);
   const ways = [];
+  if (inPouch) ways.push(["pouch", `Pouch (${inPouch})`]);
   if (chosen[2] >= 0) ways.push(["points", pointsUnit()]);
   if (bitsFor(`throw-${chosen[3]}`)) ways.push(["bits", "Bits"]);
   if (!ways.some(([id]) => id === state.pay)) state.pay = ways.length ? ways[0][0] : "";
   if (ways.length > 1) {
     view.append(el("nav", { class: "subtabs", role: "tablist", "aria-label": "Pay with" }, ways.map(([id, label]) => el("button", {
       type: "button", role: "tab", "aria-selected": id === state.pay ? "true" : "false",
-      onclick: () => { state.pay = id; draw(); } }, `Pay with ${label}`))));
+      onclick: () => { state.pay = id; draw(); } }, id === "pouch" ? `From ${label}` : `Pay with ${label}`))));
+  }
+  if (state.pay === "points" && extras.bundles && chosen[2] > 0) {  // bundles: into the Pouch, a little cheaper
+    const [off10, off25] = extras.bundles;
+    const price = (n, off) => Math.round((chosen[2] * n * (100 - off)) / 100);
+    view.append(el("div", { class: "bundles" }, [[1, 0], [10, off10], [25, off25]].map(([n, off]) => el("button", {
+      type: "button", class: state.many === n ? "chosen" : "", "aria-pressed": state.many === n ? "true" : "false",
+      onclick: () => {
+        if (n === 1) { state.many = 1; draw(); return; }
+        act({ kind: "throw", id: state.item, n, x: 0, y: 0 }, "Filling your Pouch…");
+      } }, n === 1 ? "Throw 1" : el("span", {}, `${n} for ${price(n, off).toLocaleString()}`,
+        off ? el("small", {}, ` ${off}% off`) : "")))));
+  }
+  if (chosen[4] === "note") {
+    const input = el("input", { type: "text", maxlength: "100", placeholder: "What Chimeling says", "aria-label": "Your message",
+                                value: state.message });
+    input.addEventListener("input", () => { state.message = input.value; });
+    view.append(section("Your Message", input, el("p", { class: "quiet small" }, "Shown on stream, and read out if the streamer has Text to Speech on.")));
   }
   const aim = el("div", { class: "aim", role: "button", tabindex: "0", "aria-label": "Tap where it lands" },
-    el("span", { class: "quiet" }, "Tap where it lands"));
+    el("span", { class: "quiet" }, chosen[4] === "special" || chosen[4] === "note" ? "Tap where it happens" : "Tap where it lands"));
   aim.addEventListener("click", (event) => {
     const box = aim.getBoundingClientRect();
     throwAt((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
@@ -684,13 +743,53 @@ function drawThrow(view) {
   });
   view.append(section("Aim", aim, $("open") ? el("button", { type: "button", class: "primary",
     onclick: aimOnVideo }, "Aim on the Video") : ""));
+  drawPouch(view);
+  if (extras.stamps) drawStamps(view, extras.stamps);
+  if (extras.medals) drawMedals(view);
+}
+
+function drawPouch(view) {
+  const rows = ((state.acorn || {}).p || []).filter(([id]) => id !== "basket");
+  if (!rows.length) return;
+  view.append(section("Your Pouch", el("ul", { class: "menu" }, rows.map(([id, n]) => el("li", {},
+    el("button", { type: "button", class: "link", onclick: () => { state.item = id; state.pay = "pouch"; draw(); } },
+      el("img", { src: itemPicture(id), alt: "", class: "tiny" }), el("span", {}, nameOf(id))),
+    el("b", {}, `×${n}`)))),
+    el("p", { class: "quiet small" }, "Kept for you between streams. Pick one and tap where it lands.")));
+}
+
+function drawStamps(view, stamps) {
+  const s = (state.acorn || {}).s || [0, stamps.goal, 0, 0];
+  const [row, goal, today, missed] = s;
+  const dots = el("div", { class: "stamps", role: "img", "aria-label": `${row} of ${goal} stamps` },
+    Array.from({ length: goal }, (_, i) => el("i", { class: i < row ? "on" : "" })));
+  const buyMissed = missed && bitsFor(`throw-${stamps.bits}`)
+    ? el("button", { type: "button", class: "bits-button", onclick: () => buy(`throw-${stamps.bits}`, { kind: "stamp" }) },
+        el("span", {}, "Buy the Stamp You Missed"), el("b", { class: "bits" }, `${stamps.bits}`)) : "";
+  view.append(section("Stamp Card", dots,
+    today ? el("p", { class: "quiet small" }, "You have today's stamp. Come back next stream!")
+      : el("button", { type: "button", class: "primary wide", onclick: () => act({ kind: "stamp" }, "Stamping…") }, "Stamp Today"),
+    buyMissed,
+    el("p", { class: "quiet small" }, `${goal} streams in a row fill the card and win a free special.`)));
+}
+
+function drawMedals(view) {
+  const rows = ((state.acorn || {}).m || []).filter(([, medal]) => medal);
+  const golden = (state.acorn || {}).g || 0;
+  if (!rows.length && !golden) return;
+  view.append(section("Your Medals", el("ul", { class: "menu" },
+    golden ? el("li", {}, el("span", {}, "Golden Acorn"), el("b", { class: "medal golden" }, `×${golden}`)) : "",
+    rows.map(([id, medal, n]) => el("li", {}, el("span", {}, `${nameOf(id)} · ${n} thrown`),
+      el("b", { class: `medal ${medal}` }, MEDAL[medal] || medal))))));
 }
 
 function throwAt(x, y) {
   if (!state.item) return;
   const body = { kind: "throw", id: state.item, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 };
   const item = (state.throws || []).find(([id]) => id === state.item) || [];
-  if (state.pay === "bits" && bitsFor(`throw-${item[3]}`)) buy(`throw-${item[3]}`, body);
+  if (item[4] === "note") body.note = state.message.slice(0, 100);
+  if (state.pay === "pouch" && pouchOf(state.item)) act({ ...body, pouch: true }, "Throwing from your Pouch…");
+  else if (state.pay === "bits" && bitsFor(`throw-${item[3]}`)) buy(`throw-${item[3]}`, body);
   else if (item[2] >= 0) act(body, "Throwing…");
 }
 

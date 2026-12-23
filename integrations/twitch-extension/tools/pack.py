@@ -113,6 +113,14 @@ def throwables() -> list[tuple[str, bytes]]:
     p.drawPolygon([QRectF(20, 70, 0, 0).topLeft(), QRectF(42, 42, 0, 0).topLeft(), QRectF(60, 70, 0, 0).topLeft()])
     p.end()
     files.append(("custom.png", png(image)))
+    from sprigcast import acorn_specials
+
+    stills = ROOT / "src" / "sprigcast" / "store" / "assets" / "critters"
+    for sid, *_rest in acorn_specials.SPECIALS:  # a special's picture: its star critter (a cloud for Stink Cloud)
+        star = acorn_specials.STAR.get(sid) or ("cinderpup" if sid == "stampede" else "")
+        icon = QImage(str(stills / f"{star}.webp")) if star else acorn_specials._puff(0)
+        icon = icon.scaled(SIDE, SIDE, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        files.append((f"{sid}.png", png(icon)))
     return files
 
 

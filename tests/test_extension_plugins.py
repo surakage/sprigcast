@@ -88,7 +88,7 @@ def test_acorn_toss_throws_from_the_extension_with_a_cooldown_and_a_storm(reques
     acorns.THROWS.clear()
     acorns._LAST.clear()
     acorns.STORM.update(spent=0, until=0.0, bar_until=0.0)
-    assert [row[0] for row in acorns.menu(acorns._SETTINGS)] == ["acorn", "berry", "pinecone", "leaves", "mud"]
+    assert [row[0] for row in acorns.menu(acorns._SETTINGS)][:5] == ["acorn", "berry", "pinecone", "leaves", "mud"]
     assert acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1000.0) == "Your Acorn is on its way!"
     assert wallet["twitch:1"] == 950 and len(acorns.THROWS) == 1
     assert "rest" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.4, 0.6, now=1002.0)
@@ -194,7 +194,7 @@ def test_bits_throws_fly_at_once_with_no_points_and_can_be_bits_only(requests):
     acorns.THROWS.clear()
     acorns._LAST.clear()
     rows = {row[0]: row for row in acorns.menu(acorns._SETTINGS)}
-    assert rows["acorn"][2:] == [-1, 10] and rows["mud"][3] == 50
+    assert rows["acorn"][2:4] == [-1, 10] and rows["mud"][3] == 50
     assert "Bits only" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.0)
     assert "Thanks for the 10 Bits" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.0, bits=10)
     assert "Thanks" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=10.5, bits=10)  # no wait
@@ -209,21 +209,121 @@ def test_the_catch_button_throws_for_bits_and_saves_a_basket_it_cant_throw(monke
     monkeypatch.setattr(community, "say", lambda text: None)
     thrown = []
     monkeypatch.setattr(catch, "throw", lambda s, key, name, jar, now, paid: thrown.append((jar, paid)) or results.pop(0))
-    catch.SAVED.clear()
+    from sprigcast import acorn_extras
+
+    acorn_extras.forget()
+    monkeypatch.setattr(acorn_extras, "save", lambda: None)
     settings = {**catch.CritterCatchSource.defaults}
     assert "channel points" in catch.extension_throw(settings, "twitch:1", "Fern", now=1.0)  # no Bits: never free
     results = ["none", "caught"]
     assert "saved" in catch.extension_throw(settings, "twitch:1", "Fern", now=2.0, bits=50)
-    assert catch.SAVED == {"twitch:1": 1}
+    assert acorn_extras.pouch("twitch:1") == {"basket": 1}
     assert catch.extension_throw(settings, "twitch:1", "Fern", now=3.0) == catch.EXTENSION_SAYS["caught"]
-    assert catch.SAVED == {} and thrown == [("honey", True), ("honey", True)]
+    assert acorn_extras.pouch("twitch:1") == {} and thrown == [("honey", True), ("honey", True)]
 
 
 def test_each_throwable_is_paid_with_leaves_bits_or_both():
     acorns = _plugin("acorn_toss")
     settings = {**acorns.AcornTossSource.defaults}
-    rows = {row[0]: row[2:] for row in acorns.menu(settings)}
+    rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
     assert rows["acorn"] == [50, 0] and rows["mud"] == [-1, 50] and rows["pinecone"] == [100, 25]
     settings.update(pay_mud="leaves", bits_mud="0", pay_acorn="bits", bits_acorn="0")
-    rows = {row[0]: row[2:] for row in acorns.menu(settings)}
+    rows = {row[0]: row[2:4] for row in acorns.menu(settings)}
     assert "acorn" not in rows and rows["mud"] == [200, 0]  # Bits only with no Bits price: not shown
+
+
+@pytest.fixture
+def ledger(monkeypatch):
+    from sprigcast import acorn_extras
+
+    acorn_extras.forget()
+    monkeypatch.setattr(acorn_extras, "save", lambda: None)
+    yield acorn_extras
+    acorn_extras.forget()
+
+
+def test_bundles_wait_in_the_pouch_and_bits_are_never_lost(requests, ledger):
+    _vr, wallet, said = requests
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "say_medals": False})
+    acorns.THROWS.clear()
+    acorns._LAST.clear()
+    told = acorns.from_viewer("twitch:1", "Fern", "acorn", 0, 0, now=10.0, n=10)
+    assert "10 Acorns are in your Pouch, for 450" in told and wallet["twitch:1"] == 550 and not acorns.THROWS
+    assert "9 more" in acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=11.0, pouch=True)
+    assert ledger.pouch("twitch:1") == {"acorn": 9} and len(acorns.THROWS) == 1 and wallet["twitch:1"] == 550
+    acorns._SETTINGS.clear()  # Acorn Toss isn't on screen: a Bits Owl Swoop waits in the Pouch
+    assert "in your Pouch" in acorns.from_viewer("twitch:2", "Moss", "sp:owl", 0.5, 0.5, now=12.0, bits=100)
+    assert ledger.pouch("twitch:2") == {"sp:owl": 1}
+    assert ledger.earnings()["bits"] == 100 and ledger.earnings()["leaves"] == 450
+
+
+def test_specials_play_with_their_message_and_medals_count(requests, ledger):
+    _vr, _wallet, said = requests
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "blocked": "darn", "cost_acorn": 0})
+    acorns.PLAYING.clear()
+    acorns._LAST.clear()
+    acorns.from_viewer("twitch:1", "Fern", "sp:chime", 0.5, 0.5, now=1.0, bits=100, note="darn it, see www.x.com")
+    assert acorns.PLAYING[-1].note == "*** it, see (link)"
+    for n in range(5):
+        acorns._LAST.clear()
+        acorns.from_viewer("twitch:1", "Fern", "acorn", 0.5, 0.5, now=100.0 + n)
+    assert ledger.medals("twitch:1")[0] == ["acorn", "bronze", 5] and "Bronze Acorn medal" in said[-1]
+    for n in range(3):  # three at once: the third waits for the first to end
+        acorns.special("bark", 0.5, 0.5, now=500.0)
+    assert acorns.PLAYING[-1].born > 500.0
+
+
+def test_the_golden_acorn_and_the_bits_storm(requests, ledger):
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "golden_goal": 150, "storm_bits_goal": 200,
+                             "say_golden": False, "say_storm": False})
+    acorns.THROWS.clear()
+    acorns.GOLD["bits"] = 0
+    acorns.STORM.update(spent=0, bits=0, until=0.0, bar_until=0.0)
+    acorns.from_viewer("twitch:1", "Fern", "mud", 0.5, 0.5, now=1.0, bits=100)
+    assert not any(t.item == "golden" for t in acorns.THROWS)
+    acorns.from_viewer("twitch:2", "Moss", "mud", 0.5, 0.5, now=2.0, bits=100)
+    assert any(t.item == "golden" and t.name == "Moss" for t in acorns.THROWS) and ledger.golden_of("twitch:2") == 1
+    assert acorns.storm_on(3.0) and acorns.BANNER["words"].startswith("Moss threw the GOLDEN")
+
+
+def test_a_full_stamp_card_wins_a_special_and_bits_fill_a_missed_day(requests, ledger):
+    acorns = _plugin("acorn_toss")
+    acorns._SETTINGS.clear()
+    acorns._SETTINGS.update({**acorns.AcornTossSource.defaults, "stamp_goal": 3, "stamp_prize": "sp:owl",
+                             "say_stamps": False})
+    assert ledger.stamp("twitch:1", 3, day="2026-12-01") == ("stamped", 1)
+    assert ledger.stamp("twitch:1", 3, day="2026-12-01") == ("already", 1)
+    ledger.stamp("twitch:9", 3, day="2026-12-02")  # a stream day Fern missed
+    assert ledger.stamp_view("twitch:1", 3, day="2026-12-03") == {"row": 0, "goal": 3, "today": False,
+                                                                 "missed": "2026-12-02"}
+    assert ledger.stamp("twitch:1", 3, bought=True, day="2026-12-03") == ("stamped", 2)
+    assert ledger.stamp("twitch:1", 3, day="2026-12-03") == ("full", 3)
+    assert ledger.stamp_view("twitch:1", 3, day="2026-12-03")["row"] == 0  # the card starts again
+    assert acorns.from_stamp("twitch:5", "Fern", now=1.0) == "Stamped! 1 of 3 in a row."
+
+
+def test_moderators_change_prices_and_turn_things_off_from_chat():
+    acorns = _plugin("acorn_toss")
+    settings = {**acorns.AcornTossSource.defaults}
+    assert acorns.mod_command("!toss off mud ball", settings, 0.0)[0] == {"on_mud": False}
+    assert acorns.mod_command("!toss price owl 500", settings, 0.0)[0] == {"cost_sp_owl": 500}
+    assert acorns.mod_command("!toss bits acorns 25", settings, 0.0)[0] == {"bits_acorn": "25"}
+    assert "Bits can be" in acorns.mod_command("!toss bits acorn 7", settings, 0.0)[1]
+    assert acorns.mod_command("hello", settings, 0.0) == ({}, "")
+
+
+def test_a_bits_act_for_a_plugin_that_isnt_on_waits_in_the_pouch(ledger):
+    from sprigcast import extension_acts
+
+    told = extension_acts.kept_all([{"user": "7", "name": "Fern", "kind": "throw", "id": "sp:bees", "bits": 100},
+                                    {"user": "8", "name": "Moss", "kind": "catch", "bits": 50}])
+    assert "Pouch" in told["7"] and "saved" in told["8"]
+    assert ledger.pouch("twitch:7") == {"sp:bees": 1} and ledger.pouch("twitch:8") == {"basket": 1}
+    rows = ledger.twitch_rows(["twitch:7", "youtube:x"], 5)
+    assert list(rows) == ["7"] and rows["7"]["p"] == [["sp:bees", 1]] and rows["7"]["s"] == [0, 5, 0, 0]

@@ -68,11 +68,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 74, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 75, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube chat",
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "On Twitch the extension shows your channel point Baskets and a Bits Basket button (no free catch)."}
+          "new": "On Twitch the extension shows your channel point Baskets and a Bits Basket button; a Bits Basket with no critter out is kept, even after a restart."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -527,7 +527,7 @@ EXTENSION_SAYS = {"caught": "You caught it! It's in your Field Journal.", "misse
 
 
 EXTENSION_BITS = (25, 50, 100, 250, 500)  # the extension's catch-<n> products in the developer console
-SAVED: dict[str, int] = {}  # Bits Baskets that couldn't be thrown yet (no critter out): thrown next time, this run
+SAVED_ITEM = "basket"  # Bits Baskets that couldn't be thrown yet wait in the viewer's Pouch (acorn_extras), kept
 NO_THROW = ("none", "too late", "in a basket", "already")
 
 
@@ -538,22 +538,22 @@ def extension_throw(settings: dict[str, Any], key: str, name: str, now: float | 
     it. What to tell the viewer."""
     if not settings.get("extension_button", True):
         return "The Catch button is off for this stream."
+    from sprigcast import acorn_extras
+
     now = time.monotonic() if now is None else now
-    if bits <= 0 and not SAVED.get(key):
+    if bits <= 0 and not acorn_extras.pouch(key).get(SAVED_ITEM):
         return "Throw a Basket with Bits here, or redeem one with channel points under the chat."
     jar = str(settings.get("extension_jar") or "honey")
     jar = jar if jar in JARS else "jar"
     result = throw({**settings, "catch_again": True}, key, name, jar, now, paid=True)
     if result in NO_THROW:
         if bits > 0:
-            SAVED[key] = SAVED.get(key, 0) + 1
+            acorn_extras.pouch_add(key, SAVED_ITEM, 1, name)
             log.info("critter catch: a Bits Basket was saved for the next critter")
             return "No critter to throw at right now, so your Basket is saved. Press Catch when the next one is out."
         return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")
     if bits <= 0:
-        SAVED[key] -= 1
-        if SAVED[key] <= 0:
-            del SAVED[key]
+        acorn_extras.pouch_take(key, SAVED_ITEM)
     elif settings.get("say_bits", True):
         _say(settings, f"{name} threw a {JARS[jar][0]} for {bits} Bits!", "twitch")
     return EXTENSION_SAYS.get(result, "Something went wrong. Try again.")

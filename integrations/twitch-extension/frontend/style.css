@@ -230,3 +230,27 @@ input[type="text"]:focus, select:focus { outline: 2px solid var(--accent); outli
 .channel-points { flex: none; padding: 1px 10px; border-radius: 999px; font-weight: 900; font-size: 12px; color: var(--points);
   border: 1px solid var(--points-deep); background: var(--bg); }
 .channel-points::before { content: "◎ "; }
+
+/* Acorn Toss's Pouch, bundles, Stamp Card and medals (user 2026-12-23) */
+.cell small.pouch-count { display: block; margin: 1px 0; font-size: 10px; font-weight: 900; color: var(--accent); }
+.bundles { display: flex; gap: 6px; margin: 0 0 10px; }
+.bundles button { flex: 1 1 0; min-width: 0; padding: 7px 4px; border-radius: 14px; font-weight: 900; font-size: 12px;
+  background: var(--raised); border: 1px solid var(--edge); color: var(--text); }
+.bundles button.chosen { background: var(--pearl); color: var(--pearl-text); border-color: var(--pearl-edge); }
+.bundles small { display: block; font-size: 10px; color: var(--points); }
+.bundles button.chosen small { color: var(--points-deep); }
+.stamps { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.stamps i { width: 26px; height: 26px; border-radius: 50%; border: 2px dashed var(--edge); background: var(--bg); }
+.stamps i.on { border: 2px solid var(--points-deep); background: radial-gradient(circle at 35% 35%, #ffe7a3, var(--points));
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+.bar.golden i { background: linear-gradient(90deg, #fff1b8, #ffcf3a, #e0a020); }
+.medal { flex: none; padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 900; color: #1b130a;
+  border: 1px solid rgba(0, 0, 0, 0.4); }
+.medal.bronze { background: var(--bronze); } .medal.silver { background: var(--silver); }
+.medal.gold, .medal.golden { background: var(--gold); }
+.medal.platinum { background: linear-gradient(135deg, #f4fbff, #b9d7ee, #f4fbff); }
+button.link { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; text-align: left; min-width: 0; }
+img.tiny { width: 26px; height: 26px; object-fit: contain; }
+/* a throwable's or special's name is never cut: a long one takes two lines */
+.cell button span { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; min-height: 2.3em;
+  display: flex; align-items: center; justify-content: center; }

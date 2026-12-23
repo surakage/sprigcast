@@ -110,8 +110,11 @@ Leaves only, because a streamer can say no to them and Bits can't be handed back
 
 The helper checks every purchase receipt with the extension secret (topic `bits_transaction_receipt`,
 the viewer's own id, a known product), plays it once (the transaction id is kept so a receipt can't be
-reused) and drops any `bits` number a viewer's page sends by itself. A Bits Basket thrown while no
-critter is out is saved and thrown by the viewer's next press.
+reused) and drops any `bits` number a viewer's page sends by itself. Nothing bought with Bits is lost: a Bits
+Basket with no critter out, and any Bits purchase that can't play (Acorn Toss isn't on, SprigCast isn't live),
+waits in the viewer's Pouch (src/sprigcast/acorn_extras.py, kept on the streamer's PC) and is thrown from there.
+Each viewer's Pouch, medals and Stamp Card reach their own extension through /v1/points ("acorn", one storage key
+a viewer).
 
 Turn it on in the developer console (once):
 
@@ -119,7 +122,8 @@ Turn it on in the developer console (once):
 2. Version settings > Monetization: turn on "Bits enabled".
 3. Add these products (SKU, Bits), "In Development" on until Twitch reviews the version:
    `catch-25` 25, `catch-50` 50, `catch-100` 100, `catch-250` 250, `catch-500` 500,
-   `throw-10` 10, `throw-25` 25, `throw-50` 50, `throw-100` 100, `throw-250` 250, `throw-500` 500.
+   `throw-10` 10, `throw-25` 25, `throw-50` 50, `throw-100` 100, `throw-250` 250, `throw-500` 500,
+   `throw-1000` 1000. The throw products also pay for Acorn Toss's specials and a missed stamp on the Stamp Card.
 
 Buying on your own channel while testing spends no Bits.
 
