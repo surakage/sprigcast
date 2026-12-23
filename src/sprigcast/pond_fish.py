@@ -1,4 +1,4 @@
-"""Pond Cast's fish and the odd things that bite (no Qt): 164 fish, each tied to a spot (or any), seasons and day or
+"""Pond Cast's fish and the odd things that bite (no Qt): 162 of our own fish and 60 real kinds, each tied to a spot (or any), seasons and day or
 night, plus 20 curios. Our own names and looks.
 
 User 2026-12-23: "add over 151 unique fishes, with legendary fishes, and other random items that can be caught,
@@ -171,7 +171,7 @@ Crystal Pike|r|long|sky|w|d
 Iceberg Bass|r|fish|snow|w|n
 Thunderhead Trout|e|fish|teal|s|d
 Echo Muskie|e|long|night|s|n
-Golden Trout|e|fish|gold|u|d
+Sunflare Trout|e|fish|gold|u|d
 Shooting Star Char|e|fish|night|u|n
 Copperleaf Sturgeon|e|long|ember|f|d
 Howling Pike|e|long|silver|f|n
@@ -228,6 +228,73 @@ Golden Acorn|treasure|150|orb|gold|*
 Treasure Chest|treasure|300|box|cocoa|*
 """
 
+# Real fish (user 2026-12-23 "use real world fishes as well ... and get the real life look"): freshwater kinds of
+# ponds, marshes and lakes, with their real lengths, drawn by pond_art from their form, colours and markings.
+# name | rarity | form | spots (g garden, m marsh, l lantern, p pine, * all) | seasons | time | cm from-to |
+# back, side, belly, fins | markings (pond_art._marks)
+REAL = """
+Bluegill|c|sunfish|gml|*|d|12-25|#3d5a52,#7f9a7a,#e9c27a,#5a6f5c|bars:#2e3f3a:7;ear:dark;redbelly:#e39a4a
+Pumpkinseed|c|sunfish|gm|*|d|10-22|#5f7a54,#a9a26a,#f0a245,#8a8a50|speckle:#d96a3a;ear:red;redbelly:#f08a2a
+Yellow Perch|c|perch|gpl|*|*|15-30|#4f6b2f,#c9c35a,#f2ecd2,#c98a3a|bars:#2f3d1c:7
+Golden Shiner|c|minnow|gm|*|*|8-20|#6b7a4a,#e3c66a,#f6efd0,#d8b25a|scaleshine
+Fathead Minnow|c|minnow|gm|*|*|5-9|#5b5a45,#a19a7a,#e6e0cc,#7d7760|stripe:#3e3a2c
+Creek Chub|c|minnow|gp|swu|d|10-25|#4e5a5a,#a6b0a8,#eef0ea,#8c948e|stripe:#2e3434
+Common Carp|c|carp|gm|swuf|*|35-80|#5a4a28,#b08a3c,#e9d79a,#8a6a34|
+Goldfish|c|goldfish|gl|*|*|8-25|#e8792a,#f39a2a,#fbd27a,#f2a24a|scaleshine
+Black Crappie|c|crappie|ml|*|n|15-30|#2e3a36,#b8bca8,#e8eadc,#6a6e5e|mottle:#1e2420:0.7
+White Crappie|c|crappie|gm|*|d|15-30|#4a5c56,#c9cfc0,#f0f2ea,#8a8e7e|bars:#3a463e:8
+Rock Bass|c|sunfish|mp|*|*|15-25|#4a3e2a,#8c7a4e,#d8c08a,#6a5a3a|spots:#2a2014:0.8:0.8
+Green Sunfish|c|sunfish|gm|swu|d|10-20|#3e5a48,#6e8a6a,#e2c47a,#5a7a5e|speckle:#7ad0d8;ear:dark
+Brown Bullhead|c|bullhead|ml|*|n|20-35|#3a2c1e,#6b543a,#e8d8b0,#4a3a28|mottle:#2a2016:0.9
+Yellow Bullhead|c|bullhead|gm|*|n|15-30|#5a4a20,#a08a3c,#f2e6a8,#7a6a2c|
+Roach|c|minnow|gm|*|*|15-30|#3c4a52,#b6c0c4,#eef2f2,#d8603a|scaleshine
+Rudd|c|minnow|gm|swu|d|15-30|#5a5a2e,#c6b45a,#efe2b0,#e0482a|scaleshine
+Tench|c|carp|m|swu|n|20-50|#2e4020,#5e7a36,#c9c27a,#3e5228|
+Common Bream|c|shad|gm|*|*|25-50|#4a4a3a,#a89a6a,#e0d8b8,#5a5446|scaleshine
+Gizzard Shad|c|shad|ml|swuf|*|20-35|#3a5a6a,#c0ccd2,#f2f4f4,#9aa4a8|spots:#2a3a44:0.05:1.4
+Mosquitofish|c|minnow|g|swu|d|3-6|#6a6a52,#b0aa8c,#e8e4d6,#8a866c|speckle:#2e2c22
+Largemouth Bass|u|bass|gm|swuf|d|25-60|#3e5a2e,#8aa25a,#ece6c6,#6a7a46|mottle:#2a3a1c:1.1;stripe:#2a3a1c
+Smallmouth Bass|u|bass|p|swu|d|25-50|#5a4a2a,#a08a4e,#e8dcb4,#7a6a40|bars:#4a3a1e:9
+Rainbow Trout|u|trout|p|wsf|d|30-60|#4e6a5a,#b8c4b6,#f2f0ea,#8a9a8a|band:#e8708a;spots:#1e2620:0.6:0.8
+Brown Trout|u|trout|p|wsf|*|30-60|#5a4a2a,#b49a5a,#f2e4b8,#9a7e46|halo:#2a1e12:0.7:1;halo:#c8402a:0.4:0.7
+Brook Trout|u|trout|p|wf|d|20-40|#2e4232,#6a7a52,#e8804a,#a85a32|worms:#d8d8a0;halo:#e84a3a:0.6:0.7;redbelly:#e8703a
+Channel Catfish|u|catfish|ml|suf|n|35-80|#4a5462,#9aa4b0,#eef0f2,#6a7480|speckle:#2a3038
+Northern Pike|u|pike|mp|wsf|d|50-100|#3a4a26,#6e8a3e,#ece8c4,#7a8a4a|mottle:#d8d89a:1.0
+Walleye|u|walleye|pl|wsf|n|35-70|#5a5a2a,#b8a84e,#f0ead0,#8a7a3a|mottle:#3a3a1a:1.2
+Chain Pickerel|u|pike|m|wsf|d|35-60|#3a4a26,#7a8a44,#ece8c4,#6a7a3e|worms:#2a3414
+Lake Whitefish|u|salmon|p|wf|*|35-60|#5a6a72,#c6ced2,#f4f6f6,#a6b0b4|scaleshine
+Koi|u|carp|gl|*|d|30-70|#f2f0ea,#f6f4ee,#fbfaf6,#f6e8e0|koi:#e84a2a;koi:#1e1e22
+White Bass|u|bass|ml|su|d|25-40|#4a5a6a,#c6ccd2,#f2f4f6,#9aa2aa|stripe:#3a4048:many
+Freshwater Drum|u|drum|ml|suf|n|30-60|#5a6266,#b6bcbe,#eceeee,#8a9294|scaleshine
+Grass Carp|u|carp|gm|su|d|60-110|#4a5a3a,#a0aa7a,#e8eacc,#6a7a52|
+Zander|u|walleye|pl|wf|n|40-80|#4a5a5a,#a8b4ae,#eef0ea,#7a8a86|bars:#2e3a36:8
+Barbel|u|carp|p|su|n|40-80|#5a5236,#a69a6a,#eae2c6,#c8803a|
+Ide|u|minnow|gm|sf|d|30-50|#3a4a52,#c6c8b8,#f0f0e6,#e0703a|scaleshine
+Tilapia|u|tilapia|g|su|d|20-40|#4a5a5a,#9aa8a2,#e6eae2,#7a8a84|bars:#3a4642:7
+Arctic Char|r|salmon|p|w|*|40-70|#2e4a5a,#6a8a9a,#e8603a,#c8503a|halo:#f2d8c8:0.6:0.8;redbelly:#e85a2a
+Lake Trout|r|salmon|p|wf|*|50-90|#3a4a46,#7a8a82,#eef0ea,#6a7a74|worms:#e2e6d8;speckle:#e2e6d8
+Grayling|r|grayling|p|wsf|d|30-50|#3e4a56,#9aa2b0,#e8eaee,#7a6a9a|speckle:#1e2228;scaleshine
+Muskellunge|r|pike|mp|wsf|d|80-130|#4a5a3a,#9aa46a,#eeeacc,#a88a4a|bars:#3a4626:10
+Flathead Catfish|r|catfish|m|su|n|50-110|#5a4a2a,#a08a5a,#eae0c0,#7a6a46|mottle:#3a2e18:1.3
+Blue Catfish|r|catfish|ml|suf|n|60-120|#3a4a6a,#8a9ab8,#eef0f4,#5a6a88|
+Longnose Gar|r|gar|m|su|d|60-120|#4a5a36,#a0a676,#eee8cc,#8a8a5a|spots:#2a2e1a:0.6:0.8
+Bowfin|r|bowfin|m|suf|n|45-75|#3a4a2e,#6e7a4e,#d8d6aa,#4e5a36|mottle:#2a3420:1.1
+Burbot|r|burbot|p|w|n|35-80|#4a4a2a,#8a8250,#dcd6aa,#6a6436|mottle:#2a2814:1.2
+Sauger|r|walleye|l|wf|n|30-50|#4a4a2a,#a89a5a,#eee8d0,#8a7a46|mottle:#2a2a14:1.0
+Chinook Salmon|r|salmon|p|f|*|70-110|#3a4a56,#a8b2b8,#f2f2f0,#6a7882|spots:#1e2428:0.3:1.0
+Coho Salmon|r|salmon|p|f|d|50-75|#3a5a4a,#c84a3a,#e8d8c8,#6a3a30|spots:#1e2420:0.2:0.8;redbelly:#c03a30
+Cutthroat Trout|r|trout|p|swu|d|30-55|#5a6a46,#c2b47a,#f0e6c8,#9a8a5a|spots:#1e2014:0.7:0.9;band:#e0583a
+Golden Trout|e|trout|p|u|d|25-40|#7a6a2a,#e8c23a,#f06a3a,#e0a83a|band:#e0402a;bars:#6a7a4a:9;spots:#2a2414:0.3:0.7
+Tiger Muskie|e|pike|m|sf|d|90-130|#5a6a3a,#b8b06a,#f0ead0,#a88a46|bars:#2e3418:14
+Peacock Bass|e|bass|gl|u|d|30-60|#4a6a2a,#c8c03a,#f2e6a0,#d0602a|bars:#1e2a14:3;eyespot
+Mahseer|e|carp|p|su|d|60-120|#5a4a2a,#d8a84a,#f2e2b0,#c8803a|scaleshine
+Alligator Gar|l|gar|m|su|*|150-250|#4a5236,#8a8a62,#e6e0c4,#6a6a46|mottle:#2a2a1a:1.2
+Lake Sturgeon|l|sturgeon|p|swf|*|120-200|#4a4a46,#8a8a84,#e6e4dc,#6a6a64|
+Paddlefish|l|paddlefish|m|s|*|110-180|#4a5462,#8a94a2,#eef0f2,#6a7482|speckle:#3a404a
+Wels Catfish|l|catfish|ml|suf|n|130-250|#2e2e2a,#5a5a4a,#d8d4c0,#3a3a32|mottle:#1a1a16:1.4
+Taimen|l|salmon|p|w|*|90-150|#4a3a3a,#a8707a,#e8dcd8,#c85a3a|halo:#1e1414:0.5:1.0;redbelly:#b84a3a
+"""
+
 
 def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
@@ -250,6 +317,27 @@ def fish_rows() -> list[dict]:
             rows.append({"id": slug(name), "name": name, "rarity": RARITY_CODES[rarity], "shape": shape,
                          "color": color, "body": body, "fin": fin, "spot": spot, "seasons": _seasons(seasons),
                          "times": _times(times), "curio": False})
+    return rows
+
+
+SPOT_LETTERS = {"g": "garden", "m": "marsh", "l": "lantern", "p": "pine"}
+
+
+def real_rows() -> list[dict]:
+    """The real fish: one row per spot it swims in (ids "<kind>@<spot>" past the first, so the Book counts the kind
+    once a spot)."""
+    rows = []
+    for line in REAL.strip().splitlines():
+        name, rarity, form, spots, seasons, times, cm, palette, marks = (part.strip() for part in line.split("|"))
+        low, high = (int(v) for v in cm.split("-"))
+        colors = palette.split(",")
+        where = ("*",) if spots == "*" else tuple(SPOT_LETTERS[c] for c in spots)
+        for spot in where:
+            rows.append({"id": slug(name) if spot == where[0] else f"{slug(name)}@{spot}", "kind": slug(name),
+                         "name": name, "rarity": RARITY_CODES[rarity], "shape": "fish", "color": "", "body": colors[1],
+                         "fin": colors[3], "spot": spot, "seasons": _seasons(seasons), "times": _times(times),
+                         "curio": False, "real": True, "form": form, "palette": colors, "marks": marks,
+                         "cm": (low, high)})
     return rows
 
 

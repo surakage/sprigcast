@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import random
 from types import SimpleNamespace
 
@@ -206,10 +205,11 @@ def test_over_151_fish_and_every_spot_season_and_time_has_every_rarity():
 
     from sprigcast import pond_game as pg
 
-    assert pg.FISH_COUNT > 151 and len(pg.CURIOS) >= 20 and len(pg.FISH_BY_ID) == len(pg.ROWS)  # names unique
-    assert sum(1 for r in pg.ROWS if r["rarity"] == "legendary") >= 16
+    assert pg.FISH_COUNT > 151 + 50 and len(pg.CURIOS) >= 20 and len(pg.FISH_BY_ID) == len(pg.ROWS)  # ids unique
+    assert pg.REAL_COUNT >= 60 and len({r["name"] for r in pg.ROWS if not r.get("real")}) == 182  # ours: unique names
+    assert sum(1 for r in pg.ROWS if r["rarity"] == "legendary" and not r.get("real")) >= 16
     for spot in pg.SPOTS:
-        assert len(pg.SPOTS[spot]["fish"]) == 36
+        assert sum(1 for f in pg.SPOTS[spot]["fish"] if not pg.ROW_BY_ID[f].get("real")) == 36
         for season in pg.SEASONS:
             for time in pg.TIMES:
                 have = Counter(pg.FISH_BY_ID[f][2] for f in pg.pool(spot, season, time))
@@ -281,7 +281,7 @@ def test_the_shop_takes_leaves_and_bait_is_paid_each_cast(monkeypatch, quiet):
     assert pc._gear().rod("twitch:1") == "twig"
     feed.say(_message("!pond rod bamboo"), _message("!cast honey"))
     pc.tick(settings, 4.0)
-    assert pc.POND.now["bait"] == "honey" and pc.POND.now["rod"] == "bamboo" and wallet["twitch:1"] == 540
+    assert pc.POND.now["bait"] == "honey" and pc.POND.now["rod"] == "bamboo" and wallet["twitch:1"] == 600 - 25 - 60  # the cast, then the bait
     feed.say(_message("!cast mystery", "kick", "Ivy", "2"))
     pc.tick(settings, 5.0)
     assert not any(c["key"] == "kick:2" for c in pc.POND.line)  # unknown bait: told the shop, no cast
@@ -300,8 +300,8 @@ def _hook(pc, rarity, now, settings, rng_seed=1, rod="twig"):
     pc.POND.now = {"key": "twitch:1", "name": "Fern", "place": "twitch", "bait": "", "rod": rod, "bite_at": now}
     real = pg.catch
 
-    def fixed(rng, spot="garden", rod="twig", bait="", season="summer", time="day"):
-        got = real(rng, spot, rod, bait, season, time)
+    def fixed(rng, spot="garden", rod="twig", bait="", season="summer", time="day", boost=None):
+        got = real(rng, spot, rod, bait, season, time, boost)
         return {**got, "id": fish["id"], "name": fish["name"], "rarity": rarity, "curio": False}
 
     return fixed
@@ -319,11 +319,14 @@ def test_chat_reels_in_a_big_fish_and_helpers_get_leaves(monkeypatch, quiet):
     pc.tick(settings, 1.0)
     fight = pc.POND.now["fight"]
     assert fight.need == 4 and "caught" not in pc.POND.now and any("hooked something rare" in s for s in quiet.said)
-    feed.say(_message("!reel"), _message("!reel"), _message("!reel", "kick", "Ivy", "2"))  # Fern counts once a second
+    feed.say(_message("!reel"), _message("!reel", "kick", "Ivy", "2"), _message("!reel", "kick", "Ivy", "2"))
     pc.tick(settings, 2.0)
-    assert fight.reels == 2
-    feed.say(_message("!reel"), _message("!reel", "youtube", "Oak", "3"))
+    assert fight.reels == 1  # Fern cast it and can't help; Ivy counts once a second
+    feed.say(_message("!reel", "kick", "Ivy", "2"), _message("!reel", "youtube", "Oak", "3"),
+             _message("!reel", "youtube", "Moss", "4"))
     pc.tick(settings, 3.5)
+    feed.say(_message("!reel", "kick", "Ivy", "2"), _message("!reel", "youtube", "Oak", "3"))
+    pc.tick(settings, 5.0)
     assert "caught" in pc.POND.now and ("kick:2", 5) in quiet.given and ("youtube:3", 5) in quiet.given
     assert ("twitch:1", 5) not in quiet.given  # the angler isn't paid for helping themselves
 
@@ -358,7 +361,7 @@ def test_lines_snap_more_on_big_fish_and_less_with_a_good_rod():
     fight = pg.Fight({"rarity": "epic"}, "twig", 0.0, random.Random(3), {"snaps": False})
     fight.snap_at = 5.0
     assert fight.state(6.0) == "snapped"
-    fight.snap_at, fight.reels = 5.0, fight.need
+    fight.snap_at, fight.reels = 5.0, fight.need + 2
     assert fight.state(6.0) == "landed"  # reeled in before the snap moment counts
 
 
@@ -373,7 +376,9 @@ def test_the_book_pages_and_records():
         marks.append(book.add("k", "Fern", {"id": fish, "cm": pg.RARITY[rarity][3], "spot": spot, "rarity": rarity}))
     assert all(m["new"] for m in marks) and marks[-1]["page"] == spot and not any(m["page"] for m in marks[:-1])
     assert not any(m["record"] for m in marks)  # the first of each kind sets the record quietly
-    assert book.found("k", spot) == 36 and book.found("k") == 36 and book.total() == pg.FISH_COUNT
+    kinds = {pg.kind_of(f) for f in pg.SPOTS[spot]["fish"]}
+    assert book.found("k", spot) == len(pg.SPOTS[spot]["fish"]) and book.found("k") == len(kinds)
+    assert book.total() == pg.FISH_COUNT
     again = book.add("j", "Ivy", {"id": "yeti-carp", "cm": 200, "spot": spot, "rarity": "legendary"})
     assert again["record"] and book.records["yeti-carp"]["name"] == "Ivy" and not again["page"]
     assert not book.add("j", "Ivy", {"id": "old-garden-boot", "cm": 30, "spot": spot, "rarity": "junk"})["new"]
@@ -440,10 +445,139 @@ def test_each_spot_draws_in_every_season(spot, season):
                 "tourney": (90, "biggest", (("Fern", 30),))}
         image = pc.paint(view, dict(pc.PondCastSource.defaults), 0.25)
         assert (image.width(), image.height()) == (round(pc.W / 4), round(pc.H / 4))
-    fight = {**pc.sample_view(), "caught": None, "fight": (2, 7, 9, 3, "epic"), "spot": spot, "season": season}
-    lost = {**pc.sample_view(), "caught": None, "lost": ("snapped", "Moonscale", "legendary")}
-    for v in (fight, lost):
+    moments = [{"phase": "cast", "at": 0.5}, {"phase": "wait", "at": 0.3, "bite_in": 0.7},
+               {"phase": "bite", "at": 0.2}, {"phase": "fight", "at": 2.0, "fight": (2.5, 7, 9, 3, "epic")},
+               {"phase": "leap", "at": 0.3}, {"phase": "lost", "at": 0.4, "lost": ("snapped", "Moonscale", "legendary")},
+               {"phase": "lost", "at": 1.4, "lost": ("away", "Bluegill", "common"), "weather": "storm"},
+               {"phase": "idle", "name": None, "weather": "snow"}, {"phase": "wait", "at": 3, "weather": "fog"}]
+    for moment in moments:
+        v = {**pc.sample_view(), "spot": spot, "season": season, **moment}
         pc.paint(v, dict(pc.PondCastSource.defaults), 0.25)
+
+
+def test_channel_points_bits_and_subs_cast_and_chat_casts_cost_leaves(monkeypatch, quiet):
+    from sprigcast.events import StreamEvent
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
+    monkeypatch.setattr(pc.sg, "live_now", lambda: True)
+    settled = []
+
+    class Reward:
+        id = "r1"
+
+        def settle(self, ref, keep):
+            settled.append((ref, keep))
+
+    monkeypatch.setitem(pc.REWARDS, "twitch", Reward())
+    wallet = {"youtube:9": 30}
+    monkeypatch.setattr(pc.sg, "spend", lambda key, n: wallet.get(key, 0) >= n and not wallet.update({key: wallet[key] - n}))
+    settings = {**pc.PondCastSource.defaults, "twitch_reward_id": "r1", "cast_delay_s": 3}
+    assert pc.heard(StreamEvent("redeem", "twitch", "Fern", "1", reward_id="r1", ref="x"), settings, 0.0) == "cast"
+    assert settled == [("x", True)] and not pc.POND.line  # waits Cast Delay for the alert first
+    assert pc.heard(StreamEvent("redeem", "twitch", "Fern", "1", reward_id="other"), settings, 0.0) is None
+    assert pc.heard(StreamEvent("cheer", "twitch", "Ivy", "2", amount=250), settings, 0.0) == "cast"  # 2 casts
+    assert pc.heard(StreamEvent("gift", "twitch", "Oak", "3", amount=3), settings, 0.0) == "cast"  # 3 casts
+    assert pc.heard(StreamEvent("cheer", "twitch", "Ivy", "2", amount=50), settings, 0.0) is None  # too few Bits
+    pc._later(3.0, settings)
+    assert [c["name"] for c in pc.POND.line] == ["Fern", "Ivy", "Ivy", "Oak", "Oak", "Oak"]
+    pc.tick(settings, 3.5)  # (the first look only marks where chat is)
+    feed.say(_message("!cast"), _message("!cast", "youtube", "Moss", "9"))
+    pc.tick(settings, 4.0)
+    assert any("channel point reward" in s for s in quiet.said)  # Twitch casts by its reward here
+    assert wallet["youtube:9"] == 5 and pc.POND.line[-1]["name"] == "Moss"  # YouTube pays Leaves
+    feed.say(_message("!cast", "youtube", "Moss", "9"))
+    pc.tick(settings, 70.0)
+    assert sum(c["name"] == "Moss" for c in pc.POND.line) == 1
+
+
+def test_the_angler_cant_reel_and_the_fish_pulls_back():
+    from sprigcast import pond_game as pg
+
+    fight = pg.Fight({"rarity": "legendary"}, "twig", 0.0, random.Random(1), {"snaps": False}, "twitch:1")
+    assert not fight.reel("twitch:1", "Fern", 1.0) and fight.reel("kick:2", "Ivy", 1.0)
+    assert fight.progress(1.0) > fight.progress(9.0)  # with nobody reeling it swims back out
+    moon = pg.Fight({"rarity": "legendary"}, "moon", 0.0, random.Random(1), {"snaps": False}, "twitch:1")
+    assert moon.pull < 0  # a moon rod out-pulls a fish on its own, slowly
+
+
+def test_frenzies_weather_and_rare_boost_lift_rare_fish(monkeypatch, quiet):
+    from sprigcast.store import pond_cast as pc
+
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(2)))
+    monkeypatch.setattr(pc, "_STATE", {"held": False})
+    settings = {**pc.PondCastSource.defaults, "weather": "storm", "rare_boost": 200}
+    pc._weather_clock(settings, 0.0)
+    pc.start_frenzy(settings, 0.0)
+    pc._boost(settings, 1.0)
+    assert pc.POND.boost["rare"] == 4.0 and pc.POND.boost["legendary"] > 7 and pc.POND.quick == 0.5
+    calm = dict(pc.pg.weights("garden"))
+    lifted = dict(pc.pg.weights("garden", boost=pc.POND.boost))
+    legend = next(f for f in calm if pc.pg.FISH_BY_ID[f][2] == "legendary")
+    assert lifted[legend] > calm[legend] * 7 and any("frenzy" in s for s in quiet.said)
+    pc._boost(settings, 200.0)
+    assert pc.POND.quick == 1.0  # the frenzy is over
+
+
+def test_own_catches_from_a_picture_folder(tmp_path, monkeypatch):
+    from sprigcast.store import pond_cast as pc
+
+    monkeypatch.setattr(pc, "_STATE", {"held": False})
+    for name in ("Golden Boot (epic).png", "Mystery_Cat.webp", "notes.txt"):
+        (tmp_path / name).write_bytes(b"")
+    pc._own_catches({"own_folder": str(tmp_path)})
+    assert pc.pg.ROW_BY_ID["own-golden-boot"]["rarity"] == "epic" and pc.pg.ROW_BY_ID["own-mystery-cat"]["rarity"] == "rare"
+    assert "own-golden-boot" in dict(pc.pg.weights("pine", season="winter", time="night"))
+    pc._own_catches({"own_folder": ""})
+    assert "own-golden-boot" not in pc.pg.ROW_BY_ID
+
+
+def test_real_fish_have_their_own_lengths_weights_and_stars():
+    from sprigcast import pond_game as pg
+
+    rng = random.Random(4)
+    for _ in range(300):
+        got = pg.catch(rng, "pine", "moon", "", "winter", "day")
+        row = pg.ROW_BY_ID[got["id"]]
+        if row.get("real"):
+            low, high = row["cm"]
+            assert low <= got["cm"] <= high and got["kg"] > 0 and got["stars"] in (1, 2, 3)
+    assert pg.kilos(pg.ROW_BY_ID["bluegill"], 20) > pg.kilos(pg.ROW_BY_ID["rainbow-trout"], 20)  # deep body, heavier
+
+
+def test_the_card_moves_through_a_cast(monkeypatch, quiet):
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(5)))
+    settings = {**pc.PondCastSource.defaults, "fights": False, "cast_cost": 0}
+    pc.tick(settings, 0.0)
+    feed.say(_message("!cast"))
+    pc.tick(settings, 1.0)
+    assert pc.view(1.5)["phase"] == "cast" and pc.view(3.0)["phase"] == "wait"
+    assert pc.view(1.5)["at"] != pc.view(1.55)["at"]  # a new picture each frame while it moves
+    bite = pc.POND.now["bite_at"]
+    pc.tick(settings, bite + 0.1)
+    assert pc.view(bite + 0.3)["phase"] == "bite" and pc.view(bite + 0.1 + pc.pg.LEAP_S + 0.5)["phase"] == "leap"
+    assert pc.view(1000.0)["phase"] in ("leap", "idle")
+    idle = pc.view(5000.0) if pc.POND.now is None else None
+    assert idle is None or idle["phase"] == "idle"
+
+
+def test_help_top_and_stats_in_chat(monkeypatch, quiet):
+    from sprigcast.store import pond_cast as pc
+
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    settings = {**pc.PondCastSource.defaults, "twitch_reward_id": "r1"}
+    pc.tick(settings, 0.0)
+    feed.say(_message("!fishhelp"), _message("!fishtop"), _message("!fishstats"), _message("!dex"))
+    pc.tick(settings, 1.0)
+    assert any("Twitch channel points" in s and "!reel" in s for s in quiet.said)
+    assert any(s.startswith("This month") for s in quiet.said) and any("fish found" in s for s in quiet.said)
 
 
 # All four --------------------------------------------------------------------------------------------------

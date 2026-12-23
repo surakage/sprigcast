@@ -128,7 +128,8 @@ PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishmen
                                             "chat_walkers": ("jump", "wave", "dance", "sleep"),
                                             "video_requests": ("skip",), "tier_vote": ("tier",),
                                             "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
-                                            "pond_cast": ("pond",)}
+                                            "pond_cast": ("pond", "reel", "fishhelp", "dex", "fishdex",
+                                                          "fishtop", "fishstats")}
 # Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
 # must be on for chat to use it ("" = always).
 PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
