@@ -123,12 +123,13 @@ class RecordingPage(QWidget):
 
         browse = browse_pill()
         browse.clicked.connect(self._browse)
-        snug_text(self.folder)  # as long as the folder's name, not the card
+        # (Petal 12-23) the box fills its row and Browse sits at the end: snug to the name, a short path left the
+        # row half empty at 1024
+        self.folder.setMinimumWidth(160)
         row = QHBoxLayout()
         row.setSpacing(8)
-        row.addWidget(self.folder)
+        row.addWidget(self.folder, 1)
         row.addWidget(browse)
-        row.addStretch(1)
         form.addRow(tt("Folder"), row)  # (Settings → Recording puts it in its Saved To card)
         self.container = QComboBox()
         for key, label in CONTAINER_LABELS.items():
@@ -246,7 +247,7 @@ class RecordingPage(QWidget):
         hint.setWordWrap(True)  # longer in Spanish: wraps rather than widen the page past the window
         hint.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)  # a wrapped label's guessed
         # height is taller than its one line: centred, it floated well below its box (user 2026-12-15 "too much space")
-        form.addRow("", hint)
+        form.addRow(hint)  # spanning: the same left edge as every hint on the page (Petal 12-23)
         self.size_box.currentIndexChanged.connect(self._say_good_kbps)
         self._say_good_kbps()
 

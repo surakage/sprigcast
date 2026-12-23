@@ -6068,5 +6068,9 @@
  "Save settings to a file": "Guardar ajustes en un archivo",
  "Load settings from a file": "Cargar ajustes desde un archivo",
  "What and Where": "Qué y Dónde",
- "Picture Quality": "Calidad de Imagen"
+ "Picture Quality": "Calidad de Imagen",
+ "Encoder effort": "Esfuerzo del Codificador",
+ "Medium": "Medio",
+ "What each destination gets": "Lo que Recibe Cada Destino",
+ "Destination": "Destino"
 }

@@ -89,8 +89,8 @@ QUALITY_STEPS = (
 
 
 # The three quick picks on the Quality row; the other steps (and Custom) are under Fine tuning (expert).
-QUICK_QUALITY = (("lighter", "Lighter"), ("balanced", "Balanced"), ("better", "Sharper"))  # (user 12-23: "Faster"
-# read as a faster recording; it only trades how hard the encoder works against sharpness)
+QUICK_QUALITY = (("lighter", "Low"), ("balanced", "Medium"), ("better", "High"))  # (user 12-23: "Faster"
+# read as a faster recording; then "Lighter/Sharper" clashed with How It Looks' Light/Sharp: Petal 12-23)
 
 
 def stream_settings_words(collection) -> str:
@@ -200,11 +200,11 @@ class EncoderForm(QGroupBox):
         form.addRow(tt("Video encoder"), encoder_row)
         self.quick = Segmented(list(QUICK_QUALITY))
         self.quick.picked.connect(self._quick_picked)
-        form.addRow(tt("Encoding"), self.quick)
+        form.addRow(tt("Encoder effort"), self.quick)
         # what the three picks trade, on the page: the encoder's effort against sharpness, at the same bitrate
         self.trade = _hint("")
         self.trade.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        form.addRow("", self.trade)
+        form.addRow(self.trade)  # spanning, as every hint: one left edge (Petal) and no guessed extra height
         self.load_row = QWidget()
         load = QVBoxLayout(self.load_row)
         load.setContentsMargins(0, 0, 0, 0)
@@ -391,8 +391,8 @@ class EncoderForm(QGroupBox):
         from sprigcast.output.recorder import on_cpu
 
         part = tr("the CPU") if on_cpu(self.codec()) else tr("the graphics card")
-        self.trade.setText(tr("Lighter works {part} less and looks a little softer. Sharper looks cleaner at the "
-                              "same bitrate and works {part} harder.", part=part))
+        self.trade.setText(tr("High looks cleaner at the same bitrate and works {part} harder. Low leaves {part} "
+                              "the most room, a little softer.", part=part))
 
     def reset_to_defaults(self) -> None:
         d = EncoderSettings()
@@ -773,8 +773,8 @@ class StreamQuality(QWidget):
         self.stream_form._form.addRow(_left(self.optimize))
         self.cards.add(self.stream_form)
 
-        # What each place gets, read from the place list (its unsaved choices too: show_places)
-        self.places_box = QGroupBox(tt("What each place gets"))
+        # What each destination gets, read from the place list (its unsaved choices too: show_places)
+        self.places_box = QGroupBox(tt("What each destination gets"))
         places = QVBoxLayout(self.places_box)
         places.setContentsMargins(0, 0, 0, 0)
         places.setSpacing(10)
@@ -909,7 +909,7 @@ class StreamQuality(QWidget):
         rows = place_rows(outputs, canvases)
         self.places_grid_holder.setVisible(bool(rows))
         self.no_places.setVisible(not rows)
-        for col, title in enumerate(("Place", "Picture", "Frame rate", "Bitrate", "Auto-pilot")):
+        for col, title in enumerate(("Destination", "Picture", "Frame rate", "Bitrate", "Auto-pilot")):
             head = QLabel(tr(title).upper())
             head.setStyleSheet(f"color: {theme.MUTED}; font-size: 11px; font-weight: 600; letter-spacing: 1px;"
                                " background: transparent; border: none;")
@@ -1036,6 +1036,13 @@ class SavedTo(QGroupBox):
         form.addRow(taken.labelItem.widget(), taken.fieldItem.layout())
         box.addLayout(form)
         rows_of(form)
+        # (Petal 12-23) the folder box fills the row and Browse sits at its end: at 1024 a short path left a gap
+        line = form.itemAt(0, QFormLayout.ItemRole.SpanningRole) or form.itemAt(0, QFormLayout.ItemRole.FieldRole)
+        row = line.widget() if line is not None else None
+        if row is not None and row.layout() is not None and row.layout().count() == 2:
+            row.layout().setStretch(0, 0)
+            row.layout().setStretch(1, 1)
+            row.layout().setAlignment(row.layout().itemAt(1).widget(), Qt.AlignmentFlag.AlignVCenter)
         self.bar = QProgressBar()
         self.bar.setRange(0, 1000)
         self.bar.setTextVisible(False)
