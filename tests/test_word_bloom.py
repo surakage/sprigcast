@@ -188,6 +188,8 @@ def plugin(monkeypatch):
     monkeypatch.setattr(plugin, "_reward", lambda key, name, leaves, settings: given.append((key, leaves)))
     monkeypatch.setattr(plugin, "_blocked", lambda: set())
     monkeypatch.setattr(plugin, "BOOK", wb.Book())
+    monkeypatch.setattr(wb, "today", lambda: "2026-12-24")
+    plugin.BOOK.daily = "2026-12-24"  # today's Daily Bloom was played: these tests play normal levels
     monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(4)))
     monkeypatch.setattr(plugin, "_STATE", {"held": False, "seen": None, "version": -1, "mixed": 0.0, "settings": {}})
     monkeypatch.setattr(plugin, "live_for_viewers", lambda: 1.0)
@@ -1117,3 +1119,52 @@ def test_a_vertical_canvas_gets_a_tall_card_that_only_shows():
     assert twin._look()["theme"] == "night"
     image = plugin.paint(plugin.sample_view(), {**cls.defaults, "theme": "night"}, 1.0, twin.size)
     assert (image.width(), image.height()) == (plugin.TALL_W, plugin.TALL_H)
+
+
+def test_the_daily_bloom_is_the_same_everywhere_and_once_a_day():
+    """The Daily Bloom (user 2026-12-23): the same letters on every stream on a day, picked the way the global
+    board picks them (board.js dailyRoot, its test has these days); played once a day; the level after it is the
+    one that was due, passed or not."""
+    from pathlib import Path
+
+    from sprigcast import word_bloom as wb
+
+    assert wb.daily_root("2026-12-23") == "renames" and wb.daily_root("2026-12-24") == "network"
+    one, two = wb.make_daily(3, "2026-12-24"), wb.make_daily(40, "2026-12-24")
+    assert one.letters == two.letters and one.rows == two.rows and one.hiddens == two.hiddens
+    assert sorted(one.letters) == sorted("network") and one.daily == "2026-12-24"
+    assert wb.make_daily(3, "2026-12-24", blocked={"network"}) is None  # a blocked word: a normal level instead
+    board = (Path(wb.__file__).parents[2] / "integrations" / "wordbloom-board" / "board.js").read_text()
+    never = board.split("export const NEVER = new Set(`", 1)[1].split("`", 1)[0].split()
+    assert set(never) == set(wb.NEVER)  # the board leaves out the same words, so both pick from the same list
+
+    game = wb.Game(random.Random(5))
+    settings = {"level_s": 60, "when_failed": "over"}
+    level = game.start(100.0, settings, 4, daily="2026-12-24")
+    assert level.daily and len(level.letters) == wb.DAILY_SIZE and "Daily Bloom" in game.lines[-1][1]
+    result = game.end_level(170.0, settings)  # nothing found: not passed
+    assert result["daily"] == "2026-12-24" and not result["over"] and game.number == 4
+    kept = wb.Level.from_kept(level.kept(120.0), 130.0)
+    assert kept.daily == "2026-12-24"
+    out = wb.global_round({**result, "scores": [
+        {"key": f"twitch:{i}", "name": f"v{i}", "leaves": 5, "found": ["net"], "first": i} for i in range(3)]},
+        "twitch:me")
+    assert out["daily"] == "2026-12-24"
+
+
+def test_word_bloom_plays_the_daily_bloom_first_each_day(monkeypatch):
+    from sprigcast import word_bloom as wb
+    from sprigcast.store import word_bloom as plugin
+
+    monkeypatch.setattr(plugin, "BOOK", wb.Book())
+    monkeypatch.setattr(plugin, "GAME", wb.Game(random.Random(2)))
+    monkeypatch.setattr(plugin, "_say", lambda *a, **k: None)
+    monkeypatch.setattr(wb, "today", lambda: "2026-12-24")
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin._start(10.0, settings, 6)
+    assert plugin.GAME.level.daily == "2026-12-24" and plugin.BOOK.daily == "2026-12-24"
+    plugin._start(20.0, settings, 6, fresh=True)
+    assert not plugin.GAME.level.daily  # once a day
+    plugin.BOOK.daily = ""
+    plugin._start(30.0, {**settings, "daily_bloom": False}, 6, fresh=True)
+    assert not plugin.GAME.level.daily  # turned off
