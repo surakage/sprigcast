@@ -353,8 +353,7 @@ class PluginsWindow(RailWindow):
         blooms = blooms_of(self.window_.collection, [s.id for s in leaves])
         for leaf in leaves:
             where = blooms.get(leaf.id)
-            name = QLabel(f"<b>{_html(leaf.name)}</b>&nbsp;&nbsp;<span style='color:{theme.MUTED}'>"
-                          f"{_html(where) if where else tr('Not in a Bloom')}</span>")
+            name = QLabel(f"<b>{_html(leaf.name)}</b> · {_html(where) if where else tr('Not in a Bloom')}")
             name.setTextFormat(Qt.TextFormat.RichText)
             buttons = QWidget()
             buttons.setStyleSheet("background: transparent;")
