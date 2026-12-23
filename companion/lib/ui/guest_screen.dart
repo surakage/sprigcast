@@ -320,6 +320,7 @@ class _GuestScreenState extends State<GuestScreen> {
                   key: const Key('guestMic'),
                   icon: c.mic ? Icons.mic_rounded : Icons.mic_off_rounded,
                   iconColor: c.mic ? Canopy.save.edge : Canopy.remove.fill,
+                  ring: c.mic ? null : Canopy.remove.fill,
                   label: c.mic ? t('Mic On') : t('Mic Off'),
                   size: tight ? 50 : 60,
                   onTap: c.toggleMic,

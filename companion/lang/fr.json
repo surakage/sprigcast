@@ -1456,5 +1456,7 @@
  "{0} Look again in a moment.": "{0} Cherchez à nouveau dans un instant.",
  "Sound was off when this share started. Stop, then share again to send it.": "Le son était coupé au début du partage. Arrêtez, puis partagez à nouveau pour l'envoyer.",
  "Resume first, then turn the mic on.": "Reprenez d'abord, puis activez le micro.",
- "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast n'a pas répondu, donc le micro est toujours coupé. Réessayez dans un instant."
+ "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast n'a pas répondu, donc le micro est toujours coupé. Réessayez dans un instant.",
+ "Mic Muted": "Micro coupé",
+ "Sound Muted": "Son coupé"
 }

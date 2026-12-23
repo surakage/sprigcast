@@ -28,6 +28,7 @@ class ActionDisc extends StatelessWidget {
     this.picked = false,
     this.showLabel = true,
     this.labelColor,
+    this.ring,
   });
 
   /// A pearl disc with a dark icon (Go Live, Record: like the main app's header bubbles).
@@ -42,6 +43,7 @@ class ActionDisc extends StatelessWidget {
     this.picked = false,
     this.showLabel = true,
     this.labelColor,
+    this.ring,
   }) : color = Canopy.pearl;
 
   final IconData icon;
@@ -61,6 +63,9 @@ class ActionDisc extends StatelessWidget {
   /// Words under the disc (white over a camera picture; else the look's text colour).
   final Color? labelColor;
 
+  /// The disc's edge: red on a muted mic, like Home's mutes.
+  final Color? ring;
+
   @override
   Widget build(BuildContext context) {
     final off = onTap == null;
@@ -76,8 +81,12 @@ class ActionDisc extends StatelessWidget {
               ? Canopy.live
               : picked
               ? Canopy.pickRing
-              : Color.lerp(color, Colors.black, 0.32)!,
-          width: on || picked ? 3.5 : 1.5,
+              : ring ?? Color.lerp(color, Colors.black, 0.32)!,
+          width: on || picked
+              ? 3.5
+              : ring != null
+              ? 2.5
+              : 1.5,
         ),
         boxShadow: [
           BoxShadow(

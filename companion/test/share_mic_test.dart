@@ -143,7 +143,7 @@ void main() {
     expect((mic().label, mic().onTap != null), ('Mic On', true));
     await tester.tap(find.byKey(const Key('shareMic')));
     await settle();
-    expect((mic().label, s.muted), ('Mic Off', true));
+    expect((mic().label, s.muted), ('Mic Muted', true));
     expect(told(), ['c9']); // said once, not at each change
     s.state = Sending.off;
 

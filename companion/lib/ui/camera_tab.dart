@@ -466,7 +466,11 @@ class _CameraTabState extends State<CameraTab> {
             icon: screen
                 ? (sound ? Icons.volume_up_rounded : Icons.volume_off_rounded)
                 : (sound ? Icons.mic_rounded : Icons.mic_off_rounded),
-            label: screen ? (sound ? t('Sound On') : t('Sound Off')) : (sound ? t('Mic On') : t('Mic Off')),
+            // Muted (the word on the sound meter above) while it could be heard again; Off when it isn't sent at all
+            label: screen
+                ? (sound ? t('Sound On') : (s.muted ? t('Sound Muted') : t('Sound Off')))
+                : (sound ? t('Mic On') : (s.muted ? t('Mic Muted') : t('Mic Off'))),
+            ring: sound ? null : Canopy.remove.fill,
             iconColor: sound ? Canopy.save.edge : Canopy.remove.fill,
             size: side,
             // before a share: picks the sound for it. While sharing: mutes and unmutes, like the sound meter

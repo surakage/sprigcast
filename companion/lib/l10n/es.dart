@@ -489,6 +489,7 @@ const es = <String, String>{
   'Messages and pop-ups': 'Mensajes y notificaciones',
   'Mic': 'Micro',
   'Mic Is Off': 'El micro está apagado',
+  'Mic Muted': 'Micro silenciado',
   'Mic Off': 'Sin micro',
   'Mic On': 'Micro activo',
   'Microphone': 'Micrófono',
@@ -932,6 +933,7 @@ const es = <String, String>{
   'Something went wrong.': 'Algo salió mal.',
   'Somewhere between two cell towers.': 'En algún lugar entre dos antenas.',
   'Sound': 'Sonido',
+  'Sound Muted': 'Sonido silenciado',
   'Sound Off': 'Sin sonido',
   'Sound On': 'Con sonido',
   'Sound was off when this share started. Stop, then share again to send it.':
