@@ -4800,9 +4800,18 @@ class MainWindow(QMainWindow):
         # The tiles are drawn the first time Tools opens, not while SprigCast starts (user: windows and menus stay light)
         tiles: list[tuple[QAction, tuple[str, str | None]]] = []
 
+        self._tools_tiles = tiles  # (kept for tests)
+
         def draw_tiles() -> None:
+            # (Dew, 0.7 build 3 PC) an entry whose action was gone stopped the loop: every entry after it stayed
+            # without its tile and the error came back at each open. A gone one is skipped; the list empties.
+            import shiboken6
+
             for action, (icon, colour) in tiles:
-                action.setIcon(icons.tile_icon(icon, colour, 24))
+                if shiboken6.isValid(action):
+                    action.setIcon(icons.tile_icon(icon, colour, 24))
+                else:
+                    log.debug("Tools: an entry's action was gone before its tile was drawn (%s)", icon)
             tiles.clear()
 
         tools.aboutToShow.connect(draw_tiles)

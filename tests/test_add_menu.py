@@ -387,3 +387,21 @@ def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
             w.add_guest_here()
     finally:
         w.close()
+
+
+def test_tools_draws_every_tile_even_when_one_entry_is_gone(tmp_path, monkeypatch):
+    """(Dew, 0.7 build 3 PC) "QAction already deleted" in Tools' draw_tiles each open: the first gone entry stopped
+    the loop, so the rest never got their tiles. A gone one is skipped now, and the list is drawn once."""
+    import shiboken6
+
+    col, w = _window(tmp_path, monkeypatch)
+    try:
+        tiles = list(w._tools_tiles)
+        gone, rest = tiles[0][0], [a for a, _ in tiles[1:]]
+        shiboken6.delete(gone)
+        w._tools_menu.aboutToShow.emit()
+        assert all(not a.icon().isNull() for a in rest)
+        assert w._tools_tiles == []
+        w._tools_menu.aboutToShow.emit()  # a second open: nothing left to draw, no error
+    finally:
+        w.close()
