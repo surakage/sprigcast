@@ -704,7 +704,76 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         p.drawPath(path)
         p.restore()
 
-    # the card: deep greens, a soft light from above, leaves in the corners
+    def fine_leaf(x: float, y: float, long: float, turn: float, color: QColor, shade: int = 255) -> None:
+        """A leaf with a light-to-deep fill along its length, a midrib and side veins (the corner sprays)."""
+        path = QPainterPath()
+        path.moveTo(0, 0)
+        path.cubicTo(long * 0.22, -long * 0.36, long * 0.7, -long * 0.3, long, 0)
+        path.cubicTo(long * 0.7, long * 0.3, long * 0.22, long * 0.36, 0, 0)
+        p.save()
+        p.translate(x, y)
+        p.rotate(turn)
+        fill = QLinearGradient(0, -long * 0.3, long * 0.6, long * 0.3)
+        fill.setColorAt(0.0, alpha(color.lighter(150), shade))
+        fill.setColorAt(1.0, alpha(color.darker(140), shade))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(fill)
+        p.drawPath(path)
+        vein = QPen(alpha(color.lighter(185), int(shade * 0.55)), max(1.0, long / 70))
+        vein.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(vein)
+        p.drawLine(QPointF(long * 0.04, 0), QPointF(long * 0.9, 0))
+        for k in (0.28, 0.48, 0.68):
+            for side in (-1, 1):
+                p.drawLine(QPointF(long * k, 0), QPointF(long * (k + 0.13), side * long * 0.15))
+        p.restore()
+
+    def spray(x: float, y: float, scale: float, turn: float, shade: int) -> None:
+        """Four leaves off one curved stem, for the card's corners."""
+        p.save()
+        p.translate(x, y)
+        p.rotate(turn)
+        stem = QPainterPath()
+        stem.moveTo(0, 0)
+        stem.quadTo(70 * scale, -8 * scale, 150 * scale, 6 * scale)
+        pen = QPen(alpha(accent.darker(150), shade), 3 * scale)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(stem)
+        for at, long, side in ((0.18, 92, -1), (0.42, 104, 1), (0.66, 86, -1), (1.0, 110, 0)):
+            point = stem.pointAtPercent(at)
+            fine_leaf(point.x(), point.y(), long * scale, -52 * side if side else 4, accent, shade)
+        p.restore()
+
+    def canopy_mark(cx: float, cy: float, r: float) -> None:
+        """The game's mark: a small round tree canopy over a trunk, lit from above."""
+        p.save()
+        p.setPen(Qt.PenStyle.NoPen)
+        trunk = QPainterPath()
+        trunk.moveTo(cx - r * 0.14, cy + r * 1.05)
+        trunk.lineTo(cx - r * 0.08, cy + r * 0.5)
+        trunk.lineTo(cx + r * 0.08, cy + r * 0.5)
+        trunk.lineTo(cx + r * 0.14, cy + r * 1.05)
+        trunk.closeSubpath()
+        p.setBrush(QColor("#8a5a34"))
+        p.drawPath(trunk)
+        crown = QPainterPath()
+        crown.setFillRule(Qt.FillRule.WindingFill)
+        for dx, dy, rr in ((-0.5, 0.05, 0.55), (0.5, 0.05, 0.55), (0.0, -0.32, 0.66), (-0.22, 0.25, 0.5),
+                           (0.24, 0.25, 0.5)):
+            crown.addEllipse(QPointF(cx + dx * r, cy + dy * r), rr * r, rr * r)
+        crown = crown.simplified()
+        fill = QLinearGradient(cx, cy - r, cx, cy + r * 0.8)
+        fill.setColorAt(0.0, accent.lighter(135))
+        fill.setColorAt(1.0, accent.darker(150))
+        p.setBrush(fill)
+        p.drawPath(crown)
+        p.setBrush(QColor(255, 255, 255, 60))
+        p.drawEllipse(QPointF(cx - r * 0.2, cy - r * 0.5), r * 0.26, r * 0.15)
+        p.restore()
+
+    # the card: deep greens, a soft light from above, leaf sprays in the corners
     card = QPainterPath()
     card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 36, 36)
     back = QLinearGradient(0, 0, 0, H)
@@ -717,8 +786,9 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     glow.setColorAt(0.0, alpha(accent, 34))
     glow.setColorAt(1.0, alpha(accent, 0))
     p.fillRect(QRectF(0, 0, W, H), glow)
-    for x, y, long, turn in ((W - 26, 30, 200, 160), (W - 110, -6, 140, 120), (18, H - 14, 220, -30), (150, H + 8, 150, -70)):
-        leaf(x, y, long, turn, alpha(accent, 16))
+    for x, y, scale, turn in ((W + 6, 18, 1.15, 165), (W - 70, -10, 0.8, 118), (-6, H - 10, 1.2, -22),
+                              (130, H + 14, 0.8, -64)):
+        spray(x, y, scale, turn, 34)
     p.restore()
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(alpha(accent, 80), 3))
@@ -726,8 +796,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
 
     title = str(settings.get("title") or "Canopy Quiz")
     state = v.get("state")
-    leaf(44, 50, 30, -40, accent)
-    leaf(46, 50, 22, -110, alpha(accent, 170))
+    canopy_mark(50, 46, 24)
     size = fitted(title, 40, QRectF(0, 0, 560, 56), QFont.Weight.Black)
     text(QRectF(80, 22, 560, 56), title, size, accent, weight=QFont.Weight.Black)
     if v.get("round") and state not in ("stopped", "over", "loading"):
