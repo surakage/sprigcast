@@ -1453,5 +1453,8 @@
  "Sign-in didn't finish": "El inicio de sesión no terminó",
  "{0} was not sent.": "{0} no se envió.",
  "Your PC Didn't Answer": "Tu PC no respondió",
- "{0} Look again in a moment.": "{0} Busca otra vez en un momento."
+ "{0} Look again in a moment.": "{0} Busca otra vez en un momento.",
+ "Sound was off when this share started. Stop, then share again to send it.": "El sonido estaba desactivado al empezar a compartir. Detén y vuelve a compartir para enviarlo.",
+ "Resume first, then turn the mic on.": "Reanuda primero y luego activa el micrófono.",
+ "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast no respondió, así que el micrófono sigue desactivado. Inténtalo de nuevo en un momento."
 }

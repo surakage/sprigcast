@@ -785,6 +785,7 @@ const fr = <String, String>{
   'Report A Problem': 'Signaler un problème',
   'Resize Chat': 'Redimensionner le chat',
   'Resume': 'Reprendre',
+  'Resume first, then turn the mic on.': 'Reprenez d\'abord, puis activez le micro.',
   'Reticulating splines...': 'Réticulation des splines...',
   'Run Action': 'Lancer l\'action',
   'Run {0}': 'Lancer {0}',
@@ -939,6 +940,8 @@ const fr = <String, String>{
   'Sound': 'Son',
   'Sound Off': 'Son coupé',
   'Sound On': 'Son activé',
+  'Sound was off when this share started. Stop, then share again to send it.':
+      'Le son était coupé au début du partage. Arrêtez, puis partagez à nouveau pour l\'envoyer.',
   'Sounds': 'Sons',
   'Split them with commas': 'Séparez-les par des virgules',
   'Sports': 'Sport',
@@ -949,6 +952,8 @@ const fr = <String, String>{
   'SprigCast adds it to the bloom you have on now. You can move it on your PC after.':
       'SprigCast l\'ajoute au bloom affiché en ce moment. Vous pourrez le déplacer ensuite sur votre PC.',
   'SprigCast can\'t reach the internet. It keeps trying.': 'SprigCast n\'atteint pas internet. Il continue d\'essayer.',
+  'SprigCast didn\'t answer, so the mic is still off. Try again in a moment.':
+      'SprigCast n\'a pas répondu, donc le micro est toujours coupé. Réessayez dans un instant.',
   'SprigCast didn\'t answer. Is it open, on the same Wi-Fi?':
       'SprigCast n\'a pas répondu. Est-il ouvert, sur le même Wi-Fi ?',
   'SprigCast didn\'t answer. Is the Phone Camera leaf in a bloom?':

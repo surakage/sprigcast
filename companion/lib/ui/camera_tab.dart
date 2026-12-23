@@ -443,10 +443,19 @@ class _CameraTabState extends State<CameraTab> {
     );
   }
 
+  Future<void> _tapSound(CameraSender s) async {
+    final why = await s.tapSound();
+    if (why == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(why), backgroundColor: Canopy.panel));
+  }
+
   /// Mic, the big send button, and Flip (or Pop-ups for a screen).
   Widget _controls(CameraSender s, bool sending) {
     final tight = small(context);
     final side = tight ? 50.0 : 58.0;
+    final sound = s.soundOn;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,13 +464,13 @@ class _CameraTabState extends State<CameraTab> {
           ActionDisc.pearl(
             key: const Key('shareMic'),
             icon: screen
-                ? (s.mic ? Icons.volume_up_rounded : Icons.volume_off_rounded)
-                : (s.mic ? Icons.mic_rounded : Icons.mic_off_rounded),
-            label: screen ? (s.mic ? t('Sound On') : t('Sound Off')) : (s.mic ? t('Mic On') : t('Mic Off')),
-            iconColor: s.mic ? Canopy.save.edge : Canopy.remove.fill,
+                ? (sound ? Icons.volume_up_rounded : Icons.volume_off_rounded)
+                : (sound ? Icons.mic_rounded : Icons.mic_off_rounded),
+            label: screen ? (sound ? t('Sound On') : t('Sound Off')) : (sound ? t('Mic On') : t('Mic Off')),
+            iconColor: sound ? Canopy.save.edge : Canopy.remove.fill,
             size: side,
-            // picked before the share starts (mute while sharing is on the sound meter)
-            onTap: sending ? null : () => setState(() => s.mic = !s.mic),
+            // before a share: picks the sound for it. While sharing: mutes and unmutes, like the sound meter
+            onTap: sending ? () => _tapSound(s) : () => setState(() => s.mic = !s.mic),
           )
         else
           SizedBox(width: side),
