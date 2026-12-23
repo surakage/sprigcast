@@ -51,16 +51,19 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 72, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Viewers can play from the SprigCast Twitch extension too."}
+          "new": "On a vertical canvas the card is tall: the flower above the words, nearly the canvas's width. Viewers can play from the SprigCast Twitch extension too."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
 W, H = 1280, 720
+TALL_W, TALL_H = 1000, 1150  # a vertical canvas's own card (tall_twin): the flower above the words, nearly its width
+TALL_FLOWER = 1.2  # the tall card's flower, this much bigger than the wide card's
+TALL_SHARE = 1.065  # the tall card starts this share of the canvas's short side tall (about 1000 px wide on 1080x1920)
 PLACES = ("twitch", "youtube", "kick")
 NAME_W = 130  # room beside a filled row for who found it
 PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
@@ -671,8 +674,15 @@ def tick(settings: dict[str, Any], now: float) -> None:
             _say_level(GAME.level, settings)
 
 
+def _settings_of(api) -> dict[str, Any] | None:
+    """The playing leaf's settings: the first Word Bloom that isn't a vertical canvas's twin (a twin only shows)."""
+    found = [s for s in api.col.sources if s.kind == KIND] if api is not None else []
+    own = [s for s in found if not s.settings.get("follows")] or found
+    return {**WordBloomSource.defaults, **own[0].settings} if own else None
+
+
 def look_now(api) -> None:
-    settings = community.settings_of(api, KIND, WordBloomSource.defaults)
+    settings = _settings_of(api)
     if settings is None:
         if GAME.state != "stopped":
             GAME.stop()
@@ -990,14 +1000,18 @@ def _key(v: dict[str, Any]) -> tuple:
     return tuple(sorted((k, repr(x)) for k, x in v.items()))
 
 
-def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, shape: tuple[int, int] = (W, H)):
+    """The card, wide (W x H) or, for a vertical canvas's twin, tall (TALL_W x TALL_H): the flower and this round's
+    top finders above the word rows."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QBrush, QColor, QFont, QPainterPath, QPen, QRadialGradient
 
     from sprigcast.core.style import qcolor
 
-    image, p = painted.canvas(W, H, detail)
-    FLOWER_AT = QPointF(1016, 486)  # the middle of the bloom
+    w, h = shape
+    tall = h > w
+    image, p = painted.canvas(w, h, detail)
+    FLOWER_AT = QPointF(290, 418) if tall else QPointF(1016, 486)  # the middle of the bloom
     theme = THEMES.get(str(settings.get("theme") or "own"))
     if theme is not None:  # a ready-made look sets the four colours together
         settings = {**settings, "petal_color": theme[1], "accent_color": theme[2], "card_color": theme[3],
@@ -1029,7 +1043,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         return size
 
     card = QPainterPath()
-    card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 44, 44)
+    card.addRoundedRect(QRectF(4, 4, w - 8, h - 8), 44, 44)
     p.fillPath(card, qcolor(str(settings.get("card_color") or "#151c19e8")))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 70), 3))
@@ -1039,10 +1053,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
     glow = QRadialGradient(FLOWER_AT, 420)
     glow.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 46))
     glow.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0))
-    p.fillRect(QRectF(0, 0, W, H), glow)
+    p.fillRect(QRectF(0, 0, w, h), glow)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 16))
-    for x, y, turn, long in ((W - 30, 40, 200, 230), (W - 120, 0, 150, 170), (20, H - 10, 20, 250), (150, H + 10, -30, 180)):
+    for x, y, turn, long in ((w - 30, 40, 200, 230), (w - 120, 0, 150, 170), (20, h - 10, 20, 250), (150, h + 10, -30, 180)):
         p.save()
         p.translate(x, y)
         p.rotate(turn)
@@ -1078,11 +1092,12 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         secs = v.get("secs")
         hurry = QColor("#ff7a6b") if secs is not None and secs <= 10 else gold if rush or (secs is not None and secs <= 30) \
             else text_color
-        text(QRectF(640, 36, W - 640 - 48, 60), right, 28, hurry if v.get("state") == "playing" else text_color,
-             Qt.AlignmentFlag.AlignRight)
+        status = QRectF(48, 94, w - 96, 44) if tall else QRectF(640, 36, w - 640 - 48, 60)  # tall: a line of its own
+        text(status, right, fitted(right, 28, status.width()), hurry if v.get("state") == "playing" else text_color,
+             Qt.AlignmentFlag.AlignLeft if tall else Qt.AlignmentFlag.AlignRight)
 
         # the goal bar: the share of Leaves found, a mark at the goal
-        bar = QRectF(48, 112, W - 96, 16)
+        bar = QRectF(48, 150 if tall else 112, w - 96, 16)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 255, 255, 30))
         p.drawRoundedRect(bar, 8, 8)
@@ -1097,7 +1112,8 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
 
         fresh = v.get("fresh") or {}
         tips = bool(v.get("tips")) and bool(settings.get("first_letters", True)) and v.get("state") == "playing"
-        _paint_rows(p, v["rows"], QRectF(48, 156, 700, 470), text, fitted, accent, gold, box_dark, text_color, fresh, tips)
+        rows_at = QRectF(48, 672, w - 96, 380) if tall else QRectF(48, 156, 700, 470)
+        _paint_rows(p, v["rows"], rows_at, text, fitted, accent, gold, box_dark, text_color, fresh, tips, tall)
         wobble = v.get("wobble") if v.get("state") == "playing" else None
         p.save()
         if wobble is not None:  # a near miss: the flower shakes its head
@@ -1108,39 +1124,47 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             p.translate(FLOWER_AT)
             p.rotate(3.0 if v.get("sway") else -3.0)
             p.translate(-FLOWER_AT.x(), -FLOWER_AT.y())
+        if tall:  # more room above the words: a bigger flower
+            p.translate(FLOWER_AT)
+            p.scale(TALL_FLOWER, TALL_FLOWER)
+            p.translate(-FLOWER_AT.x(), -FLOWER_AT.y())
         _paint_flower(p, v, FLOWER_AT, text, petal, gold, box_dark, accent, set("".join(fresh)))
         p.restore()
         if v.get("bonus") and v.get("tip") is None:
             count = int(v["bonus"])
             tally = f"+{count} bonus word{'s' if count != 1 else ''}"
-            text(QRectF(548, H - 84, 200, 50), tally, 22, accent, Qt.AlignmentFlag.AlignRight)
+            if tall:  # under this round's top finders, beside the flower
+                text(QRectF(580, 200 + 3 * 36 + 12, w - 628, 40), tally, 22, accent)
+            else:
+                text(QRectF(548, h - 84, 200, 50), tally, 22, accent, Qt.AlignmentFlag.AlignRight)
 
         # this round's top finders, above the flower
+        left, right = (580, w - 48) if tall else (800, w - 48)  # tall: beside the flower
         for i, (name, leaves, place, *roll) in enumerate(v.get("top") or []):
-            y = 150 + i * 36
+            y = (200 if tall else 150) + i * 36
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(PLACE_COLORS.get(place, "#8fd16a")))
-            p.drawRoundedRect(QRectF(800, y + 13, 12, 12), 3, 3)
-            room = 300.0
+            p.drawRoundedRect(QRectF(left, y + 13, 12, 12), 3, 3)
+            room = float(right - left - 132)
             if roll and roll[0]:  # three finds this level: on a roll
-                room = 196.0
-                pill = QRectF(1028, y + 6, 96, 24)
+                room -= 104
+                pill = QRectF(right - 204, y + 6, 96, 24)
                 p.setBrush(QColor(gold.red(), gold.green(), gold.blue(), 44))
                 p.setPen(QPen(gold, 1.5))
                 p.drawRoundedRect(pill, 12, 12)
                 text(pill, "ON A ROLL", 13, gold, Qt.AlignmentFlag.AlignCenter, weight=QFont.Weight.Black)
-            text(QRectF(822, y, room, 34), f"{i + 1}. {name}", fitted(f"{i + 1}. {name}", 24, room), text_color)
-            text(QRectF(1120, y, 112, 34), f"{leaves}", 24, accent, Qt.AlignmentFlag.AlignRight)
+            text(QRectF(left + 22, y, room, 34), f"{i + 1}. {name}", fitted(f"{i + 1}. {name}", 24, room), text_color)
+            text(QRectF(right - 112, y, 112, 34), f"{leaves}", 24, accent, Qt.AlignmentFlag.AlignRight)
 
     hint = (v.get("lines") or [""])[-1] if v.get("state") == "playing" and v.get("lines") else ""
-    bottom_room = 490 if v.get("bonus") and v.get("tip") is None else 700
+    bottom_room = w - 96 if tall else 490 if v.get("bonus") and v.get("tip") is None else 700
     bottom = hint if hint and (" found " in hint or " on a roll " in hint or hint.startswith("More time")) else str(settings.get("hint") or "Type any word you see in chat")
     tip = v.get("tip") if v.get("state") == "playing" else None
     if tip is not None:  # a newcomer chatted: how to play, in a banner where the bottom line is
         words = "New here? Type a word made from the petals" + (f", like {tip}" if tip else "")
         size = fitted(words, 26, bottom_room - 84)
         wide = QFontMetricsF(font(size)).horizontalAdvance(words) + 84
-        banner = QRectF(44, H - 88, wide, 54)
+        banner = QRectF(44, h - 88, wide, 54)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(accent)
         p.drawRoundedRect(banner, 27, 27)
@@ -1152,11 +1176,11 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         p.fillPath(bubble, QColor("#13201a"))
         text(QRectF(banner.x() + 64, banner.y(), wide - 76, 54), words, size, QColor("#13201a"))
     else:
-        text(QRectF(48, H - 84, bottom_room, 50), bottom, fitted(bottom, 28, bottom_room), QColor(text_color.red(),
+        text(QRectF(48, h - 84, bottom_room, 50), bottom, fitted(bottom, 28, bottom_room), QColor(text_color.red(),
              text_color.green(), text_color.blue(), 220), weight=QFont.Weight.DemiBold)
 
     if v.get("reveal") is not None:  # time's up: the missed words show on the board before the result covers it
-        note = QRectF(48, H - 88, 700, 56)
+        note = QRectF(48, h - 88, min(700, w - 96), 56)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(MISSED))  # solid: it takes the bottom line's place
         p.drawRoundedRect(note, 18, 18)
@@ -1165,7 +1189,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
              weight=QFont.Weight.Black)
     elif v.get("result") is not None or v.get("state") in ("paused", "stopped", "ended"):
         p.fillPath(card, QColor(8, 12, 10, 150))  # the board steps back behind the panel
-        _paint_result(p, v, text, fitted, accent, gold, text_color)
+        _paint_result(p, v, text, fitted, accent, gold, text_color, (w, h))
     p.end()
     return image
 
@@ -1181,10 +1205,11 @@ def _leaf(long: float, wide: float):
     return path
 
 
-def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color, fresh=None, tips=False) -> None:
+def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color, fresh=None, tips=False,
+               middle=False) -> None:
     """The word rows in columns, short words first: filled ones show the word and who found it. A word found a
     moment ago (`fresh`: word -> step) pops and its Leaves float up; with `tips`, a hidden word shows its first
-    letter."""
+    letter. middle: the rows sit in the middle of the area, top to bottom (the tall card)."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QLinearGradient, QPen
 
@@ -1202,6 +1227,10 @@ def _paint_rows(p, rows, area, text, fitted, accent, gold, box_dark, text_color,
         if best is None or size > best[0] + 0.5:
             best = (size, groups)
     size, groups = best
+    if middle:
+        most = max(len(g) for g in groups)
+        area = QRectF(area.x(), area.y() + max(0.0, (area.height() - most * (size + 10) + 10) / 2), area.width(),
+                      area.height())
     widths = [max(len(w) for w, *_ in g) * (size + 6) + NAME_W for g in groups]
     x = area.x()
     for group, width in zip(groups, widths):
@@ -1367,12 +1396,13 @@ def _paint_flower(p, v, centre, text, petal, gold, box_dark, accent, lit=frozens
          Qt.AlignmentFlag.AlignCenter)
 
 
-def _paint_result(p, v, text, fitted, accent, gold, text_color) -> None:
+def _paint_result(p, v, text, fitted, accent, gold, text_color, shape: tuple[int, int] = (W, H)) -> None:
     """Between levels (or paused): a panel over the board with how the level went and what's next."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFontMetricsF, QPainterPath, QPen
 
-    panel = QRectF(240, 170, W - 480, 400)
+    w, h = shape
+    panel = QRectF(60, (h - 400) / 2, w - 120, 400) if h > w else QRectF(240, 170, w - 480, 400)
     path = QPainterPath()
     path.addRoundedRect(panel, 36, 36)
     p.fillPath(path, QColor(16, 22, 19, 244))
@@ -1572,6 +1602,8 @@ class WordBloomSource(Source):
     keeps_picture = True
     sharp = True
     own_sprig = (W, H)
+    tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin following this one, the flower above the words
+    tall_twin_height = TALL_SHARE
     own_sprig_corner = "top_left"
     own_sprig_height = 0.5
     channel_order = painted.Frame.channel_order
@@ -1595,8 +1627,19 @@ class WordBloomSource(Source):
         word_bloom_sound.warm(bool({**self.defaults, **settings}.get("music")))
 
     @property
+    def follows(self) -> str:
+        """The leaf this vertical twin follows ('' for a leaf of its own)."""
+        return str(self.settings.get("follows") or "")
+
+    @property
     def size(self) -> tuple[int, int]:
-        return W, H
+        return (TALL_W, TALL_H) if self.follows else (W, H)
+
+    def _look(self) -> dict[str, Any]:
+        """Its settings: a twin shows the game in its leader's look (the leaf that plays, see look_now)."""
+        if self.follows:
+            return {**self.defaults, **(_STATE.get("settings") or {})}
+        return {**self.defaults, **self.settings}
 
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
@@ -1609,6 +1652,10 @@ class WordBloomSource(Source):
     def read_block(self, count: int) -> np.ndarray:
         """Its sounds, mixed: each new moment of the game once (GAME.cues), over the lofi loop while a game is on.
         Nothing is made here: a sound not ready yet is skipped (word_bloom_sound.warm makes them on its thread)."""
+        if self.follows:  # a vertical twin is only a picture: its leader plays the sounds, once
+            if self._quiet is None or len(self._quiet) != count:
+                self._quiet = np.zeros((count, 2), dtype=np.float32)
+            return self._quiet
         settings = {**self.defaults, **self.settings}
         cues = GAME.cues
         if cues and cues[-1][0] != self._heard:
@@ -1660,10 +1707,10 @@ class WordBloomSource(Source):
         self._frame.release()
 
     def video_frame(self) -> np.ndarray | None:
-        settings = {**self.defaults, **self.settings}
+        settings = self._look()
         shown = view(time.monotonic()) if GAME.level is not None or _STATE["held"] else sample_waiting()
-        key = (_key(shown), repr(sorted(settings.items())), self.detail)
-        return self._card.picture(key, paint, shown, settings, self.detail)
+        key = (_key(shown), repr(sorted(settings.items())), self.detail, self.size)
+        return self._card.picture(key, paint, shown, settings, self.detail, self.size)
 
 
 def sample_waiting() -> dict[str, Any]:

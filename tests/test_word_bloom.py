@@ -1075,3 +1075,45 @@ def test_wordbloom_get_says_when_the_clock_waits_for_a_quiet_chat(plugin):
     assert plugin._answer()["idlePaused"] is False and plugin._answer()["state"] == "playing"
     plugin.GAME.tick(40.0, settings)
     assert plugin.GAME.idle and plugin._answer()["idlePaused"] is True
+
+
+def test_a_vertical_canvas_gets_a_tall_card_that_only_shows():
+    """On a vertical canvas the card is a twin of its own, the flower above the words, about the canvas's width;
+    it reads no chat, plays no sound and wears its leader's look."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+    from sprigcast.store import word_bloom as plugin
+
+    cls = plugin.WordBloomSource
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+        sources=[SourceConfig(id="wb", kind=plugin.KIND, name="Word Bloom", settings={"theme": "night"})],
+        scenes=[Scene(id="h1", name="Main", canvas="horizontal"),
+                Scene(id="v1", name="Main (vertical)", canvas="vertical", linked_to="h1")],
+        active_scenes={"horizontal": "h1", "vertical": "v1"})
+    part = col.own_sprig(col.scene("h1"), "wb", cls.own_sprig, "Word Bloom", cls.own_sprig_corner, cls.own_sprig_height)
+    twins = [s for s in col.sources if s.kind == plugin.KIND and s.settings.get("follows") == "wb"]
+    assert len(twins) == 1
+    tall = next(s for s in col.shapes(part) if col.canvas(s.canvas).height > col.canvas(s.canvas).width)
+    item = tall.items[0]
+    assert item.source == twins[0].id
+    shown_w, shown_h = plugin.TALL_W * item.scale, plugin.TALL_H * item.scale
+    assert 900 <= shown_w <= 1040 and shown_h < 1920 * (1 - 0.12 - 0.225)  # clear of TikTok's bars
+
+    class Api:
+        pass
+
+    Api.col = col
+    assert plugin._settings_of(Api)["theme"] == "night"  # the leader plays, never the twin
+    twin = cls(twins[0].id, dict(twins[0].settings))
+    assert twin.size == (plugin.TALL_W, plugin.TALL_H) and cls.tall_twin == (plugin.TALL_W, plugin.TALL_H)
+    assert not twin.read_block(64).any()
+    plugin._STATE["settings"] = {"theme": "night"}
+    assert twin._look()["theme"] == "night"
+    image = plugin.paint(plugin.sample_view(), {**cls.defaults, "theme": "night"}, 1.0, twin.size)
+    assert (image.width(), image.height()) == (plugin.TALL_W, plugin.TALL_H)
