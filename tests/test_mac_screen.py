@@ -42,7 +42,11 @@ FAKE = textwrap.dedent('''
                 shared[n * slot + row * stride + col * 4: n * slot + row * stride + col * 4 + 4] = bytes([n, row, col, 255])
         print(f"frame {n} {w} {h} {stride}", flush=True)
         time.sleep(0.05)
-    sys.stdin.read()
+    if "--without" in args:
+        print("without " + args[args.index("--without") + 1], flush=True)
+    for line in sys.stdin:  # as the helper: it says which windows are out, never one it can't find (404)
+        ids = [i for i in line.split(None, 1)[1].strip().split(",") if i and i != "404"] if " " in line.strip() else []
+        print("without " + ",".join(ids), flush=True)
 ''')
 
 
@@ -239,3 +243,39 @@ def test_the_engine_feed_has_an_off_switch(monkeypatch):
     monkeypatch.delenv("SPRIGCAST_NO_NATIVE_SCREEN")
     monkeypatch.setattr(sprigcore, "engine_choice", lambda: "python")
     assert not mac_screen.engine_feeds()
+
+
+def _soon(check, seconds: float = 5.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not check():
+        time.sleep(0.01)
+    return check()
+
+
+def test_windows_are_left_out_of_running_and_later_display_captures(fake):
+    """Record My Screen's bar floats over the screen on a Mac only while it's really out of the picture."""
+    grab = mac_screen.Capture({"mac_display": 1}, fps=30, cursor=True)
+    later = window = None
+    try:
+        assert not mac_screen.left_out(31)
+        mac_screen.leave_out([31])
+        assert _soon(lambda: mac_screen.left_out(31)) and grab.without == {31}
+        later = mac_screen.Capture({"mac_display": 2}, fps=30, cursor=True)
+        window = mac_screen.Capture({"mac_window": 7}, fps=30, cursor=True)  # one window's picture has no others in it
+        assert "--without" in later.proc.args and "--without" not in window.proc.args
+        assert _soon(lambda: mac_screen.left_out(31))
+        mac_screen.leave_out([404])  # macOS doesn't list it: never said to be out
+        assert _soon(lambda: not grab.without) and not mac_screen.left_out(404)
+        mac_screen.leave_out(())
+        assert not mac_screen.left_out(31)
+    finally:
+        mac_screen.leave_out(())
+        for capture in (grab, later, window):
+            if capture is not None:
+                capture.close()
+    assert not list(mac_screen._running)
+
+
+def test_a_window_number_is_only_read_on_a_mac(monkeypatch):
+    monkeypatch.setattr(mac_screen, "here", lambda: False)
+    assert mac_screen.window_id(object()) is None

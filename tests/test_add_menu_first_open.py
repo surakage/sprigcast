@@ -36,7 +36,7 @@ def test_add_menu_is_full_and_on_screen_the_first_time(tmp_path, monkeypatch):
     try:
         window.resize(1085, 675)
         window.show()
-        window.selected_scene_id = "pc"  # a sprig open: the full leaf list
+        window.selected_scene_id = "b1"  # a bloom open: its menu of sprigs (a sprig open has the Add a Leaf sheet)
         app.processEvents()
         menu = window.add_source_menu
         menu.clear()

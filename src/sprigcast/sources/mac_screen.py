@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -184,6 +185,53 @@ def display_id(index: int) -> int | None:
     return None if found is None else int(found.name)
 
 
+# Windows left out of every Display Capture: SprigCast's own small ones, such as Record My Screen's bar. (macOS 15.4 and
+# newer record windows marked "sharing none" anyway, so only ScreenCaptureKit's own filter keeps one out.)
+_without: frozenset[int] = frozenset()
+_running: weakref.WeakSet[Capture] = weakref.WeakSet()  # display captures, told when _without changes
+_running_lock = threading.Lock()  # captures start and stop on other threads than the window's
+
+
+def leave_out(ids) -> None:
+    """Leave these windows (window_id) out of every Display Capture, running or started later; () for none. Returns
+    at once: left_out() says when they are out."""
+    global _without
+    with _running_lock:
+        _without = frozenset(int(i) for i in ids)
+        running = list(_running)
+    for capture in running:
+        capture.leave_out(_without)
+
+
+def left_out(window: int) -> bool:
+    """Whether the window is out of every Display Capture running now, as each helper has said (none running: once
+    leave_out has it, since one started later leaves it out from its first picture)."""
+    with _running_lock:
+        running = list(_running)
+    return window in _without and all(window in c.without for c in running if c.alive)
+
+
+def window_id(widget) -> int | None:
+    """A Qt window's number on macOS, as ScreenCaptureKit knows it. The widget must be shown first; None elsewhere."""
+    if not here():
+        return None
+    try:
+        import ctypes
+        import ctypes.util
+
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        obj = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
+        number = ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p)(("objc_msgSend", objc))
+        window = obj(int(widget.winId()), objc.sel_registerName(b"window"))  # winId is its NSView
+        found = number(window, objc.sel_registerName(b"windowNumber")) if window else 0
+        return found if found > 0 else None
+    except Exception as exc:  # noqa: BLE001 (only one window left in the picture)
+        log.warning("Mac screens: a window's number couldn't be read: %s", exc)
+        return None
+
+
 class Feed(str):
     """A helper's pictures for the native engine: the string ("fd:<descriptor>:<inode>") is what the engine is told
     (render/native_bridge.py attach_media, like a capture helper's block), and once the render thread links it, each
@@ -255,6 +303,9 @@ class Capture:
             args += ["--window", str(int(target["mac_window"]))]
         else:
             args += ["--display", str(int(target["mac_display"]))]
+            left = _without
+            if left:
+                args += ["--without", ",".join(str(i) for i in sorted(left))]
         if max_height:
             args += ["--max-height", str(int(max_height))]
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -266,12 +317,25 @@ class Capture:
         self.size = (0, 0)
         self.error = ""
         self.alive = True
+        self.without: frozenset[int] = frozenset()  # windows the helper says are out of its picture
         self.shown = 0  # pictures the helper has given
         self._fd = -1  # Python's copy of the file's descriptor, for the engine to map it (Feed)
         self.feed: Feed | None = None
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._read, name="mac-screen", daemon=True)
         self._thread.start()
+        if "mac_window" not in target:
+            with _running_lock:
+                _running.add(self)
+            if _without != left:  # changed while the helper started
+                self.leave_out(_without)
+
+    def leave_out(self, ids: frozenset[int]) -> None:
+        try:
+            self.proc.stdin.write(("without " + ",".join(str(i) for i in sorted(ids)) + "\n").encode())
+            self.proc.stdin.flush()
+        except (OSError, ValueError) as exc:  # stopping
+            log.debug("Mac screens: the helper wasn't told which windows to leave out: %s", exc)
 
     def _read(self) -> None:
         try:
@@ -299,6 +363,9 @@ class Capture:
                         os.unlink(path)  # mapped: the file needn't stay in the folder
                     except OSError:
                         pass
+                elif parts[:1] == ["without"]:
+                    self.without = frozenset(int(i) for i in parts[1].split(",")) if len(parts) > 1 else frozenset()
+                    log.info("Mac screens: %d of SprigCast's windows left out of the picture", len(self.without))
                 elif len(parts) == 5 and parts[0] == "frame":
                     slot, w, h, stride = (int(p) for p in parts[1:])
                     with self._lock:
@@ -351,6 +418,8 @@ class Capture:
 
     def close(self) -> None:
         self.alive = False
+        with _running_lock:
+            _running.discard(self)
         proc = self.proc
         try:
             if proc.stdin is not None:
