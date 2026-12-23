@@ -11,6 +11,7 @@ import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'phone_live.dart';
 import 'setup.dart' show showKeySheet;
+import 'sign_in_again.dart';
 import 'titles.dart';
 
 /// Title And Category for [places] together, or for one place alone.
@@ -214,6 +215,7 @@ Future<void> showPlaceSheet(BuildContext context, GoSetup setup, String place, T
     builder: (context, _) {
       final name = goPlace(place).name;
       final signed = setup.signInFor(place) != null;
+      final out = signed && setup.ranOut.contains(place);
       final who = setup.chatNames[place] ?? '';
       final tags = titles.read[place]?.tags ?? const <String>[];
       return KitSheet(
@@ -230,12 +232,27 @@ Future<void> showPlaceSheet(BuildContext context, GoSetup setup, String place, T
           },
         ),
         children: [
+          if (out)
+            SignInAgain(
+              key: const Key('again'),
+              setup: setup,
+              place: place,
+              done: () => titles.load([place], again: true),
+            ),
           ListCard(
             children: [
               KitRow(
                 title: who.isEmpty || who.startsWith('channel/') ? name : who,
-                sub: signed ? t('Signed in') : t('Stream key only'),
-                subColor: signed ? Canopy.accent : null,
+                sub: out
+                    ? t('Sign-In Ran Out')
+                    : signed
+                    ? t('Signed in')
+                    : t('Stream key only'),
+                subColor: out
+                    ? Canopy.warn
+                    : signed
+                    ? Canopy.accent
+                    : null,
                 keepSub: true,
               ),
               KitRow(
@@ -244,6 +261,14 @@ Future<void> showPlaceSheet(BuildContext context, GoSetup setup, String place, T
                 sub: signed ? t('Got from your account') : t('Pasted by you'),
                 onTap: () => showKeySheet(context, setup, place),
               ),
+              if (signed && !out)
+                SignInAgain(
+                  key: const Key('again'),
+                  setup: setup,
+                  place: place,
+                  row: true,
+                  done: () => titles.load([place], again: true),
+                ),
               SwitchRow(
                 key: const Key('placeHere'),
                 title: t('Go Live Here'),

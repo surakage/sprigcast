@@ -44,6 +44,12 @@ class SignInProblem implements Exception {
   String toString() => message;
 }
 
+/// The place turned a kept sign-in down: only signing in again helps. (A lost connection or a busy helper is a plain
+/// [SignInProblem]: the sign-in is still good.)
+class SignInRanOut extends SignInProblem {
+  SignInRanOut(super.message);
+}
+
 /// What a sign-in found: the key, and Kick's server when it has its own.
 /// refresh: the sign-in, kept for Stream Details and [KeySignIn.youtubeReady] (null when the place gave none).
 /// chat: the channel the phone reads chat from in a phone stream (Twitch login, Kick slug, 'channel/UC…').
@@ -203,6 +209,7 @@ class KeySignIn {
 
   /// Stops a sign-in that is waiting (the sheet closed, or Cancel).
   void cancel() {
+    if (!_cancelled) PhoneLog.add('sign-in: stopped here');
     _cancelled = true;
     if (!_stop.isCompleted) _stop.complete();
     _server?.close(force: true);
@@ -476,7 +483,7 @@ class KeySignIn {
     final lifecycle = _lifecycle(() async {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (await _pageOpen() != false || got.isCompleted) return;
-      PhoneLog.add('sign-in: the page was closed');
+      PhoneLog.add('sign-in: the page was closed before it finished');
       got.completeError(SignInProblem(t('Sign-in stopped.')));
     });
     try {
@@ -661,7 +668,13 @@ class KeySignIn {
         ? 'Kick'
         : 'YouTube';
     if (token is! String || token.isEmpty) {
-      throw SignInProblem(t('The {0} sign-in ran out. Sign in to {1} again under Places.', [name, name]));
+      final status = r['_status'] as int? ?? 0, said = _said(r);
+      PhoneLog.add('sign-in: $place gave no new token ($status: ${r['error'] ?? ''} $said)');
+      final ours = const {'invalid_client', 'invalid_request', 'slow_down', 'not_set_up'}.contains(r['error']);
+      if (r['error'] == 'invalid_grant' || (status == 400 || status == 401) && !ours) {
+        throw SignInRanOut(t('The {0} sign-in ran out. Sign in to {1} again under Places.', [name, name]));
+      }
+      throw SignInProblem(t("{0} didn't answer. Check the connection and try again.", [name]));
     }
     final next = r['refresh_token'];
     if (next is String && next.isNotEmpty && next != refresh) rotated?.call(next);
@@ -686,16 +699,7 @@ class KeySignIn {
     bool? dvr,
     bool make = true,
   }) async {
-    final r = await send(
-      'POST',
-      Uri.parse(signInHelper),
-      form: {'service': 'youtube', 'grant_type': 'refresh_token', 'refresh_token': refresh},
-      who: t("SprigCast's sign-in helper"),
-    );
-    final token = r['access_token'];
-    if (token is! String || token.isEmpty) {
-      throw SignInProblem(t('The YouTube sign-in ran out. Sign in to YouTube again under Places.'));
-    }
+    final token = await access('youtube', refresh);
     const api = 'https://www.googleapis.com/youtube/v3';
     Future<Map<String, dynamic>> yt(String method, String path, [Object? body]) async {
       final a = await send(method, Uri.parse('$api/$path'), token: token, json: body, who: 'YouTube');

@@ -17,6 +17,7 @@ import '../golive/phone_details.dart';
 import '../golive/phone_live.dart';
 import '../golive/places_page.dart';
 import '../golive/setup.dart' show showKeySheet;
+import '../golive/sign_in_again.dart';
 import '../golive/place_sheets.dart' show showOwnSheet;
 import '../i18n.dart';
 import '../log.dart';
@@ -1516,7 +1517,14 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
                     // through the PC's own sign-ins when it can, else the phone's (user 2026-12-11: any time)
                     final viaPc = m.link == Link.connected && m.features.contains('details.edit');
                     PhoneLog.add('details: opened (${viaPc ? 'through the PC' : "with the phone's sign-ins"})');
-                    showDetailsSheet(context, viaPc ? m.client.ask : PhoneDetails(goSetup).ask);
+                    showDetailsSheet(
+                      context,
+                      viaPc ? m.client.ask : PhoneDetails(goSetup).ask,
+                      // the phone's own sign-in ran out: made new right here
+                      fix: (p, again) => !viaPc && goSetup.ranOut.contains(p)
+                          ? SignInAgain(key: ValueKey('again-$p'), setup: goSetup, place: p, done: again)
+                          : null,
+                    );
                   },
                 ),
                 KitRow(

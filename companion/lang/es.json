@@ -1074,7 +1074,6 @@
  "The Twitch code ran out. Try again.": "El código de Twitch caducó. Inténtalo de nuevo.",
  "The Vault": "La cámara acorazada",
  "The YouTube channel \"{0}\" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, then try again. Signed in to the wrong channel? Sign in again and pick the other one.": "El canal de YouTube \"{0}\" aún no tiene clave de directo. Abre YouTube Studio, toca Emitir en directo una vez para que cree una y vuelve a intentarlo. ¿Iniciaste sesión en el canal equivocado? Inicia sesión otra vez y elige el otro.",
- "The YouTube sign-in ran out. Sign in to YouTube again under Places.": "El inicio de sesión de YouTube caducó. Vuelve a iniciar sesión en YouTube en Sitios.",
  "The app checks it is talking to your own PC from the first connect.": "La app comprueba que habla con tu propio PC desde la primera conexión.",
  "The app closed unexpectedly last time.": "La app se cerró inesperadamente la última vez.",
  "The app stopped answering last time and Android closed it.": "La app dejó de responder la última vez y Android la cerró.",
@@ -1458,5 +1457,7 @@
  "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast no respondió, así que el micrófono sigue desactivado. Inténtalo de nuevo en un momento.",
  "Mic Muted": "Micro silenciado",
  "Sound Muted": "Sonido silenciado",
- "Last used on Kick": "Lo último que usaste en Kick"
+ "Last used on Kick": "Lo último que usaste en Kick",
+ "Sign In Again": "Iniciar sesión de nuevo",
+ "Sign-In Ran Out": "La sesión caducó"
 }

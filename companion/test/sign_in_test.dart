@@ -14,6 +14,7 @@ import 'package:sprigcast_companion/golive/phone_details.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/sign_in.dart';
+import 'package:sprigcast_companion/golive/sign_in_again.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fit_test.dart' show loadFonts;
@@ -346,6 +347,97 @@ void main() {
     await tester.pump();
     expect(find.text('Signed In As cozysloth. Key Saved.'), findsOneWidget);
     expect(find.text('Sign In and Get My Key'), findsOneWidget);
+  });
+
+  // User 2026-12-23: "need a refresh to sign in back if timed out right now i have to sign out and sign back in"
+  group('a sign-in that ran out', () {
+    Future<GoSetup> signedIn(WidgetTester? tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final s = GoSetup();
+      tester == null ? await s.load() : await tester.runAsync(s.load);
+      s.saveKey('kick', 'sk_us-west-2_AbC123xyz', null);
+      s.keepSignIn('kick', 'old');
+      return s;
+    }
+
+    Map<String, dynamic> kick(String url) => url.contains('/categories')
+        ? {'data': <Object>[]}
+        : {
+            'data': [
+              {'slug': 'cozysloth', 'stream_title': 'Cozy'},
+            ],
+          };
+
+    test('only the place saying no counts, not a busy helper', () async {
+      final s = await signedIn(null);
+      var answer = <String, dynamic>{'_status': 502, 'error': 'bad_reply'};
+      final d = PhoneDetails(
+        s,
+        signIn: () => FakeYoutube((m, url, json) => url.contains('token') ? answer : kick(url)),
+      );
+      await expectLater(d.ask('details.get', {'platform': 'kick'}), throwsA(isA<SignInProblem>()));
+      expect(s.ranOut, isEmpty);
+      answer = {'_status': 429, 'error': 'slow_down'};
+      await expectLater(d.ask('details.get', {'platform': 'kick'}), throwsA(isA<SignInProblem>()));
+      expect(s.ranOut, isEmpty);
+      answer = {'_status': 400, 'error': 'invalid_grant'};
+      await expectLater(d.ask('details.get', {'platform': 'kick'}), throwsA(isA<SignInRanOut>()));
+      expect(s.ranOut, {'kick'});
+      expect(s.signInFor('kick'), 'old', reason: 'kept: signing in again replaces it');
+      answer = {'_status': 200, 'access_token': 'at', 'refresh_token': 'new'};
+      await d.ask('details.get', {'platform': 'kick'});
+      expect(s.ranOut, isEmpty);
+      expect(s.signInFor('kick'), 'new');
+    });
+
+    test('pages asking together use the sign-in once', () async {
+      final s = await signedIn(null);
+      var swaps = 0;
+      PhoneDetails page() => PhoneDetails(
+        s,
+        signIn: () => FakeYoutube((m, url, json) {
+          if (!url.contains('token')) return kick(url);
+          return {'_status': 200, 'access_token': 'at', 'refresh_token': 'new${++swaps}'};
+        }),
+      );
+      await Future.wait([
+        for (var i = 0; i < 3; i++) page().ask('details.get', {'platform': 'kick'}),
+      ]);
+      expect(swaps, 1);
+      expect(s.signInFor('kick'), 'new1');
+    });
+
+    testWidgets('Sign In Again keeps the switch as it was', (tester) async {
+      final s = await signedIn(tester);
+      s
+        ..setOn('kick', false)
+        ..setRanOut('kick');
+      var done = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: Canopy.theme(),
+          home: Scaffold(
+            body: SignInAgain(
+              setup: s,
+              place: 'kick',
+              done: () => done++,
+              signIn: () => FakeSignIn(
+                (_) async =>
+                    (key: 'sk_us-west-2_AbC123xyz', server: null, account: 'c', refresh: 'fresh', chat: 'cozysloth'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Sign In Again'));
+      await tester.pump();
+      await tester.pump();
+      expect(done, 1);
+      expect(s.ranOut, isEmpty);
+      expect(s.signInFor('kick'), 'fresh');
+      expect(s.on, isNot(contains('kick')));
+      expect(s.keys['kick'], 'sk_us-west-2_AbC123xyz');
+    });
   });
 
   group("Kick's fixed port", () {

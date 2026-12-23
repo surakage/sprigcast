@@ -531,7 +531,10 @@ class _KeySheetState extends State<KeySheet> with WidgetsBindingObserver {
                               widget.setup.saveKey(widget.place, key.text, ownServer ? server.text : null);
                               widget.setup.setChatName(widget.place, chatName.text);
                               // the sign-in stays with its key: Stream Details (and YouTube's Go Live) use it
-                              if (signedIn != null && key.text.trim() == signedIn!.key) {
+                              // (already kept when it finished; by now it may have been swapped for a newer one)
+                              if (signedIn != null &&
+                                  key.text.trim() == signedIn!.key &&
+                                  widget.setup.signInFor(widget.place) == null) {
                                 widget.setup.keepSignIn(widget.place, signedIn!.refresh);
                               }
                               Navigator.pop(context);

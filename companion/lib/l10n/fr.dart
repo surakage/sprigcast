@@ -904,12 +904,14 @@ const fr = <String, String>{
       'S\'affiche pendant que votre écran part vers SprigCast, avec Couper et Arrêter.',
   'Shuffle': 'Aléatoire',
   'Sign In': 'Se connecter',
+  'Sign In Again': 'Se reconnecter',
   'Sign In and Get My Key': 'Se connecter et obtenir ma clé',
   'Sign In to {0} on Your PC First: SprigCast > Settings > Accounts.':
       'Connectez-vous d\'abord à {0} sur votre PC : SprigCast > Réglages > Comptes.',
   'Sign Out Of {0}': 'Se déconnecter de {0}',
   'Sign in to a place to change it from here': 'Connectez-vous à une plateforme pour le changer ici',
   'Sign in to {0} under Places first.': 'Connectez-vous d\'abord à {0} dans Plateformes.',
+  'Sign-In Ran Out': 'Connexion expirée',
   'Sign-in didn\'t finish': 'La connexion n\'a pas abouti',
   'Sign-in stopped.': 'Connexion interrompue.',
   'Sign-in was declined on Twitch.': 'La connexion a été refusée sur Twitch.',
@@ -1082,8 +1084,6 @@ const fr = <String, String>{
   'The Twitch code ran out. Try again.': 'Le code Twitch a expiré. Réessayez.',
   'The Vault': 'Le coffre-fort',
   'The YouTube channel "{0}" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, then try again. Signed in to the wrong channel? Sign in again and pick the other one.': 'La chaîne YouTube « {0} » n\'a pas encore de clé de stream. Ouvrez YouTube Studio, touchez Passer au direct une fois pour en créer une, puis réessayez. Mauvaise chaîne ? Reconnectez-vous et choisissez l\'autre.',
-  'The YouTube sign-in ran out. Sign in to YouTube again under Places.':
-      'La connexion YouTube a expiré. Reconnectez-vous à YouTube dans Plateformes.',
   'The app checks it is talking to your own PC from the first connect.':
       'L\'appli vérifie qu\'elle parle à votre propre PC dès la première connexion.',
   'The app closed unexpectedly last time.': 'L\'appli s\'est fermée de façon inattendue la dernière fois.',
