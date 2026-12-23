@@ -53,7 +53,7 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 70, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 71, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
           "new": "A simpler settings page in steps: the timer, its words, when it shows, then Pick a Look."}
@@ -356,6 +356,15 @@ class StreamTimerSource(Source):
     card_box = (OLD_W, "left")  # the box it had before (main_window keeps the card where it was)
     own_sprig_height = 0.14  # starts readable: the card about a seventh of the canvas tall
     channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
+        """The card as the timer would read now (Time Live as 1:23:45 off air), for the Preview."""
+        full = {**cls.defaults, **settings}
+        read = reading(full)
+        text = read["text"] if read["counting"] or mode_of(full) != "uptime" else "1:23:45"
+        label = str(full.get("label", "") or "").strip()
+        return paint_fitted(text, label, full, True, detail)
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

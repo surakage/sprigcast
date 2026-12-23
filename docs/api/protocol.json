@@ -1924,9 +1924,34 @@
     {
       "name": "adbreak.get",
       "group": "adbreak",
-      "about": "When the next Twitch ad break comes and how long one playing has left (seconds).",
+      "about": "When the next Twitch ad break comes, how long one playing has left (seconds) and the snoozes left.",
       "fields": [],
       "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Ad Break Countdown"
+    },
+    {
+      "name": "adbreak.pause",
+      "group": "adbreak",
+      "about": "Pause ads (SprigCast snoozes each one as it comes, while Twitch has snoozes) or resume them.",
+      "fields": [
+        {
+          "name": "on",
+          "required": false,
+          "about": "true pauses, false resumes (default: switch)",
+          "type": "boolean"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Ad Break Countdown"
+    },
+    {
+      "name": "adbreak.snooze",
+      "group": "adbreak",
+      "about": "Push Twitch's next ad break back 5 minutes (while you have snoozes left).",
+      "fields": [],
+      "looksOnly": false,
       "oneStep": false,
       "plugin": "Ad Break Countdown"
     },

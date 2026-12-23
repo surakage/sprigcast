@@ -150,3 +150,66 @@ def test_steps_list_each_setting_once(ad):
     cls = ad.AdBreakSource
     keys = [k for _title, step in cls.steps for k in step]
     assert len(keys) == len(set(keys)) and set(keys) <= set(cls.defaults)
+
+
+def test_snooze_pushes_the_next_ad_back_and_says_so(ad, monkeypatch):
+    """User 2026-12-23 "yes on snooze": Twitch's Snooze Next Ad, with the snoozes left in plain words."""
+    from sprigcast.control.native import ApiError
+    from sprigcast.output import twitch_auth
+
+    sent = []
+
+    def answer(method, path_for, body=None, scope=None, **_k):
+        sent.append((method, path_for("42"), body, scope))
+        return {"data": [{"snooze_count": "2", "snooze_refresh_at": "1700003600", "next_ad_at": str(int(ad.time.time()) + 450)}]}
+
+    monkeypatch.setattr(twitch_auth, "helix_send", answer)
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="ad_break")]))
+    said = ad._snooze(api, {})
+    assert sent == [("POST", "/channels/ads/schedule/snooze?broadcaster_id=42", None, "channel:manage:ads")]
+    assert said["snoozesLeft"] == 2 and said["said"].startswith("Next ad pushed back 5 minutes: in 7:")
+    assert said["said"].endswith("2 snoozes left.") and ad.SCHEDULE.next_ad > ad.time.time() + 400
+    assert ad.snooze_words({"snooze_count": 0}) == "Next ad pushed back 5 minutes. No snoozes left."
+    assert "channel:manage:ads" in twitch_auth.SCOPES.split()
+
+    def no_more(*_a, **_k):
+        raise twitch_auth.TwitchAuthError("The broadcaster has no snoozes left")
+
+    monkeypatch.setattr(twitch_auth, "helix_send", no_more)
+    with pytest.raises(ApiError) as caught:
+        ad._snooze(api, {})
+    assert caught.value.message.startswith("No snoozes left right now")
+    assert "Snooze Next Ad" in [label for label, _fn in _menu_of(ad, api)]
+    assert ad._run_hotkey(api, ad.SNOOZE_HOTKEY).startswith("No snoozes left")  # the status bar says why
+
+
+def _menu_of(ad, api):
+    found = []
+    ad._menu(api, SimpleNamespace(kind="ad_break"), lambda label, fn: found.append((label, fn)))
+    return found
+
+
+def test_pause_snoozes_each_ad_as_it_comes_until_resumed(ad, monkeypatch):
+    """User 2026-12-23 "pause breaks and resume it back": Twitch has no pause, so a paused countdown snoozes
+    each ad as it comes near, while Twitch has snoozes; Resume, or the stream ending, lets them run."""
+    snoozed = []
+    monkeypatch.setattr(ad, "_snooze", lambda api, data: snoozed.append(1) or {"said": "", "snoozesLeft": 1})
+    monkeypatch.setattr(ad.threading, "Thread", lambda target, **k: SimpleNamespace(start=target))
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind="ad_break", settings={"lead": 60})]))
+    now = ad.time.time()
+    ad.SCHEDULE.take({"next_ad_at": now + 70, "duration": 60, "snooze_count": 3}, ad.time.monotonic())
+    ad._hold_off(api)
+    assert snoozed == []  # not paused
+    assert ad._pause(api, {})["paused"] and "Ads paused" in ad.pause_words(True)
+    labels = [label for label, _fn in _menu_of(ad, api)]
+    assert "Resume Ads" in labels
+    ad._hold_off(api)
+    assert snoozed == [1]  # 70 s off, within the Lead plus 15 s
+    ad._hold_off(api)
+    assert snoozed == [1]  # one try at a time
+    ad.SCHEDULE.snoozes = 0
+    ad.PAUSE["tried"] = -1e9
+    ad._hold_off(api)
+    assert snoozed == [1]  # none left: the ad runs
+    assert not ad._pause(api, {"on": False})["paused"]
+    assert "Pause Ads" in [label for label, _fn in _menu_of(ad, api)]

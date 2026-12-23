@@ -44,7 +44,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **viewers**: [`viewers.counts`](#viewerscounts)
   - **youtube**: [`youtube.viewers`](#youtubeviewers)
 - [Store plugin actions](#store-plugin-actions)
-  - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget)
+  - **[Ad Break Countdown](#ad-break-countdown)**: [`adbreak.get`](#adbreakget), [`adbreak.pause`](#adbreakpause), [`adbreak.snooze`](#adbreaksnooze)
   - **[Alerts](#alerts)**: [`alerts.pause`](#alertspause), [`alerts.resume`](#alertsresume), [`alerts.skip`](#alertsskip), [`alerts.test`](#alertstest)
   - **[Audio Visualizer](#audio-visualizer)**: [`visualizer.set`](#visualizerset)
   - **[Barrel Roll](#barrel-roll)**: [`roll.spin`](#rollspin)
@@ -2632,10 +2632,30 @@ These come with a store plugin. While it isn't added, the action answers `plugin
 
 #### `adbreak.get`
 
-When the next Twitch ad break comes and how long one playing has left (seconds). *(looks only)*
+When the next Twitch ad break comes, how long one playing has left (seconds) and the snoozes left. *(looks only)*
 
 ```json
 {"id": "1", "do": "adbreak.get"}
+```
+
+#### `adbreak.pause`
+
+Pause ads (SprigCast snoozes each one as it comes, while Twitch has snoozes) or resume them.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `on` | no | boolean | true pauses, false resumes (default: switch) |
+
+```json
+{"id": "1", "do": "adbreak.pause"}
+```
+
+#### `adbreak.snooze`
+
+Push Twitch's next ad break back 5 minutes (while you have snoozes left).
+
+```json
+{"id": "1", "do": "adbreak.snooze"}
 ```
 
 ### Alerts
