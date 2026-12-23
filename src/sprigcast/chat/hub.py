@@ -66,6 +66,7 @@ class ChatHub(QObject):
         self.names = names  # platform -> channel name to read, decided by the Chat panel's settings
         self.readers: dict[str, object] = {}
         self.states: dict[str, str] = {}
+        self._said: dict[str, str] = {}  # the last state other than "connecting" each place logged
         self.reasons: set[str] = set()
         self._extra_rooms: dict[str, str] = {}  # platform -> the channel id its extra emotes were asked for
         self.hidden: frozenset[str] = frozenset(hidden.load())  # accounts whose lines are never shown
@@ -95,6 +96,7 @@ class ChatHub(QObject):
                 self._extra_rooms.pop(platform, None)
                 log.info("chat %s: stopped", platform)  # in the logbook, no names
                 self.states.pop(platform, None)
+                self._said.pop(platform, None)
         for platform, name in wanted.items():
             if platform not in PLATFORMS:
                 continue
@@ -190,12 +192,20 @@ class ChatHub(QObject):
         if self.states.get(platform) != state:
             # Waiting for a channel to go live cycles "connecting" / "not live yet" all day (519 lines
             # on 2026-11-15): those are written every 30 minutes; going live, offline or an error every time.
-            routine = state == "connecting" or state.startswith("waiting")
-            if not routine or _CHAT_LOG.allow((platform, state)):
-                log.info("chat %s: %s%s%s", platform, _state_words(platform, state),
-                         _live_from(platform) if state == "live" else "",
-                         _CHAT_LOG.skipped((platform, state)) if routine else "")  # in the logbook, no names
+            # A closed app retried every 30 s (TikFinity, 367 "offline" lines in an idle night, Dew 2026-12-23)
+            # cycles "connecting" / the same "offline": the same offline words again count as routine too.
+            routine = (state == "connecting" or state.startswith("waiting")
+                       or (state.startswith("offline") and self._said.get(platform) == state))
+            key = (platform, state)
+            if not routine:
+                _CHAT_LOG.mark(key)  # written now, so the same words again wait their 30 min
+                log.info("chat %s: %s%s", platform, _state_words(platform, state),
+                         _live_from(platform) if state == "live" else "")  # in the logbook, no names
+            elif _CHAT_LOG.allow(key):
+                log.info("chat %s: %s%s", platform, _state_words(platform, state), _CHAT_LOG.skipped(key))
         self.states[platform] = state
+        if state != "connecting":
+            self._said[platform] = state
         if state == "live" and EXTRA.enabled:
             self._extra(platform)  # ready before the first message where it can be
         self.changed.emit()

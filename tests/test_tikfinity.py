@@ -407,3 +407,24 @@ def test_tiktok_counts_as_live_only_while_its_events_come(monkeypatch):
     assert not tikfinity.tiktok_live(now=tikfinity.LAST_EVENT[0] + tikfinity.LIVE_QUIET_S + 1)
     r.handle_text(json.dumps({"event": "streamEnd", "data": {}}))
     assert not tikfinity.tiktok_live()
+
+
+def test_a_closed_tikfinity_is_logged_once_not_every_retry(caplog):
+    """Dew 2026-12-23: an idle night wrote "chat tiktok: offline ... isn't open" 367 times, once per 30 s retry."""
+    import logging
+
+    from sprigcast.chat import hub as hub_module
+
+    QApplication.instance() or QApplication([])
+    hub = hub_module.ChatHub(dict)
+    hub.readers["tiktok"] = object()
+    with caplog.at_level(logging.INFO, logger=hub_module.__name__):
+        for _ in range(20):
+            hub._state("tiktok", "connecting")
+            hub._state("tiktok", "offline: TikFinity isn't open")
+        offline = [r for r in caplog.records if "isn't open" in r.getMessage()]
+        assert len(offline) == 1
+        hub._state("tiktok", "live")
+        hub._state("tiktok", "offline: TikFinity closed the link")
+    words = [r.getMessage() for r in caplog.records]
+    assert any("closed the link" in w for w in words)  # a real change is still written every time
