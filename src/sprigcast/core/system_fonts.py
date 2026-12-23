@@ -47,3 +47,24 @@ def choices(platform: str | None = None) -> tuple[str, ...]:
         ["DejaVu Sans", "DejaVu Sans Mono", "DejaVu Serif", "Liberation Mono", "Liberation Sans",
          "Liberation Serif", "Noto Sans", "Noto Serif", "Ubuntu"],
         platform))
+
+
+_installed: tuple[str, ...] | None = None
+
+
+def installed() -> tuple[str, ...]:
+    """Every font family installed on this computer, A-Z (user 2026-12-22 "add all the fonts available to windows
+    mac and linux in the list"). Asked of Qt once a run, when a Font list first opens (Qt keeps the font list it
+    read at start, so this costs a few milliseconds). Hidden ones are left out: Windows' sideways "@" twins of East
+    Asian fonts, a Mac's private "." system fonts, and families Qt only lists for symbols."""
+    global _installed
+    if _installed is None:
+        try:
+            from PySide6.QtGui import QFontDatabase
+
+            names = {str(f).strip() for f in QFontDatabase.families()}
+            names = {n for n in names if n and not n.startswith(("@", ".")) and not QFontDatabase.isPrivateFamily(n)}
+            _installed = tuple(sorted(names, key=str.lower))
+        except Exception:  # noqa: BLE001 (no Qt yet: the short list only)
+            return ()
+    return _installed

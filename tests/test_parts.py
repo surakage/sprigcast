@@ -252,9 +252,9 @@ def test_main_window_parts(app, tmp_path, monkeypatch):
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName("PartsTest")
     QSettings().clear()
-    from sprigcast.app.part_dialog import NewPartDialog
+    from sprigcast.app import new_sprig
 
-    monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Webcam frame", "horizontal", False)))
+    monkeypatch.setattr(new_sprig, "ask", lambda *a, **k: new_sprig.SprigChoice("Webcam frame", ["horizontal"]))
     monkeypatch.setattr(msgbox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     col = load_collection(tmp_path / "scenes.json")
     w = MainWindow(col, tmp_path / "scenes.json")
@@ -347,9 +347,9 @@ def test_main_window_edits_a_part_in_place(app, tmp_path, monkeypatch):
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName("InPlaceTest")
     QSettings().clear()
-    from sprigcast.app.part_dialog import NewPartDialog
+    from sprigcast.app import new_sprig
 
-    monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Webcam frame", "horizontal", False)))
+    monkeypatch.setattr(new_sprig, "ask", lambda *a, **k: new_sprig.SprigChoice("Webcam frame", ["horizontal"]))
     col = load_collection(tmp_path / "scenes.json")
     w = MainWindow(col, tmp_path / "scenes.json")
     try:
@@ -369,7 +369,7 @@ def test_main_window_edits_a_part_in_place(app, tmp_path, monkeypatch):
         assert w.in_place == ("horizontal", show.id, placement.source, part.id)
         assert w._scene() is part and w.center.currentIndex() == 0  # the canvases stay; no part editor
         assert w.engine.editing_part == part.id  # read back alone, drawn bright over the dimmed show
-        assert preview.scene is part and preview.inner is not None and "›  Webcam frame" in preview.subtitle
+        assert preview.scene is part and preview.inner is not None and preview.subtitle == "Esc to finish"
         assert w.source_list.count() == 1  # the Sources dock lists the part's items
         # clicking an item selects it inside the part, and edits land in the part
         w._on_preview_selected("horizontal", 0)
@@ -441,27 +441,57 @@ def test_make_part_from_items_keeps_the_picture():
         col.make_part(show, [], "Nothing")
 
 
-def test_new_part_dialog(app):
-    from sprigcast.app.part_dialog import NewPartDialog
+def test_new_sprig_sheet(app):
+    from sprigcast.app.new_sprig import NewSprigSheet
 
     col = _collection()
-    dialog = NewPartDialog(col, col.scene("show-v"))
-    assert not dialog.ok.isEnabled()  # needs a name
-    dialog.name.setText("  Brand bar ")
-    assert dialog.ok.isEnabled()
-    assert dialog.values() == ("Brand bar", "v", True)  # the show's shape, and add it there
-    assert dialog.add_label.text() == "Add to This Bloom"  # (user 2026-12-02) no bloom name in it
-    assert "Gaming (v)" in dialog.add_to_show.accessibleName()
-    dialog = NewPartDialog(col, None)
-    dialog.name.setText("x")
-    assert dialog.values() == ("x", "h", False) and not dialog.add_row.isVisibleTo(dialog)
+    sheet = NewSprigSheet(None, col, "v", col.scene("show-v"), find=lambda: __import__("sprigcast.app.new_bloom",
+                                                                                         fromlist=["Found"]).Found())
+    assert not sheet.create.isEnabled()  # Blank: needs a name
+    sheet.name.setText("  Brand bar ")
+    assert sheet.create.isEnabled()
+    choice = sheet.choice()
+    assert (choice.name, choice.canvases, choice.start) == ("Brand bar", ["v"], "blank")
+    # the open bloom is on under Put It In (one row a family: its twin goes with it)
+    assert [r.bloom_id for r in sheet.blooms if r.switch.isChecked()] == choice.blooms and choice.blooms
+    sheet.all.click()
+    assert all(r.switch.isChecked() for r in sheet.blooms)
+    sheet.all.click()
+    assert sheet.choice().blooms == []
     # (user 2026-12-09) the shape starts on the canvas tab you're on, not the bloom's own shape
-    dialog = NewPartDialog(col, col.scene("show-h") or col.scene("show-v"), canvas="v")
-    dialog.name.setText("x")
-    assert dialog.values()[1] == "v"
-    dialog = NewPartDialog(col, col.scene("show-v"), canvas="h")
-    dialog.name.setText("x")
-    assert dialog.values()[1] == "h"
+    assert NewSprigSheet(None, col, "h", col.scene("show-v")).choice().canvases == ["h"]
+    sheet.canvas.buttons["both"].click()
+    assert sheet.choice().canvases == [c.id for c in col.canvases]
+    fresh = NewSprigSheet(None, col, "h")
+    fresh.start_from("name_bar")
+    assert fresh.name.text() == "Name Bar" and fresh.create.isEnabled()
+    fresh.start_from("plugin")
+    assert fresh.create.text() == "Pick a Plugin" and fresh.create.isEnabled()
+    assert not fresh.name.isEnabled() and fresh.name.placeholderText() == "Named After the Plugin"
+
+
+def test_a_new_sprig_starts_with_its_leaf_on_each_canvas():
+    from sprigcast.app import new_bloom as nb
+    from sprigcast.app import new_sprig as ns
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+    from sprigcast.sources.camera import CameraDevice
+
+    col = SceneCollection(canvases=[Canvas(id="h", width=1920, height=1080), Canvas(id="v", width=1080, height=1920)],
+                          scenes=[Scene(id="b", name="Main", canvas="h")], active_scenes={"h": "b"})
+    part = Scene(id="p", name="Face Cam", canvas="h", kind="part")
+    col.scenes.append(part)
+    tall = col.add_shape(part, "v", "p2")
+    cam = CameraDevice(0, "Logitech C920", "cam")
+    made = ns.fill(col, part, ns.SprigChoice("Face Cam", ["h", "v"], "face_cam", nb.Pick(cam.name, cam)),
+                   lambda d: {"name": d.name, "path": d.path, "width": 1280, "height": 720})
+    assert [c.kind for c in made] == ["camera"] and len(part.items) == len(tall.items) == 1
+    assert part.items[0].x > 1300 and tall.items[0].y < 400  # a corner wide, a band up top when tall
+    again = Scene(id="q", name="Cam 2", canvas="h", kind="part")
+    col.scenes.append(again)
+    assert ns.fill(col, again, ns.SprigChoice("Cam 2", ["h"], "face_cam", nb.Pick(cam.name, cam)), dict) == []  # used again
+    bar = Scene(id="n", name="Name Bar", canvas="h", kind="part")
+    col.scenes.append(bar)
+    assert [c.kind for c in ns.fill(col, bar, ns.SprigChoice("Name Bar", ["h"], "name_bar"), dict)] == ["text"]
 
 
 def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
@@ -471,7 +501,7 @@ def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
 
     from sprigcast.app.main import load_collection
     from sprigcast.app.main_window import MainWindow
-    from sprigcast.app.part_dialog import NewPartDialog
+    from sprigcast.app import new_sprig
 
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QCoreApplication.setOrganizationName("SprigCastTests")
@@ -485,7 +515,7 @@ def test_main_window_friendly_part_flows(app, tmp_path, monkeypatch):
         w.selected_scene_id = show.id
         w._refresh_sources()
         # New part, added to the show in the same step; the part editor opens with the empty hint
-        monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Alerts box", "horizontal", True)))
+        monkeypatch.setattr(new_sprig, "ask", lambda window, *a, **k: new_sprig.SprigChoice("Alerts box", ["horizontal"], blooms=[window._scene().id]))
         w._add_part()
         part = w._scene()
         # (user 2026-12-16 "single sprigs can be added") it goes in the bloom's vertical twin too

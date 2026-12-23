@@ -228,7 +228,7 @@ Events arrive as `{"event": "<name>", …}`. Apps get the groups they asked for:
 
 **Phone chat.** SprigCast serves a small page at `http://<this PC>:<port>/phone`, on the API's own port, to this
 PC and the home network only (never a public address). It reads chat and sends it with `chat.send`, over the API
-like any other app, with its own paired key: Tools → Phone Chat shows a QR code of the page with a pairing code
+like any other app, with its own paired key: Tools → Phone & Guests → Phone Chat shows a QR code of the page with a pairing code
 after `#pair=`. It needs "Let phones and other computers on my network connect" and "Ask for a password" on in Settings → Connections (the window offers to
 turn them on).
 
@@ -549,7 +549,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 | `chat.delete` | Delete one chat line, as the Chat panel does (Twitch, YouTube). Answers `done`, or `not_allowed` with a `reason`: `platform` (the place doesn't allow it), `owner` (the channel's owner or an announcement), `not_reading` (that chat isn't read now), `sign_in_again`. | `platform`, `id` (from `chat.received`; the last 200 lines are kept) |
 | `chat.timeout` | Time a chatter out (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId`, `seconds` (1 to 1209600) |
 | `chat.ban` | Ban a chatter (Twitch, YouTube, Kick). Same answers as `chat.delete`. | `platform`, `userId` |
-| `automod.get` | Auto Mod (Tools → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
+| `automod.get` | Auto Mod (Tools → Chat → Chat Bot → Auto Mod): `settings` (the keys below), `done` (since SprigCast opened: `matched`, `acted`, `failed`, `held_back`, and `rules` with matches by rule), `rules` and `actions`. Settings: `on` (watch Twitch, YouTube and Kick chat; a matched line stays off your stream), `act` (also act on the platform as your account), `places`, `action` (`observe`, `warn`, `delete`, `timeout`, `ban`), `timeout_s`, `warning`, `rules` (`bot`, `word`, `site`, `first_link`, `links`, `caps`, `letters`, `long`, `repeat`: each on or off), `bot_ban` (spam-bot phrases ban at once), `bot_phrases`, `words`, `sites`, `max_links`, `caps_percent`, `caps_min_letters`, `max_repeat_letters`, `max_length`, `repeat_count`, `repeat_window_s`, `trust_subs`, `offender_timeout`, `offender_count`, `offender_window_s`, `offender_timeout_s`, `per_minute`, `cooldown_s`. The owner, mods, VIPs, events and known chat bots are never acted on. | none |
 | `automod.set` | Change some of Auto Mod's `settings` (the others stay; `rules` merge one by one). Answers them all, tidied to their limits; an unknown key is `bad_request`. | `settings` (an object of the keys above) |
 | `automod.test` | Which rules a line would break, nothing done to anyone: `rules` (keys) and `words` (as the tab shows them). | `text` |
 | `automod.bans` | Auto Mod's ban log (the tab's Recent Bans, kept across restarts), newest first: `id`, `when` (seconds since 1970), `platform`, `user`, `rule`, `text`, `places`, `undone`. | none |
@@ -579,7 +579,7 @@ The answer while live: `{"live": true, "viewers": 4, "broadcasts": [{"canvas": "
 
 ### reward
 
-Channel point rewards on Twitch (and Kick). Only rewards SprigCast made (in Tools → Rewards) can be paused; another
+Channel point rewards on Twitch (and Kick). Only rewards SprigCast made (in Tools → Chat → Rewards) can be paused; another
 app's answers `not_allowed` with reason `not_mine`. A connected app's message waits for Twitch or Kick; a web link
 or a step uses the rewards SprigCast read last.
 
@@ -600,7 +600,7 @@ Pages shown by a Web page source get `window.sprigcast` (the same object as `win
 
 ## Store plugins
 
-Plugins added from **Tools → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
+Plugins added from **Tools → Plugins → Plugin store** bring their own actions. They're in `app.actions` only while the plugin is added; without it they answer `plugin_missing`, naming the plugin to add. `plugins.list` shows every store plugin with `enabled` true or false. Timed effects (`hide.blackout`, `hide.pixelate`, `roll.spin`, `freeze.start`, `seconds` up to 600) end by themselves, and a new call on the same thing restarts the time.
 
 Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only the item in there changes, and the same source elsewhere stays as it is. `{"source": "Facecam", "in": "Gameplay"}` is the camera in Gameplay; `{"sprig": "Cam frame", "in": "Gameplay"}` is that sprig placed in Gameplay. Without `in`, it's the source everywhere it shows. Switching a Barrel roll filter on (`filter.set` with `on: true`, `filter.toggle`, or its tick in Filters) rolls once with the filter's own time and turns; `roll.spin` rolls every time it's called and switches the filter off again when it lands.
 
@@ -653,8 +653,8 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 | `break.get` | Break & End Guard | `{"onBreak", "breakLeft", "nextBreakIn", "endIn", "ending"}` (seconds or null; `ending`: the step of the end running now, `ad`, `wait`, `raid` or `offline`, else null). | |
 | `end.stop` | Break & End Guard | Stop the ending (ad, raid, offline): stay live. | |
 | `adbreak.get` | Ad break countdown | `{"nextAdIn", "adLeft", "duration"}` (seconds or null). | |
-| `clips.next` | Random clip player | Skip to the next clip. | |
-| `clips.get` | Random clip player | `{"title", "by", "problem"}` of the clip playing. | |
+| `clips.next` | Random Clip Player | Skip to the next clip. | |
+| `clips.get` | Random Clip Player | `{"title", "by", "problem"}` of the clip playing. | |
 | `wordcount.get` | Chat word counter | `{"count", "word"}`. | |
 | `wordcount.add` | Chat word counter | More (or fewer, negative). | `amount` (optional, default 1) |
 | `wordcount.reset` | Chat word counter | Back to 0. | |
@@ -740,7 +740,7 @@ Hide it and Barrel Roll take `in` (a bloom's or sprig's name or id): then only t
 
 **Text to Speech** reads chat (everyone or subs, VIPs or mods; every message or only `!tts`), one channel point reward's text and cheer/resub messages out loud, one line at a time, in your computer's own voices (free), Piper (free, offline) or a service with your own key (ElevenLabs, Amazon Polly, Azure, Google Cloud, IBM Watson, Gemini, Acapela, CereProc, TTS Monster; keys kept encrypted, never in the garden file); a service that fails falls back to a free voice. `punish.add` puts one of Streamer Punishments' exercises on its owed list (`name`, optional `viewer`). `tts.say` takes `text`; `tts.skip`, `tts.clear`, `tts.pause` and `tts.resume` take nothing.
 
-**Ad break countdown** reads Twitch's ad schedule (`channel:read:ads`) about every 30 seconds while you're live (every 10 close to an ad) and shows "Ads in 0:45" before and "Back in 0:30" while ads play. **Random clip player** plays your own Twitch clips (Get Clips, then Get Clips Download with `channel:manage:clips`), fetched one ahead on a worker and played by SprigCast itself; **Clip title** shows each one's title and who clipped it. Both permissions are asked for when you connect Twitch; a sign-in from before asks you to connect Twitch once more (the plugin's status says so).
+**Ad break countdown** reads Twitch's ad schedule (`channel:read:ads`) about every 30 seconds while you're live (every 10 close to an ad) and shows "Ads in 0:45" before and "Back in 0:30" while ads play. **Random Clip Player** plays your own Twitch clips (Get Clips, then Get Clips Download with `channel:manage:clips`), fetched one ahead on a worker and played by SprigCast itself; **Clip title** shows each one's title and who clipped it. Both permissions are asked for when you connect Twitch; a sign-in from before asks you to connect Twitch once more (the plugin's status says so).
 
 **Socials** shows your handles one at a time (one line each, `Twitch: @yourname`) with each platform's icon. **Next stream** shows your next stream's day and time ("Friday 7 PM", "in 2 days") and moves on a week once it's passed. **Chat word counter** counts a word or emote in the Chat panel's chat across platforms ("GG × 42"), starting over each stream. **Playing now** shows your Twitch (or Kick) category, read once a minute. **Pinned message** shows a chat line you pick (right-click it in the Chat panel, Pin on stream). **Name tag** is a lower third that slides in when its bloom comes on.
 

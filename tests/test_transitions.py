@@ -600,7 +600,7 @@ def test_a_stinger_switch_shows_its_clips_and_a_long_name_never_widens_the_pop_u
         QApplication.processEvents()
         panel = dialog.panel
         assert panel.clip.isVisibleTo(dialog) and panel.tall_clip.isVisibleTo(dialog)
-        assert panel.tall_clip.pick.text() == "Same clip" and not panel.tall_clip.clear.isVisibleTo(dialog)
+        assert panel.tall_clip.pick.text() == "Same Clip" and not panel.tall_clip.clear.isVisibleTo(dialog)
         monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a, **k: ("C:/clips/tall.webm", ""))
         panel.tall_clip.pick.click()
         assert col.transition_rules[0].transition.stinger.vertical_path == "C:/clips/tall.webm" and changed

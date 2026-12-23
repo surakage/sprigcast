@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTransform
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform
 # At import, on the main thread: imported lazily, its first icon could load it while a worker thread imported av,
 # and two PySide imports at once crashed the test run now and then (shiboken's import hook).
 from PySide6.QtSvg import QSvgRenderer
@@ -210,6 +210,24 @@ def _draw(p: QPainter, name: str) -> None:
         path.closeSubpath()
         p.drawPath(path)
         p.drawLine(P(13.4, 7.4), P(16.6, 10.6))
+    elif name in ("flip-h", "flip-v"):  # two shapes mirrored over a dotted line: Flip (user 2026-12-22, small screens)
+        p.save()
+        if name == "flip-v":
+            p.translate(24, 0)
+            p.rotate(90)
+        ink = p.pen().color()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(ink)
+        for y in (4, 8, 12, 16, 20):  # the mirror line, as dots: it stays crisp at 16-20 px
+            p.drawEllipse(P(12, y), 0.95, 0.95)
+        line = QPen(ink, 1.6)
+        line.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(line)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPolygon(QPolygonF([P(8.4, 6.5), P(8.4, 17.5), P(2.6, 17.5)]))
+        p.setBrush(ink)
+        p.drawPolygon(QPolygonF([P(15.6, 6.5), P(15.6, 17.5), P(21.4, 17.5)]))
+        p.restore()
     elif name == "swap":  # two arrows passing: switch together (Link)
         p.drawLine(P(4, 8.5), P(19, 8.5))
         p.drawPolyline([P(15.5, 5), P(19, 8.5), P(15.5, 12)])

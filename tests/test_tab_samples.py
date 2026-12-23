@@ -30,12 +30,11 @@ def test_tab_samples_follow_the_open_tab(app, monkeypatch):
     dialog.show()
     app.processEvents()
     seen = {}
-    pages = dialog.tabs
-    for index in range(pages.count()):
-        dialog._pick_tab(index) if hasattr(dialog, "_pick_tab") else pages.setCurrentIndex(index)
+    # (user 2026-12-23 "Tabs for long pages only") Punishments' steps are tabs on a pill now
+    for index, chip in enumerate(dialog.step_pill.group.buttons()):
+        chip.click()
         app.processEvents()
-        dialog._focus_preview()
-        seen[pages.tabText(index)] = dialog._grab.focus
+        seen[dialog.step_tab_titles[index]] = dialog._grab.focus
     assert seen.get("Screen Effects") == "tab:effects" and seen.get("Exercises") == "tab:exercises"
 
 

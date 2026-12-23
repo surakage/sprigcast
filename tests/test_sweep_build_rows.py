@@ -16,13 +16,13 @@ def _window(qapp, tmp_path, monkeypatch, name):
     from PySide6.QtCore import QCoreApplication, QSettings
     from sprigcast.app.main import load_collection
     from sprigcast.app.main_window import MainWindow
-    from sprigcast.app.part_dialog import NewPartDialog
+    from sprigcast.app import new_sprig
 
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName(name)
     QSettings().clear()
-    monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Critter Catch", "horizontal", False)))
+    monkeypatch.setattr(new_sprig, "ask", lambda *a, **k: new_sprig.SprigChoice("Critter Catch", ["horizontal"]))
     col = load_collection(tmp_path / "scenes.json")
     return col, MainWindow(col, tmp_path / "scenes.json")
 
@@ -71,10 +71,11 @@ def test_several_leaf_sprig_row_tool_opens_the_sprig(qapp, tmp_path, monkeypatch
         assert w.source_list.item(row).data(ROLE_OPENS)  # its tool is the green sprig tile
         w._row_action(row, "settings")
         assert w.in_place is not None
-        assert w.sprig_back.isVisibleTo(w)  # (sweep 7) a Back while it's open
-        w.sprig_back.click()
+        path = w.build_stage.path_bar  # (sweep 7) the way back while it's open: the bloom, first in the path
+        assert [c.kind for c in path.crumbs][:2] == ["bloom", "sprig"] and path.crumbs[0].name == show.name
+        path.buttons[0].click()
         assert w.in_place is None and w._scene() is show
-        assert not w.sprig_back.isVisibleTo(w)
+        assert [c.kind for c in path.crumbs] == ["bloom", "sprig", "next"]  # its placement is picked again
     finally:
         w.close()
 

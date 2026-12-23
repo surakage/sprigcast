@@ -142,7 +142,7 @@ FEATURES = (
     "actions.rewards",     # rewards.list, reward.pause/resume/toggle (SprigCast-made rewards); rewardId
     "filters.shape",       # filter.* and filters.list take shape (both, horizontal, vertical) for a sprig's placements
     "events.alert",        # event groups "alert" (follows, subs, cheers, raids, redemptions) and "chat" (by name)
-    "chat.send.tiktok",    # chat.send platform tiktok (through TikFinity, Tools → TikFinity → Send TikTok Chat), in "all"
+    "chat.send.tiktok",    # chat.send platform tiktok (through TikFinity, Tools → Chat → TikFinity → Send TikTok Chat), in "all"
 )
 
 
@@ -574,7 +574,7 @@ class NativeApi:
         if found is None:
             plugin = _store_action_plugins().get(name)
             if plugin is not None:  # a store plugin's action, but that plugin isn't added
-                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugin store).")
+                raise ApiError("plugin_missing", f"Add the {plugin} plugin in SprigCast (Tools → Plugins → Plugin store).")
             raise ApiError("unknown_action", f"No action {name!r}. app.actions lists them all.")
         return found.run(data)
 
@@ -2059,7 +2059,7 @@ class NativeApi:
 
     @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
-            "Tools → TikFinity sends TikTok chat)",
+            "Tools → Chat → TikFinity sends TikTok chat)",
             room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
             **{"as": "?me (default) or bot: the Chat bot account where one is signed in there"})
     def chat_send(self, data):
@@ -2075,7 +2075,7 @@ class NativeApi:
             raise _bad("platform must be one of all, twitch, youtube, kick, tiktok.")
         tiktok = tikfinity_send.ready()
         if platform == "tiktok" and not tiktok:
-            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools → TikFinity to write in TikTok chat.")
+            raise ApiError("not_allowed", "Turn on Send TikTok Chat in Tools → Chat → TikFinity to write in TikTok chat.")
         who = _get(data, "as", str, optional=True, default="me")
         if who not in ("me", "bot"):
             raise _bad("as must be one of me, bot.")
@@ -2716,7 +2716,7 @@ class NativeApi:
         workers.run(chat_modes.clear, place, name="chat-clear")
         return {"queued": True}
 
-    @action("automod.get", "Auto Mod's settings (Tools > Chat Bot > Auto Mod) and what it has done since SprigCast "
+    @action("automod.get", "Auto Mod's settings (Tools > Chat > Chat Bot > Auto Mod) and what it has done since SprigCast "
             "opened: matched, acted, failed and held back, and matches by rule.")
     def automod_get(self, data):
         from sprigcast.chat import automod
@@ -2806,7 +2806,7 @@ class NativeApi:
             raise _bad("seconds must be 1 to 3600.")
         pin = _PLUGIN_ACTIONS.get("pin.set")
         if pin is None:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
         if message.notice or not message.text:
             raise ApiError("not_allowed", "Only a chatter's line can be pinned.")
         pin.run(self, {"text": message.text, "user": message.user})
@@ -2840,7 +2840,7 @@ class NativeApi:
     @action("chat.unpin", "Take the pinned chat line down.")
     def chat_unpin(self, data):
         if "pin.clear" not in _PLUGIN_ACTIONS:
-            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugin store).")
+            raise ApiError("plugin_missing", "Add the Pinned message plugin in SprigCast (Tools → Plugins → Plugin store).")
         return self._unpin()
 
     # Stream details (title, category, tags) as the Stream Details card edits them, with Settings → Stream' sign-ins
@@ -3038,7 +3038,7 @@ class NativeApi:
                 [r for r in found if r.id == name] or [r for r in found if r.title.lower() == name.lower()]
             if not match:
                 raise _missing(f"No {platform} reward called {name!r}"
-                               + ("" if found else " (open Tools → Rewards once, or ask from a connected app)")
+                               + ("" if found else " (open Tools → Chat → Rewards once, or ask from a connected app)")
                                + ".", "reward", name)
             reward = match[0]
             if not reward.ours:

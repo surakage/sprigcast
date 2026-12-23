@@ -69,7 +69,7 @@ def _kick(scope: str, call, account: str = "kick"):
     try:
         if not sd.allowed(account, scope):
             if account == "kick-bot":
-                raise ModerationError("Sign the Kick bot in again (Tools > Chat Bot).")
+                raise ModerationError("Sign the Kick bot in again (Tools > Chat > Chat Bot).")
             raise NeedsAllow("kick", "Sign in to Kick again once to allow this (Settings → Stream).")
         return sd._with_token(account, call)
     except NeedsAllow:
@@ -285,7 +285,7 @@ def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
         from sprigcast.chat import tikfinity_send
 
         if not tikfinity_send.say(text):
-            raise ModerationError("Turn on Send TikTok Chat in Tools → TikFinity to write in TikTok chat.")
+            raise ModerationError("Turn on Send TikTok Chat in Tools → Chat → TikFinity to write in TikTok chat.")
         log.info("tiktok chat: message queued for TikFinity (%d characters)", len(text))  # no words
         return
     if platform == "youtube":

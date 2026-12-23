@@ -40,10 +40,10 @@ Shared pieces used by both the window and the engine: plugins, the plugin store,
 | [`events.py`](../src/sprigcast/events.py) [223] | Stream events (follows, subs, gifts, cheers, raids, channel point redemptions, going live and offline), shared by every plugin that reacts to them: alerts, the Emote wall's showers, redemption cards. |
 | [`extension_link.py`](../src/sprigcast/extension_link.py) [280] | The link between SprigCast and the SprigCast Twitch extension (integrations/twitch-extension). |
 | [`plugin_hooks.py`](../src/sprigcast/plugin_hooks.py) [489] | What a plugin can add to SprigCast besides sources and filters: hotkeys and right-click entries. |
-| [`plugin_store.py`](../src/sprigcast/plugin_store.py) [328] | The plugin store: optional plugins you can add to SprigCast from Tools → Plugin store. |
+| [`plugin_store.py`](../src/sprigcast/plugin_store.py) [328] | The plugin store: optional plugins you can add to SprigCast from Tools → Plugins → Plugin store. |
 | [`plugins.py`](../src/sprigcast/plugins.py) [176] | Plugins: Python files that add new source kinds. |
 | [`quick_looks.py`](../src/sprigcast/quick_looks.py) [254] | Quick looks: a flash, shake, blur or color on one leaf or sprig for a few seconds, off by itself (Control API look.*). |
-| [`rewards.py`](../src/sprigcast/rewards.py) [314] | Rewards: your channel point rewards on Twitch and Kick, in one list (Tools → Rewards; user 2026-12-06). |
+| [`rewards.py`](../src/sprigcast/rewards.py) [314] | Rewards: your channel point rewards on Twitch and Kick, in one list (Tools → Chat → Rewards; user 2026-12-06). |
 | [`sprigcore.py`](../src/sprigcast/sprigcore.py) [2896] | SprigCast's native engine (native/core, sprigcore.dll), reached from Python. |
 | [`update.py`](../src/sprigcast/update.py) [504] | Updates: find a newer SprigCast on GitHub Releases, download its installer, check it and run it. |
 | [`update_unix.py`](../src/sprigcast/update_unix.py) [189] | Updates for the Mac app and the Linux download, as Setup does them on Windows. |
@@ -160,7 +160,7 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/place_picker.py`](../src/sprigcast/app/place_picker.py) [111] | Show all: every place to stream to, A to Z, with a search box. |
 | [`app/platform_logos.py`](../src/sprigcast/app/platform_logos.py) [130] | Each platform's official logo on a tile of its own colour, wherever a place shows (Destinations, Get started, + Add, Show all, Settings → Stream, the Chat panel). |
 | [`app/plugin_helper.py`](../src/sprigcast/app/plugin_helper.py) [646] | Your own plugins' sources in a helper process, so a broken or slow one can never freeze or crash SprigCast. |
-| [`app/plugin_store_page.py`](../src/sprigcast/app/plugin_store_page.py) [454] | Tools → Plugin store: the plugin store, and the plugins you added yourself. |
+| [`app/plugin_store_page.py`](../src/sprigcast/app/plugin_store_page.py) [454] | Tools → Plugins → Plugin store: the plugin store, and the plugins you added yourself. |
 | [`app/pngtuber_dialog.py`](../src/sprigcast/app/pngtuber_dialog.py) [880] | The PNGtuber's settings, as one rounded card with three parts (user 2026-11-25): |
 | [`app/pop_look.py`](../src/sprigcast/app/pop_look.py) [90] | One look for the Tools and Help windows (Stream doctor, Hotkeys, Plugin store, Seeds, Keyboard shortcuts, Report a problem, About, Support): the same title, text sizes, cards and buttons as the Version 1 pop-ups. |
 | [`app/preview.py`](../src/sprigcast/app/preview.py) [1127] | A widget that shows one canvas and lets you edit the active scene's items with the mouse. |
@@ -173,11 +173,11 @@ Everything you see and click. Built with Qt (PySide6). Change text, colours, lay
 | [`app/restart.py`](../src/sprigcast/app/restart.py) [97] | Settings' Restart now: start SprigCast again the way the app starts, once this copy has closed. |
 | [`app/restyle.py`](../src/sprigcast/app/restyle.py) [285] | A new theme or colors on Apply, with no restart (user 2026-12-04: "theme/text size/colors apply live on Apply"). |
 | [`app/reward_folders.py`](../src/sprigcast/app/reward_folders.py) [102] | (user 2026-12-06) Folders for the Rewards window: SprigCast's own grouping (Twitch and Kick have none). Your own folders hold your rewards; rewards another app made sit in their own "Other Apps" folder by themselves. A folder can be shut, and everything lists … |
-| [`app/rewards_window.py`](../src/sprigcast/app/rewards_window.py) [1126] | Tools → Rewards (user 2026-12-06): your channel point rewards on Twitch and Kick in one V1 window. |
+| [`app/rewards_window.py`](../src/sprigcast/app/rewards_window.py) [1126] | Tools → Chat → Rewards (user 2026-12-06): your channel point rewards on Twitch and Kick in one V1 window. |
 | [`app/safe_mode.py`](../src/sprigcast/app/safe_mode.py) [126] | Safe mode: one start with plugins and web panels off and the old (Python) engine, after SprigCast didn't close properly. |
 | [`app/safe_zones.py`](../src/sprigcast/app/safe_zones.py) [86] | Safe zones for vertical video: where TikTok, Twitch, YouTube Shorts and Instagram Reels draw their own buttons, captions, chat and tabs over your stream. Keep faces, text and alerts out of them. |
 | [`app/screenshot.py`](../src/sprigcast/app/screenshot.py) [339] | Screenshots: one PNG of what's on air in each shape, saved next to recordings (Screenshots folder). |
-| [`app/seeds_window.py`](../src/sprigcast/app/seeds_window.py) [390] | Tools → Seeds: small scripts that tend your stream (scripting/host.py runs them in a helper of their own). |
+| [`app/seeds_window.py`](../src/sprigcast/app/seeds_window.py) [390] | Tools → Brand Kit → Seeds: small scripts that tend your stream (scripting/host.py runs them in a helper of their own). |
 | [`app/segmented.py`](../src/sprigcast/app/segmented.py) [93] | A row of quick picks in one rounded box (Faster \| Balanced \| Sharper): one is lit, a click picks another. |
 | [`app/settings_dialog.py`](../src/sprigcast/app/settings_dialog.py) [2101] | A settings form built from a source's `defaults`, used by the text source and by plugins. |
 | [`app/settings_file.py`](../src/sprigcast/app/settings_file.py) [82] | File → Export settings / Import settings: one small file to move a setup to another PC, or to share it. |
@@ -421,7 +421,7 @@ Each kind of leaf you can add from + Add: cameras, captures, images, text, media
 
 ## store/ — Plugin store plugins
 
-Each file is one plugin from Tools → Plugin store. They ship switched off; installing one copies it into the plugins folder.
+Each file is one plugin from Tools → Plugins → Plugin store. They ship switched off; installing one copies it into the plugins folder.
 
 | File | What it does |
 | --- | --- |
@@ -431,7 +431,7 @@ Each file is one plugin from Tools → Plugin store. They ship switched off; ins
 | [`store/barrel_roll.py`](../src/sprigcast/store/barrel_roll.py) [144] | Barrel Roll: spin a sprig (or anything in a bloom) round and round, then land exactly where it was. |
 | [`store/break_guard.py`](../src/sprigcast/store/break_guard.py) [1176] | Break & End Guard: breaks while you're live, and a heads-up before your stream limit. |
 | [`store/chat_walkers.py`](../src/sprigcast/store/chat_walkers.py) [798] | Chat Walkers: everyone who chats walks along the bottom of your stream as a Village Critter. |
-| [`store/clip_player.py`](../src/sprigcast/store/clip_player.py) [896] | Random clip player: your own Twitch clips, played one after another by SprigCast itself (no browser window, no black box), with a small title card. |
+| [`store/clip_player.py`](../src/sprigcast/store/clip_player.py) [896] | Random Clip Player: your own Twitch clips, played one after another by SprigCast itself (no browser window, no black box), with a small title card. |
 | [`store/countdown.py`](../src/sprigcast/store/countdown.py) [645] | Countdown: a countdown on stream, for a "Starting soon" bloom or a break, on SprigCast's clock card. |
 | [`store/cover_art.py`](../src/sprigcast/store/cover_art.py) [302] | Cover art: the box art of the category (game) you're streaming in, kept up to date by itself. |
 | [`store/critter_catch.py`](../src/sprigcast/store/critter_catch.py) [1119] | Critter Catch: wild Village Critters wander onto the stream now and then, and viewers throw Jars to catch them. |

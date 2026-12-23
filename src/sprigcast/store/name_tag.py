@@ -1,6 +1,6 @@
 """Name tag: a lower third with your name and a short line, that slides in when its bloom comes on screen.
 
-Add Name tag (+ → Plugins → Name tag): it gets a sprig of its own with the card at the bottom left of your bloom.
+Add Name Tag (+ → Plugins → Name Tag): it gets a sprig of its own with the card at the bottom left of your bloom.
 Name ("Your name") big, Line ("Cozy games · SlothBloom") small under it. Each time its bloom comes on screen it
 slides in from the left, stays Show for seconds (8), and slides out; Show for 0 keeps it up.
 
@@ -30,10 +30,10 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "name_tag", "name": "Name tag", "version": 4, "adds": "Source",
+PLUGIN = {"id": "name_tag", "name": "Name Tag", "version": 70, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A lower third with your name and a short line, sliding in when its bloom comes on.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps, then Pick a Look."}
 
 KIND = "name_tag"
 H = cards.H
@@ -84,10 +84,14 @@ def paint_fitted(name: str, line: str, settings: dict[str, Any], step: int, deta
 
 @register(KIND)
 class NameTagSource(Source):
-    label = "Name tag"
+    label = "Name Tag"
     defaults = {"name": "Your name", "line": "", "show_for": 8,
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#4fd88f", "font": "",
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
+    # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
+    steps = (("What It Says", ("name", "line")), ("How Long It Shows", ("show_for",)))
+    labels = {"line": "Second Line"}
+    units = {"show_for": "s"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (("Name Tag", ("name", "line")),)
     sleeps = True
@@ -166,7 +170,7 @@ class NameTagSource(Source):
 
 def _show(api, data):
     if not any(s.kind == KIND for s in api.col.sources):
-        raise ApiError("not_found", "Add Name tag first (+ → Plugins → Name tag).")
+        raise ApiError("not_found", "Add Name Tag first (+ → Plugins → Name Tag).")
     for tag in list(_ALL):
         tag.show_again()
     return {"shown": True}

@@ -192,8 +192,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void _say(String text) {
+    if (!mounted) return; // the PC answered after this page closed
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
 
   Future<void> _run(String action, [Map<String, dynamic> data = const {}]) async {
     if (busy) return;
@@ -220,11 +222,13 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([homeSounds, pcPlaces]),
     builder: (context, _) {
-      final tight = _tight(context);
       final connected = m.link == Link.connected;
       final bloom = _now(_shape);
       return LayoutBuilder(
         builder: (context, box) {
+          // a short phone (iPhone SE) gets the small sizes too, so Clip and Mark stay above the tab bar
+          final tight =
+              _tight(context) || box.maxHeight < 560 * (0.55 + 0.45 * MediaQuery.textScalerOf(context).scale(1));
           final side = tight ? 14.0 : 18.0;
           final wide = box.maxWidth - side * 2;
           final scale = MediaQuery.textScalerOf(context).scale(1);
@@ -1465,8 +1469,11 @@ class _Steps extends CustomPainter {
 
 /// On Air (the timer, or the places while live): how each place is doing, the title, recording, and Hold To End.
 Future<void> showOnAir(BuildContext context, CompanionModel m) {
-  void say(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  void say(String text) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), backgroundColor: Canopy.panel));
+  }
+
   return showKitSheet<void>(
     context,
     (context) => ListenableBuilder(

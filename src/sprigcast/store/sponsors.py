@@ -29,10 +29,10 @@ import numpy as np
 
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "sponsors", "name": "Sponsors", "version": 2, "adds": "Source",
+PLUGIN = {"id": "sponsors", "name": "Sponsors", "version": 70, "adds": "Source",
           "works_with": "Your sponsors' banners",
           "about": "Your sponsor banners in a corner, one after another, all the same size, with a soft fade.",
-          "new": "An empty picture folder no longer shows pictures from another folder."}
+          "new": "A simpler settings page in steps: your banners, how they change, then the size."}
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +105,11 @@ class SponsorsSource(Source):
         ("Size", ("width", "height")),
     )
     units = {"seconds": "s", "every_minutes": "min", "width": "px", "height": "px"}
+    # (user 2026-12-22 "with this style") the step page
+    steps = (("Your Banners", ("folder", "shuffle")), ("How They Change", ("seconds", "transition", "every_minutes")),
+             ("The Size", ("width", "height")))
+    labels = {"folder": "Banner Folder", "seconds": "Each Banner For", "every_minutes": "Rest Between Rounds"}
+    hints = {"every_minutes": "0 Keeps Them Going Round"}
     sleeps = True
     keeps_picture = True  # back on screen it shows the banner it had and goes on from there
     own_sprig = (900, 240)

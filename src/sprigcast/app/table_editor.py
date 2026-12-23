@@ -6,7 +6,7 @@ The plugin keeps its own text: text() / setText() read and write the same lines,
 parser don't change. A plugin asks for it with `tables = {key: (column, ...)}`, each column (title, kind, extra):
     ("Name", "text", placeholder)    ("Seconds", "number", (least, most, default))
     ("Effect", "choice", ((value, label), ...))    ("Leaf or Sprig", "leaf", placeholder): the garden's names
-    ("Reward", "reward", (platform, none)): the rewards made in Tools → Rewards on that platform, by name; None saves
+    ("Reward", "reward", (platform, none)): the rewards made in Tools → Chat → Rewards on that platform, by name; None saves
     `none` once picked (an empty part left as it is stays empty, for the plugin to fill in: a line from before the
     column)
 """
@@ -112,6 +112,7 @@ class _Row(QWidget):
             line.setContentsMargins(0, 0, 0, 0)
             line.setSpacing(8)
         self.boxes: list[QWidget] = []
+        up_top = (len(columns) + 1) // 2  # (Thyme) half on each line: six parts, three and three, fit a step
         for i, (title, kind, extra) in enumerate(columns):
             value = parts[i] if i < len(parts) else ""
             if kind == "number":
@@ -143,7 +144,7 @@ class _Row(QWidget):
                 box.setCurrentIndex(at)
                 if not value:  # left as it was, a line from before the column stays empty: its plugin fills it in
                     box.setProperty("as_was", at)
-                box.setToolTip(tr("Make rewards in Tools → Rewards, then pick one here."))
+                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
                 box.currentIndexChanged.connect(self.changed)
             elif kind in ("choice", "leaf"):
                 box = combo(9)
@@ -185,7 +186,7 @@ class _Row(QWidget):
                 name.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
                 cell.addWidget(name)
                 cell.addWidget(box)
-                (top if i < 2 else bottom).addLayout(cell, 1 if i < 2 or kind != "number" else 0)
+                (top if i < up_top else bottom).addLayout(cell, 1 if i < up_top or kind != "number" else 0)
                 if kind == "number":
                     box.setFixedWidth(NUMBER_WIDTH + 12)
                 continue

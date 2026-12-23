@@ -16,13 +16,13 @@ def _window(qapp, tmp_path, monkeypatch, name):
     from PySide6.QtCore import QCoreApplication, QSettings
     from sprigcast.app.main import load_collection
     from sprigcast.app.main_window import MainWindow
-    from sprigcast.app.part_dialog import NewPartDialog
+    from sprigcast.app import new_sprig
 
     monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName(name)
     QSettings().clear()
-    monkeypatch.setattr(NewPartDialog, "ask", staticmethod(lambda *a, **k: ("Critter Catch", "horizontal", False)))
+    monkeypatch.setattr(new_sprig, "ask", lambda *a, **k: new_sprig.SprigChoice("Critter Catch", ["horizontal"]))
     col = load_collection(tmp_path / "scenes.json")
     return col, MainWindow(col, tmp_path / "scenes.json")
 
@@ -45,8 +45,8 @@ def test_sound_names_the_bloom_on_screen_after_a_canvas_switch(qapp, tmp_path, m
         w.close()
 
 
-def test_in_place_note_goes_with_esc(qapp, tmp_path, monkeypatch):
-    """The "Editing … in place. Esc to finish." note stayed up to 8 s after leaving, over the next canvas."""
+def test_opening_a_sprig_in_place_adds_no_note(qapp, tmp_path, monkeypatch):
+    """The path bar says which sprig is open, so no note says it again (it once stayed over the next canvas)."""
     col, w = _window(qapp, tmp_path, monkeypatch, "Lichen065Note")
     try:
         w.show()
@@ -63,7 +63,8 @@ def test_in_place_note_goes_with_esc(qapp, tmp_path, monkeypatch):
         next(r for r in range(w.source_list.count())
              if (w.source_list.setCurrentRow(r) or True) and w._item() is show.items[-1])
         w._open_part_item()
-        assert "in place" in w.statusBar().currentMessage()
+        assert w.in_place is not None and "in place" not in w.statusBar().currentMessage()
+        assert [c.kind for c in w.build_stage.path_bar.crumbs][:2] == ["bloom", "sprig"]
         w._exit_in_place()
         assert w.statusBar().currentMessage() == ""
     finally:

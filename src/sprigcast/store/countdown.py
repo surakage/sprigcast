@@ -54,10 +54,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "countdown", "name": "Countdown", "version": 14, "adds": "Source",
+PLUGIN = {"id": "countdown", "name": "Countdown", "version": 70, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A countdown on a SprigCast card, for a Starting soon bloom or a break.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: how long, what it says, what happens at zero, then Pick a Look."}
 
 # "countdown" was the plugins-folder example's kind: owning it, a countdown made from the example becomes this card
 # (its minutes carry on). The example is "example_countdown" now (plugins.py). Version 1 called it countdown_timer.
@@ -346,7 +346,7 @@ def live_now(now: float | None = None) -> bool:
 @register(KIND)
 class CountdownSource(Source):
     label = "Countdown"
-    defaults = {"seconds": 300.0, "label": "", "done_text": "Starting now",
+    defaults = {"seconds": 300.0, "label": "", "done_text": "Starting Now",
                 "restart_on_show": True, "live_only": True, "vine": True, "hide_when_stopped": False,
                 "at_zero_bloom": "", "at_zero_wait": 0, "at_zero_live_only": True,
                 "text_color": "#f2f7f3", "card_color": "#151c19e8", "accent_color": "#4fd88f", "font": "", "text_scale": 100,
@@ -358,7 +358,15 @@ class CountdownSource(Source):
         ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
         ("Options", ("live_only", "restart_on_show", "vine", "hide_when_stopped")),
     )
-    labels = {"live_only": "Only Counts While Live"}
+    labels = {"seconds": "Time", "live_only": "Only Counts While Live", "label": "Words Above the Time",
+              "done_text": "Words at Zero", "at_zero_bloom": "Then Go To"}
+    placeholders = {"label": "Starting In", "at_zero_bloom": "Stay on This Bloom"}
+    hints = {"label": "Leave Empty to Show Only the Time"}
+    # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
+    steps = (("How Long", ("seconds", "live_only", "restart_on_show", "hide_when_stopped")),
+             ("What It Says", ("label", "done_text")),
+             ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
+             ("Pick a Look", ("vine",)))
     bloom_keys = ("at_zero_bloom",)
     shows_when = {"at_zero_wait": ("at_zero_bloom", None), "at_zero_live_only": ("at_zero_bloom", None)}
     sleeps = True  # off screen it does nothing; back on screen it draws the time as it is then
@@ -475,15 +483,7 @@ class CountdownSource(Source):
 class CountdownTimerSource(CountdownSource):
     """A countdown made with version 1 (kind countdown_timer): the same card, left out of the + menu."""
 
-    label = ""
-    # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
-    cards = (
-        ("Timer", ("seconds", "label", "done_text")),
-        ("At Zero", ("at_zero_bloom", "at_zero_wait", "at_zero_live_only")),
-        ("Options", ("live_only", "restart_on_show", "vine", "hide_when_stopped")),
-    )
-    bloom_keys = ("at_zero_bloom",)
-    shows_when = {"at_zero_wait": ("at_zero_bloom", None), "at_zero_live_only": ("at_zero_bloom", None)}
+    label = ""  # its steps, cards and rules come from Countdown's
 
 
 # The API, hotkeys and right-click ----------------------------------------------------------------

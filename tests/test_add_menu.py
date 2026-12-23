@@ -96,11 +96,11 @@ def test_bloom_add_menu_offers_sprigs_only_and_sources_go_into_its_sprig(tmp_pat
     col, w = _window(tmp_path, monkeypatch)
     try:
         w.selected_scene_id = "b"
-        assert w._empty_hint(col.scene("b"))[0] == "Empty bloom"
+        assert w._empty_hint(col.scene("b"))[0] == "Empty Bloom"
         w._fill_add_source_menu()
         labels = [a.text() for a in w.add_source_menu.actions() if a.text() and not a.isSeparator()]
         # (user 2026-12-11) Co-Stream; Guest Link's place is Tools now (user 2026-12-14)
-        assert labels == ["Frame", "New Sprig…", "Plugin", "Co-Stream Bloom…"]
+        assert labels == ["Add to B", "Frame", "New Sprig…", "Plugin Sprig", "Co-Stream Bloom…"]
         from sprigcast.core.scene import SourceConfig
 
         w._add_item(SourceConfig(id="t", kind="text", name="Title", settings={"text": "hi"}))
@@ -357,16 +357,17 @@ def test_camera_and_capture_card_each_list_their_own(tmp_path, monkeypatch):
 
 
 def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
-    """(user 2026-12-14) Tools → Guest Link: one card to make the link, let the guest in, add them and end it."""
+    """(user 2026-12-14) Tools → Phone & Guests → Guest Link: one card to make the link, let the guest in, add them and end it."""
     from sprigcast.app import co_stream_card, guest
 
     col, w = _window(tmp_path, monkeypatch)
     try:
-        labels = [a.text() for a in w._tools_menu.actions() if a.text()]
-        assert "Guest Link…" in labels
+        guests = next(a.menu() for a in w._tools_menu.actions() if a.menu() and a.text() == "Phone && Guests")
+        labels = [a.text() for a in guests.actions() if a.text()]
+        assert labels == ["Phone Companion…", "Guest Link…"]
         opened = []
         monkeypatch.setattr(co_stream_card, "open_guest_link", lambda window: opened.append(window))
-        next(a for a in w._tools_menu.actions() if a.text() == "Guest Link…").trigger()
+        next(a for a in guests.actions() if a.text() == "Guest Link…").trigger()
         assert opened == [w]
 
         room = {"room": "abcdefghijklmnop", "key": "k" * 32, "guest_url": "https://guest.slothbloom.com/g/abc",

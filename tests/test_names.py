@@ -14,6 +14,7 @@ def test_short_names_drop_brands_and_model_codes():
     assert short_name("Logitech HD Pro Webcam C920", "Camera") == "Pro Webcam"
     assert short_name("Mic In (Elgato Wave:XLR)", "Mic") == "Mic In"
     assert short_name("USB Video Device", "Camera") == "Camera"  # nothing left: the plain kind
+    assert short_name("Elgato HD60 X", "Capture Card") == "Capture Card"  # never just a model's stray letter
     assert len(short_name("A very long device name that goes on and on", "Camera")) <= 18
     assert window_name("Stream - Google Chrome", r"C:\Program Files\chrome.exe") == "Chrome"
     assert window_name("Untitled - Notepad", "") == "Notepad"

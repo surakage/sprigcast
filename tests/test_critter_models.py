@@ -12,8 +12,10 @@ def app(monkeypatch):
 
     monkeypatch.setattr(critter_models, "_BROKEN", set())
     critter_rig._STRIPS.clear()
+    critter_rig._ZIPPED.clear()
     yield QApplication.instance() or QApplication([])
     critter_rig._STRIPS.clear()
+    critter_rig._ZIPPED.clear()
 
 
 def modelled():
@@ -75,3 +77,26 @@ def test_a_film_that_cannot_be_read_leaves_the_critter_drawn(monkeypatch, caplog
 def test_a_critter_without_a_film_is_drawn():
     assert critter_models.frames("auroray", "idle") is None or "auroray" in modelled()
     assert critter_models.frames("nobody", "idle") is None and critter_models.frames("pilfurr", "swim") is None
+
+
+def test_a_move_pushed_out_by_others_comes_back_without_its_film(monkeypatch):
+    first = critter_rig.strip("pilfurr", False, 72, True, "walk")
+    monkeypatch.setattr(critter_rig, "MOST_BYTES", first.image.sizeInBytes())
+    critter_rig.strip("burrbit", False, 72, True, "walk")
+    key = ("pilfurr", False, 72, True, "walk")
+    assert key not in critter_rig._STRIPS and len(critter_rig._ZIPPED[key][2]) < first.image.sizeInBytes() / 2
+    monkeypatch.setattr(critter_models, "frames", lambda *a: pytest.fail("its film was read again"))
+    again = critter_rig.strip("pilfurr", False, 72, True, "walk")
+    assert again.image == first.image and again.heads == first.heads and again.key == first.key and again.w == first.w
+
+
+def test_zipped_moves_have_a_limit_and_an_off_switch(monkeypatch):
+    monkeypatch.setattr(critter_rig, "MOST_BYTES", 1)
+    monkeypatch.setattr(critter_rig, "MOST_ZIPPED", 0)
+    for name in ("pilfurr", "burrbit"):
+        critter_rig.strip(name, False, 72, True, "guard")
+    assert len(critter_rig._STRIPS) == 1 and not critter_rig._ZIPPED
+    monkeypatch.setattr(critter_rig, "MOST_ZIPPED", 400_000)
+    for action in ("idle", "walk", "wave", "jump", "sleep"):
+        critter_rig.strip("pilfurr", False, 72, True, action)
+    assert critter_rig._ZIPPED and sum(len(z) for _s, _size, z in critter_rig._ZIPPED.values()) <= 400_000

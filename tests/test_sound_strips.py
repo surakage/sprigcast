@@ -336,7 +336,7 @@ def test_a_short_window_keeps_sound_open_with_shorter_strips():
     strips.set_short(True)
     assert strips.is_open
     assert strips.strips["s0"].height() == sound_strips.SHORT_STRIP_H
-    assert strips.scroller.height() < sound_strips.STRIP_H
+    assert strips.scroller.minimumHeight() < sound_strips.STRIP_H  # (taller only when the card has room)
     strips.show_sound([Sound(id="s0", name="Mic"), Sound(id="s1", name="Desktop")], {})
     assert strips.strips["s1"].height() == sound_strips.SHORT_STRIP_H  # made while short
     strips.set_short(False)
@@ -473,3 +473,62 @@ def test_a_short_window_puts_sound_beside_a_tall_canvas_as_rows(tmp_path, monkey
     finally:
         w.close()
         w.deleteLater()
+
+
+def test_rows_and_faders_by_right_click_and_the_sounds_out_of_view(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.sound_strips import LOOK_KEY, STRIP_WIDE, SoundStrips
+
+    app = QApplication.instance() or QApplication([])
+    QSettings().clear()
+    strips = SoundStrips(lambda *_: None, lambda *_: None)
+    sounds = [SimpleNamespace(id=f"s{i}", name=f"Sound {i}", volume_db=0.0, muted=i == 0, group="Game", filters=[])
+              for i in range(9)]
+    strips.resize(600, 260)
+    strips.show()
+
+    def settle():
+        for _ in range(12):
+            app.processEvents()
+
+    strips.show_sound(sounds, {})
+    settle()
+    strips._pick("all")
+    settle()
+    assert strips.look == "faders" and strips.rest.text().startswith("+")
+    assert len({s.width() for s in strips.strips.values()}) == 1 and strips.strips["s1"].width() <= STRIP_WIDE
+    menu = strips._look_menu()
+    assert [a.text() for a in menu.actions() if a.isCheckable()] == ["Rows", "Faders", "Show Quiet Sounds"]
+    strips.set_look("rows")
+    settle()
+    assert QSettings().value(LOOK_KEY) == "rows"
+    first, second, third = (strips.strips[f"s{i}"].geometry() for i in range(3))
+    assert first.top() == second.top() and third.top() > first.bottom() and first.width() == second.width()
+    strips.set_quiet(False)  # the muted one waits under +N
+    settle()
+    assert strips.strips["s0"].isHidden()
+    strips.show_sound(sounds[:2], {})
+    settle()
+    assert strips.rest.text() == "+1"
+    strips.rest.click()
+    settle()
+    assert not strips.strips["s0"].isHidden() and strips.rest.isHidden()
+    QSettings().clear()
+    strips.close()
+
+
+def test_an_empty_card_has_a_green_add_a_sound():
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_strips import SoundStrips
+
+    asked = []
+    card = SoundStrips(lambda *a: None, lambda *a: None, lambda sid, at: asked.append(sid))
+    assert card.empty_words.text().startswith("No Sounds Yet")
+    card.empty_add.click()
+    assert asked == [None]  # the same sheet as the + beside Sound

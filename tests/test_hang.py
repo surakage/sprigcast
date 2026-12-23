@@ -33,8 +33,8 @@ def test_without_the_plugin_a_saved_hang_does_nothing():
 def test_each_way_flips_the_picture_flat(added):
     added("hang")
     kind = filter_kind("hang")
-    assert kind.label == "Hang" and [f.label for f in kind.fields] == ["How", "Flip back after"]
-    assert [label for _v, label in kind.fields[0].choices] == ["Flip sideways", "Hang upside down", "Both"]
+    assert kind.label == "Hang" and [f.label for f in kind.fields] == ["How", "Flip Back After"]
+    assert [label for _v, label in kind.fields[0].choices] == ["Flip Sideways", "Hang Upside Down", "Both"]
     tl, tr, bl, br = (0.0, 0.0), (100.0, 0.0), (0.0, 100.0), (100.0, 100.0)
     sideways = video_effects([_hang("sideways")])
     assert sideways.active and _corners(sideways) == [tr, tl, br, bl]  # left is right

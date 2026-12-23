@@ -505,6 +505,14 @@ class TimeBoxes(QWidget):
             box.setValue(part)
 
 
+class _TidyNumber(QDoubleSpinBox):
+    """(Petal 2026-12-22) a decimal box shows only the decimals it needs: 3, 2.5, 0.25 (never 3.00)."""
+
+    def textFromValue(self, value: float) -> str:  # noqa: N802
+        text = f"{value:.{self.decimals()}f}"
+        return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
     """A number box as wide as its widest likely value, the number in the middle (user 2026-12-03)."""
     from PySide6.QtGui import QFont, QFontMetrics
@@ -632,8 +640,8 @@ def _bold(text: str) -> QLabel:
 
 
 def _platform_of(key: str) -> str:
-    """The place an on/off is about ("platform_twitch" and "twitch" -> "twitch"), or ""."""
-    name = key[len("platform_"):] if key.startswith("platform_") else key
+    """The place an on/off is about ("platform_twitch", "play_twitch" and "twitch" -> "twitch"), or ""."""
+    name = next((key[len(lead):] for lead in ("platform_", "play_") if key.startswith(lead)), key)
     return name if name in PLATFORM_KEYS else ""
 
 
@@ -709,14 +717,14 @@ IGNORE_LIST_USERS = frozenset(("alerts", "chat", "chat_walkers", "critter_catch"
 
 def uses_ignore_list(cls) -> bool:
     """A plugin that reads chat or events and skips Ignore List accounts (a class may say so with
-    `uses_ignore_list = True`). Only when Tools > Chat Bot is in this build: that's where the list is kept."""
+    `uses_ignore_list = True`). Only when Tools > Chat > Chat Bot is in this build: that's where the list is kept."""
     if cls is None:
         return False
     own = getattr(cls, "uses_ignore_list", None)
     module = str(getattr(cls, "__module__", "") or "").rsplit(".", 1)[-1]
     if not (own if own is not None else module in IGNORE_LIST_USERS):
         return False
-    from sprigcast.app.chat_bot_window import has_chat_bot
+    from sprigcast.app.chat_bot_here import has_chat_bot
 
     return has_chat_bot()
 
@@ -763,6 +771,42 @@ TIPS = {  # (mockup 54) helper words as tooltips, not lines under the form
 }
 
 
+BUNDLED_FAMILIES = ("Pacifico", "Pixelify Sans", "Press Start 2P")  # ship with SprigCast (style.BUNDLED_FONTS)
+
+
+class FontBox(QComboBox):
+    """A plugin's Font list: SprigCast's own and the short list first, then a line, then every font installed on this
+    computer (system_fonts.installed), added once, the first time the list opens or the box gets focus to type in."""
+
+    def _all_fonts(self) -> None:
+        if getattr(self, "_filled", False):
+            return
+        self._filled = True
+        from sprigcast.core import system_fonts
+
+        shown = {str(self.itemData(i) or "").lower() for i in range(self.count())}
+        rest = [f for f in (*BUNDLED_FAMILIES, *system_fonts.installed()) if f.lower() not in shown]
+        if not rest:
+            return
+        picked, typed = self.currentIndex(), self.currentText()
+        self.blockSignals(True)
+        self.insertSeparator(self.count())
+        for family in sorted(dict.fromkeys(rest), key=str.lower):
+            self.addItem(family, family)
+        self.setCurrentIndex(picked)
+        if self.isEditable() and self.currentText() != typed:  # a name typed in, not one from the list
+            self.setEditText(typed)
+        self.blockSignals(False)
+
+    def showPopup(self) -> None:
+        self._all_fonts()
+        super().showPopup()
+
+    def focusInEvent(self, event) -> None:
+        self._all_fonts()
+        super().focusInEvent(event)
+
+
 class SettingsDialog(CardDialog):
     def __init__(self, title: str, defaults: dict[str, Any], settings: dict[str, Any], parent: QWidget | None = None,
                  cls: type | None = None, collection: Any = None, grab: Any = None, transitions: list | None = None):
@@ -791,7 +835,7 @@ class SettingsDialog(CardDialog):
         self.look_tiles = None
         off_form = {self.tile_key, *(getattr(cls, "tile_hides", None) or ())} if self.tile_key else set()
         # (user 2026-12-08 "have it show a drop down and you select from the list you created") a plugin's rewards are
-        # picked from the ones made in Tools > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
+        # picked from the ones made in Tools > Chat > Rewards: `reward_picks` {key: (platform, its reward)}; never set, the
         # one it made before shows picked. Kept out of the plugin's defaults, so only a pick here saves one.
         self.reward_picks = _reward_picks(cls, settings)
         if self.reward_picks:
@@ -805,6 +849,8 @@ class SettingsDialog(CardDialog):
         self.placeholders: dict[str, str] = dict(getattr(cls, "placeholders", None) or {})  # shown when empty
         self.longest: dict[str, int] = dict(getattr(cls, "longest", None) or {})  # letters a box takes at most
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
+        # `long_text`: a plugin's words that run long (a chat message): the same 3-line box as Text, never cut off
+        self.long_text: tuple = tuple(getattr(cls, "long_text", None) or ())
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         self.secret_fields: dict[str, QLineEdit] = {}
         secrets_after = getattr(cls, "secrets_after", None)  # the field the secrets follow (else at the end)
@@ -837,9 +883,58 @@ class SettingsDialog(CardDialog):
             self._stash = QVBoxLayout(stash)
             self._stash_holder = stash
         cards = tuple(getattr(cls, "cards", None) or ())
-        if cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
+        from sprigcast.app import plugin_steps
+
+        self.stepped = _store_plugin(cls) and plugin_steps.wanted(cls)
+        if self.stepped:  # (user 2026-12-22, Petal's 3-step plugin pages) one page of numbered steps
+            self.styled = []
+            self.extras = None
+            if "custom_look" in defaults:  # a card plugin: its Looks and Font File
+                from sprigcast.app.card_style import StyleExtras
+
+                self.extras = StyleExtras(self, settings)
+            # the same row rules as the cards (shows_when, follows, greys_when, notes); `unshown` stays saved, unseen
+            follows = getattr(cls, "follows", None)
+            self.follows = dict(follows) if isinstance(follows, dict) else {}
+            self.shows_when = dict(getattr(cls, "shows_when", None) or {})
+            self.greys_when = dict(getattr(cls, "greys_when", None) or {})
+            self.notes = dict(getattr(cls, "notes", None) or {})
+            self.note_labels, self.linked_cards, self.card_link_fields = {}, {}, {}
+            self._watched, self._planned = set(), {}
+            for key in self.follows:
+                self.choices.setdefault(key, ())
+            hidden = set(off_form) | set(getattr(cls, "unshown", None) or ())
+            made: dict[str, QWidget] = {}
+            for key, default in defaults.items():
+                widget = self._field(key, default, settings.get(key, default))
+                if key in hidden:  # set by the look tiles (or kept from an older page), saved, never a row
+                    widget.setParent(self)
+                    widget.hide()
+                    continue
+                if key in TIPS:
+                    (self.fields.get(key) or widget).setToolTip(tr(TIPS[key]))
+                made[key] = widget
+            made.update(self._secret_rows())  # (Thyme) key boxes go where the steps put them (Text to Speech)
+            plugin_steps.build(self, cls, made, off_form)
+            for key, (source, fill) in self.follows.items():  # (Petal) a voice list filled for the service picked
+                self._refill(key, fill, self._value_of(source))
+            self._filled_for = {key: self._value_of(source) for key, (source, _) in self.follows.items()}
+            self._watch_drivers()
+            self._show_rows()
+        elif cards and not styled:  # a plugin with many fields: its own titled cards, not one long list
             self.styled, self.extras = styled, None
             self._carded(cls, cards, defaults, settings)
+            # (Thyme 2026-12-22, Audio Visualizer's ready-made looks never showed) a carded plugin with no Style page
+            # gets its looks too: drawn tiles when it can draw them, buttons otherwise, on the first tab
+            if self.tile_key:
+                frame, self.look_tiles = look_tiles.tiles_card(
+                    self, cls, self.tile_key, settings.get(self.tile_key, defaults.get(self.tile_key)), self._use_look)
+                if self._stash is not None:
+                    self._stash.insertWidget(0, frame)
+                else:
+                    self.body.insertWidget(1, frame)
+            elif self.looks:
+                self._add_looks()
         else:
             self.styled = styled
             self.extras = None
@@ -925,8 +1020,8 @@ class SettingsDialog(CardDialog):
             last = home.itemAt(home.count() - 1) if home.count() else None
             at = home.count() - 1 if last is not None and last.spacerItem() is not None else home.count()
             home.insertWidget(at, self.transitions.frame)
-        self.preview_home: QVBoxLayout | None = None
-        if _store_plugin(cls):  # (user 2026-12-06 "way too long make it wider and utilize tabs")
+        self.preview_home: QVBoxLayout | None = self.__dict__.get("preview_home") if self.stepped else None
+        if _store_plugin(cls) and not self.stepped:  # (user 2026-12-06 "way too long make it wider and utilize tabs")
             from sprigcast.app.source_preview import wants_preview
 
             self._tabify(cls, grab is not None and wants_preview(cls))
@@ -941,13 +1036,15 @@ class SettingsDialog(CardDialog):
             from sprigcast.app.source_preview import add_preview
 
             add_preview(self, grab, lambda: {**self._kept, **self.values()}, beside=True)
+            if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
+                plugin_steps.fit_preview(self)
         text = self.fields.get("text")
         if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
             text.selectAll()
             text.setFocus()
 
     def _ignore_link(self) -> QPushButton:
-        """Edit Ignore List, at the left of Save: Chat Bot's tile and plain words, opening Tools > Chat Bot on its
+        """Edit Ignore List, at the left of Save: Chat Bot's tile and plain words, opening Tools > Chat > Chat Bot on its
         Ignore List tab (a link, so no button colour of its own)."""
         from sprigcast.app import icons
 
@@ -956,7 +1053,7 @@ class SettingsDialog(CardDialog):
         link.setIconSize(QSize(22, 22))
         link.setCursor(Qt.CursorShape.PointingHandCursor)
         link.setAutoDefault(False)  # Enter means Save
-        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat Bot) are left out here"))
+        link.setToolTip(tr("Accounts on the Ignore List (Tools > Chat > Chat Bot) are left out here"))
         link.setStyleSheet(
             f"QPushButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px;"
             f" color: {theme.TEXT_BRIGHT}; font-weight: 800; padding: 4px 8px; min-height: 0; text-align: left; }}"
@@ -1625,6 +1722,8 @@ class SettingsDialog(CardDialog):
     def _tab_path(self) -> list[str]:
         """The open tabs' names, top first (["YouTube", "Super Chat", "Alert"])."""
         path, pages = [], self.tabs
+        if pages is None and getattr(self, "step_pill", None) is not None:  # a long step page's tabs (Thyme)
+            return [self.step_tab_titles[self.step_pill.value()]]
         while isinstance(pages, QTabWidget) and pages.count():
             index = pages.currentIndex()
             path.append(pages.tabText(index))
@@ -2223,9 +2322,11 @@ class SettingsDialog(CardDialog):
             self.fields[key] = picker
             return picker
         if key == "font" and isinstance(default, str) and not default.lower().endswith((".ttf", ".otf")):
-            box = combo()  # a short list, typed names work too (a full font list is slow to open)
+            # (user 2026-12-22 "add all the fonts available to windows mac and linux") the short list, then every
+            # installed font A-Z, added the first time the list opens or the box is typed in (fast to show)
+            box = combo(cls=FontBox)
             box.setEditable(True)
-            box.addItem(tr("SprigCast's own"), "")
+            box.addItem(tr("SprigCast's Own"), "")
             for family in style.FONTS[1:]:
                 box.addItem(tr(family), family)
             index = box.findData(value)
@@ -2255,7 +2356,7 @@ class SettingsDialog(CardDialog):
                 index = box.count() - 1
             box.setCurrentIndex(max(0, index))
             if key in self.reward_picks:
-                box.setToolTip(tr("Make rewards in Tools → Rewards, then pick one here."))
+                box.setToolTip(tr("Make rewards in Tools → Chat → Rewards, then pick one here."))
             self.fields[key] = box
             return box
         if isinstance(default, bool):
@@ -2302,14 +2403,14 @@ class SettingsDialog(CardDialog):
             self.fields[key] = box
             return box
         if isinstance(default, float):
-            box = QDoubleSpinBox()
+            box = _TidyNumber()
             box.setRange(-100000.0, 100000.0)
             box.setDecimals(2)
             box.setValue(float(value))
             _snug_number(box, box.textFromValue(box.value()))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look", "messages", "effects", "exercises"):
+        if key in ("text", "css", "custom_look", "messages", "effects", "exercises") or key in self.long_text:
             edit = QPlainTextEdit(str(value))
             edit.setStyleSheet(FIELD_STYLE)
             edit.setFixedHeight(136 if key == "custom_look" else 110 if key in ("messages", "effects", "exercises") else 80)
@@ -2340,7 +2441,12 @@ class SettingsDialog(CardDialog):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, SOUND_FILES))
         if key.endswith("_media"):
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_file(edit, MEDIA_FILES))
-        if key == "folder":
+        if key == "folder":  # (Petal 2026-12-23) never a blank box; a long path shows its folder name, all on hover
+            if key not in self.placeholders:
+                edit.setPlaceholderText(tr("No Folder Yet"))
+            edit.setCursorPosition(len(edit.text()))
+            edit.setToolTip(edit.text())
+            edit.textChanged.connect(edit.setToolTip)
             return self._with_button(edit, tr("Browse…"), lambda: self._pick_folder(edit))
         return edit
 
@@ -2445,6 +2551,7 @@ class SettingsDialog(CardDialog):
         path = QFileDialog.getExistingDirectory(self, tr("Choose folder"), edit.text())
         if path:
             edit.setText(path)
+            edit.setCursorPosition(len(path))  # the folder's own name shows
 
     def accept(self) -> None:
         for key, edit in self.secret_fields.items():
@@ -2502,7 +2609,7 @@ def _reward_picks(cls: type | None, settings: dict[str, Any]) -> dict[str, tuple
 
 
 def _reward_list(place: str) -> list[tuple[str, str]]:
-    """A reward drop-down's list: None, then the rewards SprigCast can handle on that place (Tools > Rewards)."""
+    """A reward drop-down's list: None, then the rewards SprigCast can handle on that place (Tools > Chat > Rewards)."""
     from sprigcast import community
 
     choices = getattr(community, "reward_choices", None)

@@ -87,7 +87,7 @@ def test_plugin_words_are_found_for_the_catalogs():
     assert "App Split" in found  # handed to a pop-up that translates its title
 
 
-@pytest.mark.parametrize("plugin", ["alerts", "punishments"])
+@pytest.mark.parametrize("plugin", ["alerts"])  # Punishments has step tabs now (its own test below)
 def test_tabs_stay_the_same_in_spanish(app, plugin):
     import importlib
 
@@ -120,9 +120,8 @@ def test_tab_samples_follow_the_open_tab_in_spanish(app, spanish):
 
     dialog = _dialog(punishments, "Punishments")
     seen = {}
-    for index in range(dialog.tabs.count()):
-        dialog._pick_tab(index)
+    for index, chip in enumerate(dialog.step_pill.group.buttons()):  # its step tabs keep their English names inside
+        chip.click()
         app.processEvents()
-        dialog._focus_preview()
-        seen[dialog.tabs.tabText(index)] = dialog._grab.focus
+        seen[dialog.step_tab_titles[index]] = dialog._grab.focus
     assert seen.get("Screen Effects") == "tab:effects" and seen.get("Exercises") == "tab:exercises"

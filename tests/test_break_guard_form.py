@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 
 
-def test_break_guard_opens_on_titled_cards(store_imports_undone):
+def test_break_guard_opens_on_numbered_steps(store_imports_undone):
     from PySide6.QtWidgets import QApplication, QComboBox
 
     app = QApplication.instance() or QApplication([])
@@ -24,19 +24,19 @@ def test_break_guard_opens_on_titled_cards(store_imports_undone):
     dialog = SettingsDialog("Break & End Guard", dict(cls.defaults), settings, None, cls=cls, collection=garden)
     dialog.show()
     app.processEvents()
-    # (user 2026-12-10 "remove tiktok from the list") no TikTok tab, and its settings on no other card
-    assert list(dialog.card_frames) == ["Breaks", "Stream Limit", "Twitch Ads", "Raid", "Chat Messages", "Card Words"]
-    assert not [key for key in dialog.fields if "tiktok" in key or key == "start_bloom"]
+    # (user 2026-12-22, Petal's step pages) numbered steps; (user 2026-12-10 "remove tiktok from the list") its
+    # settings on no row, kept as saved
+    assert list(dialog.step_cards) == ["Breaks", "Ending", "Twitch Ads and Raids", "Pick a Look", "More"]
+    assert not [key for key in dialog.rows if "tiktok" in key or key == "start_bloom"]
+    assert dialog.values()["tiktok_off_at_ending"] is True
     picker = dialog.fields["break_bloom"]
     assert isinstance(picker, QComboBox) and [picker.itemText(i) for i in range(picker.count())][1:] == [
         "Gameplay", "NC Be Right Back", "NC Ending"]
     values = dialog.values()
     assert values["break_bloom"] == "NC Be Right Back" and values["end_bloom"] == "Gone Bloom"  # a gone one is kept
     assert values["back_to"] == "" and values["every"] == 60
-    assert dialog.rows["every"] is dialog.rows["warn"]  # minutes share a line
     assert not dialog.rows["raid_pick_cost"].isVisible()  # only with Viewer Raid Picks on
     dialog.fields["viewer_raid_picks"].setChecked(True)
     app.processEvents()
-    assert not dialog.rows["raid_pick_cost"].isHidden()  # on the Raid tab, not the one showing
-    assert dialog.tabs is not None  # the card's look stays on Style
+    assert dialog.rows["raid_pick_cost"].isVisible()
     dialog.close()

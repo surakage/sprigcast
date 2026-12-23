@@ -1,4 +1,4 @@
-"""Instant replay (store plugin): what it records, the wipe and badge, playing a saved replay, and the
+"""Instant Replay (store plugin): what it records, the wipe and badge, playing a saved replay, and the
 whole trip from frames on a tap to a replay on screen and back, with the events apps hear."""
 
 import time
@@ -39,11 +39,11 @@ def ir(tmp_path, app):
 
 def test_it_is_in_the_store_with_its_actions():
     store = {p.id: p for p in plugin_store.catalog()}
-    assert store["instant_replay"].name == "Instant replay"
+    assert store["instant_replay"].name == "Instant Replay"
     from sprigcast.control.native import _store_action_plugins
 
     found = _store_action_plugins()
-    assert found["replay.play"] == "Instant replay" and found["replay.stop"] == "Instant replay"
+    assert found["replay.play"] == "Instant Replay" and found["replay.stop"] == "Instant Replay"
 
 
 # What it records -----------------------------------------------------------------------------------
@@ -59,7 +59,7 @@ def test_choices_list_placed_sprigs_then_picture_sources_a_to_z(ir):
 
 def test_sprigs_holding_a_replay_are_left_out(ir):
     col = _collection()
-    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant replay"))
+    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant Replay"))
     col.scene("p-frame").items.append(col.scene("chat-h").items[0].model_copy(update={"source": "rp"}))
     assert all(not v.startswith("sprig:") for v, _ in ir.capture_options(col))
 
@@ -285,11 +285,11 @@ def test_from_tapped_frames_to_a_replay_on_screen_and_back(ir, tmp_path, monkeyp
     col = _collection()
     for canvas in col.canvases:
         canvas.width, canvas.height = 320, 180
-    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant replay"))
+    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant Replay"))
     engine = FakeEngine(col)
     source = ir.InstantReplaySource("rp", {**ir.InstantReplaySource.defaults, "capture": "source:cam", "seconds": 5})
     source.engine = engine
-    assert source.play() == "Instant replay isn't on air."
+    assert source.play() == "Instant Replay isn't on air."
     source.start()
     assert _wait(lambda: source._buffer is not None)
     assert engine.views["replay-rp"][1] == "scene"
@@ -328,8 +328,8 @@ def test_from_tapped_frames_to_a_replay_on_screen_and_back(ir, tmp_path, monkeyp
     kept = list((tmp_path / "SprigCast").glob("replay-*.mkv"))
     assert len(kept) == 1  # kept a while for Save This Replay
     col.recording.folder = str(tmp_path / "Videos")
-    saved = source.save_replay("Instant replay")
-    assert saved.parent == tmp_path / "Videos" / "Clips" and saved.name.startswith("Replay Instant replay ")
+    saved = source.save_replay("Instant Replay")
+    assert saved.parent == tmp_path / "Videos" / "Clips" and saved.name.startswith("Replay Instant Replay ")
     assert _wait(lambda: saved.exists() and saved.stat().st_size == kept[0].stat().st_size)
     assert _wait(lambda: [what for what, _ in source.outbox] == ["started", "ended", "saved"])
     assert source.outbox[2][1] == {"file": str(saved)}
@@ -338,7 +338,7 @@ def test_from_tapped_frames_to_a_replay_on_screen_and_back(ir, tmp_path, monkeyp
     source._keep_file(kept[0])  # (again, now with a short wait)
     assert _wait(lambda: not list((tmp_path / "SprigCast").glob("replay-*.mkv")))  # then tidied away
     source.sleep()  # off air: the encoder stays a while (KEEP_WARM_S), then stops keeping replays
-    assert source.play() == "Instant replay isn't on air."
+    assert source.play() == "Instant Replay isn't on air."
     source.wake()  # back on air within that time: the same encoder goes on, nothing new is opened
     assert _wait(lambda: source._want) and source._buffer is buf
     time.sleep(0.05)
@@ -354,9 +354,9 @@ def test_actions_and_hotkey_say_why_when_it_cannot_play(ir, app):
 
     col = _collection()
     api = NativeApi(Host(col))
-    with pytest.raises(ApiError, match="Add Instant replay"):
+    with pytest.raises(ApiError, match="Add Instant Replay"):
         api.run("replay.play", {})
-    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant replay"))
+    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant Replay"))
     with pytest.raises(ApiError, match="isn't on air"):
         api.run("replay.play", {})
     with pytest.raises(ApiError):
@@ -364,10 +364,10 @@ def test_actions_and_hotkey_say_why_when_it_cannot_play(ir, app):
     assert api.run("replay.stop", {}) == {"stopped": []}
     from sprigcast import plugin_hooks
 
-    assert ("plugin:replay:rp", "Instant replay") in plugin_hooks.hotkey_actions(col)
+    assert ("plugin:replay:rp", "Instant Replay") in plugin_hooks.hotkey_actions(col)
     said = []
     plugin_hooks.run_hotkey(api, "plugin:replay:rp", said.append)
-    assert said == ["Instant replay isn't on air."]
+    assert said == ["Instant Replay isn't on air."]
 
 
 def test_names_and_ids_from_apps_become_the_choice_and_unknown_ones_are_refused(ir):
@@ -384,7 +384,7 @@ def test_names_and_ids_from_apps_become_the_choice_and_unknown_ones_are_refused(
     with pytest.raises(ValueError, match="no picture"):
         ir.pick_ref(col, "Mic")
     assert ir.resolve(col, "Cam") == ("cam", "horizontal")  # settings saved as a name still work
-    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant replay"))
+    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant Replay"))
     api = NativeApi(Host(col))
     with pytest.raises(ApiError, match="no sprig or source called 'Camera'"):
         api.run("source.set", {"source": "rp", "settings": {"capture": "Camera"}})
@@ -405,7 +405,7 @@ def test_a_bad_pick_says_what_it_was_when_it_tries_to_play(ir):
     source._want, source._gen = True, 1
     source._arm_now(1)
     assert source._buffer is None and "Camera" in source.status
-    assert source.play() == "Instant replay: There's no sprig or source called 'Camera'."
+    assert source.play() == "Instant Replay: There's no sprig or source called 'Camera'."
 
 
 # The overhaul: vertical twin, More Angles, Save This Replay, chat --------------------------------------------
@@ -449,8 +449,8 @@ def fake_buffers(monkeypatch):
 
 
 def _leader_and_twin(ir, col, **settings):
-    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant replay"))
-    col.sources.append(SourceConfig(id="rp-v", kind=ir.KIND, name="Instant replay (vertical)",
+    col.sources.append(SourceConfig(id="rp", kind=ir.KIND, name="Instant Replay"))
+    col.sources.append(SourceConfig(id="rp-v", kind=ir.KIND, name="Instant Replay (vertical)",
                                     settings={"follows": "rp"}))
     leader = ir.InstantReplaySource("rp", {**ir.InstantReplaySource.defaults, "capture": "source:cam", **settings})
     twin = ir.InstantReplaySource("rp-v", {"follows": "rp"})
@@ -564,7 +564,7 @@ def test_save_and_status_actions_and_the_save_hotkey(ir, app, fake_buffers, tmp_
     saved = []
     leader._buffer.save = lambda path, *a, **k: saved.append(path) or path.write_bytes(b"clip")
     out = api.run("replay.save", {})
-    assert len(out["files"]) == 1 and out["files"][0].startswith(str(tmp_path / "Clips" / "Replay Instant replay "))
+    assert len(out["files"]) == 1 and out["files"][0].startswith(str(tmp_path / "Clips" / "Replay Instant Replay "))
     assert _wait(lambda: ("saved", {"file": out["files"][0]}) in leader.outbox)
     status = api.run("replay.status", {})["replays"]
     assert [r["sourceId"] for r in status] == ["rp"] and status[0]["onAir"] and status[0]["ready"] == 10.0
