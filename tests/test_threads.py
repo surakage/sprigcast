@@ -393,16 +393,22 @@ def test_a_helper_programs_memory_goes_in_the_log():
     every process it started."""
     from types import SimpleNamespace as NS
 
-    def proc(private_mb, rss_mb, children=()):
+    def proc(private_mb, rss_mb, children=(), line=()):
         return NS(memory_info=lambda: NS(private=private_mb * 1e6, rss=rss_mb * 1e6),
-                  children=lambda recursive=False: list(children))
+                  children=lambda recursive=False: list(children), cmdline=lambda: list(line))
 
     def gone():
         raise ProcessLookupError
 
-    tree = proc(300, 200, [proc(900, 700), proc(250, 150), NS(memory_info=gone)])
+    # Dew, 0.7 build 3: which process each of the biggest is (pages, graphics, network...)
+    tree = proc(300, 200, [proc(900, 700, line=["x", "--type=gpu-process"]),
+                           proc(250, 150, line=["x", "--type=utility", "--utility-sub-type=network.mojom.NetworkService"]),
+                           NS(memory_info=gone)])
     line = pacing.helper_memory_line("page helper", 4242, process=lambda pid: tree)
-    assert line == "page helper memory: committed 1,450 MB in 3 processes (biggest 900, 300, 250 MB), in use 1,050 MB"
+    assert line == ("page helper memory: committed 1,450 MB in 3 processes (biggest 900 graphics, 300 main, "
+                    "250 network MB), in use 1,050 MB")
+    assert pacing.process_kind(proc(1, 1, line=["x", "--type=renderer"])) == "page"
+    assert pacing.process_kind(NS(cmdline=gone)) == ""
     assert pacing.helper_memory_line("page helper", 4242, process=lambda pid: gone()) is None
     # Its own change, not SprigCast's: "(grew 834 MB in 60 s)" after this line read as the helper's (PC 2026-11-21).
     total: list = []
