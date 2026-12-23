@@ -308,7 +308,7 @@ class _DeckTabState extends State<DeckTab> {
         await m.client
             .ask('clip.save')
             .then(
-              (r) => _say(r['clip'] == true ? t('Saving a clip.') : '${r['note'] ?? "Couldn't save a clip."}'),
+              (r) => _say(r['clip'] == true ? t('Saving a clip.') : '${r['note'] ?? t("Couldn't save a clip.")}'),
               onError: (Object e) => _say(e is ApiError ? e.message : '$e'),
             );
       case KeyKind.mark:

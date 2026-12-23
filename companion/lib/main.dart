@@ -1,5 +1,7 @@
 // SprigCast Companion: the streamer's phone app for SprigCast. Pair once on the home Wi-Fi, then Live (stream,
 // record, blooms), Chat, Camera and Screen. No accounts and no outside servers: it only talks to your own PC.
+import 'dart:async' show scheduleMicrotask;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
@@ -357,6 +359,8 @@ class _RootState extends State<Root> {
         m.removeListener(_watch);
         final said = problem!;
         problem = null;
+        model = null;
+        scheduleMicrotask(m.dispose); // it is still telling its listeners: never under them
         _start(before.host, before.port, key: before.key, pcId: before.pcId);
         setState(() {});
         final top = appNavigator.currentContext;
@@ -367,7 +371,7 @@ class _RootState extends State<Root> {
       }
       if (m.link == Link.unpaired) widget.store.forget();
       m.removeListener(_watch);
-      m.dispose();
+      scheduleMicrotask(m.dispose); // it is still telling its listeners: never under them
       setState(() => model = null);
     }
   }
