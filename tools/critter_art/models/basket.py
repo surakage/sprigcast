@@ -5,7 +5,7 @@ under the next, so when it bursts it comes apart into woven pieces and loose str
 import json, os, sys, random
 from kit import *
 from parts import soft, limb, line, outline_shape
-from forms import leaf, ring, flat
+from forms import leaf, flat
 from bpy_extras.object_utils import world_to_camera_view
 
 PX = int(os.environ.get("PX", "100"))

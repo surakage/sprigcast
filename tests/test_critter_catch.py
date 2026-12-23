@@ -9,7 +9,7 @@ import pytest
 from sprigcast import community, plugin_hooks, plugin_store
 from sprigcast.chat import ChatMessage
 from sprigcast.chat.feed import FEED
-from sprigcast.core import cards, painted
+from sprigcast.core import painted
 from sprigcast.core.source import create_source, known_kinds
 from sprigcast.events import StreamEvent
 
