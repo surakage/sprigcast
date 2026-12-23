@@ -2,14 +2,18 @@
 message in a bottle, a treasure chest... User 2026-12-23: the rubber duck "does not look like a rubber duck" when every
 curio shared one of three plain shapes.
 
-picture(curio_id, width) gives a transparent QImage (width x width*0.6), made once per size and kept. Each painter
-draws in a 100 x 60 box.
+picture(curio_id, width) gives a transparent QImage (width x width*0.6), made once per size and kept. It uses the
+Blender render in store/assets/pond_cast/curios/<id>.webp (the critters' cartoon paint, made by
+tools/critter_art/models/curios.py); the painters below draw in a 100 x 60 box and stand in when a render is missing.
 """
 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any
+
+RENDERS = Path(__file__).resolve().parent / "store" / "assets" / "pond_cast" / "curios"
 
 _KEPT: dict[tuple[str, int], Any] = {}
 
@@ -621,11 +625,13 @@ PAINTERS = {"rubber-duck": rubber_duck, "old-garden-boot": old_garden_boot, "los
 
 
 def picture(curio_id: str, width: int):
-    """A curio's picture (QImage, transparent), width x width*0.6; None for one with no painter."""
+    """A curio's picture (QImage, transparent), width x width*0.6; None for one with no render and no painter."""
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage, QPainter
 
+    render = RENDERS / f"{curio_id}.webp"
     painter = PAINTERS.get(curio_id)
-    if painter is None:
+    if painter is None and not render.is_file():
         return None
     width = max(16, int(width))
     key = (curio_id, width)
@@ -633,13 +639,20 @@ def picture(curio_id: str, width: int):
     if image is None:
         if len(_KEPT) > 12:
             _KEPT.pop(next(iter(_KEPT)))
-        image = QImage(width, int(width * 0.6), QImage.Format.Format_ARGB32_Premultiplied)
+        height = int(width * 0.6)
+        image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(0)
+        art = QImage(str(render)) if render.is_file() else QImage()
         p = QPainter(image)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.scale(width / 100, width * 0.6 / 60)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         try:
-            painter(p)
+            if not art.isNull():
+                fit = art.scaled(width, height, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                p.drawImage((width - fit.width()) // 2, (height - fit.height()) // 2, fit)
+            elif painter is not None:
+                p.scale(width / 100, height / 60)
+                painter(p)
         finally:
             p.end()
         _KEPT[key] = image
