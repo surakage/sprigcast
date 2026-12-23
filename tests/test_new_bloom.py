@@ -192,12 +192,24 @@ def test_the_folder_sits_on_the_name_line_and_the_bloom_goes_in_it(qapp, tmp_pat
     assert sheet.choice().folder == "Main Blooms" and "Horizontal and Vertical" in sheet.sum.text()
     sheet.canvas.buttons[H].click()
     assert sheet.sum.text().startswith("Shows Horizontal Only")
-    assert nb.NewBloomSheet(None, _collection(), H, find=lambda: FOUND).folder is None  # no folders: no pick
+    menu = sheet.folder.menu()
+    assert [a.text() for a in menu.actions() if a.text()] == ["Main Blooms", "Other", "No Folder", "New Folder…"]
+    from sprigcast.app.menu_look import TICKED
+
+    assert [a.text() for a in menu.actions() if a.property(TICKED)] == ["Main Blooms"]  # its ✓ at the right
+    from sprigcast.app import card as popups
+
+    monkeypatch.setattr(popups, "ask_text", lambda *a, **k: ("Late Night", True))
+    menu.actions()[-1].trigger()
+    assert sheet.choice().folder == "Late Night" and sheet.folder.text() == "Late Night"
     w = _window(tmp_path, monkeypatch, col)
     try:
         bloom = w.make_bloom(nb.Choice("Gaming", [H, V], "blank", {}, "Main Blooms"))
         assert {s.folder for s in col.linked_with(bloom.id)} == {"fh", "fv"}
         none = w.make_bloom(nb.Choice("Loose", [H], "blank", {}, None))
         assert none.folder is None
+        late = w.make_bloom(nb.Choice("Late", [H, V], "blank", {}, "Late Night"))  # New Folder… made by Create
+        made = {f.canvas: f.id for f in col.folders if f.name == "Late Night"}
+        assert set(made) == {H, V} and {s.canvas: s.folder for s in col.linked_with(late.id)} == made
     finally:
         w.close()

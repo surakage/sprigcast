@@ -8085,8 +8085,12 @@ class MainWindow(QMainWindow):
         if folder is ...:  # (no pick made) the folder picked in the Blooms list
             picked = self.selected_folder_id
             here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
-        else:  # New Bloom's Folder: a name, or None for no folder
+        else:  # New Bloom's Folder: a name, or None for no folder; one made there (New Folder…) is made now, on each
             here = next((f for c in canvases for f in self.collection.folders_for(c) if f.name == folder), None)
+            if here is None and folder:  # canvas the bloom goes on
+                for canvas in canvases:
+                    made_folder = self.collection.add_folder(canvas, folder, holds="show")
+                    here = here or made_folder
         main: Scene | None = None
         made: dict[str, Scene] = {}
         for canvas in canvases:

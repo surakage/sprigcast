@@ -488,8 +488,7 @@ class NewBloomSheet(CardDialog):
         # (Petal's Build pop-ups, user OK 2026-12-22) Name | Canvas | Folder on one line; the folder starts as the
         # one picked in the Blooms list
         self.folder = self._folder_pick(canvas_id, folder)
-        if self.folder is not None:
-            line.addLayout(self._labelled("Folder", self.folder))
+        line.addLayout(self._labelled("Folder", self.folder))
         self.body.addLayout(line)
 
         tiles = QHBoxLayout()
@@ -548,14 +547,12 @@ class NewBloomSheet(CardDialog):
         return pick
 
     def _folder_pick(self, here: str, picked: str | None):
-        """The bloom folders on this canvas as a drop-down (its colour dot, its name); None when there are none."""
-        folders = self.collection.folders_for(here)
-        if not folders:
-            self._folder = None
-            return None
-        from sprigcast.app.menu_look import V1Menu
+        """The bloom folders on this canvas as a drop-down (its colour dot, its name, ✓ on the picked one), No Folder,
+        and New Folder… to make one without leaving the sheet (Petal 2026-12-23)."""
+        from sprigcast.app.menu_look import TICKED, V1Menu, line_icon
         from sprigcast.app.transitions_panel import MENU_STYLE, KindPick
 
+        folders = self.collection.folders_for(here)
         self._folder = next((f.name for f in folders if f.id == picked), None)
         button = KindPick()
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -563,22 +560,48 @@ class NewBloomSheet(CardDialog):
         menu = V1Menu("", button)
         menu.setStyleSheet(menu.styleSheet() + MENU_STYLE)
         menu.anchor_right = button  # under it, right edges lined up: it never runs off the sheet
+        colours = {f.name: f.colour for f in folders}
+        picks: dict = {}
 
         def use(name: str | None) -> None:
             self._folder = name
             button.setText(name if name is not None else tt("No Folder"))
-            colour = next((f.colour for f in folders if f.name == name), None)
+            colour = colours.get(name) if name is not None else None
             button.dot.setPixmap(_dot_pixmap(colour) if colour else QPixmap())
             button.dot.setVisible(colour is not None)
+            for key, action in picks.items():
+                action.setProperty(TICKED, key == name)
             # as wide as its name (the label inside doesn't widen the button by itself)
             words = button.name.fontMetrics().horizontalAdvance(button.text())
             button.setFixedWidth(16 + (20 if colour else 0) + words + 8 + 16 + 14 + 4)
 
+        def new_folder() -> None:
+            from sprigcast.app import card as popups
+
+            name, ok = popups.ask_text(self, tr("New folder"), tr("Folder name"), primary="Add",
+                                       placeholder=tr("Main Blooms"))
+            name = name.strip() if ok else ""
+            if not name:
+                return
+            if name not in colours:  # made by Create, on each canvas the bloom goes on
+                from sprigcast.core.scene import FOLDER_COLOURS
+
+                colours[name] = FOLDER_COLOURS[len(folders) % len(FOLDER_COLOURS)]
+                action = menu.addAction(_dot_icon(colours[name]), name.replace("&", "&&"))
+                action.triggered.connect(lambda _=False, n=name: use(n))
+                menu.insertAction(self._none_pick, action)
+                picks[name] = action
+            use(name)
+
         for folder in folders:
-            menu.addAction(_dot_icon(folder.colour), folder.name.replace("&", "&&")).triggered.connect(
-                lambda _=False, n=folder.name: use(n))
+            action = menu.addAction(_dot_icon(folder.colour), folder.name.replace("&", "&&"))
+            action.triggered.connect(lambda _=False, n=folder.name: use(n))
+            picks.setdefault(folder.name, action)
         menu.addSeparator()
-        menu.addAction(tt("No Folder")).triggered.connect(lambda _=False: use(None))
+        self._none_pick = menu.addAction(tt("No Folder"))
+        self._none_pick.triggered.connect(lambda _=False: use(None))
+        picks[None] = self._none_pick
+        menu.addAction(line_icon("plus"), tt("New Folder…")).triggered.connect(lambda _=False: new_folder())
         button.setMenu(menu)
         button.dot = QLabel(button)
         button.dot.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -586,6 +609,7 @@ class NewBloomSheet(CardDialog):
         button.layout().insertWidget(0, button.dot)
         button.layout().setContentsMargins(16, 0, 14, 0)
         button.layout().setSpacing(8)
+        button.use = use
         use(self._folder)
         return button
 
