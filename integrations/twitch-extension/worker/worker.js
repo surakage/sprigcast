@@ -5,12 +5,15 @@
 //   POST /v1/pair/start      viewer page = the extension's setup page, Authorization: Bearer <extension JWT of the
 //                            broadcaster>  →  {"code": "K7M2QX"} for ten minutes
 //   POST /v1/pair/finish     SprigCast, body {"code"}  →  {"channel": "<channel id>", "key": "<secret>"}
-//   GET  /v1/pair/status     the setup page, signed as for a code  →  {"paired", "pairedAt", "seen", "hide"}: whether
+//   GET  /v1/pair/status     the setup page, signed as for a code  →  {"paired", "pairedAt", "seen", "hide", "setup"}: whether
 //                            a SprigCast is connected, since when, when it last sent something (times in ms, or 0),
-//                            and what the streamer hides from viewers
+//                            what the streamer hides from viewers, and what's on in SprigCast
 //   POST /v1/settings        the setup page, body {"hide": ["fan_crown"]}: what viewers don't get to see (PARTS)
 //   POST /v1/unpair          SprigCast (Authorization as below), when the streamer presses Disconnect
-// From SprigCast (Authorization: Bearer <channel id>.<key>), only while the streamer is live:
+// From SprigCast (Authorization: Bearer <channel id>.<key>):
+//   POST /v1/setup           body {"parts": {"fan_crown": [false, "the step that turns it on"]}}: what's on in
+//                            SprigCast, for the setup page only (viewers never get it), when it changes
+// and only while the streamer is live:
 //   POST /v1/snapshot        body: what every viewer sees (leaderboards, plugins on), at most 4 KB. Kept, and sent to
 //                            the channel's viewers through Twitch's extension messages (at most once a second).
 //   POST /v1/journals        body {"keepers": {"<twitch user id>": {"name", "v", "g"}}}: Field Journals that changed
@@ -25,7 +28,7 @@
 //                            points ({"rank", "score", "points"}) and level when they shared their id
 //   POST /v1/pick            body {"num", "glimmer"}: walk as a critter in their journal (identity shared)
 //
-// Kept per channel (one Durable Object each): the snapshot, what the streamer hides, viewers' Twitch ids + names + caught critters, waiting
+// Kept per channel (one Durable Object each): the snapshot, what the streamer hides, what's on in their SprigCast, viewers' Twitch ids + names + caught critters, waiting
 // picks, the Chat Bot's commands, viewers' Twitch ids + their points and levels (numbers only), the SprigCast key. A channel
 // that sends nothing for 30 days is deleted. Nothing else, no IP addresses.
 // Secrets: EXT_SECRET (the extension's base64 secret), EXT_CLIENT_ID, EXT_OWNER_ID (the developer's Twitch id).
@@ -164,6 +167,7 @@ export class ChannelData {
   async forgetKey() {
     await this.storage.delete("key");
     await this.storage.delete("pairedAt");
+    await this.storage.delete("setup");
   }
 
   // For the streamer's setup page. A SprigCast paired before pairedAt was kept is paired since 0.
@@ -171,7 +175,16 @@ export class ChannelData {
     const hide = await this.hidden();
     if (!(await this.storage.get("key"))) return { paired: false, pairedAt: 0, seen: 0, hide };
     return { paired: true, pairedAt: (await this.storage.get("pairedAt")) || 0,
-             seen: (await this.storage.get("seen")) || 0, hide };
+             seen: (await this.storage.get("seen")) || 0, hide, setup: (await this.storage.get("setup")) || {} };
+  }
+
+  async setSetup(parts) {
+    const kept = {};
+    for (const part of PARTS) {
+      const row = parts && parts[part];
+      if (Array.isArray(row)) kept[part] = [row[0] === true, String(row[1] || "").slice(0, 160)];
+    }
+    await this.storage.put("setup", kept);
   }
 
   async hidden() {
@@ -340,6 +353,12 @@ export class Channel {
       }
       return reply({ ok: true });
     }
+    if (op === "setup") {
+      await this.data.setSetup(body.parts);
+      await this.data.touch(now);
+      await this.state.storage.setAlarm(now + FORGET_AFTER_MS);
+      return reply({ ok: true });
+    }
     if (op === "settings") {
       const hide = await this.data.setHidden(body.hide);
       this.lastSent = now;  // viewers watching now see the change at once
@@ -461,7 +480,7 @@ export default {
       return reply({ channel, key });
     }
 
-    const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points"];
+    const fromApp = ["/v1/snapshot", "/v1/journals", "/v1/picks", "/v1/commands", "/v1/points", "/v1/setup"];
     if (fromApp.includes(path)) {
       const who = await fromSprigCast(request, env);
       if (!who) return reply({ error: "pair SprigCast with the extension again" }, 401);
@@ -471,7 +490,7 @@ export default {
         if (text.length > MAX_SNAPSHOT) return reply({ error: "snapshot too big" }, 413);
         return ask(who.stub, "snapshot", { channel: who.channel, text });
       }
-      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS }[path];
+      const most = { "/v1/commands": MAX_COMMANDS, "/v1/points": MAX_POINTS, "/v1/setup": MAX_SNAPSHOT }[path];
       if (most && text.length > most) return reply({ error: "too big" }, 413);
       let body = {};
       try {
@@ -480,6 +499,7 @@ export default {
         return reply({ error: "not JSON" }, 400);
       }
       if (path === "/v1/commands") return ask(who.stub, "commands", { commands: body.commands || [] });
+      if (path === "/v1/setup") return ask(who.stub, "setup", { parts: body.parts });
       if (path === "/v1/points") return ask(who.stub, "points", { viewers: body.viewers || {}, levels: body.levels || {} });
       return ask(who.stub, "journals", { keepers: body.keepers || {} });
     }

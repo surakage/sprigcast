@@ -154,3 +154,8 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
 .switch:checked { background: var(--accent-deep); border-color: var(--accent); }
 .switch:checked::before { left: 20px; background: var(--pearl-top); }
 .switch:focus-visible { outline: 2px solid var(--bright); outline-offset: 2px; }
+/* off in SprigCast: the switch can't be used, and the row says how to turn it on */
+.config .off label { cursor: default; }
+.config .off .switch { opacity: 0.4; cursor: default; }
+.config .off .two { color: var(--quiet); }
+.config .menu .say { color: var(--gold); }

@@ -71,12 +71,17 @@ def test_chat_lines_and_ads_wait_for_viewers(monkeypatch):
     plugin_hooks.viewers_changed(False)
     assert chat_bot._live_since() is None and chat_sap._live() is None
     assert community.session_redeems("twitch", "r") == []
-    looked = []
-    monkeypatch.setattr(extension_link.LINK, "auth", lambda: looked.append(1) or True)
-    extension_link.look(SimpleNamespace(col=SimpleNamespace(sources=[])))
-    assert looked == []  # the extension isn't fed
+    fed = []
+    monkeypatch.setattr(extension_link.LINK, "auth", lambda: True)
+    monkeypatch.setattr(extension_link.LINK, "send_setup", lambda *_a: None)  # the streamer's own page: live or not
+    monkeypatch.setattr(extension_link.LINK, "tick", lambda *_a, **_k: fed.append(1))
+    garden = SimpleNamespace(col=SimpleNamespace(sources=[]))
+    extension_link.look(garden)
+    assert fed == []  # the extension isn't fed
     plugin_hooks.viewers_changed(True)
     assert chat_bot._live_since() == 3.0 and chat_sap._live() == 3.0
+    extension_link.look(garden)
+    assert fed == [1]
 
 
 def test_the_log_names_the_plugin_that_sent_a_line():

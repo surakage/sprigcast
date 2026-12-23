@@ -3,6 +3,7 @@
 // for each thing viewers can see. The page looks by itself: when it opens, every few seconds while a code waits to be typed in, and when it's looked at again.
 const EBS = "https://extension.slothbloom.com";
 const LOOK_MS = 3000;
+const LOOK_AGAIN_MS = 10000;  // once connected, while the page is looked at: what's on in SprigCast may change
 const CODE_MS = 10 * 60 * 1000;  // how long the helper keeps a code
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +23,7 @@ const PARTS = [
 ];
 
 let token = "";
-let status = null;  // the helper's last answer: {paired, pairedAt, seen}
+let status = null;  // the helper's last answer: {paired, pairedAt, seen, hide, setup}
 let code = "";
 let codeUntil = 0;
 let before = 0;     // pairedAt when the code was asked for: a newer one means this code was used
@@ -52,7 +53,7 @@ function draw() {
   // (a helper without settings sends no list: no switches then)
   $("settings").hidden = !paired || Boolean(code) || !Array.isArray(status.hide);
   if (!$("settings").hidden) {
-    for (const box of $("parts").querySelectorAll("input")) box.checked = !status.hide.includes(box.name);
+    for (const row of $("parts").children) drawRow(row, row.querySelector("input"));
   }
   $("how").textContent = paired && !code
     ? "Moved to another computer? Get a new code and type it into SprigCast there: Tools → Twitch Extension. It takes over from this connection."
@@ -64,6 +65,17 @@ function draw() {
   $("code").hidden = !code;
   $("line").textContent = line;
   $("line").hidden = !line;
+}
+
+// A switch for something that's off in SprigCast can't be used: it says the step that turns it on instead
+function drawRow(row, box) {
+  const [on, say] = (status.setup || {})[box.name] || [true, ""];
+  box.checked = on && !status.hide.includes(box.name);
+  box.disabled = !on;
+  row.className = on ? "" : "off";
+  const note = row.querySelector(".say");
+  note.textContent = say;
+  note.hidden = !say;
 }
 
 async function look() {
@@ -93,6 +105,7 @@ async function look() {
   }
   draw();
   if (code) timer = setTimeout(look, LOOK_MS);
+  else if (status && status.paired && !document.hidden) timer = setTimeout(look, LOOK_AGAIN_MS);
 }
 
 async function getCode() {
@@ -151,7 +164,10 @@ function makeSwitches() {
     words.className = "two";
     small.className = "quiet";
     small.textContent = what;
-    words.append(name, small);
+    const say = document.createElement("small");
+    say.className = "say";
+    say.hidden = true;
+    words.append(name, small, say);
     box.type = "checkbox";
     box.name = part;
     box.className = "switch";
@@ -166,7 +182,8 @@ function makeSwitches() {
 makeSwitches();
 $("pair").addEventListener("click", getCode);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && token && !asking) look();
+  clearTimeout(timer);
+  if ((code || !document.hidden) && token && !asking) look();
 });
 window.Twitch.ext.onAuthorized((auth) => {
   const first = !token;

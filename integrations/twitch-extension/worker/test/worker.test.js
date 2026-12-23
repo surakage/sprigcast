@@ -155,7 +155,7 @@ test("a SprigCast paired before the helper kept when still counts as connected",
   const data = new ChannelData(new Storage());
   await data.storage.put("key", "an older key");
   await data.touch(5);
-  assert.deepEqual(await data.pairing(), { paired: true, pairedAt: 0, seen: 5, hide: [] });
+  assert.deepEqual(await data.pairing(), { paired: true, pairedAt: 0, seen: 5, hide: [], setup: {} });
 });
 
 test("what the streamer hides never reaches a viewer, live or when the extension opens", async () => {
@@ -209,4 +209,20 @@ test("each viewer sees only their own level", async () => {
   await call(env, "/v1/settings", { method: "POST", token: owner, body: { hide: [] } });
   await send({ 7: [0, 0, 0, 0, 0] });
   assert.equal((await seen("7")).level, undefined);
+});
+
+test("the setup page hears what's on in SprigCast, and viewers don't", async () => {
+  const env = makeEnv();
+  const owner = await jwt({ role: "broadcaster" });
+  const { code: made } = await (await call(env, "/v1/pair/start", { method: "POST", token: owner })).json();
+  const { key } = await (await call(env, "/v1/pair/finish", { method: "POST", body: { code: made } })).json();
+  const parts = { fan_crown: [false, "Not installed."], levels: [true, ""], made_up: [true, ""], roll_call: "nonsense",
+                  word_bloom: ["yes", "x".repeat(500)] };
+  assert.equal((await call(env, "/v1/setup", { method: "POST", body: { parts } })).status, 401);
+  assert.equal((await call(env, "/v1/setup", { method: "POST", token: `42.${key}`, body: { parts } })).status, 200);
+  const { setup } = await (await call(env, "/v1/pair/status", { token: owner })).json();
+  assert.deepEqual(setup, { fan_crown: [false, "Not installed."], levels: [true, ""], word_bloom: [false, "x".repeat(160)] });
+  const seen = await (await call(env, "/v1/state", { token: await jwt({ role: "viewer", user_id: "7" }) })).text();
+  assert.equal(seen.includes("installed"), false);
+  assert.equal((await call(env, "/v1/setup", { method: "POST", token: `42.${key}`, body: {} })).status, 200);
 });

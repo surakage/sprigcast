@@ -391,3 +391,89 @@ def test_a_full_house_of_boards_still_fits(monkeypatch):
     view = ext.bot_view(data, rows, {}, "2026-12", rows)
     text = ext.snapshot({ext.BOT, ext.LEVELS, "fan_crown"}, {}, {}, {"bot": view})
     assert len(text) <= ext.MAX_SNAPSHOT and len(json.loads(text)["boards"]["levels"]["rows"]) >= 10
+
+
+def test_the_configure_page_hears_whats_off_in_sprigcast_and_how_to_turn_it_on():
+    """User 2026-12-23: "let them know its disabled until they install the plugin or turn on chatbot points or level"."""
+    bot = _bot_data()
+    found = {"fan_crown": {}, "critter_catch": {"jar_rewards": False}, "break_guard": {}, "punishments": {"effects": " "}}
+    setup = ext.setup_of(found, {"fan_crown", "roll_call"}, bot, 3, True)
+    assert set(setup) == {*ext.STORE_NAMES, "commands", ext.BOT, ext.LEVELS}  # one for each switch on the page
+    assert setup["fan_crown"] == [True, ""] and setup["commands"] == [True, ""] and setup[ext.BOT] == [True, ""]
+    assert setup["roll_call"] == [False, "Installed, but not in use yet. Add it to a bloom."]
+    assert setup["first_five"][1] == "Not installed. Add First Five in Tools → Plugins → Plugin store."
+    assert setup["punishments"][0] is False and "effect or exercise" in setup["punishments"][1]
+    assert setup["critter_catch"] == [True, "Baskets for channel points are off in its settings."]
+    assert setup["break_guard"][0] and "Raid suggestions" in setup["break_guard"][1]
+    assert setup[ext.LEVELS] == [False, "Levels are off. Turn them on in Tools → Chat → Chat Bot → Levels."]
+    assert ext.setup_of(found, set(), bot, 0, False)["fan_crown"] == \
+        [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
+    assert not ext.setup_of(found, set(), bot, 0, True)["commands"][0]
+    assert "for Twitch" in ext.setup_of(found, set(), _bot_data(places=["kick"]), 1, True)[ext.BOT][1]
+    bot["enabled"] = False
+    off = ext.setup_of(found, set(), bot, 0, True)
+    assert all(not off[p][0] and "Chat Bot is off" in off[p][1] for p in ("commands", ext.BOT, ext.LEVELS))
+    assert all(len(words) <= 160 for _on, words in [*setup.values(), *off.values()])  # the helper keeps this much
+    page = (__import__("pathlib").Path(__file__).parents[1]
+            / "integrations/twitch-extension/frontend/config.js").read_text(encoding="utf-8")
+    assert all(f'["{part}", ' in page for part in setup)
+
+
+def test_whats_on_goes_off_air_too_but_only_when_it_changes(monkeypatch):
+    import io
+    import types
+    import urllib.error
+
+    from sprigcast import plugin_hooks
+    from sprigcast.core import workers
+
+    sent = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda path, auth, body=None, method="POST", timeout=10.0: sent.append((path, body)) or {})
+    monkeypatch.setattr(plugin_hooks, "live_for_viewers", lambda: None)
+    clock = [100.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    link._auth = "42.key"
+    monkeypatch.setattr(ext, "LINK", link)
+    api = types.SimpleNamespace(col=types.SimpleNamespace(sources=[]))
+    ext.look(api)
+    assert [path for path, _b in sent] == ["/v1/setup"] and sent[0][1]["parts"]["fan_crown"][0] is False
+    for _ in range(4):
+        clock[0] += 5
+        ext.look(api)
+    assert len(sent) == 1  # the same: not sent again
+    api.col.sources.append(types.SimpleNamespace(kind="word_bloom", settings={}))
+    clock[0] += 10
+    ext.look(api)
+    assert len(sent) == 2 and sent[1][1]["parts"]["word_bloom"] == [True, ""]
+
+    def old(path, *_a, **_k):
+        sent.append((path, None))
+        raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(ext, "_post", old)
+    api.col.sources.clear()
+    for _ in range(3):
+        clock[0] += 10
+        ext.look(api)
+    assert len(sent) == 3 and link.status == "connected"  # an older helper: asked once, and nothing is said about it
+
+
+def test_whats_on_waits_before_it_tries_a_helper_it_couldnt_reach_again(monkeypatch):
+    from sprigcast.core import workers
+
+    tried = []
+    monkeypatch.setattr(workers, "run", lambda job, *a, **k: job())
+    monkeypatch.setattr(ext, "_post", lambda *a, **k: tried.append(1) or (_ for _ in ()).throw(OSError("off line")))
+    clock = [100.0]
+    monkeypatch.setattr(ext.time, "monotonic", lambda: clock[0])
+    link = ext.Link()
+    link._auth = "42.key"
+    link.send_setup({"levels": [True, ""]}, clock[0])
+    clock[0] += ext.SETUP_RETRY_S - 1
+    assert tried == [1] and not link.setup_due(clock[0])
+    clock[0] += 1
+    assert link.setup_due(clock[0])
+    link.send_setup({"levels": [True, ""]}, clock[0])
+    assert tried == [1, 1]

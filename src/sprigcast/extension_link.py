@@ -12,8 +12,10 @@ Walkers leaf):
                 names), so a viewer who shared their Twitch ID sees their own place; with levels on, their XP and
                 level the same way
     every 10 s  walker picks viewers made in the extension are collected (only with a Chat Walkers leaf)
-The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing is sent
-off air, and nothing else is sent.
+    every 10 s  live or not, when it changed: which of these are on in SprigCast and the step that turns the others on
+                (setup_now), for the streamer's own Configure page on Twitch. Viewers never get it.
+The calls run on a helper thread. The key is kept like your other keys (encrypted on Windows). Nothing viewers see is
+sent off air, and nothing else is sent.
 """
 
 from __future__ import annotations
@@ -37,6 +39,8 @@ EBS = "https://extension.slothbloom.com"
 SECRET = "chat_walkers/extension"
 SNAPSHOT_EVERY_S = 5.0
 PICKS_EVERY_S = 10.0
+SETUP_EVERY_S = 10.0
+SETUP_RETRY_S = 300.0  # after a round that didn't get through
 MAX_SNAPSHOT = 4096
 BOARD_ROWS = 10
 KINDS = ("critter_catch", "chat_walkers", "fan_crown", "roll_call", "first_five", "punishments", "break_guard",
@@ -334,6 +338,8 @@ class Link:
         self._last_commands = ""
         self._last_ranks: dict[str, list[int]] = {}
         self._last_levels: dict[str, list[int]] = {}
+        self._last_setup: dict[str, list] = {}
+        self._setup_at = float("-inf")
         self._snapshot_at = 0.0
         self._picks_at = 0.0
         self._busy = threading.Lock()
@@ -375,6 +381,7 @@ class Link:
             save_secret(SECRET, auth)
             self._auth = auth
             self._sent_nothing()
+            self._setup_at = float("-inf")  # the setup page is open now: it hears right away
             self.status = "connected"
             log.info("twitch extension: connected")
 
@@ -419,6 +426,21 @@ class Link:
 
         workers.run(lambda: self._round(auth, set(on), dict(monthly), send_snapshot, take_picks, live),
                     name="extension-link")
+
+    def setup_due(self, now: float) -> bool:
+        """Time to look at what's on in SprigCast again (setup_now), for a helper that takes it."""
+        return "/v1/setup" not in self._missing and now - self._setup_at >= SETUP_EVERY_S
+
+    def send_setup(self, parts: dict[str, list], now: float) -> None:
+        """What's on in SprigCast, for the Configure page: sent only when it changed."""
+        self._setup_at = now
+        auth = self.auth()
+        if not auth or parts == self._last_setup or not self._busy.acquire(blocking=False):
+            return
+        self._last_setup = parts
+        from sprigcast.core import workers
+
+        workers.run(lambda: self._send(auth, lambda: [("/v1/setup", {"parts": parts}, "POST")]), name="extension-setup")
 
     def jobs(self, on: set[str], monthly: dict[str, bool], send_snapshot: bool, take_picks: bool,
              live: dict | None = None) -> list:
@@ -477,12 +499,17 @@ class Link:
     def _sent_nothing(self) -> None:
         """Everything goes again next round (after pairing, or a round that didn't go through)."""
         self._last_snapshot, self._last_journals, self._last_commands, self._last_ranks = "", {}, "", {}
-        self._last_levels = {}
+        self._last_levels, self._last_setup = {}, {}
+        self._setup_at = time.monotonic() + SETUP_RETRY_S - SETUP_EVERY_S  # (off air too, so not every few seconds)
 
     def _round(self, auth: str, on: set[str], monthly: dict[str, bool], send_snapshot: bool,
                take_picks: bool, live: dict | None = None) -> None:
+        self._send(auth, lambda: self.jobs(on, monthly, send_snapshot, take_picks, live))
+
+    def _send(self, auth: str, jobs) -> None:
+        """On the helper thread, holding _busy: jobs() made and sent, and what the helper said kept in `status`."""
         try:
-            for path, body, method in self.jobs(on, monthly, send_snapshot, take_picks, live):
+            for path, body, method in jobs():
                 if path in self._missing:
                     continue
                 try:
@@ -498,7 +525,7 @@ class Link:
                     continue
                 if path == "/v1/picks":
                     self.picks.extend(p for p in answer.get("picks") or [] if isinstance(p, dict))
-            self.status = "connected" if not self._missing else \
+            self.status = "connected" if not self._missing - {"/v1/setup"} else \
                 "connected (the extension's helper needs an update for the Chat Bot's commands and points)"
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
@@ -559,12 +586,83 @@ def live_parts(found: dict[str, dict]) -> dict:
     return out
 
 
+# What's on in SprigCast, for the streamer's Configure page (user 2026-12-23: "let them know its disabled until they
+# install the plugin or turn on chatbot points or level ... along with other redemptions") ------------------------
+
+STORE_NAMES = {"break_guard": "Break & End Guard", "punishments": "Streamer Punishments", "chat_walkers": "Chat Walkers",
+               "critter_catch": "Critter Catch", "fan_crown": "Fan Crown", "roll_call": "Roll Call",
+               "first_five": "First Five", "word_bloom": "Word Bloom"}
+REDEEMED = ("punishments", "fan_crown", "roll_call", "first_five")  # viewers use these with Twitch channel points only
+
+
+def setup_of(found: dict[str, dict], installed: set[str], bot: dict, commands: int, signed_in: bool) -> dict[str, list]:
+    """{part: [on, words]} for each switch on the Configure page. Off: the step that turns it on. On: "" or what's
+    left off in it. `found`: the plugins in the garden with their settings; `bot`: the Chat Bot's settings;
+    `commands`: how many of its commands viewers can use on Twitch."""
+    out: dict[str, list] = {}
+    for kind, name in STORE_NAMES.items():
+        settings = found.get(kind)
+        if settings is None:
+            out[kind] = [False, "Installed, but not in use yet. Add it to a bloom." if kind in installed else
+                         f"Not installed. Add {name} in Tools → Plugins → Plugin store."]
+        elif kind in REDEEMED and not signed_in:
+            out[kind] = [False, "Sign in to Twitch in SprigCast, so viewers can redeem it."]
+        else:
+            out[kind] = [True, ""]
+    if out["punishments"][0] and not (str(found["punishments"].get("effects", "")).strip()
+                                      or str(found["punishments"].get("exercises", "")).strip()):
+        out["punishments"] = [False, "Nothing to redeem yet. Add an effect or exercise in its settings."]
+    if out["break_guard"][0] and not found["break_guard"].get("viewer_raid_picks", False):
+        out["break_guard"][1] = "Raid suggestions for channel points are off in its settings."
+    if out["critter_catch"][0]:
+        if not found["critter_catch"].get("jar_rewards", True):
+            out["critter_catch"][1] = "Baskets for channel points are off in its settings."
+        elif not signed_in:
+            out["critter_catch"][1] = "Sign in to Twitch in SprigCast, so viewers can redeem Baskets."
+    where = "in Tools → Chat → Chat Bot"
+    if not bot.get("enabled", True):
+        for part in ("commands", BOT, LEVELS):
+            out[part] = [False, f"The Chat Bot is off. Turn it on {where}."]
+        return out
+    out["commands"] = [True, ""] if commands else [False, f"No commands viewers can use on Twitch yet. Add one {where}."]
+    for part, key, name in ((BOT, "points", "Points"), (LEVELS, "levels", "Levels")):
+        setting = bot.get(key) or {}
+        if not setting.get("enabled"):
+            out[part] = [False, f"{name} are off. Turn them on {where} → {name}."]
+        elif "twitch" not in (setting.get("places") or ()):
+            out[part] = [False, f"{name} are off for Twitch. Turn them on {where} → {name}."]
+        else:
+            out[part] = [True, ""]
+    return out
+
+
+def setup_now(api) -> dict[str, list]:
+    """setup_of from SprigCast as it is now (on the UI thread)."""
+    from sprigcast import chat_bot
+    from sprigcast.core.source import source_class
+    from sprigcast.output import twitch_auth
+
+    found: dict[str, dict] = {}
+    for source in api.col.sources:
+        if source.kind in STORE_NAMES and source.kind not in found:
+            found[source.kind] = {**getattr(source_class(source.kind), "defaults", {}), **source.settings}
+    installed = {kind for kind in STORE_NAMES if source_class(kind) is not None}
+    bot = chat_bot.load()
+    return setup_of(found, installed, bot, len(bot_commands(bot)), twitch_auth.remembered_login() != "")  # (None: not known)
+
+
 def look(api) -> None:
-    """Every 5 s on the UI thread: while live and paired, the extension hears what changed (the plugins added in
-    your blooms, and the Chat Bot's points and commands)."""
+    """Every 5 s on the UI thread: while paired, the Configure page hears what's on in SprigCast (setup_now, every 10 s
+    if it changed); while live too, the extension hears what changed (the plugins added in your blooms, and the Chat
+    Bot's points and commands)."""
     from sprigcast.plugin_hooks import live_for_viewers
 
-    if api is None or live_for_viewers() is None or not LINK.auth():  # a Test Only stream isn't live for viewers
+    if api is None or not LINK.auth():
+        return
+    now = time.monotonic()
+    if LINK.setup_due(now):
+        LINK.send_setup(setup_now(api), now)
+    if live_for_viewers() is None:  # a Test Only stream isn't live for viewers
         return
     found: dict[str, dict] = {}
     for source in api.col.sources:
@@ -594,6 +692,6 @@ _TIMER: list = [None]
 
 
 def start() -> None:
-    """The main window, once: look() every 5 s (nothing is read or sent until paired, and only while live)."""
+    """The main window, once: look() every 5 s (nothing is read or sent until paired; what viewers see, only while live)."""
     if _TIMER[0] is None:
         _TIMER[0] = community.every(int(SNAPSHOT_EVERY_S * 1000), _safe_look)

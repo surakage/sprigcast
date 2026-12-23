@@ -23,7 +23,7 @@ Tabs, most wanted first (each shows only while its plugin is added):
 
 It wears SprigCast V1's look (Night Canopy colours, titled cards, raised pills, a pearl pick, Nunito, gold for
 channel points). Only the tabs for plugins the streamer has added show (Commands and the points board: while the
-Chat Bot has them). Nothing is sent while the streamer is off air. It needs no plugin: Chat Walkers is only needed
+Chat Bot has them). Nothing viewers see is sent while the streamer is off air. It needs no plugin: Chat Walkers is only needed
 for the Walker tab.
 
 ```
