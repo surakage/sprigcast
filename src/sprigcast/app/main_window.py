@@ -126,7 +126,6 @@ from sprigcast.app.library import ROLE_UNUSED
 from sprigcast.app.live_panel import LivePanel
 from sprigcast.app.live_stage import Destination, LiveSide, LiveStage
 from sprigcast.app.palette import Command, CommandPalette
-from sprigcast.app.part_dialog import NewPartDialog
 from sprigcast.app.preview import Preview
 from sprigcast.app.resources import ResourceMeter, describe, ram_warning
 from sprigcast.app.settings_dialog import SettingsDialog
@@ -8012,7 +8011,7 @@ class MainWindow(QMainWindow):
         for canvas in turned_on:
             canvas.enabled = True
         here = self.build_canvas if self.build_canvas in choice.canvases else choice.canvases[0]
-        bloom = self._new_blooms(choice.name, here, choice.canvases)
+        bloom = self._new_blooms(choice.name, here, choice.canvases, folder=choice.folder)
         made = new_bloom.make_leaves(self.collection, self.collection.linked_with(bloom.id)[0]
                                      if bloom.linked_to is None else self.collection.scene(bloom.linked_to), choice,
                                      self._device_source_settings, self.source_sizes)
@@ -8079,12 +8078,19 @@ class MainWindow(QMainWindow):
                                          getattr(cls, "own_sprig_band", None))
         part.folder = self.collection.plugins_folder().id
 
-    def _new_blooms(self, name: str, canvas_id: str, canvases: list[str]) -> Scene:
+    def _new_blooms(self, name: str, canvas_id: str, canvases: list[str], folder=...) -> Scene:
         """(user 2026-12-16 "get live faster") New Bloom makes it on every canvas that's on, already linked, so a
         scene is made once, not once per canvas. What's in it is still set up on each canvas on its own. The
         bloom on the main canvas comes first; the others are linked to it ("Starting Soon (Vertical)")."""
-        picked = self.selected_folder_id
-        here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        if folder is ...:  # (no pick made) the folder picked in the Blooms list
+            picked = self.selected_folder_id
+            here = next((f for f in self.collection.folders_for(canvas_id) if f.id == picked), None)
+        else:  # New Bloom's Folder: a name, or None for no folder; one made there (New Folder…) is made now, on each
+            here = next((f for c in canvases for f in self.collection.folders_for(c) if f.name == folder), None)
+            if here is None and folder:  # canvas the bloom goes on
+                for canvas in canvases:
+                    made_folder = self.collection.add_folder(canvas, folder, holds="show")
+                    here = here or made_folder
         main: Scene | None = None
         made: dict[str, Scene] = {}
         for canvas in canvases:
@@ -8117,26 +8123,48 @@ class MainWindow(QMainWindow):
         return scene
 
     def _add_part(self) -> None:
-        scene = self._scene()
-        show = scene if scene is not None and scene.kind == "show" else None
-        answer = NewPartDialog.ask(self.collection, show, self, self.sprig_canvas)
-        if answer is None:
-            return
-        name, canvas_id, add_to_show = answer
-        folder = self.selected_folder_id
+        """New Sprig: the sheet (app/new_sprig.py), then the sprig, its first leaf and the blooms it goes in."""
+        from sprigcast.app import new_sprig
+
+        choice = new_sprig.ask(self)
+        if choice is not None:
+            self.make_sprig(choice)
+
+    def make_sprig(self, choice) -> Scene | None:
+        """The sprig New Sprig's sheet asks for: a layout on each picked canvas, its first leaf, in the picked blooms
+        (and their twins), then opened. Plugin hands over to the Plugin Sprig menu instead."""
+        from sprigcast.app import new_sprig
+
+        if choice.start == "plugin":
+            if getattr(self, "more_menu", None) is not None:
+                QTimer.singleShot(0, self, lambda: self.more_menu.popup(QCursor.pos()))
+            return None
+        canvas_id = self.sprig_canvas if self.sprig_canvas in choice.canvases else choice.canvases[0]
+        folder = choice.folder
         if folder is not None and all(f.id != folder for f in self.collection.part_folders()):
             folder = None
-        part = Scene(id=self.collection.new_id("part"), name=self._free_name(self._tall_name(name, canvas_id), "sprig"),
+        part = Scene(id=self.collection.new_id("part"), name=self._free_name(self._tall_name(choice.name, canvas_id),
+                                                                              "sprig"),
                      canvas=canvas_id, kind="part", folder=folder)
         self.collection.scenes.append(part)
-        if add_to_show and show is not None:
-            self._add_part_source(part.id, show.id)
-        if show is not None:
-            self.last_bloom_id = show.id
+        for canvas in choice.canvases:
+            if canvas != canvas_id:
+                self.collection.add_shape(part, canvas, self.collection.new_id("part"))
+        new_sprig.fill(self.collection, part, choice, self._device_source_settings, self.source_sizes)
+        for config in [c for c in self.collection.sources if c.kind == "camera"]:
+            if any(i.source == config.id for i in part.items):
+                self._pair_capture_card_sound(config, say=False)
+        back = self.last_bloom_id
+        if choice.blooms:
+            self._add_part_to_blooms(part.id, choice.blooms)
+            back = choice.blooms[0] if back not in choice.blooms else back
+        if back is not None:
+            self.last_bloom_id = back
         self.selected_scene_id = part.id
         self._changed()
         self._refresh_all()
         self._show_part_editor()
+        return part
 
     def _fill_add_to(self, menu, part) -> None:
         """A sprig's right-click "Add “Starting Soon” To ›": every bloom, under its canvas, with the one you're building
