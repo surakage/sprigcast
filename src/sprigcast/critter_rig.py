@@ -18,8 +18,10 @@ import gzip
 import json
 import logging
 import math
+import os
 import queue
 import threading
+import zlib
 from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -33,6 +35,9 @@ log = logging.getLogger(__name__)
 
 RIGS = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "rigs.json.gz"
 MOST_BYTES = 48 * 1024 * 1024  # strips kept painted; the longest unused goes first
+# ...and is kept zipped instead (a quarter of the size). 25 big walkers show more moves than MOST_BYTES holds, and each
+# one that came round again was read from its film: 7 a second at Size 200%, a quarter of a core for as long as they walked.
+MOST_ZIPPED = 0 if os.environ.get("SPRIGCAST_CRITTERS_NOT_ZIPPED") == "1" else 64 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,8 @@ class Strip:
 _RAW: dict[str, Any] = {}
 _RIGS: dict[str, Rig | None] = {}
 _STRIPS: OrderedDict[tuple, Strip] = OrderedDict()
+# key: (its strip without the picture, the picture's width, height and bytes a line, the picture zipped)
+_ZIPPED: OrderedDict[tuple, tuple[Strip, tuple[int, int, int], bytes]] = OrderedDict()
 _LOCK = threading.RLock()  # strips are asked for on the render thread and painted on their own
 _QUEUE: queue.SimpleQueue = queue.SimpleQueue()
 _WANTED: set[tuple] = set()  # asked for, not painted yet
@@ -752,17 +759,51 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str) -> Stri
         r = rig(name)
     if r is None or (action not in ACTIONS and action != "dust"):
         return None
-    if action == "dust":
+    made = _unzipped(key)
+    if made is None and action == "dust":
         made = _dusted(name, glimmer, side, right)
-    else:
+    elif made is None:
         made = _modelled(r, glimmer, side, right, action) or _painted(r, glimmer, side, right, action)
+    gone = []
     with _LOCK:
         _STRIPS[key] = made
         MADE[0] += 1
-        held = sum(s.image.sizeInBytes() for s in _STRIPS.values())
+        held = sum(s.image.sizeInBytes() for s in _STRIPS.values() if s is not None)
         while held > MOST_BYTES and len(_STRIPS) > 1:
-            held -= _STRIPS.popitem(last=False)[1].image.sizeInBytes()
+            old, strip_ = _STRIPS.popitem(last=False)
+            if strip_ is not None:
+                held -= strip_.image.sizeInBytes()
+                gone.append((old, strip_))
+    for old, strip_ in gone:
+        _zip(old, strip_)
     return made
+
+
+def _zip(key: tuple, old: Strip) -> None:
+    """Keep a strip that made room for others zipped (once: it stays zipped while it's painted again)."""
+    with _LOCK:
+        if MOST_ZIPPED <= 0 or key in _ZIPPED:
+            return
+    image = old.image
+    data = zlib.compress(image.constBits(), 1)  # (a few ms, so not while holding the lock the engine's frames want)
+    with _LOCK:
+        _ZIPPED[key] = (replace(old, image=None), (image.width(), image.height(), image.bytesPerLine()), data)
+        held = sum(len(z) for _s, _size, z in _ZIPPED.values())
+        while held > MOST_ZIPPED:
+            held -= len(_ZIPPED.popitem(last=False)[1][2])
+
+
+def _unzipped(key: tuple) -> Strip | None:
+    from PySide6.QtGui import QImage
+
+    with _LOCK:
+        kept = _ZIPPED.get(key)
+        if kept is None:
+            return None
+        _ZIPPED.move_to_end(key)
+    without, (wide, high, line), data = kept
+    raw = zlib.decompress(data)
+    return replace(without, image=QImage(raw, wide, high, line, QImage.Format.Format_ARGB32_Premultiplied).copy())
 
 
 def half(name: str) -> float:
