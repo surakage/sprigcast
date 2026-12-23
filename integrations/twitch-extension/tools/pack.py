@@ -11,6 +11,7 @@ import io
 import json
 import sys
 import zipfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +53,28 @@ def alive(name: str, glimmer: bool) -> bytes:
     return data.getvalue()
 
 
+def pictures(critter: str) -> list[tuple[str, bytes]]:
+    """A critter's files: standing and alive, in both its colours."""
+    files = []
+    for suffix in ("", "-glimmer"):
+        source = CRITTERS / f"{critter}{suffix}.webp"
+        if not source.exists():
+            continue
+        with Image.open(source) as image:
+            image = image.convert("RGBA")
+            box = image.getbbox()
+            if box:
+                image = image.crop(box)
+            image.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
+            data = io.BytesIO()
+            image.save(data, "WEBP", quality=85, method=6)
+        files.append((source.name, data.getvalue()))
+        moving = alive(critter, bool(suffix))
+        if moving:
+            files.append((f"{critter}{suffix}-alive.webp", moving))
+    return files
+
+
 def pack(out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     rows = json.loads((CRITTERS / "village.json").read_text("utf-8"))
@@ -60,25 +83,13 @@ def pack(out: Path) -> Path:
         for name in ("panel.html", "video_overlay.html", "config.html", "app.js", "config.js", "style.css"):
             z.write(HERE / "frontend" / name, name)
         z.writestr("village.json", json.dumps(village, separators=(",", ":")))
-        z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / "Nunito.ttf", "fonts/Nunito.ttf")  # SprigCast's font
-        z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / "Nunito-OFL.txt", "fonts/Nunito-OFL.txt")
-        for critter in village:
-            for suffix in ("", "-glimmer"):
-                source = CRITTERS / f"{critter['name'].lower()}{suffix}.webp"
-                if not source.exists():
-                    continue
-                with Image.open(source) as image:
-                    image = image.convert("RGBA")
-                    box = image.getbbox()
-                    if box:
-                        image = image.crop(box)
-                    image.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
-                    data = io.BytesIO()
-                    image.save(data, "WEBP", quality=85, method=6)
-                z.writestr(f"critters/{source.name}", data.getvalue())
-                moving = alive(source.stem.removesuffix("-glimmer"), bool(suffix))
-                if moving:
-                    z.writestr(f"critters/{source.stem}-alive.webp", moving)
+        for font in ("Nunito-Regular.ttf", "Nunito-SemiBold.ttf", "Nunito-Bold.ttf", "Nunito-ExtraBold.ttf", "Nunito-Black.ttf",
+                     "Nunito-OFL.txt"):  # SprigCast's font, in the weights style.css uses
+            z.write(ROOT / "src" / "sprigcast" / "data" / "fonts" / font, f"fonts/{font}")
+        with ProcessPoolExecutor() as pool:
+            for files in pool.map(pictures, [critter["name"].lower() for critter in village]):
+                for name, data in files:
+                    z.writestr(f"critters/{name}", data)
     return out
 
 

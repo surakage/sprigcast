@@ -1,7 +1,7 @@
 """Critter Catch's three Baskets in 3D: basket.py <jar|honey|moon> <out dir> [action,...] renders every picture of
 every move, in the critters' own paint (kit.cel, one ink line round every shape). A Basket stands mouth down on the
 ground, its middle at 0; its mouth is about 2 units across. It is really woven: staves, and bands that go over one and
-under the next, so when it bursts each strand flies off on its own."""
+under the next, so when it bursts it comes apart into woven pieces and loose strands."""
 import json, os, sys, random
 from kit import *
 from parts import soft, limb, line, outline_shape
@@ -35,15 +35,17 @@ class Basket:
         self.tilt = bone("tilt", self.place)
         self.squash = bone("squash", self.tilt)
         self.body = bone("body", self.squash)
-        self.pieces = []  # (object, middle)
+        self.pieces = []  # (object, middle, which part of it)
         self._weave(c)
         self._mouth(c)
         self._crown(kind, c)
         self._clasp(kind, c)
 
-    def piece(self, o, at):
+    def piece(self, o, at, wall=""):
+        """One thing that flies off when it bursts; those of one `wall` ("low" or "high") stay woven together."""
         o.rotation_mode = "XYZ"
-        self.pieces.append((o, Vector(at)))
+        at = Vector(at)
+        self.pieces.append((o, at, f"{wall}{int(math.atan2(at.x, -at.y) % math.tau / math.tau * 4)}" if wall else o.name))
 
     def _weave(self, c):
         inside = soft(self.body, (0, 0, .72), (.86, .86, .60), "#2c1c1a", w=0)
@@ -66,12 +68,13 @@ class Basket:
                     return mix(c["dark"], pale, step(-1.0, -.1, math.cos(STAVES / 2 * a + math.pi * b)))
                 o = limb(self.body, ps, [.080] * 3, paint, n=24, seg=10, w=.014)
                 m = (a0 + a1) / 2
-                self.piece(o, (math.sin(m) * round_at(z), -math.cos(m) * round_at(z), z))
+                loose = (b * 3 + q * 5) % 9 == 0  # a few strands come away by themselves
+                self.piece(o, (math.sin(m) * round_at(z), -math.cos(m) * round_at(z), z), "" if loose else "low" if b < BANDS / 2 else "high")
         for k in range(STAVES):
             a = k / STAVES * math.tau
             ps = [(math.sin(a) * (round_at(z) + .012), -math.cos(a) * (round_at(z) + .012), z) for z in (.02, .30, .60, .90, 1.10, 1.26)]
             o = limb(self.body, ps, [.050, .050, .042], c["stave"], n=16, seg=8, w=.012)
-            self.piece(o, (math.sin(a) * .95, -math.cos(a) * .95, .65))
+            self.piece(o, (math.sin(a) * .95, -math.cos(a) * .95, .65), "high" if k % 2 else "low")
 
     def _mouth(self, c):
         for q in range(4):  # the rim: two strands twisted round each other
@@ -84,7 +87,7 @@ class Basket:
                     ps.append((math.sin(a) * r, -math.cos(a) * r, .035 + .050 * math.sin(t)))
                 o = limb(self.body, ps, [.066] * 3, c["rim"] if not s else c["rim2"], n=72, seg=8, w=.014)
                 m = (q + .5) / 4 * math.tau
-                self.piece(o, (math.sin(m), -math.cos(m), .03))
+                self.piece(o, (math.sin(m), -math.cos(m), .03), "low")
         self.light = soft(self.body, (0, 0, .04), (.93, .93, .04), "#fff2b8", emit=1.0, w=0)
         self.doors = []
         for s in (-1, 1):  # two half lids that let it down over the critter
@@ -110,11 +113,13 @@ class Basket:
             soft(top, (0, 0, .0), (.70, .70, .22), "#f3a51f", det=5, w=.014, emit=.25)
             for j, k in enumerate((.20, .52, .10, .66, .30, .14, .44, .24, .58, .12)):
                 a = (j + .3) / 10 * math.tau
+                run = bone(f"run{j}", self.body, (0, 0, TOP - .03))  # each run of it goes with the wall it's on when it bursts
                 x, y = math.sin(a), -math.cos(a)
                 out = [round_at(TOP - .03 - d) + .13 for d in (.10, .10 + k / 2, .10 + k)]
-                limb(top, [(x * .48, y * .48, .12), (x * .68, y * .68, .04), (x * out[0], y * out[0], -.10), (x * out[1], y * out[1], -.10 - k / 2), (x * out[2], y * out[2], -.10 - k)],
+                limb(run, [(x * .48, y * .48, .12), (x * .68, y * .68, .04), (x * out[0], y * out[0], -.10), (x * out[1], y * out[1], -.10 - k / 2), (x * out[2], y * out[2], -.10 - k)],
                      [.10, .10, .085, .070, .095], "#f3a51f", n=20, seg=12, w=.012, emit=.25)
-                soft(top, (x * out[2], y * out[2], -.12 - k), (.098, .098, .105), "#f3a51f", w=.012, emit=.25, det=4)
+                soft(run, (x * out[2], y * out[2], -.12 - k), (.098, .098, .105), "#f3a51f", w=.012, emit=.25, det=4)
+                self.piece(run, (x * out[1], y * out[1], TOP - .13 - k / 2), "high")
             soft(top, (-.16, -.36, .15), (.20, .13, .04), "#ffd77a", w=0, emit=.4)
         else:  # a piece of night sky, with stars
             soft(top, (0, 0, -.02), (.72, .72, .24), "#3d4a86", w=.014)
@@ -124,6 +129,7 @@ class Basket:
                 star = [(x * (.55 if i % 2 else 1), z * (.55 if i % 2 else 1)) for i, (x, z) in enumerate(star)]
                 f = flat(top, (math.sin(a) * .74 * math.cos(e), -math.cos(a) * .74 * math.cos(e), .25 * math.sin(e)), star, .02, "#fff3b8", w=.006, n=2)
                 f.rotation_euler = (-e * 1.1, 0, a)
+        top["left"] = .8
         self.piece(top, (0, 0, TOP))
         handle = bone("handle", self.body, (0, 0, TOP + .10))  # the loop it's carried by lies back behind the bud
         limb(handle, [(-.30, .10, 0), (-.34, .16, .26), (0, .20, .44), (.34, .16, .26), (.30, .10, 0)], [.050, .046, .050], c["rim"], n=28, seg=10, w=.014)
@@ -170,7 +176,7 @@ class Basket:
     def rest(self):
         for o in (self.place, self.tilt, self.squash, self.body):
             o.location, o.rotation_euler, o.scale = (0, 0, 0), (0, 0, 0), (1, 1, 1)
-        for o, _at in self.pieces:
+        for o, _at, _part in self.pieces:
             o.hide_render = False
             if o.type == "MESH":
                 o.matrix_basis = Matrix.Identity(4)
@@ -273,13 +279,23 @@ class Basket:
         self.tilt.location = mid - Euler(turn).to_matrix() @ mid
 
     def burst(self, t):
-        """Every strand flies off on its own, falls, and skips once on the ground."""
+        """It comes apart into woven pieces of wall and a few loose strands, which fall and skip once on the ground."""
         self.lining.hide_render = self.light.hide_render = True
         rnd = random.Random(11)
-        for o, at in self.pieces:
+        parts = {}
+        for o, at, part in self.pieces:
+            parts.setdefault(part, []).append((o, at))
+        for part, members in parts.items():
+            at = sum((a for _o, a in members), Vector()) / len(members)
+            big = len(members) > 1
+            reach = .55 if big else .42 if part.startswith(("door", "top")) else .16  # how far it goes from its middle
+            wall = 1.05 - reach
             across = at.x * 1.8 + rnd.uniform(-4.4, 4.4)
-            v = Vector((across, rnd.uniform(-1.5, .5), rnd.uniform(2.2, 6.4) + at.z * 1.4))
+            v = Vector((across, rnd.uniform(-.2, .6), min(6.6, rnd.uniform(2.2, 6.4) + at.z * 1.4)))
             spin = Vector((rnd.uniform(-9, 9), rnd.uniform(-9, 9), rnd.uniform(-6, 6)))
+            if big:  # the walls go outwards, turning slower than a strand does
+                v = Vector((at.x * (7.0 if at.y > 0 else 3.6) - .9 + rnd.uniform(-.8, .8), max(0, at.y) * .8, rnd.uniform(3.4, 5.2) + at.z * 1.6))
+                spin *= .5
             tt = t + .035  # already on its way in the first picture
             p, left, turned = at.copy(), tt, 0.0
             while left > 0:
@@ -287,18 +303,17 @@ class Basket:
                 v.z -= 13 * d
                 p += v * d
                 turned += d
-                if p.x > .95:  # the stage ends a little to its right: back it comes
-                    p.x, v.x = .95, -.5 * abs(v.x)
-                if p.z < .08 and v.z < 0:
-                    p.z, v = .08, Vector((v.x * .55, v.y * .55, -v.z * .38))
+                if p.x > max(wall, at.x) and v.x > 0:  # the stage ends a little to its right: back it comes
+                    v.x *= -.5
+                if p.z < reach and v.z < 0:
+                    p.z, v = reach, Vector((v.x * .55, v.y * .55, -v.z * .38))
                     spin *= .5
                 left -= d
             turn = Euler(spin * turned)
-            m = Matrix.Translation(p) @ turn.to_matrix().to_4x4() @ Matrix.Translation(-at)
-            if o.type == "MESH":
-                o.matrix_basis = m
-            else:
-                o.matrix_basis = m @ Matrix.Translation(Vector(o["home"]))
+            for o, _at in members:
+                size = 1 - (1 - o.get("left", 1.0)) * min(1.0, t / .12)
+                m = Matrix.Translation(p) @ turn.to_matrix().to_4x4() @ Matrix.Scale(size, 4) @ Matrix.Translation(-at)
+                o.matrix_basis = m if o.type == "MESH" else m @ Matrix.Translation(Vector(o["home"]))
 
 
 def main():

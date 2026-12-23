@@ -622,3 +622,21 @@ def test_a_jar_that_breaks_out_and_scares_it_off_is_said_after_it_plays(cc):
     assert cc.throw(s, "twitch:1", "Fern", "jar", 1.0, paid=False, rng=Rolls([0.99], flee=0)) == "fled"
     assert said(cc, 1.5) == []
     assert said(cc, 1.0 + cc._move_length("throw", "fled"))[-1].endswith("scurried off into the woods.")
+
+
+def test_every_critter_and_basket_has_its_stage_film():
+    """Every picture every move needs, small enough to ship, and none left over."""
+    from sprigcast import critter_models, critter_stage
+
+    critter_stage.info("-")
+    index = {name: known for name, known in critter_stage._INDEX.items() if name != "-"}
+    critter_models.info("-")
+    baskets = {"basket-jar", "basket-honey", "basket-moon"}
+    assert set(index) == {n for n in critter_models._INDEX if n != "-"} | baskets
+    files = {f.stem: f.stat().st_size for f in critter_stage.FOLDER.glob("*.webm")}
+    assert set(files) == set(index)
+    moves = {name: dict(known["actions"]) for name, known in index.items()}
+    for name, had in moves.items():
+        assert had == moves["basket-jar" if name in baskets else "moplet"], name
+        assert files[name] < (300 if name in baskets else 240) * 1024, f"{name}'s film is too big"
+    assert sum(files.values()) < 20e6
