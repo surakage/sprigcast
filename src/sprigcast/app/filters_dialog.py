@@ -338,7 +338,16 @@ class FilterForm(QWidget):
             spin.setDecimals(2 if f.step < 0.1 else 1 if f.step < 1 else 0)
         spin.setSingleStep(f.step)
         spin.setSuffix(f.suffix)
-        spin.setMinimumWidth(100)
+        # (user rule 2026-12-03, Petal 2026-12-23) as wide as its widest value and no wider, the number in the middle;
+        # the room it frees goes to the slider
+        from PySide6.QtGui import QFontMetrics
+
+        bold = QFont(spin.font())
+        bold.setWeight(QFont.Weight.Bold)
+        ends = [spin.textFromValue(v) + f.suffix for v in (f.minimum, f.maximum)]
+        widest = max(QFontMetrics(bold).horizontalAdvance(t) for t in ends)
+        spin.setFixedWidth(max(64, widest + 10 * 2 + 2 + 14))  # its padding, its edge, a little air
+        spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         spin.setValue(value)
         slider.setValue(round(float(value) * scale))
         slider.valueChanged.connect(lambda v: spin.setValue(v if is_int else v / scale))
