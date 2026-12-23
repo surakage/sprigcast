@@ -48,7 +48,9 @@ def mic_picture(on: bool, ratio: float = 1.0, size: int = 16):
     if not on:
         p = QPainter(picture)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(colour), 2, cap=Qt.PenCapStyle.RoundCap))
+        pen = QPen(QColor(colour), 2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
         p.drawLine(2, 2, size - 2, size - 2)
         p.end()
     return picture
