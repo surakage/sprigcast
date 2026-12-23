@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFrame,
     QGraphicsDropShadowEffect,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -26,15 +27,25 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import icons, theme
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 RECENT_KEY = "palette/recent"
 RECENT_MAX = 8
 RECENT_ROLE = Qt.ItemDataRole.UserRole + 1
 ROW_HEIGHT = 38
 GROUP_WORDS = {"Scene": "Bloom", "Dock": "Panel"}  # what the chips say: SprigCast's words for them
-GROUP_ICONS = {"Scene": "bloom", "Action": "bolt", "Settings": "gear", "Dock": "panel", "Add": "plus", "Sprig": "sprig",
-               "Mode": "compass", "File": "folder"}  # drawn by app/icons.py
+# (0.7, petal/pc-07 s19) each row's tile: the pack's icon in its own colour (app/icon_pack.py)
+GROUP_ICONS = {"Scene": "bloom", "Action": "star", "Settings": "gear", "Dock": "layers", "Panel": "layers", "Add": "add",
+               "Sprig": "sprig", "Mode": "eye", "File": "folder", "Sound": "sound", "Canvas": "layers", "Edit": "edit"}
+TITLE_ICONS = (("record", "record"), ("go live", "live"), ("end stream", "live"), ("replay", "replay"),
+               ("clip", "clipplay"), ("search", "search"))  # a few commands get their own
+# The groups, in sections (petal/pc-07 s19): what's left over is a command
+SECTIONS = (("commands", "Commands"), ("blooms", "Blooms and Sprigs"), ("settings", "Settings"))
+SECTION_OF = {"Scene": "blooms", "Sprig": "blooms", "Settings": "settings"}
+HEADER_ROLE = Qt.ItemDataRole.UserRole + 2  # a section's heading row (not picked, not run)
+MORE_ROLE = Qt.ItemDataRole.UserRole + 3  # "· N More": opens its section (small screens)
+SECTION_ROLE = Qt.ItemDataRole.UserRole + 4
+HEADER_HEIGHT = 28
 
 
 @dataclass
@@ -44,6 +55,7 @@ class Command:
     run: Callable[[], None]
     shortcut: str = ""
     checked: bool | None = None  # for on/off commands: shows a tick when on
+    where: str = ""  # the right side's words, when the group's own aren't right ("Sprig · in Gaming")
 
     @property
     def key(self) -> str:
@@ -71,6 +83,57 @@ def score(text: str, query: str) -> float | None:
     return total - 0.01 * len(text)  # shorter titles win ties
 
 
+def matched(text: str, query: str) -> list[int]:
+    """Where query's letters fall in text, as score() finds them (for the indigo letters); [] when it doesn't."""
+    query = "".join(query.lower().split())
+    low, pos, out = text.lower(), 0, []
+    for ch in query:
+        i = low.find(ch, pos)
+        if i < 0:
+            return []
+        out.append(i)
+        pos = i + 1
+    return out
+
+
+def section_of(group: str) -> str:
+    """commands, blooms or settings, for a command's group (its English name or the words shown for it)."""
+    for english, section in SECTION_OF.items():
+        if group in (english, tr(english)):
+            return section
+    return "commands"
+
+
+def where_words(command: "Command") -> str:
+    """The right side's words: where the thing lives (Bloom, Sprig, Settings › Recording, Tools ...)."""
+    section = section_of(command.group)
+    if section == "settings":
+        prefix = tr("Settings: {label}", label="")
+        label = command.title[len(prefix):] if command.title.startswith(prefix) else command.title
+        return f"{tt('Settings')} › {tt(label)}"
+    if command.where:
+        return command.where
+    english = next((g for g in (*GROUP_WORDS, *GROUP_ICONS) if command.group in (g, tr(g))), command.group)
+    return tt(GROUP_WORDS.get(english, english))
+
+
+SECTION_TILES = {"settings": "orange", "blooms": None}  # Settings' gears in the header's orange; blooms their own
+
+
+def icon_name(command: "Command") -> tuple[str, str]:
+    """(the pack's icon, its tile's colour) for a row."""
+    from sprigcast.app import icon_pack
+
+    english = next((g for g in GROUP_ICONS if command.group in (g, tr(g))), "")
+    name = GROUP_ICONS.get(english, "star")
+    section = section_of(command.group)
+    if section == "commands":
+        low = command.title.lower()
+        name = next((icon for words, icon in TITLE_ICONS if words in low), name)
+    kind = SECTION_TILES.get(section) or icon_pack.KIND.get(name, "slate")
+    return name, kind
+
+
 def rank(commands: list[Command], query: str, recent: list[str] | None = None) -> list[Command]:
     """Matching commands, best first. With no query: recent ones first, then the rest in order."""
     recent = recent or []
@@ -95,22 +158,30 @@ def rank(commands: list[Command], query: str, recent: list[str] | None = None) -
 STYLE = f"""
 QDialog#palette {{ background: transparent; }}
 QFrame#paletteCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};
-                     border-top-color: {theme.HIGHLIGHT}; border-radius: 16px; }}
-QLineEdit#paletteSearch {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE_STRONG};
-                          border-radius: 10px; padding: 10px 14px; font-size: 13pt; color: {theme.TEXT_BRIGHT}; }}
-QLineEdit#paletteSearch:focus {{ border: 1px solid {theme.ACCENT}; }}
+                     border-top-color: {theme.HIGHLIGHT}; border-radius: 18px; }}
+QLineEdit#paletteSearch {{ background: {theme.CHROME}; border: 2px solid {theme.EDGE_STRONG};
+                          border-radius: 12px; padding: 9px 12px; font-size: 13pt; color: {theme.TEXT_BRIGHT}; }}
+QLineEdit#paletteSearch:focus {{ border: 2px solid {theme.HEADER_HUES["search"]}; }}
 QListWidget#paletteList {{ background: transparent; border: none; outline: none; }}
-QLabel#paletteHint {{ color: {theme.MUTED}; font-size: 8pt; }}
+QLabel#paletteHint {{ color: {theme.MUTED}; font-weight: 700; }}
+QFrame#paletteRule {{ background: {theme.EDGE}; }}
 {theme.SCROLL_BARS}
 """
 
 
 SHADOW = 24  # the card's shadow blur
 SHADOW_DROP = 8  # and how far it drops
+WIDTHS = ((1800, 720), (1300, 640), (0, 560))  # (screen at least this wide, the card): big, normal, small
+SMALL_ROWS = 3  # on a short screen a section shows this many, then "· N More"
+
+
+def _width_for(screen_width: int) -> int:
+    return next(w for least, w in WIDTHS if screen_width >= least)
 
 
 class CommandPalette(QDialog):
-    """A floating search box near the top of the window. Enter runs, Esc closes, arrows move."""
+    """A floating search box near the top of the window. Enter runs, Esc closes, arrows move, Tab goes to the
+    next section. Typed: Commands / Blooms and Sprigs / Settings, the best section first. Empty: Recent, then all."""
 
     def __init__(self, commands: list[Command], parent: QWidget | None = None):
         super().__init__(parent, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Popup
@@ -121,6 +192,7 @@ class CommandPalette(QDialog):
         self.commands = commands
         self.ran: Command | None = None
         self.recent = [str(k) for k in (QSettings().value(RECENT_KEY, []) or [])]
+        self.opened: set[str] = set()  # sections opened past "· N More"
         outer = QVBoxLayout(self)
         # Room for the whole shadow (its blur on every side, plus its drop below). A shadow wider than the window
         # asked Windows to redraw past its edge, and it refused ("UpdateLayeredWindowIndirect failed ... dirty
@@ -135,11 +207,12 @@ class CommandPalette(QDialog):
         card.setGraphicsEffect(shadow)
         outer.addWidget(card)
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 12, 12, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(14, 14, 14, 10)
+        layout.setSpacing(6)
         self.search = QLineEdit()
         self.search.setObjectName("paletteSearch")
         self.search.setPlaceholderText(tr("Type a command, bloom or setting…"))
+        self.search.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.textChanged.connect(self._filter)
         self.search.installEventFilter(self)
         layout.addWidget(self.search)
@@ -151,11 +224,31 @@ class CommandPalette(QDialog):
         self.list.itemActivated.connect(lambda item: self._run(item))
         self.list.itemClicked.connect(lambda item: self._run(item))
         layout.addWidget(self.list)
-        self.hint = QLabel(tr("↑↓ to move  ·  Enter to run  ·  Esc to close"))
+        rule = QFrame()
+        rule.setObjectName("paletteRule")
+        rule.setFixedHeight(1)
+        layout.addWidget(rule)
+        foot = QHBoxLayout()
+        foot.setContentsMargins(4, 2, 4, 0)
+        self.hint = QLabel(tt("↑↓ Move  ·  Enter Run  ·  Tab Next Group  ·  Esc Close"))
         self.hint.setObjectName("paletteHint")
-        layout.addWidget(self.hint)
-        self.setFixedWidth(600)
+        self.opens = QLabel(tt("Ctrl+K Opens This"))
+        self.opens.setObjectName("paletteHint")
+        foot.addWidget(self.hint)
+        foot.addStretch(1)
+        foot.addWidget(self.opens)
+        layout.addLayout(foot)
+        room = self._room()
+        self.small = room is not None and room.height() < 860
+        self.setFixedWidth(_width_for(room.width() if room is not None else 1920) + 2 * (SHADOW + 2))
         self._filter("")
+
+    def _room(self):
+        from PySide6.QtGui import QGuiApplication
+
+        parent = self.parentWidget()
+        screen = (parent.window().screen() if parent is not None else None) or QGuiApplication.primaryScreen()
+        return screen.availableGeometry() if screen is not None else None
 
     def open(self) -> None:
         """Placed on the window's screen before it shows: moving a shown pop-up to another screen remakes its
@@ -204,8 +297,10 @@ class CommandPalette(QDialog):
             key = event.key()
             if key in (Qt.Key.Key_Down, Qt.Key.Key_Up, Qt.Key.Key_PageDown, Qt.Key.Key_PageUp):
                 step = {Qt.Key.Key_Down: 1, Qt.Key.Key_Up: -1, Qt.Key.Key_PageDown: 8, Qt.Key.Key_PageUp: -8}[key]
-                row = max(0, min(self.list.count() - 1, self.list.currentRow() + step))
-                self.list.setCurrentRow(row)
+                self._step(step)
+                return True
+            if key == Qt.Key.Key_Tab:
+                self.next_group()
                 return True
             if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 self._run(self.list.currentItem())
@@ -215,29 +310,118 @@ class CommandPalette(QDialog):
                 return True
         return super().eventFilter(obj, event)
 
-    def shown(self) -> list[Command]:
-        return [self.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.list.count())]
+    def _pickable(self, row: int) -> bool:
+        item = self.list.item(row)
+        return item is not None and bool(item.flags() & Qt.ItemFlag.ItemIsSelectable)
 
-    def _filter(self, text: str) -> None:
+    def _step(self, step: int) -> None:
+        """Up or down to the next row that can run (headings are skipped)."""
+        rows = [i for i in range(self.list.count()) if self._pickable(i)]
+        if not rows:
+            return
+        now = self.list.currentRow()
+        at = rows.index(now) if now in rows else -1
+        self.list.setCurrentRow(rows[max(0, min(len(rows) - 1, at + (step if at >= 0 else 1)))])
+
+    def next_group(self) -> None:
+        """Tab: the first row of the next section (round to the first). On "· N More", Tab opens that section."""
+        item = self.list.currentItem()
+        if item is not None and item.data(MORE_ROLE):
+            self._run(item)
+            return
+        now = self.list.currentRow()
+        heads = [i for i in range(self.list.count()) if self.list.item(i).data(HEADER_ROLE)]
+        later = [h for h in heads if h > now] or heads[:1]
+        if later:
+            first = next((i for i in range(later[0], self.list.count()) if self._pickable(i)), None)
+            if first is not None:
+                self.list.setCurrentRow(first)
+
+    def shown(self) -> list[Command]:
+        """The commands listed, in order (headings and "· N More" left out); [None] for "Nothing matches"."""
+        out = []
+        for i in range(self.list.count()):
+            item = self.list.item(i)
+            if item.data(HEADER_ROLE) or item.data(MORE_ROLE):
+                continue
+            out.append(item.data(Qt.ItemDataRole.UserRole))
+        return out
+
+    def _heading(self, words: str) -> None:
+        item = QListWidgetItem(tt(words).upper())
+        item.setData(HEADER_ROLE, True)
+        item.setFlags(Qt.ItemFlag.NoItemFlags)
+        item.setSizeHint(QSize(0, HEADER_HEIGHT))
+        self.list.addItem(item)
+
+    def _row(self, command: Command, query: str, recent: bool) -> None:
+        item = QListWidgetItem(tr(command.title))
+        item.setData(Qt.ItemDataRole.UserRole, command)
+        item.setData(RECENT_ROLE, recent)
+        item.setData(SECTION_ROLE, query)  # the typed words, for the indigo letters
+        item.setSizeHint(QSize(0, ROW_HEIGHT))
+        self.list.addItem(item)
+
+    def _filter(self, text: str, keep_open: bool = False) -> None:
         self.list.clear()
-        matches = rank(self.commands, text, self.recent)
-        for command in matches[:60]:
-            item = QListWidgetItem(tr(command.title))
-            item.setData(Qt.ItemDataRole.UserRole, command)
-            item.setData(RECENT_ROLE, command.key in self.recent and not text.strip())
-            item.setSizeHint(QSize(0, ROW_HEIGHT))
-            self.list.addItem(item)
-        if not matches:
+        if not keep_open:
+            self.opened = set()  # new words: every section starts short again
+        matches = rank(self.commands, text, self.recent)[:60]
+        groups: dict[str, list[Command]] = {}
+        if not text.strip():
+            recent = [c for c in matches if c.key in self.recent]
+            if recent:
+                groups["recent"] = recent
+            matches = [c for c in matches if c.key not in self.recent]
+        seen: set[tuple[str, str]] = set()
+        for command in matches:  # best first, so each section's order (and the sections') follows the best
+            twice = (section_of(command.group), command.title.lower())  # a menu's copy of a command listed already
+            if twice in seen:
+                continue
+            seen.add(twice)
+            groups.setdefault(section_of(command.group), []).append(command)
+        if not text.strip():  # nothing typed: Recent, then the sections in their own order
+            order = ["recent", *(key for key, _ in SECTIONS)]
+            groups = {key: groups[key] for key in order if key in groups}
+        words = dict(SECTIONS, recent="Recent")
+        cap = SMALL_ROWS if self.small else (8 if text.strip() else 5)
+        for section, found in groups.items():
+            self._heading(words[section])
+            limit = len(found) if section in self.opened or len(found) <= cap + 1 else cap
+            for command in found[:limit]:
+                self._row(command, text, section == "recent")
+            if limit < len(found):
+                more = QListWidgetItem(tt("· {n} More", n=len(found) - limit))
+                more.setData(MORE_ROLE, section)
+                more.setSizeHint(QSize(0, HEADER_HEIGHT + 2))
+                self.list.addItem(more)
+        if not matches and not groups:
             item = QListWidgetItem(tr("Nothing matches"))
             item.setFlags(Qt.ItemFlag.NoItemFlags)
             item.setSizeHint(QSize(0, ROW_HEIGHT))
             self.list.addItem(item)
-        self.list.setCurrentRow(0)
-        rows = min(9, max(1, self.list.count()))
-        self.list.setFixedHeight(rows * ROW_HEIGHT + 6)
-        self.resize(self.width(), self.sizeHint().height())
+        first = next((i for i in range(self.list.count()) if self._pickable(i)), -1)
+        self.list.setCurrentRow(first)
+        room = self._room()
+        most = min((room.height() - 260) if room is not None else 560, 11 * ROW_HEIGHT)  # never past the screen
+        height = 0
+        for i in range(self.list.count()):  # whole rows only: never half a row at the bottom
+            row = self.list.item(i).sizeHint().height()
+            if height + row > most:
+                break
+            height += row
+        self.list.setFixedHeight(max(ROW_HEIGHT, height) + 6)
+        card = self.list.parentWidget()
+        card.layout().invalidate()  # it kept the taller list's height
+        margins = self.layout().contentsMargins()
+        self.setFixedHeight(card.sizeHint().height() + margins.top() + margins.bottom())  # as tall as what it lists: no gap above the footer
 
     def _run(self, item: QListWidgetItem | None) -> None:
+        if item is not None and item.data(MORE_ROLE):  # "· N More": the whole section
+            self.opened.add(item.data(MORE_ROLE))
+            row = self.list.row(item)
+            self._filter_keep(row)
+            return
         command = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
         if command is None:
             return
@@ -247,15 +431,39 @@ class CommandPalette(QDialog):
         self.accept()
         command.run()
 
+    def _filter_keep(self, row: int) -> None:
+        """After "· N More": the list again with that section whole, the pick where the More row was."""
+        self._filter(self.search.text(), keep_open=True)
+        if self._pickable(row):
+            self.list.setCurrentRow(row)
+
 
 class _RowPainter(QStyledItemDelegate):
-    """Draws a row: icon, title (with a tick when on), then recent tag, shortcut and group chip on the right."""
+    """Draws a row: the tile, the title (typed letters in indigo, a tick when on), then key caps or where it
+    lives on the right. Headings: small capitals. "· N More": quiet words."""
 
     def paint(self, painter: QPainter, option, index) -> None:
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rect = option.rect.adjusted(2, 1, -2, -1)
         command = index.data(Qt.ItemDataRole.UserRole)
+        font = QFont(option.font)
+        if index.data(HEADER_ROLE) or index.data(MORE_ROLE):
+            small = QFont(font)
+            small.setWeight(QFont.Weight.ExtraBold)
+            if index.data(HEADER_ROLE):
+                small.setPointSizeF(max(7.0, font.pointSizeF() * 0.82))
+                small.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
+            selected = bool(option.state & QStyle.StateFlag.State_Selected)
+            if selected:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(theme.pick_gray()))
+                painter.drawRoundedRect(QRectF(rect), 9, 9)
+            painter.setFont(small)
+            painter.setPen(QColor(theme.HEADER_HUES["search"] if index.data(MORE_ROLE) else theme.MUTED))
+            painter.drawText(rect.adjusted(14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, index.data())
+            painter.restore()
+            return
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         if selected or hovered:
@@ -263,56 +471,63 @@ class _RowPainter(QStyledItemDelegate):
             # (Dew's sweep 38) the house's gray pick, not green: green is for go and add
             painter.setBrush(QColor(theme.pick_gray()) if selected else QColor(255, 255, 255, 13))
             painter.drawRoundedRect(QRectF(rect), 9, 9)
-        font = QFont(option.font)
         if command is None:
             painter.setPen(QColor(theme.MUTED))
             painter.drawText(rect.adjusted(14, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, index.data())
             painter.restore()
             return
-        x = rect.left() + 12
-        painter.setFont(font)
-        painter.setPen(QColor(theme.TEXT))
-        group = GROUP_ICONS.get(command.group, "dot")
-        icons.paint_icon(painter, QRectF(x + 3, rect.center().y() - 9, 18, 18), group,
-                         theme.ACCENT if group == "sprig" else theme.TEXT)
-        x += 34
+        x = rect.left() + 10
+        name, kind = icon_name(command)
+        ratio = max(1.0, painter.device().devicePixelRatioF())
+        tile = icons.tile_pixmap(name, kind, 26, ratio)
+        painter.drawPixmap(QRectF(x, rect.center().y() - 13, 26, 26), tile, QRectF(tile.rect()))
+        x += 38
         right = rect.right() - 10
         small = QFont(font)
-        small.setPointSizeF(max(7.0, font.pointSizeF() * 0.8))
-        right = self._pill(painter, small, tr(GROUP_WORDS.get(command.group, command.group)), right, rect,
-                           QColor(255, 255, 255, 18), QColor(theme.MUTED))
-        if command.shortcut:
-            right = self._pill(painter, small, command.shortcut, right - 6, rect, QColor(0, 0, 0, 0),
-                               QColor(theme.TEXT), QColor(255, 255, 255, 50))
-        if index.data(RECENT_ROLE):
+        small.setPointSizeF(max(7.0, font.pointSizeF() * 0.85))
+        small.setWeight(QFont.Weight.Bold)
+        if command.shortcut:  # key caps, one per key
+            for key in reversed(command.shortcut.split("+")):
+                right = self._cap(painter, small, key, right, rect) - 5
+        else:
+            words = where_words(command)
             painter.setFont(small)
             painter.setPen(QColor(theme.MUTED))
-            width = QFontMetrics(small).horizontalAdvance(tr("recent"))
-            painter.drawText(QRectF(right - 8 - width, rect.top(), width, rect.height()),
-                             Qt.AlignmentFlag.AlignVCenter, tr("recent"))
+            width = QFontMetrics(small).horizontalAdvance(words)
+            painter.drawText(QRectF(right - width, rect.top(), width, rect.height()), Qt.AlignmentFlag.AlignVCenter,
+                             words)
             right -= width + 8
         title_font = QFont(font)
         title_font.setPointSizeF(font.pointSizeF() * 1.05)
-        if selected:
-            title_font.setWeight(QFont.Weight.DemiBold)
+        title_font.setWeight(QFont.Weight.Bold)
         painter.setFont(title_font)
-        title = ("✓  " if command.checked else "") + command.title
+        title = tt(command.title)  # Title Case, as every menu and button (same letters, so the matches line up)
+        tick = "✓  " if command.checked else ""
         room = right - 12 - x
-        title = QFontMetrics(title_font).elidedText(title, Qt.TextElideMode.ElideRight, room)
-        painter.setPen(QColor(theme.SELECT_TEXT if selected else theme.TEXT))
-        painter.drawText(QRectF(x, rect.top(), room, rect.height()), Qt.AlignmentFlag.AlignVCenter, tr(title))
+        metrics = QFontMetrics(title_font)
+        shown = metrics.elidedText(tick + title, Qt.TextElideMode.ElideRight, room)
+        hits = {i + len(tick) for i in matched(title, str(index.data(SECTION_ROLE) or ""))}
+        ink, lit = QColor(theme.SELECT_TEXT if selected else theme.TEXT_BRIGHT), QColor(theme.HEADER_HUES["search"])
+        if theme.mode_in_use != "light":
+            lit = lit.lighter(135)  # the indigo, light enough to read on the dark card
+        at = float(x)
+        for i, ch in enumerate(shown):
+            painter.setPen(lit if i in hits and not (ch == "…" and i == len(shown) - 1) else ink)
+            painter.drawText(QRectF(at, rect.top(), room, rect.height()), Qt.AlignmentFlag.AlignVCenter, ch)
+            at += metrics.horizontalAdvance(ch)
         painter.restore()
 
     @staticmethod
-    def _pill(painter, font, text, right, rect, fill, ink, border=None) -> int:
+    def _cap(painter, font, text, right, rect) -> int:
+        """One key as a key cap: its edge, its word."""
         metrics = QFontMetrics(font)
-        width = metrics.horizontalAdvance(text) + 16
-        height = metrics.height() + 4
+        width = max(metrics.horizontalAdvance(text) + 14, metrics.height() + 6)
+        height = metrics.height() + 6
         box = QRectF(right - width, rect.center().y() - height / 2 + 0.5, width, height)
-        painter.setPen(border if border is not None else Qt.PenStyle.NoPen)
-        painter.setBrush(fill)
-        painter.drawRoundedRect(box, height / 2, height / 2)
+        painter.setPen(QColor(theme.EDGE_STRONG))
+        painter.setBrush(QColor(theme.RAISED))
+        painter.drawRoundedRect(box, 6, 6)
         painter.setFont(font)
-        painter.setPen(ink)
-        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, tr(text))
+        painter.setPen(QColor(theme.TEXT_BRIGHT))
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
         return int(box.left())

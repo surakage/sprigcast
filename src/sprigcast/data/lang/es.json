@@ -5879,5 +5879,8 @@
  "Recording Settings…": "Ajustes de grabación…",
  "Today {time}": "Hoy {time}",
  "Yesterday {time}": "Ayer {time}",
- "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Tu pantalla principal y tu micro, con tus ajustes de grabación. Tu jardín queda como está."
+ "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Tu pantalla principal y tu micro, con tus ajustes de grabación. Tu jardín queda como está.",
+ "· {n} More": "· {n} más",
+ "↑↓ Move  ·  Enter Run  ·  Tab Next Group  ·  Esc Close": "↑↓ Mover  ·  Enter Ejecutar  ·  Tab Siguiente grupo  ·  Esc Cerrar",
+ "Ctrl+K Opens This": "Ctrl+K abre esto"
 }
