@@ -4,6 +4,7 @@
 #include "face_finder.h"
 
 #include "face_models.h"
+#include "net_rows.h"
 #include "thread_calm.h"
 
 #include <algorithm>
@@ -19,13 +20,9 @@
 #include <thread>
 #include <utility>
 
-#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
-#include <emmintrin.h>
-#elif defined(__ARM_NEON) || defined(__aarch64__)
-#include <arm_neon.h>
-#endif
-
 namespace sc::face {
+
+using namespace sc::net;
 
 namespace {
 
@@ -39,30 +36,6 @@ struct Op {
     int32_t kind, src, src2, dst, weights, bias, cin, cout, h, w, oh, ow, k, stride, pad_t, pad_l, act, alpha;
 };
 static_assert(sizeof(Op) == 18 * 4, "an op is 18 numbers");
-
-float half_to_float(uint16_t h) {
-    const uint32_t sign = (h & 0x8000u) << 16;
-    uint32_t exp = (h >> 10) & 0x1f, man = h & 0x3ffu, bits;
-    if (exp == 0) {
-        if (man == 0) {
-            bits = sign;
-        } else {  // subnormal
-            exp = 127 - 15 + 1;
-            while (!(man & 0x400u)) {
-                man <<= 1;
-                --exp;
-            }
-            bits = sign | (exp << 23) | ((man & 0x3ffu) << 13);
-        }
-    } else if (exp == 31) {
-        bits = sign | 0x7f800000u | (man << 13);
-    } else {
-        bits = sign | ((exp - 15 + 127) << 23) | (man << 13);
-    }
-    float f;
-    std::memcpy(&f, &bits, 4);
-    return f;
-}
 
 uint32_t u32(const uint8_t *p) {
     uint32_t v;
@@ -154,149 +127,6 @@ Net *load(const uint8_t *data, size_t size) {
 void release(Net *net) { delete net; }
 int input_width(const Net *net) { return net ? net->in_w : 0; }
 int input_height(const Net *net) { return net ? net->in_h : 0; }
-
-namespace {
-
-// out (oh x ow x cout) = conv(in) + bias. Weights [ky][kx][cin][cout], so the inner loop runs along cout.
-void conv(const Op &op, const float *in, float *out, const float *w, const float *bias) {
-    const int cin = op.cin, cout = op.cout, k = op.k, s = op.stride;
-    for (int oy = 0; oy < op.oh; ++oy) {
-        for (int ox = 0; ox < op.ow; ++ox) {
-            float *o = out + (size_t(oy) * op.ow + ox) * cout;
-            std::memcpy(o, bias, sizeof(float) * cout);
-            for (int ky = 0; ky < k; ++ky) {
-                const int iy = oy * s + ky - op.pad_t;
-                if (iy < 0 || iy >= op.h) continue;
-                for (int kx = 0; kx < k; ++kx) {
-                    const int ix = ox * s + kx - op.pad_l;
-                    if (ix < 0 || ix >= op.w) continue;
-                    const float *px = in + (size_t(iy) * op.w + ix) * cin;
-                    const float *wk = w + (size_t(ky) * k + kx) * cin * cout;
-                    for (int ci = 0; ci < cin; ++ci) {
-                        const float a = px[ci];
-                        const float *wr = wk + size_t(ci) * cout;
-                        for (int co = 0; co < cout; ++co) o[co] += a * wr[co];
-                    }
-                }
-            }
-        }
-    }
-}
-
-// Four floats at once: SSE2 (every x64 processor) or NEON (every Apple silicon Mac), else plain C++.
-#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
-struct V4 {
-    __m128 v;
-    static V4 load(const float *p) { return {_mm_loadu_ps(p)}; }
-    static V4 all(float x) { return {_mm_set1_ps(x)}; }
-    void store(float *p) const { _mm_storeu_ps(p, v); }
-    void add_mul(V4 a, V4 b) { v = _mm_add_ps(v, _mm_mul_ps(a.v, b.v)); }
-};
-#elif defined(__ARM_NEON) || defined(__aarch64__)
-struct V4 {
-    float32x4_t v;
-    static V4 load(const float *p) { return {vld1q_f32(p)}; }
-    static V4 all(float x) { return {vdupq_n_f32(x)}; }
-    void store(float *p) const { vst1q_f32(p, v); }
-    void add_mul(V4 a, V4 b) { v = vmlaq_f32(v, a.v, b.v); }
-};
-#else
-struct V4 {
-    float v[4];
-    static V4 load(const float *p) { return {{p[0], p[1], p[2], p[3]}}; }
-    static V4 all(float x) { return {{x, x, x, x}}; }
-    void store(float *p) const { for (int i = 0; i < 4; ++i) p[i] = v[i]; }
-    void add_mul(V4 a, V4 b) { for (int i = 0; i < 4; ++i) v[i] += a.v[i] * b.v[i]; }
-};
-#endif
-
-// 1x1, stride 1: most of both models' work. Blocks of 4 pixels x 8 output channels are summed in 8 registers,
-// each weight row read once per block.
-void conv1x1_block8(const float *const in[4], int cin, const float *w, int cout, int co, const float *bias,
-                    float *const o[4], int pixels) {
-    V4 acc[4][2];
-    for (int p = 0; p < 4; ++p) {
-        acc[p][0] = V4::load(bias + co);
-        acc[p][1] = V4::load(bias + co + 4);
-    }
-    for (int ci = 0; ci < cin; ++ci) {
-        const float *wr = w + size_t(ci) * cout + co;
-        const V4 w0 = V4::load(wr), w1 = V4::load(wr + 4);
-        for (int p = 0; p < 4; ++p) {
-            const V4 a = V4::all(in[p][ci]);
-            acc[p][0].add_mul(a, w0);
-            acc[p][1].add_mul(a, w1);
-        }
-    }
-    for (int p = 0; p < pixels; ++p) {
-        acc[p][0].store(o[p] + co);
-        acc[p][1].store(o[p] + co + 4);
-    }
-}
-
-void conv1x1_block4(const float *const in[4], int cin, const float *w, int cout, int co, const float *bias,
-                    float *const o[4], int pixels) {
-    V4 acc[4];
-    for (int p = 0; p < 4; ++p) acc[p] = V4::load(bias + co);
-    for (int ci = 0; ci < cin; ++ci) {
-        const V4 w0 = V4::load(w + size_t(ci) * cout + co);
-        for (int p = 0; p < 4; ++p) acc[p].add_mul(V4::all(in[p][ci]), w0);
-    }
-    for (int p = 0; p < pixels; ++p) acc[p].store(o[p] + co);
-}
-
-void conv1x1_block1(const float *const in[4], int cin, const float *w, int cout, int co, const float *bias,
-                    float *const o[4], int pixels) {
-    float acc[4] = {bias[co], bias[co], bias[co], bias[co]};
-    for (int ci = 0; ci < cin; ++ci) {
-        const float wv = w[size_t(ci) * cout + co];
-        for (int p = 0; p < 4; ++p) acc[p] += in[p][ci] * wv;
-    }
-    for (int p = 0; p < pixels; ++p) o[p][co] = acc[p];
-}
-
-void conv1x1(const Op &op, const float *in, float *out, const float *w, const float *bias) {
-    const int cin = op.cin, cout = op.cout;
-    const size_t n = size_t(op.h) * op.w;
-    for (size_t p = 0; p < n; p += 4) {
-        const int pixels = static_cast<int>(std::min<size_t>(4, n - p));
-        const float *rows[4];
-        float *outs[4];
-        for (int i = 0; i < 4; ++i) {
-            const size_t q = p + size_t(std::min(i, pixels - 1));  // a short last block repeats its last pixel
-            rows[i] = in + q * cin;
-            outs[i] = out + q * cout;
-        }
-        int co = 0;
-        for (; co + 8 <= cout; co += 8) conv1x1_block8(rows, cin, w, cout, co, bias, outs, pixels);
-        for (; co + 4 <= cout; co += 4) conv1x1_block4(rows, cin, w, cout, co, bias, outs, pixels);
-        for (; co < cout; ++co) conv1x1_block1(rows, cin, w, cout, co, bias, outs, pixels);
-    }
-}
-
-void dwconv(const Op &op, const float *in, float *out, const float *w, const float *bias) {
-    const int c = op.cin, k = op.k, s = op.stride;
-    for (int oy = 0; oy < op.oh; ++oy) {
-        for (int ox = 0; ox < op.ow; ++ox) {
-            float *o = out + (size_t(oy) * op.ow + ox) * c;
-            std::memcpy(o, bias, sizeof(float) * c);
-            for (int ky = 0; ky < k; ++ky) {
-                const int iy = oy * s + ky - op.pad_t;
-                if (iy < 0 || iy >= op.h) continue;
-                for (int kx = 0; kx < k; ++kx) {
-                    const int ix = ox * s + kx - op.pad_l;
-                    if (ix < 0 || ix >= op.w) continue;
-                    const float *px = in + (size_t(iy) * op.w + ix) * c;
-                    const float *wk = w + (size_t(ky) * k + kx) * c;
-                    for (int ch = 0; ch < c; ++ch) o[ch] += px[ch] * wk[ch];
-                }
-            }
-        }
-    }
-}
-
-}  // namespace
-
 
 const std::vector<std::vector<float>> &run(Net *net, const float *input) {
     float *A = net->arena.data();

@@ -183,6 +183,7 @@ struct Compositor {
 
 namespace sc::gl {
 struct FaceSnaps;
+struct PersonFinder;
 }
 
 struct sc_device {
@@ -190,6 +191,7 @@ struct sc_device {
     std::atomic<bool> faulted{false};
     sc::gl::Compositor comp;
     std::shared_ptr<sc::gl::FaceSnaps> face_snaps;  // the face finder's small copies (gl_face_snap.h), while wanted
+    std::shared_ptr<sc::gl::PersonFinder> person_finder;  // the Backdrop filter's (gl_person.h), while one is on
     int prepare_compositor();
     int prepare_outputs();  // the transition and NV12 programs (gl_transition.cpp)
     int warm_up();          // every program made and drawn once (gl_transition.cpp), so no frame waits on it
