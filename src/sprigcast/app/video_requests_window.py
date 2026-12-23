@@ -483,7 +483,7 @@ class VideoRequestsWindow(CardDialog):
         left.addWidget(self._next_card())
         left.addStretch(1)
         cols.addLayout(left, 1)
-        cols.addWidget(self._settings_card(), 0, Qt.AlignmentFlag.AlignTop)
+        cols.addWidget(self._settings_card())  # as tall as the left column: both end on one line
         self.body.addLayout(cols)
 
         self.done_button = self.add_buttons("Done", cancel=None, close=True)
@@ -574,7 +574,7 @@ class VideoRequestsWindow(CardDialog):
         self.link = QLineEdit()
         self.link.setStyleSheet(FIELD_STYLE)
         self.link.setFixedHeight(36)
-        self.link.setPlaceholderText(tr("Paste a YouTube link to add one yourself"))
+        self.link.setPlaceholderText(tt("Paste a YouTube Link to Add One Yourself"))
         self.link.textChanged.connect(self._link_changed)
         self.link.returnPressed.connect(self.add_link)
         self.add = _pill("Add", theme.SAVE_COLORS, "Add it to the list")  # Add is green, in words
@@ -689,7 +689,7 @@ class VideoRequestsWindow(CardDialog):
                 pick.setCurrentIndex(max(0, at))
             if s.get("chat_requests", True):
                 command = str(s.get("chat_command") or "vr").lstrip("!")
-                self.youtube.setText(tr("In chat: !{command} and a link", command=command))
+                self.youtube.setText(tt("In Chat: !{command} and a Link", command=command))
             else:
                 self.youtube.setText(tr("No channel points"))
         finally:
@@ -766,7 +766,7 @@ class VideoRequestsWindow(CardDialog):
             self.bar.set_part(position / duration if duration else 0)
             self.at.setText(self._clock(position))
             self.length.setText(str(now.get("length") or ""))
-            self.now_note.setText(tr("Paused") if paused else tr("Live on stream"))
+            self.now_note.setText(tt("Paused") if paused else tt("Live on Stream"))
         self.play.set_mark("play" if paused or now is None else "pause", "Play" if paused or now is None else "Pause")
         waiting = bool(self.vr.queue()) if now is None else True
         self.play.setEnabled(now is not None or (paused and waiting) or waiting)
@@ -793,7 +793,7 @@ class VideoRequestsWindow(CardDialog):
             self._ask_picture(str(entry.get("video") or ""))
         box.addStretch(1)
         count = len(items)
-        self.count.setText("" if not count else tr("{n} waiting", n=count) if count != 1 else tr("1 waiting"))
+        self.count.setText("" if not count else tt("{n} Waiting", n=count) if count != 1 else tt("1 Waiting"))
         settings = self.settings()
         command = str(settings.get("chat_command") or "vr").lstrip("!")
         self.empty.setText(tr("Nothing waiting. Viewers ask with the reward you picked, or with !{command} and a link"

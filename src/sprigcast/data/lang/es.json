@@ -5881,5 +5881,10 @@
  "Yesterday {time}": "Ayer {time}",
  "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Tu pantalla principal y tu micro, con tus ajustes de grabación. Tu jardín queda como está.",
  "Play Now: ahead of the one playing": "Reproducir Ahora: antes del que suena",
- "Remove: take it off the list": "Quitar: sacarlo de la lista"
+ "Remove: take it off the list": "Quitar: sacarlo de la lista",
+ "Paste a YouTube Link to Add One Yourself": "Pega un Enlace de YouTube para Añadir Uno Tú",
+ "In Chat: !{command} and a Link": "En el Chat: !{command} y un Enlace",
+ "Live on Stream": "En Directo",
+ "{n} Waiting": "{n} en Espera",
+ "1 Waiting": "1 en Espera"
 }
