@@ -120,19 +120,23 @@ PLUGIN_WORDS: dict[str, tuple[str, str]] = {
     "chat_walkers": ("command", "walker"),
     "text_to_speech": ("chat_command", "tts"),
     "word_bloom": ("command", "bloom"),
+    "pond_cast": ("command", "cast"),
 }
 # A plugin's words that can't be renamed. Chat Walkers' !jump !wave !dance !sleep were missing, so typo help
 # answered "!wave" with "Did you mean !wake?" on the 24/7 stream (user 2026-12-20).
 PLUGIN_FIXED: dict[str, tuple[str, ...]] = {"punishments": ("punish", "punishments", "done"),
                                             "chat_walkers": ("jump", "wave", "dance", "sleep"),
-                                            "video_requests": ("skip",)}
+                                            "video_requests": ("skip",), "tier_vote": ("tier",),
+                                            "picture_peek": ("peek",), "letter_race": ("letters", "nope"),
+                                            "pond_cast": ("pond",)}
 # Words a plugin lets you rename, kept as "!word" or "word" under this settings key (default), and the setting that
 # must be on for chat to use it ("" = always).
 PLUGIN_ASKS: dict[str, tuple[str, str, str]] = {"video_requests": ("chat_command", "vr", ""),
                                                 "instant_replay": ("chat_command", "replay", "chat_on")}
 PLUGIN_NAMES = {"critter_catch": "Critter Catch", "chat_walkers": "Chat Walkers", "text_to_speech": "Text to Speech",
                 "punishments": "Punishments", "word_bloom": "Word Bloom", "video_requests": "Video Requests",
-                "instant_replay": "Instant Replay"}
+                "instant_replay": "Instant Replay", "tier_vote": "Tier Vote", "picture_peek": "Picture Peek",
+                "letter_race": "Letter Race", "pond_cast": "Pond Cast"}
 
 # Groups (user 2026-12-13 "ability to organize by type and ability to minimize and maximize type along with
 # organizing them in alphabetical order"): a command's or timed message's "group"; "" shows as NO_GROUP
