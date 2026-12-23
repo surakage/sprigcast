@@ -37,7 +37,7 @@ RIGS = Path(__file__).resolve().parent / "store" / "assets" / "critters" / "rigs
 MOST_BYTES = 48 * 1024 * 1024  # strips kept painted; the longest unused goes first
 # ...and is kept zipped instead (a quarter of the size). 25 big walkers show more moves than MOST_BYTES holds, and each
 # one that came round again was read from its film: 7 a second at Size 200%, a quarter of a core for as long as they walked.
-MOST_ZIPPED = 0 if os.environ.get("SPRIGCAST_CRITTERS_NOT_ZIPPED") == "1" else 64 * 1024 * 1024
+MOST_ZIPPED = 0 if os.environ.get("SPRIGCAST_CRITTERS_NOT_ZIPPED") == "1" else 32 * 1024 * 1024  # (64 MB cost ~30 MB more on air; a move past it is read from its film on the worker)
 
 
 @dataclass(frozen=True)
