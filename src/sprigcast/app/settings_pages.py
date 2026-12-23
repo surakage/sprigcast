@@ -278,7 +278,7 @@ class SimplePages:
         self.show_samples = _switch(show_samples_setting(),
                                     "In an open sprig, plugins with nothing to show yet are drawn as a faded sample. "
                                     "Off: they show only when they pop up, or while picked.")
-        drawn = rows_card("In Build", SetRow("Outside canvas", self.show_overflow),
+        drawn = rows_card("On the Canvas", SetRow("Show Outside the Canvas", self.show_overflow),
                           SetRow("Plugin samples", self.show_samples))
         page = sw.CardColumns()
         for card in (snapping, popouts, drawn):
@@ -346,7 +346,7 @@ class SimplePages:
         self.share_streams.setAccessibleName(tr(share_reports.LABEL))
         self.keep_logs = QComboBox()
         for days in logbook.KEEP_CHOICES:
-            self.keep_logs.addItem(tr("{days} days", days=days) if days else tr("Forever"), tr(days))
+            self.keep_logs.addItem(tr("{days} Days", days=days) if days else tr("Forever"), tr(days))
         self.keep_logs.setCurrentIndex(max(0, self.keep_logs.findData(logbook.keep_days())))
         copy = _pill("Copy")
         copy.setToolTip(share_reports.install_id())

@@ -141,7 +141,7 @@ SEARCH: list[tuple[str, str, bool]] = [
     ("Keep recording after the stream", "Going Live/Start and Stop", False), ("Record when I go live", "Going Live/Start and Stop", False),
     ("Instant replay", "Recording/Clips", False),
     ("Snapping", "Building", False), ("Snap distance", "Building", False),
-    ("Outside canvas", "Building", False), ("Plugin samples", "Building", False),
+    ("Show outside the canvas", "Building", False), ("Plugin samples", "Building", False),
     ("Projectors", "Building", False), ("Always on top", "Building", False),
     ("Reopen next time", "Building", False), ("Hide the mouse pointer", "Building", False),
     ("Hide SprigCast from capture", "Performance", False), ("Screen capture", "Performance", False), ("Privacy", "App/Your Data", False),

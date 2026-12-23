@@ -6075,5 +6075,9 @@
  "After the recording stops": "Après l'arrêt de l'enregistrement",
  "+ Add a Destination": "+ Ajouter une Destination",
  "No Tray on This Desktop": "Pas de Zone de Notification sur Ce Bureau",
- "Not Connected": "Non Connecté"
+ "Not Connected": "Non Connecté",
+ "{days} Days": "{days} Jours",
+ "On the Canvas": "Sur le Canevas",
+ "Show Outside the Canvas": "Afficher Hors du Canevas",
+ "Show outside the canvas": "Afficher hors du canevas"
 }

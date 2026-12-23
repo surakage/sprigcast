@@ -6089,5 +6089,9 @@
  "After the recording stops": "Cuando pare la grabación",
  "+ Add a Destination": "+ Añadir un Destino",
  "No Tray on This Desktop": "Sin Bandeja en Este Escritorio",
- "Not Connected": "No Conectado"
+ "Not Connected": "No Conectado",
+ "{days} Days": "{days} Días",
+ "On the Canvas": "En el Lienzo",
+ "Show Outside the Canvas": "Mostrar Fuera del Lienzo",
+ "Show outside the canvas": "Mostrar fuera del lienzo"
 }
