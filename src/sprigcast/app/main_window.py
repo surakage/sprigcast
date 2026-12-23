@@ -11583,7 +11583,12 @@ class MainWindow(QMainWindow):
         menu.setMinimumWidth(330)
         record_menu.fill(self, menu)
         button = self.live_side.record
-        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        at = button.mapToGlobal(button.rect().bottomLeft())
+        # (Petal) under the button, but never touching the window's right edge
+        right = self.mapToGlobal(self.rect().topRight()).x() - 8
+        wide = max(menu.sizeHint().width(), menu.minimumWidth())
+        at.setX(min(at.x(), right - wide))
+        menu.exec(at)
         menu.deleteLater()
 
     def _on_record_clicked(self) -> None:
