@@ -244,7 +244,7 @@ final class PhoneLiveChannel {
     if let lockCard = Self.lockCard { cam.stream.setLockCard(lockCard) }
     cam.begin { id, error in
       if let error {
-        camera = nil
+        if camera === cam { camera = nil }
         result(FlutterError(code: "camera", message: error, details: nil))
       } else {
         result(["textureId": id])
@@ -430,7 +430,12 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
           let now = UIDevice.current.orientation
           if now.isPortrait || now.isLandscape { self.held = now }
           self.queue.async {
-            if let problem = self.setUp() { return DispatchQueue.main.async { done(0, problem) } }
+            if let problem = self.setUp() {
+              return DispatchQueue.main.async {
+                self.close()  // hands the sound back to other apps
+                done(0, problem)
+              }
+            }
             DispatchQueue.main.async {
               guard self.stream.start() else {
                 self.close()

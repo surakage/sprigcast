@@ -214,11 +214,27 @@ final class AudioEncoder {
   }
 
   /// Called from the stream's timer with the current host time: pads silence when iOS has gone quiet.
-  func keepGoing(now: Double) {
+  /// [begin]: no sound has come at all (a mic muted from the start), so silence starts the sound clock.
+  func keepGoing(now: Double, begin: Bool = false) {
+    if firstTime == nil, begin, !failed {
+      firstTime = now - Self.quietFor
+      silent = true
+      return
+    }
     guard !failed, firstTime != nil, ProcessInfo.processInfo.systemUptime - lastArrival > Self.quietFor else { return }
     // pad only up to where iOS's own sound clock is now, or filler runs ahead of the next real sound
     let behind = now - lag - Self.quietFor - sentUpTo
-    guard behind > Self.gapFill, behind < Self.gapLimit else { return }
+    if behind >= Self.gapLimit {
+      // the phone was held up for seconds: start the clock again here, or no silence (and no mic over a quiet
+      // game) would go out until the next sound from iOS
+      ShareLog.write(String(format: "sound: clock restarted after %.1f s held up", behind))
+      firstTime = now - lag - Self.quietFor
+      packed = 0
+      pending = nil
+      silent = true
+      return
+    }
+    guard behind > Self.gapFill else { return }
     padSilence(frames: Int(behind * Double(Self.sampleRate)))
   }
 
@@ -374,7 +390,8 @@ final class AudioEncoder {
     if voiceFirst { return mixVoiceFirst(into: buffer) }
     let n = min(Int(buffer.frameLength), micWaiting.count)
     guard n > 0 else { return }
-    var loudest: Float = 0
+    var loudest: Float = 0, voicePeak: Float = 0
+    for i in 0..<n { voicePeak = max(voicePeak, abs(micWaiting[i])) }
     for ch in 0..<Int(pcm.channelCount) {
       let p = buffer.floatChannelData![ch]
       for i in 0..<n {
@@ -385,7 +402,7 @@ final class AudioEncoder {
     micWaiting.removeFirst(n)
     peak = max(peak, loudest)
     meter = max(meter, loudest)
-    micMeter = max(micMeter, loudest)
+    micMeter = max(micMeter, voicePeak)
   }
 
   private func mixVoiceFirst(into buffer: AVAudioPCMBuffer) {
@@ -404,7 +421,7 @@ final class AudioEncoder {
     let lift: Float = cleanMic ? 1.6 : 2  // +4 dB / +6 dB
     let talkAt: Float = gateOn && cleanMic ? max(0.012, micGate.openNow * lift * 0.7) : 0.012
     let heard = min(n, micHeard.count)
-    var loudest: Float = 0
+    var loudest: Float = 0, voicePeak: Float = 0
     for i in 0..<frames {
       let voice = i < n ? micWaiting[i] * lift : 0
       let a = abs(voice)
@@ -428,6 +445,7 @@ final class AudioEncoder {
       duckCount += 1
       if talkHold > 0 { duckedFrames += 1 }
       let v = Self.softLimit(voice)
+      voicePeak = max(voicePeak, abs(v))
       for ch in 0..<Int(pcm.channelCount) {
         let p = buffer.floatChannelData![ch]
         p[i] = Self.softLimit(p[i] * duck + v)
@@ -438,7 +456,7 @@ final class AudioEncoder {
     if heard > 0 { micHeard.removeFirst(heard) }
     peak = max(peak, loudest)
     meter = max(meter, loudest)
-    micMeter = max(micMeter, loudest)
+    micMeter = max(micMeter, voicePeak)
   }
 
   /// Straight up to 0.7, then bends smoothly toward 1 (no hard clipping).
