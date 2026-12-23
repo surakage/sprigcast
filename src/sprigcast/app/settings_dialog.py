@@ -640,8 +640,8 @@ def _bold(text: str) -> QLabel:
 
 
 def _platform_of(key: str) -> str:
-    """The place an on/off is about ("platform_twitch" and "twitch" -> "twitch"), or ""."""
-    name = key[len("platform_"):] if key.startswith("platform_") else key
+    """The place an on/off is about ("platform_twitch", "play_twitch" and "twitch" -> "twitch"), or ""."""
+    name = next((key[len(lead):] for lead in ("platform_", "play_") if key.startswith(lead)), key)
     return name if name in PLATFORM_KEYS else ""
 
 

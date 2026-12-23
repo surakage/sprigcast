@@ -51,12 +51,12 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 16, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 70, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Right-click it on the canvas and pick Preview to see it as it looks on stream."}
+          "new": "A simpler settings page in steps: who plays, the game, extras, chat and the board, sound, then Pick a Look."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -1510,6 +1510,19 @@ class WordBloomSource(Source):
         ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
         ("Card", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
+    # (user 2026-12-22 "with this style") the step page: one long Game card split by what each part is for
+    steps = (("Who Plays", ("play_twitch", "play_youtube", "play_kick", "command", "only_live", "give_leaves")),
+             ("The Game", ("level_s", "find_wait_s", "when_failed", "pass_bonus", "auto_restart", "next_s",
+                           "stars_skip", "idle_pause", "idle_s")),
+             ("Extras", ("first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "buy_hints",
+                         "hint_cost", "hint_lock_s", "duels", "duel_s", "duel_most")),
+             ("Chat and the Board", ("new_viewer_tip", "say_levels", "level_words", "done_words", "say_finds",
+                                     "say_milestones", "global_board", "monthly_reset", "say_winner", "winner_words")),
+             ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),
+             ("Pick a Look", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color",
+                              "font")))
+    long_text = ("level_words", "done_words", "winner_words")
+    hints = {"level_s": "0 Means No Clock", "command": "No ! Needed"}
     sleeps = True
     keeps_picture = True
     sharp = True
