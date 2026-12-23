@@ -1444,5 +1444,7 @@
  "{0}: Add Your Channel On The PC (Chat, Names)": "{0}: añade tu canal en el PC (chat, nombres)",
  "{0}: Chat Connected": "{0}: chat conectado",
  "{0}: What Words?": "{0}: ¿qué palabras?",
- "{0}: Who?": "{0}: ¿quién?"
+ "{0}: Who?": "{0}: ¿quién?",
+ "Send To": "Enviar a",
+ "Show Chat From": "Mostrar chat de"
 }

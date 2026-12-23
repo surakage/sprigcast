@@ -115,7 +115,7 @@ class CameraSignal {
         request.add(bytes);
       }
       final response = await request.close().timeout(const Duration(seconds: 8));
-      final text = await response.transform(utf8.decoder).join();
+      final text = await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 8));
       if (response.statusCode != 200) debugPrint('CameraSignal: $method $what -> ${response.statusCode}');
       if (response.statusCode == 401) throw CameraError('unpaired', t('SprigCast forgot this phone. Connect again.'));
       // the leaf (or the whole SprigCast setup) is gone: reset, deleted, or a new install

@@ -142,6 +142,7 @@ class SprigCastClient {
   int _asked = 0;
   int _retry = 0;
   bool _closed = false;
+  bool get closed => _closed;
   Link state = Link.connecting;
 
   Stream<ApiEvent> get stream => _events.stream;
