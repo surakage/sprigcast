@@ -716,7 +716,7 @@ def uses_ignore_list(cls) -> bool:
     module = str(getattr(cls, "__module__", "") or "").rsplit(".", 1)[-1]
     if not (own if own is not None else module in IGNORE_LIST_USERS):
         return False
-    from sprigcast.app.chat_bot_window import has_chat_bot
+    from sprigcast.app.chat_bot_here import has_chat_bot
 
     return has_chat_bot()
 
