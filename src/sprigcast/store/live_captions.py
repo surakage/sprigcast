@@ -46,10 +46,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 71, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 72, "adds": "Source",
           "works_with": "Your mic",
-          "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "A simpler settings page in steps: what it hears, how it shows, closed captions, then Pick a Look."}
+          "about": "What you say, as captions on stream. Free, private and offline: it runs on your own computer.",
+          "new": "Rests after 5 minutes when you're neither live nor recording, so its speech model gives its memory "
+                 "back; it listens again when you go live, record, or show its bloom again."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -58,6 +59,8 @@ _LEADERS: dict[str, "LiveCaptionsSource"] = {}  # running captions by id: a vert
 RATE = 16_000  # what the speech model hears
 MIX_RATE = 48_000  # what SprigCast mixes at
 PARK_SECONDS = 60.0  # off air this long: the helper ends
+REST_AFTER_S = 300.0  # on screen but neither live nor recording this long: it stops listening (then the helper ends)
+RESTING = "Resting: listens again when you go live or record"
 THREADS = 2
 EXE = "SprigCastCaptions.exe" if sys.platform == "win32" else "SprigCastCaptions"
 ENV_EXE = "SPRIGCAST_CAPTIONS_HELPER"  # the helper program, if not in the engine's captions folder (tests, source)
@@ -816,6 +819,9 @@ class LiveCaptionsSource(Source):
         self._srt_session = None
         self._hidden = False
         self._cc_on = False  # this one told cc608 the stream carries closed captions
+        self._rested = False  # stopped listening: on screen, but neither live nor recording for REST_AFTER_S
+        self._idle_since = time.monotonic()
+        self._rest_look = 0.0
         self.status = "ok"
 
     @property
@@ -853,6 +859,7 @@ class LiveCaptionsSource(Source):
 
     def wake(self) -> None:
         self._card.forget()
+        self._rested, self._idle_since = False, time.monotonic()  # shown again: another few minutes to try it
         if not self._hidden and not self._draft:
             self._listen()
 
@@ -865,6 +872,7 @@ class LiveCaptionsSource(Source):
         if hidden:
             self._quiet()
         elif not self._draft:
+            self._rested, self._idle_since = False, time.monotonic()
             self._listen()
 
     def stop(self) -> None:
@@ -1111,7 +1119,31 @@ class LiveCaptionsSource(Source):
 
     # Drawing -----------------------------------------------------------------------------------------------------
 
+    def rest_look(self, now: float) -> None:
+        """Once a second while drawn: on screen but neither live nor recording for REST_AFTER_S, it stops listening,
+        so the helper ends and its speech model's memory goes back (Dew, 0.7 build 3: the helper ran on an hour
+        after the stream, Ending Soon still on screen, 662 MB set aside). Going live or recording starts it again."""
+        if self._draft or now - self._rest_look < 1.0:
+            return
+        self._rest_look = now
+        from sprigcast.plugin_hooks import output_since
+
+        if output_since("stream") is not None or output_since("record") is not None:
+            self._idle_since = now
+            if self._rested:
+                self._rested = False
+                if not self._hidden:
+                    log.info("captions: listening again (live or recording)")
+                    self._listen()
+            return
+        if not self._rested and now - self._idle_since >= REST_AFTER_S:
+            self._rested = True
+            log.info("captions: resting (%.0f min neither live nor recording)", REST_AFTER_S / 60)
+            self._quiet()
+            self.status = RESTING
+
     def video_frame(self) -> np.ndarray | None:
+        self.rest_look(time.monotonic())
         settings = self.settings
         if self.follows:  # a vertical twin: its leader's words, in its leader's look, shaped for a tall canvas
             leader = _LEADERS.get(self.follows)

@@ -383,3 +383,35 @@ def test_sharper_too_slow_on_this_pc_goes_back_to_light(cap, monkeypatch, tmp_pa
     source.settings["speech_model"] = "tiny"  # picked again by hand: the next Sharper gets a new try
     source._get_helper(threading.Event())
     assert not source._too_slow
+
+
+def test_it_rests_when_neither_live_nor_recording_and_comes_back(cap, monkeypatch):
+    # (Dew, 0.7 build 3 stream) the captions helper ran on more than an hour after the stream, Ending Soon on screen
+    from sprigcast.audio import listen
+
+    monkeypatch.setattr(listen, "SOUNDS", [("mic-1", "Mic")])
+    plugin_hooks.output_changed("stream", None)
+    plugin_hooks.output_changed("record", None)
+    source = create_source("live_captions", "cc", {})
+    monkeypatch.setattr(source, "_life", lambda: None)  # no helper: only whether it listens
+    source.start()
+    try:
+        start = source._idle_since
+        source.rest_look(start + 60)
+        assert source.ear.on_block in listen.LISTENERS.get("mic-1", ())  # a few minutes to try it in Build
+        source.rest_look(start + cap.REST_AFTER_S + 1)
+        assert not listen.LISTENERS.get("mic-1") and source.status == cap.RESTING
+        plugin_hooks.output_changed("record", start + cap.REST_AFTER_S + 2)  # recording: it listens again
+        source.rest_look(start + cap.REST_AFTER_S + 3)
+        assert source.ear.on_block in listen.LISTENERS.get("mic-1", ())
+        plugin_hooks.output_changed("record", None)
+        source.rest_look(start + 2 * cap.REST_AFTER_S)  # five more minutes off air after the recording
+        assert source.ear.on_block in listen.LISTENERS.get("mic-1", ())
+        source.rest_look(start + 2 * cap.REST_AFTER_S + 10)
+        assert not listen.LISTENERS.get("mic-1")
+        source.wake()  # its bloom shown again: it listens again
+        assert source.ear.on_block in listen.LISTENERS.get("mic-1", ())
+    finally:
+        plugin_hooks.output_changed("record", None)
+        source.sleep()
+        source.stop()
