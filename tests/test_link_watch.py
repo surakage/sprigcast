@@ -116,3 +116,37 @@ def test_the_watch_resting_between_rounds_is_not_named_busy():
     watch.add(link)
     _time.sleep(0.3)
     assert "sprigcast-link-watch" not in busy_stacks()
+
+
+def test_several_silent_servers_are_asked_at_the_same_time():
+    import threading
+
+    clock = [100.0]
+    together = threading.Barrier(3, timeout=5)  # breaks if they are asked one after another
+
+    def ask(server):
+        together.wait()
+        return False
+
+    watch = LinkWatch(ask=ask, clock=lambda: clock[0])
+    links = [_link(f"Place {n}", f"rtmp://live{n}.example/app/key") for n in range(3)]
+    assert _rounds(watch, links, clock, FAILS + 1) == links
+    assert not together.broken
+
+
+def test_the_watch_ends_after_the_last_stream_and_starts_again_with_the_next(monkeypatch):
+    from sprigcast.output import link_watch
+
+    class Link(SimpleNamespace):  # (a plain SimpleNamespace can't be held weakly)
+        __hash__ = object.__hash__
+
+    monkeypatch.setattr(link_watch, "PROBE_S", 0.01)
+    watch = LinkWatch(ask=lambda server: True)
+    for _ in range(5):
+        link = Link(**vars(_link()))
+        watch.add(link)
+        thread = watch._thread
+        assert thread is not None and thread.is_alive()
+        del link
+        thread.join(5)
+        assert not thread.is_alive() and watch._thread is None  # gone, and said so before it went

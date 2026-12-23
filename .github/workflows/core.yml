@@ -193,7 +193,7 @@ jobs:
             fi
             exit 1
           fi
-          uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_gl.py -rs 2>&1 | tee pytest.txt
+          uv run --frozen pytest -q -p no:cacheprovider tests/test_native_compositor.py tests/test_native_gl.py tests/test_early_card.py tests/test_backup_engine.py -rs 2>&1 | tee pytest.txt
           if grep -q "libsprigcore isn't built here" pytest.txt; then echo "drawing checks were skipped though the library is built"; exit 1; fi
           # Step 2c: the whole engine (frame loop, previews, outputs) on OpenGL, switched on. Strict on Linux. The
           # Mac runner has no graphics card (Apple's software renderer: about 3 s a frame), so there it only reports;

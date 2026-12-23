@@ -186,7 +186,7 @@ class GardenCheckPage(QWidget):
 
     # Whose numbers each tile shows, named on it: "CPU" next to "GPU" read as the same kind of number, but one was
     # SprigCast's and the other the whole graphics card's, games included.
-    TILES = (("cpu", "SprigCast CPU"), ("ram", "SprigCast memory"), ("gpu", "GPU, all apps"), ("disk", "Disk free"),
+    TILES = (("cpu", "SprigCast CPU"), ("ram", "SprigCast Memory"), ("gpu", "GPU, all apps"), ("disk", "Disk free"),
              ("dropped", "Frames dropped"), ("render", "Render time"), ("upload", "Upload"), ("recording", "Recording"))
 
     def __init__(self, snapshot: Callable[[], GardenSnapshot], records: list, open_logs: Callable[[], None] | None = None,
@@ -362,8 +362,9 @@ class GardenCheckPage(QWidget):
         put("ram", f"{s.ram_mb:.0f} MB" if s.ram_mb is not None else "–")
         # (Dew's app sweep 12-08: 1330 MB here, 438 MB in the log) the tile counts the helpers too: said in its tip
         if s.ram_mb is not None and s.own_ram_mb is not None:
-            tip = tr("SprigCast {own} MB, its helpers (web pages, captures) {helpers} MB",
-                     own=format(s.own_ram_mb, ".0f"), helpers=format(max(0.0, s.ram_mb - s.own_ram_mb), ".0f"))
+            from sprigcast.app.resources import memory_tip
+
+            tip = memory_tip({"ram_mb": s.ram_mb, "own_ram_mb": s.own_ram_mb})
             if self.values["ram"].toolTip() != tip:
                 self.values["ram"].setToolTip(tip)
         put("gpu", f"{s.gpu:.0f}%" if s.gpu is not None else "–")

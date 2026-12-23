@@ -271,6 +271,7 @@ class CompanionModel extends ChangeNotifier {
       return st != null && st != Sending.off && st != Sending.failed;
     });
     PhoneLog.away.addListener(_sightChanged);
+    PcFinder.watch(this, _networkChanged);
     client.note = PhoneLog.add;
     client.blocked = (host, port) => finder.blocked(host, port);
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
@@ -300,6 +301,7 @@ class CompanionModel extends ChangeNotifier {
       _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
         ..addListener(() {
           _sendPaused();
+          _sendBattery(newOnly: true);
           _wantSecret(_codeOf(_slots[screen]?.link)); // linked (again) after phone.cameras said its switch is on
         });
 
@@ -393,9 +395,11 @@ class CompanionModel extends ChangeNotifier {
   }
 
   Future<void> _loadAll() async {
+    // what this PC can do comes first; the rest is asked at the same time, and nothing waits for a slow list
+    final info = _loadInfo().catchError((_) {});
     await Future.wait(
       [
-        _loadInfo(),
+        info,
         _loadStream(),
         _loadRecord(),
         loadBlooms(),
@@ -403,10 +407,10 @@ class CompanionModel extends ChangeNotifier {
         loadSounds(),
         loadMedia(),
         loadLights(),
+        info.then((_) => _refreshPins()),
+        info.then((_) => loadChatBot()),
       ].map((f) => f.catchError((_) {})),
     );
-    await _refreshPins().catchError((_) {});
-    await loadChatBot().catchError((_) {});
     _watchBattery(link == Link.connected);
     _sendPaused(all: true);
   }
@@ -425,7 +429,10 @@ class CompanionModel extends ChangeNotifier {
     final want = on && (features.contains('phone.update') || features.contains('phone.status'));
     if (want == _batteryOn) return; // nothing to change (and older PCs never touch the channel)
     _batteryOn = want;
-    if (!want) _batteryLater?.cancel();
+    if (!want) {
+      _batteryLater?.cancel();
+      _batteryTold.clear();
+    }
     _device.setMethodCallHandler(want ? _onDevice : deviceCalls);
     _device.invokeMethod('battery', {'on': want}).catchError((_) => null);
   }
@@ -447,15 +454,22 @@ class CompanionModel extends ChangeNotifier {
     }
   }
 
-  void _sendBattery() {
+  /// The leaves that have a reading since the link came up.
+  final Set<String> _batteryTold = {};
+
+  /// [newOnly]: a leaf linked after the last reading gets that one now. A full or slow battery may not change for an
+  /// hour, and its leaf showed none until then.
+  void _sendBattery({bool newOnly = false}) {
     final pct = _batteryPct;
-    if (pct == null || link != Link.connected) return;
-    _batterySent = DateTime.now();
+    if (pct == null || link != Link.connected || !_batteryOn) return;
     final battery = {'pct': pct, 'charging': _batteryCharging};
     final codes = {
       for (final slot in _slots.values)
-        if (slot.link?.url.pathSegments.lastOrNull case final String code) code,
+        if (slot.link?.url.pathSegments.lastOrNull case final String code)
+          if (!newOnly || !_batteryTold.contains(code)) code,
     };
+    if (!newOnly) _batterySent = DateTime.now();
+    _batteryTold.addAll(codes);
     for (final code in codes) {
       client.ask('phone.update', {'code': code, 'battery': battery}).catchError((_) => <String, dynamic>{});
     }
@@ -703,7 +717,8 @@ class CompanionModel extends ChangeNotifier {
 
   void _healthSoon() {
     _healthTimer?.cancel();
-    _healthTimer = Timer(const Duration(seconds: 5), () => _loadStream().catchError((_) {}));
+    // out of sight only the lock screen card reads it, twice a minute
+    _healthTimer = Timer(Duration(seconds: PhoneLog.away.value ? 30 : 5), () => _loadStream().catchError((_) {}));
   }
 
   Future<void> _loadRecord() async {
@@ -837,7 +852,7 @@ class CompanionModel extends ChangeNotifier {
   Future<String> runBot(BotCommand c, {String? args}) async {
     try {
       final r = await client.ask('chatbot.run', {'command': c.name, if (args != null && args.isNotEmpty) 'args': args});
-      return r['sent'] == false ? '${r['why'] ?? '${c.name} was not sent.'}' : t('Sent {0}', [c.name]);
+      return r['sent'] == false ? '${r['why'] ?? t('{0} was not sent.', [c.name])}' : t('Sent {0}', [c.name]);
     } on ApiError catch (e) {
       return e.message;
     }
@@ -1131,14 +1146,38 @@ class CompanionModel extends ChangeNotifier {
   static int sendMax(String platform) => platform == 'tiktok' ? 150 : 500;
 
   void _sightChanged() {
-    if (PhoneLog.away.value) return;
+    _restTimer?.cancel();
+    if (PhoneLog.away.value) return _restLater();
+    if (live && link == Link.connected) _loadStream().catchError((_) {}); // asked less often while away
     if (client.held) PhoneLog.add('link: back in sight, trying now');
+    client.backInSight();
+  }
+
+  /// Out of sight this long with nothing running, the link to the PC rests (the battery): not while live or recording,
+  /// and not while the phone streams, shares or is in a friend's call.
+  static const restAfter = Duration(minutes: 5);
+  Timer? _restTimer;
+
+  void _restLater() {
+    _restTimer = Timer(restAfter, () {
+      if (!live && !recording && !KeepAwake.busy) client.rest();
+      if (link == Link.connected) _restLater(); // busy: looked at again later
+    });
+  }
+
+  /// The phone joined or switched networks: a lost link tries now, and one that looks up is asked. Out of sight it
+  /// waits as before, unless a share needs it.
+  void _networkChanged(bool online) {
+    if (!online || PhoneLog.away.value && !client.keepTrying()) return;
+    if (client.state != Link.connected) PhoneLog.add('link: the network changed, trying now');
     client.backInSight();
   }
 
   @override
   void dispose() {
     PhoneLog.away.removeListener(_sightChanged);
+    PcFinder.unwatch(this);
+    _restTimer?.cancel();
     _healthTimer?.cancel();
     _batteryLater?.cancel();
     _watchBattery(false); // the phone stops telling a model that's gone

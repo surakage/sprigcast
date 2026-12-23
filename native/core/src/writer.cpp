@@ -29,6 +29,7 @@ extern "C" {
 #  if defined(_MSC_VER)
 #    pragma warning(pop)
 #  endif
+#  include "card_upload.h"
 #endif
 
 #include <algorithm>
@@ -83,6 +84,18 @@ bool big_writes() {
     const std::string off = env_text("SPRIGCAST_NO_BIG_WRITES");
     return off.empty() || off == "0";
 }
+
+#if defined(_WIN32)
+// Pictures from memory go up to the card without holding up the engine (card_upload.h) unless
+// SPRIGCAST_WAITING_CARD_UPLOAD=1 (FFmpeg's own copy, as before).
+bool waiting_card_upload() {
+    static const bool on = [] {
+        const std::string said = env_text("SPRIGCAST_WAITING_CARD_UPLOAD");
+        return !said.empty() && said != "0";
+    }();
+    return on;
+}
+#endif
 
 struct Error : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -292,6 +305,10 @@ struct Core {
     void to_memory(const std::string &why, bool failed = true);
     std::atomic<bool> leave{false};  // writers_leave_device: the engine let go of this encoder's device
     void upload(FramePtr &picture);
+#if defined(_WIN32)
+    sc::CardUploader uploader;       // the writer thread's: pictures from memory, copied up without waiting
+    bool upload_busy_told = false;   // logged once that the card kept every texture of it too long
+#endif
     void write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use = nullptr);
     bool dts_told = false;  // logged once that the encoder's decode times ran ahead
     void encode_video(AVFrame *frame, bool key = false);
@@ -490,7 +507,22 @@ void Core::upload(FramePtr &picture) {
     FramePtr card(ff.av_frame_alloc());
     if (!card) throw std::bad_alloc();
     must(ff.av_hwframe_get_buffer(hw_frames, card.get(), 0), "a texture for a picture");
-    must(ff.av_hwframe_transfer_data(card.get(), picture.get(), 0), "copying a picture to the card");
+    bool copied = false;
+#if defined(_WIN32)
+    if (picture->format == AV_PIX_FMT_NV12 && !waiting_card_upload()) {
+        const auto got = uploader.copy(static_cast<ID3D11Device *>(device),
+                                       reinterpret_cast<ID3D11Texture2D *>(card->data[0]), picture->data[0],
+                                       picture->linesize[0], picture->data[1], picture->linesize[1], width, height);
+        copied = got == sc::CardUploader::DONE;
+        if (got == sc::CardUploader::BUSY && !upload_busy_told) {
+            upload_busy_told = true;
+            sc::log_line(SC_LOG_WARNING, "writer: the graphics card is 2 s behind with this encoder's pictures");
+        }
+    }
+#endif
+    // Not copied: FFmpeg's own way, which says what is wrong when the card refuses it.
+    if (!copied)
+        must(ff.av_hwframe_transfer_data(card.get(), picture.get(), 0), "copying a picture to the card");
     card->color_range = picture->color_range;
     card->colorspace = picture->colorspace;
     picture = std::move(card);
@@ -698,6 +730,9 @@ void Core::to_memory(const std::string &why, bool failed) {
         on_card = false;
         if (failed) ++recoveries;
     }
+#if defined(_WIN32)
+    uploader.reset();
+#endif
     // The old encoder finishes (its last frames go in the file) on a helper thread while the new one opens here:
     // the wait is the longer of the two, not both (PC 2026-11-18: up to 912 ms, the picture still meanwhile). The new
     // encoder writes nothing until the old one is done, so the file's order holds.
@@ -2037,6 +2072,9 @@ void Core::close_all(bool trailer) {
         std::swap(device_ctx, hw_device);
         gone.swap(seen);
     }
+#if defined(_WIN32)
+    uploader.reset();
+#endif
     if (frames_ctx) ff.av_buffer_unref(&frames_ctx);
     if (device_ctx) ff.av_buffer_unref(&device_ctx);
 #if defined(_WIN32)

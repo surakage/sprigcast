@@ -38,6 +38,7 @@ NOT_FOUND_RETRY = 300  # a name Kick doesn't know: look again now and then (it m
 PING_EVERY = 4 * 60 * 1000
 REDEEMS_EVERY = 3000  # ms between looks for waiting Kick redemptions (only while a plugin has a Kick reward)
 QUIET_LIMIT = 9 * 60 * 1000  # nothing at all (not even a pong) for this long: the link is dead
+CONNECT_LIMIT = 30 * 1000  # a link not open by then is tried again (a stuck handshake has no time limit of its own)
 _EMOTE = re.compile(r"\[emote:(\d+):([^\]]*)\]")
 _SLUG = re.compile(r"^[A-Za-z0-9_-]{2,30}$")
 
@@ -212,6 +213,10 @@ class KickChat(QObject):
         self._quiet.setSingleShot(True)
         self._quiet.setInterval(QUIET_LIMIT)
         self._quiet.timeout.connect(lambda: self._failed("no word from the Kick chat relay"))
+        self._connecting = QTimer(self)
+        self._connecting.setSingleShot(True)
+        self._connecting.setInterval(CONNECT_LIMIT)
+        self._connecting.timeout.connect(lambda: self._failed("Kick chat isn't reachable right now"))
         # Kick redemptions of SprigCast's own rewards: looked for every few seconds, only while a plugin has a Kick
         # reward and this chat is being read (one small call; nothing at all otherwise)
         self._redeems = QTimer(self)
@@ -238,6 +243,7 @@ class KickChat(QObject):
     def _close(self) -> None:
         self._ping.stop()
         self._quiet.stop()
+        self._connecting.stop()
         if self.socket is not None:
             socket, self.socket = self.socket, None
             for signal in (socket.connected, socket.disconnected, socket.textMessageReceived):
@@ -260,8 +266,10 @@ class KickChat(QObject):
         self.socket.disconnected.connect(self._disconnected)
         self.socket.textMessageReceived.connect(self.handle_text)
         self.socket.open(QUrl(relay_url(self.channel)))
+        self._connecting.start()
 
     def _connected(self) -> None:
+        self._connecting.stop()
         self._ping.start()
         self._quiet.start()
 

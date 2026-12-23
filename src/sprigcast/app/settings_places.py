@@ -1,4 +1,4 @@
-"""Settings → Stream → Destinations: the places you stream to as cards, each with its switch (or what it still needs).
+"""Settings › Going Live › Destinations → Destinations: the places you stream to as cards, each with its switch (or what it still needs).
 A card opens that place's own page; its All Places button comes back here."""
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ class PlaceCard(QFrame):
             self.switch.setEnabled(not live)
             self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
             self.switch.setAccessibleName(tr("Go live on {place}", place=name))
-            self.switch.setToolTip(tr("On: this place goes live with Go Live"))
+            self.switch.setToolTip(tr("On: this destination goes live with Go Live"))
             self.switch.toggled.connect(lambda on: self.switched.emit(self.output_id, on))
             row.addWidget(self.switch)
 
@@ -158,7 +158,7 @@ class PlaceGrid(QWidget):
         col.addStretch(1)
         self.cards: list[PlaceCard] = []
         self.columns = 2
-        self.add_button = QPushButton(tt("Add place"))
+        self.add_button = QPushButton(tt("Add Destination"))
         self.add_button.setObjectName("addPlaceCard")
         self.add_button.setIcon(icons.icon("plus", theme.LABEL, 18))
         self.add_button.setIconSize(QSize(18, 18))
@@ -181,7 +181,7 @@ class PlaceGrid(QWidget):
         self.cards = []
         for output in page.outputs:
             unpicked = output.id in page._unpicked
-            name = tr("New place") if unpicked or not output.service else \
+            name = tr("New Destination") if unpicked or not output.service else \
                 tr(SERVICES.get(output.service, SERVICES["custom"]).label)
             card = PlaceCard(output, name, place_state(output, page.collection, unpicked, page.keys),
                              output.id in page.live_ids, self)

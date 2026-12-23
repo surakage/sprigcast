@@ -129,7 +129,7 @@ LEAN_RECORDING = "migrations/recording_no_b_frames"
 def lean_recording(collection: SceneCollection, remember: bool = True) -> bool:
     """Once: switch recordings from the old default of 2 B-frames to none (saves ~50 MB per canvas).
 
-    Only the old default is changed; a value you picked yourself in Settings → Stream → Quality is kept, and
+    Only the old default is changed; a value you picked yourself in Settings › Going Live › Destinations → Quality is kept, and
     so is anything you set after this ran. True if the collection changed.
     """
     from PySide6.QtCore import QSettings
@@ -152,7 +152,7 @@ def lean_stream(collection: SceneCollection, remember: bool = True) -> bool:
     """Once: switch streams from the old default of 2 B-frames to none.
 
     Without B-frames a stream runs on SprigCast's own NVENC encoder instead of FFmpeg's, about 150 MB
-    less while live (soak test, 2026-11-13). A value picked by hand in Settings → Stream → Quality is kept.
+    less while live (soak test, 2026-11-13). A value picked by hand in Settings › Going Live › Destinations → Quality is kept.
     """
     from PySide6.QtCore import QSettings
 
@@ -357,6 +357,10 @@ def run() -> None:
 
     logbook.setup()  # Documents\SprigCast\Logs: today's log, one report per stream, crashes
     systems.stay_on_time_on_mac()  # no App Nap or late timers for the render ticks (said in the log)
+    if first_copy:
+        from sprigcast.render import early_card
+
+        early_card.start()  # macOS: the graphics card wakes while the settings and the garden are read
     logbook.catch_unhandled()  # errors nobody caught reach the log, not a console that isn't there
     from sprigcast.app import crash_dump
 
@@ -430,6 +434,9 @@ def run() -> None:
         linux_desktop.name_app()
         logging.info("small screen: SprigCast draws itself at %s of the screen's text size so its window fits "
                      "(QT_SCALE_FACTOR)", refit)
+    from sprigcast.core.workers import warm_qt_enums
+
+    warm_qt_enums()  # before any worker paints: two threads setting up Qt's enums at once crash the app
     app.setApplicationName("SprigCast")
     app.setOrganizationName("Slothbloom")
     app.setApplicationVersion(__version__)

@@ -8,10 +8,18 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 
 log = logging.getLogger(__name__)
 
 KEYRING_SERVICE = "SprigCast"
+
+# Every read, save and delete of the password store waits for the others (Dew, PC 2026-12-23: the Twitch sign-in
+# was lost at an update). All our entries share one service name, and on Windows keyring's own save is a read,
+# then two writes: it moves the entry saved under the bare name "SprigCast" to "<name>@SprigCast", then writes the
+# new one bare. Two saves at once (a Twitch renewal and a YouTube or Kick one) could move an old Twitch sign-in
+# back over the new one: 249 of 400 tries on a stand-in Credential Manager, 0 with this lock.
+STORE_LOCK = threading.RLock()
 
 # What we learned about each entry this run. Loading keyring costs several MB (it scans installed
 # packages to pick a backend), so screens that only show "key missing" hints use probably_has_key()
@@ -125,8 +133,11 @@ def get_key(key_ref: str | None) -> str | None:
         from sprigcast.core import password_store
 
         try:
-            key = password_store.ask(f"reading {key_ref}",
-                                     lambda: keyring.get_password(KEYRING_SERVICE, key_ref)) or None
+            def read():
+                with STORE_LOCK:
+                    return keyring.get_password(KEYRING_SERVICE, key_ref)
+
+            key = password_store.ask(f"reading {key_ref}", read) or None
         except password_store.Unavailable:
             return None  # said once by password_store; the key may well be there (_present left as it was)
         _learned(key_ref, key is not None)
@@ -154,10 +165,19 @@ def set_key(key_ref: str, key: str) -> None:
         from sprigcast.core.warm import local_machine
 
         privacy.remember_secret(key)
-        if sys.platform == "win32":  # "Local computer" in Credential Manager, not Enterprise
-            local_machine(keyring.get_keyring())
+        backend = keyring.get_keyring() if sys.platform == "win32" else None
+        if backend is not None:  # "Local computer" in Credential Manager, not Enterprise
+            local_machine(backend)
+
+        def save():
+            with STORE_LOCK:
+                if backend is not None and type(backend).__name__ == "WinVaultKeyring":
+                    _windows_save(backend, key_ref, key)
+                else:
+                    keyring.set_password(KEYRING_SERVICE, key_ref, key)
+
         try:
-            password_store.ask(f"saving {key_ref}", lambda: keyring.set_password(KEYRING_SERVICE, key_ref, key))
+            password_store.ask(f"saving {key_ref}", save)
         except keyring.errors.NoKeyringError as exc:
             from sprigcast.core import systems
 
@@ -166,8 +186,27 @@ def set_key(key_ref: str, key: str) -> None:
             raise
     elif not known_missing(key_ref):
         try:
-            password_store.ask(f"removing {key_ref}", lambda: keyring.delete_password(KEYRING_SERVICE, key_ref))
+            def delete():
+                with STORE_LOCK:
+                    keyring.delete_password(KEYRING_SERVICE, key_ref)
+
+            password_store.ask(f"removing {key_ref}", delete)
         except (keyring.errors.PasswordDeleteError, keyring.errors.NoKeyringError, password_store.Unavailable):
             pass  # nothing saved, or nowhere it could have been saved
     _note_saved(key_ref, bool(key))
     _learned(key_ref, bool(key))
+
+
+def _windows_save(backend, key_ref: str, key: str) -> None:
+    """Save one entry in Windows Credential Manager without touching any other entry.
+
+    keyring's own save moves whatever is under the bare name "SprigCast" (another key's entry) to its own
+    "<name>@SprigCast" first, so a save racing another (here, or in a second SprigCast while one updates) could put
+    an old value back. Here the entry is written under its own "<key_ref>@SprigCast", which keyring reads when the bare
+    entry belongs to another name, and the bare entry is written too only when it holds this same name (keyring
+    reads that one first). Readable by keyring, and by older builds, as before."""
+    compound = backend._compound_name(key_ref, KEYRING_SERVICE)
+    backend._set_password(compound, key_ref, key)
+    bare = backend._read_credential(KEYRING_SERVICE)
+    if bare and bare["UserName"] == key_ref:
+        backend._set_password(KEYRING_SERVICE, key_ref, key)

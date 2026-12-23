@@ -49,7 +49,7 @@ def test_punishments_effects_wait_for_the_stage(monkeypatch):
     monkeypatch.setattr(p, "_run_effect", lambda api, effect: ran.append(effect.name) or "")
     monkeypatch.setattr(p, "_say", lambda *a: None)
     monkeypatch.setattr(p, "read_chat", lambda *a: None)
-    monkeypatch.setattr(p, "output_since", lambda kind: None)
+    monkeypatch.setattr(p, "live_for_viewers", lambda: None)
     effect = p.parse_effects(p.SAMPLE_EFFECTS)[0]
     p.TRACK.effects.clear()
     p.TRACK.effect_until = 0.0

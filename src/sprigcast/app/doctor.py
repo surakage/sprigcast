@@ -358,7 +358,7 @@ def _encoder(c: Checkup) -> list[Finding]:
     cpu = c.codec == "libx264" or c.collection.stream_encoder.encoder == "libx264"
     if lowend.fps_too_high(target, cpu, c.weak):  # before going live: a stream that can't keep up is choppy throughout
         found.append(Finding("bad", tr("Frame rate"), tr("{target} fps is too much for this PC: with {why} and the CPU "
-                                                         "encoding, set the canvas to {fps} fps in Settings → Video, or "
+                                                         "encoding, set the canvas to {fps} fps in Settings › Canvas, or "
                                                          "press Optimize.", target=target, why=", ".join(c.weak),
                                                          fps=lowend.LIGHT_FPS)))
     if c.render_fps is not None and c.render_fps < 0.9 * target:

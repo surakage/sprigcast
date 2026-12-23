@@ -11,11 +11,11 @@ Where the times come from: Twitch's ad schedule (Get Ad Schedule), read by Sprig
 already has, about every 30 seconds while you're live and a countdown is in your garden (every 10 seconds close
 to an ad, every 2 minutes when the next one is more than 10 minutes away). When SprigCast's Twitch events are on
 (for Alerts and the like), Twitch's own "ad break began" shows "Back in" at once. It needs Twitch's channel:read:ads permission: if you connected Twitch before SprigCast asked for it,
-connect Twitch once more in Settings → Stream (the card says so in its status). Nothing new to approve elsewhere.
+connect Twitch once more in Settings › Going Live › Destinations (the card says so in its status). Nothing new to approve elsewhere.
 
 Snooze Next Ad (right-click the card, a hotkey in Tools → Hotkeys → Plugins, or {"do": "adbreak.snooze"}) pushes
 Twitch's next ad break back 5 minutes, while you have snoozes left (Twitch gives them back over time). It needs
-Twitch's channel:manage:ads permission: connect Twitch once more in Settings → Stream if SprigCast asks.
+Twitch's channel:manage:ads permission: connect Twitch once more in Settings › Going Live › Destinations if SprigCast asks.
 
 Settings: Lead, Before and During words, Last seconds color, and the Style tab's colors, font, text size and
 corners. Apps can read it with {"do": "adbreak.get"}: {"nextAdIn", "adLeft", "duration", "snoozesLeft"}
@@ -41,15 +41,15 @@ from sprigcast.core import cards, family, moments, painted
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 70, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Snooze Next Ad: right-click the card or use a hotkey. Connect Twitch once more to allow it."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "ad_break"
 H = cards.H
@@ -231,7 +231,7 @@ def look_now(api) -> None:
     """Read the schedule on a worker when it's due, while live with a countdown in the garden."""
     if api is None or not any(s.kind == KIND for s in api.col.sources):
         return
-    if output_since("stream") is None:
+    if live_for_viewers() is None:  # a Test Only stream has no ads
         SCHEDULE.clear()
         _ending.update(guard=False, bloom=False)
         return
@@ -419,7 +419,7 @@ def _no_snooze_words(exc: Exception) -> str:
     from sprigcast.output import twitch_auth
 
     if isinstance(exc, twitch_auth.MissingScope):
-        return "Connect Twitch again once to allow snoozing ads (Settings → Stream)."
+        return "Connect Twitch again once to allow snoozing ads (Settings › Going Live › Destinations)."
     said = str(exc).lower()
     if "429" in said or "snooze" in said or "no more" in said:
         with SCHEDULE.lock:

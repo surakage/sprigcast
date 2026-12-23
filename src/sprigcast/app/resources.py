@@ -105,10 +105,10 @@ class ResourceMeter:
     def _helpers_use(self) -> tuple[float, float]:
         """(CPU % of one core, memory in bytes) of SprigCast's helper processes, as last measured."""
         cpu = ram = 0.0
-        for proc in list(self._helpers.values()):
+        for pid, proc in list(self._helpers.items()):
             try:
                 cpu += proc.cpu_percent()
-                ram += _helper_bytes(proc.memory_info())
+                ram += _helper_ram(pid, proc)
             except (psutil.Error, OSError):
                 continue
         return cpu, ram
@@ -132,6 +132,31 @@ class ResourceMeter:
         return {"cpu": own_cpu + helper_cpu / self._cores, "ram_mb": own_ram + helper_ram / 1e6,
                 "own_cpu": own_cpu, "own_ram_mb": own_ram, "helpers": len(self._helpers),
                 "gpu": self.gpu_pct, "encoder": windows_encoder_load(), "at": time.monotonic()}
+
+
+def memory_tip(sample: dict | None) -> str:
+    """The same words wherever SprigCast's memory is shown (status pill, Garden check, All the Numbers): it is the
+    main program with its helpers, and helpers come and go (a web page leaf, a capture), so the number moves
+    with them (Dew, 0.7 test build 3: 252, 168 and 436 MB in four minutes read as three different things)."""
+    if not sample or sample.get("ram_mb") is None:
+        return ""
+    own = sample.get("own_ram_mb")
+    if own is None:
+        return tr("SprigCast and its helpers")
+    return tr("SprigCast {own} MB, its helpers (web pages, captures) {helpers} MB",
+              own=format(own, ".0f"), helpers=format(max(0.0, sample["ram_mb"] - own), ".0f"))
+
+
+def _helper_ram(pid: int, proc) -> float:
+    """A helper's memory as Task Manager's "Memory" column shows it, like the main process's own: on Windows its
+    private working set. Private bytes counted memory that was only set aside (Dew, 0.7 build 3 stream: the
+    captions helper had 662 MB committed but 145 MB in RAM, and SprigCast read 2,569 MB with the main program at
+    about 850)."""
+    if sys.platform == "win32":
+        fast = windows_private_working_set(pid)
+        if fast is not None:
+            return float(fast)
+    return _helper_bytes(proc.memory_info())
 
 
 def _helper_bytes(info) -> float:
@@ -191,8 +216,12 @@ def _counters_type():
     return Counters
 
 
-def windows_private_working_set() -> int | None:
-    """This process's private working set in bytes from PROCESS_MEMORY_COUNTERS_EX2, or None."""
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def windows_private_working_set(pid: int | None = None) -> int | None:
+    """A process's private working set in bytes from PROCESS_MEMORY_COUNTERS_EX2, or None: this one, or the helper
+    with that pid (Task Manager's "Memory" column for it)."""
     import ctypes
     from ctypes import wintypes
 
@@ -205,7 +234,19 @@ def windows_private_working_set() -> int | None:
         get_info.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
         get_info.restype = wintypes.BOOL
         counters = Counters(cb=ctypes.sizeof(Counters))
-        if not get_info(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        if pid is not None:
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+            if not handle:
+                return None
+            try:
+                if not get_info(handle, ctypes.byref(counters), counters.cb):
+                    return None
+            finally:
+                kernel32.CloseHandle(handle)
+        elif not get_info(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
             return None  # older Windows without the EX2 layout
         # Windows 10 22H2 takes the EX2 layout and leaves its new numbers at zero: the status bar said
         # "RAM 0 MB" there and the memory warning could never fire (sim PC, build 22). The whole working set

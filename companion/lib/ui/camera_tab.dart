@@ -443,10 +443,19 @@ class _CameraTabState extends State<CameraTab> {
     );
   }
 
+  Future<void> _tapSound(CameraSender s) async {
+    final why = await s.tapSound();
+    if (why == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(why), backgroundColor: Canopy.panel));
+  }
+
   /// Mic, the big send button, and Flip (or Pop-ups for a screen).
   Widget _controls(CameraSender s, bool sending) {
     final tight = small(context);
     final side = tight ? 50.0 : 58.0;
+    final sound = s.soundOn;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -455,13 +464,17 @@ class _CameraTabState extends State<CameraTab> {
           ActionDisc.pearl(
             key: const Key('shareMic'),
             icon: screen
-                ? (s.mic ? Icons.volume_up_rounded : Icons.volume_off_rounded)
-                : (s.mic ? Icons.mic_rounded : Icons.mic_off_rounded),
-            label: screen ? (s.mic ? t('Sound On') : t('Sound Off')) : (s.mic ? t('Mic On') : t('Mic Off')),
-            iconColor: s.mic ? Canopy.save.edge : Canopy.remove.fill,
+                ? (sound ? Icons.volume_up_rounded : Icons.volume_off_rounded)
+                : (sound ? Icons.mic_rounded : Icons.mic_off_rounded),
+            // Muted (the word on the sound meter above) while it could be heard again; Off when it isn't sent at all
+            label: screen
+                ? (sound ? t('Sound On') : (s.muted ? t('Sound Muted') : t('Sound Off')))
+                : (sound ? t('Mic On') : (s.muted ? t('Mic Muted') : t('Mic Off'))),
+            ring: sound ? null : Canopy.remove.fill,
+            iconColor: sound ? Canopy.save.edge : Canopy.remove.fill,
             size: side,
-            // picked before the share starts (mute while sharing is on the sound meter)
-            onTap: sending ? null : () => setState(() => s.mic = !s.mic),
+            // before a share: picks the sound for it. While sharing: mutes and unmutes, like the sound meter
+            onTap: sending ? () => _tapSound(s) : () => setState(() => s.mic = !s.mic),
           )
         else
           SizedBox(width: side),
@@ -660,6 +673,11 @@ class _CameraTabState extends State<CameraTab> {
                   t('Looking…'),
                   style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700),
                 )
+              else if (snap.hasError)
+                Text(
+                  '${snap.error}',
+                  style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700),
+                )
               else ...[
                 if (leaves.isNotEmpty)
                   ListCard(
@@ -778,6 +796,28 @@ class _CameraTabState extends State<CameraTab> {
     return {...got, 'cameras': mine};
   }
 
+  /// The PC didn't answer: say so and offer another look. Never "add a leaf": it may have one already.
+  Widget _unread(Object why) => Section(
+    title: t("Your PC Didn't Answer"),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          t('{0} Look again in a moment.', [why]),
+          style: TextStyle(color: Canopy.text, fontSize: 16, fontWeight: FontWeight.w600, height: 1.35),
+        ),
+        const SizedBox(height: 12),
+        CanopyButton.job(
+          Canopy.apply,
+          key: const Key('lookAgain'),
+          label: t('Look Again'),
+          icon: Icons.refresh_rounded,
+          onTap: () => setState(() => listed = null),
+        ),
+      ],
+    ),
+  );
+
   /// The garden has no leaf for this phone: one button that adds it (newer SprigCast), else the steps on the PC.
   Widget _noLeaf() {
     final m = widget.model;
@@ -858,6 +898,7 @@ class _CameraTabState extends State<CameraTab> {
             builder: (context, snap) {
               final looking = snap.connectionState != ConnectionState.done;
               final cameras = ((snap.data?['cameras'] as List?) ?? const []).whereType<Map>().toList();
+              if (!looking && snap.hasError) return _unread(snap.error!);
               if (!looking && cameras.isEmpty) return _noLeaf();
               if (!looking && cameras.length == 1 && !auto && slot.lostNote == null) {
                 // one place it can go: nothing to pick, so straight to the picture

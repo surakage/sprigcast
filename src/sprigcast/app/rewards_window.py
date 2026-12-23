@@ -49,6 +49,9 @@ LIST_W, FORM_W, CARD_W = 290, 480, 236
 # editor and What Viewers See each give up a little room; the editor 8 px more than it needs, so a scroll bar or
 # a late row on a Mac (964 in 960 at 1024x768, runs after PR 1813) still fits inside the screen
 SNUG_W = (252, 438, 190)
+# (petal/pc-07 README s18) on a small screen (1024 wide) What Viewers See folds away: the eye beside Cost shows
+# it in a card of its own, so nothing is lost and the list and the editor keep their room
+FOLDED_W = (270, 500, 0)
 # the gaps between the cards (2 x 16), the pop-up's own edges (48) and the body's margins (24 + 20): 40 for the
 # margins left the body 4 px past its scroll at 1024x768 on Windows (Oak's CI, 2026-12-10: 960 of 964)
 EXTRA_W = 2 * 16 + 48 + 24 + 20
@@ -57,7 +60,7 @@ EXTRA_W = 2 * 16 + 48 + 24 + 20
 def _widths(parent: QWidget | None) -> tuple[int, int, int]:
     room = screen_room(parent)
     if room is not None and room.width() < LIST_W + FORM_W + CARD_W + EXTRA_W:
-        return SNUG_W
+        return FOLDED_W
     return LIST_W, FORM_W, CARD_W
 COST_MOST = 1_000_000  # points
 LIMITS = (("max_per_stream", "Stream", "times", 9_999), ("max_per_viewer", "Viewer", "each", 9_999),
@@ -65,6 +68,7 @@ LIMITS = (("max_per_stream", "Stream", "times", 9_999), ("max_per_viewer", "View
 TEXT_BOX = (f"QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-weight: 700;"
             f" border: 1px solid {theme.FIELD_EDGE}; border-radius: 10px; padding: 6px 8px; }}"
             f"QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}")
+PROMPT_ONE = 36  # Description, one line tall (a short screen)
 RELOAD_EVERY_S = 5.0  # back to the window: the list is read again at most this often
 NOTE_CSS = "background: transparent; font-weight: 700;"
 
@@ -226,6 +230,7 @@ class ViewerCard(QFrame):
         self.prompt.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
         box.addWidget(self.prompt)
         self.ask = QLabel(tr("Viewers type a message"))
+        self.ask.setWordWrap(True)  # (a narrow card cut it: "wers type a mess")
         self.ask.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.ask.setObjectName("viewerAsk")
         self.ask.setStyleSheet(f"#viewerAsk {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
@@ -253,6 +258,77 @@ class ViewerCard(QFrame):
         state = tr("Off: viewers can't see it") if not reward.enabled else tr("Paused") if reward.paused else ""
         self.state.setText(state)
         self.state.setVisible(bool(state))
+
+
+def _ago(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    if minutes < 1:
+        return tr("just now")
+    if minutes < 60:
+        return tr("{value} min ago", value=minutes)
+    return tr("{value} h ago", value=minutes // 60)
+
+
+class SessionList(QWidget):
+    """This Session under What Viewers See: who redeemed the picked reward while you're live, newest first
+    (community.session_redeems: cleared when the stream ends)."""
+
+    SHOWN = 5
+
+    def __init__(self):
+        super().__init__()
+        self.setStyleSheet("background: transparent;")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(2, 6, 2, 0)
+        box.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = QLabel(tt("This Session"))
+        title.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; background: transparent;")
+        self.count = QLabel("")
+        self.count.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; background: transparent;")
+        head.addWidget(title)
+        head.addWidget(self.count)
+        head.addStretch(1)
+        box.addLayout(head)
+        self.lines: list[tuple[QLabel, QLabel]] = []
+        for _ in range(self.SHOWN):
+            line = QHBoxLayout()
+            who, when = QLabel(), QLabel()
+            who.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+            when.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
+            who.setMinimumWidth(1)  # a long name is cut with …, never the card
+            line.addWidget(who, 1)
+            line.addWidget(when)
+            box.addLayout(line)
+            self.lines.append((who, when))
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet(f"color: {theme.MUTED}; font-weight: 600; background: transparent;")
+        box.addWidget(self.note)
+        self.show_for(None)
+
+    def show_for(self, reward: rewards.Reward | None) -> None:
+        from sprigcast import community, plugin_hooks
+
+        live = plugin_hooks.live_for_viewers() is not None
+        found = community.session_redeems(reward.platform, reward.id) if reward is not None and reward.id else []
+        self.count.setText(tr("{value} Redeemed", value=f"{len(found):,}") if found else "")
+        now = time.monotonic()
+        for (who, when), hit in zip(self.lines, found + [None] * self.SHOWN):
+            who.setVisible(hit is not None)
+            when.setVisible(hit is not None)
+            if hit is not None:
+                name = hit["user"] or tr("Someone")
+                who.setText(who.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 130))
+                who.setToolTip(name)
+                when.setText(_ago(now - hit["at"]))
+        if not live:
+            self.note.setText(tt("Shows Who Redeemed It While You're Live"))
+        elif not found:
+            self.note.setText(tt("No One Yet This Stream · Clears When the Stream Ends"))
+        else:
+            self.note.setText(tt("Newest First · Clears When the Stream Ends"))
 
 
 class RewardRow(QAbstractButton):
@@ -634,13 +710,26 @@ class RewardsWindow(CardDialog):
         # (Lichen, Ubuntu V1 build 11: the cards still floated) all three cards as tall as the row, their
         # contents at the top
         row.addWidget(self._form_card())
+        self.folded = self.card_w == 0
         card_frame, card_box = section(tt("What Viewers See"), 10)
-        card_frame.setFixedWidth(self.card_w)
+        card_frame.setFixedWidth(self.card_w or CARD_W)
         self.viewer_frame = card_frame
         self.viewer = ViewerCard()
         card_box.addWidget(self.viewer)
+        self.session = SessionList()
+        card_box.addWidget(self.session)
         card_box.addStretch(1)
-        row.addWidget(card_frame)
+        self.viewer_pop = None
+        if self.folded:  # shown by the eye beside Cost, in a card of its own (Qt closes it on a click outside)
+            self.viewer_pop = QFrame(self, Qt.WindowType.Popup)
+            self.viewer_pop.setObjectName("viewerPop")
+            self.viewer_pop.setStyleSheet(f"#viewerPop {{ background: {theme.PANEL}; border: 1px solid "
+                                          f"{theme.EDGE_STRONG}; border-radius: 20px; }}")
+            pop_box = QVBoxLayout(self.viewer_pop)
+            pop_box.setContentsMargins(10, 10, 10, 10)
+            pop_box.addWidget(card_frame)
+        else:
+            row.addWidget(card_frame)
         self.body.addWidget(self.main)
         from sprigcast.app.reward_queues import QueuesPage
 
@@ -669,7 +758,7 @@ class RewardsWindow(CardDialog):
     def _kick_card(self) -> QFrame:
         frame, box = section(tt("Kick Rewards"), 10)
         words = QLabel(tr("Turn this on to see and make your Kick rewards here. Then sign in to Kick again once "
-                          "(Settings → Stream), so Kick lets SprigCast manage them."))
+                          "(Settings › Going Live › Destinations), so Kick lets SprigCast manage them."))
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(words)
@@ -680,7 +769,7 @@ class RewardsWindow(CardDialog):
     def _twitch_out_card(self) -> QFrame:
         """(user 2026-12-16) rewards belong to the Twitch account that made them: signed out, there are none to show."""
         frame, box = section(tt("Twitch Rewards"), 10)
-        words = QLabel(tr("Sign in to Twitch to see your rewards (Settings → Stream). Each Twitch account keeps its own "
+        words = QLabel(tr("Sign in to Twitch to see your rewards (Settings › Going Live › Destinations). Each Twitch account keeps its own "
                           "rewards: sign in with the account that made them and they come back just as you left them."))
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
@@ -707,6 +796,15 @@ class RewardsWindow(CardDialog):
         self.add.clicked.connect(self.new_reward)
         head.addWidget(self.add)
         box.addLayout(head)
+        # (petal/pc-07 README s18) Find a Reward: only the rewards whose name has the words, in their folders
+        self.find = QLineEdit()
+        self.find.setStyleSheet(FIELD_STYLE)
+        self.find.setMinimumHeight(34)
+        self.find.setPlaceholderText(tt("Find a Reward"))
+        self.find.setClearButtonEnabled(True)
+        self.find.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
+        self.find.textChanged.connect(self._filter)
+        box.addWidget(self.find)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -766,6 +864,13 @@ class RewardsWindow(CardDialog):
         self.prompt = QPlainTextEdit()
         self.prompt.setStyleSheet(TEXT_BOX)
         self.prompt.setFixedHeight(54)  # (two lines: 64 left the window too tall for Ubuntu at 1280x800)
+        # (Petal, 1024x768) a short screen: one line, two once the words need them, so Limits shows whole
+        room = screen_room(self)
+        self.short = room is not None and room.height() < 860
+        if self.short:
+            self.prompt.setFixedHeight(PROMPT_ONE)
+            self.prompt.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # two lines at most
+            fields.setSpacing(6)
         self.prompt.setPlaceholderText(tr("What viewers get, in a sentence"))
         self.prompt.textChanged.connect(self._prompt_changed)
         fields.addWidget(self.prompt)
@@ -779,11 +884,18 @@ class RewardsWindow(CardDialog):
         cost_row = QHBoxLayout()
         cost_row.setSpacing(8)
         self.cost = _number(100, 1, COST_MOST)
+        # no thousands comma in the box (user 2026-12-06, the input bug: a comma got in the way of typing)
         self.cost.valueChanged.connect(self._changed)
         cost_row.addWidget(self.cost)
         unit = QLabel(tr("points"))
         unit.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
         cost_row.addWidget(unit)
+        self.eye = None
+        if self.card_w == 0:  # small screen: What Viewers See folded away, a click away here
+            self.eye = _tile_button("eye", "blue", tr("What viewers see, and who redeemed it this stream"),
+                                    tt("What Viewers See"))
+            self.eye.clicked.connect(self.show_viewer_card)
+            cost_row.addWidget(self.eye)
         cost_col.addLayout(cost_row)
         pair.addLayout(cost_col)
         pair.addStretch(1)
@@ -910,11 +1022,26 @@ class RewardsWindow(CardDialog):
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
         QTimer.singleShot(0, self, self._fit_screen)
+        if getattr(self, "_session_timer", None) is None:  # This Session's "2 min ago": only while open
+            self._session_timer = QTimer(self)
+            self._session_timer.setInterval(5000)
+            self._session_timer.timeout.connect(lambda: self.session.show_for(self.picked))
+        self._session_timer.start()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        if getattr(self, "_session_timer", None) is not None:
+            self._session_timer.stop()
 
     BAR = 14
 
     def _room_for_bar(self, _low: int, high: int) -> None:
         bar = self.BAR if high > 0 else 0
+        if self.folded:  # no What Viewers See beside it to give up the room: the fields keep it for the bar
+            over = self.fields_scroll.style().styleHint(QStyle.StyleHint.SH_ScrollBar_Transient, None,
+                                                        self.fields_scroll)
+            self.fields.layout().setContentsMargins(0, 0, bar if over else 0, 0)
+            return
         # a bar drawn over the fields (Mac's own bars come and go over the content) needs room kept beside them;
         # one that takes its own room already narrows the view, and the room kept twice cut the fields' right
         # edge (Rewards at 1280x800: the Limits row 5 px under the bar)
@@ -1092,6 +1219,7 @@ class RewardsWindow(CardDialog):
             self._keep_place(was_at)
             return
         self.pick(chosen)
+        self._filter()
         self._keep_place(was_at)
 
     def _keep_place(self, was_at: int) -> None:
@@ -1116,6 +1244,7 @@ class RewardsWindow(CardDialog):
     def _add_folder(self, name: str, inside: list[rewards.Reward], own: bool) -> None:
         open_ = name not in self.folders.shut
         row = FolderRow(name, len(inside), open_, own, self)
+        row.inside = inside
         row.clicked.connect(lambda _=False, n=name: self._toggle_folder(n))
         self.rows_box.insertWidget(self.rows_box.count() - 1, row)
         self.folder_rows.append(row)
@@ -1203,6 +1332,7 @@ class RewardsWindow(CardDialog):
             self.name.setMaxLength(rewards.TITLE_MAX[reward.platform])
             self.name.setText(reward.title)
             self.prompt.setPlainText(reward.prompt)
+            self._fit_prompt()
             self.cost.setValue(max(1, reward.cost))
             self.colour.set_value(reward.color or DEFAULT_COLOR[reward.platform])
             self.on.setChecked(reward.enabled)
@@ -1219,7 +1349,46 @@ class RewardsWindow(CardDialog):
             self._show_blooms(reward)
         finally:
             self._filling = False
+        self.session.show_for(reward)
         self._changed()
+
+    # Find a Reward and the folded What Viewers See --------------------------------------------------------
+
+    def _filter(self, *_args) -> None:
+        """Only the rewards whose name has the typed words (and their folders); empty: every one."""
+        words = self.find.text().strip().lower().split()
+        hits = lambda r: all(w in r.title.lower() for w in words)  # noqa: E731
+        for row in getattr(self, "rows", []):
+            row.setVisible(hits(row.reward))
+        for folder in getattr(self, "folder_rows", []):
+            # a shut folder with a hit inside still shows, so you can open it
+            folder.setVisible(not words or any(hits(r) for r in getattr(folder, "inside", [])))
+        if words and not any(row.isVisibleTo(self) for row in getattr(self, "rows", [])) \
+                and not any(f.isVisibleTo(self) for f in getattr(self, "folder_rows", [])):
+            self.empty.setText(tr("No reward has those words."))
+            self.empty.show()
+        elif self.empty.text() == tr("No reward has those words."):
+            self.empty.setText("")
+            self.empty.hide()
+
+    def show_viewer_card(self) -> None:
+        """Small screens: What Viewers See (and This Session) in a card beside the eye, closed by a click away."""
+        if self.viewer_pop is None or self.eye is None:
+            return
+        if self.viewer_pop.isVisible():
+            self.viewer_pop.hide()
+            return
+        self.session.show_for(self.picked)
+        self.viewer_pop.adjustSize()
+        at = self.eye.mapToGlobal(self.eye.rect().topRight())
+        x, y = at.x() + 10, at.y() - 40
+        # (Petal) inside the window, 8 px from its edges: upward from the eye when there's no room under it
+        card = getattr(self, "_card", None)
+        inside = card.geometry().translated(self.geometry().topLeft()) if card is not None else self.geometry()  # the card, not its shadow
+        x = max(inside.left() + 8, min(x, inside.right() - self.viewer_pop.width() - 8))
+        y = max(inside.top() + 8, min(y, inside.bottom() - self.viewer_pop.height() - 8))
+        self.viewer_pop.move(x, y)
+        self.viewer_pop.show()
 
     # Show In ----------------------------------------------------------------------------------------------
 
@@ -1334,7 +1503,17 @@ class RewardsWindow(CardDialog):
             cursor.setPosition(at)
             self.prompt.setTextCursor(cursor)
             return
+        self._fit_prompt()
         self._changed()
+
+    def _fit_prompt(self) -> None:
+        """A short screen: Description is one line tall, two once the words wrap past it."""
+        if not getattr(self, "short", False):
+            return
+        lines = self.prompt.document().documentLayout().documentSize().height()  # (plain text: lines)
+        height = PROMPT_ONE if lines <= 1 else 54
+        if self.prompt.height() != height:
+            self.prompt.setFixedHeight(height)
 
     def _changed(self, *_args) -> None:
         if self._filling:
@@ -1406,7 +1585,7 @@ class RewardsWindow(CardDialog):
         if not on:
             return
         QSettings().setValue(rewards.KICK_REWARDS, True)
-        self._say(tr("Kick rewards are on. Sign in to Kick again once (Settings → Stream) so Kick lets SprigCast "
+        self._say(tr("Kick rewards are on. Sign in to Kick again once (Settings › Going Live › Destinations) so Kick lets SprigCast "
                      "manage them, then press Refresh."))
         self.show_place("kick")
 

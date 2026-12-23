@@ -127,11 +127,27 @@ class LastCard(QFrame):
         words.addWidget(self.detail)
         words.addStretch(1)
         row.addLayout(words, 1)
+        # Dew 0.7-3: the menu takes its width from "Looking…" and the found words came later and were cut
+        # ("Press Record and it sh"). Room for the longest words it can show is kept from the start.
+        self.when.setMinimumWidth(self._width_of((tr("No Recordings Yet"), tt("Yesterday {time}", time="12:59 PM"),
+                                                  "Dec 31 12:59 PM"), 14, 800))
+        self.detail.setMinimumWidth(self._width_of((tr("Press Record and it shows here"),
+                                                    "12:59:59 · 999.9 GB · MKV"), 12, 700))
+
+    def _width_of(self, texts, pixels: int, weight: int) -> int:
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        font = QFont(self.font())
+        font.setPixelSize(pixels)
+        font.setWeight(QFont.Weight(weight))
+        metrics = QFontMetrics(font)
+        return max(metrics.horizontalAdvance(t) for t in texts) + 4
 
     def show_found(self, path: Path | None, length: float | None, picture: QImage | None) -> None:
         if path is None:
             self.when.setText(tr("No Recordings Yet"))
             self.detail.setText(tr("Press Record and it shows here"))
+            self._fit_menu()
             return
         try:
             self.when.setText(when_text(path.stat().st_mtime))
@@ -139,6 +155,7 @@ class LastCard(QFrame):
             self.when.setText(path.name)
         self.detail.setText(detail_text(path, length))
         self.setToolTip(str(path))
+        self._fit_menu()
         if picture is not None and not picture.isNull():
             ratio = self.devicePixelRatioF()
             fitted = QPixmap.fromImage(picture).scaled(int(THUMB[0] * ratio), int(THUMB[1] * ratio),
@@ -147,6 +164,23 @@ class LastCard(QFrame):
             fitted.setDevicePixelRatio(ratio)
             self.picture.setPixmap(fitted)
             self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+
+    def _fit_menu(self) -> None:
+        """Words longer than the room kept (another language, a long size): the open menu grows to fit them and
+        moves left if that would take it past the screen's edge."""
+        menu = self.window()
+        if menu is self or not menu.isVisible():
+            return
+        more = self.sizeHint().width() - self.width()
+        if more <= 0:
+            return
+        geo = menu.geometry()
+        geo.setWidth(geo.width() + more)
+        screen = menu.screen().availableGeometry() if menu.screen() is not None else None
+        if screen is not None and geo.right() > screen.right():
+            geo.moveRight(screen.right())
+        menu.setGeometry(geo)
 
 
 def fill(window, menu: V1Menu) -> dict:
@@ -165,6 +199,7 @@ def fill(window, menu: V1Menu) -> dict:
     screen.setProperty(NOTE, tt("Screen and Mic"))
     screen.setToolTip(tr("Your main screen and your mic, with your recording settings. Your garden stays as it is."))
     screen.triggered.connect(lambda: window._record_my_screen_clicked())
+    window.screen_record_action = screen  # (its name follows a screen recording, _name_screen_record)
     parts["screen"] = screen
     if getattr(window, "replay", None) is not None:  # only while clips are ready: otherwise it can't save anything
         replay = menu.addAction(line_icon("replay"), tt("Save Replay"))
@@ -192,9 +227,21 @@ def fill(window, menu: V1Menu) -> dict:
         act.setEnabled(False)
     parts.update(play=play, trim=trim, repot=repot, show=show)
     menu.addSeparator()
+    # (Settings 0.8, Dew's check) an older file: Trim and Export… or Repot as MP4…, picked next (Repot waits while
+    # recording: it copies the file the encoder may still be writing to the same disk)
+    other = menu.addMenu(line_icon("film"), tt("Another Recording…"))
+    other_trim = other.addAction(line_icon("pack:clip"), tt("Trim and Export…"))
+    other_trim.triggered.connect(lambda: QTimer.singleShot(0, window, window._ask_trim))
+    other_repot = other.addAction(line_icon("fade"), tt("Repot as MP4…"))
+    other_repot.setEnabled(not recording)
+    if recording:
+        other_repot.setToolTip(tr("After the recording stops"))
+    other_repot.triggered.connect(lambda: QTimer.singleShot(0, window, window._ask_repot))
+    parts.update(other=other, other_trim=other_trim, other_repot=other_repot)
     menu.addAction(line_icon("folder"), tt("Open Recordings Folder")).triggered.connect(window._open_recordings_folder)
     settings = menu.addAction(line_icon("gear"), tt("Recording Settings…"))
-    settings.triggered.connect(lambda: QTimer.singleShot(0, window, lambda: window._open_settings("Recording")))
+    settings.triggered.connect(lambda: QTimer.singleShot(0, window,
+                                                         lambda: window._open_settings("Recording/What to Record")))
 
     def found(result) -> None:
         from shiboken6 import isValid

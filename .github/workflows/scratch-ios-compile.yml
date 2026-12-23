@@ -23,12 +23,3 @@ jobs:
           cache: true
       - name: Compile the app
         run: flutter build ios --debug --no-codesign
-      - name: Sound and picture code on the Mac
-        if: always()
-        working-directory: companion/ios/tools
-        run: |
-          xcodebuild -version
-          D=../ScreenShare/Direct
-          xcrun swiftc -O -o /tmp/quiet scratch/main.swift $D/AudioEncoder.swift && /tmp/quiet
-          cd direct_stream_check && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install av numpy pillow
-          PY=/tmp/v/bin/python PAUSE=1 ./run.sh

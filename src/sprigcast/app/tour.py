@@ -612,17 +612,17 @@ def _stops() -> list[Stop]:
         Stop(tr("Settings"), tr("My Setup"), tr("Your setup as a plant: a leaf turns green once that part is ready. "
              "Press Set Up on one that isn't, and its page opens."),
              _settings_tab("My Setup"), settings="My Setup"),
-        Stop(tr("Settings"), tr("This PC"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
+        Stop(tr("Settings"), tr("Performance"), tr("Optimize picks the settings that fit your {computer} and your upload. Preview "
              "while live and other ways to save your {computer2}'s work are here too.", computer=_computer(),
              computer2=_computer()) + (
              # (S3) Go Back a version, Windows installs only
-             " " + tr("After an update, Settings → Updates has Go Back, to return to the version before.") if _on_windows() else ""),
-             _settings_tab("Video"), settings="Video/This PC"),
-        Stop(tr("Settings"), tr("Stream"), tr("Add each place you stream to, with its key or sign-in."),
-             _settings_tab("Stream"), settings="Stream"),
-        Stop(tr("Settings"), tr("Video"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
+             " " + tr("After an update, Settings → App → Updates has Go Back, to return to the version before.") if _on_windows() else ""),
+             _settings_tab("Performance"), settings="Performance"),
+        Stop(tr("Settings"), tr("Going Live"), tr("Add each place you stream to, with its key or sign-in."),
+             _settings_tab("Going Live"), settings="Going Live"),
+        Stop(tr("Settings"), tr("Canvas"), tr("Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.",
              computer=_computer()),
-             _settings_tab("Video"), settings="Video/Canvases"),
+             _settings_tab("Canvas"), settings="Canvas/Canvases"),
         # The header's chip and menu
         Stop(tr("Menus"), tr("Gardens and paths"), tr("A garden is a whole setup: blooms, sounds and places. Keep one per show or "
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
@@ -652,7 +652,7 @@ def _stops() -> list[Stop]:
              "reward. Give it a name, like Hydrate, and a cost, pick the blooms it shows in, then press Apply. It's on "
              "your channel right away. Not signed in to Twitch or Kick yet? Press Skip and come back later."),
              _tool_button("Make a new reward"), inside="rewards", work=_tool_part("main"), done=_grew(_own_rewards, "rewards"),
-             can=_can_reward, plain=tr("Once you sign in to Twitch (Settings → Stream), or turn on Kick Rewards, the "
+             can=_can_reward, plain=tr("Once you sign in to Twitch (Settings › Going Live › Destinations), or turn on Kick Rewards, the "
              "green + at the top of Rewards' list makes a reward: give it a name, like Hydrate, and a cost, pick the "
              "blooms it shows in, then press Apply. It's on your channel right away.")),
         Stop(tr("Menus"), tr("Chat Bot"), tr("{where} Tools → Chat has Chat Bot, which runs on your {computer} with no account. "
@@ -957,6 +957,9 @@ class Tour(QObject):
         self.card: _Card | None = None
         self.opened: list[QLabel] = []  # a menu stop's pictures of the open menus (_open_menus)
         self._rows: list[QRect | None] = []
+        self._menu_scale: float | None = None  # how much smaller the menu pictures are drawn (_fit_menus)
+        self._full_rows: list[QRect | None] | None = None
+        self._full_pictures: list[QPixmap] = []  # the menu pictures at their own size
         self._opens: Opens | None = None
         self._settings = None
         self._tool = None  # the Tools window a stop is said inside (Stop.inside)
@@ -1240,6 +1243,7 @@ class Tour(QObject):
             label.hide()
             label.deleteLater()
         self.opened, self._rows, self._opens = [], [], None
+        self._menu_scale, self._full_rows, self._full_pictures = None, None, []
         if stop.opens is None or self.host is not self.window:
             return
         opens = None
@@ -1261,6 +1265,7 @@ class Tour(QObject):
             label.setStyleSheet("background: transparent;")
             label.setPixmap(picture)
             label.resize(picture.deviceIndependentSize().toSize())
+            self._full_pictures.append(picture)
             self.opened.append(label)
             self._rows.append(row)
         self._opens = opens
@@ -1276,6 +1281,7 @@ class Tour(QObject):
         else:
             corner = button.mapTo(self.host, button.rect().bottomRight() if self._opens.left
                                   else button.rect().bottomLeft())
+        self._fit_menus(area, corner.x())
         first = self.opened[0]
         x = corner.x() - first.width() if self._opens.left else corner.x()
         y = corner.y() + 6
@@ -1289,6 +1295,43 @@ class Tour(QObject):
             y = max(area.top(), min(y, area.bottom() - label.height()))
             label.move(x, y)
         return self.opened[-1].geometry()
+
+    def _fit_menus(self, area: QRect, start: int) -> None:
+        """(Lichen, 0.7 test build 3 at 1085 x 675: the Plugin Sprig list ran off the bottom and Pip's card sat on
+        it) menu pictures that leave no room for the card beside them, or are taller than the window, are drawn
+        smaller, all by one amount, so the list shows whole and the card stays clear of it."""
+        fulls = list(self._full_pictures)
+        if not fulls or len(fulls) != len(self.opened):
+            return
+        sizes = [p.deviceIndependentSize() for p in fulls]
+        wide = sum(s.width() for s in sizes) + (PAD + 4) * (len(sizes) - 1)
+        tall = max(s.height() for s in sizes)
+        card = self.card.least_width() + 32 if self.card is not None else 0
+        # the menus open from `start` towards the right (or left): the card needs its width on one side of them
+        if self._opens.left:
+            side = max(start - area.left() - wide, area.right() - start)  # (left of them, or right of the button)
+            fit_w = (start - area.left() - card) / wide if side < card and wide else 1.0
+        else:
+            side = max(area.right() - start - wide, start - area.left())
+            fit_w = (area.right() - start - card) / wide if side < card and wide else 1.0
+        scale = min(1.0, fit_w, area.height() / tall if tall else 1.0)
+        scale = max(0.6, scale)  # smaller than this can't be read: the card then sits where it's least in the way
+        if abs(scale - (self._menu_scale or 1.0)) < 0.01:
+            return
+        self._menu_scale = scale
+        for label, picture, size, row in zip(self.opened, fulls, sizes, [*self._rows]):
+            shown = picture if scale >= 0.999 else picture.scaled(
+                round(picture.width() * scale), round(picture.height() * scale),
+                Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            shown.setDevicePixelRatio(picture.devicePixelRatio())
+            label.setPixmap(shown)
+            label.resize(round(size.width() * scale), round(size.height() * scale))
+        if self._full_rows is None:
+            self._full_rows = list(self._rows)
+        full_rows = self._full_rows
+        self._rows = [None if r is None else QRect(round(r.x() * scale), round(r.y() * scale),
+                                                   round(r.width() * scale), round(r.height() * scale))
+                      for r in full_rows]
 
     def _spot(self) -> QRect | None:
         """The lit-up spot: the last open menu on a stop that shows menus, else the stop's own part."""

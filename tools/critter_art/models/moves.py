@@ -3,7 +3,7 @@ from kit import *
 
 ART = .0112  # one unit of the drawn art, here
 SIDE = ("walk", "run", "guard", "punch", "hit", "dodge", "ko")
-LAUGH = {"wave", "cheer", "dance"}
+LAUGH = {"wave", "cheer", "dance", "call"}
 
 
 def show(objects, on):
@@ -35,7 +35,7 @@ def pose(c, action, i, run):
     if action == "ko" and c.belly_up and -100 < run[-1]["tilt"] < -60:  # a beetle rolls right over, legs in the air
         over = min(1.0, P["tilt"] / run[-1]["tilt"])
         P = {**P, "tilt": P["tilt"] * 2.1, "lift": P["lift"] - over * (c.tall - c.belly_up) / ART}
-    loops = action in ("walk", "run", "idle", "sleep", "dance", "guard", "cheer")
+    loops = action in ("walk", "run", "idle", "sleep", "dance", "guard", "cheer", "flail")
     before = run[i - 1] if i or loops else P
     earlier = run[i - 2] if i > 1 or loops else before
     # what hangs loose follows a moment behind: ears and tails fly up as it drops, and flop as it rises
@@ -69,6 +69,8 @@ def pose(c, action, i, run):
         b[c.head].rotation_euler.x += -.05 if side else 0
     else:
         b["hips"].rotation_euler.z += turn * .8
+    if P.get("nod"):  # looking up (Critter Catch: a call, the Basket overhead)
+        b[c.head or "hips"].rotation_euler.x -= P["nod"] * (.75 if c.head else .30)
     beat = P["sway"]
     for o, x, y, z, lag in c.swayers:
         v = 1.35 * beat * math.cos(lag) + math.sin(lag) * math.sin(i / len(run) * math.tau * max(1, round(len(run) / 8))) + trail
@@ -104,7 +106,7 @@ def pose(c, action, i, run):
         for name, objects in looks.items():
             show(objects, name == ("open" if how == "half" else how))
         e.scale = (1.04, 1, .5) if how == "half" else (1, 1, 1)
-    laugh = action in LAUGH and how != "shut" or action == "jump" and 4 <= i <= 11 or how == "hurt" or action == "dodge" and i > 3
+    laugh = action in LAUGH and how != "shut" or action == "jump" and 4 <= i <= 11 or how == "hurt" or action == "dodge" and i > 3 or action == "spawn" and 2 <= i <= 15
     for smile, wide in c.mouths:
         show(smile, not laugh)
         if wide is not smile:
@@ -242,9 +244,13 @@ def _arms(c, action, i, P, side):
                 reach = c.reach if up > .6 else 1.0 + (c.reach - 1) * .4
                 x = min(fwd * H * reach, c.half + .60) if side else fwd * H * reach
                 y = -.28 if s == lead or not side else .18
+                if side and s == lead:  # past a round body, not inside it
+                    y = min(y, shoulder.y - .10, -1.08 * c.half)
                 z = up * H * (.92 if up > .7 else 1)
+                if side and s == lead and not c.head and up < .7:  # its face is on its body: the arm swings below it
+                    x, z = x * .72, min(z * .55, H * .26)
                 wrist = frame @ Vector((x, y, z))
-                pole = Vector((.4 * (1 if x > 0 else -1), .1, -1))
+                pole = Vector((.4 * (1 if x > 0 else -1), -.9 if side and s == lead else .1, -1))
                 look = "fist" if action in ("guard", "punch", "hit", "dodge") else "open" if up > .55 else "relax"
         reachv = wrist - shoulder
         most = L * (1.55 if action == "punch" and s == lead else 1.35)  # (it steps in to land one: no rubber arms)
@@ -257,6 +263,8 @@ def _arms(c, action, i, P, side):
         pole = pole.normalized() if pole.length > 1e-4 else Vector((0, 0, -1))
         bend = math.sqrt(max(0.0, (L / 2) ** 2 - (d / 2) ** 2)) if d < L else 0.0
         elbow = shoulder + reachv * .5 + pole * (bend * .95 + .015)
+        if want is not None and side and s == lead:
+            elbow.y = min(elbow.y, -1.02 * c.half)
         _tube_verts(a["o"], [shoulder, shoulder.lerp(elbow, .55) + pole * bend * .10, elbow, elbow.lerp(wrist, .5) + pole * bend * .06, wrist], a["rs"], a["n"], a["seg"])
         # the hand carries on from the forearm; a waving hand tips further over at each end, palm to you
         down = (wrist - elbow).normalized()

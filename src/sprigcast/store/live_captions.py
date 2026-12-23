@@ -9,7 +9,9 @@ at low priority, so the stream always comes first. Nothing leaves your PC and no
 
 It listens only:
     while it's on air (in the bloom that's showing, not hidden): off air it stops, and a minute later the helper
-    ends and its memory goes back to the system;
+    ends and its memory goes back to the system; on air but with nobody to see it (not live, not recording, no app
+    on SprigCast Camera) for 5 minutes, it rests the same way until one starts (a clip kept ready doesn't count:
+    a clip saved while it rests has no captions);
     to the sound you pick (Listen to, your mic to start), after its filters, as SprigCast already mixes it, so the
     mic is never opened twice;
     while that sound is unmuted: muted, nothing is heard and nothing is written.
@@ -46,10 +48,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 70, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 72, "adds": "Source",
           "works_with": "Your mic",
-          "about": "What you say, as captions on stream. Free, private and offline: it runs on your own PC.",
-          "new": "A simpler settings page in steps: what it hears, how it shows, closed captions, then Pick a Look."}
+          "about": "What you say, as captions on stream. Free, private and offline: it runs on your own computer.",
+          "new": "Rests after 5 minutes when you're not live, recording or on SprigCast Camera, so its speech model "
+                 "gives its memory back; it listens again when one starts, or when its bloom shows again."}
 
 KIND = "live_captions"
 W, H = 1600, 220
@@ -58,6 +61,8 @@ _LEADERS: dict[str, "LiveCaptionsSource"] = {}  # running captions by id: a vert
 RATE = 16_000  # what the speech model hears
 MIX_RATE = 48_000  # what SprigCast mixes at
 PARK_SECONDS = 60.0  # off air this long: the helper ends
+REST_AFTER_S = 300.0  # on screen but not in use this long: it stops listening (then the helper ends)
+RESTING = "Resting: listens again when you go live, record or an app uses SprigCast Camera"
 THREADS = 2
 EXE = "SprigCastCaptions.exe" if sys.platform == "win32" else "SprigCastCaptions"
 ENV_EXE = "SPRIGCAST_CAPTIONS_HELPER"  # the helper program, if not in the engine's captions folder (tests, source)
@@ -692,6 +697,10 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
     x = {"l": 0.0, "r": w - box_w}.get(across, (w - box_w) / 2)
     y = {"t": 0.0, "m": (h - box_h) / 2}.get(vertical, h - box_h)
     rect = QRectF(x, y, box_w, box_h)
+    try:  # read before painting: a bad value raised mid-paint left the painter open, which crashes Qt
+        stroke = max(0.0, min(8.0, float(settings.get("text_outline", 0) or 0))) * em * 2 / 3
+    except (TypeError, ValueError):
+        stroke = 0.0
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
@@ -708,7 +717,6 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
             p.fillRect(QRectF(rect.left(), rect.top(), bar_w, rect.height()), style.qcolor(style.colour(
                 settings.get("bar_color")) or look.accent))
             p.restore()
-    stroke = max(0.0, min(8.0, float(settings.get("text_outline", 0) or 0))) * em * 2 / 3
     shadow = bool(settings.get("text_shadow", False))
     space = metrics.horizontalAdvance(" ")
     top = rect.top() + (box_h - line_h * len(shown)) / 2
@@ -745,6 +753,22 @@ def paint(words: str, settings: dict[str, Any], detail: float = 1.0, hearing: st
 
 
 # The source --------------------------------------------------------------------------------------------------------
+
+def _in_use() -> bool:
+    """Someone can see the captions: you're live or recording, or an app (Zoom, Discord...) is watching SprigCast
+    Camera (Dew: captions stopping mid-call). Clips kept ready don't count, or captions would never rest for those
+    who keep them ready all the time: a clip saved while resting has no captions."""
+    from sprigcast.plugin_hooks import output_since
+
+    if output_since("stream") is not None or output_since("record") is not None:
+        return True
+    try:
+        from sprigcast.output import virtualcam
+
+        return bool(virtualcam.WATCHED[0])
+    except Exception:  # noqa: BLE001 (no camera part in this build)
+        return False
+
 
 @register(KIND)
 class LiveCaptionsSource(Source):
@@ -813,6 +837,9 @@ class LiveCaptionsSource(Source):
         self._srt_session = None
         self._hidden = False
         self._cc_on = False  # this one told cc608 the stream carries closed captions
+        self._rested = False  # stopped listening: on screen, but neither live nor recording for REST_AFTER_S
+        self._idle_since = time.monotonic()
+        self._rest_look = 0.0
         self.status = "ok"
 
     @property
@@ -850,6 +877,7 @@ class LiveCaptionsSource(Source):
 
     def wake(self) -> None:
         self._card.forget()
+        self._rested, self._idle_since = False, time.monotonic()  # shown again: another few minutes to try it
         if not self._hidden and not self._draft:
             self._listen()
 
@@ -862,6 +890,7 @@ class LiveCaptionsSource(Source):
         if hidden:
             self._quiet()
         elif not self._draft:
+            self._rested, self._idle_since = False, time.monotonic()
             self._listen()
 
     def stop(self) -> None:
@@ -988,7 +1017,8 @@ class LiveCaptionsSource(Source):
             fetch_model(which, progress=progress, cancel=stop)
         self.status = "Loading the speech model"
         helper = Helper(exe, model_file(which), language, words=words)
-        log.info("captions: ready in %d ms (%s)", helper.load_ms, helper.system.strip()[:120])
+        log.info("captions: %s ready in %d ms, %s model (%s)", self.id, helper.load_ms, which,
+                 helper.system.strip()[:120])
         self._helper, self._helper_key = helper, key
         return helper
 
@@ -1108,7 +1138,31 @@ class LiveCaptionsSource(Source):
 
     # Drawing -----------------------------------------------------------------------------------------------------
 
+    def rest_look(self, now: float) -> None:
+        """Once a second while drawn: on screen but neither live nor recording for REST_AFTER_S, it stops listening,
+        so the helper ends and its speech model's memory goes back (Dew, 0.7 build 3: the helper ran on an hour
+        after the stream, Ending Soon still on screen, 662 MB set aside). Going live, recording or an app watching
+        SprigCast Camera starts it again (_in_use)."""
+        if self._draft or now - self._rest_look < 1.0:
+            return
+        self._rest_look = now
+        if _in_use():
+            self._idle_since = now
+            if self._rested:
+                self._rested = False
+                if not self._hidden:
+                    log.info("captions: %s listening again", self.id)
+                    self._listen()
+            return
+        if not self._rested and now - self._idle_since >= REST_AFTER_S:
+            self._rested = True
+            log.info("captions: %s resting (%.0f min not live, recording or on SprigCast Camera)", self.id,
+                     REST_AFTER_S / 60)
+            self._quiet()
+            self.status = RESTING
+
     def video_frame(self) -> np.ndarray | None:
+        self.rest_look(time.monotonic())
         settings = self.settings
         if self.follows:  # a vertical twin: its leader's words, in its leader's look, shaped for a tall canvas
             leader = _LEADERS.get(self.follows)

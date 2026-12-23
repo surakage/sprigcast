@@ -276,7 +276,7 @@ def run(command: Command, sends: list[tuple[str, str]]) -> tuple[str, bool]:
             done.append(f"{site}: {RUNNERS[platform](command, channel)}")
             log.info("chat slash: /%s done on %s", command.name, platform)  # no names or words
         except twitch_auth.MissingScope:
-            problems.append(f"{site}: sign in to Twitch again once to allow /{command.name} (Settings → Stream)")
+            problems.append(f"{site}: sign in to Twitch again once to allow /{command.name} (Settings › Going Live › Destinations)")
         except (twitch_auth.TwitchAuthError, moderation.ModerationError, ValueError) as exc:
             problems.append(f"{site}: {str(exc).rstrip('.')}")
             log.info("chat slash: /%s refused on %s", command.name, platform)

@@ -44,6 +44,7 @@ SWATCHES = (("", "White"), ("#ff0000", "Red"), ("#ff8000", "Orange"), ("#ffff00"
             ("#00ffff", "Cyan"), ("#0000ff", "Blue"), ("#8000ff", "Purple"), ("#ff6eb4", "Pink"))
 WHO_NAMES = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
 LABEL_W = 96
+LOOK_MS, LOOK_LESS = 3000, 10  # how often the open window asks each light; one that doesn't answer: every 10th time
 RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.ON, "Turn On"), (key_lights.OFF, "Turn Off"))
 COOL_EDGE, WARM_EDGE = "#a9d4f5", "#f7b267"  # Control Center's temperature track, cool to warm
 DIM_EDGE, BRIGHT_EDGE = "#4a535a", "#eef2f4"  # dim end still shows on a dark card
@@ -205,7 +206,13 @@ class LightRow(QWidget):
         self._last_row.addWidget(text)
         return text
 
+    def held(self) -> bool:
+        """Whether a slider is being dragged: nothing moves it then."""
+        return self.kelvin.isSliderDown() or self.brightness.isSliderDown()
+
     def show_state(self) -> None:
+        if self.held():
+            return
         st = key_lights.known(self.light_id)
         answered = key_lights.reachable(self.light_id)
         self._filling = True
@@ -344,12 +351,12 @@ class LightsWindow(CardDialog):
         line = QHBoxLayout(self.bloom_row)
         line.setContentsMargins(0, 0, 0, 0)
         self.bloom_box = combo(12)
-        self.bloom_box.setFixedWidth(210)
+        self.bloom_box.setFixedWidth(310)  # room for a long name with its canvas
         self.bloom_box.setToolTip(tr("A bloom, and what your lights do when it goes on air. ● has a rule"))
         self.bloom_box.setAccessibleName(tr("Bloom"))
         self.bloom_box.activated.connect(lambda _i: self._show_bloom_rule())
         line.addWidget(self.bloom_box)
-        self.bloom_do = combo(14)
+        self.bloom_do = combo(12)
         for value, label in RULE_CHOICES:
             self.bloom_do.addItem(tr(label), value)
         self.bloom_do.setAccessibleName(tr("What your lights do in this bloom"))
@@ -387,6 +394,11 @@ class LightsWindow(CardDialog):
         buttons.addWidget(done)
         self.body.addLayout(buttons)
 
+        # (Dew, 0.7 build 3) the lights as they are, also when Control Center changes them while this is open
+        self.looks = 0
+        self.look_timer = QTimer(self)
+        self.look_timer.setInterval(LOOK_MS)
+        self.look_timer.timeout.connect(self._look)
         key_lights.on_heard(self._heard_from_worker)
         key_lights.on_changed(self.refresh)
         self.destroyed.connect(lambda: (key_lights.forget_heard(self._heard_from_worker),
@@ -597,7 +609,22 @@ class LightsWindow(CardDialog):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         key_lights.read_all()
+        self.look_timer.start()
         self._fit_width()
+
+    def hideEvent(self, event) -> None:
+        self.look_timer.stop()
+        super().hideEvent(event)
+
+    def _look(self) -> None:
+        """Every few seconds while Your Lights shows. A light that doesn't answer is asked less often: waiting for it
+        holds up the others."""
+        self.looks += 1
+        if self.page != "lights" or self.isMinimized():
+            return
+        for light_id, row in self.rows.items():
+            if not row.held() and (key_lights.reachable(light_id) is not False or self.looks % LOOK_LESS == 0):
+                key_lights.read(light_id)
 
 
 class ViewersPage:

@@ -1,6 +1,7 @@
 // Go Live On Phone: stream straight from the phone to up to 3 places with the streamer's own keys. No PC and no
 // relay: the phone's own encoder (Android: PhoneLive.kt) sends RTMP/RTMPS to each place.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show HttpClient, Platform;
 import 'dart:typed_data';
 
@@ -145,6 +146,27 @@ class GoSetup extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Kick's title and category as last saved or read here, with the channel they belong to: Kick sends neither while
+  /// the channel is offline, so Stream Details opened blank each time (user 2026-12-23). The PC keeps its own the
+  /// same way (output/stream_details.py).
+  ({String channel, String title, String id, String name})? kickLast;
+
+  void keepKickLast(String channel, {required String title, String id = '', String name = ''}) {
+    final next = (channel: channel, title: title, id: id, name: name);
+    if (next == kickLast) return;
+    kickLast = next;
+    _keep('golive.kick.last', jsonEncode({'channel': channel, 'title': title, 'id': id, 'name': name}));
+  }
+
+  void _loadKickLast(String? kept) {
+    try {
+      if (jsonDecode(kept ?? '') case final Map m) {
+        String of(String key) => '${m[key] ?? ''}';
+        kickLast = (channel: of('channel'), title: of('title'), id: of('id'), name: of('name'));
+      }
+    } catch (_) {} // nothing kept yet
+  }
+
   void setYoutubeDetails({
     required String title,
     String? description,
@@ -236,6 +258,7 @@ class GoSetup extends ChangeNotifier {
         final r = all['golive.signin.$p'];
         if (r != null && r.isNotEmpty && keys.containsKey(p)) signIns[p] = r;
       }
+      _loadKickLast(all['golive.kick.last']);
       ytDescription = all['golive.yt.description'];
       ytPrivacy = all['golive.yt.privacy'];
       ytCategory = all['golive.yt.category'] ?? '';
@@ -1122,6 +1145,7 @@ class PhoneLive extends ChangeNotifier {
   String _deadJoke = '', _deadStyle = '';
 
   Future<void> _readyDeadZoneCard() async {
+    if (GoSetup.iPhone) return; // no Dead Zone card there
     try {
       final picks = _setup?.cardFor(_setup!.deadCard);
       _deadJoke = picks?.words(() => nextDeadZoneJoke(last: _deadJoke)) ?? nextDeadZoneJoke(last: _deadJoke);
@@ -1135,7 +1159,7 @@ class PhoneLive extends ChangeNotifier {
       );
       await _ch.invokeMethod('deadZoneCard', {'rgba': card.rgba, 'width': card.width, 'height': card.height});
     } catch (e) {
-      PhoneLog.add('go live: dead zone card not handed over: $e'); // an older phone build or the iPhone (for now)
+      PhoneLog.add('go live: dead zone card not handed over: $e'); // an older phone build
     }
   }
 

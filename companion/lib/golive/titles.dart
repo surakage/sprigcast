@@ -46,9 +46,11 @@ class Titles extends ChangeNotifier {
           try {
             final r = await ask('details.get', {'platform': p}).timeout(const Duration(seconds: 20));
             if (_gone) return;
+            read.remove(p)?.dispose();
             read[p] = StreamDetails({'platform': p, ...r});
             problems.remove(p);
           } catch (e) {
+            if (_gone) return;
             problems[p] = DetailsSheetState.words(e, platformTitle(p));
             PhoneLog.add('titles: $p not read');
           }

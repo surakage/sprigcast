@@ -156,6 +156,75 @@ def test_a_turned_down_refresh_says_why_once_and_twitch_isnt_asked_again(twitch,
     assert len(asked) == 1  # the refused token isn't sent to Twitch again
 
 
+def test_twitch_busy_while_renewing_isnt_taken_as_an_expired_sign_in(twitch, store, monkeypatch):
+    """A 503 (or 429) from Twitch, or a Wi-Fi sign-in page in the way, marked the sign-in expired: events, rewards and
+    chat sending stopped until Twitch was connected again by hand. Now only a 400/401 refusal does that."""
+    monkeypatch.setattr(t, "_turned_down", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    answers = [{"error": {"status": 503, "message": "Service Unavailable"}}, {"error": {"status": 429}},
+               {"access_token": "fresh", "refresh_token": "ref2", "expires_in": 100}]
+    monkeypatch.setattr(t, "_post", lambda url, fields: answers.pop(0))
+    for _ in range(2):
+        with pytest.raises(t.TwitchAuthError, match="right now"):
+            t._refresh(tokens, "cid")
+        assert not t.renew_refused()
+    assert t._refresh(tokens, "cid")["access_token"] == "fresh"
+
+
+def test_a_web_page_instead_of_twitchs_answer_is_a_reach_error(monkeypatch):
+    class Page:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"<html>Sign in to the hotel Wi-Fi</html>"
+
+    monkeypatch.setattr(t.urllib.request, "urlopen", lambda request, timeout=0: Page())
+    with pytest.raises(t.TwitchAuthError, match="Couldn't reach Twitch"):
+        t._post(t.TOKEN_URL, {"a": "b"})
+
+
+def test_a_renewal_note_never_writes_over_a_newer_sign_in(twitch, store, monkeypatch):
+    """(Dew, 2026-12-23) The renewal notes wrote the sign-in they started from back: one saved meanwhile (another
+    SprigCast's renewal, a fresh connect) was put back to the older one."""
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    older = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    newer = dict(older, access_token="theirs", refresh_token="theirs-ref")
+    store[("SprigCast", t.TOKEN_REF)] = json.dumps(newer)
+    t._note_renewal(older, {"since": 1})
+    t._clear_renewal(older)
+    assert json.loads(store[("SprigCast", t.TOKEN_REF)])["refresh_token"] == "theirs-ref"
+
+
+def test_a_renewed_sign_in_that_reads_back_wrong_is_saved_again(twitch, store, monkeypatch, caplog):
+    monkeypatch.setattr(t, "_turned_down", "")
+    twitch.approved = True
+    t.poll_device_flow(t.start_device_flow("cid"), "cid")
+    tokens = json.loads(store[("SprigCast", t.TOKEN_REF)])
+    real_set = t.set_key
+    lost = [True]
+
+    def set_key(ref, value):  # the first save after the renewal is lost (another save put the old one back)
+        real_set(ref, value)
+        if lost[0] and '"fresh-ref"' in value:
+            lost[0] = False
+            real_set(ref, json.dumps(tokens))
+
+    monkeypatch.setattr(t, "set_key", set_key)
+    monkeypatch.setattr(t, "_post", lambda url, fields: {"access_token": "fresh", "refresh_token": "fresh-ref",
+                                                          "expires_in": 100})
+    with caplog.at_level("WARNING", logger=t.log.name):
+        t._refresh(tokens, "cid")
+    assert json.loads(store[("SprigCast", t.TOKEN_REF)])["refresh_token"] == "fresh-ref"
+    assert "didn't read back as saved" in caplog.text and "fresh-ref" not in caplog.text
+
+
 def test_a_refresh_another_sprigcast_finished_first_is_used(twitch, store, monkeypatch):
     """An update starting while the old SprigCast closes: one of them spends the token first."""
     monkeypatch.setattr(t, "_turned_down", "")

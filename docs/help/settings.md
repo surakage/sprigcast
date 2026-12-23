@@ -16,16 +16,18 @@ Open Settings with **Ctrl+,**.
 | Page | What's there |
 | --- | --- |
 | My Setup | what's ready, and what still needs setting up |
-| General | how SprigCast starts, going live, editing, privacy and logs, backup |
+| Going Live | Destinations (a card for each place), Picture and Encoder, and Start and Stop (what asks first, what starts with the stream, a stream delay) |
+| Recording | What to Record (where recordings go), Picture and Encoder, and Clips |
+| Canvas | canvas sizes and frame rate, and the virtual camera |
+| Sound | your mic, desktop sound and apps, and how loud they are |
 | Look | theme, text size and colors, with a preview |
-| Stream | Destinations (a card for each place) and Quality (Light, Balanced or Sharp, and the encoder) |
-| Video | canvas sizes and frame rate, the virtual camera, and This PC with Optimize |
-| Recording | where recordings go, their quality, and clips |
+| Building | snapping, what shows on the canvas, and projectors |
+| Performance | how much of this computer SprigCast uses, with Optimize |
 | Hotkeys | grouped, with search: stream, blooms, sound and plugins |
-| Connections | the apps you link, and Remote Control for the control API and pairing |
-| Updates | this version, what's new, and About |
+| Connections | Apps (the apps you link and the Twitch Extension), and Remote Control for phones and Stream Deck |
+| App | Startup, Updates (with About) and Your Data (settings file, logs, clearing your data) |
 
-Turn on **Expert**, at the foot of the page list, for the rows most people never need: encoder fine tuning, scaling, file names, process priority and a stream delay.
+Turn on **Expert**, at the foot of the page list, for the rows most people never need: encoder fine tuning, scaling, file names, process priority and the stream delay's own seconds.
 
 ## Stream keys
 
@@ -33,7 +35,7 @@ Stream keys and sign-ins are saved in your computer's password store (Windows Cr
 
 ## Privacy
 
-**Settings → General → Privacy** has **Hide SprigCast from screen capture**, so a display capture or a screen share doesn't show SprigCast's own window. It needs Windows 10 version 2004 or newer.
+**Settings › Performance** has **Hide SprigCast from Capture**, so a display capture or a screen share doesn't show SprigCast's own window. It needs Windows 10 version 2004 or newer.
 
 ## Stream delay
 

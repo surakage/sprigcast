@@ -449,7 +449,7 @@ def light_changes(collection: SceneCollection, apply: bool = False, pending_fps:
     """What light settings would change, as short lines, and the canvas frame rates to switch to.
 
     With ``apply`` the collection is changed too, except the canvas frame rates: those change at the
-    next start (Settings → Video), so the caller stores them. ``pending_fps`` is what is already waiting.
+    next start (Settings › Canvas), so the caller stores them. ``pending_fps`` is what is already waiting.
     ``older`` adds the savings for an older PC and ``hdd`` those for recording to a hard drive (older_changes).
     ``cpu_encodes`` moves streams and recordings to x264 on the CPU (see cpu_encodes()).
     """
@@ -512,7 +512,7 @@ def light_changes(collection: SceneCollection, apply: bool = False, pending_fps:
 
 
 def store_fps(fps: dict[str, int], collection=None, sizes: dict[str, tuple[int, int]] | None = None) -> bool:
-    """Queue canvas frame rates for the next start, next to anything Settings → Video already queued. With the
+    """Queue canvas frame rates for the next start, next to anything Settings › Canvas already queued. With the
     collection given, a change that asks for what a canvas already is isn't kept (60 → 30 → 60 with no restart
     in between left "60 fps" waiting on a 60 fps canvas, PC 2026-11-19). True when something waits afterwards."""
     import json

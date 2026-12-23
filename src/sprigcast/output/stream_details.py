@@ -242,8 +242,9 @@ def save_tokens(service: str, reply: dict, name: str, renewed: bool = False) -> 
     set_key(TOKEN_REF[service], json.dumps(tokens))
     _remember(service, name)
     # A renewal (about every hour) isn't a sign-in: the owner's log said "youtube signed in" 16 times (build 19).
-    log.log(logging.DEBUG if renewed else logging.INFO, "stream details: %s %s", service,
-            "sign-in renewed" if renewed else "signed in")
+    # Said at INFO all the same, so a log can show when each sign-in was saved (Dew, 2026-12-23: a lost Twitch
+    # sign-in that two saves at once may have caused).
+    log.info("stream details: %s %s", service, "sign-in renewed" if renewed else "signed in")
 
 
 def sign_out(service: str) -> None:
@@ -446,7 +447,7 @@ def _twitch(call):
     if not tokens:
         raise NeedsSignIn(tr("Sign in to {label} to change your stream details.", label="Twitch"))
     if TWITCH_SCOPE not in (tokens.get("scope") or []):
-        raise NeedsSignIn("Sign in to Twitch again once (Settings → Stream), so SprigCast may change your stream details.")
+        raise NeedsSignIn("Sign in to Twitch again once (Settings › Going Live › Destinations), so SprigCast may change your stream details.")
     try:
         if time.time() >= float(tokens.get("expires_at", 0)):
             tokens = twitch_auth._refresh(tokens, cid)
@@ -458,7 +459,7 @@ def _twitch(call):
     except twitch_auth.TwitchAuthError as exc:
         raise NeedsSignIn(str(exc)) from exc
     except PermissionError as exc:
-        raise NeedsSignIn("Sign in to Twitch again in Settings → Stream.") from exc
+        raise NeedsSignIn("Sign in to Twitch again in Settings › Going Live › Destinations.") from exc
 
 
 def _helix(method: str, path: str, token: str, cid: str, body: dict | None = None) -> dict:

@@ -3,7 +3,7 @@
 // button. Data comes from SprigCast through the SprigCast extension helper (worker/worker.js): once when it opens,
 // then as Twitch's extension messages while the streamer is live. A tab shows only while its plugin is on in
 // SprigCast (Commands: while the streamer's Chat Bot has commands viewers can use; the Chat Bot's points board:
-// while its points are on). The viewer's own place on the points board and the commands come with the first load,
+// while its points are on; its levels: while they are). The viewer's own points, level and the commands come with the first load,
 // and again when the viewer opens them a minute or more later.
 
 const EBS = "https://extension.slothbloom.com";
@@ -15,11 +15,12 @@ const BOARDS = [
   ["first_five", "First Five", "points"],
   ["word_bloom", "Word Bloom", "letters"],
   ["chat_points", "Chat Points", "points"],  // the Chat Bot's: its title and unit are the streamer's own name for them
+  ["levels", "Levels", "level"],  // the Chat Bot's: [name, level], and the titles with the level that gives each
 ];
 const STALE_MS = 60 * 1000;  // the viewer's own points and the commands are asked for again after this, when opened
 
 const state = { token: "", linked: false, snapshot: {}, journal: null, walker: null, village: [], tab: "", board: "",
-                note: "", commands: [], points: null, loadedAt: 0 };
+                note: "", commands: [], points: null, level: null, loadedAt: 0 };
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,6 +50,32 @@ function has(mask, num) {
 
 function art(critter, glimmer = false) {
   return `critters/${critter.name.toLowerCase()}${glimmer ? "-glimmer" : ""}.webp`;
+}
+
+// A critter's picture. Pointed at, touched or reached with the keyboard it comes alive (a small moving picture, only
+// loaded then); `always` for the one you walk as. Still for anyone who asked their device for less motion.
+const CALM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function portrait(critter, glimmer, attrs = {}, always = false) {
+  const still = art(critter, glimmer);
+  const image = el("img", { src: still, ...attrs });
+  if (!CALM && always) comeAlive(image, true);
+  return image;
+}
+
+function comeAlive(image, on) {
+  const src = image.getAttribute("src").replace(/(-alive)?\.webp$/, on && !CALM ? "-alive.webp" : ".webp");
+  if (src !== image.getAttribute("src")) image.setAttribute("src", src);
+  image.classList.toggle("alive", on && !CALM);
+  image.onerror = on ? () => comeAlive(image, false) : null;
+}
+
+function wakes(cell) {
+  const image = cell.querySelector("img");
+  for (const [event, on] of [["pointerenter", true], ["focusin", true], ["pointerleave", false], ["focusout", false]]) {
+    cell.addEventListener(event, () => comeAlive(image, on));
+  }
+  return cell;
 }
 
 function tabsOn() {
@@ -81,6 +108,7 @@ async function load() {
     state.walker = body.walker || null;
     state.commands = Array.isArray(body.commands) ? body.commands : [];
     state.points = body.points || null;
+    state.level = body.level || null;
     state.loadedAt = Date.now();
     state.note = "";
   } catch (error) {
@@ -101,7 +129,7 @@ function freshen() {
 function openTab(tab, board) {
   state.tab = tab;
   if (board) state.board = board;
-  if (tab === "commands" || (tab === "boards" && state.board === "chat_points")) freshen();
+  if (tab === "commands" || (tab === "boards" && ["chat_points", "levels"].includes(state.board))) freshen();
   draw();
 }
 
@@ -121,10 +149,11 @@ function drawDex(view) {
   for (const critter of state.village) {
     const mine = has(journal.v, critter.num);
     const shiny = has(journal.g, critter.num);
-    grid.append(el("li", { class: `cell ${mine ? "caught" : "unknown"} ${critter.rarity}`,
-                           title: mine ? `#${critter.num} ${critter.name}` : `#${critter.num} ???` },
-      el("img", { src: art(critter, shiny), alt: mine ? critter.name : "Not caught yet", loading: "lazy" }),
-      el("span", {}, mine ? critter.name : `#${critter.num}`)));
+    const cell = el("li", { class: `cell ${mine ? "caught" : "unknown"} ${critter.rarity}`,
+                            title: mine ? `#${critter.num} ${critter.name}` : `#${critter.num} ???` },
+      portrait(critter, shiny, { alt: mine ? critter.name : "Not caught yet", loading: "lazy" }),
+      el("span", {}, mine ? critter.name : `#${critter.num}`));
+    grid.append(mine ? wakes(cell) : cell);
   }
   view.append(section("Field Journal", grid));
 }
@@ -168,10 +197,10 @@ function drawWalker(view) {
   for (const critter of mine) {
     for (const glimmer of has(journal.g, critter.num) ? [false, true] : [false]) {
       const chosen = state.walker && state.walker.num === critter.num && state.walker.glimmer === glimmer;
-      grid.append(el("li", { class: `cell caught ${critter.rarity}${chosen ? " chosen" : ""}` },
+      grid.append(wakes(el("li", { class: `cell caught ${critter.rarity}${chosen ? " chosen" : ""}` },
         el("button", { type: "button", "aria-pressed": chosen ? "true" : "false", onclick: () => pick(critter, glimmer) },
-          el("img", { src: art(critter, glimmer), alt: "" }),
-          el("span", {}, glimmer ? `${critter.name} ✦` : critter.name))));
+          portrait(critter, glimmer, { alt: "" }),
+          el("span", {}, glimmer ? `${critter.name} ✦` : critter.name)))));
     }
   }
   view.append(section("Pick Your Walker", grid));
@@ -180,7 +209,7 @@ function drawWalker(view) {
 function walkerHero() {
   const now = state.walker && state.village.find((c) => c.num === state.walker.num);
   return el("div", { class: "card hero" }, now
-    ? el("div", { class: "walking" }, el("img", { src: art(now, state.walker.glimmer), alt: "" }),
+    ? el("div", { class: "walking" }, portrait(now, state.walker.glimmer, { alt: "" }, true),
          el("div", {}, el("small", { class: "quiet" }, "You walk as"),
             el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`)))
     : el("b", {}, "Chat while the stream is live and you'll walk in."));
@@ -212,6 +241,7 @@ function drawBoards(view) {
   if (!title) return;
   const board = boards[state.board] || {};
   const rows = board.rows || [];
+  if (state.board === "levels") return drawLevels(view, board);
   const mine = state.board === "chat_points" && state.linked && state.points ? state.points.rank : 0;
   view.append(section(title, boardList(rows, unit, state.board === "chat_points" ? rows.length : 10, mine),
     board.resets ? el("p", { class: "quiet small" }, `Starts again ${board.resets}`) : ""));
@@ -233,6 +263,51 @@ function myPoints(rows, title, unit) {
     el("span", {}, "You"), el("b", {}, `${Number(mine.score).toLocaleString()}`, el("small", {}, ` ${unit}`))));
   return section("You", mine.rank > rows.length ? row : el("p", { class: "quiet" }, `You're #${mine.rank} this month.`),
     spend);
+}
+
+// The Chat Bot's levels: the viewer's own, the leaderboard, and every title with the level that gives it
+function titles() {
+  return ((state.snapshot.boards || {}).levels || {}).titles || [];
+}
+
+function titleFor(level) {
+  return titles().filter(([at]) => level >= at).map(([, title]) => title).pop() || "";
+}
+
+function drawLevels(view, board) {
+  const mine = state.linked && state.level;
+  if (!state.linked) view.append(shareButton("Share your Twitch ID to see your level, XP and title."));
+  else if (mine) view.append(section("You", ...myLevel(mine)));
+  else view.append(section("You", el("p", { class: "quiet" }, "Chat while the stream is live to earn XP.")));
+  const rows = board.rows || [];
+  view.append(section("Levels", rows.length
+    ? el("ol", { class: "board" }, rows.map(([name, level], i) => el("li", {
+        class: `${i < 3 ? `top${i + 1}` : ""}${mine && mine.rank === i + 1 ? " me" : ""}` },
+        el("i", { class: "rank" }, `${i + 1}`),
+        el("span", { class: "two" }, name, titleFor(level) ? el("small", { class: "quiet" }, titleFor(level)) : ""),
+        el("b", {}, el("small", {}, "Level "), `${level}`))))
+    : el("p", { class: "quiet" }, "Nobody yet.")));
+  if (titles().length) {
+    view.append(section("Titles", el("ul", { class: "menu" }, titles().map(([at, title]) => {
+      const earned = mine && mine.level >= at;
+      return el("li", { class: earned ? "earned" : "" }, el("span", {}, title),
+                el("small", { class: "quiet tag" }, earned ? `✓ Level ${at}` : `Level ${at}`));
+    }))));
+  }
+}
+
+// "Level 7 · Seedling", the XP bar to the next level, and the next title
+function myLevel(mine) {
+  const title = titleFor(mine.level);
+  const next = titles().find(([at]) => at > mine.level);
+  const share = Math.min(100, Math.round((100 * mine.into) / Math.max(1, mine.next)));
+  return [
+    el("b", { class: "big" }, `Level ${mine.level}`, title ? el("small", {}, ` ${title}`) : ""),
+    el("div", { class: "bar" }, el("i", { style: `width:${share}%` })),
+    el("p", { class: "quiet small" }, `${Number(mine.into).toLocaleString()} of ${Number(mine.next).toLocaleString()} XP to level `
+      + `${mine.level + 1} · ${Number(mine.xp).toLocaleString()} XP in all`),
+    next ? el("p", { class: "quiet small" }, `Next title: ${next[1]} at level ${next[0]}`) : "",
+  ];
 }
 
 function boardList(rows, unit, most, mine = 0) {
@@ -351,7 +426,7 @@ function drawHome(view, tabs) {
     const now = state.village.find((c) => c.num === state.walker.num);
     if (now) {
       view.append(snippet("walker", "Your Walker", el("div", { class: "walking" },
-        el("img", { src: art(now, state.walker.glimmer), alt: "" }),
+        portrait(now, state.walker.glimmer, { alt: "" }, true),
         el("b", { class: "big" }, `${now.name}${state.walker.glimmer ? " ✦" : ""}`))));
     }
   }
@@ -367,7 +442,12 @@ function drawHome(view, tabs) {
   }
   if (has_.has("boards")) {
     const boards = state.snapshot.boards || {};
+    if (state.linked && state.level && boardsOn().some(([id]) => id === "levels")) {
+      view.prepend(el("button", { type: "button", class: "section snippet", onclick: () => openTab("boards", "levels") },
+        el("h2", {}, "Your Level", el("span", { class: "more" }, "›")), ...myLevel(state.level)));
+    }
     for (const [id, title, unit] of boardsOn()) {
+      if (id === "levels") continue;  // Home has the viewer's own instead
       const rows = (boards[id] || {}).rows || [];
       const mine = id === "chat_points" && state.linked && state.points ? state.points : null;
       if (!rows.length && !(mine && mine.points)) continue;
@@ -377,7 +457,7 @@ function drawHome(view, tabs) {
           : ""));
     }
   }
-  const ranks = boardsOn().some(([id]) => id === "chat_points");
+  const ranks = boardsOn().some(([id]) => ["chat_points", "levels"].includes(id));
   if (!state.linked && (has_.has("dex") || has_.has("walker"))) {
     view.append(shareButton(ranks ? "Share your Twitch ID to see your Dex, pick your walker and see where you rank."
       : "Share your Twitch ID to see your Dex and pick your walker."));
@@ -423,6 +503,7 @@ async function start() {
   }
   const open = $("open");
   if (open) {
+    wakes(open);
     open.addEventListener("click", () => {
       const app = $("app");
       app.hidden = !app.hidden;

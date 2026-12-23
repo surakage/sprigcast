@@ -1082,7 +1082,11 @@ class _EventCard extends StatelessWidget {
     final (:colours, :icon, :title, :more) = eventLook(line);
     final (fill, edge) = colours;
     return Semantics(
-      label: [title, if (more.isNotEmpty) more, 'on ${Canopy.platformName(line.platform)}'].join(', '),
+      label: [
+        title,
+        if (more.isNotEmpty) more,
+        t('on {0}', [Canopy.platformName(line.platform)]),
+      ].join(', '),
       excludeSemantics: true,
       child: Container(
         margin: EdgeInsets.only(bottom: 7),

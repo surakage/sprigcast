@@ -16,11 +16,14 @@ class MainActivity : FlutterActivity() {
 
     private var shareAction: ((String) -> Unit)? = null
     private var cardPress: ((String) -> Unit)? = null
+    private var homeWatch: HomeWatch? = null
 
     /** The app was swiped away: the notifications' buttons act by themselves (Stop) instead of asking a closed app. */
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         if (ShareService.onAction === shareAction) ShareService.onAction = null // not a newer screen's
         if (LiveCard.onPress === cardPress) LiveCard.onPress = null
+        homeWatch?.stop()
+        homeWatch = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -88,11 +91,25 @@ class MainActivity : FlutterActivity() {
             }
         }
         // SprigCast PCs on the home network (PcFinder.kt), same call as the iPhone's (Hawthorn)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/find").setMethodCallHandler { call, result ->
-            if (call.method == "browse") {
-                PcFinder.browse(applicationContext, (call.argument<Int>("timeoutMs") ?: 3000).toLong()) { result.success(it) }
-            } else {
-                result.notImplemented()
+        val find = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/find")
+        find.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "browse" -> PcFinder.browse(
+                    applicationContext,
+                    (call.argument<Int>("timeoutMs") ?: 3000).toLong(),
+                    call.argument<String>("id") ?: "",
+                ) { result.success(it) }
+                // "network" {online} each time the phone joins, leaves or switches networks (HomeWatch.kt)
+                "watch" -> {
+                    homeWatch?.stop()
+                    homeWatch = if (call.argument<Boolean>("on") == true) {
+                        HomeWatch(applicationContext) { online -> find.invokeMethod("network", mapOf("online" to online)) }
+                    } else {
+                        null
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
         PhoneWatch.onStepDown = { on, why ->

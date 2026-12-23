@@ -1,6 +1,6 @@
 """First Five: the first viewers each stream claim 1st to 5th place with channel points (1 to 5 places, you pick).
 
-Add First Five (+ → Plugins → First Five) and connect Twitch (Settings → Stream): SprigCast makes one reward per
+Add First Five (+ → Plugins → First Five) and connect Twitch (Settings › Going Live › Destinations): SprigCast makes one reward per
 place, "First Five: Claim 1st Place" up to "5th Place" (its own, so it may refund them). Places (1 to 5, user
 2026-12-05: "if they just want 1 redeem they can set it up for that"): places you don't use are hidden from
 viewers, not deleted, so turning them back on keeps their history. When you go live only 1st is open;
@@ -42,15 +42,15 @@ from sprigcast.core import avatars, cards, painted, people_card, showing
 from sprigcast.core.scene import CARD_START
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 70, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "A simpler settings page in steps: the places, the card, what chat says; the queue waits under More."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -268,7 +268,7 @@ def look_now(api) -> None:
         reward.ensure(community.words(str(settings.get("claim_title") or CLAIM_TITLE), place=PLACES[i]), cost,
                       also=(_title(settings, i),), picked=settings.get(f"reward_id_{i + 1}"))
     if all(r.id for r in REWARDS[:count]):
-        live = output_since("stream") is not None
+        live = live_for_viewers() is not None
         # first look, the stream ended without word from Twitch, or Places changed: titles and what's open again
         if _LIVE[0] is None or (_LIVE[0] and not live) or _COUNT[0] != count:
             _COUNT[0] = count
@@ -441,7 +441,7 @@ def _reset(api, data):
     settings = _settings(api)
     BOARD.places = []
     BOARD.save()
-    set_rewards(settings, output_since("stream") is not None)
+    set_rewards(settings, live_for_viewers() is not None)
     return _get(api, data)
 
 

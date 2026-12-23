@@ -362,13 +362,16 @@ def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
 
     col, w = _window(tmp_path, monkeypatch)
     try:
-        guests = next(a.menu() for a in w._tools_menu.actions() if a.menu() and a.text() == "Phone && Guests")
-        labels = [a.text() for a in guests.actions() if a.text()]
-        assert labels == ["Phone Companion…", "Guest Link…"]
+        # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link
+        from sprigcast.app import phone_guests
+        from sprigcast.app.menu_look import GROUP
+
+        entry = next(a for a in w._tools_menu.actions() if a.text() == "Phone && Guests" and not a.property(GROUP))
+        assert entry.menu() is None
         opened = []
-        monkeypatch.setattr(co_stream_card, "open_guest_link", lambda window: opened.append(window))
-        next(a for a in guests.actions() if a.text() == "Guest Link…").trigger()
-        assert opened == [w]
+        monkeypatch.setattr(phone_guests, "open_phone_guests", lambda window, page="": opened.append((window, page)))
+        entry.trigger()
+        assert opened == [(w, "")]
 
         room = {"room": "abcdefghijklmnop", "key": "k" * 32, "guest_url": "https://guest.slothbloom.com/g/abc",
                 "host_url": "https://guest.slothbloom.com/h#abc.key"}
@@ -387,3 +390,76 @@ def test_guest_link_has_its_own_place_in_tools(tmp_path, monkeypatch):
             w.add_guest_here()
     finally:
         w.close()
+
+
+def test_tools_draws_every_tile_even_when_one_entry_is_gone(tmp_path, monkeypatch):
+    """(Dew, 0.7 build 3 PC) "QAction already deleted" in Tools' draw_tiles each open: the first gone entry stopped
+    the loop, so the rest never got their tiles. A gone one is skipped now, and the list is drawn once."""
+    import shiboken6
+
+    col, w = _window(tmp_path, monkeypatch)
+    try:
+        tiles = list(w._tools_tiles)
+        gone = tiles[0][0]
+        rest = [a.menuAction() if hasattr(a, "menuAction") else a for a, _ in tiles[1:]]
+        shiboken6.delete(gone)
+        w._tools_menu.aboutToShow.emit()
+        assert all(not a.icon().isNull() for a in rest)
+        assert w._tools_tiles == []
+        w._tools_menu.aboutToShow.emit()  # a second open: nothing left to draw, no error
+    finally:
+        w.close()
+
+
+def test_a_bloom_add_menu_filled_again_never_focuses_a_deleted_find_field():
+    """Dew 0.7 test build 3: "QLineEdit already deleted" when Add a Leaf opened, because every fill hooked a new
+    focus call to the menu and the old fields were deleted on the next fill."""
+    from unittest.mock import MagicMock
+
+    import shiboken6
+    from PySide6.QtWidgets import QApplication, QLineEdit, QMenu
+
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    menu = QMenu()
+    host = MagicMock()
+    for _ in range(3):  # filled three times, as the menu is each time something changes
+        menu.clear()
+        MainWindow._sprig_finder(host, menu)
+    QApplication.processEvents()
+    fields = menu.findChildren(QLineEdit)
+    assert menu.receivers("2aboutToShow()") == 1
+    menu.aboutToShow.emit()  # raised "already deleted" before the fix
+    QApplication.processEvents()
+    assert all(shiboken6.isValid(f) for f in fields)
+    assert menu._sprig_find_field in fields
+    menu.deleteLater()
+
+
+def test_find_a_sprig_finds_every_word_in_folders_and_plugin_lists():
+    """Dew, PC 0.7-3: "video req" found nothing. Every word counts, anywhere in the name, inside submenus too."""
+    from unittest.mock import MagicMock
+
+    from PySide6.QtWidgets import QApplication, QMenu
+
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    menu = QMenu()
+    MainWindow._sprig_finder(MagicMock(), menu)
+    new = menu.addAction("New Bloom…")
+    plugins = menu.addMenu("Plugin Sprig")
+    requests = plugins.addAction("Video Requests")
+    alerts = plugins.addAction("Alerts")
+    folder = menu.addMenu("Plugins")
+    folder.menuAction().setProperty("sprigFolder", True)
+    walkers = folder.addAction("Chat Walkers")
+    menu._sprig_find_field.setText("video req")
+    assert requests.isVisible() and plugins.menuAction().isVisible()
+    assert not alerts.isVisible() and not new.isVisible() and not folder.menuAction().isVisible()
+    menu._sprig_find_field.setText("walkers chat")  # words in any order
+    assert walkers.isVisible() and folder.menuAction().isVisible() and not requests.isVisible()
+    menu._sprig_find_field.setText("")
+    assert all(a.isVisible() for a in (new, requests, alerts, walkers))
+    menu.deleteLater()

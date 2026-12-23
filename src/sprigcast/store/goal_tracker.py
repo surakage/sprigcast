@@ -22,7 +22,7 @@ the places together. What each place can tell:
     Kick      subscribers; Kick doesn't share a follower count
 A place it can't read, or that isn't signed in, adds nothing and is named in goal.get's "unread".
 
-It counts while SprigCast reads your chats (your own channels, the ones in Settings → Stream), so a Goal Tracker in
+It counts while SprigCast reads your chats (your own channels, the ones in Settings › Going Live › Destinations), so a Goal Tracker in
 your garden keeps them read, like the Chat panel does. Nothing is asked of the platforms on a timer for it: it
 hears the same subs, follows and cheers the Activity tab lists. The count is kept with your blooms.
 
@@ -58,10 +58,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 70, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 72, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, or your own count",
           "about": "Up to three goals (follows, subs, bits or your own) in one small card, each with a bar.",
-          "new": "A simpler settings page in steps: one step per goal, then Pick a Look."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -80,7 +80,7 @@ LEAST_PX = 15  # a long goal name (or place counts line) gets this small before 
 
 TRACKS = [("", "Off"), ("follows", "Follows"), ("subs", "Subs"), ("bits", "Bits"), ("own", "My own")]
 NAMES = {key: label for key, label in TRACKS if key}
-FROM = [("all", "All places"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")]
+FROM = [("all", "All Places"), ("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")]
 KINDS_OF = {  # what each goal hears: the chat event kinds (chat.ChatMessage.kind)
     "follows": {"Follow"},
     "subs": {"Sub", "Gift Subs", "Member", "Gift Memberships"},
@@ -103,7 +103,7 @@ def from_choices(tracks: Any) -> list[tuple[str, str]]:
     if tracks == "bits":
         return [("twitch", "Twitch")]
     places = [p for p in PLACES if (p, tracks) not in CANT]
-    return ([("all", "All places")] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
+    return ([("all", "All Places")] if len(places) > 1 else []) + [(p, NAMES_OF[p]) for p in places]
 
 
 def _key(n: int, part: str) -> str:
@@ -247,7 +247,7 @@ def read_real(tracks: str, where: str) -> dict[str, Any]:
             continue
         if not _signed_in(place):
             if where != "all":
-                unread.append(f"Sign in to {label} in Settings → Stream to read it")
+                unread.append(f"Sign in to {label} in Settings › Going Live › Destinations to read it")
             continue
         try:
             parts[place] = TOTALS[place](tracks)

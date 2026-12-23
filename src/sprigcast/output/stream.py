@@ -85,7 +85,7 @@ SERVICES: dict[str, Service] = {
                     "Key: Kick dashboard → Settings → Stream URL & Key.",
                     1920, 60, 8000, default_server="rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/"),
     "tiktok": Service("TikTok", "", 6000, "vertical",
-                      "Server and key: TikTok LIVE Producer (needs LIVE access), copy Server URL and Stream key.",
+                      "Copy the Server URL and Stream Key from TikTok LIVE Producer (needs LIVE access).",
                       1280, 30, 4000),
     "x": Service("X", "", 9000, "horizontal",
                  "Server and key: X Media Studio → Producer → Sources → Create source.", 1920, 30, 6000),
@@ -797,6 +797,8 @@ class Streamer(LiveClock, Recorder):
                 self.status = "stopped"
                 return
             except Exception as exc:
+                # Not only at the next try: until then (up to 30 s) Twitch Enhanced still read "live", all good.
+                self.connected = False
                 message = self.redact(str(exc) or exc.__class__.__name__)
                 if ended_with_the_stream(self, message):
                     return

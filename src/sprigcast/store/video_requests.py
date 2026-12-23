@@ -49,16 +49,16 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 70, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 72, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, YouTube chat",
           "about": "Viewers ask for YouTube videos; you play, pause, skip and reorder the list, and they play on stream "
                    "one after another.",
-          "new": "A simpler settings page in steps: the requests, chat, what plays, then Pick a Look."}
+          "new": "A Test Only stream doesn't count as live, since viewers can't see it."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -249,7 +249,7 @@ def rules_refuse(video: str, settings: dict[str, Any], platform: str = "", user_
 
 
 def _open(settings: dict[str, Any]) -> bool:
-    return not settings.get("only_live", True) or output_since("stream") is not None
+    return not settings.get("only_live", True) or live_for_viewers() is not None
 
 
 # Asking: rewards and chat ---------------------------------------------------------------------------------------
@@ -931,7 +931,11 @@ def _api_remove(api, data):
 
 def _api_move(api, data):
     _need(api)
-    if not move(_entry(data), int((data or {}).get("index") or 0)):
+    try:
+        index = int((data or {}).get("index") or 0)
+    except (TypeError, ValueError):
+        raise ApiError("bad_request", "index must be a whole number (0 is the top).") from None
+    if not move(_entry(data), index):
         raise ApiError("not_found", "No request with that id.")
     return _state()
 

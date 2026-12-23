@@ -724,27 +724,26 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
             return [a.text() for a in menu.actions() if not a.isSeparator() and not a.property("menuGroup")]
 
         # Only what has no other home on screen (each removed item is still reachable elsewhere).
-        assert texts(0) == ["Open Recordings Folder", "Repot as MP4…", "Trim and Export…", "Record My Screen", "Export Settings…",
-                            "Import Settings…", "Quit"]
+        # (Settings 0.8) File keeps the Settings File and Quit; recordings live in the Record button's menu
+        assert texts(0) == ["Save Settings to a File…", "Load Settings from a File…", "Quit"]
         assert texts(1) == ["Undo", "Redo"]
         assert texts(2)[-2:] == ["Web Panels…", "Reset Panels"]
         assert "Stats" not in texts(2) and "Projector" not in texts(2)
         assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Restore Earlier Version", "Missing Files…",
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
-        assert texts(5) == ["Get Started", "Stream Doctor", "Chat", "Twitch Extension", "Phone && Guests", "Brand Kit", "Sound",
+        assert texts(5) == ["Get Started", "Stream Doctor", "Chat", "Sprouts", "Twitch Extension", "Phone && Guests", "Brand Kit", "Sound",
                             "Plugins"]
         inside = {a.text(): [b.text() for b in a.menu().actions()] for a in w._tools_menu.actions() if a.menu()}
         assert inside == {
             "Chat": ["Chat Bot…", "AI…", "Rewards…",
                      *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else [])],
-            "Phone && Guests": ["Phone Companion…", "Guest Link…"],
             "Brand Kit": ["Brand Kit…", "Seeds…", "Lights…"],
-            "Plugins": ["Plugin Store…"]}
+            "Plugins": ["Plugin Store…", "Your Plugins…"]}
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}
-        assert {machine_words("Optimize for this PC"), "Starter kit", "Check for updates", "Stats", "Main", "Stream details"} <= palette
+        assert {machine_words("Optimize for this PC"), "Starter kit", "Check for updates", "All the Numbers", "Main", "Stream details"} <= palette
         shown = []
         monkeypatch.setattr("sprigcast.app.card.CardDialog.exec", lambda self: shown.append(self))  # (V1 card)
         help_menu = w.menuBar().actions()[6].menu()
@@ -776,7 +775,7 @@ def test_support_pop_up_offers_me_or_either_charity(app):
     assert TIP_URL == "https://slothbloom.com/tip"
 
 
-def test_file_menu_repots_a_recording_as_mp4(app, tmp_path, monkeypatch):
+def test_record_menu_repots_a_recording_as_mp4(app, tmp_path, monkeypatch):
     import av
     import keyring
     import numpy as np
@@ -795,8 +794,11 @@ def test_file_menu_repots_a_recording_as_mp4(app, tmp_path, monkeypatch):
             out.mux(packet)
     w = MainWindow(_collection(), tmp_path / "scenes.json")
     try:
-        file_menu = w.menuBar().actions()[0].menu()
-        assert "Repot as MP4…" in [a.text() for a in file_menu.actions()]
+        from sprigcast.app import record_menu
+        from sprigcast.app.menu_look import V1Menu
+
+        menu = V1Menu("", w)  # (Settings 0.8) Record's menu › Another Recording… (File keeps the Settings File)
+        assert "Repot as MP4…" in [a.text() for a in record_menu.fill(w, menu)["other"].actions()]
         w.repot([src]).join(30)
         for _ in range(20):
             app.processEvents()

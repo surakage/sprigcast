@@ -87,7 +87,7 @@ def test_the_list_and_the_one_playing(vr, window):
     assert window.now_title.text() == "Lofi" and window.now_who.text() == "Requested by V0"
     assert window.skip.isEnabled() and window.play.mark == "pause"
     rows = window.rows.rows()
-    assert [r.entry["video"] for r in rows] == ["bbbbbbbbbbb", "ccccccccccc"] and window.count.text() == "2 waiting"
+    assert [r.entry["video"] for r in rows] == ["bbbbbbbbbbb", "ccccccccccc"] and window.count.text() == "2 Waiting"
     window.pause_or_play()
     assert vr.current()["paused"] and window.play.mark == "play" and window.state.text() == "Paused"
 

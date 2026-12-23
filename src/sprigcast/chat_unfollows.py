@@ -160,7 +160,7 @@ def check() -> list[dict[str, Any]]:
         uid, login, followers = read_followers()
         RUN.problem = ""
     except twitch_auth.MissingScope:
-        RUN.problem = "Connect Twitch again once to track unfollows (Settings → Stream)."
+        RUN.problem = "Connect Twitch again once to track unfollows (Settings › Going Live › Destinations)."
         raise
     except TooMany as exc:
         RUN.problem = str(exc)

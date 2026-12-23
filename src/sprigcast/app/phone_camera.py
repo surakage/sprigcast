@@ -345,6 +345,23 @@ def _pin_text(pin: str) -> str:
     return f"{pin[:3]} {pin[3:]}"
 
 
+def quiet_words(collection, source_id: str) -> str:
+    """(user 2026-12-23) "the mic does not transfer": a phone leaf placed only in blooms that aren't on air is left
+    out of the mix (Collection.sounds_quiet_now: hidden mics never reach a stream). Say where it plays, so the
+    leaf's line never says "sound on" while nothing is heard. "" when its sound is in the mix."""
+    if collection is None or not source_id:
+        return ""
+    try:
+        if source_id not in collection.sounds_quiet_now():
+            return ""
+        homes = [b.name for b in collection.bloom_choices() if source_id in collection.sounds_in(b.id)]
+    except Exception:  # never let the status line fail over a reading
+        return ""
+    if len(homes) == 1:
+        return tr("sound plays when {bloom} is on air", bloom=homes[0])
+    return tr("sound plays when its bloom is on air")
+
+
 class PhoneDialog(CardDialog):
     """Scan to connect, then the 6-digit code; whether the phone is sending, and what SprigCast shows of it.
     Landscape or portrait sets the leaf's shape."""
@@ -384,7 +401,7 @@ class PhoneDialog(CardDialog):
         self.link_app.setStyleSheet(theme.button_style(12, "6px 16px") + theme.SAVE_COLORS)  # a link made: green
         self.link_app.setCursor(Qt.CursorShape.PointingHandCursor)
         self.link_app.setAutoDefault(False)
-        self.link_app.setToolTip(tr("Tools → Phone & Guests → Phone Companion: link the SprigCast Companion app once"))
+        self.link_app.setToolTip(tr("Tools › Phone & Guests › Add a Phone: link the SprigCast Companion app once"))
         self.link_app.clicked.connect(self._open_companion)
         app.addWidget(self.link_app, 0, Qt.AlignmentFlag.AlignLeft)
         self.fold = QPushButton()
@@ -488,7 +505,7 @@ class PhoneDialog(CardDialog):
         self.away = QLabel()
         self.away.setWordWrap(True)
         self.away.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
-        self.away.linkActivated.connect(lambda _=None: self._open_companion())
+        self.away.linkActivated.connect(lambda _=None: self._open_your_phones())
         self.away.hide()
         state.addWidget(self.away)
         label = field_label(tr("Shape"))
@@ -598,9 +615,16 @@ class PhoneDialog(CardDialog):
         if opener is not None:
             opener()
 
+    def _open_your_phones(self) -> None:
+        opener = getattr(self.parent(), "open_phone_guests", None)
+        if opener is not None:
+            opener("phones")
+        else:
+            self._open_companion()
+
     def _show_away(self) -> None:
-        """Camera From Anywhere on this leaf: how it is, and the way to its switch (on the phone's own row in Tools
-        → Phone Companion, so there's one place to change it)."""
+        """Camera From Anywhere on this leaf: how it is, and the way to its switch (on the phone's own card in Tools
+        › Phone & Guests › Your Phones, so there's one place to change it)."""
         from sprigcast.app import phone_away
 
         words = "" if self.screen or phone_away._away is None else \
@@ -608,7 +632,7 @@ class PhoneDialog(CardDialog):
         self.away.setVisible(bool(words))
         if words:
             self.away.setText(f"{tr('Camera From Anywhere')}: {words}  "
-                              f"<a href=\"#\" style=\"color: {theme.ACCENT};\">{tr('Open Phone Companion')}</a>")
+                              f"<a href=\"#\" style=\"color: {theme.ACCENT};\">{tr('Open Your Phones')}</a>")
 
     def _show_browser(self, on: bool) -> None:
         """No app: the phone's browser page, by its QR and code (folded away until asked for)."""
@@ -644,7 +668,13 @@ class PhoneDialog(CardDialog):
 
         h = phone_stream.health(self.view.source_id) if on else None
         if h is not None:  # the engine reads the phone's own stream: how it's coming, measured
-            self.status.setText(phone_stream.health_words(h))
+            # (user 2026-12-23, iPhone on the Mac) the battery stays on this line too, and when the mix leaves this
+            # leaf's sound out (no bloom it's in is on air) it says so instead of "sound on"
+            quiet = quiet_words(getattr(self.parent(), "collection", None), self.view.source_id)
+            words = phone_stream.health_words(h)
+            if quiet:
+                words = words.replace(tr("sound on"), quiet)
+            self.status.setText(words + (f" · {battery}" if battery else ""))
             self.status.setToolTip(tr("The ms is how long SprigCast holds the phone's pictures before showing them."))
         self.test.setVisible(h is not None and self._test is None)
         self.reach.refresh(on)

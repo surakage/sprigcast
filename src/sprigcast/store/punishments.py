@@ -1,6 +1,6 @@
 """Streamer Punishments: viewers spend channel points on short screen effects or on-camera exercises.
 
-Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Twitch (Settings → Stream). Make a channel
+Add Streamer Punishments (+ → Plugins → Streamer Punishments) and connect Twitch (Settings › Going Live › Destinations). Make a channel
 point reward for each line of Screen effects and Exercises in Tools → Rewards (SprigCast's own, so it may refund them)
 and pick it in that line's Reward column. A redeem of a reward no line has picked is left alone (said once in the log).
 
@@ -54,15 +54,15 @@ from sprigcast.core.scene import CARD_START
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
-from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item_menu
+from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 70, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 72, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch channel points, and the Hide it, Barrel roll, Freeze and Hang plugins for effects",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A simpler settings page in steps: screen effects, exercises, what chat sees, then Pick a Look."}
+          "new": "Its help says where sign-in lives now: Settings › Going Live › Destinations."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -353,7 +353,7 @@ def _run_effect(api, effect: Effect) -> str:
 
 def tick(api, settings: dict[str, Any], now: float) -> None:
     """Once a second on the UI thread: effects, the exercise's grace countdown, chat commands, the card."""
-    live(output_since("stream") is not None, settings)
+    live(live_for_viewers() is not None, settings)
     open_rewards(api)
     if TRACK.effects and now >= TRACK.effect_until and api is not None \
             and not community.stage_busy(KIND, settings, now):  # one redemption on screen at a time

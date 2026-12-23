@@ -34,6 +34,26 @@ def spread(rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
     return out.astype(np.uint8)
 
 
+def film(whole: np.ndarray, file: Path, quality: int = QUALITY) -> tuple[int, int, int, int]:
+    """Writes the pictures (n, high, wide, 4) as a film, cut to what they use; gives that cut: left, top, wide, high."""
+    seen = whole[..., 3].max(axis=0) > 6
+    rows, cols = np.flatnonzero(seen.any(axis=1)), np.flatnonzero(seen.any(axis=0))
+    y0, x0 = int(max(0, rows[0] - 2) // 2 * 2), int(max(0, cols[0] - 2) // 2 * 2)
+    high, wide = int((rows[-1] + 4 - y0) // 2 * 2), int((cols[-1] + 4 - x0) // 2 * 2)
+    both = np.zeros((len(whole), high, wide * 2, 3), np.uint8)
+    for i, art in enumerate(whole):
+        cut = np.zeros((high, wide, 4), np.uint8)
+        part = art[y0:y0 + high, x0:x0 + wide]
+        cut[:part.shape[0], :part.shape[1]] = part
+        both[i, :, :wide] = spread(cut[..., :3], cut[..., 3])
+        both[i, :, wide:] = cut[..., 3:]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{wide * 2}x{high}", "-r", "24",
+                    "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libsvtav1", "-crf", str(quality), "-preset", "2",
+                    "-g", "999", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", str(file)],
+                   input=both.tobytes(), check=True, stderr=subprocess.DEVNULL)
+    return x0, y0, wide, high
+
+
 def pack(name: str, folder: Path, poses: dict) -> dict:
     said = json.loads((folder / f"{name}.0.json").read_text())
     smaller = UNIT / said.get("px", 100)  # (1 unless it was rendered bigger)
@@ -57,22 +77,8 @@ def pack(name: str, folder: Path, poses: dict) -> dict:
             frames.append(art)
             heads.append([round(head_x - foot_x, 1), round(foot_y - head_y, 1)])
     whole = np.stack(frames)
-    seen = whole[..., 3].max(axis=0) > 6
-    rows, cols = np.flatnonzero(seen.any(axis=1)), np.flatnonzero(seen.any(axis=0))
-    y0, x0 = int(max(0, rows[0] - 2) // 2 * 2), int(max(0, cols[0] - 2) // 2 * 2)
-    high, wide = int((rows[-1] + 4 - y0) // 2 * 2), int((cols[-1] + 4 - x0) // 2 * 2)
-    film = np.zeros((len(whole), high, wide * 2, 3), np.uint8)
-    for i, art in enumerate(whole):
-        cut = np.zeros((high, wide, 4), np.uint8)
-        part = art[y0:y0 + high, x0:x0 + wide]
-        cut[:part.shape[0], :part.shape[1]] = part
-        film[i, :, :wide] = spread(cut[..., :3], cut[..., 3])
-        film[i, :, wide:] = cut[..., 3:]
     file = OUT / f"{name}.webm"
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{wide * 2}x{high}", "-r", "24",
-                    "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libsvtav1", "-crf", str(QUALITY), "-preset", "2",
-                    "-g", "999", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", str(file)],
-                   input=film.tobytes(), check=True, stderr=subprocess.DEVNULL)
+    x0, y0, wide, high = film(whole, file)
     stand = whole[0][..., 3].max(axis=1) > 60
     tall = float(foot_y - np.flatnonzero(stand)[0])
     print(name, f"{wide}x{high}", len(whole), file.stat().st_size // 1024, "KB")

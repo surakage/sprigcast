@@ -428,7 +428,6 @@
  "Kick didn't return your channel.": "Kick no devolvió tu canal.",
  "Kick didn't return your channel. Allow every permission Kick asks for.": "Kick no devolvió tu canal. Acepta todos los permisos que pide Kick.",
  "Kick didn't share the stream key. Sign in again and allow it.": "Kick no compartió la clave de directo. Inicia sesión otra vez y permítelo.",
- "Kick has no tags.": "Kick no tiene etiquetas.",
  "LIVE {0}": "LIVE {0}",
  "LOADING... 99%": "CARGANDO... 99%",
  "LOST SIGNAL": "SIN SEÑAL",
@@ -1446,5 +1445,18 @@
  "{0}: What Words?": "{0}: ¿qué palabras?",
  "{0}: Who?": "{0}: ¿quién?",
  "Send To": "Enviar a",
- "Show Chat From": "Mostrar chat de"
+ "Show Chat From": "Mostrar chat de",
+ "{0} on {1}": "{0} en {1}",
+ "on {0}": "en {0}",
+ "hidden": "oculto",
+ "Sign-in didn't finish": "El inicio de sesión no terminó",
+ "{0} was not sent.": "{0} no se envió.",
+ "Your PC Didn't Answer": "Tu PC no respondió",
+ "{0} Look again in a moment.": "{0} Busca otra vez en un momento.",
+ "Sound was off when this share started. Stop, then share again to send it.": "El sonido estaba desactivado al empezar a compartir. Detén y vuelve a compartir para enviarlo.",
+ "Resume first, then turn the mic on.": "Reanuda primero y luego activa el micrófono.",
+ "SprigCast didn't answer, so the mic is still off. Try again in a moment.": "SprigCast no respondió, así que el micrófono sigue desactivado. Inténtalo de nuevo en un momento.",
+ "Mic Muted": "Micro silenciado",
+ "Sound Muted": "Sonido silenciado",
+ "Last used on Kick": "Lo último que usaste en Kick"
 }

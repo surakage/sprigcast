@@ -102,7 +102,7 @@ def shoutout(message: Any, args: list[str]) -> str | None:
         twitch_auth.helix_send("POST", lambda uid: f"/chat/shoutouts?from_broadcaster_id={uid}&to_broadcaster_id="
                                f"{quote(to)}&moderator_id={uid}", None, scope=twitch_auth.SHOUTOUT_SCOPE)
     except twitch_auth.MissingScope as exc:
-        raise ActionError("Shoutouts need Twitch connected again once (Settings → Stream).") from exc
+        raise ActionError("Shoutouts need Twitch connected again once (Settings › Going Live › Destinations).") from exc
     except twitch_auth.TwitchAuthError as exc:  # Twitch's own words: not live, once every 2 min, 1 h per channel
         raise ActionError(f"Twitch didn't send the shoutout: {exc}") from exc
     log.info("chat bot: shoutout sent on twitch")  # no names
@@ -194,7 +194,7 @@ def _twitch_mod(user_id: str, name: str) -> bool:
     try:
         return user_id in twitch_auth.moderator_ids()
     except twitch_auth.MissingScope as exc:
-        raise ActionError(f"Connect Twitch again once (Settings → Stream) so {name} can be checked first.") from exc
+        raise ActionError(f"Connect Twitch again once (Settings › Going Live › Destinations) so {name} can be checked first.") from exc
     except Exception as exc:  # noqa: BLE001 (Twitch didn't answer: don't act on someone unchecked)
         raise ActionError(f"Twitch couldn't say whether {name} is a moderator: try again in a moment.") from exc
 
