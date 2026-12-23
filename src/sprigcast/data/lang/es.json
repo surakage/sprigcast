@@ -5880,7 +5880,8 @@
  "Today {time}": "Hoy {time}",
  "Yesterday {time}": "Ayer {time}",
  "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Tu pantalla principal y tu micro, con tus ajustes de grabación. Tu jardín queda como está.",
- "· {n} More": "· {n} más",
  "↑↓ Move  ·  Enter Run  ·  Tab Next Group  ·  Esc Close": "↑↓ Mover  ·  Enter Ejecutar  ·  Tab Siguiente grupo  ·  Esc Cerrar",
- "Ctrl+K Opens This": "Ctrl+K abre esto"
+ "Ctrl+K Opens This": "Ctrl+K abre esto",
+ "{n} More ›": "{n} más ›",
+ "Type a Command, Bloom or Setting…": "Escribe un comando, bloom o ajuste…"
 }

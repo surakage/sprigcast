@@ -211,7 +211,7 @@ class CommandPalette(QDialog):
         layout.setSpacing(6)
         self.search = QLineEdit()
         self.search.setObjectName("paletteSearch")
-        self.search.setPlaceholderText(tr("Type a command, bloom or setting…"))
+        self.search.setPlaceholderText(tt("Type a Command, Bloom or Setting…"))
         self.search.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
         self.search.textChanged.connect(self._filter)
         self.search.installEventFilter(self)
@@ -391,7 +391,7 @@ class CommandPalette(QDialog):
             for command in found[:limit]:
                 self._row(command, text, section == "recent")
             if limit < len(found):
-                more = QListWidgetItem(tt("· {n} More", n=len(found) - limit))
+                more = QListWidgetItem(tt("{n} More ›", n=len(found) - limit))
                 more.setData(MORE_ROLE, section)
                 more.setSizeHint(QSize(0, HEADER_HEIGHT + 2))
                 self.list.addItem(more)
@@ -497,12 +497,19 @@ class _RowPainter(QStyledItemDelegate):
             painter.drawText(QRectF(right - width, rect.top(), width, rect.height()), Qt.AlignmentFlag.AlignVCenter,
                              words)
             right -= width + 8
+        if command.checked:  # the picked ✓ on the right, as in every V1 menu
+            painter.setFont(small)
+            painter.setPen(QColor(theme.TEXT_BRIGHT))
+            width = QFontMetrics(small).horizontalAdvance("✓")
+            painter.drawText(QRectF(right - width, rect.top(), width, rect.height()), Qt.AlignmentFlag.AlignVCenter,
+                             "✓")
+            right -= width + 10
         title_font = QFont(font)
         title_font.setPointSizeF(font.pointSizeF() * 1.05)
         title_font.setWeight(QFont.Weight.Bold)
         painter.setFont(title_font)
         title = tt(command.title)  # Title Case, as every menu and button (same letters, so the matches line up)
-        tick = "✓  " if command.checked else ""
+        tick = ""
         room = right - 12 - x
         metrics = QFontMetrics(title_font)
         shown = metrics.elidedText(tick + title, Qt.TextElideMode.ElideRight, room)
