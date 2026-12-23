@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from sprigcast.app import theme
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import label_case, tr
 
 QR_SIZE = 220
 # The names the two phone clients pair with: the Companion app (companion/lib/api/client.dart) and the browser page
@@ -59,12 +59,14 @@ class PhoneChatWindow(CardDialog):
             from sprigcast.app.phone_server import lan_address
         self._lan_address = lan_address
         self.add_close()
-        intro = QLabel(tr("Run your stream, chat, camera and screen from your phone, on the same Wi-Fi as this PC."))
+        intro = self.intro = QLabel(tr("Run your stream, chat, camera and screen from your phone, on the same Wi-Fi as this PC."))
         intro.setWordWrap(True)
         intro.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.body.addWidget(intro)
         self.get_app = QLabel(tr("Get the Companion app: <a href=\"{url}\" style=\"color: {accent};\">iPhone (App "
                                  "Store)</a>", url=APP_STORE_URL, accent=theme.ACCENT))
+        if self.get_app.text().startswith("Get the Companion app"):  # (Petal) Title Case like the labels around it
+            self.get_app.setText(self.get_app.text().replace("Get the Companion app", "Get the Companion App", 1))
         self.get_app.setStyleSheet(theme.MUTED_STYLE + "; background: transparent;")
         self.get_app.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.get_app.linkActivated.connect(_open_link)
@@ -317,8 +319,8 @@ class PhoneChatWindow(CardDialog):
         if not left:  # ran out: a new one while the window is open
             self._new_code()
             return
-        self.code_note.setText(tr("Code works for {value}:{value2}", value=left // 60,
-                                  value2=format(left % 60, "02d")))
+        self.code_note.setText(label_case(tr("Code works for {value}:{value2}", value=left // 60,
+                                             value2=format(left % 60, "02d"))))
 
     def phones(self) -> list:
         """The paired phones (the app and the browser page), newest first."""

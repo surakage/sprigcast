@@ -1298,7 +1298,7 @@ class MainWindow(QMainWindow):
         self._chat_to_apps()
 
     def _chat_to_apps(self) -> None:
-        """Chat lines to apps that ask for them (the phone chat page, Tools → Phone & Guests → Phone Companion). Needs both the chat
+        """Chat lines to apps that ask for them (the phone chat page, Tools › Phone & Guests › Add a Phone). Needs both the chat
         panel's hub and the control server: the panel is built before the server, so this ran with no server and
         the phone page never got a line (user 2026-12-09: "the chat does not show on phone"). Called again once
         the server exists."""
@@ -2093,6 +2093,8 @@ class MainWindow(QMainWindow):
         tick("To other sources", "editing/snap_sources", now["sources"])
         tick("To the center", "editing/snap_center", now["center"])
         tick("To thirds", "editing/snap_thirds", now["thirds"], "Lines a third of the way in: good spots for faces and text")
+        tick("Keep Away From Edges", "editing/snap_margin", now["margin"],
+             "Leaves also snap a little in from each edge, so nothing sits right on it")
         snap.addSeparator()
         reach = snap.addMenu(tt("Sensitivity"))
         for px in self.SNAP_DISTANCES:
@@ -4878,13 +4880,14 @@ class MainWindow(QMainWindow):
         if tikfinity.SUPPORTED:  # TikFinity's desktop app is Windows only: Mac and Linux don't offer it
             chat.append((("plug", None), tt("TikFinity…"), self.open_tikfinity))
         several(("chat", None), tt("Chat"), tt("Bot · AI · Rewards"), chat)
+        # (0.8) Sprouts: When something happens (a reward, a !command, going live...), Do these steps
+        one(("sprig", "amber"), tt("Sprouts"), self.open_sprouts)
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
         one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
 
         tools.heading(words(tt("Phone & Guests")))
-        several(("phone", "teal"), tt("Phone & Guests"), tt("Phones · Guest Link"), [
-            (("phone", "teal"), tt("Phone Companion…"), self.open_phone_chat),
-            (("link", "teal"), tt("Guest Link…"), self.open_guest_link)])
+        # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link
+        one(("phone", "teal"), tt("Phone & Guests"), self.open_phone_guests)
 
         tools.heading(words(tt("Look & Sound")))
         several(("palette", None), tt("Brand Kit"), tt("Seeds · Lights"), [
@@ -13549,14 +13552,27 @@ class MainWindow(QMainWindow):
         """Settings → Hotkeys."""
         self._open_settings("Hotkeys")
 
-    def open_plugin_store(self) -> None:
-        """Tools → Plugins → Plugin store."""
+    def open_sprouts(self) -> None:
+        """Tools → Sprouts (0.8): When something happens, Do these steps (app/sprouts_window.py on sprigcast/sprouts.py)."""
+        from sprigcast.app.sprouts_window import open_sprouts
+
+        open_sprouts(self)
+
+    def open_plugin_store(self, find: str = "") -> None:
+        """Tools → Plugins → Plugin store. find: shown searched for that plugin (a Sprout step's Add Plugin)."""
         from sprigcast.app.plugin_store_page import PluginStoreWindow
 
         window = PluginStoreWindow(self.plugins_dir, self.plugin_report,
                                    self._open_plugins_folder if self.plugins_dir is not None else None,
                                    self.collection, on_air=self.streaming is not None or self.recording is not None,
                                    parent=self, fill_after_show=True)
+        if find:
+            fill = window._fill
+
+            def fill_and_find(known=None) -> None:
+                fill(known)
+                window.store.search.setText(find)
+            window._fill = fill_and_find
         window.changed.connect(self._fill_more_menu)
         # A removed plugin's sources stop now (and an added one's start), not at the next restart.
         window.changed.connect(self._send_whole)
@@ -13578,11 +13594,15 @@ class MainWindow(QMainWindow):
 
         open_rewards(self)
 
-    def open_phone_chat(self) -> None:
-        """Tools → Phone & Guests → Phone Companion: connect the Companion app or a phone's browser, see and remove phones (app/phone_chat_window.py)."""
-        from sprigcast.app.phone_chat_window import open_phone_chat
+    def open_phone_guests(self, page: str = "") -> None:
+        """Tools › Phone & Guests: Your Phones, Add a Phone and Guest Link in one window (app/phone_guests.py)."""
+        from sprigcast.app.phone_guests import open_phone_guests
 
-        open_phone_chat(self)
+        open_phone_guests(self, page)
+
+    def open_phone_chat(self) -> None:
+        """Pair a phone: Phone & Guests' Add a Phone page (the phone leaf's "Pair a Phone" opens it too)."""
+        self.open_phone_guests("add")
 
     def open_chat_bot(self, page: str = "commands") -> None:
         """Tools → Chat → Chat Bot: SprigCast's own small chat bot (app/chat_bot_window.py on sprigcast/chat_bot.py).
@@ -14332,6 +14352,11 @@ class MainWindow(QMainWindow):
             # pages of the one Sound window (#2234), still found by their own names
             Command(tr("App Split"), tr("Sound"), lambda: self.open_sound("split")),
             Command(tr("Loudness Meter"), tr("Sound"), lambda: self.open_sound("loudness")),
+            # pages of the one Phone & Guests window (0.7 batch 2); "companion" still finds pairing
+            Command(tr("Your Phones"), tr("Phone & Guests"), lambda: self.open_phone_guests("phones")),
+            Command(tr("Add a Phone"), tr("Phone & Guests"), lambda: self.open_phone_guests("add"),
+                    also=tr("Phone Companion").lower()),
+            Command(tr("Guest Link"), tr("Phone & Guests"), lambda: self.open_phone_guests("guest")),
         ]
         choice = self.canvas_choice()
         for key, label in [("both", "both canvases"),

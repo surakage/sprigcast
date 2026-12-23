@@ -107,3 +107,21 @@ def test_ctrl_b_switches_between_a_bloom_and_its_sprig(tmp_path, monkeypatch):
         assert w._scene().id == "fr"
     finally:
         w.close()
+
+
+def test_keep_away_from_edges_snaps_a_little_in_and_only_when_picked(monkeypatch):
+    """(Petal README 13 cv=drag) 48 px in on a 1080 canvas, the same share on others; off unless picked."""
+    from PySide6.QtCore import QSettings
+
+    from sprigcast.app import preview
+
+    assert preview.edge_margin(1920, 1080) == 48 and preview.edge_margin(1080, 1920) == 48
+    assert preview.edge_margin(1280, 720) == 32
+    QSettings().remove("editing/snap_margin")
+    assert preview.snap_settings()["margin"] is False  # snapping is as it always was until it's picked
+    margin = [(48, 48, 1920 - 96, 1080 - 96)]
+    start = SceneItem(source="x", x=0, y=0)
+    item = start.model_copy()
+    edit.move(item, start, (200, 100), (44, 300), (1920, 1080), 8, center=False, others=margin)
+    assert item.x == 48
+    assert (0, 48.0) in edit.snap_guides(item, (200, 100), (1920, 1080), center=False, others=margin)
