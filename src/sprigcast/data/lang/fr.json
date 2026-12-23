@@ -5721,7 +5721,6 @@
  "Add a Sound": "Ajouter un son",
  "Mic or Input": "Micro ou entrée",
  "Mics, Capture Cards, Mixers": "Micros, cartes d'acquisition, tables de mixage",
- "Everything Your Speakers Play": "Tout ce que jouent vos haut-parleurs",
  "Music, Voice Chat, SFX": "Musique, chat vocal, SFX",
  "MP3, WAV, OGG, FLAC": "MP3, WAV, OGG, FLAC",
  "Meters Move So You Can Tell Which Mic Is Which": "Les indicateurs bougent pour reconnaître chaque micro",
@@ -5808,5 +5807,7 @@
  "Follow flood on {place} now: {count} so far": "Vague de suivis sur {place} en ce moment : {count} jusqu’ici",
  "Full screen": "Plein écran",
  "Not in both": "Pas dans les deux",
- "While the clip covers the screen": "Pendant que le clip couvre l'écran"
+ "While the clip covers the screen": "Pendant que le clip couvre l'écran",
+ "Plays only while {name} is on air": "Joue seulement quand {name} est à l'antenne",
+ "All Your Speakers Play": "Tout ce que jouent vos haut-parleurs"
 }
