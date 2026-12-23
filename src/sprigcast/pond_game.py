@@ -29,9 +29,10 @@ SEASONS, TIMES = pond_fish.SEASONS, pond_fish.TIMES
 
 SPOTS: dict[str, dict[str, Any]] = {
     "garden": {"name": "Garden Pond"}, "marsh": {"name": "Willow Marsh"},
-    "lantern": {"name": "Lantern Pond"}, "pine": {"name": "Pine Lake"}}
+    "lantern": {"name": "Lantern Pond"}, "pine": {"name": "Pine Lake"}, "cove": {"name": "Seaside Cove"}}
 for _sid, _spot in SPOTS.items():
     _spot["fish"] = tuple(r["id"] for r in ROWS if r["spot"] == _sid and not r["curio"])
+SEA = pond_fish.SEA
 EVERYWHERE = tuple(r["id"] for r in ROWS if r["spot"] == "*" and not r["curio"])
 CURIOS = tuple(r["id"] for r in ROWS if r["curio"])
 SPOT_IDS = tuple(SPOTS)
@@ -45,11 +46,22 @@ def kind_of(fish_id: str) -> str:
     return fish_id.split("@")[0]
 
 
+# How heavy a creature is for its size (cm: a crab's or ray's width, a squid's or octopus's whole reach), in place of
+# a fish's body depth; a few kinds of their own where length alone would be far off (a giant squid is mostly arms).
+HEFT = {"crab": 2.5, "hermit": 1.5, "kingcrab": 6.0, "lobster": 0.9, "spiny": 0.9, "crayfish": 0.9, "shrimp": 0.2,
+        "mantis": 0.4, "clam": 3.0, "oyster": 2.0, "scallop": 3.0, "mussel": 2.0, "conch": 2.5, "snail": 4.0,
+        "nautilus": 3.0, "sanddollar": 0.8, "starfish": 0.5, "ray": 0.3, "eagleray": 0.3, "manta": 0.3, "shark": 0.16,
+        "hammerhead": 0.14, "whaleshark": 0.2, "squid": 0.06, "cuttlefish": 0.4, "octopus": 0.25}
+HEFT_KIND = {"giant-squid": 0.0045, "whale-shark": 0.45, "giant-pacific-octopus": 0.009}
+
+
 def kilos(row: dict, cm: float) -> float:
     """Its weight from its length and how deep its body is (a sunfish is heavy for its length, an eel light)."""
     from sprigcast import pond_art
 
-    depth = pond_art.FORMS.get(row.get("form") or "", {}).get("depth", 0.3 if row.get("shape") != "long" else 0.12)
+    form = row.get("form") or ""
+    depth = HEFT_KIND.get(row.get("kind", ""), HEFT.get(form)) or \
+        pond_art.FORMS.get(form, {}).get("depth", 0.3 if row.get("shape") != "long" else 0.12)
     return round(0.000045 * depth * cm ** 3, 2 if cm < 40 else 1)
 
 
@@ -81,8 +93,10 @@ def set_own(pictures: list[tuple[str, str, str]]) -> None:
 
 
 def pool(spot: str, season: str, time: str) -> tuple[str, ...]:
-    """Everything that can bite at this spot, season and time of day."""
-    return tuple(r["id"] for r in ROWS if r["spot"] in (spot, "*") and season in r["seasons"] and time in r["times"])
+    """Everything that can bite at this spot, season and time of day. At the sea only its own creatures (and the
+    curios) bite: the pond fish that swim everywhere stay in fresh water."""
+    return tuple(r["id"] for r in ROWS if (r["spot"] == spot or (r["spot"] == "*" and (spot != SEA or r["curio"])))
+                 and season in r["seasons"] and time in r["times"])
 
 
 # id -> (name, price in Leaves, luck (rare and up bite more), size bonus, colour)

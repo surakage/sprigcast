@@ -56,7 +56,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 75, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 76, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Viewers !cast at four pond spots, buy rods and bait with Leaves, fill a Fish Book, set records "
@@ -825,6 +825,8 @@ SPOT_PARTS: dict[str, dict[str, Any]] = {
     "marsh": {"pads": 9, "reeds": 9, "flowers": 26, "willows": True, "lanterns": False, "firs": 0.5, "warm": True},
     "lantern": {"pads": 5, "reeds": 3, "flowers": 14, "willows": False, "lanterns": True, "firs": 0.5},
     "pine": {"pads": 0, "reeds": 2, "flowers": 12, "willows": False, "lanterns": False, "firs": 1.0},
+    # the sea: a beach and a pier, open water out to the sky, palms, shells on the sand; it never freezes
+    "cove": {"pads": 0, "reeds": 0, "flowers": 0, "willows": False, "lanterns": False, "firs": 0.0, "sea": True},
 }
 SEASON_LOOKS: dict[str, dict[str, Any]] = {
     "spring": {"sky": ("#8fd0f0", "#f2f8e4"), "fog": (220, 238, 228), "hills": (130, 186, 120), "grass": (118, 186, 92),
@@ -872,19 +874,29 @@ def look_of(spot: str, season: str, time: str) -> dict[str, Any]:
         water = ((120, 190, 220, 220), (40, 110, 160, 210), (20, 70, 110, 215))
     elif spot == "lantern" and season != "winter":
         water = ((130, 200, 214, 215), (40, 128, 150, 205), (20, 80, 104, 210))
+    elif look.get("sea"):  # warm sand all round and clear sea; in winter a grey sea, still open water
+        cold = season == "winter"
+        look.update(winter=False, grass=(222, 206, 160) if not cold else (200, 196, 180),
+                    sand=(236, 222, 180) if not cold else (210, 206, 192), bed=(120, 196, 190) if not cold else (110, 150, 160),
+                    hills=(214, 196, 150), crowns=((80, 160, 90), (96, 172, 96), (70, 150, 84)), flowers=(), float=None)
+        water = ((150, 226, 230, 215), (40, 170, 192, 205), (16, 100, 146, 210)) if not cold else \
+            ((164, 196, 210, 220), (74, 122, 150, 212), (34, 72, 102, 218))
+        if cold:
+            look.update(sky=("#9fb4c6", "#e2eaf0"), fog=(214, 224, 232))
     snowy = (0.5, 0.56, 0.74)  # snow under the moon stays pale
     for name in ("hills", "grass", "sand", "bed", "fir"):
-        look[name] = _dim(look[name], night, snowy if season == "winter" and name != "fir" else (0.36, 0.42, 0.62))
+        look[name] = _dim(look[name], night, snowy if look["winter"] and name != "fir" else (0.36, 0.42, 0.62))
     look["crowns"] = tuple(_dim(c, night) for c in look["crowns"])
     if night:
         look.update(sky=NIGHT_SKY, fog=NIGHT_FOG, ambient=0.42, sun=(0.2, 0.7, -0.5), edge=(170, 190, 255, 120))
-        water = ((60, 80, 130, 220), (22, 40, 86, 215), (12, 22, 54, 220)) if season != "winter" else \
+        water = ((60, 80, 130, 220), (22, 40, 86, 215), (12, 22, 54, 220)) if not look["winter"] else \
             ((120, 140, 186, 240), (96, 118, 168, 236), (80, 100, 150, 236))
     else:
         look.update(ambient=0.68 if season == "winter" else 0.6, sun=(0.6, 0.5, 0.4) if look.get("warm") else
                     (-0.35, 0.86, -0.36), edge=(255, 255, 255, 200) if season == "winter" else (235, 250, 250, 150))
     look["water"] = water
-    look["fireflies"] = night and (season in ("spring", "summer") or (spot == "lantern" and season != "winter"))
+    look["fireflies"] = night and not look.get("sea") and (season in ("spring", "summer") or
+                                                           (spot == "lantern" and season != "winter"))
     look["sunset"] = bool(look.get("warm")) and not night and season != "winter"
     return look
 
@@ -910,6 +922,16 @@ def bank(x: float, z: float) -> float:
     part = min(1.0, (r - 0.95) / 0.4)
     part = part * part * (3 - 2 * part)
     return -0.2 + 1.9 * part + (1.4 * math.sin(x * 0.17 + 0.6) * math.cos(z * 0.15) + 0.8) * part * min(1.0, r - 0.95)
+
+
+ISLE = (20.0, 36.0, 9.0)  # the cove's island out in the sea: x, z, half-width
+
+
+def sea_bank(x: float, z: float) -> float:
+    """The cove's ground: the same beach near the pier, sloping under the sea further out."""
+    out = min(1.0, max(0.0, (z - 2.0) / 14.0))
+    out = out * out * (3 - 2 * out)
+    return bank(x, z) * (1 - out) - 3.2 * out
 
 
 def fish_shape(scene, fish_id: str, at: tuple[float, float, float], length: float, turn: float = 0.45,
@@ -999,6 +1021,8 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
         return kept
     look = look_of(spot, season, time)
     night, winter = look["night"], look["winter"]
+    sea = bool(look.get("sea"))
+    ground = sea_bank if sea else bank
     x0, y0, w, h = SCENE
     image = QImage(max(1, round(w * detail)), max(1, round(h * detail)), QImage.Format.Format_ARGB32_Premultiplied)
     image.fill(Qt.GlobalColor.transparent)
@@ -1023,7 +1047,7 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
     camera = _camera()
     fog = (look["fog"], *look.get("fog_at", (120.0, 260.0)))
     land = lp.Scene(sun=look["sun"], ambient=look["ambient"], fog=fog, seed=5)
-    for x, z, r, tall in ((-70, 110, 50, 26), (10, 130, 70, 34), (80, 112, 52, 24)):
+    for x, z, r, tall in (() if sea else ((-70, 110, 50, 26), (10, 130, 70, 34), (80, 112, 52, 24))):
         land.add(*lp.ball((x, -3, z), (r, tall, 26), 9, 4), color=look["hills"], vary=0.06)
     xs = [-66 + i * 3.3 for i in range(41)]
     zs = [-48 + i * 3.3 for i in range(36)]
@@ -1031,13 +1055,17 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
     for vert in verts:
         vert[0] += land.rng.uniform(-1.1, 1.1)
         vert[2] += land.rng.uniform(-1.1, 1.1)
-        vert[1] = bank(vert[0], vert[2])
+        vert[1] = ground(vert[0], vert[2])
     colors = []
     bed, sand, grass = look["bed"], look["sand"], look["grass"]
     for face in faces:
         cx, _cy, cz = verts[face].mean(axis=0)
         r = _shore(cx, cz)
-        if r < 0.95:
+        if sea:
+            under = ground(cx, cz)
+            colors.append(sand if under > -0.4 else (max(0, bed[0] + 8 * under), max(0, bed[1] + 10 * under),
+                                                       max(0, bed[2] + 6 * under)))
+        elif r < 0.95:
             colors.append((max(0, bed[0] - 60 * (0.95 - r)), max(0, bed[1] - 30 * (0.95 - r)), bed[2]))
         elif r < 1.1:
             colors.append(sand)
@@ -1065,6 +1093,17 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
             for a in (i * 2 * math.pi / 72 for i in range(72))]
     xy, _ = camera.project(edge)
     water = QPolygonF([QPointF(float(x), float(y)) for x, y in xy])
+    if sea:  # the pond's water opens out into the sea, all the way to the sky
+        from PySide6.QtGui import QPainterPath
+
+        out = [(-400.0, 0.0, 6.0), (400.0, 0.0, 6.0), (400.0, 0.0, 150.0), (-400.0, 0.0, 150.0)]
+        far, _ = camera.project(out)
+        shape = QPainterPath()
+        shape.addPolygon(water)
+        open_sea = QPainterPath()
+        open_sea.addPolygon(QPolygonF([QPointF(float(x), float(y)) for x, y in far]))
+        water = shape.united(open_sea).toFillPolygon()
+        xy = np.array([(pt.x(), pt.y()) for pt in water])
     top, bottom = float(xy[:, 1].min()), float(xy[:, 1].max())
     wash = QLinearGradient(QPointF(0, top), QPointF(0, bottom))
     for at, rgba in zip((0.0, 0.45, 1.0), look["water"]):
@@ -1137,23 +1176,51 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
             r = rng.uniform(0.97, 1.08)
             x, z = POND_A * r * math.cos(a + rng.uniform(-0.07, 0.07)), POND_B * r * math.sin(a + rng.uniform(-0.07, 0.07))
             tall = rng.uniform(3.5, 6.5) * (1.25 if spot == "marsh" else 1.0)
-            things.add(*lp.prism((x, bank(x, z), z), 0.16, 0.05, tall, 3), color=reed, vary=0.1)
+            things.add(*lp.prism((x, ground(x, z), z), 0.16, 0.05, tall, 3), color=reed, vary=0.1)
             if rng.random() < 0.5:
-                things.add(*lp.prism((x, bank(x, z) + tall - 0.4, z), 0.3, 0.3, 1.3, 5), color=_dim((120, 78, 46), night))
+                things.add(*lp.prism((x, ground(x, z) + tall - 0.4, z), 0.3, 0.3, 1.3, 5), color=_dim((120, 78, 46), night))
     stone = _dim((150, 150, 144), night)
     rocks = ((-27, -12, 2.0), (-30, -8, 1.3), (25, -13, 1.8), (29, 9, 2.2), (-6, 19.5, 1.6), (4, -19, 1.2))
+    if sea:  # rocks out in the sea and along the beach
+        rocks = ((-27, -12, 2.4), (-31, -8, 1.5), (26, -14, 2.0), (34, 14, 3.2), (-36, 20, 2.6), (40, 26, 2.2))
     if spot == "pine":
         rocks += ((-34, 12, 2.8), (33, -4, 2.4), (14, 22, 2.0), (-16, -18, 1.8))
     for x, z, size in rocks:
-        lp.rock(things, x, bank(x, z), z, size, stone)
+        lp.rock(things, x, ground(x, z), z, size, stone)
         if winter:
-            things.add(*lp.ball((x, bank(x, z) + size * 0.62, z), (size * 0.8, size * 0.22, size * 0.62), 6, 2),
+            things.add(*lp.ball((x, ground(x, z) + size * 0.62, z), (size * 0.8, size * 0.22, size * 0.62), 6, 2),
                        color=_dim((246, 250, 255), night))
     snow = _dim((246, 250, 255), night)
     trees = ((-46, 20, 12, 0), (-36, 30, 10, 1), (-20, 34, 13, 0), (2, 36, 10, 1), (22, 33, 12, 0), (40, 24, 11, 1),
              (52, 10, 13, 0), (-56, 2, 11, 1), (48, -14, 10, 0), (-50, -18, 12, 0), (34, 40, 14, 0), (-8, 44, 12, 1))
+    if sea:  # palms on the beach in place of the woods (those would stand in the sea)
+        trees = ()
+        trunk, frond = _dim((150, 112, 72), night), _dim((70, 150, 80), night)
+        ix, iz, iw = ISLE  # a little island out in the sea, with two palms
+        things.add(*lp.ball((ix, -0.6, iz), (iw, 2.6, iw * 0.7), 10, 4), color=_dim((232, 214, 168), night), vary=0.05)
+        lp.rock(things, ix + iw * 0.6, 0.4, iz - 1.5, 1.6, _dim((150, 150, 144), night))
+        for x, z, tall, lean in ((ix - 3, iz + 0.5, 11, -0.2), (ix + 2.5, iz - 1.5, 9, 0.3)):
+            y = 1.6
+            for i in range(6):  # a trunk of rings, leaning
+                t = i / 6
+                things.add(*lp.prism((x + lean * tall * t * t, y + tall * t, z), tall * (0.06 - 0.015 * t),
+                                     tall * (0.055 - 0.015 * t), tall / 6 + 0.2, 6), color=trunk, vary=0.08)
+            top_x, top_y = x + lean * tall, y + tall
+            for k in range(7):  # fronds hanging out all round
+                a = k * 2 * math.pi / 7 + 0.3
+                leaf = lp.moved(lp.box((tall * 0.28, 0, 0), (tall * 0.56, tall * 0.03, tall * 0.12)), tilt_z=-0.45,
+                                turn_y=a, to=(top_x, top_y, z))
+                things.add(*leaf, color=frond, vary=0.1)
+            things.add(*lp.ball((top_x, top_y - 0.4, z), tall * 0.07, 6, 3), color=_dim((110, 80, 46), night))
+        for _ in range(26):  # shells and starfish on the sand
+            x, z = rng.uniform(-60, 60), rng.uniform(-44, 2)
+            if _shore(x, z) < 1.1 or (abs(x - DOCK_X) < 5 and z < 0):
+                continue
+            tint = rng.choice(((246, 222, 214), (240, 196, 170), (230, 120, 80), (250, 240, 228)))
+            things.add(*lp.disc((x, ground(x, z) + 0.05, z), rng.uniform(0.35, 0.6), 5, turn=rng.uniform(0, 6)),
+                       color=_dim(tint, night), vary=0.05)
     for n, (x, z, tall, kind) in enumerate(trees):
-        y = bank(x, z)
+        y = ground(x, z)
         if look["firs"] >= 1.0:
             kind = 0
         crown = look["crowns"][n % len(look["crowns"])]
@@ -1184,12 +1251,12 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
         x, z = rng.uniform(-60, 60), rng.uniform(-40, 40)
         if _shore(x, z) < 1.25 or (abs(x - DOCK_X) < 5 and z < 0):
             continue
-        things.add(*lp.prism((x, bank(x, z), z), 0.07, 0.07, 0.9, 3), color=_dim((70, 140, 70), night))
-        things.add(*lp.ball((x, bank(x, z) + 1.1, z), 0.5, 6, 3), color=_dim(_rgb(rng.choice(tints)), night))
+        things.add(*lp.prism((x, ground(x, z), z), 0.07, 0.07, 0.9, 3), color=_dim((70, 140, 70), night))
+        things.add(*lp.ball((x, ground(x, z) + 1.1, z), 0.5, 6, 3), color=_dim(_rgb(rng.choice(tints)), night))
     lanterns = ((-26, -10), (-30, 4), (-18, 16), (0, 21), (18, 17), (31, 3), (26, -11), (-6, -21), (DOCK_X + 3, -9))
     if look["lanterns"]:
         for x, z in lanterns:  # posts with paper lanterns
-            y = bank(x, z) if (x, z) != (DOCK_X + 3, -9) else 1.7
+            y = ground(x, z) if (x, z) != (DOCK_X + 3, -9) else 1.7
             things.add(*lp.prism((x, y, z), 0.22, 0.18, 5.2, 5), color=_dim((70, 54, 42), night), vary=0.05)
             things.add(*lp.box((x, y + 5.6, z), (1.3, 1.6, 1.3)), color=(255, 186, 96) if night else (232, 96, 80),
                        vary=0.04)
@@ -1198,7 +1265,7 @@ def pond_picture(detail: float, spot: str = "garden", season: str = "summer", ti
     p.setPen(Qt.PenStyle.NoPen)
     if look["lanterns"] and night:  # each lantern glows
         for x, z in lanterns:
-            y = bank(x, z) if (x, z) != (DOCK_X + 3, -9) else 1.7
+            y = ground(x, z) if (x, z) != (DOCK_X + 3, -9) else 1.7
             sx, sy, k = camera.point(x, y + 5.6, z)
             glow = QRadialGradient(QPointF(sx, sy), 5.5 * k)
             glow.setColorAt(0.0, QColor(255, 210, 130, 170))

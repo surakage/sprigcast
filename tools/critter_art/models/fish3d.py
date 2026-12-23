@@ -178,6 +178,11 @@ class Fish:
                     if x > end - .01:
                         continue
                     self.dots.append((x, y, r, c, kind == "halo"))
+            elif kind == "saddles":  # a leopard shark's dark saddles over the back
+                for i in range(12):
+                    x = head + (end - head) * (i + .5) / 12
+                    lay((1 - smooth01(.006, .014, np.abs(X - x))) * (1 - smooth01(.25, .55, u)) * .85, c)
+                    disc(x + .02, TOP(x) * .2, .01, .008, c, .8)
             elif kind == "bars":
                 n = int(bits[2]) if len(bits) > 2 else 6
                 wid = (end - head) / n * .42
@@ -260,9 +265,13 @@ class Fish:
         box = path.boundingRect()
         zt, zb = -box.top() * S, -box.bottom() * S
         light = fins + (1 - fins) * .25
+        tips = next((m.split(":")[1] for m in str(self.spec.get("marks")).split(";") if m.startswith("tips:")), None)
+        reach = max(abs(zt), abs(zb)) or 1
 
         def paint(p):
             t = (p.z - zt) / ((zb - zt) or 1)
+            if tips and abs(p.z) > reach * .72:  # a blacktip's dark fin ends
+                return tuple(rgb(tips))
             return tuple(fins + (light - fins) * max(0, min(1, t)))
         outline_shape(self.root, (0, y, 0), self.path_pts(path), thick, paint, puff=.25, w=.008)
         ray = "#%02x%02x%02x" % tuple(int(v) for v in pond_art._mix(self.spec["fins"], (10, 10, 10), alpha_dark))
@@ -274,16 +283,19 @@ class Fish:
     def fins(self):
         f, top, bottom = self.f, self.top, self.bottom
         tail = pond_art._tail(f)
-        rays = [((f["end"], t * f["ped"] / 2), (.985, t * f["tail"][1] / 2 * .95)) for t in ((i - 4) / 4 for i in range(9))]
+        shark = bool(f.get("slits"))  # (a shark's fins are smooth skin, no rays)
+        rays = [] if shark else [((f["end"], t * f["ped"] / 2), (.985, t * f["tail"][1] / 2 * .95)) for t in ((i - 4) / 4 for i in range(9))]
         self.fin(tail, rays, 0, .010)
         eel = f["tail"][0] == "eel"  # an eel's long fins taper into its tail tip rather than sweep past it
         for start, end, height, kind in f["dorsal"]:
             end = min(end, .90) if eel else end
-            self.fin(*pond_art._fin(top, start, end, height * (1.6 if kind == "sail" else 1.0), kind, True))
+            path, rays = pond_art._fin(top, start, end, height * (1.6 if kind == "sail" else 1.0), kind, True)
+            self.fin(path, [] if shark else rays)
         if f.get("anal"):
             a0, a1, ah = f["anal"]
             a1 = min(a1, .90) if eel else a1
-            self.fin(*pond_art._fin(bottom, a0, a1, ah, "soft", False))
+            path, rays = pond_art._fin(bottom, a0, a1, ah, "soft", False)
+            self.fin(path, [] if shark else rays)
         if f.get("adipose"):
             x = f["adipose"]
             y = pond_art._y_at(top, x)
@@ -298,13 +310,20 @@ class Fish:
         pel.lineTo(QPointF(px + .08, by + f["depth"] * .22))
         pel.lineTo(QPointF(px + .06, pond_art._y_at(bottom, px + .06) - .005))
         pel.closeSubpath()
-        self.fin(pel, [((px + .01 * i, by), (px + .07, by + f["depth"] * .2)) for i in range(4)], -self.w(px) * S * .55, .008)
+        self.fin(pel, [] if shark else [((px + .01 * i, by), (px + .07, by + f["depth"] * .2)) for i in range(4)],
+                 -self.w(px) * S * .55, .008)
         qx, qy = f["head"] + .03, f["depth"] * .08
+        k = f.get("pec", 1.0)  # a shark's long pectoral fins
         pec = QPainterPath(QPointF(qx, qy - .012))
-        pec.cubicTo(QPointF(qx + .06, qy - .03), QPointF(qx + .11, qy), QPointF(qx + .10, qy + .03))
-        pec.cubicTo(QPointF(qx + .06, qy + .04), QPointF(qx + .02, qy + .02), QPointF(qx, qy + .012))
+        if k > 1:  # swept back and down
+            pec.cubicTo(QPointF(qx + .05 * k, qy - .01), QPointF(qx + .09 * k, qy + .04 * k), QPointF(qx + .10 * k, qy + .07 * k))
+            pec.cubicTo(QPointF(qx + .06 * k, qy + .06 * k), QPointF(qx + .03, qy + .05), QPointF(qx, qy + .02))
+        else:
+            pec.cubicTo(QPointF(qx + .06, qy - .03), QPointF(qx + .11, qy), QPointF(qx + .10, qy + .03))
+            pec.cubicTo(QPointF(qx + .06, qy + .04), QPointF(qx + .02, qy + .02), QPointF(qx, qy + .012))
         pec.closeSubpath()
-        self.fin(pec, [((qx, qy), (qx + .1, qy - .01 + .01 * i)) for i in range(5)], self.at(qx + .05, qy)[1] - .02, .007)
+        rays = [] if k > 1 else [((qx, qy), (qx + .1, qy - .01 + .01 * i)) for i in range(5)]
+        self.fin(pec, rays, self.at(qx + .05, qy)[1] - .02, .007)
 
     # the face ------------------------------------------------------------------------------------------------
     def face(self):
@@ -318,11 +337,19 @@ class Fish:
         soft(self.root, (X + r * .05, Yf - r * .3, Z), (r * .58, r * .2, r * .58), "#0a0a0c", det=4, w=0)
         soft(self.root, (X - r * .28, Yf - r * .45, Z + r * .3), (r * .2, r * .06, r * .2), "#ffffff", det=3, w=0, emit=1)
         mx, my = f["mouth"]
-        pts = [self.at(x, my + .006 * x / max(mx, .01), .002) for x in np.linspace(.006, mx, 5)]
+        x0 = mx * .4 if f.get("slits") and f["snout"] < .8 else .006  # (a shark's mouth sits under its snout)
+        pts = [self.at(x, my + .006 * x / max(mx, .01), .002) for x in np.linspace(x0, mx, 5)]
         limb(self.root, pts, [.004 * S] * 2, dark, n=10, seg=6, w=0)
         gill = [(f["head"] - .02 + .045 * math.sin(t * math.pi) - .005 * t, (1 - t) * pond_art._y_at(self.top, f["head"]) * .72
                  + t * pond_art._y_at(self.bottom, f["head"]) * .62) for t in np.linspace(0, 1, 9)]
-        limb(self.root, [self.at(x, y, .002) for x, y in gill], [.0045 * S] * 3, dark, n=24, seg=6, w=0)
+        if f.get("slits"):  # five gill slits
+            for i in range(f["slits"]):
+                x = f["head"] - .01 + i * .016
+                top_, bot_ = pond_art._y_at(self.top, x), pond_art._y_at(self.bottom, x)
+                limb(self.root, [self.at(x - .004, top_ * .35, .002), self.at(x + .004, bot_ * .25, .002)],
+                     [.0035 * S] * 2, dark, n=6, seg=6, w=0)
+        else:
+            limb(self.root, [self.at(x, y, .002) for x, y in gill], [.0045 * S] * 3, dark, n=24, seg=6, w=0)
         line = []
         for i in range(11):
             x = f["head"] + .02 + (f["end"] - f["head"] - .02) * i / 10
@@ -344,6 +371,13 @@ class Fish:
                 x = f["head"] + (f["end"] - f["head"]) * i / 14
                 for y in (pond_art._y_at(self.top, x) * .82, 0.0, pond_art._y_at(self.bottom, x) * .6):
                     soft(self.root, self.at(x, y, .002), (.010 * S, .006 * S, .007 * S), pale, det=3, w=.005)
+        if f.get("hammer"):  # the hammer: a wide flat head, an eye at each end
+            body = lambda p: mix(sp["back"], sp["belly"], step(.0, -.02, p.z))
+            soft(self.root, ((.05 - .5) * S, 0, .0), (.045 * S, .17 * S, .02 * S), body,
+                 lambda n, p: Vector((p.x * (1 - .5 * abs(n.y) ** 2), p.y, p.z)), det=5, w=.010)
+            for side in (-1, 1):
+                soft(self.root, ((.05 - .5) * S, side * .168 * S, .004 * S), (.013 * S, .008 * S, .013 * S), "#0a0a0c", det=3, w=.004)
+                soft(self.root, ((.045 - .5) * S, side * .175 * S, .009 * S), (.004 * S, .003 * S, .004 * S), "#ffffff", det=3, w=0, emit=1)
         if f.get("beak"):
             soft(self.root, ((f["head"] * .35 - .5) * S, 0, -.004 * S), (f["head"] * .42 * S, .016 * S, .016 * S),
                  hx(sp["back"]), det=5, w=.008)
@@ -382,6 +416,8 @@ def make(row):
     fish.body()
     fish.fins()
     fish.face()
+    if fish.f.get("hammer"):  # seen a little from above and in front, so its hammer shows
+        fish.root.rotation_euler = (1.05, 0, 0.30)
 
 
 def rows():

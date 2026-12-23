@@ -98,6 +98,17 @@ FORMS: dict[str, dict[str, Any]] = {
     "loach": dict(depth=0.12, at=0.40, snout=0.60, arch=1.0, end=0.86, ped=0.07, tail=("round", 0.14),
                   dorsal=((0.46, 0.58, 0.07, "soft"),), anal=(0.66, 0.74, 0.06), head=0.16,
                   eye=(0.05, -0.02, 0.016), mouth=(0.03, 0.02), barbels=3, scales=0.0),
+    # sharks: a pointed snout, a tall first dorsal, the top tail lobe long, five gill slits, big pectorals
+    "shark": dict(depth=0.20, at=0.34, snout=0.34, arch=1.15, end=0.78, ped=0.05, tail=("shark", 0.40),
+                  dorsal=((0.34, 0.49, 0.22, "soft"), (0.70, 0.75, 0.06, "soft")), anal=(0.68, 0.73, 0.05),
+                  head=0.24, eye=(0.085, -0.025, 0.013), mouth=(0.12, 0.05), slits=5, pec=1.6, scales=0.0),
+    "hammerhead": dict(depth=0.18, at=0.34, snout=0.55, arch=1.15, end=0.78, ped=0.05, tail=("shark", 0.40),
+                       dorsal=((0.33, 0.47, 0.26, "soft"), (0.70, 0.75, 0.06, "soft")), anal=(0.68, 0.73, 0.05),
+                       head=0.22, eye=(0.03, -0.01, 0.012), mouth=(0.09, 0.05), slits=5, pec=1.5, hammer=True,
+                       scales=0.0),
+    "whaleshark": dict(depth=0.22, at=0.30, snout=0.92, arch=1.05, end=0.79, ped=0.05, tail=("shark", 0.42),
+                       dorsal=((0.42, 0.55, 0.16, "soft"), (0.72, 0.76, 0.05, "soft")), anal=(0.70, 0.75, 0.05),
+                       head=0.22, eye=(0.07, -0.005, 0.010), mouth=(0.05, 0.03), slits=5, pec=1.5, scales=0.0),
 }
 
 

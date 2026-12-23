@@ -209,7 +209,8 @@ def test_over_151_fish_and_every_spot_season_and_time_has_every_rarity():
     assert pg.REAL_COUNT >= 60 and len({r["name"] for r in pg.ROWS if not r.get("real")}) == 182  # ours: unique names
     assert sum(1 for r in pg.ROWS if r["rarity"] == "legendary" and not r.get("real")) >= 16
     for spot in pg.SPOTS:
-        assert sum(1 for f in pg.SPOTS[spot]["fish"] if not pg.ROW_BY_ID[f].get("real")) == 36
+        ours = sum(1 for f in pg.SPOTS[spot]["fish"] if not pg.ROW_BY_ID[f].get("real"))
+        assert ours == (0 if spot == pg.SEA else 36)
         for season in pg.SEASONS:
             for time in pg.TIMES:
                 have = Counter(pg.FISH_BY_ID[f][2] for f in pg.pool(spot, season, time))
@@ -221,6 +222,26 @@ def test_over_151_fish_and_every_spot_season_and_time_has_every_rarity():
     assert pg.season_of(12) == "winter" and pg.season_of(4) == "spring" and pg.season_of(7) == "summer"
     assert pg.season_of(10) == "fall" and pg.season_of(12, south=True) == "summer"
     assert pg.time_of(12) == "day" and pg.time_of(23) == "night" and pg.time_of(5) == "night"
+
+
+def test_seaside_cove_has_only_sea_creatures_and_ponds_get_shellfish():
+    from sprigcast import pond_game as pg
+
+    sea = {pg.ROW_BY_ID[f]["kind"] for f in pg.SPOTS[pg.SEA]["fish"]}
+    assert {"great-white-shark", "manta-ray", "common-octopus", "giant-squid", "blue-crab", "american-lobster",
+            "hard-clam", "queen-conch"} <= sea and len(sea) >= 30
+    groups = {pg.ROW_BY_ID[f]["group"] for f in pg.SPOTS[pg.SEA]["fish"]}
+    assert {"crustacean", "shellfish", "ray", "shark", "squid", "fish"} <= groups
+    for season in pg.SEASONS:
+        for time in pg.TIMES:
+            for f in pg.pool(pg.SEA, season, time):
+                row = pg.ROW_BY_ID[f]
+                assert row["curio"] or row["spot"] == pg.SEA  # no bluegill in the sea
+    pond = {pg.ROW_BY_ID[f].get("group") for spot in ("garden", "marsh", "pine") for f in pg.SPOTS[spot]["fish"]}
+    assert {"crustacean", "shellfish"} <= pond
+    assert "bull-shark" in pg.SPOTS["marsh"]["fish"] and "river-stingray" in pg.SPOTS["marsh"]["fish"]
+    assert 2 < pg.kilos(pg.ROW_BY_ID["giant-squid"], 1000) < 400  # mostly arms
+    assert 0.2 < pg.kilos(pg.ROW_BY_ID["blue-crab"], 17) < 1.0
 
 
 def test_catches_are_fair_everywhere():

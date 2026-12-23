@@ -293,6 +293,47 @@ Lake Sturgeon|l|sturgeon|p|swf|*|120-200|#4a4a46,#8a8a84,#e6e4dc,#6a6a64|
 Paddlefish|l|paddlefish|m|s|*|110-180|#4a5462,#8a94a2,#eef0f2,#6a7482|speckle:#3a404a
 Wels Catfish|l|catfish|ml|suf|n|130-250|#2e2e2a,#5a5a4a,#d8d4c0,#3a3a32|mottle:#1a1a16:1.4
 Taimen|l|salmon|p|w|*|90-150|#4a3a3a,#a8707a,#e8dcd8,#c85a3a|halo:#1e1414:0.5:1.0;redbelly:#b84a3a
+Red Swamp Crayfish|c|crayfish|gm|*|*|8-14|#7a2a1e,#b0402a,#e8a070,#9a3024|
+Signal Crayfish|u|crayfish|p|swf|n|10-16|#4e4234,#76604a,#d8b890,#5e4a36|claws:#f2f0e8
+Ghost Shrimp|c|shrimp|gl|*|*|3-5|#b8ccc4,#d4e2dc,#eef6f2,#c0d4cc|
+Freshwater Crab|u|crab|m|su|n|5-10|#5e5034,#857048,#e8d8b0,#76643e|
+Freshwater Mussel|c|mussel|mp|*|*|6-15|#33331f,#545030,#e0d4b0,#46422a|
+Apple Snail|c|snail|gl|su|*|4-10|#5e4e24,#9a8440,#e8d8a0,#6e5e2a|bands:#4a3a1a
+River Stingray|e|ray|m|su|*|40-90|#4e3e2a,#6a5438,#ece2d0,#4e3e2a|ocelli:#f0a030
+Bull Shark|l|shark|m|u|*|200-340|#6e746e,#929892,#eeeeea,#6e746e|
+Atlantic Mackerel|c|salmon|c|*|*|25-45|#1e5a5a,#9ab8b8,#f4f6f4,#4a6a6a|worms:#0e2a2e
+Black Sea Bass|u|bass|c|*|*|25-50|#22262a,#3a4046,#8a9096,#2e3438|speckle:#c8d0d8
+Red Snapper|u|bass|c|su|d|35-70|#c8384a,#e05a5a,#f6c8c0,#e0605a|
+Blue Crab|c|crab|c|suf|*|10-23|#3e6070,#5e8296,#f2ece0,#3a78d0|
+Shore Crab|c|crab|c|*|*|5-9|#3e5a2e,#66783a,#e8d8a0,#56682e|
+Hermit Crab|c|hermit|c|*|*|3-10|#c85a2e,#e8804a,#f2d2b0,#b84a26|shell:#d8b888
+Pink Shrimp|c|shrimp|c|*|*|8-15|#e08a7a,#f2b0a0,#f8e0d8,#e88a7a|
+American Lobster|u|lobster|c|wsf|n|25-60|#2a3830,#46583a,#d8a050,#34442e|
+Spiny Lobster|r|spiny|c|suf|n|20-45|#7a3e22,#b8683a,#f0d8b0,#9a5230|spots:#f0e0c0
+Mantis Shrimp|e|mantis|c|su|d|10-30|#22886a,#36b088,#f2d84a,#e8503a|
+Red King Crab|e|kingcrab|c|w|*|20-28|#9a2a24,#c44a3a,#f0c8a0,#9a2a24|
+Hard Clam|c|clam|c|*|*|5-12|#7e7464,#b0a690,#e8e0d0,#6a5a8a|
+Eastern Oyster|c|oyster|c|wf|*|5-15|#5e5e50,#8e8a76,#e8e4d8,#6e6858|
+Bay Scallop|c|scallop|c|suf|*|4-8|#c06a36,#e8a060,#f6e0c0,#d07a3a|
+Blue Mussel|c|mussel|c|*|*|4-10|#1a2440,#2c3a5a,#d8c8a0,#34447a|
+Sand Dollar|c|sanddollar|c|*|*|5-10|#bca480,#d6c4a4,#e8dcc8,#a08a6a|
+Sea Star|c|starfish|c|*|*|10-30|#d05a26,#e8803a,#f0b070,#c04a1e|
+Queen Conch|u|conch|c|su|d|15-30|#dcbc94,#eed6b6,#f4a0a0,#e88a8a|
+Chambered Nautilus|r|nautilus|c|*|n|15-25|#f2ece0,#f6f0e6,#fbf8f2,#a85a32|
+Southern Stingray|u|ray|c|su|*|60-150|#6e6048,#86765c,#f2ece0,#62543e|
+Spotted Eagle Ray|r|eagleray|c|su|d|100-250|#242e40,#303c54,#f2f2f0,#242e40|spots:#f2f2f0
+Manta Ray|l|manta|c|su|d|300-700|#1a2028,#262e3a,#f2f4f6,#1a2028|
+Leopard Shark|u|shark|c|suf|*|90-180|#7e7e74,#a4a496,#f0f0ea,#7e7e74|saddles:#3a3a34
+Blacktip Shark|u|shark|c|su|d|120-180|#6e7e8c,#94a2ae,#f2f4f4,#6e7e8c|tips:#1a1a1a
+Scalloped Hammerhead|e|hammerhead|c|suf|*|200-400|#5e6e7c,#84949e,#f0f2f2,#5e6e7c|
+Great White Shark|l|shark|c|*|*|350-600|#525c66,#747e88,#f6f6f4,#525c66|
+Whale Shark|l|whaleshark|c|su|d|500-1200|#2a3a52,#3a4c6a,#e8ecee,#2a3a52|spots:#e8ecee
+Longfin Squid|u|squid|c|*|n|20-45|#e09a96,#f2c0b8,#f8e4e0,#e09a96|spots:#a8382a
+Cuttlefish|r|cuttlefish|c|wsf|*|15-45|#9a7860,#c09a82,#f0e0d0,#b89078|zebra:#4a3424
+Common Octopus|r|octopus|c|*|n|60-120|#b05a36,#c8784a,#f0c0a0,#b05a36|
+Blue-ringed Octopus|e|octopus|c|su|n|12-20|#ceaa4c,#e4c46c,#f6e8c0,#ceaa4c|rings:#2a6ae8
+Giant Pacific Octopus|e|octopus|c|wf|n|300-500|#9e3628,#bc4a3a,#f0b0a0,#9e3628|
+Giant Squid|l|squid|c|w|n|800-1300|#9e2c26,#bc4638,#f0c8b8,#9e2c26|
 """
 
 
@@ -320,7 +361,15 @@ def fish_rows() -> list[dict]:
     return rows
 
 
-SPOT_LETTERS = {"g": "garden", "m": "marsh", "l": "lantern", "p": "pine"}
+SPOT_LETTERS = {"g": "garden", "m": "marsh", "l": "lantern", "p": "pine", "c": "cove"}
+SEA = "cove"  # the seaside spot: only sea creatures (and the odd boot) there, never the pond fish that bite everywhere
+# What each real creature is, from its body plan (fish otherwise): the Book and chat words use these.
+GROUPS = {**{f: "crustacean" for f in ("crab", "hermit", "kingcrab", "lobster", "spiny", "crayfish", "shrimp", "mantis")},
+          **{f: "shellfish" for f in ("clam", "oyster", "scallop", "mussel", "conch", "snail", "nautilus",
+                                       "sanddollar", "starfish")},
+          **{f: "ray" for f in ("ray", "eagleray", "manta")},
+          **{f: "shark" for f in ("shark", "hammerhead", "whaleshark")},
+          **{f: "squid" for f in ("squid", "cuttlefish", "octopus")}}
 
 
 def real_rows() -> list[dict]:
@@ -337,7 +386,7 @@ def real_rows() -> list[dict]:
                          "name": name, "rarity": RARITY_CODES[rarity], "shape": "fish", "color": "", "body": colors[1],
                          "fin": colors[3], "spot": spot, "seasons": _seasons(seasons), "times": _times(times),
                          "curio": False, "real": True, "form": form, "palette": colors, "marks": marks,
-                         "cm": (low, high)})
+                         "cm": (low, high), "group": GROUPS.get(form, "fish")})
     return rows
 
 
