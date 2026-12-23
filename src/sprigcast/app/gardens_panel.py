@@ -54,12 +54,8 @@ class GardenRow(QFrame):
         if not locked or current:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 0, 8, 0)
+        row.setContentsMargins(38, 0, 8, 0)
         row.setSpacing(10)
-        tick = QLabel("✓" if current else "")
-        tick.setFixedWidth(16)
-        tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; font-size: 15px; background: transparent;")
-        row.addWidget(tick)
         self.name = QLabel(entry.name)
         weight = 800 if current else 600
         self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: {weight}; font-size: 15px; background: transparent;")
@@ -78,6 +74,12 @@ class GardenRow(QFrame):
         self.more.clicked.connect(lambda: panel.row_menu(self))
         row.addWidget(self.pen)
         row.addWidget(self.more)
+        # (Petal) the picked ✓ sits on the right like every SprigCast menu; ✎ and ⋯ take its place on hover
+        self.tick = QLabel("✓" if current else "")
+        self.tick.setFixedSize(30, 30)
+        self.tick.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.tick.setStyleSheet(f"color: {theme.ACCENT}; font-weight: 900; font-size: 15px; background: transparent;")
+        row.addWidget(self.tick)
         self._hover(False)
 
     def _tool(self, icon: str, tip: str, tile: bool) -> QPushButton:
@@ -100,6 +102,7 @@ class GardenRow(QFrame):
         editing = self.edit.isVisible()
         self.pen.setVisible(on and not editing and self.isEnabled())
         self.more.setVisible((on or self.panel.menu_for is self) and not editing and self.isEnabled())
+        self.tick.setVisible(not (self.pen.isVisibleTo(self) or self.more.isVisibleTo(self)))
 
     def enterEvent(self, event) -> None:  # noqa: N802
         super().enterEvent(event)
