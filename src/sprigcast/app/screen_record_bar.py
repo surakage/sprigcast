@@ -23,7 +23,8 @@ from sprigcast.core.lang import tr, tt
 
 MIC_KIND = "audio_input"
 PAUSE_AMBER = "#f2c230"  # Pause, bright on both themes (theme.WARN is brown in Light)
-UNDER_HEADER = 66  # on SprigCast's window: just under the header, so the header's buttons stay free
+UNDER_HEADER = 66  # on SprigCast's window when no card is found: just under the header
+INSIDE = 8  # (Petal) fully inside the top card, this far below its top edge
 
 
 def clock(seconds: float) -> str:
@@ -36,6 +37,21 @@ def clock(seconds: float) -> str:
 def mic_on(collection) -> bool:
     """A mic that records: one in the garden that isn't muted (Record My Screen adds the default mic if none)."""
     return any(c.kind == MIC_KIND and not c.settings.get("muted", False) for c in collection.sources)
+
+
+def mic_picture(on: bool, ratio: float = 1.0, size: int = 16):
+    """(Petal) a green mic while it records; a red mic with a slash when muted."""
+    from PySide6.QtGui import QColor, QPainter, QPen
+
+    colour = theme.ACCENT if on else theme.CLOSE_RED
+    picture = icons.icon("mic", colour, size).pixmap(size, size)
+    if not on:
+        p = QPainter(picture)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(colour), 2, cap=Qt.PenCapStyle.RoundCap))
+        p.drawLine(2, 2, size - 2, size - 2)
+        p.end()
+    return picture
 
 
 class ScreenRecordBar(QWidget):
@@ -73,8 +89,12 @@ class ScreenRecordBar(QWidget):
         self.time.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 900; font-size: 15px; background: transparent;")
         self.time.setMinimumWidth(self.time.fontMetrics().horizontalAdvance("00:00") + 4)
         row.addWidget(self.time)
+        self.mic_icon = QLabel()
+        self.mic_icon.setStyleSheet("background: transparent;")
+        row.addWidget(self.mic_icon)
         self.mic = QLabel()
         self.mic.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700; font-size: 13px; background: transparent;")
+        row.addSpacing(-6)
         row.addWidget(self.mic)
         self.pause = QPushButton()
         self.pause.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -113,7 +133,15 @@ class ScreenRecordBar(QWidget):
             self.show()
             privacy.apply_to(self, True)  # out of every capture, this recording's too
         else:
-            self.move((self.parentWidget().width() - self.width()) // 2, UNDER_HEADER)
+            top = UNDER_HEADER
+            for name in ("live_stage", "build_stage"):  # the big card on screen now: the bar sits inside it
+                stage = getattr(self.window_, name, None)
+                card = stage.findChild(QFrame, "stageCard") if isinstance(stage, QWidget) else None
+                card = card or stage  # the card itself, not the stage's margin around it
+                if isinstance(card, QWidget) and card.isVisible():
+                    top = card.mapTo(self.parentWidget(), QPoint(0, 0)).y() + INSIDE
+                    break
+            self.move((self.parentWidget().width() - self.width()) // 2, top)
             self.show()
             self.raise_()
         self._tick.start()
@@ -123,7 +151,10 @@ class ScreenRecordBar(QWidget):
         paused = bool(session is not None and getattr(session, "paused", False))
         self.time.setText(clock(getattr(session, "elapsed", 0.0) if session is not None else 0.0))
         on = mic_on(self.window_.collection)
-        self.mic.setText(f"· {tt('Mic On') if on else tt('Mic Muted')}")
+        self.mic.setText(tt("Mic On") if on else tt("Mic Muted"))
+        if on != getattr(self, "_mic_drawn", None):  # drawn again only when it changes
+            self._mic_drawn = on
+            self.mic_icon.setPixmap(mic_picture(on, self.devicePixelRatioF()))
         self.pause.setText(tt("Resume") if paused else tt("Pause"))
         self.pause.setIcon(icons.icon("pack:play" if paused else "pack:pause", "#1d1a0e", 14))
         self.pause.setEnabled(session is not None and hasattr(session, "pause"))
