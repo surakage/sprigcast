@@ -83,7 +83,7 @@ img.alive { animation: breathe 2.2s ease-in-out infinite; transform-origin: 50% 
 @media (prefers-reduced-motion: reduce) { img.alive { animation: none; } }
 .cell span { display: block; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell.unknown { background: var(--bg); border-color: #26302b; box-shadow: none; }
-.cell.unknown img { filter: brightness(0) opacity(0.4); }
+.cell.unknown img { filter: brightness(0) invert(1) opacity(0.16); }
 .cell.unknown span { color: var(--quiet); }
 .cell.common { border-color: var(--common); } .cell.uncommon { border-color: var(--uncommon); }
 .cell.rare { border-color: var(--rare); } .cell.guardian { border-color: var(--guardian); }
