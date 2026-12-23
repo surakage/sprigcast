@@ -5865,5 +5865,15 @@
  "Recording Settings…": "Réglages d'enregistrement…",
  "Today {time}": "Aujourd'hui {time}",
  "Yesterday {time}": "Hier {time}",
- "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Ton écran principal et ton micro, avec tes réglages d'enregistrement. Ton jardin reste tel quel."
+ "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Ton écran principal et ton micro, avec tes réglages d'enregistrement. Ton jardin reste tel quel.",
+ "Find a Reward": "Trouver une Récompense",
+ "No reward has those words.": "Aucune récompense n'a ces mots.",
+ "What viewers see, and who redeemed it this stream": "Ce que voient les spectateurs, et qui l'a utilisée pendant ce direct",
+ "This Session": "Cette Session",
+ "{value} Redeemed": "{value} Utilisées",
+ "{value} min ago": "il y a {value} min",
+ "{value} h ago": "il y a {value} h",
+ "Shows Who Redeemed It While You're Live": "Montre Qui l'a Utilisée Pendant le Direct",
+ "No One Yet This Stream · Clears When the Stream Ends": "Personne Encore Ce Direct · Effacé à la Fin du Direct",
+ "Newest First · Clears When the Stream Ends": "Les Plus Récents d'Abord · Effacé à la Fin du Direct"
 }

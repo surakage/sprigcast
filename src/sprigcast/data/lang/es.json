@@ -5879,5 +5879,15 @@
  "Recording Settings…": "Ajustes de grabación…",
  "Today {time}": "Hoy {time}",
  "Yesterday {time}": "Ayer {time}",
- "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Tu pantalla principal y tu micro, con tus ajustes de grabación. Tu jardín queda como está."
+ "Your main screen and your mic, with your recording settings. Your garden stays as it is.": "Tu pantalla principal y tu micro, con tus ajustes de grabación. Tu jardín queda como está.",
+ "Find a Reward": "Buscar una Recompensa",
+ "No reward has those words.": "Ninguna recompensa tiene esas palabras.",
+ "What viewers see, and who redeemed it this stream": "Lo que ven los espectadores y quién la canjeó en esta transmisión",
+ "This Session": "Esta Sesión",
+ "{value} Redeemed": "{value} Canjeadas",
+ "{value} min ago": "hace {value} min",
+ "{value} h ago": "hace {value} h",
+ "Shows Who Redeemed It While You're Live": "Muestra Quién la Canjeó Mientras Estás en Directo",
+ "No One Yet This Stream · Clears When the Stream Ends": "Nadie Aún en Esta Transmisión · Se Borra al Terminar",
+ "Newest First · Clears When the Stream Ends": "Lo Más Nuevo Primero · Se Borra al Terminar"
 }
