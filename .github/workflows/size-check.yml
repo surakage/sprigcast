@@ -28,7 +28,7 @@ on:
 # A new push to a pull request cancels its older run (user 2026-12-20: merges waited hours behind queued Mac jobs).
 # main and nightly runs aren't cancelled by each other (each has its own group).
 concurrency:
-  group: size-check-${{ github.event.pull_request.number || github.run_id }}
+  group: size-check-${{ github.event.pull_request.number || github.ref }}  # a newer main push cancels the older run (its Mac jobs held the queue)
   cancel-in-progress: true
 
 permissions:
